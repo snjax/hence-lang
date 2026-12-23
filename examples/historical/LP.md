@@ -46,8 +46,9 @@ a named assumption or `using Payment certified Policy` for a named proof
 obligation. Resolving the last obligation requires a separate proof of the
 linked code.
 
-A declaration can introduce named address-keyed entities with Nat fields,
-binary Nat relations, Nat and address state, constants, a constructor,
+The historical sources use `Nat`, a compatibility alias for [`UInt`](../../docs/language.md#state-and-values)
+with the same arithmetic rules. Declarations can introduce address-keyed entities
+with `UInt` fields, binary `UInt` relations, `UInt` and address state, constants, a constructor,
 invariants, events, errors, internal transitions and external methods.
 The shared parser accepts contracts independently of the backend profiles.
 The profile adapters also handle deployment plans, flash callback windows,

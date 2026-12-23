@@ -1,6 +1,8 @@
-# Specification of the contract
+# Contract specifications in Lean
 
-The example can be saved as `Credits.lean` at the root of the project.
+This page covers the [Lean macros](Syntax.lean) in `Hence.DSL.Syntax`. For standalone `.hence` sources use the [language guide](../../docs/language.md). The [Fixed engine](../../docs/fixed.md) has its own Lean syntax and import checks.
+
+Save this example as `Credits.lean` at the repository root.
 
 ```lean
 import Hence.DSL
@@ -45,20 +47,20 @@ lake env lean Credits.lean
 lake build Hence.DSL.Examples.TokenComplete Hence.DSL.Examples.EndpointChecks
 ```
 
-`Credits` is the value of Lean type [Contract](Core.lean). Theorem `Credits.checked` tests [Types and Compliances of ABI](Check.lean). Correctness of transitions, uniqueness of the result, dispatching and execution of specific bytes require separate proofs. `#eval Credits.abi` can be added to view the actual call surface.
+`Credits` is the value of Lean type [Contract](Core.lean). The theorem `Credits.checked` establishes `Credits.implementsABI CreditsABI = true` using the [ABI checker](Check.lean). Correctness of transitions, uniqueness of the result, dispatching and execution of specific bytes require separate proofs. `#eval Credits.abi` can be added to view the actual call surface.
 
 ## Status and transitions
 
 * `entity Account(owner: address)` specifies objects at the owner's address. `state` sets the total value, `relation limit(Account, Account): UInt` is the stored value for the ordered pair. `limit(owner, spender) = value` captures it as a result. When each value is created, the initial value is zero. The undisturbed values are retained at each transition.
 * `external` opens the method through ABI. `transition` specifies an internal group of conditions, effects, and equations. It can be re-used and named via `let`. `msg.sender` refers to the current frame. In making it, it's the creator. In a conventional CALL, it is the direct calling contract or sender, including calling the contract by itself. DELEGATECALL retains the sender of the original frame. The internal transition does not create a new frame.
 * `let` gives the meaning of the expression. All local state reads in the transition, including `return`, use the snapshot when entering. To return the enlarged counter, write `let next = count + 1`, `count = next`, `return next`. The order of checks, external calls and events is important. The first mistake stops the execution.
-* Changes in one key form [equation](Equations.lean). The base is equal to the initial value, the given value `= value` or the unknown value `= ?`. The amount of `-=`'s debits should be covered by the base. The final value plus the debit is the base plus the `+=` credit. Two base assignments for the same key are incompatible, including when the addresses match.
-* In `send`, the immutability of the total determines the unknown. If the addresses are different, the sender’s balance is reduced to `amount`. When the addresses match, the enrollment and the unknown database belong to the same key. The balance remains the same, and the adequacy check is maintained. [Proof for the token](Examples/TokenProof.lean) covers both cases.
+* Changes in one key form [equation](Equations.lean). The base is equal to the initial value, the given value `= value` or the unknown value `= ?`. The final value plus all debits equals the base plus all credits. A debit must fit the base. With an inferred base, the entry balance must also cover the debit. Credits in the same transition cannot fund a debit. Two base assignments for the same key are incompatible, including when the addresses match.
+* In `send`, conservation of supply determines the unknown. For distinct accounts the sender keeps `available - amount` and the recipient gains `amount`. On a self-transfer the credit and the unknown refer to the same key, so the balance stays unchanged. The caller still needs sufficient funds. The [token proof](Examples/TokenProof.lean) covers both cases for the same update pattern.
 * `invariant each a, a.used <= a.limit` is verified for each 160-bit address. `sum` covers all non-zero values of the field. Invariant is effective after successful creation, upon entry into the method, and upon successful completion. The developer will see the ambiguity or mismatch of the equations when proving the existence and uniqueness of the result. The violation of invariant itself does not give the right to arbitrarily roll back the call.
 
 ## General transition for several methods
 
-In [bullet](Examples/Liquidity.lean), the two exchange methods differ in direction, and you can also describe the transfer of units between two reserves.
+In the [liquidity example](Examples/Liquidity.lean), the two exchange methods differ in direction, and you can also describe the transfer of units between two reserves.
 
 ```lean
 contract Inventory {
@@ -82,9 +84,9 @@ The `require a && b else Error()` checks go from left to right like two separate
 
 ## Numbers, Errors and ABI
 
-`UInt` is an arbitrary nonnegative integer. Addition and multiplication are precise, division is rounded down. Negative difference, division by zero, an uncovered debit with a known base, or an unimaginable ABI result give an empty revert. If you want a specific error type, use the earlier `require ... else Error(...)`. If the failure is restored, attempts to call remain on the track, events are not recorded.
+`UInt` is an arbitrary nonnegative integer. Addition and multiplication are precise, division is rounded down. In an ordinary method, an undefined subtraction or division, an uncovered debit or a result outside the ABI range causes an empty revert. Use an earlier `require ... else Error(...)` for a typed failure. An undefined invariant or unsatisfied result constraint leaves a proof obligation. After a revert, attempted calls remain in the trace and the transaction discards the frame’s logs.
 
-In `.hence` and `contract`, you can check if multiple expressions are placed in a given number of bits at once, for example, before dividing when you issue shares, you need to check intermediate products.
+Use `fits` only when a width limit is part of the protocol. For example, the following rule explicitly rejects products outside the stated range. The EVM word size alone does not require this rule.
 
 ```
 require fits(uint256, amount * reserve, amount * shares) else TooLarge(amount)
@@ -94,7 +96,7 @@ Expressions remain in `UInt`. Each should be strictly smaller than `2^256`. Chec
 
 You can write `let root = boundary t <= x { t*t >= x }` to find the border. Under a monotonous condition, it is the lowest suitable value from 0 to `x`. [Boundary.run_iff](Boundary.lean) provides a summary of the point and its predecessor. In order to apply a rule, the certainty and monotony of the condition are proved. To exist, it is enough to check the upper limit. [Stable](Examples/Stable.lean) has these obligations verified in [StableMath](Examples/StableMath.lean). The implementation can calculate the boundary in any equivalent way.
 
-The `implements` tests a precise variety of methods, including output types and variability. Events and errors are imported from the interface. `interface Extended extends Base { ... }` adds definitions to the existing interface. Without `implements`, signatures are withdrawn from the contract, and events and errors are declared in the contract. `UInt` is coded as `uint256`, `Bool` as `bool`, objects and external targets as `address`. Now supported one type of objects per contract, pair relations, constructor without arguments, unique names of methods without overload, fixed arguments and one result or no result. Lines are supported only as literals returned by local `view`.
+The `implements` tests a precise variety of methods, including output types and variability. Events and errors are imported from the interface. `interface Extended extends Base { ... }` adds definitions to the existing interface. Without `implements`, signatures are withdrawn from the contract, and events and errors are declared in the contract. `UInt` is coded as `uint256`, `Bool` as `bool`, objects and external targets as `address`. This Lean macro supports one entity type per contract, binary relations, a zero-argument constructor, unique method names, static inputs and at most one output. String results are limited to literals returned by a local `view`. Standalone sources can also use parameterized constructors, as in [Token.hence](../../examples/fixed/Token.hence).
 
 ## Linked addresses
 

@@ -17,7 +17,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/site
 
 Open `http://localhost:8000/` or `http://localhost:8000/docs/`. Use HTTP because browsers can block the search index over `file://`. To test a different deployment URL, pass the full public URL including any repository prefix to `--base-url`.
 
-A successful build replaces `dist/site/`. The checker validates language metadata, internal links, anchors, titles, sitemap coverage, search controls and index entries. External sites and contract verification have separate checks.
+A successful build replaces `dist/site/`. The checker validates the release link and version on every page, language metadata, internal links, anchors, titles, sitemap coverage, search controls and index entries. External sites and contract verification have separate checks.
 
 For a browser check, leave the preview running and run the following commands in another terminal. Playwright is only used during testing.
 
@@ -31,7 +31,9 @@ Set `SITE_URL` for another preview or `CHROMIUM_PATH` for a local Chromium execu
 
 ## GitHub Pages
 
-The workflow builds the [npm CLI](../npm/README.md) and tests an offline installation before adding it to the site. To preview the same download locally, run `npm run bundle` in a Git checkout and then `python3 website/build.py --with-cli`. This adds the package and its SHA-256 checksum under `downloads/` and includes the complete installation command in the first guide. A plain site build skips packaging and shows instructions for installing from Git or a local archive.
+The header reads the CLI version from [package.json](../package.json) and links to the [release guide](../docs/alpha.md). The build checks that its heading matches the package version. The Release section also includes the [supported profiles](../docs/status.md) and [trust assumptions](../docs/trust.md).
+
+The workflow builds the [npm CLI](../npm/README.md) and tests an offline installation before adding it to the site. To preview the same download locally, run `npm run bundle` in a Git checkout and then `python3 website/build.py --with-cli`. This adds the package and its SHA-256 checksum under `downloads/` and includes the complete installation command in the first guide. The [tagged GitHub assets](../ALPHA.3.md#published-files) have their own checksums. A plain site build skips packaging and shows instructions for installing from Git or a local archive.
 
 Under **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. The [workflow](../.github/workflows/pages.yml) tests pull requests and publishes from `main` on push or manual dispatch. It reads the Pages URL, including the repository prefix or custom domain, and uploads only `dist/site/`.
 
@@ -43,7 +45,7 @@ Canonical links, Open Graph metadata and `sitemap.xml` use `--base-url`. Sites u
 
 Add the Markdown path and short navigation title to `SECTIONS` in `website/build.py`. Only listed guides appear in navigation, search and the sitemap. Other files stay available as linked sources. Keep engineering notes in the repository. Stage new files before building.
 
-Open a guide with a level-one heading and the task the reader can complete. Show a runnable contract, a command, its expected result and a failure case. Second- and third-level headings form the table of contents. Relative links to guides become page links. The first guide links to the source archive through the repository root (`../`). The renderer supports CommonMark, tables, strikethrough and standalone anchors.
+Open a guide with a level-one heading and the task the reader can complete. Show a runnable contract, a command, its expected result and a failure case. Second- and third-level headings form the table of contents. Relative links to guides become page links. A link to the repository root (`../`) in a guide resolves to the source archive. The renderer supports CommonMark, tables, strikethrough and standalone anchors.
 
 ## Examples and benchmarks
 

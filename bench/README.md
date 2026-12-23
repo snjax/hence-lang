@@ -1,10 +1,32 @@
 # Comparison of bytecode on Cancun
 
-[measurement-book](results/README.md) contains tables on ten profiles, SHA-256 bytecode, and tool versions. Measurements use transactions in local Anvil. On Linux x86-64, Python 3.10+, curl and GNU tar are needed to download tools. Lean from `lean-toolchain` is also needed to generate arithmetic contracts. Commands are executed from the root of the repository.
+The [original tables](results/README.md) cover eleven profiles and record bytecode hashes and tool versions. To check the [gas guide](../docs/gas.md) on alpha.3, run `python3 -B website/gas.py --qualify` from the repository root. It checks recorded receipts. Fresh measurements require Anvil and the relevant compilers.
+
+## Reproduce the historical inputs
+
+The original [formulas](../examples/ProRata.hence) and [per-account examples](accounts.md) used `Nat`. The recorded inputs include the exact source bytes. The alpha.3 spelling `UInt` changes those bytes, so the original offline comparison rejects a fresh alpha.3 build. Use a separate checkout at [`accd5113`](https://github.com/snjax/hence-lang/commit/accd5113eca8aa6055d0a0e945cd1135afd51057) to compare those snapshots. Keep its build cache separate too.
+
+```sh
+git worktree add --detach ../hence-bench accd5113eca8aa6055d0a0e945cd1135afd51057
+cd ../hence-bench
+lake build Hence.IR Hence.Examples.Binary Hence.Flash.GrantCode
+lake env lean --run scripts/Emit.lean
+for contract in ProRata Weighted Surcharge
+do
+    python3 -B scripts/formula.py "examples/$contract.hence"
+done
+python3 -B bench/report.py --offline
+```
+
+For the [account comparison](accounts.md#how-to-repeat-measurements), generate its four certificates in the same checkout. The historical research archive runs both offline checks during packaging. The [published alpha archive](../docs/alpha.md) has a separate layout and replay procedure.
+
+## Run the arithmetic benchmark
+
+Measurements use local Anvil on Linux x86-64. Install Python 3.10+, curl, GNU tar and the Lean version in `lean-toolchain`. Run commands from the repository root.
 
 ```sh
 python3 bench/toolchain.py
-lake build Hence.IR Hence.Examples.Binary
+lake build Hence.IR Hence.Examples.Binary Hence.Flash.GrantCode
 lake env lean --run scripts/Emit.lean
 python3 bench/run.py --operation all --output .work/arithmetic.json --require-win
 ```

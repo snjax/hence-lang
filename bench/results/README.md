@@ -1,6 +1,6 @@
 # Measurements on Cancun
 
-On the Anvil LAN, `candidate`’s gas cost is below each of 17’s solc, Solar, and Lithe settings in all 169 successful transactions and all eleven deployments. Of the 169 transactions, 44 relates to arithmetic, 42 to programs on DSL, 40 to the token, ten to V1, 13 to Stable, and 20 to Liquidity. The smallest difference was one unit of gas per `name()` and `reservesB()` from Liquidity. The result relates to these scenarios.
+In the archived Anvil runs, the candidate used less gas than all 17 settings of solc, Solar and Lithe for each of eleven deployments and 169 successful calls. These include 44 arithmetic calls, 42 DSL formula calls, 40 token calls, ten V1 calls, 13 Stable calls and 20 Liquidity calls. The smallest margin was one gas unit on Liquidity's `name()` and `reservesB()`. For alpha.3, see the [gas guide](../../docs/gas.md) for the workloads, versions and individual losses.
 
 | Table | Contents |
 | --- | --- |
@@ -28,7 +28,7 @@ On the Anvil LAN, `candidate`’s gas cost is below each of 17’s solc, Solar, 
 
 ## Checking without a network
 
-Once built, run `python3 bench/report.py --offline`. In the unpacked release, use `python3 bench/report.py --offline --artifacts artifacts`. Python is enough, the network and EVM installed are not required for this reconciliation. Locally you need the results of `scripts/Emit.lean` and `scripts/formula.py` for all three examples.
+Follow the [historical checkout and build procedure](../README.md#reproduce-the-historical-inputs) before running `python3 -B bench/report.py --offline`. It compares the saved results with the generated files without contacting a node. Only the original research archive with `artifacts/manifest.json` supports `--artifacts artifacts`. The alpha.3 release ships Claim and Count as its reference packages.
 
 [Verification](../audit.py) compares the sizes and SHA-256 bytes, the cost of deploying all eleven programs with Lean statements, and for seven pure methods, the price of each call with calldata. [Generator](../report.py) checks the set of versions and 17 settings, hashes of source files and recalculates all tables from [measurement](measurements.json). Such a reconciliation reveals a mismatch of files. The proof is checked by Lean and repeated measurements are performed separately.
 
@@ -47,11 +47,11 @@ All implementations of one profile pass through a common scenario. All three poo
 
 ## Reproduction
 
-From the root of the project, run commands on Linux x86-64. Terms and checks are described in [technique](../README.md).
+To measure the archived profiles again, run these commands at the [historical revision](../README.md#reproduce-the-historical-inputs) on Linux x86-64.
 
 ```sh
 python3 bench/toolchain.py
-lake build Hence.IR Hence.Examples.Binary
+lake build Hence.IR Hence.Examples.Binary Hence.Flash.GrantCode
 lake env lean --run scripts/Emit.lean
 python3 bench/run.py --operation all --require-win --output .work/arithmetic.json
 python3 bench/hence.py

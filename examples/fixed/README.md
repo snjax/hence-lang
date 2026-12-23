@@ -807,9 +807,9 @@ external pay(dst : address, n : uint256) => do
 
 `unchanged s` leaves the local fields unchanged. The token call is saved. `msg.sender` refers to the current call frame. When `Treasury` is created, the `manager` field receives the address of the contract creator.
 
-The method can execute a sequence of `transfer` and `transferFrom` calls through `CALL` with zero ETH and then assign input arguments values to several local fields. All assignments describe one final state. The address of the token is taken from the vault. While the operation is underway, reentrancy into any client method, including reading, is refused. Bytecode accepts only successful completion with 32 bytes of the result equal to the word `1`. A missing response, `false`, another length, a different value, or a token failure reverts the operation along with the effects of the child call.
+A method can call `transfer` or `transferFrom` with zero ETH and update local fields in the same transition. Each call must succeed with exactly 32 bytes encoding `1`. A missing, malformed or false response reverts the operation and its child effects. Fixed [chooses a callback policy](../../docs/reentrancy.md) for the contract. Run `hence explain` with `--engine fixed` to check the selected policy. Use `--guarded` on both `build` and `verify` if every nested entry must be blocked.
 
-In [BatchPay](BatchPay.lean), two translations are performed in order of record. Both operations require one permit. If the second operation fails, the first one reverts, including changes in balances, allowances, and event logs. In `assumptions.json`, the `following` field contains all requests after the first in the original order. The whole method is protected by a single lock.
+In [BatchPay](BatchPay.lean), one transient guard covers both transfers in the order shown below. A finite allowance must cover their sum. If the second transfer fails, the first one rolls back, including changes to balances, allowances and event logs. In `assumptions.json`, the `following` field lists the calls after the first in execution order.
 
 ```lean
 external split(first : address, second : address, a : uint256, b : uint256) => do
@@ -845,9 +845,9 @@ interface Asset {
 
 -- Inside the contract
 view balance() : uint256 => readFrom s.token Asset.balanceOf(msg.self)
-external deposit(amount : uint256) => do
-  requireTrue s.token Asset.transferFrom(msg.sender, msg.self, amount)
-  update s { total += amount }
+external collect(n : uint256) => do
+  requireTrue s.token Asset.transferFrom(msg.sender, msg.self, n)
+  update s { last = n }
 ```
 
 [Deposits](Deposits.lean) accumulates the confirmed amounts. After the last confirmation, `+=` and `-=` are allowed with a range check. If the result is negative or does not fit into a word, the entire operation, including the effects of the translations already performed, is rolled back. With ABI binding alone, the counter describes the amounts requested. An additional property of the token is required to infer real balances. The example has no inference method, use it only for tests.
@@ -921,14 +921,15 @@ external record(n : uint256) => do
   update s { last = n }
 ```
 
-`requireTrue` requires a successful `CALL` with a single word `true`. Arguments can be `msg.sender`, `msg.self` and input parameters of the corresponding type (`address` or `uint256`), and for `uint256` also the results of `checked`. The compiler compares the types before encoding, even if both numbers in the model have `UInt` type. The address of the service is taken from the state. At the time of the call, the same lock is in effect as for transfers.
+`requireTrue` requires a successful `CALL` with a single word `true`. Arguments can be `msg.sender`, `msg.self` and input parameters of the corresponding type (`address` or `uint256`), and for `uint256` also the results of `checked`. The compiler compares the types before encoding, even if both numbers in the model have `UInt` type. The address of the service is taken from the state.
 
 ```sh
 hence explain examples/fixed/Settlement.lean --engine fixed
 hence build examples/fixed/Settlement.lean .work/Settlement --engine fixed --trust native
+hence verify examples/fixed/Settlement.lean .work/Settlement --engine fixed --trust native
 ```
 
-In `assumptions.json` for each `CALL`, the full signature, selector, address field and sources of values are indicated. For `Settlement`, it is checked that the recording only occurs after confirmation. What exactly the service did, nothing follows from its answer.
+For each `CALL`, `assumptions.json` records the signature, selector, address field and argument sources. By default, `Settlement` publishes `last = n` before calling the service. A callback can read this value via `settled()`. Failed confirmation rolls back the update and any child effects. A successful response alone says nothing about what the service did.
 
 ## Linking a verified ERC-20
 
@@ -943,16 +944,16 @@ hence link-token examples/fixed/Collection.lean .work/Client --trust native --ou
 
 The address given when creating the client must contain this code and not be a precompile. To interpret the state at each call, you need the achievable state of the token, the compliance of the storage with this state and the separation of the keys used. The command doesn't poll the external network. For `native` mode, additional dependencies are listed in `.lean.trust.json`.
 
-Collect and verify the entire contract with payments can be one team.
+Build and verify the client together with its token calls in one command.
 
 ```sh
-hence certify examples/fixed/BatchPay.lean .work/BatchPay \
+hence certify examples/fixed/BatchPay.lean .work/BatchPayLinked \
   --engine fixed --link-token --trust native
 ```
 
-For the [BatchPay](BatchPay.lean), the autoprover outputs both `transferFrom` calls from the `split` body. [Translation theorem](../../Hence/IR/Auto/Batch/TokenCoverage.lean) associates them with two consecutive executions of one ERC–20. For each affected account on the successful path, `final + debits = initial + credits` is executed, even if the recipients are the same. Token addresses and required balance and permission keys are derived from DSL. It is enough to match the state of the tokens at the input (`Calls.Ready`) and the separation of slots of different cells (`Calls.Separated`). Methods without changing queries are considered separately. To combine payments and external reads in one method, this profile does not yet allow.
+For [BatchPay](BatchPay.lean), the [transfer theorem](../../Hence/IR/Auto/Batch/TokenCoverage.lean) links the two `transferFrom` calls in `split` to consecutive executions of the same ERC-20. For each affected account, `final + debits = initial + credits` on success, even if both recipients coincide. The DSL determines the token addresses, balance keys and allowance keys. The theorem assumes the initial token state matches those keys (`Calls.Ready`) and distinct cells have separate slots (`Calls.Separated`). This profile handles payments and external reads in separate methods.
 
-For the outbound payment method (`NoSends`), the [connects token responses](../../Hence/IR/Auto/Batch/TokenValues.lean) autoprover with its state at the input. This also applies to a method that records the `allowance` read in its own storage. It is necessary to match the source data for the read keys (`Calls.Ready`). The certificate associates each word received with the token model, and the client’s final response with the execution of its DSL on these values. The `python3 -B scripts/test_fixed_token_reads.py` check also plays Anvil reads of `totalSupply`, `balanceOf`, and `allowance`.
+For a method without outbound payments (`NoSends`), the [token read theorem](../../Hence/IR/Auto/Batch/TokenValues.lean) links each response word to the initial token state under `Calls.Ready`. This includes a method that saves the observed `allowance` in local storage. The certificate relates the client’s final response to its DSL evaluated on those values. Run `python3 -B scripts/test_fixed_token_reads.py` to replay reads of `totalSupply`, `balanceOf` and `allowance` on Anvil.
 
 ## Sufficient gas for ERC20 calls
 

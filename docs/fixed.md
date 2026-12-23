@@ -2,7 +2,7 @@
 
 A user calls `collect(50)` after approving the collection contract. The user is the caller of `collect`. The token sees the collection contract as the caller of `transferFrom`. Mixing up the two addresses spends the wrong allowance.
 
-The **Fixed** profile accepts a plain `.hence` file for the account book below. The later examples use embedded Lean. Only load trusted Lean sources, which can execute code even during verification.
+For [Token.hence](../examples/fixed/Token.hence), omit `--engine` to select the Fixed account book. [Indexed Auto](cli.md#check-an-indexed-token) accepts the same file with `--engine auto` and uses a different allowance layout. The later examples use embedded Lean. Only load trusted Lean sources, which can execute code even during verification.
 
 ## Building the token from a specification
 
@@ -33,6 +33,8 @@ A direct local account book can use a short transfer path when the amount is zer
 The cold estimate allows one balance key even when sender and recipient coincide, and a separate allowance key for delegated transfers. Warm keys, repeated calls or access lists can change the ranking. The cost comparison is a compiler heuristic. The verifier checks the selected implementation independently.
 
 To optimize deployment alone, pass `--expected-calls 0`. For a direct local book without staged errors, you can also pass a representative list of requests at build time. The compiler uses the method frequencies, the proportion of zero debits and an estimate of unlimited approvals to compare implementations. A different workload may favor a different layout.
+
+The second build below reads [the Strict benchmark requests](../bench/results/token_compilers/strict/requests.json) from a source checkout. If you used `hence examples`, download the JSON file separately and pass its local path to `--call-history`.
 
 ```sh
 hence build examples/fixed/Token.hence .work/compact --trust native --expected-calls 0
@@ -91,7 +93,7 @@ For every getter, Lean also compares its complete body against the parsed rules 
 
 For the constructor, Lean checks every creator and initial amount that fit the ABI against the parsed initializer, starting with all fields zero. For an ordinary write, Lean compares the generated endpoint with the interpreter for every admitted request on an account book whose balances sum to its supply and whose supply and permissions fit their storage words. The return values, ordered events, revert reason and error arguments must agree. Every resulting field must satisfy the simultaneous equations and the invariant. A revert must preserve every field. This check runs again for a changed specification, including changes to the order of guards.
 
-For this deterministic profile, Lean also proves that each constructor and ordinary write has exactly one resulting state. If the recipient balance is implicit, the sum invariant fixes its value once all other balances and the supply are known. A transfer from an account to itself leaves its balance unchanged because the debit and the unknown refer to the same key. Specifications that deliberately allow a range of answers need only prove that the chosen result is allowed.
+For this deterministic profile, Lean also proves that each constructor and ordinary write has exactly one resulting state. If the recipient balance is implicit, the sum invariant fixes its value once all other balances and the supply are known. A transfer from an account to itself leaves its balance unchanged because the debit and the unknown refer to the same key. For [local Auto](conformance.md#unique-results), a range of admissible answers without a rule selecting one outcome also fails the uniqueness check.
 
 A [differential test](../tests/SourceBook.lean) also compares interpreter plans, Fixed admission and generated endpoints on a finite sample. The certificate records native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
 
@@ -128,10 +130,11 @@ For these commands, `--trust native` applies only to implementation verification
 ```sh
 hence prove examples/fixed/Token.hence --conserves-supply \
   --package .work/token --trust native --out Delivered.lean
-lake env lean --trust=0 Delivered.lean
 ```
 
-With a fresh output path and no `--check`, this command exports a combined proof for the exact creation and runtime bytes. It accepts both direct and guarded local entry. The theorem covers successful creation at a non-precompile address followed by any finite history of direct calls, including reverts. Changing even whitespace in the approved source requires a new package.
+With a fresh output path and no `--check`, the CLI checks and exports a combined proof for the exact creation and runtime bytes. It accepts both direct and guarded local entry. The theorem covers successful creation at a non-precompile address followed by any finite history of direct calls, including reverts. Changing even whitespace in the approved source requires a new package.
+
+To recheck the export independently, run `lake build` in a Hence source checkout and then `lake env lean --trust=0 /path/to/Delivered.lean` with the path to your export.
 
 The exported `Hence.Request.delivered` retains the package theorem and adds two distinct results.
 

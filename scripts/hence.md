@@ -1,6 +1,6 @@
 # CLI reference
 
-[Install the npm package](../docs/index.md#install-hence) and run `hence examples` once in an empty directory. Run `hence --help` for the full list of commands. Commands invoking repository test scripts separately require a source checkout.
+[Install the npm package](../docs/index.md#install-hence) and run `hence examples` once in an empty directory. Run `hence --help` for the full list of commands. Commands that reference `scripts/`, `bench/` or `Hence/` require a [source checkout](../docs/alpha.md#build-an-archive-from-git). Use a fresh output path for each independent example.
 
 ```sh
 hence explain examples/checked/Square.hence
@@ -618,7 +618,7 @@ If there is a direct LP `set_name(string,string)` call in history, the CLI autom
 
 The universal directory for `MixedFromActivation` still excludes `set_name`. The `lpAccounting.writable.sampledVisits` counter only includes inputs from 13 local methods.
 
-The `python3 scripts/release.py --linked` command runs checks on the Cancun Anvil. It checks the hashes of the already assembled ThreePool and adds bytecode LP and coins from the same revision to the temporary copy. For a separate run, the `.work/PoolTrace` package collected above from the `--engine three-pool-linked` will suit.
+The research packaging command `python3 scripts/release.py --linked` requires the [historical benchmark inputs](../bench/README.md#reproduce-the-historical-inputs) and runs checks on Cancun Anvil. It checks the hashes of the already assembled ThreePool and adds bytecode LP and coins from the same revision to the temporary copy. For a separate run, the `.work/PoolTrace` package collected above from the `--engine three-pool-linked` will suit.
 
 ```sh
 python3 scripts/test_three_pool_queries.py .work/PoolTrace
@@ -1214,7 +1214,9 @@ The tests check the monotony of the maximum square and the transition from the `
 
 ### Reproduction of Compiler Verification
 
-For local release, you need Git, GNU tar, sha256sum and an environment with **both** solvers from [requirements-solvers.txt](../requirements-solvers.txt). Run commands from a trusted copy of the project. It is convenient to use a separate empty directory to recheck.
+The following commands create a separate compiler regression archive. For the published alpha.3 source distribution and its two reference certificates, use the [alpha release procedure](../docs/alpha.md#verify-the-archive).
+
+To reproduce the compiler regression archive, you need Git, GNU tar, sha256sum and an environment with **both** solvers from [requirements-solvers.txt](../requirements-solvers.txt). Run commands from a trusted copy of the project. It is convenient to use a separate empty directory to recheck.
 
 ```sh
 revision=$(git rev-parse HEAD)
@@ -1733,9 +1735,11 @@ Both modes include [theorem](../Hence/IR/Auto/Batch/PairProxyTotal.lean) after s
 
 ## Choosing a profile
 
-[Selection code](HenceCLI.lean) calls Lean parsers. The profile is determined by the content of the file. Specialized profiles take priority. The `--engine` flag with the name from the table requires a profile match, such as `--engine auto`. If there is a mismatch or error of proof, the command is completed with the diagnosis. For JSON-plans, `--engine bundle` is required.
+The [CLI](hence.py) uses [Lean discovery](../Hence/Automation/Discovery.lean) for single-file specifications. Specialized parsers take priority. Use `hence explain SOURCE` to check the proposed selection. For [Token.hence](../examples/fixed/Token.hence) the default is the source account book. Explicit `--engine auto` selects the indexed implementation. These two layouts have [different proof assumptions](../docs/status.md#coverage).
 
-| Profile | Example | What he describes. |
+For [multi-file protocols](#multi-file-protocols), select `market`, `market-factory`, `market-slices`, `three-pool` or `three-pool-linked` explicitly. For JSON, choose `project` for a Fixed manifest or `bundle` for a CREATE plan.
+
+| Profile | Example | Scope |
 | --- | --- | --- |
 | checked | [Square](../examples/checked/Square.hence) | One Arithmetic Expression with Clear Tests of Intermediate Results |
 | solver | [Root](../examples/checked/solvers/Root.hence) | Limited iteration of `iterate(v, 64, (v + n / v) / 2)` with each calculation validated |
@@ -1747,7 +1751,11 @@ Both modes include [theorem](../Hence/IR/Auto/Batch/PairProxyTotal.lean) after s
 | placement | [PoolMath](../examples/libraries/README.md#two-clients-of-the-same-formula) | Explicit profile for two clients of a single pricing formula, with optional library byte pinning |
 | inventory | [Inventory](../examples/inventory/Inventory.hence) | Named balances, transfers and retention of amounts |
 | ledger | [Credits](../examples/ledgers/Credits.hence), [Restricted](../examples/ledgers/Restricted.hence) | Balances, permissions, initial distribution, [argumentation](../examples/ledgers/README.md#restrictions-on-operations) and [event-balance](../examples/ledgers/README.md#what-can-be-restored-by-events) |
-| auto | [Reserve](../examples/auto/Reserve.hence), [Claim](../examples/auto/Claim.hence) | Methods on scalar data, invariants and local constraints, conditions, typed errors and events. See [automation](../examples/auto/README.md#whats-being-tested). |
+| auto | [Reserve](../examples/auto/Reserve.hence), [Claim](../examples/auto/Claim.hence) | Scalar state, entities, [indexed relations](#indexed-auto-bytecode), constraints, typed errors and events. See [automation](../examples/auto/README.md#whats-being-tested). |
+| fixed | [Collection](../examples/fixed/Collection.lean) | Trusted Lean sources with local state and external calls. `cei` is an alias. |
+| accounts | [Shares](../examples/fixed/Shares.lean) | Lean balance tables with supply conservation. Select this profile explicitly. |
+| project | [Pool](../examples/fixed/Pool.json) | A Fixed client and local providers with [joint settlement checks](fixed_project_inputs.md). |
+| pool | [FullStable](../examples/pools/projects/FullStable.hence) | A [single-file pool deployment](#single-file-pool-projects) with linked tokens. |
 | bundle | [Deployment plan](../Hence/Proof/Bundle/README.md) | Bytecode files and call links listed in JSON |
 
 In the `solver` profile, the first argument serves as an initial approximation. The limit from 1 to 255 steps is set in the source. The fourth argument, `iterate`, sets the permissible absolute change per step. By default, it's 1. In [Band](../examples/checked/solvers/Band.hence) the tolerance is equal to 513, in [Exact](../examples/checked/solvers/Exact.hence) is equal to zero. The `explain` command shows both parameters. If the difference between neighboring values fits into the tolerance, the method returns the new value ahead of time. When the limit is exhausted, the last calculated value is returned. The certificate verifies the implementation of this rule, including the cost of the path actually covered. For statements about the accuracy of the approximation, separate proof is needed.

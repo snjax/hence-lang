@@ -97,9 +97,9 @@ python3 scripts/test_auto_rounding.py --linked --gas
 
 ## Quick search for discrepancies in rounding
 
-When you replace `wad - 1` by `wad - 2` by `due(1, 1)`, you get different answers. Before the general proof, the examiner looks for such inputs near the boundaries of the integer division. For the input found, the Lean kernel reassembles the exact `.hence` bytes, calculates the method response, and executes the proposed runtime with the same ABI arguments. Confirmed discrepancy stops verification. Full proof is still required to issue the certificate.
+Changing `wad - 1` to `wad - 2` in [Invoice](Invoice.hence) changes `due(1, 1)` from one to zero. Before the general proof, the examiner looks for such inputs near the boundaries of the integer division. For the input found, the Lean kernel reassembles the exact `.hence` bytes, calculates the method response, and executes the proposed runtime with the same ABI arguments. Confirmed discrepancy stops verification. Full proof is still required to issue the certificate.
 
-Quick search is applied to pure expressions without state and invariants, with 1–4 `Nat` arguments and a final division by a constant greater than 255. Diagnostic limits are 4096 bytes of the source, 2048 bytes of runtime and 4096 gas on a trial call. The test changes the correction and divider on scales WAD and Q128, checks for changes in the source and collects correct packages through `--engine auto`.
+Quick search is applied to pure expressions without state and invariants, with one to four single-word `UInt` arguments, one unsigned result and a final division by a constant from `256` through `2^256 - 1`. Diagnostic limits are 4096 bytes of the source, 2048 bytes of runtime and 4096 gas on a trial call. The test changes the correction and divider on scales WAD and Q128, checks for changes in the source and collects correct packages through `--engine auto`.
 
 ```sh
 python3 scripts/test_auto_probe.py --linked

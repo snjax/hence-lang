@@ -6,7 +6,9 @@ The [unpacked release](../docs/alpha.md) separates execution semantics in `execu
 
 The archive split follows the selected reference roots. For a different profile, also audit the verifier that builds its required statement and the additional module inventories below. The [alpha.3 engineering notes](../ALPHA.3.md) explain how to reproduce the counts and read per-request trust reports.
 
-## Pool deployments in the beta
+<a id="pool-deployments-in-the-beta"></a>
+
+## Pool deployment inventories
 
 For a full project with a CREATE sequence, the verifier checks a separate
 inventory for each profile. The theorem names and exported contracts are
@@ -34,7 +36,9 @@ Inspect their construction in [link_proof.py](../scripts/link_proof.py),
 [pool_project.py](../scripts/pool_project.py). The module list is a review
 boundary. Changes inside an existing module still need semantic review.
 
-## Statement and ABI review in the beta
+<a id="statement-and-abi-review-in-the-beta"></a>
+
+## Statement and ABI review
 
 The [verifier](../scripts/verify.py) constructs the requested Lean type locally.
 The [probe](DeliveryClosure.lean.in) checks that the result is a theorem in

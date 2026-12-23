@@ -24,7 +24,7 @@ The first Python command calculates four addresses for consecutive creations, li
 
 The package includes `link.hence`, ABI of three images, creation and execution programs, Lean-project and `manifest.json`. The `token` image is used for A, the `six` image is used by two independent contracts B and C. B and C have the same name, symbol and six decimal places. Their addresses, balances and permissions are independent. For A, the accuracy is 18. The initial issue of each coin is 10²⁴ of its own minimum units.
 
-| nonce | Copyright | Gas creation without access list in this example |
+| nonce | Contract | Gas creation without access list in this example |
 | --- | --- | ---: |
 | 0 | A | 231713 |
 | 1 | B | 231665 |
@@ -37,4 +37,4 @@ The package includes `link.hence`, ABI of three images, creation and execution p
 * [sequential](../../scripts/StableCreate.lean.in) connects the calculation of four addresses with the execution of constructors and the history of calls. The `applicable` terms list budgets, allowable goals, a limit on the caller when directly accessing the token, and a computable key sharing verification for that history. Proof involves free space for contracts and successive successful creation transactions from a given sender. Verifying signatures, including transactions in a block, and interfering with third-party programs between creations lie outside the boundaries of the model.
 * [LossOnTrade](../../Hence/Stable/CycleVolume.lean) reads from logs. On each continuous fragment with at least one exchange, traders pay more than they receive in at least one coin. The result states nothing about the course of the external oracle or the outcome of each individual user relative to the real model.
 
-For a full audit, use `python3 scripts/release.py --linked` along with your base imports. The self-launched linker rechecks the added modules using a basic proven design as an addiction. The individual packages depend on the relative path to it.
+To replay just this deployment, run `python3 scripts/check_linked.py --linked --only Stable`. The [linked research archive](Link.md#five-deployment-profiles) bundles the deployment and its proof dependencies at the [historical benchmark revision](../../bench/README.md#reproduce-the-historical-inputs).

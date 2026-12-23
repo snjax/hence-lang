@@ -6,7 +6,8 @@ import json
 import re
 import xml.etree.ElementTree as ET
 
-SITE = Path(__file__).resolve().parents[1] / "dist/site"
+ROOT = Path(__file__).resolve().parents[1]
+SITE = ROOT / "dist/site"
 
 
 class Page(HTMLParser):
@@ -16,6 +17,8 @@ class Page(HTMLParser):
         self.links, self.ids, self.meta = [], set(), {}
         self.title = self.canonical = ""
         self.in_title = False
+        self.releases = []
+        self.in_release = False
         self.lang = None
         self.dialog = self.search = False
         self.tags = []
@@ -36,6 +39,9 @@ class Page(HTMLParser):
             self.search = True
         if tag == "title" and not self.title:
             self.in_title = True
+        if tag == "a" and "tag" in a.get("class", "").split():
+            self.in_release = True
+            self.releases.append((a.get("href", ""), ""))
         if tag == "meta":
             self.meta[a.get("name") or a.get("property")] = a.get("content")
         if tag == "link" and a.get("rel") == "canonical":
@@ -51,10 +57,15 @@ class Page(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self.in_title = False
+        if tag == "a":
+            self.in_release = False
 
     def handle_data(self, data):
         if self.in_title:
             self.title += data.strip()
+        if self.in_release:
+            href, label = self.releases[-1]
+            self.releases[-1] = (href, label + data)
 
 
 def check():
@@ -87,9 +98,15 @@ def check():
         elif not (SITE/path).is_file() or not (SITE/path).resolve().is_relative_to(SITE):
             raise ValueError(f"Missing file: {route} -> {ref}")
 
+    version = json.loads((ROOT/"package.json").read_text())["version"]
+    if f"hence-lang-cli-{version}.tgz" not in (SITE/"docs/index.html").read_text():
+        raise ValueError("Installation guide does not reference the current CLI package")
     titles = set()
     for route, page in pages.items():
         meta = page.meta
+        releases = [(urljoin(page.canonical, href), label.strip()) for href, label in page.releases]
+        if releases != [(base + "docs/alpha/", version)]:
+            raise ValueError(f"Incorrect release link or version at /{route}")
         if page.lang != "en" or meta.get("og:locale") != "en_US":
             raise ValueError(f"Incorrect language at {route}")
         docs_controls = (page.dialog, page.search, "find" in page.ids, "hence-results" in page.ids,

@@ -12,7 +12,7 @@ The eight suites configured at clean revision `c3d15769` passed together. The [r
 
 At `eabb38cf`, the [Stable preflight](scripts/PoolSource.lean) compares the parsed model to a fixed declaration. The [image generator](scripts/pool_project.py) receives the links for Stable. The original [FullStable.hence](examples/pools/projects/FullStable.hence) passed preflight. Only one of six independent edits passed. This measures source acceptance only.
 
-| Edit to the original | Alpha preflight | Required observation after a fresh beta build |
+| Edit to the original | Preflight at `eabb38cf` | Required observation after a fresh beta build |
 |---|---|---|
 | Rename `scale` to `unitScale` | Accepted | Same ABI and behavior |
 | Rename entity `Coin` to `Asset` everywhere | Schema rejected | Same ABI and behavior |
@@ -31,7 +31,7 @@ lake env lean --run scripts/PoolSource.lean Stable 257 30 40 50 "$source_file" "
 rm "$variant"
 ```
 
-Start with the fee edit. Keep rejecting the old package when paired with the edited source. Derive the fee expression from the new source, compile it, prove `fee * k <= dy < (fee + 1) * k` for a positive denominator `k` and check actual transfers. Apply the same rule to a second pool. Extend to all six cases and one combined change. Require independent verification of every new package against its approved source. A change to a local name may reuse the same bytecode.
+Use the fee edit as a regression case. Keep rejecting the old package when paired with the edited source. Derive the fee expression from the new source, compile it, prove `fee * k <= dy < (fee + 1) * k` for a positive denominator `k` and check actual transfers. Apply the same rule to a second pool. Extend to all six cases and one combined change. Require independent verification of every new package against its approved source. A change to a local name may reuse the same bytecode.
 
 ### Measured Stable result
 
@@ -187,7 +187,7 @@ ThreePool requires [input admission](Hence/IR/Auto/Batch/JournalInputAudit.lean)
 
 The native Market, Market slices and linked ThreePool deliveries require [suffix independence](docs/conformance.md#trailing-calldata) on every complete static request. This covers 34 named Market methods and all 38 pool methods at equal frame gas. For [modified Market sources](Hence/IR/Auto/ServiceTail.lean) the verifier derives widths from each parsed endpoint and checks the bound target in the actual dispatcher. Market's remaining entry, `receive()`, has empty calldata. The [graph tests](tests/TailGraph.lean) exercise loops, shared return paths, omitted successors and a one-byte overread. This proof alone does not establish the expected behavior on short input.
 
-The [beta statement inventory](trusted/README.md#statement-and-abi-review-in-the-beta)
+The [beta statement inventory](trusted/README.md#statement-and-abi-review)
 checks 103 delivery and property profiles plus source-only issuance. Three
 pool deployment profiles use a separate inventory. A passing inventory
 check establishes which theorem was checked and which modules its statement

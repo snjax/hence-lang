@@ -26,14 +26,17 @@ OUTPUT = ROOT / "dist/site"
 MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 SECTIONS = {
     "Start here": {"docs/index.md": "First contract", "docs/language.md": "Language guide",
-                   "docs/cli.md": "CLI commands"},
+                   "docs/cli.md": "CLI commands", "docs/development.md": "Development workflow"},
     "Examples": {"docs/transfers.md": "Token transfers", "docs/pool.md": "AMM invariants",
                  "docs/no-arbitrage.md": "No-arbitrage proof",
                  "docs/amm.md": "Balancer and Bunny", "docs/incidents.md": "DeFi incidents",
                  "docs/fixed.md": "Calling a token",
                  "docs/flash-policy.md": "Flash loans"},
     "Verification": {"docs/reentrancy-guide.md": "Reentrancy", "docs/network.md": "Linked contracts",
-                     "docs/verification.md": "Proof coverage", "docs/gas.md": "Gas benchmarks"},
+                     "docs/verification.md": "Proof coverage", "docs/conformance.md": "Bytecode conformance",
+                     "docs/gas.md": "Gas benchmarks"},
+    "Release": {"docs/alpha.md": "Alpha release", "docs/status.md": "Supported profiles",
+                "docs/trust.md": "Trust assumptions"},
 }
 ANCHOR = re.compile(r'<a (?:id|name)="([\w-]+)"></a>')
 LAYOUT = (HERE / "layout.html").read_text()
@@ -278,9 +281,9 @@ def render(doc, docs, files, out, repo, revision, prefix):
 
 def build(out, base, repo, revision, with_cli=False):
     files = tracked()
+    version = json.loads((ROOT/"package.json").read_text())["version"]
     cli_url = None
     if with_cli:
-        version = json.loads((ROOT/"package.json").read_text())["version"]
         name = f"hence-lang-cli-{version}.tgz"
         package = ROOT/"dist"/name
         with package.open("rb") as archive:
@@ -291,6 +294,8 @@ def build(out, base, repo, revision, with_cli=False):
         dest.with_suffix(".tgz.sha256").write_text(f"{digest}  {name}\n")
         cli_url = base + dest.relative_to(out).as_posix()
     docs = load_docs(files, cli_url)
+    if docs["docs/alpha.md"].title != f"Hence {version}":
+        raise ValueError("Update docs/alpha.md for the release in package.json")
     check_examples(docs)
     order = list(docs)
     urls, search = [], []
@@ -305,7 +310,7 @@ def build(out, base, repo, revision, with_cli=False):
         html = fill(DOC_LAYOUT if path else HOME_LAYOUT, ROOT=prefix,
                     TITLE=escape(title), DESCRIPTION=escape(desc),
                     URL=escape(canonical), BASE=escape(base), BODY=body, KIND=kind, REPO=repo_link,
-                    THEME="#ffffff" if path else "#182fbd",
+                    THEME="#ffffff" if path else "#182fbd", VERSION=escape(version),
                     ACTIVE=' aria-current="page"' if path else "")
         folder = out / path
         folder.mkdir(parents=True, exist_ok=True)

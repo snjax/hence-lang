@@ -13,8 +13,8 @@ deploy V1 {
 }
 ```
 
-Run these from the checkout with the beta CLI or after copying the bundled
-examples with `hence examples`.
+Run these commands with the [alpha CLI](../../../docs/index.md#install-hence)
+from the repository root. In an empty directory, run `hence examples` first.
 
 ```sh
 pool=examples/pools/projects/FullStable.hence
@@ -113,7 +113,7 @@ The full form continues after the deployment block with `contract V1 { ... }`,
 pricing transition in [FullV1](FullV1.hence) reads as follows.
 
 ```
-transition exactInput(x: Nat, y: Nat, dx: Nat, minimum: Nat) {
+transition exactInput(x: UInt, y: UInt, dx: UInt, minimum: UInt) {
   require x > 0
   require minimum > 0
   let net = 997 * dx

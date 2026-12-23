@@ -12,7 +12,7 @@ With the installed CLI, copy the examples once with `hence examples`, then run
 hence prove examples/pools/projects/FullStable.hence --no-round-trip --out .work/Flow.lean
 ```
 
-Try changing `fee * 2500` to `fee * 2000` and rerun with a new output path.
+In a separate copy of the source, change `fee * 2500` to `fee * 2000` and rerun with a new output path. Keep the original file and `.work/Flow.lean` together for the package check below.
 Lean checks the edited specification. The theorem
 `Hence.SourceClaim.noRoundTrip` binds the input bytes to the model and proves
 [TokenFlow.NoRoundTrip](../Hence/DSL/TokenFlow.lean) for it. All finite

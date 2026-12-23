@@ -6,11 +6,11 @@ In the two release examples, the target statement links the approved source, ABI
 
 For [state publication](reentrancy.md), inspect `obligations`, `prefix_certificate`, `local_pair` and `attach` in [publication.py](../scripts/publication.py), including the pinned runtime bytes for callees. Include `Coherent`, `Linked`, `Reenters`, `Direct.graph`, `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Surface.StableReads`, `localOnly` and `Direct.clearOnly` when reviewing dependencies. The proof refers to the code listed in the catalog. The operator must ensure that the deployed network matches it.
 
-For [Token.hence](../examples/fixed/Token.hence), review the [source interpretation](../Hence/DSL/Fixed/Source.lean), [literal byte selection](../scripts/fixed_source.py) and [delivery target](../scripts/fixed_pair_certificate.py). The checked `Bound` proposition fixes the parser result, endpoints, events and typed errors. Lean checks that the [specializer](../Hence/DSL/Fixed/BookSource.lean) produced the declared endpoints. Review the account book interpretation itself, since that definition assigns meaning to the accepted equations. The history theorem assumes distinct storage keys for the pairs in scope and coverage of the pairs accessed.
+For the default account book build of [Token.hence](../examples/fixed/Token.hence), review the [source interpretation](../Hence/DSL/Fixed/Source.lean), [literal byte selection](../scripts/fixed_source.py) and [delivery target](../scripts/fixed_pair_certificate.py). The checked `Bound` proposition fixes the parser result, endpoints, events and typed errors. Lean checks that the [specializer](../Hence/DSL/Fixed/BookSource.lean) produced the declared endpoints. Review the account book interpretation itself, since that definition assigns meaning to the accepted equations. The history theorem assumes distinct storage keys for the pairs in scope and coverage of the pairs accessed. With `--engine auto`, [indexed storage](conformance.md#indexed-storage) instead limits allocation to 2^95 − 2 distinct spenders over the lifetime of the token.
 
 ## Checking the theorem you requested
 
-For the [covered beta profiles](../trusted/README.md#statement-and-abi-review-in-the-beta),
+For the [103 profiles covered in Alpha.3](../trusted/README.md),
 replay checks the exact theorem type, the module that supplied each claim
 and two dependency lists. One list covers the statement and the other
 covers the Lean code that emits the ABI. The verifier checks the actual
@@ -59,7 +59,7 @@ The [EVM check](../scripts/EVMClosure.lean) traverses dependencies of eight entr
 
 The [example audit](../trusted/AlphaClosure.lean.in) follows definition types and bodies, including constructors of inductive types, from the listed roots. It checks the [Hence module list](../trusted/roots.txt), skipping theorem bodies and non-Hence dependencies. A zero location indicates a generated declaration without source coordinates. Review the choice of roots, macro expansion and problem statement manually. The archive split includes the statement roots of the two reference examples and the source account book profile. For Exchange, ThreePool and other profiles, include their roots and inspect the assumptions about external contracts.
 
-For [full V1, Liquidity and Stable deployments](../trusted/README.md#pool-deployments-in-the-beta)
+For [full V1, Liquidity and Stable deployments](../trusted/README.md)
 with a CREATE sequence, both `build` and `verify` compare the dependencies
 of theorem statements and ABI exports against a module list for each profile.
 The replay count covers the generated Lean libraries. The dependency count
@@ -68,7 +68,7 @@ These counts measure different things.
 
 ## Trust modes
 
-Both release packages use kernel mode. For `Hence.Request.delivered`, the [verifier](../scripts/verify.py) permits the standard axioms `propext`, `Classical.choice` and `Quot.sound`. With `--trust native` you also trust native evaluation. With `--trust z3` or `--trust cvc5` you additionally trust the selected solver and its translation layer. Inspect the actual facts in `trust.json` or the adjacent report. See the [verifier policy](../scripts/auto_trust.py).
+The [Claim and Count reference packages](alpha.md#two-reference-contracts) use kernel mode. For `Hence.Request.delivered`, the [verifier](../scripts/verify.py) permits the standard axioms `propext`, `Classical.choice` and `Quot.sound`. With `--trust native` you also trust native evaluation. With `--trust z3` or `--trust cvc5` you additionally trust the selected solver and its translation layer. Inspect the actual facts in `trust.json` or the adjacent report. See the [verifier policy](../scripts/auto_trust.py).
 
 On Linux, `--trust native` can speed up Market, factory and ThreePool histories. Lake compiles [a fixed set of local evaluator modules](../scripts/native_replay.py) with the installed Lean and C toolchains. Only the verifier's generated `Request` loads these libraries. The delivery cannot select a library or supply code to this step. These builds trust the local toolchains and the Lake cache. The separate `leanchecker` run and the audit of native facts still apply.
 

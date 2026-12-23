@@ -111,29 +111,36 @@ Token calls by the pool occur as children of a pool call. Reverts and
 out-of-gas receipts are included. Replacing either asset with a different
 token implementation requires a new certificate.
 
-## Four deployment profiles
+## Five deployment profiles
 
 Run the fast input, relocation and mutation tests for V1, Liquidity,
 Stable and Flash with `python3 scripts/check_linked.py`. To generate all
-four packages and replay their Lean proofs, add `--linked`. Each profile
+five packages, including the [ERC-20 proxy](../tokens/README.md#update-erc-20),
+and replay their Lean proofs, add `--linked`. Each profile
 uses an independent deployment starting at nonce zero. The Anvil option
 requires the local benchmark toolchain and starts fresh chains.
 
 ```sh
+python3 bench/toolchain.py --only anvil
 python3 scripts/check_linked.py --linked --anvil
 python3 scripts/check_linked.py --linked --only V1
 python3 scripts/check_linked.py --check .work
 ```
 
 The output directories are `.work/LinkedV1`, `.work/LinkedLiquidity`,
-`.work/LinkedStable` and `.work/LinkedFlash`. An existing package is
+`.work/LinkedStable`, `.work/LinkedFlash` and `.work/LinkedTokenProxy`.
+An existing package is
 checked in a fresh Lean project without overwriting it. `--check DIR`
-expects those four directories inside `DIR` and never generates missing
+expects those five directories inside `DIR` and never generates missing
 packages. Each checker uses a copy of the submitted data and the proof
 templates from the local checkout. Use `--only` to narrow a full replay.
 
-The default release runs the fast linker tests. The extended archive
-also includes the four packages under `artifacts`, a SHA-256 digest for
+The historical [research archive](../../scripts/release.py) requires the
+[original benchmark inputs](../../bench/README.md#reproduce-the-historical-inputs).
+Run its packaging commands in that checkout. It runs the fast linker tests
+by default. See the [alpha distribution](../../docs/alpha.md) for its separate
+packaging and replay commands. With `--linked` the research archive
+includes all five packages under `artifacts`, a SHA-256 digest for
 each package tree and checksums for all files. Lake build caches and
 local package manifests are excluded from these deployment packages.
 

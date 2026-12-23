@@ -26,7 +26,7 @@ hence verify "$src" .work/Limits --qualify
 
 ### Specialized profiles
 
-The [multi-file engines](../scripts/hence.md#multi-file-protocols) have separate certificates. Market covers 34 named exchange methods and ETH reception. `market-factory` adds creation and registration. ThreePool covers 38 pool methods. `three-pool-linked` also checks the LP token and three asset instances. Review the required addresses, initial states, code images and key separation for each linked claim.
+The [multi-file engines](../scripts/hence.md#multi-file-protocols) have separate certificates. Market covers 34 named exchange methods and ETH reception. `market-factory` adds creation and registration. The default ThreePool specification has 38 pool methods. The [second indexed swap test](../scripts/test_three_pool_exchanges.py) certifies a 39-method variant. `three-pool-linked` also checks the LP token and three asset instances. Review the required addresses, initial states, code images and key separation for each linked claim.
 
 A journal can demonstrate that each pool entry succeeded at least once. It does not establish every possible interaction with external contracts or equivalence to the historical Uniswap V1 and Curve deployments. [Flash loans](flash-policy.md#what-the-proof-covers), [library placement](../scripts/hence.md#inline-and-linked-prices) and [upgrades](../scripts/hence.md#upgrades-without-data-migration) also have specific proof obligations.
 

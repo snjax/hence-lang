@@ -2,7 +2,7 @@
 
 To locally check for full deployment, select [three creations at Anvil addresses](create.md). Below is the option with the dependency addresses.
 
-[Script](allowance.json) specifies the borrower’s permission, two transfers from the issuer, and a list of orders in the base units of the token. Each `amounts` element initiates one application. Zero sums, lack of liquidity, permits or funds for fee give a revert with preservation of the state. The sum of the two replenishments must be included in the `10^24` release. All allowance values from zero to `2^256 − 1` inclusive are allowed. The latter means an indefinite allowance with an unchanged balance.
+[Script](allowance.json) specifies the borrower’s permission, two transfers from the issuer, and a list of orders in the base units of the token. Each `amounts` element initiates one application. Zero sums, lack of liquidity, permits or funds for fee give a revert with preservation of the state. The sum of the two replenishments must be included in the `10^24` release. All allowance values from zero to `2^256 − 1` inclusive are allowed. The maximum value gives unlimited approval. Transfers still change balances and leave this allowance intact.
 
 ```sh
 lake build Hence.Flash.Allowance.Anvil

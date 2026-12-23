@@ -1,6 +1,8 @@
 # Gas benchmarks
 
-Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For the [alpha token](#token-transfers), Solar cost 50,572 gas less than Hence. The [beta token](#tokenhence-on-cancun) saved 11,450 gas against Solar on the same workload.
+Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For the [Alpha.2 token](#token-transfers), Solar cost 50,572 gas less than Hence. The [Token.hence account book](#tokenhence-on-cancun) saved 11,450 gas against Solar on the same workload.
+
+These tables use archived Cancun receipts. The [Alpha.3 checks](../ALPHA.3.md#results-at-the-alpha-freeze) did not rerun every workload. Neither token comparison measures [indexed Auto](cli.md#check-an-indexed-token).
 
 ## Pool and two tokens
 
@@ -58,7 +60,7 @@ The [token](../examples/fixed/Token.lean) has a fixed supply, six methods and tw
 
 ### Token.hence on Cancun
 
-The beta [source book](../examples/fixed/Token.hence) has the same six methods. The default compiler uses [cold storage estimates](fixed.md#optimizing-for-a-workload) to choose a shortcut for zero transfers while preserving the event. It receives neither history. The strict history includes seven zero transfers. The positive history changes each of these amounts to one.
+The [account book](../examples/fixed/Token.hence) has the same six methods. The default compiler uses [cold storage estimates](fixed.md#optimizing-for-a-workload) to choose a shortcut for zero transfers while preserving the event. It receives neither history. The strict history includes seven zero transfers. The positive history changes each of these amounts to one.
 
 <!-- book -->
 | Gas | Default | `--expected-calls 0` | Best Solar |
@@ -107,7 +109,7 @@ Compare individual calls in [Default](../bench/results/token_compilers/book/rece
 
 ## Eight workloads
 
-In the alpha comparison, Hence has the lowest combined cost in seven workloads. All seven are related AMM examples. Solar wins the standalone token workload. Compare columns within a row. Only the last workload includes deployment of both external tokens.
+In the archived comparison, Hence has the lowest combined cost in seven workloads. All seven are related AMM examples. Solar wins the standalone token workload. Compare columns within a row. Only the last workload includes deployment of both external tokens.
 
 The seven standalone workloads record source hashes that match the [alpha contracts at ae9fb558](https://github.com/snjax/hence-lang/tree/ae9fb55879bcf7b03813a0e9868c35c68635e42b/examples/fixed). The example links below open the current sources, which reflect the namespace change from `FormalEVM` to `Hence` and the move from `Nat` to `UInt` for arithmetic.
 
@@ -179,10 +181,10 @@ python3 -B bench/toolchain.py
 python3 -B bench/beta_performance.py .work/beta-gas
 ```
 
-The [runner](../bench/beta_performance.py) builds fresh beta packages and checks the Anvil measurements against the archive. For each of Strict and Positive it writes a Lean proof and native trust report under `alpha/` for `v00` and under `token/` for Default and 57 external images. `PoolHeld.lean` covers 12 pool combinations including the shared PoolLeanOps image. To run just the two alpha token checks after installing the tools, use `python3 -B bench/beta_performance.py --alpha-token .work/alpha-token`.
+The [runner](../bench/beta_performance.py) builds fresh packages from your checkout and checks the Anvil measurements against the archive. For each of Strict and Positive it writes a Lean proof and native trust report under `alpha/` for `v00` and under `token/` for Default and 57 external images. `PoolHeld.lean` covers 12 pool combinations including the shared PoolLeanOps image. To run just the two alpha token checks after installing the tools, use `python3 -B bench/beta_performance.py --alpha-token .work/alpha-token`.
 
 [ProjectReplay](../Hence/IR/Auto/Batch/ProjectReplay.lean) checks creation, runtime code, status, return data, logs, nested calls and refunded gas for each transaction. It uses `native_decide`, supplied deployment addresses and valid zero-value envelopes. Sender nonces and ETH settlement are outside this check. Anvil also checks logical state observations between transactions.
 
-To repeat the earlier alpha token run, use `python3 -B bench/token_compilers.py --write --output .work/token-gas` and compare `.work/token-gas/strict/gas.tsv` with the [recorded receipts](../bench/results/token_compilers/strict/gas.tsv). The generated `minima.tsv` can switch builds between transactions. Use `settings.tsv` to select a single build for comparison.
+To repeat the earlier token benchmark, use `python3 -B bench/token_compilers.py --write --output .work/token-gas` and compare `.work/token-gas/strict/gas.tsv` with the [recorded receipts](../bench/results/token_compilers/strict/gas.tsv). The generated `minima.tsv` can switch builds between transactions. Use `settings.tsv` to select a single build for comparison.
 
 The ranking depends on the transaction mix and optimizer settings. For instance, Solar's call-optimized build beats PoolLeanOps on 31 of 62 individual calls. The measurements cover these histories only. See [what the proof covers](verification.md) for the separate guarantees about bytecode behavior.

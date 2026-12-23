@@ -6,7 +6,7 @@ Hence is a declarative language for the EVM. Write a machine-readable whitepaper
 
 [Quickstart](docs/index.md) · [Prove no profitable round trip](docs/no-arbitrage.md) · [Balancer and PancakeBunny](docs/amm.md) · [Build the website](website/README.md)
 
-**[0.1.0-alpha.3](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
+**[0.1.0-alpha.3](docs/alpha.md)** · [Tagged downloads](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3) · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
 
 This research alpha targets Lean 4.35.0 and a subset of Cancun. It is intended for local experiments. Review the [architecture](ARCHITECTURE.md), [DSL](Hence/DSL/README.md) and [benchmarks](bench/results/README.md) before evaluating the guarantees. Contracts handling real assets need an independent audit.
 
@@ -20,12 +20,12 @@ Run `python3 scripts/check_evm_closure.py` to compare both lists against the Lea
 
 ## Quickstart
 
-On Linux x86-64 with glibc, install Node.js 18+ with npm and [Elan](https://lean-lang.org/install/). The [npm package](npm/README.md) includes the generator and both solvers. Elan downloads the [pinned Lean and Lake toolchain](lean-toolchain) on first use.
+On Linux x86-64 with glibc 2.27 or later, install Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). The [npm package](npm/README.md) includes the generator and both solvers. Elan downloads the [pinned Lean and Lake toolchain](lean-toolchain) on first use.
 
 For the prebuilt CLI, use the [npm install command](https://hence-lang.org/docs/#install-hence). To build the CLI from this repository and try the included contract, run
 
 ```sh
-git clone https://github.com/snjax/hence-lang.git
+git clone --branch v0.1.0-alpha.3 https://github.com/snjax/hence-lang.git
 cd hence-lang
 npm install --global .
 hence --version
@@ -34,7 +34,7 @@ hence build examples/auto/Claim.hence .work/Claim --engine auto
 hence verify examples/auto/Claim.hence .work/Claim --engine auto
 ```
 
-With the prebuilt archive, run `npm install --global ./hence-lang-cli-0.1.0-alpha.3.tgz` instead of installing from Git. Run `hence examples` in a new directory before trying the same commands. The CLI needs no system Python, pip or virtual environment. Python commands elsewhere in this repository are for engine development, benchmarks and specialized tests.
+For the prebuilt package, [verify its checksum](docs/alpha.md#install-the-tagged-cli) and run `npm install --global --offline --ignore-scripts ./hence-lang-cli-0.1.0-alpha.3.tgz`. Run `hence examples` in a new directory before trying the same commands. The CLI needs no system Python, pip or virtual environment. Python commands elsewhere in this repository are for engine development, benchmarks and specialized tests.
 
 [Claim](examples/auto/Claim.hence) starts with 10,000 units. For a nonzero claim with `pay == true`, `redeem` debits the reserve and emits `Sent` or reverts with `Insufficient(amount)`.
 
@@ -42,7 +42,7 @@ With the prebuilt archive, run `npm install --global ./hence-lang-cli-0.1.0-alph
 * `build` generates and verifies the `AutoProof.lean` proof. `.work/Claim` contains creation and execution bytes, `abi.json`, compilation plan, source copy and manifest.
 * `verify` rechecks the package against the source you approved. Even a whitespace change requires a rebuild.
 
-By default Lean checks the proof in the kernel. The [trust flags](scripts/hence.md#solver-trust) permit native evaluation, Z3 or cvc5. The verifier records actual dependencies in `trust.json`. Use `prove` for [model properties](scripts/hence.md#model-property) and add `--package` to connect supported properties to bytecode calls. The `upgrade` command checks [state compatibility](scripts/hence.md#upgrades-without-data-migration).
+By default Lean checks the proof in the kernel. The [trust flags](scripts/hence.md#solver-trust) permit native evaluation, Z3 or cvc5. With an explicit trust mode, inspect the recorded dependencies in `trust.json` or the adjacent trust report. Use `prove` for [model properties](scripts/hence.md#model-property) and add `--package` to connect supported properties to bytecode calls. The `upgrade` command checks [state compatibility](scripts/hence.md#upgrades-without-data-migration).
 
 ## Examples and certificate scope
 
@@ -80,7 +80,7 @@ The [`market-factory` profile](examples/historical/Factory.md) builds the factor
 
 The [market-slices profile](scripts/hence.md#multi-file-protocols) supports [fee changes](Hence/DSL/Exchange/Fee.lean) in both price formulas, changes to conditions in `ExchangeActions.hence` and edits to two [imported modules](Hence/DSL/Exchange/Sources.lean) that preserve their model. It rebuilds bytecode and checks [storage history](Hence/Market/TotalHistory.lean) from deployment. With `--replay`, the [two-pool proof](Hence/Market/Network.lean) links five deployments. Alternating calls require preservation of slots on successful entry from another pool. The [activation proof](Hence/IR/Auto/ServiceActivation.lean) derives the address from sender and nonce and accounts for deployment, payments, rollback and transaction boundaries. Twelve local methods are independent of peer code. Four quotes require [token code checks on entry](Hence/Market/InputCoverage.lean). The [prover](Hence/World/CodeProbe.lean) can compute dynamic targets for a concrete state and request. Symbolic inputs require evidence about reachable code and exclusion of precompiles. For all 35 entry points, the verifier checks exact return bytes and `Program.admits` on success. Share issuance and redemption also check [calculations using actual responses](Hence/Market/LiquidityReturn.lean). The [gas proof](Hence/Market/FrameGas.lean) starts at the first instruction and covers the recorded history, blocked entry and rejected inputs. It includes 12 local methods, [four quotes](Hence/IR/Auto/ServiceQuoteGas.lean), [nine direct swaps](Hence/IR/Auto/ServiceTradeFrame.lean) including `receive()`, [eight routes through another pool](Hence/IR/Auto/ServiceRouteCosts.lean) and [both share operations](Hence/IR/Auto/ServiceLiquidityFrame.lean). Under the [stated conditions](scripts/hence.md#multi-file-protocols), supported execution in a writable frame returns data or performs an empty revert. Gas bounds for unknown external costs can exceed the block limit.
 
-[Curve 3pool](examples/historical/ThreePool.md) has 38 methods, two [compiled formulas](examples/checked/solvers/README.md) and a separate [LP token](examples/historical/CurveLP.hence). The [lifetime certificate](Hence/ThreePool/Lifetime.lean) covers fresh deployment and sequences of supported direct calls to all 38 methods. It checks dispatch, exact initial storage, method preconditions, failure data and rollback. An [external code certificate](Hence/ThreePool/External.lean) derives the existence of outcomes, including failures, from bytecode checks at the four constructor addresses. The [linked proof](Hence/ThreePool/Linked.lean) checks nested frames, including reverted branches. Each method has a sufficient gas bound. Methods with external calls require a successful DSL prediction and assumptions about installed token contracts. The proof covers this project's bytes. Equivalence to every historical entry point remains open.
+The default [Curve 3pool specification](examples/historical/ThreePool.md) has 38 methods, two [compiled formulas](examples/checked/solvers/README.md) and a separate [LP token](examples/historical/CurveLP.hence). The [lifetime certificate](Hence/ThreePool/Lifetime.lean) covers fresh deployment and sequences of supported direct calls to all 38 methods. It checks dispatch, exact initial storage, method preconditions, failure data and rollback. An [external code certificate](Hence/ThreePool/External.lean) derives the existence of outcomes, including failures, from bytecode checks at the four constructor addresses. The [linked proof](Hence/ThreePool/Linked.lean) checks nested frames, including reverted branches. Each method has a sufficient gas bound. Methods with external calls require a successful DSL prediction and assumptions about installed token contracts. The [39-method variant](scripts/test_three_pool_exchanges.py) adds a second indexed swap. The proofs cover this project's bytes. Equivalence to every historical entry point remains open.
 
 ## Pure formulas
 
@@ -186,7 +186,7 @@ python3 scripts/quota.py build --policy reporting --creator 0x201 --proxy 0x300 
 python3 scripts/quota.py verify --policy reporting --creator 0x201 --proxy 0x300 --first 0x401 --second 0x402 --out .work/quota
 ```
 
-All addresses share the [reference definitions](Hence/DSL/Contracts). The linker generates a `link` declaration and proof for specific bytes. Run `python3 scripts/check_linked.py --linked --anvil` to build, verify and execute V1, Liquidity, Stable, Flash and [upgradeable ERC-20](examples/tokens/README.md#proxy) packages locally. Use `python3 scripts/release.py --linked` to package all five.
+All addresses share the [reference definitions](Hence/DSL/Contracts). The linker generates a `link` declaration and proof for specific bytes. Run `python3 scripts/check_linked.py --linked --anvil` to build, verify and execute V1, Liquidity, Stable, Flash and [upgradeable ERC-20](examples/tokens/README.md#proxy) packages locally. See [research packaging](#research-suite-and-local-packaging) for the requirements of the older linked archive.
 
 ## Boundaries of trust
 
@@ -204,7 +204,9 @@ For the distributed CLI and the source archive with Claim and Count, follow the 
 
 ## Research suite and local packaging
 
-Building the archive also requires Git, GNU tar and sha256sum. For [compiler checks in isolation](scripts/hence.md#reproduction-of-compiler-verification), run `python3 scripts/release.py --trusted --compiler-only` with both SMT solvers installed. This checks selected examples and a composite client. The following commands cover the full research project.
+For alpha.3, use the [split archive procedure](docs/alpha.md#build-an-archive-from-git) and the [release checks](ALPHA.3.md#release-checks). The published source archive includes verified packages for Claim and Count.
+
+The separate research tools require Git, GNU tar and sha256sum. For [compiler checks in isolation](scripts/hence.md#reproduction-of-compiler-verification), run `python3 scripts/release.py --trusted --compiler-only` with both SMT solvers installed. This checks selected examples and a composite client. Full research packaging, including `--linked`, compares sources against [archived benchmark inputs](bench/README.md). These inputs predate the move to `UInt`. On the alpha.3 sources the offline comparison fails. The following commands document the historical workflow.
 
 Prepare the local cache with `python3 bench/toolchain.py`. Release scripts copy Anvil from `.work/bench` to a temporary directory and check its SHA-256 against `bench/toolchain.py` at the selected commit. Setting `FIXED_ANVIL=1` adds checks for solc, Solar and Lithe. Binaries stay outside the archive. The `--compiler-only` mode skips this cache.
 

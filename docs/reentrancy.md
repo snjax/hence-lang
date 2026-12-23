@@ -111,6 +111,7 @@ Selective access supports direct scalar getters alongside methods that store an 
 From the repository root, with the pinned version of Lean installed, run the following commands.
 
 ```sh
+export PATH="$PWD/bin:$PATH"
 hence explain examples/fixed/Settlement.lean --engine fixed
 hence build examples/fixed/Token.lean .work/local-token --trust native --engine fixed
 hence verify examples/fixed/Token.lean .work/local-token --trust native --engine fixed
@@ -134,8 +135,8 @@ The [Cancun test](../scripts/test_publication_anvil.py) compares two builds of S
 
 | Build | Creation bytes | Runtime bytes | Deployment | First record(8) | settled() |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Fixed | 157 | 112 | 100429 | 48527 | 23345 |
-| CEI | 148 | 103 | 98473 | 48206 | 23230 |
+| Fixed with `--guarded` | 157 | 112 | 100429 | 48527 | 23345 |
+| Fixed with publication (default for Settlement) | 148 | 103 | 98473 | 48206 | 23230 |
 
 For `OracleCache`, the same `asset()` request is measured in a separate transaction. Checks on other branches increase runtime by 6 bytes. In this scenario, the savings cover the cost of deploying after 11 reads. The frequency of calls to other methods also affects the outcome.
 
@@ -146,7 +147,7 @@ For `OracleCache`, the same `asset()` request is measured in a separate transact
 
 The gas benchmark excludes callbacks. A separate observer tests both `PublishPair` fields, makes a nested update, then confirms or rejects the operation. Another test checks call order and failure at either of two calls to the same callee.
 
-In the [Anvil test](../scripts/test_publication_anvil.py), the same observer reenters both versions of `Settlement`. The lock rejects both reads and writes. With publication the observer reads 8 and writes 9. The value remains 9 after return. For `PublishPair`, the test covers all four ordered combinations of `publish` and `reverse` and both getters in each mode. Publication takes 272 runtime bytes versus 271 for Fixed. With the same target returning `true`, deployment costs 135017 versus 134813 gas. The first `publish(17,19)` drops from 70795 to 70461 gas, saving more than the extra 204 gas at deployment.
+In the [Anvil test](../scripts/test_publication_anvil.py), the same observer reenters both versions of `Settlement`. The lock rejects both reads and writes. With publication the observer reads 8 and writes 9. The value remains 9 after return. For `PublishPair`, the test covers all four ordered combinations of `publish` and `reverse` and both getters in each mode. The recorded `PublishPair` images use 272 runtime bytes with publication and 271 with `--guarded`. With the same target returning `true`, deployment costs 135017 versus 134813 gas. The first `publish(17,19)` drops from 70795 to 70461 gas, saving more than the extra 204 gas at deployment.
 
 For `Token`, `STATICCALL` to `totalSupply()` returns the initial supply. A zero-value self-transfer with identical sender and arguments succeeds via `CALL` and fails via `STATICCALL`.
 

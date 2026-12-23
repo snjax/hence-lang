@@ -2,6 +2,17 @@
 
 The [release guide](docs/alpha.md) covers installation, archive checks and migration. This snapshot targets Lean 4.35.0 and a subset of Cancun. It is for local evaluation. The [beta acceptance plan](BETA.md) remains open.
 
+## Published files
+
+The [annotated tag `v0.1.0-alpha.3`](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3) points to [`912d61c751a25fac022f66fb3039d379e2fd838e`](https://github.com/snjax/hence-lang/commit/912d61c751a25fac022f66fb3039d379e2fd838e). Confirm the commit with `git rev-parse 'v0.1.0-alpha.3^{commit}'` in a checkout containing the tag. The source archive records this revision in `alpha.json`.
+
+| GitHub release asset | SHA-256 |
+| --- | --- |
+| `hence-0.1.0-alpha.3.tar.gz` | `a968cad6fd71675c2b1cbc6e68ecbafa5f8bebbf422d97eb6917bc61a5225a90` |
+| `hence-lang-cli-0.1.0-alpha.3.tgz` | `f015893ce643736ae49fb3c58d9bd347b1da86de55365bf0c22604f9c1e9b210` |
+
+Use each matching `.sha256` file with `sha256sum -c` as shown in the [release guide](docs/alpha.md). GitHub Pages [rebuilds the CLI](website/README.md#github-pages) from the published branch. A different npm packer can change the archive digest even when all members have identical contents. Use the tagged downloads for exact reproduction. Documentation corrections on `main` leave the published archives and tag unchanged.
+
 ## What a reviewer can reproduce
 
 Start with a specification obtained independently of the generated package. Run the [indexed token example](docs/cli.md#check-an-indexed-token) to separate three questions.
@@ -67,6 +78,6 @@ The last code change for this release was [`931ad411`](https://github.com/snjax/
 
 ## Evidence still needed for beta
 
-The [eight-suite baseline](bench/results/beta_c3d15769.json) belongs to an earlier revision. Gas tables also preserve their original inputs and comparator versions. Do not combine those results with alpha.3 checks to claim a beta pass.
+The [eight-suite baseline](bench/results/beta_c3d15769.json) belongs to an earlier revision. Gas tables also preserve their original inputs and comparator versions. The [eleven-profile report](bench/README.md#reproduce-the-historical-inputs) and [account benchmarks](bench/accounts.md#how-to-repeat-measurements) use the earlier `Nat` spelling. Their offline checks pass at `accd5113` and reject the changed sources in alpha.3. Do not combine those results with alpha.3 checks to claim a beta pass.
 
-The next candidate needs a clean run of the ten [current suites](untrusted/beta_ci.py) on one revision, with one CLI digest for the installed checks. This includes fresh gas measurements, the linked suite, historical edits and a third independent pair. The [beta plan](BETA.md) records the acceptance criteria and reproduction commands. Broader EVM coverage, production deployment assumptions and independent audits remain separate work.
+The next candidate needs a clean run of the ten [current suites](untrusted/beta_ci.py) on one revision, with one CLI digest for the installed checks. This includes fresh gas measurements, the linked suite, historical edits and a repeat of the [third independent pair](tests/auto/holdout-3/README.md), which passed separately with the CLI built at `3de372ba`. The [beta plan](BETA.md) records the acceptance criteria and reproduction commands. Broader EVM coverage, production deployment assumptions and independent audits remain separate work.

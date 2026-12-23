@@ -4,7 +4,7 @@
 
 ## Launch
 
-Run the root repository around the project, you need two new directories to build, and you need the free `PoolUpgrade.lean` file names and `PoolUpgrade.lean.trust.json` report names to output the proof.
+Run from the repository root with two fresh package paths and unused paths for the proof and its `.trust.json` report.
 
 ```sh
 hence build examples/fixed/Pool.json .work/pool-old --engine project --trust native
@@ -21,7 +21,7 @@ Manifestoes and all their source must come from a trusted place outside of packa
 
 * For the client, the exact bytes of creation and execution of both versions, the original ABI and the results of previous methods are checked with the same request and responses from external contracts. Comparisons include failures and events. The gas cost may change.
 * When you replace the code at the transaction boundary, the state, the full set of balances, allowances, invariant and role bindings are saved. For each role, the address, the list of required methods and bytes of the creation and execution of the token match. The constructor of the second version is not called again.
-* For the new `Nat` field, you can take a pre-announced zero slot. For example, after the last `state` in the first version, specify `reserve 2`, and in the second add `state fee : Nat` and reduce the reserve to `reserve 1`. The scalar fields and reserve are physically located in front of the balance. `PairHistory.Reserved` guarantees zero contents for each backup slot for any relevant storage model. `ReservedTransition` checks that all added fields are zero, and after any changes in these fields, the projection into the old model retains the roles. Shift of the table, rearrangement of old fields and expansion without reserve are deflected.
+* For a new `UInt` field, you can take a pre-announced zero slot. For example, after the last `state` in the first version, specify `reserve 2`, and in the second add `state fee : UInt` and reduce the reserve to `reserve 1`. The scalar fields and reserve are physically located in front of the balance. `PairHistory.Reserved` guarantees zero contents for each backup slot for any relevant storage model. `ReservedTransition` checks that all added fields are zero, and after any changes in these fields, the projection into the old model retains the roles. Shift of the table, rearrangement of old fields and expansion without reserve are deflected.
 * The `PairScope.Both` test uses a common set of queries for both versions. Actual access to the table must be placed in the covered keys. Without a given set, a separate key sharing condition is required.
 
 In each mode, [`ProjectNetwork.continuation`](../Hence/IR/Auto/Batch/ProjectContinuation.lean) connects the deployment to the entire client history. Addresses and parameters of constructors can be selected arbitrarily when executing `ProjectSymbolic.Valid`, matching roles and selecting these addresses by the client constructor (`Selects`). Each of the two finite query sequences requires successful `ServiceRoots.admission` validation. The second sequence begins immediately after the code is replaced. Storage, ETH, address counters and the code of the remaining contracts are stored at the time of replacement.

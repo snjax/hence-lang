@@ -38,3 +38,5 @@ hence verify "$src" "$out" --engine fixed --guarded --trust native
 ```
 
 A full guard blocks reads and writes while held. In a [flash loan](flash-policy.md), an explicit callback phase instead permits the named borrower to invoke the repayment handler. Neither policy protects data that another contract exposes independently.
+
+See [Reentrancy and state visibility](reentrancy.md) for the execution model, compiler rules and reproducible callback tests.

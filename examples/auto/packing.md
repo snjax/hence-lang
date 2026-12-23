@@ -1,8 +1,8 @@
 # Two bounded fields in one EVM slot
 
-The `--pack` option of the `auto` engine includes searching for pairs among the scalar `Nat`. For each field, the compiler extracts boundaries from explicit invariants of the form `x <= limit`, `x < limit`, `threshold <= x`, `threshold < x`, or equality with a number. The lower limit is zero by default. Packaging requires finite upper bounds and a constructor with fixed initial values. If there is no suitable pair, the build with this option will end with a diagnosis.
+With `--pack`, the `auto` engine looks for pairs of scalar `UInt` fields that fit in one storage word. For each field, the compiler extracts boundaries from explicit invariants of the form `x <= limit`, `x < limit`, `threshold <= x`, `threshold < x`, or equality with a number. The lower limit is zero by default. Packaging requires finite upper bounds and a constructor with fixed initial values. If there is no suitable pair, the build with this option will end with a diagnosis.
 
-For example, [Rate](curves/Rate.hence) takes `rate` out of the confines to the particular. There are two fields left. Both do not exceed `2^112 - 1`, and `units` is always positive.
+In [Rate](curves/Rate.hence), the invariants determine `rate = budget / units` with integer division. The compiler stores only `budget` and `units`, both bounded by `2^112 - 1`. `units` starts at one and stays positive.
 
 ```sh
 hence build examples/auto/curves/Rate.hence .work/PackedRate --engine auto --pack
@@ -49,7 +49,7 @@ The table shows [test results](../../scripts/test_auto_select.py). Each cell con
 
 ## Update
 
-`--layout-from` fixes the numbers of occupied slots, pair composition, bit size and offset. Advertising permutation is permissible. If the boundaries of the new version go beyond the available range, the build stops. Changing the boundary within the range still requires proof of state compatibility. For the new version, specify only `--layout-from .work/PackedRate`. It is impossible to search for pairs again with a compatible update.
+`--layout-from` fixes the numbers of occupied slots, pair composition, bit size and offset. Fields can be reordered. If the boundaries of the new version go beyond the available range, the build stops. Changing the boundary within the range still requires proof of state compatibility. For the new version, specify only `--layout-from .work/PackedRate`. It is impossible to search for pairs again with a compatible update.
 
 ```sh
 hence build RateV2.hence .work/PackedRateV2 --layout-from .work/PackedRate

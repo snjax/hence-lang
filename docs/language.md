@@ -4,7 +4,7 @@ Write a machine-readable whitepaper for your protocol. Define the state, public 
 
 An AI agent can generate and optimize the implementation. The verifier checks the resulting bytes against the same specification. A new build can reuse the economic proofs as long as it meets the same assumptions and preserves the observations they rely on.
 
-Start with a `.hence` file and the Auto profile for local state. Use [Fixed](fixed.md) for external calls. Fixed contracts live in Lean files and have a different syntax. The examples below use Auto.
+Start with a `.hence` file and the Auto profile for local state. Use [Fixed](fixed.md) for external calls. Its general interface embeds contracts in Lean. The [account book](fixed.md#building-the-token-from-a-specification) also accepts a `.hence` specification. The examples below use Auto.
 
 ## State and values
 
@@ -297,4 +297,4 @@ In [ExactOut](amm.md#exactout-in-hence) two one-word arguments can produce a two
 
 Auto currently supports up to seven input words, including static pairs. Pair annotations apply to external inputs only. The compiler can assign a pair and compare it with another pair or a stored value using `<`, `<=`, `>` and `>=`. For two one-word factors it can store the full product or round the quotient up for `min ?` and down for `max ?`. Other operations, such as multiplying two 512-bit inputs, can fail to compile. A failed proof prevents publication.
 
-For a result that needs division, state the whole acceptable interval. A one-sided lower bound leaves the compiler free to charge too much. See the [swap pricing example](pool.md#swaps-at-fixed-supply).
+For a result that needs division, a lower bound alone allows overcharging and can leave `= ?` ambiguous. Use `= min ?` for the least admissible charge or give both bounds explicitly. See the [swap pricing example](pool.md#swaps-at-fixed-supply).

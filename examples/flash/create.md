@@ -11,7 +11,7 @@ python3 bench/flash_create.py examples/flash/FullFlash.hence --bundle .work/Flas
 In `deploy Flash`, you can change the permission to write off `allowance`, the initial balances `pool` and `borrower`, and the sequence of the requested amounts `amounts`. The total replenishment is limited to the issue of the token. The parser accepts up to 128 applications and a file up to 4096 bytes. The specialization supports the specified addresses and logic of both contracts. For example, replacing the fee divider would require other proof of implementation. For the names of local variables and parentheses, the match of the resulting expression tree is important.
 
 ```text
-callback flash.repay(amount: Nat) {
+callback flash.repay(amount: UInt) {
   require call asset.transferFrom(msg.sender, lender, amount)
   return true
 }
@@ -19,7 +19,7 @@ callback flash.repay(amount: Nat) {
 require call borrower.onFlash(amount, fee) during flash
 ```
 
-The only allowed reverse action of [during this phase](../../docs/flash-policy.md) is `repay` from the current borrower. He can pay the fee and fee with two calls. Reading `feesPaid`, the new `loan`, and attempting to call from another address when blocked are terminated without changing the state, returned data, or child calls. [WindowSpec](../../scripts/FlashWindow.lean.in) proves this for nested calls of any completed history in the execution model, including cancelled branches. For this property, the lender needs ABI external recipient. For the supplied `FlashClient`, it is further verified that a successful callback has the powers of a lender. The specific history of loans from this client is checked separately.
+During the [flash phase](../../docs/flash-policy.md), only the active borrower can call `repay` in a non-static frame. `FlashClient` returns principal and fee in two calls. The lender closes the phase for each token transfer. Calls to `feesPaid`, nested `loan` calls and unauthorized repayments fail without changing state or making child calls. [WindowSpec](../../scripts/FlashWindow.lean.in) covers nested entries in completed histories, including branches that revert. The entry policy uses only the borrower ABI. The supplied client also checks that `onFlash` comes from the lender.
 
 [Parser Lean](../../Hence/DSL/FlashSource.lean) reads bytes as data. The `delivered` theorem associates the same bytes with parameters, full declarations of both contracts, and reading protection. In the `.work/FlashCreate` directory, there will be `project.hence`, six hex files, `scenario.json` receipts and the `LandedFlash.lean` theorem. The optional `--project` retains a separate Lake design. `--check` mode checks each file against newly created trusted sources and runs Lean and `leanchecker`. The code from the presented folder is not executed. For the third team, you need an [local Anvil](../../bench/README.md).
 

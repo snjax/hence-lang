@@ -13,7 +13,7 @@ transition move(src: Account, dst: Account, value: UInt) {
 }
 ```
 
-`let` indicates the value when entering the method. `?` leaves a change in the sender balance for output from invariant `sum(Account.balance) = supply`. When transferred to the same account, the balance is maintained. In `transfer`, the sender is derived from `Account(msg.sender)`. In `transferFrom`, the method checks the owner's allowance for the caller and reduces the final allowance at a non-zero sum.
+`let` indicates the value when entering the method. `?` leaves a change in the sender balance for output from invariant `sum(Account.balance) = supply`. When transferred to the same account, the balance is maintained. In `transfer`, the sender is derived from `Account(msg.sender)`. `transferFrom` checks the owner's allowance for the caller and subtracts the amount from any finite allowance. Unlimited approval stays unchanged.
 
 [StableB.hence](StableB.hence) shows a shortened form with four parameters of the library contract.
 
@@ -64,7 +64,7 @@ With `--stable`, the build further tests the `Hence.Stable.Creation.checkedStabl
 ## Profile boundaries
 
 * The input file is limited to 4096 bytes of ASCII. Use the form and order of the ads from the corresponding example. Local variables, arguments, and internal transitions can be renamed. For example, write `value <= available` instead of `available >= value`. The compiler requires equality of the operation tree of the verified implementation after name allowance and transition disclosure. For fees from transfers or changes in the order of inspections, another certificate will be required.
-* The contract name starts with a capital Latin letter, then Latin letters, numbers and accents are allowed, use the free name in the library namespace.
+* Choose an unused contract name in the library namespace. Start with an uppercase Latin letter and use only Latin letters, digits and underscores.
 * `name` takes 1–12 characters from Latin letters, numbers, space, dot, hyphen, and underline. `symbol` contains 1–3 Latin letters or numbers. `decimals` is in the 0–255 range.
 * A decimal number or degree of `10^24` is permissible for emission. In abbreviated form, the base can contain up to 25 digits, an indicator up to 2 digits. The result is strictly between zero and 2⁸⁰. Integration with the current Stable requires 10²⁴ and 6 characters.
 * The fixed width of PUSH stores the transition addresses. The compiler specializes existing proofs for new constants and installation price. This gives the same code sizes for short and long values. For smaller constants, PUSH can still be shortened. Verification of each package reassembles specialized modules. Changing the transitions themselves will require an expansion of the profile.
@@ -88,8 +88,8 @@ For [OpenToken](OpenToken.hence) and [OpenTwo](OpenTwo.hence), two implementatio
 
 ```sh
 sender=0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
-python3 scripts/token_proxy.py examples/tokens/OpenToken.hence examples/tokens/OpenTwo.hence --sender "$sender" -o .work/LinkedTokenProxy
-python3 scripts/verify_token_proxy.py examples/tokens/OpenToken.hence examples/tokens/OpenTwo.hence --sender "$sender" .work/LinkedTokenProxy
+python3 scripts/token_proxy.py examples/tokens/OpenToken.hence examples/tokens/OpenTwo.hence --sender "$sender" -o .work/DirectTokenProxy
+python3 scripts/verify_token_proxy.py examples/tokens/OpenToken.hence examples/tokens/OpenTwo.hence --sender "$sender" .work/DirectTokenProxy
 ```
 
 The first command creates the package. The second restores the statement from the source and six byte arrays, compares ABI, placement plan and proof templates. It collects trusted local templates in a new directory, calls `lean --trust=0` and `leanchecker`, and requires each of the nine swaps to change the certificate type. Verification does not run the code from the transmitted package.

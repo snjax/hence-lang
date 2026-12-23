@@ -4,6 +4,18 @@ Use the [npm CLI](index.md#install-hence) for contract development. The separate
 
 Start with the [language guide](language.md) and the [development workflow](development.md). Review the [trust assumptions](trust.md) and [gas benchmarks](gas.md).
 
+## Install the tagged CLI
+
+The [GitHub prerelease](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3) pins `v0.1.0-alpha.3` to [`912d61c7`](https://github.com/snjax/hence-lang/commit/912d61c751a25fac022f66fb3039d379e2fd838e). Check the [system requirements](index.md#install-hence), then download the `.tgz` and its `.tgz.sha256` file from that release. From the download directory, run
+
+```sh
+sha256sum -c hence-lang-cli-0.1.0-alpha.3.tgz.sha256
+npm install --global --offline --ignore-scripts ./hence-lang-cli-0.1.0-alpha.3.tgz
+hence --version
+```
+
+Expect `hence 0.1.0-alpha.3`. The website rebuilds the CLI when documentation changes. Always use the checksum distributed with the exact archive you downloaded. The [engineering notes](../ALPHA.3.md#published-files) list both GitHub asset digests.
+
 ## What to try in alpha.3
 
 1. [Prove a property before compilation](no-arbitrage.md). For Stable, the property rules out a net gain across all committed swaps when the history closes in the other assets. It does not bound a single trader's profit in a market with other participants.
@@ -32,7 +44,15 @@ python3 -B scripts/check_evm_closure.py
 python3 -B scripts/check_alpha_closure.py
 ```
 
-Compare the checksum with a value received through a trusted channel. The manifest `alpha.json` records the Git commit and the SHA-256 digest of each shipped file except the manifest itself. From a trusted checkout at that commit, run `python3 -B untrusted/alpha.py check /path/to/unpacked/release --against-git` to compare the sources with HEAD. Verify the artifacts separately against local sources.
+Compare the checksum with a value received through a trusted channel. The manifest `alpha.json` records the Git commit and the SHA-256 digest of each shipped file except the manifest itself. To compare the sources with Git, run the following from a trusted checkout. Replace the path with the absolute path to the extracted directory. This uses a separate checkout so newer documentation on `main` cannot affect the comparison.
+
+```sh
+git worktree add --detach ../hence-alpha-check v0.1.0-alpha.3
+cd ../hence-alpha-check
+python3 -B untrusted/alpha.py check /path/to/unpacked/release --against-git
+```
+
+Verify the artifacts separately against local sources.
 
 The [trusted](../trusted/README.md) and [untrusted](../untrusted/README.md) directories contain the physical files in the archive. Paths such as `Hence/EVM/Machine.lean` and those under `backend/` use hard links. Editing one path can change the other. Build from the release root and use a separate Git worktree for modifications.
 

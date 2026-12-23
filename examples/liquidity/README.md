@@ -31,7 +31,7 @@ The `.work/LiquidityReceipts` directory will include both Lean and `receipts.jso
 
 For the 19 calls, the second module required about 5 GB of memory and 77 seconds of CPU time, rechecking another 70 seconds. This is measured from the `LEAN_NUM_THREADS=1` beyond the baseline `LiquidityTrace` check.
 
-At `python3 scripts/check.py --bundle`, an accurate check is required. In the finished release, both Lean files and the report are in `artifacts/LiquidityTrace`. The `traces.LiquidityTrace` field in the manifest indicates the root and files that have been verified. When exported, the script compares SHA-256 of these files to hashes from the run. An independent release check recalculates the results of the selected local Git audit and compares all files, including both proof.
+Run `python3 scripts/check.py --bundle` to verify the trace and write `.work/LiquidityTrace`. At the [historical benchmark revision](../../bench/README.md#reproduce-the-historical-inputs), the [research archive](../../scripts/release.py) includes both Lean files and the report in `artifacts/LiquidityTrace`. Its `artifacts/manifest.json` records the checked files under `traces.LiquidityTrace`. Export checks their SHA-256 digests against the run. Independent verification rebuilds the results from the selected Git revision and compares the files.
 
 There are three statements in [LiquidityReceipts.lean](../../scripts/LiquidityReceipts.lean.in).
 

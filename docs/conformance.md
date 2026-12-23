@@ -12,13 +12,15 @@ Each certificate makes a claim about particular runtime bytes. For Fixed, inspec
 | FullFlash, lender | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` and `WindowSpec` |
 | Market, including kernel-only certificates | `GatedService.TailIndependent` for the 34 named methods | Checked storage projections under the stated key conditions | [Market network histories](../Hence/Market/NetworkDelivery.lean) |
 | Market slices | `GatedService.TailIndependent` for each named method in the supplied DSL | Partial method checks listed in `coverage.checkedFields` | [Service network](../Hence/Market/Universal.lean) |
-| ThreePool standalone and linked | `FixedEntry.TailIndependent` for the pool's 38 methods | [Pool storage](../examples/historical/ThreePool.md), plus LP and coin projections when linked | Standalone assumes the peer interfaces. [Linked verification](../Hence/ThreePool/Linked.lean) checks the peer images. |
+| ThreePool standalone and linked | `FixedEntry.TailIndependent` for the 38 methods of the reference pool | [Pool storage](../examples/historical/ThreePool.md), plus LP and coin projections when linked | Standalone assumes the peer interfaces. [Linked verification](../Hence/ThreePool/Linked.lean) checks the peer images. |
 
 For [local pair tables with direct entry](reentrancy.md#local-token), the default build checks `Delivery ∧ LocalDelivery`. The bytecode never reads transient storage and can write only zero to it.
 
 Publication and guarded scalar builds with a `stableLocalReads` list check `Delivery ∧ PrefixDelivery`. The second part certifies [preservation of selected fields throughout execution](reentrancy.md#locks-and-exceptions).
 
 For [Market](../Hence/Market/KernelTail.lean) and [ThreePool](../Hence/ThreePool/KernelTail.lean), the standalone verifier reuses a kernel proof for the approved runtime after checking the deployed bytes. The [block checker](../Hence/World/TailBlocks.lean) checks every named entry, both sides of conditional jumps and resumptions after calls. For a known selector with all static arguments present, extra bytes preserve the execution result at equal frame gas. This claim excludes transaction intrinsic gas, receive and fallback calls. The CLI reports the exact scope in `suffixIndependence`.
+
+Method counts refer to the bundled contracts. For example, the [second swap test](../scripts/test_three_pool_exchanges.py) adds `exchange_strict` and checks a linked ThreePool build with 39 methods.
 
 ## From creation to the last receipt
 
@@ -34,9 +36,11 @@ The indexed [plain](../Hence/IR/Auto/Relation/Lifecycle.lean) and [constructor](
 
 Run [the indexed token](../scripts/hence.md#indexed-auto-bytecode) with `--qualify` to check both parts. The `--cover` check finds a successful example of each method. The `--gas` check proves a creation budget and per-method frame bounds. For valid storage, a decoded request with sufficient gas has a unique source outcome. The [indexed theorem](../Hence/IR/Auto/Relation/Funding.lean) requires the corresponding receipt and state or an allocation failure with a successful source witness, an exhausted registry and a complete rollback. More gas cannot supply a missing ID.
 
+For [Token](cli.md#check-an-indexed-token), a [separate theorem](../Hence/IR/Auto/Relation/Property.lean) lifts a scalar property such as constant supply from the model to the indexed deployment, including failed calls. The [account book proof](fixed.md#checking-the-deployed-token) uses different storage assumptions.
+
 ### Linked ThreePool calls
 
-The [journal gas tables](../scripts/hence.md#threepool-histories) cover 27 local methods at every frame gas budget and 11 methods that call other contracts. After any covered direct prefix, the [read](../Hence/ThreePool/ReadSuccess.lean) and [transfer](../Hence/ThreePool/MoveBudgets.lean) rules derive the outcome from the DSL, request and state of the installed peers. Callers need no separate prediction. Coin reads require the pool in the checked participant book. Transfers require the pool and sender. LP supply reads need no extra key.
+For the reference pool, the [journal gas tables](../scripts/hence.md#threepool-histories) cover 27 local methods at every frame gas budget and 11 methods that call other contracts. After any covered direct prefix, the [read](../Hence/ThreePool/ReadSuccess.lean) and [transfer](../Hence/ThreePool/MoveBudgets.lean) rules derive the outcome from the DSL, request and state of the installed peers. Callers need no separate prediction. Coin reads require the pool in the checked participant book. Transfers require the pool and sender. LP supply reads need no extra key.
 
 For the 11 methods, allow at least `frame` gas for a return. For a denial, use `denialFrame` in the gas report or `frame + gas.denialExtra` in the journal table. The five read schedules reserve five extra gas for denial. The six transfer schedules already include it. With that budget the proof fixes the response bytes and, on success, every persistent slot of the pool. If a child refuses, the pool reverts with empty data. Even a refusal by the last LP burn undoes all earlier transfers before fees. The [history proof](../Hence/IR/Auto/Batch/JournalClosed.lean) also covers admitted calls that run out of gas.
 

@@ -39,7 +39,7 @@ For [Market and ThreePool](../scripts/hence.md#multi-file-protocols), inspect ea
 
 ## Test a bad implementation
 
-Try the [four DeFi cases](incidents.md#run-the-checks) to compare implementations at the source level. To test a change to a single bytecode operand, use the rounding example below.
+In the [four DeFi cases](incidents.md#run-the-checks), the test compiles a faulty version of each contract and checks its bytecode against the original specification. To test a change to a single bytecode operand, use the rounding example below.
 
 Run the bundled [exact-output example](amm.md#exactout-in-hence).
 

@@ -13,24 +13,26 @@ When overflowing, the result of the usual call at CheckedAccount and SumAccount 
 
 ## How to Repeat Measurements
 
-From the root of the collected archive, you can compare artifacts and a table without installing compilers.
+Use the [historical checkout](README.md#reproduce-the-historical-inputs) for the recorded `Nat` sources. From its root, regenerate the account packages and compare the saved measurements offline.
 
 ```sh
-python3 bench/accounts.py --offline --artifacts artifacts --require-win
+for file in examples/accounts/*.hence
+do
+    python3 -B scripts/cell.py "$file"
+done
+python3 -B bench/accounts.py --offline --require-win
 ```
 
-Anvil and compilers with hashes from [toolchain.py](toolchain.py) are used to check from the source. For one run, it is enough to collect packages in `.work`. If there are already verified images of the current version, you can skip the build cycle.
+The check compares the package bytes, recalculates the candidate costs and rebuilds the table. With the historical research archive, add `--artifacts artifacts` to check its manifest. The [alpha.3 archive](../docs/alpha.md) has a different set of reference contracts.
+
+To measure every implementation again, keep the generated packages and run the following commands with the pinned Anvil and compiler versions.
 
 ```sh
 python3 bench/toolchain.py
-for file in examples/accounts/*.hence
-do
-    python3 scripts/cell.py "$file"
-done
 python3 bench/accounts.py --check --require-win
 ```
 
-The `--candidate-only` flag leaves only checks on our Anvil contracts. The `--write` flag replaces the image and summary table with the results of a full run. Lean certificates are verified by `scripts/verify_cell.py`. When checking `--offline`, the script compares bytecode literatures with packages and, if available, compares the archive manifest. He then recalculates the costs of our contracts using formulas, reconciles the hashes of the source comparisons, and reassembles the table from the image. To re-measure competitors, you need a run from `--check`.
+Use `--candidate-only` to run only the Hence contracts on Anvil. The `--write` flag replaces the recorded results and table. [verify_cell.py](../scripts/verify_cell.py) checks Lean certificates independently.
 
 ## Methods
 

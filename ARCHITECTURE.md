@@ -1,8 +1,8 @@
 # Hence protocol architecture
 
-**A release covers one version of a contract system and the allowed transitions into that version.** The developer specifies behavior over `Nat`. The protocol owner approves the specification before implementation. The optimizer chooses algorithms, storage layout, library boundaries and bytecode. Release requires independent verification of a theorem about execution of **those exact bytes**.
+**A release covers one version of a contract system and the allowed transitions into that version.** The developer specifies behavior over unbounded `UInt` values. The protocol owner approves the specification before implementation. The optimizer chooses algorithms, storage layout, library boundaries and bytecode. The verifier checks a theorem about execution of **those exact bytes**.
 
-This document describes the design and experiments. The [implementation status](README.md) lists verified properties, artifacts and build commands. The [early Lean example](#example) and [experiment results](#status) provide background.
+This document defines the target architecture. In [0.1.0-alpha.3](ALPHA.3.md), the verifier constructs a separate statement for each [supported profile](docs/status.md). The general `Release D B` below describes the acceptance criteria for a complete system. Check the [theorem and ABI inventories](trusted/README.md) and the [trust report](docs/trust.md) to determine what a particular certificate establishes.
 
 [Proofs](#proofs) · [Trust](#trust) · [DSL and ABI](#dsl) · [Contracts and libraries](#world) · [Storage and upgrades](#upgrade) · [Code generation](#generation) · [Release](#release) · [Example](#example) · [Verification plan](#status)
 
@@ -11,7 +11,7 @@ This document describes the design and experiments. The [implementation status](
 
 ```mermaid
 flowchart TB
-  D["Approved DSL and import versions"] --> S["S · protocol transitions and observations, Nat"]
+  D["Approved DSL and import versions"] --> S["S · protocol transitions and observations, UInt"]
   S --> P["Properties of S · optional Real"]
   S --> G["Implementation search"]
   G --> B["B · initcode, runtime, addresses, configuration"]
@@ -28,15 +28,15 @@ flowchart TB
 
 | Branch | Subject matter of proof | What can be changed independently |
 |---|---|---|
-| `Protocol` | `S` Discrete Specification: Conditions, Initial Conditions, Allowed Outcomes, Mandatory Success, Errors, Interactions, and Updates | Implementation, layout and optimization strategy |
-| `Implementation` | Executing a specific set of `B` bytes on the `F` fork implements `S` | Optimizer, generation languages, proof decomposition |
-| `Properties` | For all allowed histories, `S` has the `P` property, so that history comparisons and an independent ideal model are allowed. | Properties and Proofs Without building Contracts |
+| `Protocol` | `S` specifies initial states, permitted outcomes, required successes, errors, interactions and updates. | Storage layout and optimization strategy |
+| `Implementation` | Execution of the bytes `B` on fork `F` implements `S`. | Generator and proof decomposition |
+| `Properties` | A property `P` holds for all admitted histories of `S`. | Economic theorems and optional ideal models |
 
-`Protocol` is the common entry of two branches. `Properties` only imports it, its mathematical libraries, and its models. It does not have bytecode, EVM, layout, IR, and a solver as a source of truth. `Implementation` is built without importing `Properties`. Only the module of final investigations connects the results. `Real` is not required for the basic certificate. The owner may require specific properties for release.
+Both proof branches start from the same protocol. The property proof can use an ideal model over real numbers without importing bytecode or the EVM. The implementation proof establishes which execution histories satisfy the specification. A transfer theorem then applies the property to those histories. For a concrete example, compare the [indexed token's model proof](Hence/DSL/Property/Relation.lean) with its [history theorem](Hence/IR/Auto/Relation/Property.lean).
 
 ### Meaning of the root theorem
 
-The entries below are statements diagrams. An executable example is given in [design](design/Check.lean). Let `D` record the approved inputs of the task, including `F`, `S`, the initial world or rules for its creation, resource policies, observations, dependencies, and updates. `B` captures a specific release. The letter `W` represents the entire world, and `s` represents the common logical state of the protocol with all its versions.
+The following is a schematic statement. The [storage example](design/Check.lean) implements part of it. Let `D` record the approved inputs of the task, including `F`, `S`, the initial world or rules for its creation, resource policies, observations, dependencies, and updates. `B` captures a specific release. The letter `W` represents the entire world, and `s` represents the common logical state of the protocol with all its versions.
 
 ```text
 Release D B =
@@ -48,20 +48,20 @@ Release D B =
   ∧ AllUpgrades D B
 ```
 
-| Part part | Obligation |
+| Part | Obligation |
 |---|---|
 | `WellFormed` | The initial area is not empty. Requirements for the outcome are defined for each valid input. Mandatory successes are achievable, mistakes take precedence, freedom of choice is declared. Every version and every supported transition has agreed entry rules. |
 | `AllowedBundle` | Addresses, code, initial parameters, storage scheme and versions meet predefined requirements. |
 | `BootCorrect` | With zero PC, the creation, parameters, factory, dependency initialization, exact runtime installation and all failures are checked. For the import of a working copy, the initial connection with the world has been checked or it is clearly a conditional certificate. |
-| `AllExecutions` | For **each**, the real-world execution of all input bytes, gas values, nesting, and environmental behavior has a consistent history of `S`. Requests, outcomes, effects, observations, and state to continue |
-| `RequiredProgress` | There's a budget that's achievable for a claimed class of queries, and with sufficient resources and approved **each** environments, execution produces a predetermined outcome, and in particular, mandatory success is successful. |
-| `AllUpgrades` | Each allowed code change path retains a predetermined version relationship and puts the entire new theorem into a state where the entire new theorem applies. |
+| `AllExecutions` | Every execution under the stated input, gas, nesting and environment conditions has a matching history of `S`, including observations, effects and the next state. |
+| `RequiredProgress` | For every request with a promised outcome, a feasible budget suffices to produce it in each admitted environment. |
+| `AllUpgrades` | Each permitted migration preserves the required rights and establishes the entry conditions of the next version. |
 
 `AllExecutions` includes small gas safety. `S` has rules for resource outcomes, separate from business errors. The specific exhaustion of the gas is based on the semantics of `F`. Substitution of `REVERT` by exhaustion of gas on a sufficient budget is prohibited. The budget is set for the area of data sizes, state, depth and answers, check with the limits of the fork and the project limit. The transmission of gas to the child frame takes into account [rule EIP-150](https://eips.ethereum.org/EIPS/eip-150). No arbitrary external code should be required to agree to the translation. For this case, an accurate response to the revert is required.
 
 ### Why it is enough to check the proposed proof
 
-For proof, you can choose the ratio `R(W,s)`, connecting all instances, phases and physical representations. The approved `Observe_D` projection links the physical history to the query, response, logs, interactions, and effects in `S`. It’s totally wrong, even for incorrect requests. The missing `D,B` indices in the formulas are fixed.
+The relation `R(W,s)` connects concrete instances, phases and storage to the logical state. The approved projection `Observe_D` maps each execution to requests, responses, logs, interactions and effects in `S`. It must also cover malformed requests. The formulas keep `D,B` fixed.
 
 ```text
 Start_F(D,B,W) → ∃ s, Init_S(s) ∧ R(W,s)
@@ -73,28 +73,30 @@ R(W,s) ∧ Run_F(W,input,raw,W′)
 
 `Start_F` here describes entry into operation after proven deployment or importation. The creation itself and its failures are included in `BootCorrect`. `Represents` is defined through a published schema and verified codecs. For each physical state, the logical content of all constant fields is unique. The supporting proof may depend on history. The state at the end of the step becomes the input of the next step, including the version boundary.
 
-The obligations cover the **everything** initial worlds and all extensions of each associated state. `R` can be stronger than invariant DSL. From the initial case, preservation and induction by history, the inclusion of tracks is obtained. The `R` itself, the IR tags, the transition table, and the achievability hints disappear from the user’s formulation. Empty `R`, the choice of a convenient branch of actual execution and the filter "processed requests" can not serve as proof.
+The proof must cover every admitted initial world and every execution from each related state. Induction on the history gives trace inclusion. Filtering the input to successful or decoded requests would leave the other cases unproved.
 
-The specification allows you to select one of several DSL results. With the only acceptable outcome, we get a match. Compliance is jointly responsible for inclusion, completeness and progress. For every valid request from the achievable world, there must be an outcome in `F`, including exceptions. A partial interpreter who does not give an outcome does not fulfill this duty. For the properties of `∀ t ∈ Traces(S), P(t)` and `∀ t u ∈ Traces(S), Q(t,u)`, inclusion is sufficient. Transferring the achievability of a particular result, the existence of an alternative, or vivacity requires a separate theorem. [In Lean](design/Traces.lean) tested induction, both universal transfer rules and the existence of history for any list of requests to the total automaton.
+Trace inclusion transfers universal properties of one or two histories. Existence of a particular outcome and liveness require separate proofs. [Traces.lean](design/Traces.lean) demonstrates both transfer rules and the existence of a history for each list of requests to a total machine.
 
 <a id="trust"></a>
 ## 2. Minimal trusted computing base
 
-**Generator errors should result in failure of verification, unnecessary costs, or the choice of other permitted implementation.** Warranty refers to behavior that is approved in `D`.You cannot correct an erroneous invariant, too wide tolerance, or nonconformity of a formal EVM real-world network by proof of implementation.
+In alpha.3, both reference packages use kernel replay. The [verification policy](scripts/auto_trust.py) also permits native evaluation and, for supported profiles, Z3 or cvc5 when explicitly selected. Review the [additional assumptions](docs/trust.md#trust-modes) of each request, including the verifier that constructs the statement, imported Lean modules and local toolchain. See [TASK.md](TASK.md) for the release policy.
+
+The following table describes the longer-term goal of reducing trust. Even a correct proof depends on the approved invariant, tolerance and semantics of the selected EVM fork.
 
 | What remains at the base | How to reduce trust |
 |---|---|
-| Lean verification core, logic, and approved basic axioms | No solver axiom, `sorryAx`, `native_decide`, or substitution of the computation with the native result. The project maximum allowed is `propext`, `Classical.choice`, `Quot.sound`. |
+| Lean verification core, logic, and approved basic axioms | No solver axiom, `sorryAx`, `native_decide`, or substitution of the computation with the native result. The kernel-only allowlist is `propext`, `Classical.choice`, `Quot.sound`. |
 | The meaning of DSL and the approved problem | A small typed tree with one definition of semantics in Lean. Approved tree with allowed imports, ABI roles, observations, initial conditions, error policy, gas and versions. Unknown predicates and assumptions are prohibited |
 | Formal definition of EVM selected fork | One Reference Semantics of the World, Transactions, and Frames. All quick interpreters prove their conformance. Primitives used in the theorem have mathematical definitions or are explicitly marked by external premises. |
-| Peace docking and specifications | A brief, open definition of correctness. What inputs and effects are visible, how ABI connects objects, what requires success, what version transition is legitimate. Candidates cannot substitute their `decode`, `observe`, `allowed` or smaller domain of worlds. |
+| World and specification correspondence | A brief, open definition of correctness. What inputs and effects are visible, how ABI connects objects, what requires success, what version transition is legitimate. Candidates cannot substitute their `decode`, `observe`, `allowed` or smaller domain of worlds. |
 | Release binding | Independent reading of the bytes being checked, network parameters and addresses, comparing the expected approval with the verified one, controlling the actual package being sent. |
 
 **Macros can be taken beyond trust.** If the user approves only the source code, he trusts its analysis and disclosure. The preferred option is to approve a small canonical tree, understandable disclosure and changes with respect to the past release. Independent analysis or proven translation connects the text to the tree. Before its appearance, it is the tree considered that is the source of meaning. Viewing only a beautiful print from the generator leaves the printer in a trusted part.
 
-**Off the ground.** are LLM, algorithm search, Yul, solc, Vyper, assembler, optimizer, linker, profiler, layout scheduler, disassembler, character performer, correctness condition generator, tactics, Z3, cvc5 and cache. Their results are admitted as data and proof. Correctness of library lemmas, transformations and verification algorithms is confirmed by the kernel. Their computational efficiency does not affect the meaning of `Release`.
+**Untrusted search.** The LLM, optimizer, assembler and proof search propose implementations or evidence. The verifier must reconstruct the target independently. A solver can remain outside the proof assumptions when it only suggests candidates. Under `--trust z3` or `--trust cvc5`, the selected solver and translation layer enter the trusted base.
 
-### Independent acceptance
+### Independent acceptance target
 
 1. Set `D`. Every change in the requirements creates a new problem with a visible difference, and the parameters chosen by the optimizer have limitations in advance.
 2. After selecting `B`, an independent party builds **target** `Release D B` from its definitions and literal bytes. Only the approved parameters of the medium can remain quantified. In particular, you cannot replace the runtime constant with “there is a program.”
@@ -106,12 +108,12 @@ The specification allows you to select one of several DSL results. With the only
 
 Each contract lives in the same file as the imports. One interface source specifies the constructor, external methods, reads, events, errors, and types of outgoing calls. `implements ABI.Token` requires precise coverage of the selected interface version. Extensions are announced separately. The relationship of the arguments on the position is checked along with the roles. Mathematical roles that are lost in the ABI JSON are assigned once in the imported adapter.
 
-The target syntax fragment from [FixedToken](experiment/FixedToken.lean) shows initialization and translation. The rest of the interface members are omitted.
+The fragment below illustrates the [early Lean prototype](experiment/FixedToken.lean), with the current `UInt` spelling for amounts. It omits the other interface members. For a complete alpha.3 source, see [Token.hence](examples/fixed/Token.hence) and the [two supported layouts](docs/cli.md#check-an-indexed-token).
 
 ```lean
 contract FixedToken implements ABI.Token {
-  entity Account(owner: address) { balance: Nat }
-  relation limit(Account, Account): Nat
+  entity Account(owner: address) { balance: UInt }
+  relation limit(Account, Account): UInt
   const supply = 10^24
   invariant sum(Account.balance) = supply
 
@@ -122,7 +124,7 @@ contract FixedToken implements ABI.Token {
     emit Transfer(zero, creator, supply)
   }
 
-  transition move(src: Account, dst: Account, value: Nat) {
+  transition move(src: Account, dst: Account, value: UInt) {
     require dst != zero else ERC20InvalidReceiver(dst)
     let available = src.balance
     require available >= value else ERC20InsufficientBalance(src, available, value)
@@ -131,7 +133,7 @@ contract FixedToken implements ABI.Token {
     emit Transfer(src, dst, value)
   }
 
-  external transfer(to: Account, value: Nat) {
+  external transfer(to: Account, value: UInt) {
     let src = Account(msg.sender)
     require src != zero else ERC20InvalidSender(src)
     move(src, to, value)
@@ -140,22 +142,21 @@ contract FixedToken implements ABI.Token {
 }
 ```
 
-`entity` is an object with a key, `relation` is a variable value on the tuple of objects. `transition` is an internal junction limit that can bind the return value. Only external ads are included in ABI. Events and errors receive types from the same interface.
+`entity` identifies objects by key. A `relation` stores values indexed by objects. A `transition` defines reusable internal constraints. Only external methods enter the callable ABI.
 
 ### Equations and errors
 
-* The numerical values and protocol ratios live in `Nat`. Address, identity, Boolean conditions and bytes have their own types. The width of ABI limits the entry or conceivability of the output. Intermediate values can be arbitrarily large. Machine arithmetic appears in the proof of implementation.
-* It has a zero base for **everyone** keys. The constructor equations are then applied. Fields without an initial value are zero. In a normal transition, unmentioned fields are retained. For the sum of objects, a finite set or a finite carrier without duplicates with proof of completeness is given.
-* `let` fixes the value at the input of a given phase or names the calculated expression. The simultaneous equations of this phase do not change the meaning of the following reads. The intermediate variable does not require the allocation of memory in EVM. `=` assigns a base, `= ?` allows for an unknown base, defined by constraints. There is no appropriation, the former value is taken. For each actual cell, after the allowance of the matching keys, one equation applies.
+* Amounts use `UInt`. The Lean implementation uses `Nat` with [domain checks](docs/language.md#state-and-values) for subtraction and division. ABI widths constrain inputs and outputs. Intermediate values can grow beyond one word.
+* All keys begin at zero before the constructor equations apply. Later transitions preserve unmentioned keys. A field sum covers the entire finite support without duplicates.
+* `let` binds a value in the current phase. State reads use the entry snapshot. After resolving aliases, the [semantics](Hence/DSL/Equations.lean) combine updates to each key into a single equation. The base is the entry value unless `= value` supplies one or `= ?` asks the constraints to determine it.
 
 ```text
 debits ≤ base                     result + debits = base + credits
 ```
 
-In the example, `src.balance = ?` specifies an unknown `x` base. From the consistency of the amount and the immutability of other accounts follows `x + value = available`. When the addresses match, the total of the same cell is `x + value`, that is, `available`. A clear inspection of the coverage makes the right mistake. You can write `src.balance -= value`. Then `debits ≤ base` requires coverage even to translate itself without an explicit `require`. Two contradictory bases are rejected. The ordinary subtraction has a certainty condition, the division requires a non-zero denominator. If you want to truncate to zero, the developer chooses a separate mathematical operation.
+In the example, conservation of supply forces the unknown base `x` to satisfy `x + value = available`. If the addresses match, the credit applies to that same key, leaving its balance unchanged. The explicit `require` selects a typed error for insufficient funds. A debit written with `-=` has a built-in funding check even on a self-transfer. Credits cannot fund a debit in the same equation.
 
-* The arithmetic operations being tested have a default behavior when the region is violated. For example, a shortage of funds at `-=` gives an empty `revert`. Explicit verification determines the early typed error and its arguments. The order of competing errors is fixed. Contradiction of arbitrary postulates, unproven overflow of a physical word or time-out search for a solution do not give the right to an additional revert.
-* Mandatory success requires the existence of a solution and the singularity of publicly defined parts, or an explicit range of choices. For an invariant used as an equation for `?`, the existence of a solution is proved separately. For a recognized library translation scheme, it is possible to verify the `value ≤ available` area with an empty default. For an arbitrary `?` with no defined fault area, the absence of a solution at the mandatory input is a specification error. The optimizer can select any permitted margin of tolerance. The cost of a statically proven excess condition in bytecode is zero. Checking a condition that depends on the request sometimes requires a code.
+[Execution](Hence/DSL/Semantics.lean) distinguishes an explicit failure from an unsatisfied constraint. An uncovered debit causes an empty revert if no earlier failure applies. Inconsistent assignments or a missing solution do not justify an extra revert. For inferred results, the verifier must discharge the [determinacy obligations](docs/conformance.md#unique-results) of the selected profile.
 
 ### ABI and context
 
@@ -182,15 +183,15 @@ Only a set of properties defines the ideal surface, proves the existence and cho
 
 ### Reference machine
 
-In the first profile, it is proposed to fix Cancun for comparability with the experiment. It's a separate target. Release to the network requires the semantics of a real fork and re-check the affected theorems. When crossing a fork, a presentation preservation lemma is needed for continuing instances.
+Alpha.3 implements a subset of Cancun in [Hence.EVM](Hence/EVM/Machine.lean) and [Hence.World](Hence/World/README.md). The [execution inventory](scripts/EVMClosure.lean) starts at eight entry points and two input predicates. For example, [LocalCreate](Hence/World/LocalCreate.lean) supports a parent runtime executing `CREATE` with a local constructor. Nested creation and nonlocal constructors are outside that entry point.
 
-The basis is one definition of Lean for world transitions and executable frames, including creation, code installation, and transactional effects. The choice of a finished model requires an audit of its definitions, assumptions and completeness. [EVMYulLean](https://github.com/NethermindEth/EVMYulLean) is a candidate for this evaluation. [Ethereum Execution Layer Specifications](https://github.com/ethereum/execution-specs) provides executable comparison points and conformance tests. Passing the tests doesn't prove semantics match.
+The table below describes the broader target. Compare the definitions with the [Ethereum execution specifications](https://github.com/ethereum/execution-specs) and recheck affected theorems before changing forks. Passing conformance tests alone cannot establish equivalence.
 
 | Scope | What you need to model |
 |---|---|
-| Peace. | Accounts, ETH balances, nonce, code bytes, storage, account existence and creation, code change rules, precompiles, block context and transactions |
+| World | Accounts, ETH balances, nonce, code bytes, storage, account existence and creation, code change rules, precompiles, block context and transactions |
 | Transaction | Budgets, entry costs, warm and cold calls, gas returns, transient storage, reverts log, logs, changing the world after external failure |
-| Footage | PC, byte memory and its extension, stack and limits, calldata, returndata, `value`, `sender`, `address(this)`, code address, staticity, depth, remaining gas and continuation of the caller |
+| Frame | PC, byte memory and its extension, stack and limits, calldata, returndata, `value`, `sender`, `address(this)`, code address, staticity, depth, remaining gas and continuation of the caller |
 | The life cycle | Create through transaction and factory, `CREATE` and `CREATE2`, constructor with nested calls, check and place runtime, including parameters and immutable, [SELFDESTRUCT](https://eips.ethereum.org/EIPS/eip-6780) rules of the selected fork |
 
 Distinguish between success, `REVERT` with data, call failure, exceptional stop and proof-of-concept error. Frame failure reverts the affected area according to the fork. Gas, transaction fees, and other external effects are not required to disappear. The step limit of a symbolic performer is not a gas. Any achievable unsupported command means unsealed proof.
@@ -244,7 +245,7 @@ For compatibility with existing proxies, [slots ERC-1967](https://eips.ethereum.
 
 ### Two proofs per upgrade
 
-The developer claims the `Carry₁₂(s,t)` link at `Nat` level regardless of the candidate for the migraine. By default, all previous logical fields for all keys and external rights, unchanged roles and units are saved. New fields get zeros. A clear law of conformance is needed to transform scale, divide assets, change powers, or terminate a right. Repackaging with an unchanged model can be expressed as the same `Carry`. If a specific migraine operator suggested loosening the link, that is a change in requirements.
+The developer specifies `Carry₁₂(s,t)` independently of the migration algorithm. By default, migration preserves logical fields for all keys, rights, roles and units. New fields begin at zero. Changes of scale, ownership or authorization require explicit rules. The [indexed migration example](scripts/hence.md#migrating-indexed-user-rights) moves a scalar while preserving balances and allowances.
 
 **The math part.** The update area is predefined. For a normal update, it covers all achievable states of the older version in the permitted phase.
 
@@ -258,7 +259,7 @@ Reach₁(s) ∧ UpgradeDomain₁₂(s) ∧ Carry₁₂(s,t)
 
 `Entry₂`: The states of which V2 is certified, including future updates. They may differ from the states after a conventional V2 constructor. When new input states are added, the properties of V2 are also rechecked. Separately, the uniqueness of transfer or the declared degrees of freedom are proved. If you want to preserve the behavior of the old API, you add a simulation of future calls for a compatible subset, including errors and events.
 
-**The physical part.** Declare `Rᵥ` as the connection of the logical version to the actual world. `Switch_F` includes the execution of a real controller, proxy and migraine from precise bytes, with input data and full observation.
+**The physical part.** Declare `Rᵥ` as the connection of the logical version to the actual world. `Switch_F` includes the execution of the controller, proxy and migration code with the approved bytes, inputs and observations.
 
 ```text
 R₁(W,s) ∧ Reach₁(s) ∧ Switch_F(W,request,out,W′)
@@ -309,9 +310,9 @@ In the first profile, you can change versions within the known graph. For as-yet
 <a id="generation"></a>
 ## 6. Code generation and optimization
 
-**The strategy is to check the result of each broadcast.** It is sufficient to prove common lemmas once and to provide proof of their applicability at each issue. Universal correctness of all future compiler variants is not required for the release of one variant.
+**Verify each generated implementation.** It is sufficient to prove common lemmas once and to provide proof of their applicability at each issue. Universal correctness of all future compiler variants is not required for the release of one variant.
 
-| Layer | Data data | Results of the verification |
+| Layer | Data | Results of the verification |
 |---|---|---|
 | `S` | Simultaneous Equations, Invariants, ABI, and Acceptable Interaction Histories | The specification is solvable in the mandatory field |
 | Plan | Total Algorithms over `Nat`, Specific Rounding, Branching, Order of Effects, Control Points, and Continuation | Each plan choice satisfies `S`, including error boundaries, completion, and immutable fields. |
@@ -338,7 +339,7 @@ The proof of this implication is responsible for the completeness of the list of
 3. For cycles and recursion, the invariant preservation, completion in the area of mandatory success and the cost limit are separately checked. Tags and local budgets are proven from the entry. In particular, proof of a formula after a cycle requires proof that the actual code reaches it with the right data.
 4. The proof for local effects boils down to a single relation to the world. The composition of calls, the installation of artifacts, the change of versions and the transfer of history are checked. To do this, you can combine independent local theorems with explicit, mutually agreed terms for addresses and other people's records.
 
-First, you should apply the simplification of proven lemmas, `omega` and `grind`. For the Z3 and cvc5, the call is to find a witness, an invariant, or an output that can be restored to the Lean. You need to close **target**, including the correct transition from numbers and words to the solver formula. `unsat` without recovery, unknown certificate step and timeout leave the commitment open. In a nine-formula sample, two explicit lemmas over the `Nat` helped where automatic recovery failed. This is an argument in favor of the [calculus](experiment/amm/Certificates.lean) library. The test did not measure the acceleration of the entire project.
+In alpha.3, [automatic proof selection](scripts/auto_trust.py) tries `omega` before forwarding residual arithmetic goals to an explicitly trusted solver. An `unsat` result for the premises and the negated goal can discharge the obligation under that policy. A timeout, error or `unknown` establishes nothing. Kernel-only reconstruction of all solver proofs remains a longer-term goal. The [earlier arithmetic experiment](experiment/amm/Certificates.lean) explored reusable lemmas for that approach.
 
 ### Optimizer and small edits
 
@@ -359,12 +360,12 @@ A theorem with its type, transitive definitions and applicability parameters is 
 <a id="release"></a>
 ## 7. Release contents and acceptance criteria
 
-For reproducibility, the output is five parts long, and the format below sets the boundaries of the modules.
+The target release model separates five responsibilities. For the files shipped in alpha.3, follow the [archive guide](docs/alpha.md#verify-the-archive) and [directory map](docs/trust.md#release-directories).
 
-| Part part | Contents |
+| Part | Contents |
 |---|---|
 | `problem` | Approved `D`, source and canonical tree DSL, all imports, semantics, fork version, invariants and restrictions on artifact selection |
-| `bundle` | Literary bytes, arguments, placement, rules for creating instances, graph addresses and versions, storage and binding scheme. For already deployed dependencies, a method of certifying their code and acceptable state is recorded. |
+| `bundle` | Literal bytes, arguments, placement, rules for creating instances, graph addresses and versions, storage and binding scheme. For already deployed dependencies, a method of certifying their code and acceptable state is recorded. |
 | `implementation` | The proof of `Release D B` and its closed dependencies: Any conditional warranty has a separate type with visible hypotheses. |
 | `properties` | Identity of the specification, list of properties required by the owner, their exact wording and proofs above `S`, transfer rules |
 | `admission` | Separately obtained playback result, actual installation parameters and verification of compliance of the transaction being sent. |
@@ -408,9 +409,11 @@ The script collects modules in the time directory from `--trust=0` and checks fo
 **Boundary of example.** Entry requests have already been typed. `Nat` arithmetic is used between reading and writing. In the example, there is no ABI decoding, execution of EVM instructions, gas, proxy, and intercontract frames. The script is designed for these source codes and does not independently accept untrusted packages. It's a tried-and-true piece of architecture at the storage level.
 
 <a id="status"></a>
-## 9. Implementation and verification plan for the existing protocols
+## 9. Historical experiments and current coverage
 
-| Phase | What's already there? | Completion condition |
+The table records the starting points under `experiment/` and their original targets. Alpha.3 uses separate [Market and ThreePool profiles](scripts/hence.md#multi-file-protocols). The default Market model has 34 named methods and ETH reception. ThreePool has 38 methods by default and supports additional indexed swaps. The [release results](ALPHA.3.md#results-at-the-alpha-freeze) record a 39-method linked case. Read each certificate with its deployment, history and peer assumptions.
+
+| Phase | Early experiment | Original target |
 |---|---|---|
 | Reference and acceptance | [Specialized VM token](experiment/token/VM.lean), [dispatcher](experiment/dispatch/README.md) | One fixed fork, totality of execution for declared inputs, verification of coverage from PC 0 and independent reproduction of closed target. Fast models have a proven compliance with the standard on the tracks used |
 | Minimum system | Example from section 8 | Produce a complete `Release` with a verified router, V1, V2 and migration. Build the remainder calculation inline and as a separate library. Verify both against the same model, covering direct calls, arbitrary bytes, static mode, gas, failures and rollback. Measure the difference. |
@@ -418,6 +421,6 @@ The script collects modules in the time directory from `--trust=0` and checks fo
 | [Uniswap V1](experiment/full/README.md) | The AMM model covers 34 methods and empty calldata. It assumes external transfers, LP layout and an environment response model. | Link deployment, actual balances and calls to a factory, token and two pools in one world. Prove interaction rules, reads during swaps, ETH refunds, events and rollback for all inputs. |
 | [Curve 3pool](experiment/full/README.md) | Dispatch for 38 methods, common equations for 22 bodies, local proofs for precision and search. Entry conditions for verified blocks remain open at contract level. | Prove the remaining 16 bodies including loops, payouts and liquidity. Check all 38 methods together with deployment and external contracts in one semantics. Move discrete constraints to level `S` and study ideal roots and future users in [protocol properties](experiment/rounding/README.md). |
 
-The first milestone is independent acceptance of a small system with two different library boundaries. This tests composition across code, state and versions. If a block proves difficult to verify, its generator or decomposition can change while the approved behavior stays fixed.
+For current work on implementation reuse, see the [inline and linked library check](scripts/hence.md#inline-and-linked-prices) and [beta acceptance criteria](BETA.md).
 
 [Previous edition of architecture](ARCHITECTURE.v0.md) is saved for comparison.

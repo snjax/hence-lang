@@ -193,7 +193,8 @@ article pre b {color:#a7baff}
   .home .detail {padding:0 5px;font-size:clamp(14px,3.8vw,16px);line-height:1.5}
 }
 @media(max-width:400px) {
-  .home .tag span {display:none}
+  .home .bar {gap:10px}
+  .home .bar nav {gap:14px}
   .home h2 {font-size:8.5vw}
   .actions {gap:12px;font-size:13px}
   .actions .primary {padding:10px}
