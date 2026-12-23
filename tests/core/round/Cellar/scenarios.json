@@ -1,0 +1,46 @@
+{
+  "accounts": ["keeper", "alice", "bob"],
+  "tokens": {"cash": {"alice": 1000, "bob": 500}},
+  "deploy": {"sender": "keeper", "args": ["cash", "keeper"]},
+  "rejectedDeployments": [
+    {"sender": "keeper", "args": ["cash", "zero"], "error": []}
+  ],
+  "histories": {
+    "two savers and a loss": [
+      {"sender": "alice", "call": "deposit(uint256)", "args": [100], "return": [100],
+       "events": [["Deposited", "alice", 100, 100]],
+       "views": [["sharesOf(address)", ["alice"], [100]], ["total()", [], [100]], ["supply()", [], [100]]],
+       "tokens": {"cash": {"alice": 900, "this": 100}}},
+      {"sender": "bob", "call": "deposit(uint256)", "args": [50], "return": [50],
+       "events": [["Deposited", "bob", 50, 50]]},
+      {"sender": "alice", "call": "redeem(uint256)", "args": [40], "return": [39],
+       "events": [["Redeemed", "alice", 40, 39]],
+       "views": [["total()", [], [111]], ["supply()", [], [110]]]},
+      {"sender": "keeper", "call": "spoil(uint256)", "args": [11], "return": [], "events": [["Spoiled", 11]],
+       "tokens": {"cash": {"keeper": 11, "this": 100}}},
+      {"sender": "bob", "call": "deposit(uint256)", "args": [10], "return": [10],
+       "events": [["Deposited", "bob", 10, 10]]},
+      {"sender": "bob", "call": "redeem(uint256)", "args": [60], "return": [53],
+       "events": [["Redeemed", "bob", 60, 53]],
+       "views": [["sharesOf(address)", ["bob"], [0]], ["total()", [], [57]], ["supply()", [], [60]]]},
+      {"sender": "alice", "call": "redeem(uint256)", "args": [61], "error": [],
+       "views": [["sharesOf(address)", ["alice"], [60]]],
+       "tokens": {"cash": {"alice": 939, "bob": 493, "keeper": 11, "this": 57}}}
+    ],
+    "limits": [
+      {"sender": "bob", "call": "deposit(uint256)", "args": [0], "error": ["NoShares"]},
+      {"sender": "bob", "call": "deposit(uint256)", "args": [501], "error": []},
+      {"sender": "bob", "call": "deposit(uint256)", "args": [1], "value": 1, "error": []},
+      {"sender": "bob", "call": "spoil(uint256)", "args": [1], "error": ["OnlyKeeper", "bob"]},
+      {"sender": "keeper", "call": "spoil(uint256)", "args": [1], "error": []},
+      {"sender": "alice", "call": "deposit(uint256)", "args": [1000], "return": [1000],
+       "events": [["Deposited", "alice", 1000, 1000]]},
+      {"sender": "alice", "call": "redeem(uint256)", "args": [0], "return": [0],
+       "events": [["Redeemed", "alice", 0, 0]]},
+      {"sender": "keeper", "call": "spoil(uint256)", "args": [999], "return": [], "events": [["Spoiled", 999]]},
+      {"sender": "bob", "call": "deposit(uint256)", "args": [1], "return": [500],
+       "events": [["Deposited", "bob", 1, 500]],
+       "views": [["total()", [], [2]], ["supply()", [], [1500]]]}
+    ]
+  }
+}

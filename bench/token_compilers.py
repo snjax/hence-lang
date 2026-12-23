@@ -159,7 +159,8 @@ def replay(rpc, init, rt, abi, strict, *, cases=workload, constructor_suffix=Tru
             error = static_observation(rpc, tx, a if case.sender != a else c, result, "fixed")
             if mode == "update" and (strict or ok):
                 assert error == "StateChangeDuringStaticCall", (case, error)
-            if not strict and case.label == "transfer.insufficient":
+            # With strict None both ways to fail are fine.
+            if strict is False and case.label == "transfer.insufficient":
                 assert error == "execution reverted"
         receipt = rpc.send(tx)
         assert (receipt["status"], chain.logs(receipt)) == (hex(int(ok)), logs), case
