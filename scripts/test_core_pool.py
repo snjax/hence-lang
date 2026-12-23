@@ -100,8 +100,8 @@ class Worlds:
             f"{m.split('.')[1]} {sum(xs)//len(xs):,}" for m in methods if (xs := self.gas.get(m))))
 
 
-def build(*paths, library=None):
-    spec = single.export(*(ROOT/p for p in paths))
+def build(path, library=None):
+    spec = single.export(ROOT/path)
     program, notes = stock.lower(spec)
     out = codegen.compile(program, codegen.Options(packing=False), library=library)
     print(f"{spec['name']}: {len(out.runtime):,} B")
@@ -315,9 +315,9 @@ def main():
         if "pool" in a.tests:
             pool3(node, token, build("examples/core/ThreePool.hence"), build("tests/core/ShareToken.hence"), a.calls)
         if "market" in a.tests:
-            files = "examples/core/uniswap/Exchange.hence", "examples/core/uniswap/Factory.hence"
-            pool = build(files[0])
-            market(node, token, pool, build(*files, library={"Exchange": pool[1]}), a.calls)
+            pool = build("examples/core/uniswap/Exchange.hence")
+            factory = build("examples/core/uniswap/Factory.hence", library={"Exchange": pool[1]})
+            market(node, token, pool, factory, a.calls)
     print(f"all three worlds agree; {time.time()-start:.0f} s")
 
 

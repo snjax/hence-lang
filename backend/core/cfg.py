@@ -98,6 +98,10 @@ class Builder:
             return self.pure("or", t(a[0], True), t(a[1], True), line=line)
         if op == "and" and not want and all(self.flag(x) for x in a):
             return self.pure("or", t(a[0], False), t(a[1], False), line=line)
+        if op == "or" and not want and all(self.flag(x) for x in a):
+            both = t(a[0], False), t(a[1], False)
+            if all(self.flag(x) for x in both):
+                return self.pure("and", *both, line=line)
         if op == "eq" and not want:
             return self.pure("xor", *a, line=line)
         if want or op is None and flag not in self.defs:
