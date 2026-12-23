@@ -537,9 +537,6 @@
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
       "missing": {
-        "core-storage": [
-          "Prove grant(address,uint256) within the budget again (tests/core/small/StoredBonus). Both versions verified at 0eb048ed and now run out of heartbeats"
-        ],
         "core-checker": [
           "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
           "Leave \"no-solution\" out of the report for spend(uint256). The sum of the points falls, so it stays within the invariants. This was the only superfluous kind when both versions verified"

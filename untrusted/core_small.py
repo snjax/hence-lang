@@ -3,7 +3,8 @@
     python3 -B untrusted/core_small.py           sources marked VERIFIED must verify, REFUSED ones must not
     python3 -B untrusted/core_small.py --open    try the others and name those that verify now
 
-The first line of each source in tests/core/small says what it is.
+The first line of each source in tests/core/small says what it is. A source that does not say it
+is named and makes the run fail, after the others have been tried.
 An OPEN source is correct, but the engine rejects its package or gives no answer.
 A REFUSED source is wrong, and the engine has to reject it for the reason in that line.
 A contract that creates another one imports its source, and the package of that one comes first.
@@ -43,13 +44,12 @@ def build(source, folder, seconds):
 
 
 def sources():
-    """The mark of every small source, and the reason for which it has to be rejected."""
+    """The mark of every small source, and the reason for which it has to be rejected. A source that
+    does not say what it is has no mark."""
     found = {}
     for path in sorted((ROOT / "tests/core/small").glob("*.hence")):
         mark = re.fullmatch(MARKS, path.read_text().split("\n", 1)[0])
-        if not mark:
-            raise SystemExit(f"{path}: the first line has to be // VERIFIED, // OPEN or // REFUSED reason")
-        found[path] = mark[1].split()[0], mark[2]
+        found[path] = (mark[1].split()[0], mark[2]) if mark else (None, None)
     return found
 
 
@@ -73,8 +73,11 @@ def main():
     args = parser.parse_args()
     (ROOT / ".work").mkdir(exist_ok=True)
     failed = []
+    unmarked = [source.stem for source, (mark, _) in sources().items() if not mark]
+    for name in unmarked:
+        print(f"{name}  not tried, the first line has to be // VERIFIED, // OPEN or // REFUSED reason", flush=True)
     for source, (mark, expected) in sources().items():
-        if (mark == "OPEN") != args.open:
+        if not mark or (mark == "OPEN") != args.open:
             continue
         start = time.monotonic()
         verified, reason, why = attempt(source, args.seconds)
@@ -83,7 +86,9 @@ def main():
         good = not verified and reason == expected if mark == "REFUSED" else verified
         if not good and not args.open:
             failed.append(f"{source.stem} is {'verified' if verified else 'not verified'}, but marked {mark}")
-    raise SystemExit("\n".join(failed) if failed else 0)
+    if unmarked:
+        failed.append(f"unmarked: {', '.join(unmarked)}")
+    raise SystemExit("\n".join(failed) or 0)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+// VERIFIED
+// Calls of every shape: with and without an answer, with value, from a view, on one branch only.
+contract Shapes {
+  interface P {
+    ping()
+    ok(): bool
+    n(): UInt
+    view price(a: address): UInt
+    two(): (UInt, address)
+    payable take(x: UInt): bool
+  }
+  endpoint T using P
+  error Low(UInt)
+  event Seen(indexed address, UInt)
+  state last: UInt
+  state count: UInt
+  invariant count <= 10^6
+
+  external a(t: T) { call t.ping() require count < 10^6 count += 1 }
+  external b(t: T, x: UInt) { require call t.ok() require x > 5 else Low(x) last = x }
+  external c(t: T) { let x = call t.n() last = x emit Seen(t, x) return x }
+  external view d(t: T) { let x = call t.price(msg.sender) let y = call t.price(t) require x + y < 2^256 return x + y }
+  external payable e(t: T, x: UInt) { require call t.take(x) value msg.value last = x }
+  external f(t: T, x: UInt) { require x > 0 && x < 100 else "range" let y = call t.n() if y > x { call t.ping() last = y } else { last = x } }
+}
