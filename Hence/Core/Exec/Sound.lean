@@ -531,6 +531,8 @@ theorem halt_sound (h : At ρ s p) {k : Kind} {rev : Bool} {off n : W}
   unfold symHalt
   split
   · next o m ho hm =>
+    split
+    · trivial
     rw [num_den (ρ := ρ) ho,num_den (ρ := ρ) hm,h.grow] at act
     have goal : ∃ c, c ≤ grow s o m ∧ step p =
         if p.env.gas < c then .halt .exception 0
@@ -654,6 +656,10 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
   · -- KECCAK256
     split
     · next o k ho hk =>
+      split
+      · trivial
+      split
+      · trivial
       split
       · next args ha =>
         have act := step_sha3 op stk

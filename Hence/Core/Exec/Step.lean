@@ -89,6 +89,16 @@ def nullary (s : Sym) : Nat → Option (W × Nat)
 def grow (s : Sym) (off n : Nat) : Nat :=
   if n = 0 then 0 else memCost (off+n) - memCost s.mem.size
 
+/-- No chain has larger blocks. An instruction that costs more than this by itself can only fail. -/
+def dearest : Nat := 2^32
+
+/-- What is wrong with such code. This is a fault of the code and not something that the engine cannot follow.
+A literal length can have 256 bits, so this is tested before anything goes through the words behind it. -/
+def tooDear : String := "an instruction that costs more gas than a transaction can have"
+
+/-- The most words that a hash or the answer of a call may list. -/
+def longest : Nat := 256
+
 def Sym.step (s : Sym) (stack : List W) : Sym := {s with pc := s.pc+1, stack}
 
 /-- Copy from a read-only buffer. -/
@@ -121,7 +131,7 @@ def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
 
 def symHalt (s : Sym) (k : Kind) (off n : W) : Move :=
   match off.num?, n.num? with
-  | some o, some m => .stop (grow s o m) k (s.mem.slice o m)
+  | some o, some m => if dearest < grow s o m then .stuck tooDear else .stop (grow s o m) k (s.mem.slice o m)
   | _, _ => .stuck "symbolic return range"
 
 def symJump (c : Code) (s : Sym) (cost : Nat) (d : W) (rest : List W) : Move :=
@@ -172,6 +182,8 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
   match i.num?, n.num?, out.num?, m.num? with
   | some i, some n, some out, some m =>
     if m % 32 ≠ 0 then .stuck "part of a word as the output of a call" else
+    if dearest < memCost (32 * words (max s.mem.size (max (endOf i n) (endOf out m)))) - memCost s.mem.size then .stuck tooDear else
+    if longest < m/32 then .stuck "a call with an output of more than 8192 bytes" else
     let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
     let mem := s.mem.slice 0 size
     let id := s.vars
@@ -228,6 +240,8 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x20, off :: n :: r =>
     match off.num?, n.num? with
     | some o, some k =>
+      if dearest < 30+6*words k+grow s o k then .stuck tooDear else
+      if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
       match Mem.toArgs (k/32) (s.mem.slice o k) with
       | some args =>
         .go (30+6*words k+grow s o k) 0
