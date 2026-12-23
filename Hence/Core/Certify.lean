@@ -16,12 +16,33 @@ structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Na
   guarantee : P.Guarantee init need
   reasons : P.Reasons skip
 
+/-- The same for a contract that calls others or has loops. Its guarantee speaks about every history
+in which foreign code runs before, between and during the calls of the contract. -/
+structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
+    (skip : List (List Nat)) : Prop where
+  source : Spec.parse source = .ok P.spec
+  guarantee : Open.Guarantee (P.alone init need)
+  reasons : P.Reasons skip
+
 /-- The reasons to revert that a verified package leaves, for the constructor
 and every method. Nobody can call a contract statically or a second time before
 it exists. -/
 def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.Revert) :=
-  (P.entries.zip skip).map fun ((first,m),drop) =>
-    (keep drop (m.reverts P.spec)).filter fun r => !first || (r.cause != .static && r.cause != .reentry)
+  (P.entries.zip skip).zipIdx.map fun (((first,m),drop),i) =>
+    (keep drop (m.reverts P.spec)).filter fun r =>
+      if first then r.cause != .static && r.cause != .reentry
+      -- `receive` takes no arguments, so its calldata always matches
+      else i ≤ P.spec.methods.length || r.cause != .arguments
+
+/-- The most calls to other contracts that one run of a block makes. Of two branches only one runs. -/
+def Spec.Body.asking : Spec.Body → Nat
+  | .stop | .ret _ => 0
+  | .step _ _ s rest =>
+    (match s with
+      | .call .. | .send .. | .create .. => 1
+      | _ => 0) + rest.asking
+  | .branch _ _ yes no rest => max yes.asking no.asking + rest.asking
+  | .inline _ _ _ _ body rest => body.asking + rest.asking
 
 namespace Exec
 
@@ -72,11 +93,11 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) :
     owe at_ {reason, method := none, path := "", pc := 0, goal}
     return false
   unless Abi.static P.spec do
-    return ← fault "unsupported" "every type is static and no two methods share a selector"
-  if P.spec.receive.isSome then return ← fault "unsupported" "the contract accepts no plain transfer"
+    return ← fault "unsupported" "arguments and answers of other contracts have static types, an array has no texts, and no two methods share a selector"
   unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
+  let rows := rows ++ P.spec.receive.toList.map fun _ => ("receive()",P.bare,21000)
   let rows := (rows.toArray.qsort (·.2.1 > ·.2.1)).filter fun (_,gas,price) => P.block < gas + price
   for (m,gas,price) in rows do
     owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}"}
@@ -98,7 +119,9 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
   let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
   let parsed := mkIdent (spec.getId ++ `parsed)
-  elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
+  let some main := (← getEnv).find? (full ++ `guarantee) | throwErrorAt name "the guarantee is missing"
+  let says := mkIdent (if main.type.isAppOf ``Open.Guarantee then ``VerifiedOpen else ``Verified)
+  elabCommand (← `(theorem $name : $says $source $pkg $init $(quote need) $(quote skip) :=
     ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
 
@@ -111,32 +134,37 @@ read off the type of `c`, so the driver can compare it with the files. -/
 elab "core_report " name:ident : command => liftTermElabM do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
-  let (``Verified,#[sourceE,pkgE,initE,needE,skipE]) := info.type.getAppFnArgs
+  let (says,#[sourceE,pkgE,initE,needE,skipE]) := info.type.getAppFnArgs
     | throwError "{root} does not state that a package is verified"
+  unless [``Verified,``VerifiedOpen].contains says do throwError "{root} does not state that a package is verified"
   let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
   let P ← package pkg
   let need ← evalAs Nat (.const ``Nat []) needE
   let source ← evalAs String (.const ``String []) sourceE
   let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
   audit root
-  let (native,logic) := (← collectAxioms root).toList.partition fun a =>
+  let (native,rest) := (← collectAxioms root).toList.partition fun a =>
     a.components.contains `_native && a.components.contains `native_decide
-  let entry := fun (title : String) (gas : Nat) (rows : List Spec.Revert) =>
-    Json.mkObj [("signature",title),("gas",gas),("calls",(0 : Nat)),("reverts",
+  let mut (solved,logic) := (([] : List Name),([] : List Name))
+  for a in rest do if ← Tactic.Solver.justified a then solved := a :: solved else logic := a :: logic
+  let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows : List Spec.Revert) =>
+    Json.mkObj [("signature",title),("gas",gas),("calls",body.asking),("reverts",
       .arr ((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)).eraseDups.map fun (kind,condition,line) =>
         Json.mkObj [("kind",kind),("condition",condition),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
   let first :: rows := P.remaining skip | throwError "no entries"
   let q := "(hashes + gas/30)"
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
-  logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),("source",source),
+  logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
+    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else "transactions"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
-    ("constructor",entry "constructor" need first),("idle",P.idle),
-    ("methods",.arr ((P.spec.methods.zip rows).map fun (m,rs) =>
-      entry m.canonical ((P.gas.lookup m.canonical).getD 0) rs).toArray),
+    ("constructor",entry "constructor" need P.spec.creation.body first),("idle",P.idle),
+    ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
+      if bare then entry "receive()" P.bare m.body rs
+      else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{P.layout.fieldBits} / 2^256")]),
     ("clock",P.clock.map toJson |>.getD .null),
-    ("axioms",names logic),("native",names native)]).compress}"
+    ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
 end Verify
 end Hence.Core

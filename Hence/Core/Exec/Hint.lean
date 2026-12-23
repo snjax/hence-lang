@@ -133,6 +133,22 @@ def head (cut loop : Json) : Except String Cut := do
       let (lo,hi) ← ends
       let top ← loop.getObjValAs? Nat "top"
       return (both (.halving test (.lit top) lo hi),.clog (.op .sub hi lo),bound.getD (top.log2+1))
+    | "power" => do
+      -- the words of the product, then those of the square if there is one, then the exponent that is left
+      let (b,_,n) ← curve
+      let some b := b[0]? | throw "a power has a base"
+      let xs ← named.mapM fun (n,_) => num (.str n)
+      let some left := xs.getLast? | throw "a power counts its rounds"
+      let join := fun (ws : List Num) => match ws.zipIdx with
+        | [] => Num.lit 0
+        | first :: more => more.foldl (fun e (y,i) => .op .add e (.op .mul (.lit (2^(256*i))) y)) first.1
+      let some n' := bound | throw "a loop needs a bound"
+      match (loop.getObjValAs? Nat "top").toOption with
+      | none => return (both (.power b n (join xs.dropLast) left),.num left,n')
+      | some cap =>
+        let k := (xs.length-1)/2
+        return (both (.capped b n (.lit cap) (join (xs.take k)) (join ((xs.drop k).take k)) left),
+          .clog (.op .add left (.lit 1)),n')
     | "newton" => do
       let (p,m,c) ← curve
       let xs ← named.mapM fun (n,_) => num (.str n)

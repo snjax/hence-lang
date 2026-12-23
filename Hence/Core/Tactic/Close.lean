@@ -262,6 +262,17 @@ def rebuild : M Unit := do
   for f in (← get).facts do record (← inferType f) f
   modify ({· with hi := {}, lo := {}, keep := false})
 
+/-- What the loop of a power says once no factor is missing. -/
+def powerExit? (p pf : Expr) : M (Option Expr) := do
+  let some (rule,l) := if p.isAppOf ``Math.Power.Inv then some (``Math.Power.exit,p.getArg! 3)
+    else if p.isAppOf ``Math.Power.Capped then some (``Math.Power.capped_end,p.getArg! 5) else none | return none
+  let r ← normalize l
+  unless lit? r.expr == some 0 do return none
+  let zero ← match r.proof? with
+    | some z => pure z
+    | none => mkEqRefl (mkNatLit 0)
+  return some (← mkAppM rule #[pf,← mkExpectedTypeHint zero (mkNatEq l (mkNatLit 0))])
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -270,9 +281,14 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     if let .app (.app (.const ``And _) a) b := p then
       let some g ← learn g a (mkApp3 (mkConst ``And.left) a b pf) | return none
       return ← learn g b (mkApp3 (mkConst ``And.right) a b pf)
-  if p.isAppOfArity ``Math.Top 2 || p.isAppOfArity ``Math.Octave.Inv 4 || p.isAppOfArity ``Math.Halving.Inv 4 then
+  if p.isAppOfArity ``Math.Top 2 || isLoopLaw p then
     modify fun s => {s with raw := s.raw.push (p,pf)}
     if p.isAppOf ``Math.Top then return some g
+    if let some e ← powerExit? p pf then return ← learn g (← inferType e) e
+    if p.isAppOf ``Math.Power.Inv then return some g
+    if p.isAppOf ``Math.Power.Capped then
+      let sizes ← mkAppM ``Math.Power.capped_sizes #[pf]
+      return ← learn g (← inferType sizes) sizes
     let some p' ← unfoldDefinition? p | return some g
     return ← learn g p'.headBeta (← mkExpectedTypeHint pf p'.headBeta)
   if norm then
@@ -326,10 +342,81 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   set s
   return a
 
+/-- An integer combination: atoms with their factors, and the constant. -/
+partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
+  if let some n := lit? e then return (acc.1,acc.2 + k*n)
+  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
+  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
+  if let some (a,b) := bin? e ``HMul.hMul then
+    if let some n := lit? a then return combination b (k*n) acc
+    if let some n := lit? b then return combination a (k*n) acc
+  match acc.1.findIdx? (·.1 == e) with
+  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
+  | none => return (acc.1.push (e,k),acc.2)
+
+/-- Whether `v` occurs in the value once the known definitions are written out. -/
+def circular (v value : Expr) : M Bool :=
+  return ((← normalize value).expr.find? (· == v)).isSome
+
+/-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
+a product or a quotient. Linear uses need no such help. -/
+def express (g : MVarId) : M (Option MVarId) := g.withContext do
+  let lctx ← getLCtx
+  let facts := (← get).facts
+  let props ← facts.mapM fun f => inferType f
+  let mut deep : ExprSet := {}
+  -- a proposition that is no comparison says nothing about products
+  for p in props.push (← instantiateMVars (← g.getType)) do
+    if numeric p then deep := (linearAtoms p).fold (·.insert ·) deep
+  let shaped := deep.toArray.filter fun e => !e.isFVar && !e.isForall && !(e.isAppOfArity ``Not 1)
+  let mut products := #[]
+  for e in shaped do
+    unless e.hasLooseBVars do
+      if (← whnfR (← inferType e)).isConstOf ``Nat then products := products.push e
+  let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
+  let mut g := g
+  for p in props do
+    let some (a,b) := eq? p | continue
+    if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
+      (bin? b ``HSub.hSub).isNone then continue
+    let (terms,c) := combination b (-1) (combination a 1 (#[],0))
+    let terms := terms.filter (·.2 != 0)
+    let free := terms.filter fun (v,k) => k.natAbs = 1 && opaque? v &&
+      products.any (fun e => e != v && (e.find? (· == v)).isSome) && !terms.any fun (e,_) => e != v && (e.find? (· == v)).isSome
+    let free := free.filter fun (v,_) => age v > 0
+    let some first := free[0]? | continue
+    let (v,k) := free.foldl (fun m x => if age m.1 < age x.1 then x else m) first
+    if (← get).defs.contains v then continue
+    -- `k*v + rest = 0`
+    let side (positive : Bool) : Option Expr := Id.run do
+      let mut out := none
+      let add (out : Option Expr) (e : Expr) := some (out.elim e (mkNatAdd · e))
+      for (e,n) in terms do
+        let n := -k*n
+        if e != v && decide (0 < n) == positive then
+          out := add out (if n.natAbs = 1 then e else mkNatMul (L n.natAbs) e)
+      let c := -k*c
+      if c != 0 && decide (0 < c) == positive then out := add out (L c.natAbs)
+      return out
+    let value := match side true, side false with
+      | some p, some n => mkNatSub p n
+      | some p, none => p
+      | none, _ => L 0
+    -- with what is known already the value may lead back to the unknown
+    if (← circular v value) then continue
+    let atoms := linearAtoms p
+    let near := (facts.zip props).filter fun (_,q) => (linearAtoms q).any atoms.contains
+    if let some h ← omega? (near.toList.map (·.1)) (mkNatEq v value) then
+      let some g' ← learn g (mkNatEq v value) h | return none
+      g := g'
+  return some g
+
 /-- Normalizes facts again while the table still removes wraps. -/
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
   rebuild
   if fuel = 0 then return some g
+  let some g ← express g | return none
+  g.withContext do
   let facts := (← get).facts
   let mut g := g
   let mut changed := false
@@ -560,10 +647,40 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
     (.forallE `h (P.beta #[z]) (if max then mkNatLE (.bvar 1) x else mkNatLE x (.bvar 1)) .default) .default)
   solve b splits
 
+/-- `a ≤ b` if the facts put a power with the exponent `a` below one with an exponent of at most `b+1`. -/
+partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
+  let st ← get
+  let mut powers : Array (Nat × Expr) := #[]
+  for (e,_) in st.above.toList ++ st.below.toList do
+    if let some (k,n) := bin? e ``HPow.hPow then
+      if let some k := lit? k then
+        if 1 < k && !powers.contains (k,n) then powers := powers.push (k,n)
+  for (k,n) in powers do
+    unless n == a do continue
+    let small ← mkDecideProof (mkNatLT (mkNatLit 1) (mkNatLit k))
+    for e in #[mkNatAdd b (mkNatLit 1)] ++ (powers.filter fun (k',n') => k' == k && n' != a).map (·.2) do
+      let le ← mkFreshExprSyntheticOpaqueMVar (mkNatLE e (mkNatAdd b (mkNatLit 1)))
+      let lt ← mkFreshExprSyntheticOpaqueMVar
+        (.forallE `h (mkNatLT b a)
+          (mkNatLT (← mkAppM ``HPow.hPow #[mkNatLit k,a]) (← mkAppM ``HPow.hPow #[mkNatLit k,e])) .default)
+      let ok ← quickly do
+        let s ← get
+        unless (← solve le.mvarId! 0).isNone do return false
+        set s
+        return (← solve lt.mvarId! 0).isNone
+      if ok then
+        g.assign (mkAppN (mkConst ``Math.Power.exponent_le)
+          #[mkNatLit k,a,b,e,small,← instantiateMVars lt,← instantiateMVars le])
+        return true
+  return false
+
 /-- A goal without logical structure to follow. -/
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
+    if let some p ← known? a b then g.assign p; return none
+  if let some (a,b) := rel? t ``LT.lt then
+    if let some p ← known? (mkNatAdd a (L 1)) b then g.assign (← mkExpectedTypeHint p t); return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
     if let some (k,x,y) ← commonFactor? a b then
@@ -572,6 +689,8 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
           g.assign (mkAppN (mkConst ``common_factor) #[a,b,k,x,y,ea,eb,h]); return none
     if let some p ← shares? a b then g.assign p; return none
   if ← quickly (contradictionOf g 0) then return none
+  if let some (a,b) := rel? t ``LE.le then
+    if ← quickly (exponents g a b) then return none
   if splits > 0 then
     if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
       let d := mkApp (mkConst ``Classical.propDecidable) p

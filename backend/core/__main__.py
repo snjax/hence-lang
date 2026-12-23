@@ -21,11 +21,12 @@ ap = argparse.ArgumentParser(prog="python3 -m backend.core", description=__doc__
 ap.add_argument("file")
 ap.add_argument("children", nargs="*")
 ap.add_argument("-o", "--output", type=Path)
-ap.add_argument("--runs", type=int, default=200, help="expected calls per deployment")
+ap.add_argument("--runs", type=int, help="expected calls per deployment (default: 200). "
+                "With it several forms of each method are compiled and compared, which takes longer")
 ap.add_argument("--packing", action="store_true", help="share storage words between narrow fields")
 ap.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS", help="place shared mathematics in a library")
 a = ap.parse_args()
-options = codegen.Options(runs=a.runs, packing=a.packing)
+options = codegen.Options(packing=a.packing) if a.runs is None else codegen.Options(runs=a.runs, packing=a.packing, search=True)
 library, second = {}, None
 for f in [*reversed(a.children), a.file]:       # a child may create the ones after it
     program, notes = stock.load(f)

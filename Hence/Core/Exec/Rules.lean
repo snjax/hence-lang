@@ -239,6 +239,62 @@ theorem cons_eq {α : Type} {x x' : α} {xs xs' : List α} (h : x = x') (k : xs 
 theorem log_eq {a a' : Nat} {t t' : List Nat} {d d' : EVM.Bytes} (h : a = a') (k : t = t')
     (l : d = d') : EVM.Storage.Log.mk a t d = EVM.Storage.Log.mk a' t' d' := by rw [h,k,l]
 
+/-- A text that is known in advance, as the words that the code writes. -/
+def spells (n : Nat) (bs ws : List Nat) : Bool :=
+  bs.all (· < 256) && pack bs == n && Abi.padded (bs.map UInt8.ofNat) == ws.flatMap (EVM.write 32)
+
+/-- Words one after another, without an empty end. -/
+def joined : List Nat → EVM.Bytes
+  | [] => []
+  | [w] => EVM.write 32 w
+  | w :: ws => EVM.write 32 w ++ joined ws
+
+theorem joined_eq (ws : List Nat) : joined ws = ws.flatMap (EVM.write 32) := by
+  induction ws with
+  | nil => rfl
+  | cons w ws ih =>
+    cases ws with
+    | nil => exact (List.append_nil _).symm
+    | cons v ws => rw [joined,ih,List.flatMap_cons (x := w)]; nofun
+
+theorem text_spelled {n : Nat} (bs ws : List Nat) (ok : spells n bs ws = true) :
+    Abi.text (Abi.unpack n) = joined (bs.length :: ws) := by
+  simp only [spells,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨⟨small,rfl⟩,same⟩ := ok
+  rw [Abi.unpack_pack bs small,Abi.text,same,List.length_map,joined_eq,List.flatMap_cons]
+
+open Lean Meta in
+simproc_decl text_known (Abi.text (Abi.unpack _)) := fun e => do
+  let some n ← Nat.fromExpr? e.appArg!.appArg! | return .continue
+  let mut bs := []
+  let mut rest := n
+  while rest != 0 do
+    bs := (rest-1) % 256 :: bs
+    rest := (rest-1) / 256
+  let filled := bs ++ List.replicate ((32-bs.length%32)%32) 0
+  let ws := (List.range (filled.length/32)).map fun i => ((filled.drop (32*i)).take 32).foldl (256*·+·) 0
+  let ok ← mkDecideProof (← mkEq (← mkAppM ``spells #[mkNatLit n,toExpr bs,toExpr ws]) (.const ``Bool.true []))
+  let words ← (bs.length :: ws).mapM fun w => mkAppM ``EVM.write #[mkNatLit 32,mkNatLit w]
+  let out ← words.dropLast.foldrM (fun a b => mkAppM ``HAppend.hAppend #[a,b]) words.getLast!
+  let proof ← mkAppM ``text_spelled #[toExpr bs,toExpr ws,ok]
+  return .visit {expr := out, proof? := some (← mkExpectedTypeHint proof (← mkEq e out))}
+
+open Lean Meta in
+simproc_decl packed_known (packed _) := fun e => do
+  let some n ← Nat.fromExpr? e.appArg! | return .continue
+  let out := mkNatLit (packed n)
+  let same ← mkEq e out
+  return .done {expr := out, proof? := some (← mkExpectedTypeHint (← mkDecideProof same) same)}
+
+theorem flag_one {x : Nat} (small : x < 2) (h : ¬ x = 0) : x = 1 := by omega
+
+/-- A condition selects one of two texts. -/
+@[core_flow] theorem text_ite (q : Prop) [Decidable q] (a b : Nat) :
+    Abi.text (Abi.unpack (if q then a else b)) = if q then Abi.text (Abi.unpack a) else Abi.text (Abi.unpack b) := by
+  split <;> rfl
+@[core_flow] theorem length_ite (q : Prop) [Decidable q] (a b : EVM.Bytes) :
+    (if q then a else b).length = if q then a.length else b.length := by split <;> rfl
+
 /-- Puts the condition of a solver next to its measure. -/
 theorem regroup {o m r : Prop} (h : (m ∧ r) ∧ o) : (o ∧ m) ∧ r := ⟨⟨h.2,h.1.1⟩,h.1.2⟩
 
@@ -261,6 +317,15 @@ theorem eq_ite {α : Type} {q : Prop} [Decidable q] {a x y : α} (yes : q → a 
     ((if q then some 1 else x) = some 1) ↔ q ∨ x = some 1 := by split <;> simp_all
 @[core_flow] theorem either_not (q : Prop) [Decidable q] (x : Option Nat) :
     ((if q then x else some 1) = some 1) ↔ ¬ q ∨ x = some 1 := by split <;> simp_all
+
+@[core_flow] theorem num_both_not (q : Prop) [Decidable q] (x : Nat) :
+    ((if q then 0 else x) = 1) ↔ ¬ q ∧ x = 1 := by split <;> simp_all
+@[core_flow] theorem num_both_yes (q : Prop) [Decidable q] (x : Nat) :
+    ((if q then x else 0) = 1) ↔ q ∧ x = 1 := by split <;> simp_all
+@[core_flow] theorem num_either_yes (q : Prop) [Decidable q] (x : Nat) :
+    ((if q then 1 else x) = 1) ↔ q ∨ x = 1 := by split <;> simp_all
+@[core_flow] theorem num_either_not (q : Prop) [Decidable q] (x : Nat) :
+    ((if q then x else 1) = 1) ↔ ¬ q ∨ x = 1 := by split <;> simp_all
 
 theorem both_num (p q : Prop) [Decidable p] [Decidable q] :
     (((if p then 1 else 0) &&& (if q then 1 else 0)) = 0) ↔ ¬ (p ∧ q) := by

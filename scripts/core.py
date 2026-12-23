@@ -60,6 +60,7 @@ def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
+    env.setdefault("HENCE_SOLVER_PYTHON", sys.executable)
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
     run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
@@ -147,10 +148,11 @@ def certificate(source, creation, runtime, hints, limit, first):
                   f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
         "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
                        for t, p in hints["places"].items()),
-        "gas": rows(f"({quote(m['signature'])}, {number(m['gas']['max'])})" for m in hints["methods"]),
+        "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
+                    [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit)}
     # A wrong slot only makes the proof fail.
-    guard = hints.get("guard", 0 if 0x5d in opcodes(runtime) else None)
+    guard = hints.get("guard", 0 if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
     if guard is not None:
         fields["guard"] = f"some {number(guard)}"
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
@@ -302,11 +304,12 @@ def verify(source, package, limit, callees=(), first=False):
     said = found["source"].encode(), found["creation"], found["runtime"], found["blockGasLimit"]
     if said != (text, creation.hex(), runtime.hex(), limit):
         raise RuntimeError("the theorem is about a different package")
-    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"],
+    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(text), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],
-            "axioms": found["axioms"], "native": found["native"], "solvers": []}
+            "axioms": found["axioms"], "native": found["native"],
+            "solvers": found["solvers"]}
 
 
 def build(source, package, limit, callees=(), first=False, runs=None, address=None):
@@ -316,7 +319,7 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
     spec = json.loads(specification(source.resolve()))
     try:
         program, _ = stock.lower(spec)
-        options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs)
+        options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
                    for path, folder in callees}

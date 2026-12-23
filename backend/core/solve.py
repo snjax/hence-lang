@@ -239,8 +239,13 @@ def long_division(gen, p, op, a, b, k):
             r.op("iszero", any_of(r, r.words(e, m)))]+[0]*m))], q.hi(t))
         r.emit("continue", *r.difference(rest, r.words(mul(e, b), n)), *r.sum(quot, r.words(e, m)))
         outs = [gen.fresh() for _ in range(n+m)]
-        q.out.append(Node("loop", tuple(outs), (*q.words(a, n), *[0]*m), {"vars": (*rest, *quot), "bound": n+3,
-                          "solver": "division", "measure": rest[-1]}, (r.out,), p.line))
+        # With x = left/b a round leaves less than 1 + (2x+2)/(2^255+2), and nothing if x < 2. So x < 2^254 takes
+        # two rounds, and each word more takes one more.
+        exact = lambda xs: "("+" + ".join(f"{x}*{1 << 256*i}" if i else x for i, x in enumerate(xs))+")"
+        above, below = spelled(q, a), spelled(q, b)
+        q.out.append(Node("loop", tuple(outs), (*q.words(a, n), *[0]*m), {
+            "vars": (*rest, *quot), "bound": n+1, "solver": "division", "below": below, "above": above,
+            "invariant": f"{above} = {exact(quot)} * {below} + {exact(rest)}", "measure": exact(rest)}, (r.out,), p.line))
         return word(outs[n:], q.hi(t)) if op == "div" else word(outs[:2], q.hi(t))
     return p.words(either(gen, p, compare("le", b, lit(MAX)), short, wide), k)
 

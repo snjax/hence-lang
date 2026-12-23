@@ -287,9 +287,9 @@ theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : L
 
 deriving instance DecidableEq for Spec.Revert
 
-/-- The constructor and the methods, each with its list of reasons to revert. -/
+/-- The constructor, the methods and `receive`, each with its list of reasons to revert. -/
 def Package.entries (P : Package) : List (Bool × Spec.Method) :=
-  (true,P.spec.creation) :: P.spec.methods.map (false,·)
+  (true,P.spec.creation) :: (P.spec.methods ++ P.spec.receive.toList).map (false,·)
 
 /-- For the constructor and every method the reasons without `skip` are still
 all there are. `skip` holds positions in `Spec.Method.reverts`. -/
@@ -309,7 +309,7 @@ theorem Package.reasons {P : Package} {skip : List (List Nat)} {rows : List (Lis
   simp only [Package.rows,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨formed,len⟩,same⟩ := ok
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
-  obtain ⟨⟨⟨zero,creation⟩,methods⟩,_⟩ := formed
+  obtain ⟨⟨⟨zero,creation⟩,methods⟩,bare⟩ := formed
   refine ⟨len,fun x mem => ?_⟩
   obtain ⟨n,lt,rfl⟩ := List.mem_iff_getElem.mp mem
   have size : rows.length = skip.length := by
@@ -325,7 +325,9 @@ theorem Package.reasons {P : Package} {skip : List (List Nat)} {rows : List (Lis
     rcases List.mem_cons.mp entry with rfl | m
     · exact creation
     · obtain ⟨u,mu,rfl⟩ := List.mem_map.mp m
-      exact methods u mu
+      rcases List.mem_append.mp mu with mu | mu
+      · exact methods u mu
+      · exact (bare u mu).1
   · have at_ := congrArg (·[n]?) same
     simp only [List.getElem?_map] at at_
     rw [List.getElem?_eq_getElem (by rw [List.length_zip]; omega),

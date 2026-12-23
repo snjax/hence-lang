@@ -330,22 +330,24 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
 def called (m : Spec.Method) (σ : Val) : List Nat :=
   Abi.values (Spec.flat m.inputs) (Abi.head σ.frame.data (Abi.words m.inputs))
 
-def tooShort (m : Spec.Method) (σ : Val) : Prop :=
-  σ.frame.data.length < 4+32*Abi.words m.inputs
+/-- The least calldata of a method that has a selector. -/
+def least (m : Spec.Method) : Nat := 4+32*Abi.words m.inputs
 
-instance (m : Spec.Method) (σ : Val) : Decidable (tooShort m σ) :=
+def tooShort (n : Nat) (σ : Val) : Prop := σ.frame.data.length < n
+
+instance (n : Nat) (σ : Val) : Decidable (tooShort n σ) :=
   inferInstanceAs (Decidable (_ < _))
 
-/-- The condition of one leaf of one method. -/
-def Leaf.Asks (P : Package) (m : Spec.Method) (l : Leaf) (rows : List Row) (σ : Val)
+/-- The condition of one leaf of one method that needs `low` bytes of calldata. -/
+def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : List Row) (σ : Val)
     (s : Spec.State) : Prop :=
   let flow := m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)
   match l.kind with
-  | .fault => ¬ tooShort m σ ∧ σ.frame.readOnly = true ∧ m.view = false
-  | .reverted => (tooShort m σ ∧ l.data.den σ = []) ∨
-      (¬ tooShort m σ ∧ ∃ why n g, Follows flow ((l.heard σ).take n) g ∧ g.Fails why ∧
+  | .fault => ¬ tooShort low σ ∧ σ.frame.readOnly = true ∧ m.view = false
+  | .reverted => (tooShort low σ ∧ l.data.den σ = []) ∨
+      (¬ tooShort low σ ∧ ∃ why n g, Follows flow ((l.heard σ).take n) g ∧ g.Fails why ∧
         l.data.den σ = Abi.failure P.spec why)
-  | .returned => ¬ tooShort m σ ∧ ∃ r, Follows flow (l.heard σ) (.done r) ∧
+  | .returned => ¬ tooShort low σ ∧ ∃ r, Follows flow (l.heard σ) (.done r) ∧
       l.data.den σ = Abi.encode m.outputs r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       r.state = post σ rows s
@@ -367,7 +369,7 @@ theorem method_input (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spe
     (sel : (Fact.test (isSelector (methodID m.canonical)) true).holds σ)
     (big : (Fact.test brief false).holds σ) :
     (Abi.input P.spec σ.frame.data =
-      if tooShort m σ then .invalid else .method m.canonical (called m σ)) ∧
+      if tooShort (least m) σ then .invalid else .method m.canonical (called m σ)) ∧
     P.spec.methods.find? (·.canonical == m.canonical) = some m := by
   simp only [Package.sane,Abi.static,Bool.and_eq_true,decide_eq_true_eq] at sane
   have sel := of_decide_eq_true ((selector_test (methodID_lt _) true).mp sel)
@@ -384,7 +386,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free σ → l.Asks P m L.writes σ s) : l.Fine P := by
+      L.Holds σ s → P.Free σ → l.Asks P m (least m) L.writes σ s) : l.Fine P := by
   intro H σ s h free
   have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
   have ask := vc σ s h.wf h.valid h.path eqs free
@@ -410,8 +412,39 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     exact ⟨ro,by simp only [writes,find,Option.any_some,view]; rfl⟩
 
 omit H in
-/-- No method was selected. Without a `receive` the call must fail silently. -/
-theorem Leaf.fine_other (none : P.spec.receive = none) {w : Way}
+/-- Empty calldata selects `receive`. -/
+theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec.receive = some m)
+    (inputs : m.inputs = []) (outputs : m.outputs = []) {L : Lowered} (ok : l.lower P = .ok L)
+    (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
+    (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
+      L.Holds σ s → P.Free σ → l.Asks P m 0 L.writes σ s) : l.Fine P := by
+  intro H σ s h free
+  have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
+  have ask := vc σ s h.wf h.valid h.path eqs free
+  have none_ := of_decide_eq_true ((empty_test true).mp (h.path _ (route _ List.mem_cons_self)))
+  have inp : Abi.input P.spec σ.frame.data = .plain := by unfold Abi.input; rw [ite_eq_left none_]
+  have long : ¬ tooShort 0 σ := Nat.not_lt_zero _
+  have args : called m σ = [] := by unfold called; rw [inputs]; unfold Abi.values; rfl
+  unfold Leaf.Asks at ask
+  unfold Leaf.Obeys
+  dsimp only at ask ⊢
+  rw [args] at ask
+  rw [inp]
+  have enter : P.spec.enter s (ctx σ.base σ.frame) .plain = m.flow P.spec false s (ctx σ.base σ.frame) [] := by
+    simp only [Spec.enter,mem]
+  rw [enter]
+  cases k : l.kind <;> rw [k] at ask <;> dsimp only at ask ⊢
+  · obtain ⟨_,r,flow,data,logs,state⟩ := ask
+    exact ⟨r,flow,by rw [data,outputs]; rfl,logs,by rw [state]; exact stand⟩
+  · rcases ask with ⟨short,_⟩ | ⟨_,ask⟩
+    · exact absurd short long
+    · exact ask
+  · obtain ⟨_,ro,_⟩ := ask
+    exact ⟨ro,by simp only [writes,mem,Option.isSome_some]⟩
+
+omit H in
+/-- No method was selected, so the call must fail silently. -/
+theorem Leaf.fine_other {w : Way}
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
     (vc : l.kind = .reverted ∧ l.data = []) : l.Fine P := by
@@ -419,22 +452,35 @@ theorem Leaf.fine_other (none : P.spec.receive = none) {w : Way}
   obtain ⟨kind,data⟩ := vc
   · have fails : P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data) = .fail .empty := by
       unfold Abi.input
+      have facts : ∀ x ∈ w.route P.spec, x.holds σ := fun x m => h.path x (route x m)
       split
-      · simp only [Spec.enter,none]
+      · next empty_ =>
+        have : P.spec.receive = none := by
+          cases some_ : P.spec.receive with
+          | none => rfl
+          | some m =>
+            have mem : Fact.test empty false ∈ filled P.spec := by
+              unfold filled; rw [some_]; exact List.mem_singleton_self _
+            have : (Fact.test empty false).holds σ := by
+              rcases way with e | e <;> refine facts _ (e ▸ ?_)
+              · exact List.mem_append_right _ mem
+              · exact List.mem_cons_of_mem _ mem
+            exact absurd empty_ (of_decide_eq_false ((empty_test false).mp this))
+        simp only [Spec.enter,this]
       rcases way with e | e
-      · have facts : ∀ x ∈ Way.unknown.route P.spec, x.holds σ := fun x m => h.path x (route x (e ▸ m))
+      · rw [e] at facts
         have : Abi.target P.spec σ.frame.data = Option.none := by
           unfold Abi.target
           split
           · rfl
           refine List.find?_eq_none.mpr fun m mem => ?_
           have := facts (.test (isSelector (methodID m.canonical)) false)
-            (List.mem_cons_of_mem _ (List.mem_map_of_mem (f := fun m => Fact.test
-              (isSelector (methodID (Spec.Method.canonical m))) false) mem))
+            (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map_of_mem (f := fun m => Fact.test
+              (isSelector (methodID (Spec.Method.canonical m))) false) mem)))
           have := of_decide_eq_false ((selector_test (methodID_lt _) false).mp this)
           simpa using this
         rw [this]; rfl
-      · have := h.path _ (route (.test brief true) (e ▸ List.mem_singleton_self _))
+      · have := h.path _ (route (.test brief true) (e ▸ List.mem_cons_self))
         have := of_decide_eq_true ((brief_test true).mp this)
         have : Abi.target P.spec σ.frame.data = Option.none := by
           unfold Abi.target; rw [ite_eq_left this]

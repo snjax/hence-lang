@@ -1,0 +1,9 @@
+// VERIFIED
+// A division by a constant that an argument selects.
+contract UnitByCoin {
+  enum Coin { dai, usdc, usdt }
+  const unit[Coin] = [1, 10^12, 10^12]
+  external scaled(coin: Coin, amount: UInt) {
+    return amount / unit[coin]
+  }
+}

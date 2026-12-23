@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // Ask another contract for one number and multiply it.
 contract AskPrice {
   interface Feed { view price(): UInt }

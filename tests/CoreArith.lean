@@ -210,8 +210,60 @@ example (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y)
 example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
     (x-x*u/t)*(y-y*u/t) ≤ (t-u)^2 := by core_arith
 
+/-! Conditions that the arguments of a method have to satisfy, and long words. -/
+
+-- the clauses of a condition are nested choices, and each gives a bound
+example (A B C x : Nat) (h : (if A = 0 then 0 else if 10 < B then 0 else if C ≤ 10^6 then 1 else 0) = 1)
+    (hx : x = C*3 % modulus) : 0 < A ∧ B ≤ 10 ∧ x = 3*C := by core_arith
+example (A B : Nat) (h : (if 10 < A then 1 else if B < 7 then 1 else 0) = 0) : A ≤ 10 ∧ 7 ≤ B := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A : Nat) : (if 10 < A then 0 else 1) = 1 := by core_arith
+
+-- two-word comparisons in any order and negated
+example (u v : Nat) (h : ¬(v/modulus ≤ u/modulus ∧ ¬(u%modulus < v%modulus ∧ u/modulus = v/modulus))) :
+    u < v := by core_arith
+example (u v : Nat) (h : ¬(u/modulus = v/modulus ∧ u%modulus < v%modulus) ∧ v/modulus ≤ u/modulus) :
+    v ≤ u := by core_arith
+
+-- the high word of a product, when the low word groups its factors in another way
+example (A x y z k lo mm : Nat) (hk : k < modulus) (hl : lo = k*A % modulus * (x+(y+z)) % modulus)
+    (hm : mm = A*(x+(y+z)) % modulus * k % (modulus-1)) :
+    ((mm + modulus - lo) % modulus + modulus - (if mm < lo then 1 else 0)) % modulus =
+      A*(x+(y+z)) % modulus * k / modulus := by core_arith
+
+-- what is known, with the factors in other groups
+example (a b c d e : Nat) (h : a*(b*c+d) + a*e ≤ d*(a+b*e)) : a*(d+(e+c*b)) ≤ a*d + d*b*e := by core_arith
+
+-- a word that wraps next to a literal of another size: the linear solver would not end
+example (x y z A p q u v : Nat) (hA : A < modulus) (r : (if A = 0 then 0 else if A ≤ 10^6 then 1 else 0) = 1)
+    (rx : x ≤ 10^30) (ry : y*10^12 ≤ 10^30) (rz : z*10^12 ≤ 10^30) (hp : p = x*y % modulus)
+    (hq : q = z*p % modulus) (hu : u = A*3 % modulus)
+    (hv : v = (u + (modulus-1)) % modulus * q % modulus) : v = (3*A-1)*(x*(y*z)) := by core_arith
+
 /-! A proof may get other terms in place of its numbers later, for example words of the calldata.
 The kernel must not start to compute with them. -/
+
+/-- A proposition without numbers, here `P`, must not turn sums into definitions. -/
+example (P : Nat → Nat → (Nat → Nat) → Prop) (s t : Nat → Nat) (o f a u v w : Nat) (_ : f < 2^256) (_ : a < 2^256)
+    (_ : u = s 0) (_ : u < 2^256) (_ : a ≤ u) (_ : f ≤ (u + 2^256 - a) % 2^256) (_ : v = s 1) (_ : v < 2^256)
+    (_ : w = s 2) (_ : w < 2^256) (_ : s 0 + s 1 + s 2 = 10000) (_ : ¬ 2^256 ≤ f) (_ : ¬ s 0 < a) (_ : a ≤ s 0)
+    (_ : ¬ s 0 - a < f) (_ : P o (a+f) t) (_ : t 1 = s 1 + a) (_ : t 0 = s 0 - (a+f))
+    (_ : s 0 - (a+f) + (s 1 + a) + t 2 = 10000) : t 2 = (w + f) % 2^256 := by core_arith
+
+/-! Loops for powers, their exits, and a search whose test has the unknown in the exponent. -/
+open Math in
+example (n : Nat) (_ : n ≤ 300) : Power.Capped 10 n (2^256-1) 1 10 n ∧ clog (n+1) ≤ 10 := by core_arith
+open Math in
+example (n x l : Nat) (_ : n < 78) (_ : l < 2^256) (_ : Power.Inv 10 n x l) (_ : ¬ l = 0) :
+    Power.Inv 10 n (x*10 % 2^256) ((l + 2^256 - 1)%2^256) ∧ (l + 2^256 - 1)%2^256 < l := by core_arith
+open Math in
+example (a n x x' y y' l : Nat) (_ : x < 2^256) (_ : ¬ x' = 0)
+    (_ : Power.Capped a n (2^256-1) (x+2^256*x') (y+2^256*y') l) (_ : l = 0) (_ : a^n < 2^256) : False := by core_arith
+open Math in
+example (n w h : Nat) (_ : n < 2^256) (_ : h - w = 1)
+    (_ : Halving.Inv (fun z => z ≤ 255 ∧ 2^z ≤ n ∨ 255 < z ∧ False) 256 w h) :
+    IsMax (fun z => z ≤ 255 ∧ 2^z ≤ n) w := by core_arith
 
 open Lean Meta Elab Command in
 /-- The kernel checks a proof again with terms in place of its numbers that it could unroll. -/
