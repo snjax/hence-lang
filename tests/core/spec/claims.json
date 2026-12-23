@@ -411,6 +411,9 @@
  "tests/core/small/RootAfter.hence": [
   "10 proved"
  ],
+ "tests/core/small/RootOf.hence": [
+  "9 proved"
+ ],
  "tests/core/small/RootOfSums.hence": [
   "6 proved"
  ],
