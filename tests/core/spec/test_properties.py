@@ -54,6 +54,20 @@ WINDOW = """contract Window {
 }
 """
 
+# Two rewrite rules once undid each other forever at every quotient, so nothing with one was proved.
+LEVY = """contract Levy {
+  state held, owed, rate: UInt
+  invariant rate <= 100
+  constructor(share: UInt) { require share <= 100 held = 1000 rate = share }
+  external take(amount: UInt) {
+    let rest = held - amount
+    let levy = rest * rate / 100
+    held = rest - levy
+    owed += levy
+  }
+}
+"""
+
 # Source, contract, claims, and the entries where they fail, or none.
 CLAIMS = [
     (LEDGER, "ShareLedger", "nondecreasing(issued / assets)",
@@ -73,6 +87,8 @@ CLAIMS = [
     (TICKETS.replace("TRUST", ""), "Tickets", "sold <= income", {"buy(uint256)"}),
     (WINDOW.replace("STEP", "2").replace("DOWN", "1"), "Window", "n == m", set()),
     (WINDOW.replace("STEP", "2").replace("DOWN", "0"), "Window", "n == m", {"leave()"}),
+    (LEVY, "Levy", "held + owed <= 1000", set()),
+    (LEVY, "Levy", "owed <= held", {"take(uint256)"}),
 ]
 # Contracts for which packages are built. They differ in one number.
 METER = """contract Meter {
