@@ -96,4 +96,21 @@ theorem replay (reader : ∀ i, Reader (Q i)) (complete : Coverage.Complete rt r
     · exact .inr (.inl ⟨rolled,ex,gas,_,low⟩)
   · exact .inr (.inr ⟨rolled,rev,_,gap⟩)
 
+/-- The reusable all-gas rule for this particular runtime and specification. -/
+def Supported (rt : EVM.Bytes) (pre : σ → EVM.Storage.State → Prop) (encode : σ → List Nat)
+    (ds : List (Endpoint σ)) (groups : List (Coverage.Group σ)) : Prop :=
+  ∀ {Q : ServiceReplay.Request → Path σ} {rate : Header → Nat} (reader : ∀ i, Reader (Q i))
+    {owner : World.Address} {k : State} {s : σ} {ids : List Nat},
+    World.Calls.precompile owner = false → k.ledger.code owner = rt → pre s (project k owner) →
+    ids.all (Coverage.remoteEligible groups) = true →
+    (∀ i : ServiceReplay.Request, Coverage.Direct owner i.frame →
+        (i.credit k).depth + 1 ≤ 1024 → ∀ {r prog hs}, Q i r (strict prog) hs →
+          Route rate (i.credit k) i.frame r prog) → ∀ i r,
+    allGas reader owner k s ds ids i = some r → ReceiptsAt encode rate k i r
+
+theorem supported (complete : Coverage.Complete rt router encode events ds groups)
+    (supplied : Coverage.Supplied pre encode groups) (closed : Coverage.Closed pre encode ds)
+    (gated : Gate.Screened rt) : Supported rt pre encode ds groups :=
+  fun reader _ _ _ _ native image state layout serve _ _ =>
+    replay reader complete supplied closed gated native image state layout serve
 end Hence.IR.Auto.Batch.Timed.Calls.ReadForecast

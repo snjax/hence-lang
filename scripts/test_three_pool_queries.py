@@ -359,10 +359,14 @@ def inputs(work, package, rows):
     assert "JournalReplay.Participants.LocalAfter boot body" in proof.read_text()
     assert "ThreePool.LocalFrames.afterPrefix active prior" in proof.read_text()
     source = proof.read_text()
-    assert "import Hence.ThreePool.MoveFrames" in source
+    for side in ("Move", "Read"):
+        assert f"import Hence.ThreePool.{side}Budgets" in source
+        assert f"ThreePool.{side}Forecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs" in source
+        assert f"ThreePool.{side}Forecast.everyBudget active prior seedsOK disjoint" in source
+    assert "have disjoint : ThreePool.MoveFrames.separated" in source
     assert "ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs" in source
     assert "journalInitial ThreePool.MoveFrames.listed ∧" in source
-    assert "ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) (by native_decide)" in source
+    assert "ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) disjoint" in source
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}

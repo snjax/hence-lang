@@ -90,4 +90,23 @@ theorem replay (dom : Domain mix) (snapshot : Snapshot mix oracle)
     · exact .inr (.inl ⟨rolled,ex,gas,low⟩)
   · exact .inr (.inr ⟨rolled,rev,gap⟩)
 
+/-- Derive the eligible rows from authenticated coverage, including after ABI edits. -/
+def indices (ds : List (Endpoint σ)) (groups : List (Coverage.Group σ)) :=
+  (List.range ds.length).filter (Coverage.sequenceEligible groups)
+
+/-- The reusable all-gas rule for this particular runtime and specification. -/
+def Supported (rt : EVM.Bytes) (pre : σ → EVM.Storage.State → Prop) (encode : σ → List Nat)
+    (ds : List (Endpoint σ)) (groups : List (Coverage.Group σ)) : Prop :=
+  ∀ {Scope : Type} {peer : ReadPeer Scope} {mix : Mixed peer} {oracle : Oracle peer}
+    (dom : Domain mix) (p : Snapshot mix oracle) {owner : World.Address} {k : State} {s : σ},
+    World.Calls.precompile owner = false → k.ledger.code owner = rt → pre s (project k owner) →
+    owner.val ≠ 0 → mix.Ready owner k p.book p.ledger → ∀ i r,
+    allGas dom p owner k s ds (indices ds groups) i = some r → ReceiptsAt encode k i r
+
+theorem supported (complete : Coverage.Complete rt router encode events ds groups)
+    (supplied : Coverage.Supplied pre encode groups) (closed : Coverage.Closed pre encode ds)
+    (gated : Gate.Screened rt) : Supported rt pre encode ds groups :=
+  fun dom p _ _ _ native image state nz initial _ _ =>
+    replay dom p complete supplied closed gated native image state
+      (by simp [indices,List.all_eq_true]) nz initial
 end Hence.IR.Auto.Batch.Timed.Calls.MoveForecast

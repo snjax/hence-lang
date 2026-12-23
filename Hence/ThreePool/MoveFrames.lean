@@ -81,19 +81,32 @@ def After (peers : Images) (txs : List Transaction) (roots : List Root)
               obligations (Moves.Next storage false mix owner book ledger k s) (pick methods coinRows) xs ∧
               obligations (Moves.Next storage true mix owner book ledger k s) (pick methods mixedRows) ys
 
-theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : DSL.State}
+/-- Project both peer ledgers once for any next-call certificate, independently
+    of timing tables and of the request's gas limit. -/
+theorem withBooks {token : World.Address} {initial : DSL.State}
     {peers : Images} {txs : List Transaction} {roots : List Root}
     {books : List Book} {requests : List ServiceReplay.Request}
     {targets : Pool → List Nat} {codes : List EVM.Bytes} {accounted : Accounting}
+    {claim : List Nat → List ServiceReplay.RecordedCall → World.Address →
+      World.Execution.State → Pool → Prop}
     (active : FromActivation ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds
       plan methods groups Ready targets codes accounted peers txs)
     (past : Certified ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds
       plan methods groups Ready peers txs roots token books CurveLP.External.withKeys initial
       CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) requests)
     (origins : seeds ((ThreePool.init,code)::peers) txs books = true)
-    (complete : priced bs = true) (apart : separated peers txs token books = true) :
-    After peers txs roots token books requests initial bs := by
-  refine ⟨(Bool.and_eq_true_iff.mp complete).2,prefixResult active past Ready.closed ?_⟩
+    (apart : separated peers txs token books = true)
+    (applyClaim : ∀ who qs owner k s book (dom : Leaf.Ledger.Domain) ledger,
+      World.Calls.precompile owner = false → k.ledger.code owner = code →
+      Ready s (World.Execution.project k owner) → owner.val ≠ 0 →
+      AccountsAt who books qs book → dom.keys = AddressBook.pairs who →
+      Extended (Leaf.Ledger.peerWithMiss (CurveLP.External.withKeys dom) token ()
+        CurveLP.External.rejection) (CurveLP.Accepts .set_name) (Authored CurveLP.textSource)
+        initial qs ledger →
+      (LiquidityGas.roles dom.live token (coins books) (coinKeys who)).Ready owner k book ledger →
+      claim who qs owner k s) :
+    PrefixResult ThreePool.init code storage Ready peers txs roots token books requests claim := by
+  refine prefixResult active past Ready.closed ?_
   intro d found who qs j k s native image state accounts leaf
   simp only [separated,found,Option.any_some,Bool.and_eq_true,decide_eq_true_eq] at apart
   have sites : ∀ b ∈ books, b.token ≠ d.request.addr ∧ World.Calls.precompile b.token = false := by
@@ -110,6 +123,22 @@ theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : 
     rintro ⟨b,mem,equal⟩
     have diff := List.all_eq_true.mp apart.2 b mem
     exact (show token ≠ b.token by simpa using diff) equal
+  exact applyClaim who qs _ k s book dom ledger native image state apart.1.1 paths keys path funded
+
+theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : DSL.State}
+    {peers : Images} {txs : List Transaction} {roots : List Root}
+    {books : List Book} {requests : List ServiceReplay.Request}
+    {targets : Pool → List Nat} {codes : List EVM.Bytes} {accounted : Accounting}
+    (active : FromActivation ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds
+      plan methods groups Ready targets codes accounted peers txs)
+    (past : Certified ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds
+      plan methods groups Ready peers txs roots token books CurveLP.External.withKeys initial
+      CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) requests)
+    (origins : seeds ((ThreePool.init,code)::peers) txs books = true)
+    (complete : priced bs = true) (apart : separated peers txs token books = true) :
+    After peers txs roots token books requests initial bs := by
+  refine ⟨(Bool.and_eq_true_iff.mp complete).2,withBooks active past origins apart ?_⟩
+  intro who qs owner k s book dom ledger native image state nz paths keys path funded
   simp only [priced,layout,Bool.and_eq_true,beq_iff_eq] at complete
   obtain ⟨pricesEq,⟨_,writers⟩,_⟩ := complete
   rw [show pick methods (coinRows ++ mixedRows) =
@@ -118,9 +147,9 @@ theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : 
   simp only [prices,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at pricesEq
   obtain ⟨xs,_,ys,_,rfl⟩ := pricesEq
   exact ⟨book,paths,dom,keys,ledger,path,funded,xs.val,ys.val,rfl,
-    Moves.nextRows Ready.closed installed.screened native image state apart.1.1 funded
+    Moves.nextRows Ready.closed installed.screened native image state nz funded
       writers.1 xs.property,
-    Moves.nextRows Ready.closed installed.screened native image state apart.1.1 funded
+    Moves.nextRows Ready.closed installed.screened native image state nz funded
       writers.2 ys.property⟩
 
 end Hence.ThreePool.MoveFrames

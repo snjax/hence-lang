@@ -420,6 +420,8 @@ To predict a call in Lean, use [quoteCoins or quoteShares](../Hence/ThreePool/Re
 
 The theorems `ReadForecast.afterCoins`, `ReadForecast.afterShares` and `MoveForecast.after` derive these guarantees from the prefix certificates above. They establish that matching logical states exist. For an executable example, [ThreePoolForecast](../tests/ThreePoolForecast.lean) constructs them from deployment, approvals and LP handoff. The test also compares the balances and allowances of the participating tokens and the sequence of child calls with the model. These checks extend beyond the guarantee about pool storage.
 
+Every `three-pool-linked` certificate includes the rules for all gas budgets. Without a journal, they require a represented entry state and a model of the applicable peers. With a journal, `ReadForecast.After` and `MoveForecast.After` derive these from activation after each direct prefix covered by a separated participant book. These rules apply only when the corresponding target returns `some`.
+
 For a read below the sufficient budget, use [targetCoins or targetShares](../Hence/ThreePool/ReadBudgets.lean) with the same logical state. The DSL supplies the schedule. For each accepted target, `everyBudget` establishes that the transaction settles and at least one of three cases holds.
 
 1. The predicted return or rejection occurs.
@@ -428,7 +430,7 @@ For a read below the sufficient budget, use [targetCoins or targetShares](../Hen
 
 The cases need not be ordered by gas. A child may run out of gas while the parent retains enough to revert. With a slightly higher budget the child can finish, leaving the parent too little gas to finish its own return. See [ThreePoolReadOOG](../tests/ThreePoolReadOOG.lean).
 
-For the six methods that can transfer assets, [MoveForecast.allGas](../Hence/IR/Auto/Batch/MoveBudgets.lean) derives a sequence of reads and writes from the DSL. Given a represented entry state and covered peers, a successful forecast admits the same three outcomes at the actual gas budget. If a later payment fails, earlier writes roll back across the entire call tree. [ThreePoolMoveOOG](../tests/ThreePoolMoveOOG.lean) exercises this after two successful calls. A missing forecast leaves the obligation open.
+For the six methods that can transfer assets, use [targetMoves](../Hence/ThreePool/MoveBudgets.lean) with the logical coin and LP states. [MoveForecast.allGas](../Hence/IR/Auto/Batch/MoveBudgets.lean) selects the method from the certified ABI rows and derives the sequence of reads and writes from the DSL. An accepted forecast admits the same three outcomes at the actual gas budget. If a later payment fails, earlier writes roll back across the entire call tree. [ThreePoolMoveOOG](../tests/ThreePoolMoveOOG.lean) exercises this after two successful calls.
 
 The [gas rule](../Hence/IR/Auto/Batch/ReadPlan.lean) uses the gas retained by EIP-150 even if the child exhausts its grant. A child budget of at least 2,048 gas leaves 32 gas for the read rejection path. For [writes](../Hence/IR/Auto/Batch/MovePlan.lean) a budget of at least 2,944 leaves 46. The current profiles cover these thresholds within the listed budgets. For example, 488,022 gas suffices for `remove_liquidity` when the last `burnFrom` fails for lack of LP shares, after three successful transfers.
 

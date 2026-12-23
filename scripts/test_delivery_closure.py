@@ -108,6 +108,16 @@ class Inventories(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "inventory mismatch"):
                         closure.validate(log, profile)
 
+    def test_three_pool_budgets(self):
+        groups, _ = closure.policies()
+        for name, modules in groups.items():
+            if name.startswith("three-"):
+                with self.subTest(profile=name):
+                    for side in ("Move", "Read"):
+                        self.assertIn(f"Hence.IR.Auto.Batch.{side}Budgets", modules)
+                        if name != "three-linked":
+                            self.assertIn(f"Hence.ThreePool.{side}Budgets", modules)
+
     def test_three_pool_input_audit(self):
         groups, _ = closure.policies()
         claim = "Hence.Request.Required"

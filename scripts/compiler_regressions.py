@@ -241,7 +241,7 @@ def main():
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/IndexedAction.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolActions.lean", check=True)
     lake_build.build("Hence.ThreePool.MoveQuote", "Hence.ThreePool.ReadBudgets",
-                     "Hence.IR.Auto.Batch.MoveBudgets",
+                     "Hence.ThreePool.MoveBudgets",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.Token.Image",
                      "Hence.CurveLP.Code", "Hence.CurveLP.Replay")
     with TemporaryDirectory(dir=work) as tmp:

@@ -182,7 +182,7 @@ def build_replay():
                      "Hence.IR.Auto.Batch.ServiceLeaves", "Hence.IR.Auto.Batch.JournalWhole",
                      "Hence.IR.Auto.Batch.JournalClosed", "Hence.ThreePool.AddressArguments",
                      "Hence.CurveLP.Wire", "Hence.ThreePool.ShareReads", "Hence.ThreePool.LocalFrames",
-                     "Hence.ThreePool.MoveFrames")
+                     "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.ReadBudgets")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -501,6 +501,10 @@ READ_CLAIM = """    JournalReplay.Participants.LocalAfter boot body DSL.ThreePoo
       ThreePool.LocalFrames.selected ThreePool.LocalFrames.listed ∧
     ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
       journalInitial ThreePool.MoveFrames.listed ∧
+    ThreePool.MoveForecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
+      journalInitial ∧
+    ThreePool.ReadForecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
+      journalInitial ∧
     (∃ prices, JournalReplay.Participants.ReadAfter boot body plan DSL.ThreePool.methods
       ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
       ThreePool.coinMethods ThreePool.remoteRows ThreePool.ReadGas.Coins.traces prices) ∧
@@ -515,8 +519,12 @@ READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certi
     obtain ⟨prices,measured⟩ := Option.isSome_iff_exists.mp priced
     have shares : (ThreePool.ReadGas.Shares.prices ThreePool.code CurveLP.code).isSome = true := by native_decide
     obtain ⟨fees,quoted⟩ := Option.isSome_iff_exists.mp shares
+    have disjoint : ThreePool.MoveFrames.separated [(init1,image1),(init2,image2)]
+        trace0 lpAddress books = true := by native_decide
     exact ⟨prior,ThreePool.LocalFrames.afterPrefix active prior (by native_decide),
-      ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) (by native_decide),
+      ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) disjoint,
+      ThreePool.MoveForecast.everyBudget active prior seedsOK disjoint,
+      ThreePool.ReadForecast.everyBudget active prior seedsOK disjoint,
       ⟨prices,IR.Auto.Batch.JournalReplay.Participants.readAfter active seedsOK prior
       ThreePool.Ready.closed (by intro a t h; pool_widths h) ThreePool.installed.screened
       ThreePool.ReadGas.Coins.effects ThreePool.ReadGas.Coins.funded measured⟩,
@@ -960,7 +968,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
             "import Hence.ThreePool.AddressArguments\n"
             "import Hence.ThreePool.ShareReads\n"
             "import Hence.ThreePool.LocalFrames\n"
-            "import Hence.ThreePool.MoveFrames\n"
+            "import Hence.ThreePool.MoveBudgets\n"
+            "import Hence.ThreePool.ReadBudgets\n"
             "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 
 
@@ -1001,12 +1010,20 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
     else:
         lp, coin = peers
         imports = "import Hence.ThreePool.Linked\nimport Hence.ThreePool.StaticTail\n"
+        imports += "import Hence.IR.Auto.Batch.MoveBudgets\nimport Hence.IR.Auto.Batch.ReadBudgets\n"
         defs = image("lpImage", lp) + image("coinImage", coin)
+        claim += """  IR.Auto.Batch.Timed.Calls.MoveForecast.Supported body Ready storage DSL.ThreePool.methods groups ∧
+  IR.Auto.Batch.Timed.Calls.ReadForecast.Supported body Ready storage DSL.ThreePool.methods groups ∧
+"""
         claim += "  ThreePool.Linked boot body lpImage coinImage ∧\n"
         proof = f"""  have lpBytes : lpImage = CurveLP.code := by {compare}
   have coinBytes : coinImage = Token.code := by {compare}
   rw [lpBytes,coinBytes]
   refine ⟨ThreePool.staticTail (by native_decide), ?_⟩
+  refine ⟨IR.Auto.Batch.Timed.Calls.MoveForecast.supported ThreePool.complete ThreePool.Ready.supplied
+    ThreePool.Ready.closed ThreePool.installed.screened, ?_⟩
+  refine ⟨IR.Auto.Batch.Timed.Calls.ReadForecast.supported ThreePool.complete ThreePool.Ready.supplied
+    ThreePool.Ready.closed ThreePool.installed.screened, ?_⟩
 """
         if history is None:
             proof += "  refine ⟨ThreePool.link (by native_decide), ?_⟩\n"
@@ -1363,7 +1380,8 @@ def build(*, linked=False):
     verify.WORK.mkdir(exist_ok=True)
     modules = [MODULE, "Hence.DSL.Fixed.Json", "Hence.ThreePool.Solvers", "Hence.IR.Auto.Batch.FixedNetwork"]
     if linked:
-        modules.extend(("Hence.ThreePool.Linked", "Hence.ThreePool.StaticTail"))
+        modules.extend(("Hence.ThreePool.Linked", "Hence.ThreePool.StaticTail",
+                        "Hence.IR.Auto.Batch.MoveBudgets", "Hence.IR.Auto.Batch.ReadBudgets"))
     else:
         modules.append("Hence.ThreePool.KernelTail")
     lake_build.build(*modules)

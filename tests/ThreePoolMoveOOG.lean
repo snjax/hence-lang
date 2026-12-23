@@ -1,5 +1,5 @@
 import tests.ThreePoolForecast
-import Hence.IR.Auto.Batch.MoveBudgets
+import Hence.ThreePool.MoveBudgets
 
 /-! Use the generic variable Flow checker on all six mutable client methods.
 The same input and snapshot are used at zero gas, while peers are executing,
@@ -10,10 +10,11 @@ open JournalReplay FrameProof DSL.ThreePool ThreePool.MoveForecast
 open Timed.Calls.MoveForecast
 open ThreePool.MoveFrames (coinRows mixedRows)
 
-def rows := coinRows ++ mixedRows
+def rows := Timed.Calls.MoveForecast.indices methods ThreePool.groups
 
 -- Check the actual certification mode, not just the ABI names.
-example : rows.length = 6 ∧ rows.all (Coverage.sequenceEligible ThreePool.groups) = true :=
+example : rows.length = 6 ∧ rows.all (Coverage.sequenceEligible ThreePool.groups) = true ∧
+    (coinRows ++ mixedRows).all rows.contains = true :=
   by decide +kernel
 
 inductive Phase where
@@ -32,7 +33,7 @@ def check (state : Run) (sender : Address) (name : String) (args : List Nat)
     (success : Bool) (count : Nat) (trials : List (Nat × Phase × Nat)) : IO Unit := do
   let some d := methods.find? (·.header.name == name) | throw <| IO.userError name
   let some dom := domain sharesLive lp books who | throw <| IO.userError "domain"
-  let target := allGas dom state.snapshot owner state.k state.pool methods rows
+  let target := targetMoves state.snapshot owner state.k state.pool
   for (gas,want,n) in trials ++ [(0,.parent,0),(1000000,.matchDSL,count)] do
     let label := s!"{name} at {gas}"
     let some i := funded sender owner (IR.FixedEntry.tag d.header) args gas

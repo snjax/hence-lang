@@ -139,6 +139,22 @@ def check_linked_claims(report, native_images):
     assert claims == expected, claims ^ expected
 
 
+def check_transfer_indices(root, methods, rename):
+    """The budget checker must follow the new declaration order and selector."""
+    import lake_build
+    query = """import Hence.ThreePool.Linked
+import Hence.IR.Auto.Batch.MoveBudgets
+open Hence.IR.Auto.Batch.Timed.Calls
+#eval IO.println (Lean.toJson (MoveForecast.indices Hence.DSL.ThreePool.methods Hence.ThreePool.groups)).compress
+"""
+    result = lake_build.run(root, "env", "lean", "--trust=0", "--stdin",
+                            input=query, text=True, capture_output=True, check=True)
+    rows = json.loads(result.stdout.splitlines()[-1])
+    transfers = {"contribute" if rename else "add_liquidity", "exchange", "remove_liquidity",
+                 "remove_liquidity_one_coin", "remove_liquidity_imbalance", "withdraw_admin_fees"}
+    assert rows == sorted(methods.index(name) for name in transfers), rows
+
+
 def check_export(root, package, proof, after, rename, order=None, *, native_images=False):
     for name, data in after.items():
         assert (package / name).read_bytes() == b"0x" + data.hex().encode() + b"\n", name
@@ -164,8 +180,11 @@ def check_export(root, package, proof, after, rename, order=None, *, native_imag
     assert events.count("Contributed") == 1 and "AddLiquidity" not in events
     assert methods.count("contribute") == int(rename)
     assert methods.count("add_liquidity") == int(not rename)
+    check_transfer_indices(root, methods, rename)
     text = proof.read_text()
     assert "theorem delivered : Required" in text and "ThreePool.Linked boot body lpImage coinImage" in text
+    for side in ("Move", "Read"):
+        assert f"IR.Auto.Batch.Timed.Calls.{side}Forecast.Supported body Ready storage DSL.ThreePool.methods groups" in text
     prefix = re.search(r"def boot : EVM.Bytes := (\[[^]]*\]) \+\+ body", text)
     boot = bytes(json.loads(prefix[1])) + literal(text, "body") if prefix else literal(text, "boot")
     assert boot == after["creation.hex"]
