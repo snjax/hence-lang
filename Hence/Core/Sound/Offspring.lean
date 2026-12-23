@@ -1,4 +1,5 @@
 import Hence.Core.Sound.Local
+import Hence.Core.Sound.Vacant
 
 /-! Contracts created by other contracts.
 
@@ -289,13 +290,13 @@ private theorem creator_apart (creates : Creates p) (routed : p.env.codeAt = p.e
 theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Constructor init need)
     (iso : C.Isolated init) (safe : ¬ Collides H C.layout.fieldBits asked) (fit : Fit p)
     (routed : p.env.codeAt = p.env.owner) {v : Talk} (here : v = ⟨p,.created q⟩)
-    (clean : (account v.fresh p.journal).code = [] → (account v.fresh p.journal).nonce = 0 →
-      (account v.fresh p.journal).transient = fun _ => 0)
+    (clean : Vacant (account v.fresh p.journal))
     (odd : ¬ v.Odd) (creates : Creates p) (go : LocalCreate.step p = .next q)
     (sent : v.makes = some (value,init ++ Abi.encode C.spec.creation.inputs args))
     (accepts : Spec.accepts C.spec.creation.inputs args = true)
     (known : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) {name : String} :
-    C.Raised asked need args value v (v.reply (.create name C.spec.creation.inputs args value)) := by
+    let answer := v.reply (.create name C.spec.creation.inputs args value)
+    C.Raised asked need args value v answer ∧ (answer ≠ .failed → p.env.owner ≠ v.fresh) := by
   subst here
   have native : precompile (Talk.mk p (.created q)).fresh = false :=
     Bool.eq_false_iff.mpr fun h => odd (.inr h)
@@ -322,7 +323,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   split at go
   next busy =>
     cases go
-    refine .barred ?_
+    refine ⟨.barred ?_,fun h => absurd rfl h⟩
     rcases busy with h | h | h
     · exact .inl h
     · exact .inr (.inl h)
@@ -332,7 +333,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   split at go
   next taken =>
     cases go
-    exact .barred (.inr (.inr (.inr taken)))
+    exact ⟨.barred (.inr (.inr (.inr taken))),fun h => absurd rfl h⟩
   next free =>
   rw [ite_eq_right free,Game.asked_bind] at known
   have free' : p.journal.ledger.nonce (Talk.mk p (.created q)).fresh = 0 ∧
@@ -367,8 +368,106 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   have := finish_raised (v := ⟨p,.created q⟩) apart at_ rfl rfl (by exact rfl) given
     (by rw [← order_run]; exact runs) order_run native begins same (by rw [size_]; omega) (h := go)
   rcases this with done | zero
-  · exact done
+  · exact ⟨done,fun _ => apart⟩
   · exact absurd (.inl (by rw [at_]; exact zero)) odd
+
+end
+
+/-! ### The history of a created contract -/
+
+/-- Facts of every transaction. It executes the code of the account it is sent
+    to, and transient storage is empty when it starts. -/
+structure Transaction.Proper (i : Transaction) : Prop where
+  sane : Sane i.world i.frame
+  plain : i.frame.codeAt = i.frame.owner
+  empty : ∀ a, i.world.ledger.state.transient a = fun _ => 0
+  /-- Precompiled contracts are not modelled. -/
+  native : World.Calls.precompile i.frame.codeAt = false
+
+/-- From its creation on, a contract follows its specification. `later` are the
+    calls and creations of the same outer frame after it, and `rest` are the
+    transactions after this one. A failed transaction leaves no contract. -/
+structure Package.Lives (C : Package) [Hash] (asked : List Bytes) (i : Transaction) (v : Talk)
+    (later : List Talk) (rest : List Transaction) (s : Spec.State) : Prop where
+  calls : ∀ u ∈ later, ∀ t b, u.result = .called t b → C.Observed asked v.fresh t.entry t.child b
+  after : ∀ o, LocalCreate.run i.world i.frame = some o → o.exit.success = true →
+    ∃ t, C.Moves v.fresh none s t ∧ C.At asked (account v.fresh o.pending) (.idle t) ∧
+      (Lawful v.fresh rest o.pending → C.Explains asked v.fresh rest t)
+
+/-- Whatever a history creates from this initcode is an instance of the
+    package. The outer frames of the transactions may do so, whoever they
+    belong to. -/
+def Package.Grows (C : Package) (init : Bytes) (need : Nat) [Hash] (asked : List Bytes) :
+    List Transaction → Prop
+  | [] => True
+  | i :: rest => (i.Proper → ∀ before v later,
+      talks (i.frame.gas+1) (start i.world i.frame) = before ++ v :: later →
+      ∀ value args, v.makes = some (value,init ++ Abi.encode C.spec.creation.inputs args) →
+        Spec.accepts C.spec.creation.inputs args = true → ¬ v.Odd →
+        ∀ name, let answer := v.reply (.create name C.spec.creation.inputs args value)
+          C.Raised asked need args value v answer ∧
+          (answer ≠ .failed → ∀ s, C.At asked (account v.fresh v.after) (.idle s) →
+            C.Lives asked i v later rest s)) ∧
+      ∀ o, LocalCreate.run i.world i.frame = some o → Grows C init need asked rest
+
+section
+variable {C : Package} {init : Bytes} {need : Nat} [H : Hash] {asked : List Bytes}
+
+/-- The certificate of a package covers the contracts that others create. -/
+theorem Package.Certificate.grows (cert : C.Certificate init need) (iso : C.Isolated init)
+    (safe : ¬ Collides H C.layout.fieldBits asked) (txs : List Transaction) (j : State)
+    (known : ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) : C.Grows init need asked txs := by
+  induction txs generalizing j with
+  | nil => trivial
+  | cons i rest ih =>
+    rw [hashedRuns] at known
+    refine ⟨fun proper before v later split_ value args sent accepts odd name => ?_,?_⟩
+    · obtain ⟨x,res⟩ := v
+      obtain ⟨q,rfl⟩ : ∃ q, res = .created q := by
+        unfold Talk.makes at sent
+        cases res with
+        | created q => exact ⟨q,rfl⟩
+        | refused | called => contradiction
+      have native : ¬ World.Calls.precompile i.frame.codeAt = true := by rw [proper.native]; nofun
+      have asks : ∀ b ∈ (followCreate i.world (i.frame.gas+1) (start i.world i.frame)).asked H,
+          b ∈ asked := fun b m => known b (List.mem_append_left _ (by
+        rw [Transaction.turn,factoryGame,ite_eq_right native]; exact m))
+      have point := talks_point (p := start i.world i.frame) proper.plain proper.sane.start asks split_
+      have plain := point.stays.plain proper.plain
+      have ⟨raised,apart⟩ := cert.creation.raises iso safe point.fit plain rfl
+        (point.vacant _ fun me _ _ => proper.empty me) odd point.creates point.step sent accepts
+        point.asks (name := name)
+      refine ⟨raised,fun real s ready => ?_⟩
+      have apart := apart real
+      obtain ⟨m,rfl,tail,ends⟩ := point.rest
+      have native' : World.Calls.precompile (Talk.mk x (.created q)).fresh = false :=
+        Bool.eq_false_iff.mpr fun h => odd (.inr h)
+      have D := cert.runtime.disciplined native' safe
+      have fit := top_fit point.fit point.step
+      have foreign : q.env.owner ≠ (Talk.mk x (.created q)).fresh := by
+        rw [(top_stays point.step).1]; exact apart
+      have tail' : ∀ b ∈ (followCreate q.journal m q).asked H, b ∈ asked := by
+        rw [follow_entry (k := i.world)]; exact tail
+      have ⟨head,close_⟩ := top_walk D (fun _ ⟨_,h⟩ => by rw [h.code]; exact cert.code) fit foreign
+        (entry := q.journal) ⟨_,ready⟩ ⟨_,ready⟩ (D.refl _) tail'
+      refine ⟨fun u mem t b e => ?_,fun o ran good => ?_⟩
+      · have ⟨sane,ran,mine⟩ := talks_known fit tail' u mem t b e
+        have ⟨routed,inv⟩ := head u mem t b e
+        have kept := D.call routed sane inv mine ran
+        exact ⟨kept.meets,kept.nested⟩
+      · have drive : LocalCreate.drive i.world (i.frame.gas+1) (start i.world i.frame) = some o := by
+          rw [LocalCreate.run,ite_eq_right native] at ran; exact ran
+        have ⟨_,rel⟩ := close_ o (drive_entry (ends o drive) good)
+        obtain ⟨ψ,after,later,_⟩ := rel.2 _ ready
+        cases later with
+        | idle moves =>
+        refine ⟨_,moves,after,fun lawful => ?_⟩
+        refine cert.runtime.explains native' cert.code safe rest after lawful fun b m =>
+          known b (List.mem_append_right _ ?_)
+        rw [Transaction.turn,factoryGame_eval,ran]; exact m
+    · intro o ran
+      refine ih o.pending fun b m => known b (List.mem_append_right _ ?_)
+      rw [Transaction.turn,factoryGame_eval,ran]; exact m
 
 end
 end Hence.Core

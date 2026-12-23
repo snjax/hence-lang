@@ -23,6 +23,9 @@ def package : Package where
   places := []
   gas := []
   idle := 4
+  -- Nothing here creates anything. The entry only shows how `system` below
+  -- covers contracts that others create.
+  children := [("Closed",init)]
 
 theorem closed (s : Spec.State) (c : Spec.Ctx) (data : EVM.Bytes) :
     spec.enter s c (Abi.input spec data) = .fail .empty := by
@@ -102,6 +105,24 @@ theorem build : package.Built init 617 where
 theorem certificate : package.Certificate init 617 := ⟨run.frames rfl,build.constructor,by decide,by decide,by decide⟩
 
 theorem guarantee : package.Guarantee init 617 := certificate.guarantee
+
+/-! ### Created by others -/
+
+/-- CREATE can run this constructor. -/
+theorem isolated : package.Isolated init := Package.Isolated.of_check (n := 20) (by decide)
+
+/-- Reading the clock is not possible under the modelled CREATE. -/
+example : Exec.isolated (Code.ofBytes [0x42,0x5f,0x5f,0xf3]) 20 {} = false := by decide
+
+def child : Child := ⟨"Closed",package,init,617⟩
+
+/-- The contract, and whatever is created from its initcode by any contract
+    that a transaction is sent to. -/
+theorem system : package.Assurance init 617 [child] :=
+  Package.System.assurance
+    { main := certificate
+      names := rfl
+      each := fun _ m => by rw [List.mem_singleton.mp m]; exact ⟨certificate,isolated⟩ }
 
 /-! ### What cannot be certified
 
