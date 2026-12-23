@@ -361,4 +361,17 @@ run_meta
     ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
   logInfo m!"{answers}"
 
+/-! ### A cap less a number -/
+
+-- The code computes `10^30-x` as a word, and `2^256+10^30` is one literal there.
+example (x y dx dy w : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : dx < 2^256) (_ : dy < 2^256)
+    (_ : dx ≤ (2^256+10^30-x)%2^256) (_ : dy ≤ (2^256+10^30-y)%2^256) (_ : w = (dy+y)%2^256*((dx+x)%2^256)%2^256) :
+    Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
+-- Without the cap of the second sum the product can be too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y dx dy w : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : dx < 2^256) (_ : dy < 2^256)
+    (_ : dx ≤ (2^256+10^30-x)%2^256) (_ : w = (dy+y)%2^256*((dx+x)%2^256)%2^256) :
+    Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
+
 end Hence.Core.Tactic.Tests
