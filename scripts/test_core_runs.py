@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 from backend.core import choose, codegen, ir, stock
-from test_core_stock import export
+from test_core_stock import export, unplaced
 
 SOURCES = "examples/core/Pot.hence", "tests/core/spec/Vault.hence", "tests/core/Strings.hence", "examples/core/Exchange.hence"
 SLOW = SOURCES[-1]      # one pass takes half a minute, so it is not compared with the search
@@ -33,6 +33,7 @@ def main():
             for m, c in claims.items():
                 assert last.get(m) is None or c is not None and c <= last[m], f"{f}: {m} claims {c} for {runs} calls, before {last[m]}"
             assert len(out.runtime) <= codegen.LIMIT
+            assert not unplaced(out.hints), f"{f}: no place for {unplaced(out.hints)}"
             last = claims
         if f != SLOW:
             plain = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
