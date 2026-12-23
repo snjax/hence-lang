@@ -27,6 +27,11 @@ from backend.core import chain, codegen, interp, ir, stock
 from backend.core.evm import MAX, selector
 
 PEOPLE = [0xa11ce000+i for i in range(4)]
+# Constructor arguments and calls that have to succeed, given the time of the deployment. Random calls of
+# these sources hardly ever get past the conditions on times.
+PLANS = {"tests/core/small/Ramp.hence": [
+    lambda now: ([1000, 5000, 2*now], [("move()", [])]*2),
+    lambda now: ([5000, 1000, 2*now], [("move()", [])]*2)]}
 DOMAIN = 60001      # two unknown values are enumerated, so these examples keep them small
 
 
@@ -326,8 +331,10 @@ def logs(spec, address, items):
     return out
 
 
-def check(node, name, spec, out, calls, seed):
+def check(node, name, spec, out, calls, seed, plan=None):
+    """Compares random calls, or those of a plan, which must succeed."""
     rng = random.Random(seed)
+    first, planned = plan(node.now) if plan else (None, [()]*calls)
     pair, ref = chain.Pair(node, PEOPLE[:3]), simulate.World()
     for p in PEOPLE[:3]:
         ref.ether[p] = 10**24
@@ -338,7 +345,7 @@ def check(node, name, spec, out, calls, seed):
         want = stored(spec, ref.at[b].state)
         assert got == want, f"state {got}, specification {want}"
     for _ in range(60):
-        args = arguments(rng, spec["constructor"]["inputs"], {}, PEOPLE)
+        args = first or arguments(rng, spec["constructor"]["inputs"], {}, PEOPLE)
         ref.time = node.now+1
         # Both worlds use the same address.
         ref.next = interp.create_address(PEOPLE[0], int(node.rpc(
@@ -355,11 +362,13 @@ def check(node, name, spec, out, calls, seed):
     same_state(a, b)
     ref.logs.clear()
     methods = [m for m in spec["methods"]]
-    for _ in range(calls):
+    for call in planned:
         m = rng.choice([m for m in methods if not m["view"]] or methods) if rng.random() < .8 else rng.choice(methods)
         args = arguments(rng, m["inputs"], ref.at[b].state, PEOPLE+[0, a])
         sender = rng.choice(PEOPLE[:3])
         value = rng.choice([0]*20+[1]) if not m["payable"] else rng.choice([0, 1, 10**9])
+        if call:
+            m, args, value = next(m for m in methods if m["signature"] == call[0]), call[1], 0
         data = encoded(m["inputs"], args)
         if any(s["abi"] == "string" for s in m["inputs"]) and rng.random() < .5:
             data = damaged(rng, m["inputs"], data)
@@ -398,6 +407,7 @@ def check(node, name, spec, out, calls, seed):
         if ok:
             same_state(a, b)
             assert pair.world.logs == logs(spec, a, ref.logs), f"{shown}: logs"
+        assert ok or not call, f"{shown}: a planned call fails"
         stats["ok" if ok else "reverted"] += 1
         stats["gas"] += pair.claimed
         pair.claimed = 0
@@ -414,6 +424,27 @@ def same_before(options):
         path.write_text(before)
         codes = [codegen.compile(stock.lower(export(f))[0], options).runtime for f in (ROOT/"tests/core/small/RampedRoot.hence", path)]
     assert codes[0] == codes[1], f"RampedRoot: {len(codes[0])} bytes with the condition inside the choice, {len(codes[1])} before it"
+
+
+def one_formula(options):
+    """A formula in three places is compiled once, also if its costly part is only computed from its result."""
+    out = codegen.compile(stock.lower(export(ROOT/"tests/core/small/SharedPrice.hence"))[0], options)
+    divisions = len(out.hints["loops"])
+    assert divisions == 1, f"SharedPrice: the division of its price stands in {divisions} places"
+
+
+def unused_result(options):
+    """A result that nobody uses may be wider than any value of the code."""
+    source = """contract Unused {
+  transition ninth(a: UInt) { return a^9 }
+  external first(a: UInt) { let wide = ninth(a) return a }
+  external second(a: UInt) { let wide = ninth(a) return a }
+}
+"""
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"Unused.hence"
+        path.write_text(source)
+        codegen.compile(stock.lower(export(path))[0], options)
 
 
 def unplaced(hints):
@@ -454,8 +485,15 @@ if __name__ == "__main__":
     done = 0
     if not a.files:
         same_before(options)
-    done = 0
+        one_formula(options)
+        unused_result(options)
     with chain.anvil() as node:
+        for f, plans in PLANS.items() if not a.files else ():
+            spec = export(ROOT/f)
+            out = codegen.compile(stock.lower(spec)[0], options)
+            for plan in plans:
+                s = check(node, f, spec, out, 0, a.seed, plan)
+                assert s and s["ok"] == len(plan(node.now)[1]), f"{f}: {s}, but every planned call has to be judged"
         for f, spec in zip(files, specs):
             name = f.stem
             if isinstance(spec, str):

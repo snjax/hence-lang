@@ -157,7 +157,7 @@
  ],
  "examples/core/Lender.hence": [
   "15 refuted",
-  "16 open",
+  "16 proved",
   "17 proved",
   "19 proved"
  ],
@@ -167,7 +167,7 @@
   "14 proved"
  ],
  "examples/core/ThreePool.hence": [
-  "47 open",
+  "47 proved",
   "48 proved",
   "49 proved",
   "50 proved",
@@ -224,14 +224,16 @@
   "21 proved"
  ],
  "examples/core/upgrade/Savings.hence": [
-  "7 refuted",
-  "8 proved",
-  "10 refuted"
- ],
- "examples/core/upgrade/SavingsV2.hence": [
   "9 refuted",
   "10 proved",
-  "11 refuted"
+  "12 refuted",
+  "0 proved"
+ ],
+ "examples/core/upgrade/SavingsV2.hence": [
+  "54 refuted",
+  "55 proved",
+  "56 refuted",
+  "0 proved"
  ],
  "examples/fixed/Token.hence": [
   "5 refuted"
@@ -335,6 +337,27 @@
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],
+ "tests/core/small/Desk.hence": [
+  "14 proved",
+  "0 proved"
+ ],
+ "tests/core/small/DeskOwners.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/DeskV2.hence": [
+  "60 proved",
+  "61 proved",
+  "0 proved"
+ ],
+ "tests/core/small/DeskVisits.hence": [
+  "71 proved",
+  "72 proved",
+  "73 proved",
+  "0 proved"
+ ],
+ "tests/core/small/Distances.hence": [
+  "6 proved"
+ ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
  ],
@@ -349,20 +372,29 @@
   "7 proved"
  ],
  "tests/core/small/NestedOffer.hence": [
-  "9 proved"
+  "10 proved"
  ],
  "tests/core/small/OpenCounter.hence": [
-  "8 proved"
+  "9 proved"
  ],
  "tests/core/small/OwnLock.hence": [
   "10 proved"
+ ],
+ "tests/core/small/Portions.hence": [
+  "6 proved"
  ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/Ramp.hence": [
+  "5 proved"
+ ],
  "tests/core/small/RampedRoot.hence": [
   "5 proved"
+ ],
+ "tests/core/small/Ringing.hence": [
+  "0 proved"
  ],
  "tests/core/small/RootAfter.hence": [
   "10 proved"
@@ -391,6 +423,11 @@
  "tests/core/small/TotalBelow.hence": [
   "6 refuted",
   "7 proved"
+ ],
+ "tests/core/small/Tour.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
  ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",

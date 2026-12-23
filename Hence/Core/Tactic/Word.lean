@@ -280,6 +280,7 @@ theorem div_above (pos : 0 < b) : a < a/b*b+b := by
   rwa [Nat.mul_succ,Nat.mul_comm b] at this
 theorem mul_mono (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h
 theorem mul_mono' (h : a ≤ b) : c*a ≤ c*b := Nat.mul_le_mul_left c h
+theorem sub_both {a b c d : Nat} (h : a ≤ b) (k : d ≤ c) : a-c ≤ b-d := by omega
 theorem mul_both (h : a ≤ b) (g : c ≤ d) : a*c ≤ b*d := Nat.mul_le_mul h g
 theorem mul_pos' (h : 0 < a) (g : 0 < b) : 0 < a*b := Nat.mul_pos h g
 

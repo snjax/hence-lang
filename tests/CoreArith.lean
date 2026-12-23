@@ -198,8 +198,57 @@ example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
 -- a common factor of both sides
 example (x y t a : Nat) (inv : t^2 ≤ x*y) : a^2*(t*t) ≤ (x*a)*(y*a) := by core_arith
 
+/-! Comparisons of factors that follow only from several facts together. -/
+
+-- a payout at a price with virtual shares does not lower the price: here `v < n` is impossible
+example (n v a b : Nat) (h : n*(a+1) ≤ v*(b+1)) (l : b ≤ a) : b+n ≤ a+v := by core_arith
+example (n v a b c : Nat) (h : n*(a+c) ≤ v*(b+c)) (l : b ≤ a) (p : 0 < c) : b+n ≤ a+v := by core_arith
+-- a parameter that moves from one value to another between two times: the elapsed part is below the whole
+example (s e now start stop : Nat) (b : s < 10^6) (c : e < 10^6) (h : now < stop) (p : start ≤ now) (l : s ≤ e) :
+  s + (e-s)*(now-start)/(stop-start) < 10^6 := by core_arith
+example (s e now start stop : Nat) (a : 0 < e) (b : s < 10^6) (h : now < stop) (p : start ≤ now) (l : e < s) :
+  0 < s - (s-e)*(now-start)/(stop-start) := by core_arith
+
+/-! Exact division by a constant, which multiplies by the inverse of its odd part. -/
+
+-- 1000 = 125 * 2^3. The rest of a double word is put together from those of its two words.
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- the low word borrows from the high one
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000 - 1000) (two : 1000 ≤ n/modulus*936%1000 + n%modulus%1000)
+    (lt : n%modulus < r) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * ((n/modulus-1)*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- an odd divisor: the high word does not occur
+example (n r : Nat) (hr : r = n/modulus%3 + n%modulus%3) (one : r < 3) (h : n/3 < modulus) :
+  77194726158210796949047323339125271902179989777093709359638389338608753093291 * ((n-r)%modulus) % modulus = n/3 := by core_arith
+-- no remainder at all
+example (x : Nat) (h : 7000*x < modulus) : 77812283967476483324639701925838274077397429695310459034515496453317623118037 * (7000*x%modulus/8) % modulus = 7*x := by core_arith
+
 /-! False conditions. -/
 
+-- the assets can exceed the shares by one
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n v a b : Nat) (h : n*(a+1) ≤ v*(b+1)) (l : b ≤ a+1) : b+n ≤ a+v := by core_arith
+-- the time may be after the end
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (s e now start stop : Nat) (a : 0 < s) (b : s < 10^6) (c : e < 10^6) (p : start ≤ now) (l : s ≤ e) :
+  s + (e-s)*(now-start)/(stop-start) < 10^6 := by core_arith
+-- exact division: a wrong unit of the high word
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (n r : Nat) (hr : r = n/modulus*937%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- exact division: the inverse of 127
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  108498099364099427207912970204991031768024631300875804099964192889304428560255 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- exact division: the remainder is not taken away
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n : Nat) (h : n/3 < modulus) : 77194726158210796949047323339125271902179989777093709359638389338608753093291 * (n%modulus) % modulus = n/3 := by core_arith
 -- missing check
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -343,6 +392,9 @@ elab "recheck" n:ident : command => liftTermElabM do
 
 theorem heavy_xor (x y : Nat) (h : y < 2^250) :
     (((x+(2^256-1))%2^256/4 ^^^ y) + (y ||| (x+(2^256-1))%2^256/4))/2 < 2^256 := by core_arith
+-- a word below 2^238 and one shifted by 238 bits, whose top is cut off, have no bit in common
+example (x y : Nat) (h : x < 2^256) : (2^238*(y+1) % 2^256 ||| x/2^18) = 2^238*(y+1) % 2^256 + x/2^18 := by core_arith
+example (x y : Nat) (h : x < 2^256) : (x/2^18 ||| (y+1)*2^238 % 2^256) = x/2^18 + (y+1)*2^238 % 2^256 := by core_arith
 theorem heavy_octave (x y v : Nat)
     (i : Math.Octave.Inv (⟨[0,0,1],0,(x+(2^256-1))%2^256/4⟩ : Convex).Below 105 v ((y+(2^256-1))%2^256/4)) :
     v < (y+(2^256-1))%2^256/4 := by core_arith
@@ -562,5 +614,57 @@ run_meta
     ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → y - x = 0 → y ≤ x)) none),
     ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
   logInfo m!"{answers}"
+
+/-! ### A cap less a number -/
+
+-- The code computes `10^30-x` as a word, and `2^256+10^30` is one literal there.
+example (x y dx dy w : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : dx < 2^256) (_ : dy < 2^256)
+    (_ : dx ≤ (2^256+10^30-x)%2^256) (_ : dy ≤ (2^256+10^30-y)%2^256) (_ : w = (dy+y)%2^256*((dx+x)%2^256)%2^256) :
+    Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
+-- Without the cap of the second sum the product can be too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y dx dy w : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : dx < 2^256) (_ : dy < 2^256)
+    (_ : dx ≤ (2^256+10^30-x)%2^256) (_ : w = (dy+y)%2^256*((dx+x)%2^256)%2^256) :
+    Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
+
+/-! ### A goal that turns back into itself -/
+
+-- The fact has the difference in an order that is not the normal one. Written like the fact, the goal
+-- turned back into what it was, over and over until the limit.
+set_option maxHeartbeats 100000 in
+example (x y f m : Nat) (_ : ¬ x = 0) (_ : x ≤ 10^20) (_ : f ≤ 100) (_ : y < 1000*x)
+    (_ : m ≤ ((if x*1000 ≤ y then 0 else x*1000-y) - (f*if x*1000 ≤ y then 0 else x*1000-y)/100)/7) :
+    m ≤ (1000*x-y-(1000*x-y)*f/100)/7 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y f m : Nat) (_ : ¬ x = 0) (_ : x ≤ 10^20) (_ : f ≤ 100) (_ : y < 1000*x)
+    (_ : m ≤ ((if x*1000 ≤ y then 0 else x*1000-y) - (f*if x*1000 ≤ y then 0 else x*1000-y)/100)/7) :
+    m < (1000*x-y-(1000*x-y)*f/100)/7 := by core_arith
+-- The payout of a constant-product trade: the code with its selections and words against exact numbers.
+set_option maxHeartbeats 200000 in
+set_option exponentiation.threshold 4096 in
+example (j amount minimum r0 r1 r2 a1 fee w7 w8 w9 w11 w12 w13 w16 w18 w19 w22 w23 w24 v5 v4 v3 v2 v1 v0 : Nat)
+    (hj : j ≤ 2) (n0 : ¬ j = 0) (n1 : ¬ j = 1) (ha : amount < 2^256)
+    (p0 : ¬ 0 = r0) (p1 : ¬ 0 = r1) (p2 : ¬ 0 = r2) (hf : fee ≤ 10^10)
+    (c1 : (r1 + a1) * 10^12 ≤ 10^30) (c2 : r2 * 10^12 ≤ 10^30)
+    (cap : ¬ 10^30 < (r1 + a1 + amount) * 10^12)
+    (h7 : w7 = 10^12 * r2 % 2^256) (h8 : w8 = 10^12 * r1 % 2^256)
+    (h9 : w9 = (w7 ^^^ w8) % 2^256)
+    (h11 : w11 = ((w7 ^^^ w8) * if 1 = j then 1 else 0) % 2^256)
+    (h12 : w12 = (if j = 0 then 1 else 0) * (w7 ^^^ w11 ^^^ r0) % 2^256)
+    (h19 : w19 = (1000000000001 * if j = 0 then 1 else 0) % 2^256)
+    (h13 : w13 = (w7 ^^^ w9) * (w7 ^^^ w11 ^^^ w12) % 2^256)
+    (h16 : w16 = amount * 10^12 % 2^256)
+    (h18 : w18 = w13 / (((w7 ^^^ w9) + w16) % 2^256)) (lt : w18 < w7 ^^^ w11 ^^^ w12)
+    (h22 : w22 = ((w7 ^^^ w11 ^^^ w12) + 2^256 - w18) % 2^256 * fee % 2^256) (h23 : w23 = w22 / 10^10)
+    (h24 : w24 = (((w7 ^^^ w11 ^^^ w12) + 2^256 - w18) % 2^256 + 2^256 - w23) % 2^256 / (10^12 ^^^ w19))
+    (e5 : v5 = r1 * 10^12) (e4 : v4 = r2 * 10^12) (e3 : v3 = v4 * v5 / (v5 + amount * 10^12))
+    (e2 : v2 = if (if ¬j = 0 then if ¬j = 1 then if v3 < v4 then 1 else 0 else if v3 < v5 then 1 else 0
+        else if v3 < r0 then 1 else 0) = 0 then 0
+      else if ¬j = 0 then if ¬j = 1 then v4 - v3 else v5 - v3 else r0 - v3)
+    (e1 : v1 = v2 * fee / 10^10) (le : v1 ≤ v2)
+    (e0 : v0 = (v2 - v1) / if ¬j = 0 then 10^12 else 1) (ok : ¬ v0 < minimum) : ¬ w24 < minimum := by
+  core_arith
 
 end Hence.Core.Tactic.Tests

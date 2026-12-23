@@ -311,6 +311,12 @@ theorem mod_drop {m a b : Nat} (h : a%m = b%m) : (a%m)%m = b%m := by rw [Nat.mod
 
 theorem or_apart {x y : Nat} (n : Nat) (h : x < 2^n) : x ||| y*2^n = x + y*2^n := by
   rw [Nat.or_comm,Nat.mul_comm,← Nat.two_pow_add_eq_or_of_lt h,Nat.add_comm]
+/-- The same if the upper part is cut off at `2^k`. -/
+theorem or_shifted {x y s k : Nat} (h : s ≤ k) (lt : x < 2^s) : x ||| 2^s*y%2^k = x + 2^s*y%2^k := by
+  obtain ⟨t,rfl⟩ := Nat.exists_eq_add_of_le h
+  rw [Nat.pow_add,Nat.mul_mod_mul_left,Nat.or_comm,← Nat.two_pow_add_eq_or_of_lt lt,Nat.add_comm]
+theorem or_shifted' {x y s k : Nat} (h : s ≤ k) (lt : x < 2^s) : x ||| y*2^s%2^k = x + y*2^s%2^k := by
+  rw [Nat.mul_comm y]; exact or_shifted h lt
 theorem or_apart' {x y : Nat} (n : Nat) (h : x < 2^n) : y*2^n ||| x = x + y*2^n := by
   rw [Nat.or_comm]; exact or_apart n h
 

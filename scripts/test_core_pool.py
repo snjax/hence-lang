@@ -118,7 +118,7 @@ def apart(w, sender, spec):
     options = codegen.Options(packing=False)
     nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
     program, _ = stock.lower(spec)
-    out, other = placement.compile(program, interp.create_address(sender, nonce), options)
+    out, other, _ = placement.compile(program, interp.create_address(sender, nonce), options)
     w.pair.deploy(sender, other)
     print(f"{spec['name']}: {len(out.runtime):,} B with a library of {len(other.runtime):,} B")
     return spec, out

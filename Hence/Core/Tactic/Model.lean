@@ -1,6 +1,7 @@
 import Lean
 import Hence.Core.Math.Cut
 import Hence.Core.Math.Power
+import Hence.Core.Math.Division
 import Hence.Core.Tactic.Word
 
 /-!
@@ -27,7 +28,8 @@ def haveFact (g : MVarId) (name : Name) (p pf : Expr) : MetaM (FVarId × MVarId)
     return (x.fvarId!,new.mvarId!)
 
 /-- The invariants of loops that a general theorem explains, with the number of their arguments. -/
-def loopLaws : List (Name × Nat) := [(``Math.Octave.Inv,4),(``Math.Halving.Inv,4),(``Math.Power.Inv,4),(``Math.Power.Capped,6)]
+def loopLaws : List (Name × Nat) := [(``Math.Octave.Inv,4),(``Math.Halving.Inv,4),(``Math.Power.Inv,4),(``Math.Power.Capped,6),
+  (``Math.Division.Inv,4)]
 
 def isLoopLaw (e : Expr) : Bool := loopLaws.any fun (n,k) => e.isAppOfArity n k
 

@@ -1902,8 +1902,24 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   let g ← match free with | some h => g.tryClear h | none => pure g
   numbered g valid s fun g valid s => Core.Tactic.Seal.part g fun g => do
     let some g ← stage "entries" <| entries k g (.fvar valid) | return
-    let some g ← stage "condense" <| condensed g | return
-    follow k g valid s
+    Core.Tactic.Undecided.replace {}
+    let plain ← saveState
+    let some short ← stage "condense" <| condensed g | return
+    if short == g then follow k g valid s else
+    let ready ← saveState
+    let effort := (← readThe Core.Context).maxHeartbeats
+    -- The normal form makes most long paths easier and a few harder. A path that ends at its budget gets
+    -- half of it for the facts as they were, and then three times as much for the normal form.
+    let rec tries : List (Tactic.SavedState × MVarId × Nat) → TacticM Unit
+      | [] => return
+      | (state,g,effort) :: rest => do
+        state.restore
+        tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := effort}) <|
+            withCurrHeartbeats <| follow k g valid s) fun e => do
+          if e.isInterrupt || !e.isRuntime || rest.isEmpty then throw e
+          if hence.core.steps.get (← getOptions) then say m!"    the budget is spent, another attempt: {e.toMessageData}"
+          tries rest
+    tries [(ready,short,effort),(plain,g,effort/2),(ready,short,3*effort)]
 
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
@@ -1958,6 +1974,16 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     stage "long" <| long size
     let (other,agree) ← agree.intro `other
     cases_ k (← agree.tryClear other) wf σ valid s later free
+
+/-- A path that contradicts the invariants. -/
+def barred (k : Known) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
+  let some (g,_) ← prepare k (← g.tryClear free) path eqs | return
+  let g ← nameAtoms k.inputs k.start g wf σ
+  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
+  let some g ← entries k g (.fvar valid) | return
+  arith g
 
 /-- The words that the constraint of a solver is made of. No round changes them. -/
 private def coefficients (e : Expr) : Array Expr := Id.run do
@@ -2099,7 +2125,9 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
           return false
         then return
       saved.restore
-    withCurrHeartbeats <| arith g
+    -- There is no other attempt after this one, and a round of a solver needs more than most paths.
+    let effort := (← readThe Core.Context).maxHeartbeats
+    withTheReader Core.Context ({· with maxHeartbeats := 3*effort}) <| withCurrHeartbeats <| arith g
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do
