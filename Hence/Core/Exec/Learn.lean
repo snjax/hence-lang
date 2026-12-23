@@ -203,7 +203,20 @@ private def numbersOf (k : Known) (x : Learnt) (g : MVarId) (valid s c : FVarId)
   trace[Hence.core.goal] "a way through the callee:{indentD (MessageData.ofGoal rest)}"
   return some rest
 
-/-- Facts about the answer of a certified callee, in one case for every way through its method.
+/-- The law of an assumption, as facts about the arguments and the answer. `none` if the answer breaks it. -/
+private def lawOf (k : Known) (g : MVarId) (h : FVarId) (n law args vs : Expr) : MetaM (Option MVarId) := g.withContext do
+  let laws ← mkAppM ``Package.laws #[k.package]
+  let named ← mkDecideProof (← mkAppM ``Membership.mem #[laws,n])
+  let (some as,some rs) := (← listLit? args,← listLit? vs) | throwError "the values are no list"
+  let fact ← mkExpectedTypeHint (← mkAppM ``Exec.says_law #[named,.fvar h]) <| ← mkEq
+    (← mkAppM ``Spec.Expr.eval #[.const ``Spec.State.empty [],.const ``Spec.nobody [],← mkListLit (.const ``Nat []) (as ++ rs),law])
+    (← mkAppM ``Option.some #[mkNatLit 1])
+  let (h',g) ← note g fact `law
+  let some (h',g) ← simpFact (← g.clear h) h' true (lists ++ [``Spec.State.empty]) | return none
+  scatter g h' `there
+
+/-- Facts about the answer of a certified callee, in one case for every way through its method,
+or the law that an assumption states about an answer.
 Without them the proof goes on as for any other contract. -/
 def learn (known : List Learnt) (k : Known) (g : MVarId) (h : FVarId) : TacticM (List MVarId) := do
   let without := fun (why : MessageData) => do
@@ -213,6 +226,9 @@ def learn (known : List Learnt) (k : Known) (g : MVarId) (h : FVarId) : TacticM 
   let_expr Package.says _ q r := t | return ← without m!"{t}"
   let_expr Spec.Request.call _ _ sig args trust := q | return ← without m!"{q}"
   let_expr Spec.Reply.returned vs := r | return ← without m!"{r}"
+  if let (``Spec.Trust.assumed,#[n,law]) := trust.getAppFnArgs then
+    let saved ← saveState
+    try return (← lawOf k g h n law args vs).toList catch e => saved.restore; return ← without e.toMessageData
   let_expr Spec.Trust.certified n := trust | return ← without m!"{trust}"
   let .lit (.strVal n) := n | return ← without m!"{n}"
   let saved ← saveState

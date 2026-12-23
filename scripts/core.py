@@ -218,7 +218,7 @@ def data(part, limit, initcode, specs):
                        for t, p in hints["places"].items()),
         "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
-        "idle": "idle", "block": str(limit)}
+        "idle": "idle", "block": str(limit), "laws": "core_laws spec", "limits": "limits"}
     # A wrong slot only makes the proof fail.
     lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
     if lock is not None:
@@ -233,6 +233,7 @@ def data(part, limit, initcode, specs):
     text, loops = annotations(hints)
     return f"""def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
+core_limits limits for spec
 {text}core_idle idle for spec runtime{loops}
 
 def package : Package := {{
@@ -468,7 +469,7 @@ def verify(source, package, limit, callees=(), first=False):
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
-            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": [],
+            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 

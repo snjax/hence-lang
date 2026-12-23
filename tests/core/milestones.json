@@ -265,15 +265,10 @@
         "The factory creates exchanges with the verified bytes, and trades between two exchanges are covered"
       ],
       "missing": {
-        "core-backend": [
-          "Give the answer of a call a place at the head of a later loop, or leave it out of the loop's invariant. The hint of getEthToTokenInputPrice names it as v49, and the engine stops with \"no place for v49\" (Exchange)"
-        ],
         "core-checker": [
           "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)",
-          "Accept --callee and bind its address to its bytes",
-          "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)",
-          "Certify create of a verified package (Factory)",
-          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)"
+          "Follow SELFBALANCE. 23 methods stop at it, and what is open behind it is not known (Exchange)",
+          "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)"
         ]
       },
       "cases": [

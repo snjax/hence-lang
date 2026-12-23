@@ -555,6 +555,29 @@ def readsAny (t : String) : List Expr → Bool
   | e :: es => e.reads t || readsAny t es
 end
 
+/- An expression has the same value in two states with the same tables, as far as it reads them. -/
+mutual
+theorem reads_eval {s t : State} (c : Ctx) (env : List Nat) : ∀ (e : Expr), (∀ T, e.reads T = true → s T = t T) →
+    e.eval s c env = e.eval t c env
+  | .lit _, _ | .var _, _ | .ctx _, _ => rfl
+  | .read T keys, h => by
+    simp only [Expr.reads,Bool.or_eq_true] at h
+    rw [Expr.eval,Expr.eval,readsAny_eval c env keys fun T' h' => h T' (.inr h'),h T (.inl (by simp))]
+  | .op _ x y, h => by
+    simp only [Expr.reads,Bool.or_eq_true] at h
+    rw [Expr.eval,Expr.eval,reads_eval c env x fun T h' => h T (.inl h'),reads_eval c env y fun T h' => h T (.inr h')]
+  | .ite x y z, h => by
+    simp only [Expr.reads,Bool.or_eq_true] at h
+    rw [Expr.eval,Expr.eval,reads_eval c env x fun T h' => h T (.inl (.inl h')),
+      reads_eval c env y fun T h' => h T (.inl (.inr h')),reads_eval c env z fun T h' => h T (.inr h')]
+theorem readsAny_eval {s t : State} (c : Ctx) (env : List Nat) : ∀ (es : List Expr), (∀ T, readsAny T es = true → s T = t T) →
+    evalAll s c env es = evalAll t c env es
+  | [], _ => rfl
+  | e :: es, h => by
+    simp only [readsAny,Bool.or_eq_true] at h
+    rw [evalAll,evalAll,reads_eval c env e fun T h' => h T (.inl h'),readsAny_eval c env es fun T h' => h T (.inr h')]
+end
+
 /-- The rule depends on single entries of the table. -/
 def Rule.reads (t : String) : Rule → Bool
   | .holds e | .every _ e | .sum _ e => e.reads t

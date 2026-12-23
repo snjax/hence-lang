@@ -76,7 +76,7 @@ under "runtime" and "creation" in hints.json (design/CoreHints.md). From each
 row of "methods" it reads "signature", "entry" and "gas", and the last two also
 from "receive". "gas.max" is the
 bound the certificate states. The checker proves it or rejects with "gas". The
-suite also reads the "pc" of each row of "calls", and "fail". For a library it
+suite also reads the "pc" and "kind" of each row of "calls", and "fail". For a library it
 updates the hashes under "placement" and in library/hints.json.
 
 A case names the kinds of revert of each method, except "abi" and "gas", which
@@ -373,11 +373,13 @@ def unchecked(code, call, fail):
     return None
 
 
-def unlocked(code, lock):
+def unlocked(code, lock, calls=True):
     """Name images that treat the lock wrongly. LOCK is what the hints say about it.
 
     A store of a known value V is PUSH1 V, or PUSH0 for zero, then the slot, then TSTORE. All images
-    keep the place of every instruction and the height of the stack."""
+    keep the place of every instruction and the height of the stack. CALLS says that the code calls other
+    contracts and does not only create them. A constructor that was certified as a part of this contract
+    calls nobody, so a lock that is open while it runs is no fault."""
     need(lock["slot"] == 0, "the lock is not in slot 0")
     skipped, images = bytearray(code), {}
 
@@ -407,7 +409,8 @@ def unlocked(code, lock):
                 put(f"the lock of the outer call is released at {pc}", pc - 2, [0x5f])
         else:
             need(code[pc - 3:pc - 1] == bytes([0x60, value]), f"the store at {pc} does not take the lock")
-            put(f"the lock is released early at {pc}", pc - 2, [0])
+            if calls:
+                put(f"the lock is released early at {pc}", pc - 2, [0])
             for other in values:
                 if other != value:
                     put(f"the lock at {pc} leaves other methods open, {value} to {other}", pc - 2, [other])
@@ -633,9 +636,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                         runtime=new if old is runtime else runtime)
             rejects(name, "verify", source, folder, reasons=reasons, methods=methods)
 
+        # The creation code of other contracts at the end is not code of this one.
+        others_code = [read_hex(path / "creation.hex") for name, _, path in others if name in case.get("creates", {})]
+        own = min((at for code in others_code if (at := runtime.find(code)) >= 0), default=len(runtime))
         for before, after in case["opcodes"]:
-            image(f"{before} replaced by {after}", swap(runtime, before, after), reasons=BEHAVIOR | {"layout"})
-        for name, code in unlocked(runtime, hints["lock"]).items() if "lock" in hints else ():
+            image(f"{before} replaced by {after}", swap(runtime[:own], before, after) + runtime[own:], reasons=BEHAVIOR | {"layout"})
+        calls = any(row["kind"] != "create" for row in hints["calls"])
+        for name, code in unlocked(runtime, hints["lock"], calls).items() if "lock" in hints else ():
             # The checker follows no external call while the lock is open, and says so.
             image(name, code, reasons={"condition", "unsupported"})
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})

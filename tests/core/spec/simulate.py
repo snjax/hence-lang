@@ -1,7 +1,7 @@
 """An interpreter for exported Core specifications, for tests only.
 It follows Hence/Core/Spec/Meaning.lean by hand and is not derived from it.
 Differences: a choice is found by bisection, so its condition has to be
-monotone, and an unknown field is found from a `sum` invariant only.
+monotone, and an unknown field is found from a `sum` invariant only, or taken from `World.solution`.
 Every run can be recorded and checked against the semantics, see test_replay.py."""
 import itertools, json, subprocess
 from pathlib import Path
@@ -69,6 +69,7 @@ class Contract:
 
 class World:
     records = None  # A list collects every run.
+    solution = None  # Values for the unknown fields. Every rule is still checked.
 
     def __init__(self, time=10**9):
         self.at, self.ether, self.time, self.logs = {}, {}, time, []
@@ -348,38 +349,14 @@ class Run:
             raise Revert("malformed answer")
         return out
 
-    def commit(self, first):
-        places = {}
-        for table, keys, how, x in self.updates:
-            places.setdefault((table, keys), []).append((how, x))
-        state, unknown = dict(self.state), []
-        for place, ds in places.items():
-            kinds = [h for h, _ in ds]
-            if "set" in kinds and len(ds) != 1:
-                raise Stuck(f"{self.name}: two updates of {place}")
-            total = {h: sum(x for k, x in ds if k == h) for h in ("add", "sub")}
-            if total["sub"] > self.state.get(place, 0):
-                raise Revert(f"uncovered debit of {place}")
-            if "solve" in kinds:
-                unknown.append((place, total["add"]))
-                state[place] = 0
-            else:
-                state[place] = ds[0][1] if kinds == ["set"] else self.state.get(place, 0) - total["sub"] + total["add"]
-        rules = [i["rule"] for i in self.c.spec["invariants"]]
+    def check(self, state, first, rules=None):
+        """The types and the invariants after a commit, or only some rules."""
+        rules = [i["rule"] for i in self.c.spec["invariants"]] if rules is None else rules
         table_sum = lambda t: sum(v for (name, _), v in state.items() if name == t)
-        if unknown:
-            [(place, least)] = unknown
-            rule = next(r for r in rules if r[0] == "sum" and (r[1] == place[0] or r[2] == ["read", place[0], []]))
-            own = self.eval(rule[2], [], state) - table_sum(place[0]) if rule[1] == place[0] else table_sum(rule[1])
-            state[place] = own
-            if state[place] < least:
-                raise Revert("no value satisfies the invariants")
         for (table, _), v in state.items():
             top = bound(self.c.types[table])
             if top is not None and v >= top:
                 raise Revert(f"{table} leaves its type")
-        if not self.updates and not first:
-            return
         for r in rules:
             if r[0] == "holds" and self.eval(r[1], [], state) != 1:
                 raise Stuck(f"{self.name} breaks {r}")
@@ -398,4 +375,50 @@ class Run:
                 if n * d2 > n2 * d:
                     raise Stuck(f"{self.name} lowers {r}")
             assert r[0] in ("holds", "sum", "every", "grows"), "rule is not supported"
+
+    def commit(self, first):
+        places = {}
+        for table, keys, how, x in self.updates:
+            places.setdefault((table, keys), []).append((how, x))
+        state, unknown = dict(self.state), []
+        for place, ds in places.items():
+            kinds = [h for h, _ in ds]
+            if "set" in kinds and len(ds) != 1:
+                raise Stuck(f"{self.name}: two updates of {place}")
+            total = {h: sum(x for k, x in ds if k == h) for h in ("add", "sub")}
+            if total["sub"] > self.state.get(place, 0):
+                raise Revert(f"uncovered debit of {place}")
+            if "solve" in kinds:
+                [choice] = [x for k, x in ds if k == "solve"]
+                unknown.append((place, total["add"], choice))
+                state[place] = 0
+            else:
+                state[place] = ds[0][1] if kinds == ["set"] else self.state.get(place, 0) - total["sub"] + total["add"]
+        rules = [i["rule"] for i in self.c.spec["invariants"]]
+        table_sum = lambda t: sum(v for (name, _), v in state.items() if name == t)
+        if unknown and self.w.solution is not None:
+            for place, least, _ in unknown:
+                state[place] = self.w.solution[place]
+                if state[place] < least:
+                    raise Revert("an unknown field gets less than its credits")
+        elif unknown:
+            [(place, least, _)] = unknown
+            rule = next(r for r in rules if r[0] == "sum" and (r[1] == place[0] or r[2] == ["read", place[0], []]))
+            own = self.eval(rule[2], [], state) - table_sum(place[0]) if rule[1] == place[0] else table_sum(rule[1])
+            state[place] = own
+            if state[place] < least:
+                raise Revert("no value satisfies the invariants")
+        if not self.updates and not first:
+            return
+        self.check(state, first)
+        if self.w.solution is not None:
+            # The best value of a condition that is monotone: the next one breaks it.
+            for place, least, choice in unknown:
+                step = {"only": 0, "least": -1, "greatest": 1}[choice]
+                if step and state[place] + step >= least:
+                    try:
+                        self.check({**state, place: state[place] + step}, first)
+                    except (Revert, Stuck):
+                        continue
+                    raise Revert(f"{place} is not the {choice}")
         self.c.state = state
