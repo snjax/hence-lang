@@ -19,8 +19,10 @@ import unittest
 import unittest.mock
 
 import core
+sys.path.append(str(core.ROOT / "untrusted"))
 from backend.core import codegen, stock
 from backend.core.evm import disassemble
+from core_report import entry, report
 
 SOURCE = core.ROOT / "tests/core/small/RaiseTotal.hence"
 TEXTS = core.ROOT / "tests/core/small/Caption.hence"
@@ -60,6 +62,17 @@ class Trust(unittest.TestCase):
         # The honest theorem names what Z3 has answered, and nothing else counts as logic.
         self.assertTrue(reports[0]["solvers"])
         self.assertLessEqual(set(reports[0]["axioms"]), {"propext", "Classical.choice", "Quot.sound"})
+
+    def test_shape_of_the_report(self):
+        """Tests that play the driver make up a report. It must not lag behind the real one."""
+        with TemporaryDirectory(dir=core.ROOT / ".work") as tmp:
+            real = core.build(core.ROOT / "tests/core/small/Stuck.hence", Path(tmp) / "package", core.BLOCK)
+        made = report(b"", b"", b"", core.BLOCK, entry("constructor", 1), [entry("f()", 1)])
+        self.assertEqual(real.keys(), made.keys())
+        self.assertEqual(real["constructor"].keys(), made["constructor"].keys())
+        self.assertEqual(real["methods"][0].keys(), made["methods"][0].keys())
+        # A reader sees only the report, so it has to say what a missing example means.
+        self.assertIn("no successful call of reset(). This does not say that there is none", real["uncalled"])
 
     def test_false_result(self):
         """The form of a result of compiled code is not enough either. It has to be true. If nobody can evaluate it

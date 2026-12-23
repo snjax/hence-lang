@@ -168,7 +168,7 @@ SUITES = {
         (*PY, "bench/toolchain.py", "--only", "solc"),
         (*PY, "scripts/test_publication.py", "--anvil"),
     ],
-    "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
+    "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed"), ("npm", "test", "--", "--core")],
     "protocols": [("npm", "test", "--", "--protocols")],
     "holdouts": [ANVIL, ("bash", "npm/holdouts.sh")],
     "holdouts-third": [ANVIL, ("bash", "npm/holdouts.sh", "--third")],

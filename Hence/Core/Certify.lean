@@ -412,8 +412,10 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
     ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map sampleJson).getD .null),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
-      if bare then entry "receive()" P.bare m.body rs
-      else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
+      -- after an upgrade the call goes through the first version
+      let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row
+      if bare then later (passedBare P.bare) (entry "receive()" P.bare m.body rs)
+      else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs)).toArray),
     ("premises",.arr ((P :: others.map (·.2.package)).flatMap premises).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
@@ -426,9 +428,7 @@ elab "core_report " name:ident : command => liftTermElabM do
       ("trust",s!"until the upgrade {C.upgrade.gate.who.print C.old.spec [] 0} can name any other code instead, and nothing is claimed about the contract after that"),
       ("except",toJson C.upgrade.except),
       ("removed",toJson (removed C.old.spec P.spec)),("narrowed",toJson (narrowed C.old.spec P.spec)),
-      ("calls",.arr (((P.spec.methods.map fun m => (m.canonical,if m.outputs.all Abi.Slot.taken then toJson (C.reach m) else .null)) ++
-        P.spec.receive.toList.map fun _ => ("receive()",toJson (Succession.reachBare P.bare))).map fun (m,gas) =>
-          Json.mkObj [("signature",m),("gas",gas)]).toArray),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
+      ("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
 end Verify

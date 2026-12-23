@@ -29,8 +29,8 @@ def main():
             said = accept(DRIVER, "build", SMALL / f"{name}.hence", tmp / name, "--callee", *first)
             up = said["upgrade"]
             need((up["removed"], up["narrowed"]) == expected, f"the report of {name} says {up['removed']} and {up['narrowed']}, expected {expected}")
-            own, behind = ({row["signature"]: row["gas"] for row in rows} for rows in (said["methods"], up["calls"]))
-            need(own.keys() == behind.keys() and all(own[m] < behind[m] for m in own), f"{name}: {behind} does not exceed {own} everywhere")
+            own, behind = ({row["signature"]: row[key] for row in said["methods"]} for key in ("gas", "gasAfterUpgrade"))
+            need(all(own[m] < behind[m] for m in own), f"{name}: {behind} does not exceed {own} everywhere")
         # Here receive() costs the most. The version alone fits this limit, but behind the first one it does not.
         most = max(behind, key=behind.get)
         need(most == "receive()" and own[most] + 53_000 > said["upgrade"]["gas"], "a plain payment should cost more than the upgrade and all methods")

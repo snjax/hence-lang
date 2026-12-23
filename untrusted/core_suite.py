@@ -39,11 +39,11 @@ The last line of stdout is a JSON object. A verified package reports
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
                "except": [S, ...], "removed": [S, ...], "narrowed": [TEXT, ...],
-               "dropped": [FIELD, ...], "calls": [{"signature": S, "gas": N or null}, ...],
+               "dropped": [FIELD, ...],
                "trust": TEXT, "example": as below, with "creator": N and "sender": A} or null,
    "constructor": ENTRY, "creations": TEXT,
    "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N},
-   "methods": [ENTRY with "example": CALL or null, ...],
+   "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
@@ -55,7 +55,10 @@ The last line of stdout is a JSON object. A verified package reports
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
 "condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
-receive(). "reverts" omits a condition that the proof shows to be impossible. A
+receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
+enough for a call of the upgraded contract, which hands the call over to the second version. There
+"gas" is only enough for a contract that was created with the code of the second version.
+"reverts" omits a condition that the proof shows to be impossible. A
 condition is possible if some call fails because of it before any other. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
@@ -69,9 +72,7 @@ too, and the theorem then covers both, from the creation of the first one on.
 "gas" bounds the whole upgrade. "except" lists the views whose answer changes,
 "removed" the methods that the new version does not have, with receive(), "narrowed" the
 methods that no longer take ether or no longer are views, and "dropped" the old
-fields that none of its lines reads. "calls" says how much gas a call of the new version
-needs behind the code of the old one. This is more than its own bound under "methods".
-It is null for a method that returns a string without a bound, because the length of the answer counts. "trust" says what the authority can do. Its
+fields that none of its lines reads. "trust" says what the authority can do. Its
 "example" is a creation of the first version and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
 
@@ -641,7 +642,10 @@ def check_package(report, package, source, limit, premises=(), others=()):
         need(type(row["calls"]) is int and row["calls"] >= ("external-call" in kinds), f"{name} does not count its calls")
         need(kinds <= KINDS, f"{name} has an unknown kind of revert")
         need(all(r["condition"] for r in row["reverts"]), f"{name} has a revert without a condition")
+        need(name == "constructor" or not report.get("upgrade") or row.get("gasAfterUpgrade", 0) > row["gas"],
+             f"the report does not say how much gas {name} needs after the upgrade")
         need(name == "constructor" or "example" in row, f"the report does not say whether a call of {name} is known to succeed")
+    need(bool(report.get("uncalled")) == bool(uncalled(report)), "the report does not explain why the example of a call is missing")
     return found
 
 
@@ -654,8 +658,8 @@ def uncalled(report):
 def check_versions(report, case):
     """What the report says about upgrades. Nothing that the theorem needs or leaves out may be hidden."""
     for key in "upgradeable", "upgrade":
-        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example", "calls")}
-        need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["trust", "gas", "example", "calls"])),
+        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example")}
+        need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["trust", "gas", "example"])),
              f"the report about '{key}' is incomplete")
         if key == "upgrade" and report.get(key):
             need(report[key]["example"].get("sender"), "no upgrade is known to succeed, so the theorem may say nothing about the second version")
