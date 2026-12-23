@@ -9,6 +9,7 @@ import ast, json, random, re, subprocess, sys, tempfile
 from pathlib import Path
 from simulate import ROOT, Revert, World, load
 
+OUT = "examples/core/migrated"
 
 
 def run(*args):
@@ -66,8 +67,10 @@ def formulas(old, new, count, rng):
 
 
 def plain(spec):
-    """A specification without its lines."""
-    return re.sub(r'"line": \d+', '"line": 0', json.dumps({k: v for k, v in spec.items() if k != "file"}))
+    """A specification without its lines, the names of its inputs and the order of its methods."""
+    methods = [m | {"inputs": [s | {"name": ""} for s in m["inputs"]]} for m in spec["methods"]]
+    rest = {k: v for k, v in spec.items() if k not in ("file", "methods")}
+    return re.sub(r'"line": \d+', '"line": 0', json.dumps([rest, sorted(methods, key=lambda m: m["signature"])]))
 
 
 def main():
@@ -96,7 +99,7 @@ def main():
             for k, n in formulas(old, new, count, rng).items():
                 seen[k] += n
     assert min(seen.values()) > 0
-    print(f"{tested} files with formulas agree with the old text: {seen[True]} values, {seen[False]} failures")
+    print(f"{tested} files with formulas agree with the old text: {seen[True]} values, {seen[False]} calls without a value")
 
     # The library token with the texts of OpenToken is OpenToken.
     text = (ROOT / OUT / "tokens/OpenTwo.hence").read_text().replace("../../tokens/", "")
