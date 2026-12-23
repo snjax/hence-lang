@@ -17,8 +17,6 @@ Exit code 0 means verified, 3 means rejected and anything else is an error. The
 engine has to be compiled before: lake build Hence.Core.Certify Hence.Core.Spec.Import
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from functools import cache
 from hashlib import sha256
 import json
 import os
@@ -58,53 +56,6 @@ def digest(data):
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 
 
-def imported(name):
-    """All modules of this project behind `name`, itself included."""
-    found, todo = [], [name]
-    while todo:
-        module = todo.pop()
-        path = ROOT / (module.replace(".", "/") + ".lean")
-        if module not in found and path.is_file():
-            found.append(module)
-            todo += re.findall(r"^(?:public )?(?:meta )?import (?:all )?([\w.]+)", path.read_text(), re.M)
-    return sorted(found)
-
-
-@cache
-def native():
-    """The engine in machine code, or None without its C files or a compiler. Lean would interpret it otherwise.
-
-    The name of the library holds a digest of the C files that `lake build` wrote next to the
-    compiled modules, so a library never serves another build.
-    """
-    code = {m: ROOT / ".lake/build/ir" / (m.replace(".", "/") + ".c") for m in imported(ENGINE)}
-    compiler = shutil.which("leanc")
-    if not compiler or not all(path.is_file() for path in code.values()):
-        return None
-    key = sha256()
-    for module, path in code.items():
-        key.update(f"{module}\0{digest(path.read_bytes())}\0".encode())
-    home = ROOT / ".lake/build/core"
-    library = home / f"engine-{key.hexdigest()[:32]}.so"
-    if library.is_file():
-        return library
-    home.mkdir(parents=True, exist_ok=True)
-    print("compiling the engine, once per build", file=sys.stderr)
-    with TemporaryDirectory(dir=home) as tmp:
-        def compiled(module):
-            out = Path(tmp) / f"{module}.o"
-            subprocess.run([*BOUND, compiler, "-c", "-O2", "-fPIC", "-DNDEBUG", "-DLEAN_EXPORTING", "-o", out, code[module]], check=True)
-            return out
-        with ThreadPoolExecutor(int(os.environ.get("LEAN_NUM_THREADS", os.cpu_count() or 1))) as pool:
-            parts = list(pool.map(compiled, code))
-        made = Path(tmp) / "engine.so"
-        subprocess.run([*BOUND, compiler, "-shared", "-o", made, *parts], check=True)
-        for old in home.glob("engine-*.so"):
-            old.unlink(missing_ok=True)
-        os.replace(made, library)
-    return library
-
-
 def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
@@ -112,9 +63,7 @@ def lean(*args):
     env.setdefault("HENCE_SOLVER_PYTHON", sys.executable)
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
-    engine = native()
-    options = [f"--load-dynlib={engine}"] if engine else []
-    run = subprocess.Popen([*BOUND, "lean", *options, *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+    run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, start_new_session=True)
     try:
         out, err = run.communicate()
