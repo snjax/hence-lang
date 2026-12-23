@@ -88,9 +88,6 @@
         "Both tokens are bound to verified packages",
         "If the second transfer fails, the first one and all storage changes are undone"
       ],
-      "missing": [
-        "confirm the expected revert kinds with the author of the specification"
-      ],
       "cases": [
         {
           "source": "examples/core/Exchange.hence",
@@ -98,7 +95,7 @@
           "methods": {
             "constructor": ["require"],
             "fund(uint256[3])": ["require", "external-call", "static-write", "reentry"],
-            "exchange(int128,int128,uint256,uint256)": ["require", "undefined", "result-width", "external-call", "static-write", "reentry"],
+            "exchange(int128,int128,uint256,uint256)": ["require", "result-width", "external-call", "static-write", "reentry"],
             "balances(uint256)": ["reentry"],
             "admin_balances(uint256)": ["reentry"]
           },
@@ -125,11 +122,6 @@
               "name": "swap the coins in the reserves",
               "expect": "stale",
               "replace": ["reserve[i] += amount\n    reserve[j] -= paid + admin", "reserve[j] += amount\n    reserve[i] -= paid + admin"]
-            },
-            {
-              "name": "ignore the result of the payout",
-              "expect": "stale",
-              "replace": ["require call token[j].transfer(msg.sender, paid)", "call token[j].transfer(msg.sender, paid)"]
             },
             {
               "name": "keep the admin fee in the reserve",

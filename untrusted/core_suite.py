@@ -50,7 +50,8 @@ A control must be rejected for its behavior and not for a stale hash. Altered
 images therefore keep their length, and the suite updates the sizes and hashes
 under "runtime" and "creation" in hints.json (design/CoreHints.md). From each
 row of "methods" it reads "signature", "entry" and "gas". "gas.max" is the
-bound the certificate states. The checker proves it or rejects with "gas".
+bound the certificate states. The checker proves it or rejects with "gas". The
+suite also reads the "pc" of each row of "calls", and "fail".
 
 A pending milestone lists what it "shows" and what this suite is still "missing"
 to check it. It cannot become ready while something is missing.
@@ -86,6 +87,7 @@ BEHAVIOR = {"condition", "gas"}
 AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 OPCODES = {"ADD": 0x01, "SUB": 0x03, "LT": 0x10, "GT": 0x11, "OR": 0x17, "XOR": 0x18,
            "POP": 0x50, "SSTORE": 0x55, "TSTORE": 0x5d}
+JUMPI = 0x57
 JUMPDEST = 0x5b
 INVALID = b"\xfe"
 REVERT = bytes.fromhex("5f5ffd")  # PUSH0 PUSH0 REVERT
@@ -255,6 +257,20 @@ def patch(code, entry, body):
     return code[:entry] + body + INVALID * (stop - entry - len(body)) + code[stop:]
 
 
+def unchecked(code, call, fail):
+    """Drop the jump to FAIL that ends the block of the call at CALL. Return None if there is no such jump.
+
+    The compiler merges the success flag with the checks of the returned data. Without
+    the flag alone, those can still catch every failure of a certified callee."""
+    starts = [pc for pc in instructions(code) if pc > call]
+    for pc, end in zip(starts, starts[1:]):
+        if code[pc] in (JUMPI, JUMPDEST):
+            return None
+        if code[end] == JUMPI and 0x5f <= code[pc] <= 0x7f and int.from_bytes(code[pc + 1:end]) == fail:
+            return code[:pc] + bytes([OPCODES["POP"], *[JUMPDEST] * (end - pc)]) + code[end + 1:]
+    return None
+
+
 def write_image(package, **images):
     """Store altered code and keep the hints consistent with it."""
     hints = json.loads((package / "hints.json").read_text())
@@ -303,7 +319,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     for name, row in found.items():
         # At least this much is paid before the code runs. The checker adds the price of the input.
         fee = 53_000 if name == "constructor" else 21_000
-        need(type(row["gas"]) is int and 0 < row["gas"] <= limit - fee, f"{name} has no gas bound within the block limit")
+        need(type(row["gas"]) is int and 0 < row["gas"] <= limit - fee, f"{name} has no gas bound within the transaction limit")
         kinds = {r["kind"] for r in row["reverts"]}
         need(type(row["calls"]) is int and row["calls"] >= ("external-call" in kinds), f"{name} does not count its calls")
         need(kinds <= KINDS, f"{name} has an unknown kind of revert")
@@ -363,7 +379,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
 
         creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
         need(creation.count(runtime) == 1, "creation code does not contain the runtime exactly once")
-        methods = {row["signature"]: row for row in json.loads((package / "hints.json").read_text())["methods"]}
+        hints = json.loads((package / "hints.json").read_text())
+        methods = {row["signature"]: row for row in hints["methods"]}
         need(methods.keys() == case["methods"].keys() - {"constructor"}, "hints list different methods")
 
         # A failing path may end before it selects a method.
@@ -418,6 +435,14 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
                 need(runtime.count(child) == 1, f"the runtime does not contain the creation code of {name} exactly once")
                 image(f"created {name} {word}", runtime.replace(child, child.replace(code, whole(code, body))),
                       methods=[method])
+        calling = [name for name, kinds in case["methods"].items() if "external-call" in kinds]
+        if calling:
+            # Several calls can share one jump.
+            images = [unchecked(runtime, row["pc"], hints["fail"]) for row in hints["calls"]]
+            images = list(dict.fromkeys(code for code in images if code))
+            need(images, "found no check of an external call in the runtime")
+            for i, code in enumerate(images, 1):
+                image(f"failed call {i} is ignored", code, methods=calling)
         for name in case["gasFloor"].keys() - {"comment"}:
             folder = altered(f"gas-{name}")
             lower_gas(folder, name, case["gasFloor"][name] - 1)
@@ -425,7 +450,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
         rows = {"constructor": report["constructor"]["gas"], **{r["signature"]: r["gas"] for r in report["methods"]}}
         # A transaction pays 21,000 before the code runs, so a limit equal to the bound is still too low.
         most = max(rows.values())
-        rejects("block gas limit below a stated bound", "verify", source, package, reasons={"gas"},
+        rejects("gas limit below a stated bound", "verify", source, package, reasons={"gas"},
                 methods=[k for k, v in rows.items() if v == most],
                 options=("--block-gas-limit", most, *flags(others)))
 
