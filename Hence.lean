@@ -106,6 +106,7 @@ import Hence.ThreePool.AddressArguments
 import Hence.IR.Auto.Batch.Funded
 import Hence.IR.Auto.Batch.LeafRead
 import Hence.IR.Auto.Batch.MovePlan
+import Hence.IR.Auto.Batch.MoveBudgets
 import Hence.IR.Auto.Batch.ReadPlan
 import Hence.IR.Auto.Batch.TokenPlan
 import Hence.IR.Auto.Batch.TokenMoveBudget

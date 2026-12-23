@@ -105,9 +105,39 @@ theorem Route.complete {rate : Header → Nat} (h : Route rate j f r prog) (dept
         | exhausted => exact ⟨_,rfl,.inr (.inl ⟨rfl,rfl,rfl⟩)⟩
         | denied => exact ⟨_,rfl,.inr (.inr ⟨rfl,rfl,_,_,_,_,_,low,rfl⟩)⟩
 
-private theorem replenish {images caller u frame} (h : Remote.Child images caller q u frame)
+theorem replenish {images caller u frame} (h : Remote.Child images caller q u frame)
     (gas : Nat) : Remote.Child images caller q u {frame with gas} :=
   ⟨h.imagesEq,h.positive,h.depth,h.warm,h.target,h.direct,h.sender,h.zero,h.abi,h.static⟩
+
+theorem queryService {catalog : List Header} {ps : Peers} {keys : Keys} {book : Books}
+    {req : Request} {token : World.Address} {n : Nat}
+    (ready : Ready ps keys f.owner j book) (effects : TokenPeer.Effects catalog Token.code)
+    (addr : req.target = token.val) (listed : ps token) (member : req.method ∈ catalog)
+    (seen : ∀ cell ∈ readCells req, keys token cell)
+    (value : readValue req (book token) = some n) :
+    Services j f req (.returned [n]) (queryCost req.method) := by
+  intro held obs p t site fits
+  have eq : t = token := Fin.ext (site.address.symm.trans addr)
+  subst t
+  obtain ⟨away,native,code,reach,rep⟩ := ready token listed
+  have access : Token.Represents (keys token) (project (StaticRead.entry p token) token)
+      (book token) := fun c h => (congrFun (site.others token away) c.slot).trans (rep c h)
+  obtain ⟨a,ran,v,val,_,empty,left,ex,decoded⟩ :=
+    readRuns effects member site.view site.inputs (site.child fits) native code reach access seen
+  cases Option.some.inj (val.symm.trans value)
+  refine ⟨a,ran,?_⟩
+  split at decoded
+  next low =>
+    rw [ite_eq_left low] at ex
+    rw [Nat.sub_eq_zero_of_le (Nat.le_of_lt low)] at left
+    refine .inr ⟨site,ran,Nat.lt_of_lt_of_le low (tariff_le site.inputs _),empty,ex,left,n,?_⟩
+    intro gas enough
+    obtain ⟨o,runAt,w,check,_,_,_,_,reply⟩ :=
+      readRuns effects member site.view site.inputs (replenish (site.child fits) gas) native code reach access seen
+    cases Option.some.inj (check.symm.trans value)
+    refine ⟨o,runAt,reply.trans (ite_eq_right ?_)⟩
+    exact Nat.not_lt.mpr (Nat.le_trans (tariff_le site.inputs _) enough)
+  next => exact .inl decoded
 
 theorem tokens {catalog : List Header} {ps : Peers} {keys : Keys} {book : Books}
     (ready : Ready ps keys f.owner j book) (effects : TokenPeer.Effects catalog Token.code)
@@ -124,29 +154,50 @@ theorem tokens {catalog : List Header} {ps : Peers} {keys : Keys} {book : Books}
       cases path with
       | @query _ _ token n _ _ addr listed member seen value tail =>
         refine .call (reply := .returned [n]) ?_ (stop good) (ih _ tail)
-        intro held obs p t site fits
-        have eq : t = token := Fin.ext (site.address.symm.trans addr)
-        subst t
-        obtain ⟨away,native,code,reach,rep⟩ := ready token listed
-        have access : Token.Represents (keys token) (project (StaticRead.entry p token) token)
-            (book token) := fun c h => (congrFun (site.others token away) c.slot).trans (rep c h)
-        obtain ⟨a,ran,v,val,_,empty,left,ex,decoded⟩ :=
-          readRuns effects member site.view site.inputs (site.child fits) native code reach access seen
-        cases Option.some.inj (val.symm.trans value)
-        refine ⟨a,ran,?_⟩
-        split at decoded
-        next low =>
-          rw [ite_eq_left low] at ex
-          rw [Nat.sub_eq_zero_of_le (Nat.le_of_lt low)] at left
-          refine .inr ⟨site,ran,Nat.lt_of_lt_of_le low (tariff_le site.inputs _),empty,ex,left,n,?_⟩
-          intro gas enough
-          obtain ⟨o,runAt,w,check,_,_,_,_,reply⟩ :=
-            readRuns effects member site.view site.inputs (replenish (site.child fits) gas) native code reach access seen
-          cases Option.some.inj (check.symm.trans value)
-          refine ⟨o,runAt,reply.trans (ite_eq_right ?_)⟩
-          exact Nat.not_lt.mpr (Nat.le_trans (tariff_le site.inputs _) enough)
-        next => exact .inl decoded
+        exact queryService ready effects addr listed member seen value
     next => cases path
+
+theorem leafService {peer : ReadPeer Scope} {token : World.Address} {n : Nat}
+    {scope : Scope} {req : Request} {s : DSL.State}
+    (addr : req.target = token.val) (member : req.method ∈ peer.headers)
+    (native : World.Calls.precompile token = false) (away : token ≠ f.owner)
+    (loaded : j.ledger.code token = peer.profile.code)
+    (rep : ∀ st : EVM.Storage.State, st.current = (project j token).current → peer.profile.repr scope s st)
+    (read : ∀ ans : Leaf.Result, peer.profile.spec.admits req.method.name
+        {sender := f.owner.val, args := req.args, read := s, static := true} [] ans.1 ans.2 →
+        ans.1.result = .success n) :
+    Services j f req (.returned [n]) peer.profile.cap := by
+  intro held obs p t site fits
+  have eq : t = token := Fin.ext (site.address.symm.trans addr)
+  subst t
+  obtain ⟨a,ans,ran,admit,summary⟩ := peer.effects member (site.child fits)
+    native loaded site.inputs scope s (rep _ (site.others token away))
+  have answer := read ans admit
+  refine ⟨a,ran,?_⟩
+  cases summary.exactBill with
+  | success bounded _ _ paid =>
+    cases answer
+    obtain ⟨_,need,_,bound,exec⟩ := paid
+    have actual := Option.some.inj (ran.symm.trans exec)
+    split at actual
+    next low =>
+      refine .inr ⟨site,ran,Nat.lt_of_lt_of_le low bound,summary.leaf,
+        by rw [actual],by rw [actual],n,?_⟩
+      intro gas enough
+      obtain ⟨o,plan,runAt,allow,report⟩ := peer.effects member
+        (replenish (site.child fits) gas) native loaded site.inputs scope s (rep _ (site.others token away))
+      have out := report.enough enough
+      rw [read plan allow,peer.output] at out
+      refine ⟨o,runAt,?_⟩
+      simp [Remote.decode,out,World.Exit.success,World.Calls.data,
+        EVM.write_length,EVM.read_write,Nat.mod_eq_of_lt (show _ < 256^32 from bounded)]
+    next =>
+      cases actual
+      left
+      simp [Remote.decode,peer.output,World.Exit.success,World.Calls.data,
+        EVM.write_length,EVM.read_write,
+        Nat.mod_eq_of_lt (show _ < 256^32 from bounded)]
+  | _ => contradiction
 
 theorem leafRoute {peer : ReadPeer Scope} (depth : j.depth + 1 ≤ 1024)
     (path : peer.Predict j f r (strict prog) hs) : Route peer.rate j f r prog := by
@@ -161,37 +212,7 @@ theorem leafRoute {peer : ReadPeer Scope} (depth : j.depth + 1 ≤ 1024)
       cases path with
       | @query _ _ token n scope s _ _ addr member native away loaded rep read tail =>
         refine .call (reply := .returned [n]) ?_ (stop good) (ih _ tail)
-        intro held obs p t site fits
-        have eq : t = token := Fin.ext (site.address.symm.trans addr)
-        subst t
-        obtain ⟨a,ans,ran,admit,summary⟩ := peer.effects member (site.child fits)
-          native loaded site.inputs scope s (rep _ (site.others token away))
-        have answer := read ans admit
-        refine ⟨a,ran,?_⟩
-        cases summary.exactBill with
-        | success bounded _ _ paid =>
-          cases answer
-          obtain ⟨_,need,_,bound,exec⟩ := paid
-          have actual := Option.some.inj (ran.symm.trans exec)
-          split at actual
-          next low =>
-            refine .inr ⟨site,ran,Nat.lt_of_lt_of_le low bound,summary.leaf,
-              by rw [actual],by rw [actual],n,?_⟩
-            intro gas enough
-            obtain ⟨o,plan,runAt,allow,report⟩ := peer.effects member
-              (replenish (site.child fits) gas) native loaded site.inputs scope s (rep _ (site.others token away))
-            have out := report.enough enough
-            rw [read plan allow,peer.output] at out
-            refine ⟨o,runAt,?_⟩
-            simp [Remote.decode,out,World.Exit.success,World.Calls.data,
-              EVM.write_length,EVM.read_write,Nat.mod_eq_of_lt (show _ < 256^32 from bounded)]
-          next =>
-            cases actual
-            left
-            simp [Remote.decode,peer.output,World.Exit.success,World.Calls.data,
-              EVM.write_length,EVM.read_write,
-              Nat.mod_eq_of_lt (show _ < 256^32 from bounded)]
-        | _ => contradiction
+        exact leafService addr member native away loaded rep read
       | @blocked _ token _ _ _ _ addr member native away loaded rep _ disabled =>
         refine .call (reply := .reverted) ?_ (stop good) (by rw [stop good];exact .fail)
         intro held obs p t site fits

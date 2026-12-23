@@ -32,13 +32,13 @@ variable {j : State} {f : World.Frame} {s : DSL.State} {keys : Token.Scope}
 
 /-- Discharge the gas part of any certified token profile directly from
 its complete transfer theorem and its all-budgets receipt. -/
-theorem moveChild (config : Token.External.Configured keys s j f)
+theorem moveChildResult (config : Token.External.Configured keys s j f)
     (method : IsTransferMethod m) (decoded : Token.Decodes m (World.Pure.input f))
     (sender : f.sender.val ≠ 0) (mutable : f.readOnly = false)
-    (eligible : Eligible m f.sender (Token.arguments m (World.Pure.input f)) s)
-    (paid : Token.MaxGas.reserve ≤ f.gas) :
+    (eligible : Eligible m f.sender (Token.arguments m (World.Pure.input f)) s) :
     ∃ a, World.Execution.run j f = some a ∧ Token.External.Summary keys s j f a ∧
-      Token.External.Success keys s j f m a ∧ f.gas - a.gasLeft ≤ Token.MaxGas.reserve := by
+      ((Token.External.Success keys s j f m a ∧ f.gas - a.gasLeft ≤ Token.MaxGas.reserve) ∨
+        (f.gas < Token.MaxGas.reserve ∧ a.exit = .exception ∧ a.gasLeft = 0)) := by
   have covers := config.covers m decoded
   have complete : Token.External.Complete (j.ledger.code f.codeAt) (World.Pure.input f)
       (context j f) (project j f.owner) := by
@@ -71,11 +71,26 @@ theorem moveChild (config : Token.External.Configured keys s j f)
       exact complete rfl
     have obs := summary.physical
     unfold localRun at obs
-    rw [billed,ite_eq_right (Nat.not_lt.mpr (Nat.le_trans limit paid))] at obs
-    cases Option.some.inj obs
-    refine ⟨_,ran,summary,summary.success decoded bool rfl,?_⟩
-    change f.gas - (f.gas - cost) ≤ _
-    omega
+    rw [billed] at obs
+    split at obs
+    next low =>
+      cases Option.some.inj obs
+      exact ⟨_,ran,summary,.inr ⟨Nat.lt_of_lt_of_le low limit,rfl,rfl⟩⟩
+    next =>
+      cases Option.some.inj obs
+      refine ⟨_,ran,summary,.inl ⟨summary.success decoded bool rfl,?_⟩⟩
+      change f.gas - (f.gas - cost) ≤ _
+      omega
+
+theorem moveChild (config : Token.External.Configured keys s j f)
+    (method : IsTransferMethod m) (decoded : Token.Decodes m (World.Pure.input f))
+    (sender : f.sender.val ≠ 0) (mutable : f.readOnly = false)
+    (eligible : Eligible m f.sender (Token.arguments m (World.Pure.input f)) s)
+    (paid : Token.MaxGas.reserve ≤ f.gas) :
+    ∃ a, World.Execution.run j f = some a ∧ Token.External.Summary keys s j f a ∧
+      Token.External.Success keys s j f m a ∧ f.gas - a.gasLeft ≤ Token.MaxGas.reserve := by
+  obtain ⟨a,ran,summary,reply⟩ := moveChildResult config method decoded sender mutable eligible
+  exact ⟨a,ran,summary,reply.resolve_right (fun h => (Nat.not_lt.mpr paid) h.1)⟩
 
 /-- A successful nested call with a verified state transition. Its
 post-state is part of `success.transition`, for funding subsequent calls. -/

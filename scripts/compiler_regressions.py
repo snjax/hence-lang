@@ -241,6 +241,7 @@ def main():
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/IndexedAction.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolActions.lean", check=True)
     lake_build.build("Hence.ThreePool.MoveQuote", "Hence.ThreePool.ReadBudgets",
+                     "Hence.IR.Auto.Batch.MoveBudgets",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.Token.Image",
                      "Hence.CurveLP.Code", "Hence.CurveLP.Replay")
     with TemporaryDirectory(dir=work) as tmp:
@@ -251,8 +252,9 @@ def main():
                        "tests/ThreePoolForecast.lean", check=True)
         env = lake_build.lean_environment(ROOT)
         env["LEAN_PATH"] = tmp + os.pathsep + env["LEAN_PATH"]
-        lake_build.read(["lean", "--trust=0", "tests/ThreePoolReadOOG.lean"], cwd=ROOT,
-                        env=env, check=True)
+        for test in ("ThreePoolReadOOG", "ThreePoolMoveOOG"):
+            lake_build.read(["lean", "--trust=0", f"tests/{test}.lean"], cwd=ROOT,
+                            env=env, check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolVectors.lean", check=True)
     lake_build.build("Hence.IR.Auto.InferReads", "Hence.IR.Auto.ActionTable",
                      "Hence.DSL.Fixed.Syntax", "Hence.DSL.Fixed.Read")
