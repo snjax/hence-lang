@@ -373,6 +373,10 @@ private def omega (g : MVarId) : MetaM Bool := do
     if b.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[h]
     else if a.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[← mkAppM ``Ne.symm #[h]]
     else return h
+  -- the solver cannot stop once it eliminates a product under a remainder
+  let all ← g.withContext <| all.filterM fun h => do
+    let t ← instantiateMVars (← inferType h)
+    return !((t.find? (·.isAppOf ``HMod.hMod)).isSome && (t.find? (·.isAppOf ``HMul.hMul)).isSome)
   let some_ ← g.withContext <| all.filterM fun f => plain f
   for fs in if some_.length == all.length then [all] else [some_,all] do
     let s ← saveState
