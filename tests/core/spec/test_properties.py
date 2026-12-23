@@ -69,6 +69,8 @@ CLAIMS = [
     (WINDOW.replace("STEP", "2").replace("DOWN", "1"), "Window", "n == m", set()),
     (WINDOW.replace("STEP", "2").replace("DOWN", "0"), "Window", "n == m", {"leave()"}),
 ]
+# How the report prints a claim.
+NAMES = [("nondecreasing(issued)", "nondecreasing(issued)"), ("nondecreasing(assets / issued)", "nondecreasing(assets / issued)")]
 # Property, and a part of the message.
 REJECTED = [
     ("property P of Nobody { issued > 0 }", "unknown contract Nobody"),
@@ -107,7 +109,8 @@ def main():
             # A false claim comes with numbers, and only the assumed price is listed as assumed.
             shown = all(o["example"] for r in reports for o in r["open"])
             assumed = [a["name"] for r in reports for a in r["assumptions"]]
-            if not reports or got != expected or (run.returncode == 0) != (not expected) or not shown or (
+            # After the first example no proof is tried, so other methods that break the claim can be missing.
+            if not reports or not got <= expected or bool(got) != bool(expected) or (run.returncode == 0) != (not expected) or not shown or (
                     assumed != (["PositivePrice"] if "assumed PositivePrice" in base else [])):
                 failures.append(f"{claims}\n    expected: {expected or 'proved'}\n    got: {got or run.stderr or reports}")
             if "except" in claims and "except (spoil(uint256))" not in reports[0]["claims"][0]["text"]:
@@ -118,6 +121,12 @@ def main():
             run, _ = prove(path)
             if run.returncode != 3 or "Property.hence: line 2: " not in run.stderr or expected not in run.stderr:
                 failures.append(f"{text}\n    expected: {expected}\n    got: {run.stderr or run.stdout}")
+        # The report repeats a claim as it was written.
+        for text, expected in NAMES:
+            path.write_text(f'import "Source.hence"\nproperty P of ShareLedger {{ {text} }}\n')
+            _, reports = prove(path)
+            if [c["text"] for r in reports for c in r["claims"]] != [expected]:
+                failures.append(f"{text}\n    got: {reports}")
         # The certificate of a contract would not mention a property in its source.
         path.write_text((ROOT / LEDGER).read_text() + "\nproperty P of ShareLedger { issued > 0 }\n")
         run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", path], cwd=ROOT,
