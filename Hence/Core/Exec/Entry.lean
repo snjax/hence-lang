@@ -135,7 +135,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f) (ether :
     have g := good l mem σ s (assume at_.links.asks)
     simp only [Leaf.Fulfills,kind,frame] at g
     exact ⟨_,s,open_.trans o,.static g.1 g.2 rfl,ready⟩
-  | done q left at_ seen kind o paid =>
+  | done q left at_ seen kind o paid _ _ =>
     have g := good l mem σ s (assume at_.links.asks)
     have links := at_.links
     cases k : l.kind with

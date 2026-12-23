@@ -190,6 +190,8 @@ if FAULT == "unbound-library":
 if FAULT == "unbound":
     bound = bound[1:]
 finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.verified",
+       histories="transactions" if FAULT == "narrow" else "foreign code at any point",
+       example=None if FAULT == "empty" else dict(arguments=[], value=0, time=0),
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
@@ -441,6 +443,8 @@ class Gate(unittest.TestCase):
             "silent": "without an open condition", "wrong-method": "without an open condition",
             "drops-require": "did not change the code", "expensive": "no gas bound", "cheap": "storage alone costs",
             "extra-revert": "reverts for", "moved": "reports differ", "premise": "has the premises",
+            "axiom": "unexpected axioms", "narrow": "covers only these histories: transactions",
+            "empty": "so the theorem may be empty",
             "axiom": "unexpected axioms", "compiled": "not verified with interpreted tactics",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
@@ -622,6 +626,46 @@ class Gate(unittest.TestCase):
             core_suite.reject(None, "x", reasons={"unsupported"}, methods=["a()"], step="while other methods")
             with self.assertRaises(core_suite.Failure):
                 core_suite.reject(None, "x", reasons={"unsupported"}, methods=["a()"], step="a loop")
+
+    def test_images_with_a_wrong_upgrade(self):
+        seat, slot = "5f19605f1c", "74" + (1 << 160 | 4).to_bytes(21).hex()
+        first = "8060a01c60011015" "5f5f60245f60245f5f37" "60a01c60011016" "3d5f5f3e3d5ffd5b005b50" "543318606457" + seat + "55603a56"
+        second = "8060a01c600118" "5f1960601c16600160a11b01" "5f" + slot + "55" + slot + "55" + seat + "5500"
+        images = core_suite.upgrading(bytes.fromhex(first), {"version": 1, "move": None})
+        self.assertEqual({k: self.changes(first, v) for k, v in images.items()}, {
+            "the old code goes on after an upgrade": {5: 2},
+            "a next version that does not take over is accepted": {24: 0x17},
+            "the next version gets fewer bytes than it needs": {11: 0x23},
+            "an upgrade lasts for one transaction": {47: 0x5d},
+            "an upgrade is written to another slot": {45: 0x60},
+            "a failed upgrade keeps its writes": {31: 0xf3},
+            "others than the authority can upgrade": {38: 0x10}})
+        images = core_suite.upgrading(bytes.fromhex(second), {"move": {"method": "upgradeTo(address)"}})
+        self.assertEqual({k: self.changes(second, v) for k, v in images.items()}, {
+            "the migration can run twice": {5: 2, 6: 0x10},
+            "the migration does not say that it ran": {71: 0},
+            "the migration stops after its first write": {43: 0},
+            "the migration writes a slot that no field has": {41: 0x84},
+            "the migration keeps the old number": {16: 0xa0},
+            "the migration cuts the address of the code": {10: 0x61}})
+        # Another compiler choice: small slots, and the new word is computed after the check of the caller.
+        near = first.replace("543318606457" + seat, "543318606457" + "600160a01b01" + seat)
+        self.assertEqual(self.changes(near, core_suite.upgrading(bytes.fromhex(near), {"version": 1, "move": None})[
+            "others than the authority can upgrade"]), {38: 0x10})
+        near = second.replace(slot, "6003")
+        images = core_suite.upgrading(bytes.fromhex(near), {"move": {"method": "upgradeTo(address)"}})
+        self.assertEqual(self.changes(near, images["the migration writes a slot that no field has"]), {21: 0x83})
+        self.assertEqual(self.changes(near, images["the migration stops after its first write"]), {23: 0})
+        self.assertEqual(core_suite.upgrading(bytes.fromhex(first), {}), {})
+        for code, hints, message in ((second, {"version": 1}, "fits 0 places"),
+                                     (first, {"move": {"method": "upgradeTo(address)"}}, "no migration")):
+            with self.assertRaisesRegex(core_suite.Failure, message):
+                core_suite.upgrading(bytes.fromhex(code), hints)
+
+    def changes(self, code, image):
+        code = bytes.fromhex(code)
+        self.assertEqual(len(code), len(image))
+        return {i: new for i, (old, new) in enumerate(zip(code, image)) if old != new}
 
     def test_opcode_replacement_skips_data(self):
         self.assertEqual(core_suite.swap(bytes.fromhex("6055556155555555"), "SSTORE", "POP"),

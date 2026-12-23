@@ -332,7 +332,7 @@ private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Exam
     if let some (T,ks) := entry? a then
       let ks ← ks.mapM (show_ · : Expr → M String)
       let name := T ++ if ks.isEmpty then "" else s!"[{String.intercalate ", " ks}]"
-      if a.getAppFn == x.t then after := after ++ [(name,n)] else before := before ++ [(name,n)]
+      if x.s != x.t && a.getAppFn == x.t then after := after ++ [(name,n)] else before := before ++ [(name,n)]
     -- only the caller matters if nothing mentions the rest
     else unless n == 0 && (ambient a).any (· != "caller") do values := values ++ [(← show_ a,n)]
   -- An argument that equals something else has lost its name.
@@ -507,7 +507,9 @@ private partial def total (x : Commit) (all done : Array Place) (rounds : Nat) (
       let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
       return (.app part next,next.mvarId!)
     let goal ← g.getType
-    match (← x.rules g x.s).lookup x.claim.rule with
+    -- another total of the same table is as good, if both are equal
+    let olds := (← x.rules g x.s).filter fun (r,_) => match r with | .sum T' _ => T' == T | _ => false
+    match (olds.lookup x.claim.rule).orElse fun _ => olds.head?.map (·.2) with
     | some old =>
       let part ← mkAppOptM ``sum_old #[none,none,none,goal,old]
       let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
@@ -578,7 +580,7 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
     g ← put g (← g.withContext <| mkAppM ``change_at (#[change] ++ args))
     g ← put g (← g.withContext <| mkAppM ``cover_at (#[cover] ++ args))
   -- their types, and the rules about every key
-  for state in [x.s,x.t] do
+  for state in [x.s,x.t].eraseDups do
     let some valid ← find g ``Valid state | continue
     for (T,ks) in at_ do
       let some i := x.job.spec.tables.findIdx? (·.name == T) | continue
@@ -633,14 +635,14 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
   | r => unless r matches .grows .. do
       g ← g.replaceTargetDefEq (← g.withContext <| mkAppM ``Rule.Holds #[x.t,toExpr r])
   -- the rules about single numbers
-  for state in [x.s,x.t] do
+  for state in [x.s,x.t].eraseDups do
     for (r,proof) in ← x.rules g state do
       if r matches .holds _ then g ← put g proof
   -- the rules about the change
   let known (name : Name) : MetaM Expr := g.withContext do
     let some d := (← getLCtx).findFromUserName? name | throwError "no commit"
     return d.toExpr
-  let (keeps,firm) := (← known `keeps,← known `firm)
+  -- a rule about a state at rest has no commit and does not need them
   unless x.job.first do
     for (i,k) in x.job.spec.invariants.zipIdx do
       unless i.rule matches .grows .. do continue
@@ -648,7 +650,7 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
         let list ← mkAppM ``Core.Spec.invariants #[(← inferType (← find g ``Valid x.t).get!).getArg! 0]
         let rhs ← mkAppM ``Option.some #[toExpr i]
         let hit ← mkExpectedTypeHint (← mkEqRefl rhs) (← mkEq (← mkAppM ``GetElem?.getElem? #[list,mkNatLit k]) rhs)
-        mkAppM ``keeps_at #[keeps,← mkEqRefl (.const ``Bool.false []),mkNatLit k,toExpr i,hit])
+        mkAppM ``keeps_at #[← known `keeps,← mkEqRefl (.const ``Bool.false []),mkNatLit k,toExpr i,hit])
   -- the least and the greatest values
   let (change,us) ← updates g
   for (u,i) in us.zipIdx do
@@ -664,7 +666,7 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
       let one ← mkAppM ``Option.some #[mkApp3 (.const ``Update.mk []) (toExpr T) (u.getArg! 1) (mkApp (.const ``Delta.solve []) k)]
       let here ← mkAppM ``List.mem_of_getElem? #[← mkExpectedTypeHint (← mkEqRefl one)
         (← mkEq (← mkAppM ``GetElem?.getElem? #[list,mkNatLit i]) one)]
-      let part ← mkAppM ``firm_next #[firm,change,valid,keeps,toExpr T,u.getArg! 1,k,here,toExpr rs]
+      let part ← mkAppM ``firm_next #[← known `firm,change,valid,← known `keeps,toExpr T,u.getArg! 1,k,here,toExpr rs]
       let all ← mkExpectedTypeHint (← mkEqRefl (toExpr rs)) (← inferType part).bindingDomain!
       let types ← mkExpectedTypeHint (← mkEqRefl (.const ``Bool.true []))
         ((← inferType (mkAppN part #[all,toExpr table.value])).bindingDomain!)
@@ -1024,6 +1026,26 @@ private def conclude (root : Name) (x : Spec.Property) (type : Expr) (rule : Nam
   | none => for _ in ← c.applyConst ``none_nil do throwError "receive"
   | some h => for c in ← c.applyConst ``some_one do c.assign (← mkExpectedTypeHint h (← c.getType))
   return .ok (← add (root ++ `holds) type goal)
+
+/-- Proves that a rule holds in every state that the specification allows. `text` names it in reports. -/
+def restful (name : Name) (spec : Core.Spec) (p : Expr) (r : Rule) (line : Nat) (text : String) :
+    TermElabM (Except (Array Open) Expr) := do
+  let k : Job := {spec, claims := [{line,rule := r}], entry := text, first := true, laws := false}
+  let type ← withLocalDeclD `s (.const ``Spec.State []) fun s => do
+    mkForallFVars #[s] (← mkArrow (← mkAppM ``Valid #[p,s]) (← mkAppM ``Rule.Holds #[s,toExpr r]))
+  let goal ← mkFreshExprSyntheticOpaqueMVar type
+  let run : TacticM Found := do
+    let [g] ← (← getMainGoal).applyConst ``rests | throwError "rests"
+    let (s,g) ← g.intro `s
+    let (_,g) ← g.introN 3 [`cover,`change,`valid]
+    let found := (← (attempt {job := k, line, claim := {line,rule := r}, s := .fvar s, t := .fvar s} g : M Unit).run {}).2
+    setGoals []
+    return found
+  let found ← IO.mkRef {}
+  budget (stopped := fun why => found.set (k.stopped line why)) do
+    discard <| Tactic.run goal.mvarId! do found.set (← run)
+  if !(← found.get).refuted.isEmpty then return .error (← found.get).refuted
+  Walked.finish ⟨k,name,line,type,goal,← found.get⟩
 
 /-- Proves one property, if possible without the assumptions about other contracts. The flag
     tells whether they were needed. All entries are followed first. If numbers break a claim

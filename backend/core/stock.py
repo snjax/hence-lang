@@ -454,6 +454,9 @@ class Stock:
         self.oblige(p, o)
         t = p.simplify(t)
         p.refine(t)
+        if t.op == "ite" and any(x[0] == "if" and p.simplify(x[1]) is t.args[0] for x in o):
+            # Its checks depend on the same condition. Computed here, both become one conditional.
+            p.words(t)
         return t
 
     def need(self, p, st, e, why=None):

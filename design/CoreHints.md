@@ -102,9 +102,11 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 | `functions` | Code shared by several methods, see below |
 | `library` | `{size, sha256, offset}` of the creation code of each contract that this one creates. It is the tail of the runtime and is reached as `CODESIZE - n` |
 | `idle` | Gas bound of every input that selects no method |
-| `cuts` | Loop heads and joins |
+| `cuts` | Loop heads, and joins where paths go on as one |
 | `loops` | Annotations of the loop heads |
 | `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE. A creation adds the name of the contract as `creates` |
+| `version` | Number of a version that can be replaced. Its runtime begins with a fixed prologue of 118 bytes, see `backend/core/upgrade.py` |
+| `move` | `{method, layout, places, blank}` of a version that replaces another one: the method that converts the storage, and where it finds the old and the new fields. `blank` lists the new tables with keys, which the method does not write. The certificate gives them places in the storage of the first version too and proves that they stay empty there |
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
 | `fail` | PC of the shared empty revert |
 
@@ -137,8 +139,22 @@ The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12
 * A position is `["stack", i]`, counted from the top, or `["memory", offset]` for one aligned word.
 * `clobbers` lists memory ranges the loop body writes and later overwrites before use. They are unspecified at the head. `stores` names the storage families the body writes, and `logs` says whether it emits events.
 * `stack` describes all words for diagnosis. A name starting with `_` is a word nobody uses again.
-* `kind` is `loop` or `join`. A join is optional and only prevents path explosion.
-* `split` is the pc of the JUMPI where paths part that all come to this cut. They leave the same state behind: equal stacks and memories of equal size, except for `vars` and `clobbers`, and no writes, logs or calls on the way. So a checker may go on from the cut once for all of them, with what was known at `split` and the invariant. The gas claims allow for this: they take the most expensive way and count only slots as warm that every way has touched. A checker that ignores `split` stays correct. Only loop heads have it so far.
+* `kind` is `loop` or `join`. A join is optional and keeps the number of paths small.
+* `split` is the pc of the JUMPI where paths part that all come to this cut. They leave the same state behind: equal stacks and memories of equal size, except for `vars` and `clobbers`, and no writes, logs or calls on the way. So a checker may go on from the cut once for all of them, with what was known at `split` and the statement of the cut. A checker that ignores `split` stays correct.
+* `arms` is the most gas from that JUMPI, itself included, up to the cut. A checker that goes on once charges it instead of the cost of each way. A slot counts as warm behind the cut only if it was warm at `split`.
+* `law` lists what holds for the words in `vars` of a join. The compiler derives it from the source: a conditional value, the checks inside an arm and a long division each say what they leave behind. Every way has to prove it on arrival, and the code behind the cut may use it.
+
+A term in `law` speaks about the words at the cut and about those at `split`:
+
+| Term | Word |
+|---|---|
+| a name of `vars` | The word at that position when the cut is reached |
+| `["split", ["stack", i]]` | The stack word `i` just before the JUMPI at `split` |
+| `["split", ["memory", offset]]` | The memory word there |
+| `["split", ["store", slot]]` | The storage word of that slot there |
+
+A routine shares the joins that save the most, until few paths are left. A join whose statement would need a word that the code no longer keeps is not shared.
+
 * `method` is the signature of the method, `receive`, or the name of a function. A cut inside a function is reached with a different stack below its `depth` words for each caller.
 
 ### Functions
@@ -159,7 +175,7 @@ A string is a variable, an integer is a literal and an array is an application.
 |---|---|
 | Atoms | `["arg", i]`, `["caller"]`, `["callvalue"]`, `["self"]`, `["timestamp"]`, `["load", family, keys, field]` |
 | Word operations, modulo 2^256 | the names of the IR operations, such as `["add", x, y]` |
-| Mathematics over `Nat` | `+ - * / % ^` and the functions `min max`. Subtraction truncates, as in Lean |
+| Mathematics over `Nat` | `+ - * / % ^`, the functions `min max` and `["ite", condition, a, b]`. Subtraction truncates, as in Lean |
 | Propositions | `<= < = != and or not =>` |
 
 ### Loops
@@ -189,7 +205,7 @@ The search loops also say what they solve. The prover builds the invariant from 
 
 A coefficient is an expression over places at the head: `["stack", i]`, `["memory", offset]`, `["arg", i]`. A number of two words is `["+", low, ["*", high, 2^256]]`. If the code does not keep a coefficient itself, the hint computes it from its parts that the code does keep. A name of the program in such an expression means that no place holds the word any more, and the prover rejects the annotation.
 
-Every memory word in `clobbers` exists before the first arrival at the head. Where the first round would have grown the memory, the compiler writes a zero to the last such word before the loop. So all rounds start from the same kind of state and cost the same.
+Every memory word in `clobbers` exists before the first arrival at the head. Where the first round would have grown the memory, the compiler writes a zero to the last such word before the loop. So all rounds start from the same kind of state and cost the same. `price` is the most gas of one round. The checker proves it, and searches for a price only if the hint is missing.
 
 In the text form an invariant is a string in ordinary notation, with several conditions separated by semicolons: `loop (y = x) invariant "y <= x; x < (y+1)*(y+1)" measure "y" bound 255 { … }`.
 

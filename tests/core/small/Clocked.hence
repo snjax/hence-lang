@@ -1,0 +1,8 @@
+// VERIFIED
+// A constructor may read the block time. A contract that others create from the same bytes has the
+// same guarantee, only a creation by a contract of the family needs more, see MakerOfClocked.hence.
+contract Clocked {
+  state start: uint256
+  constructor() { start = now }
+  external view started(): UInt { return start }
+}

@@ -317,6 +317,12 @@ class Path:
                 lo, hi = xl*yl, xh*yh
             elif op == "sub":
                 lo, hi = max(0, xl-yh), max(0, xh-yl)
+                share = a[1]
+                if share.op == "div" and share.args[0].op == "mul":
+                    # x - (x - c)*u/v is at least c if u <= v: a value on its way from x down to c.
+                    for d, u in (share.args[0].args, share.args[0].args[::-1]):
+                        if d.op == "sub" and d.args[0] is a[0] and self.leq(u, share.args[1], 2):
+                            lo = max(lo, min(xl, b(d.args[1])[0]))
             elif op == "div":
                 lo, hi = xl//max(yh, 1), xh//max(yl, 1)
                 top = a[0]

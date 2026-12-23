@@ -1,0 +1,37 @@
+// VERIFIED
+// Its keeper can replace this version. It has a field of every kind, and the method has a name of its own.
+contract Desk {
+  upgradeable by keeper
+
+  enum Phase { Closed, Open }
+  enum Coin { Gold, Silver }
+
+  relation allowance(address, address): UInt
+  state keeper: address
+  state phase: Phase
+  state held: UInt[Coin]
+  state seen: UInt
+  invariant seen <= 10^9
+
+  constructor() { keeper = caller }
+
+  external open() {
+    require caller == keeper
+    phase = Phase.Open
+  }
+
+  external allow(to: address, n: UInt) { allowance(caller, to) = n }
+
+  external put(c: Coin, n: UInt) {
+    require phase == Phase.Open && seen < 10^9
+    held[c] = n
+    seen += 1
+  }
+
+  external view isOpen() = phase == Phase.Open
+
+  abi {
+    setCode(address) = upgrade
+    view allowed = allowance, heldOf = held, count = seen
+  }
+}

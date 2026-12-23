@@ -7,8 +7,10 @@ import Hence.EVM.Deployment
 The initcode runs as the image of the new account, with empty calldata and
 after the ether has arrived. Other accounts are whatever they are. The image
 stays visible as code of the new account while the constructor runs, whereas a
-real EXTCODESIZE of that address is zero. The symbolic executor rejects
-EXTCODESIZE, so no certified constructor can tell. -/
+real EXTCODESIZE of that address is zero, and a real call to it finds no code.
+No certified constructor can tell: the symbolic executor accepts EXTCODESIZE only
+for the target of an earlier call, and `Exec.alone` refuses a constructor with
+calls. Whoever admits calls in constructors has to change this model first. -/
 namespace Hence.Core
 open EVM (Bytes Hash modulus)
 open World hiding Bytes

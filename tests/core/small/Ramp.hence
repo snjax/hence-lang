@@ -1,0 +1,20 @@
+// VERIFIED
+// A value on its way between two others stays between them.
+contract Ramp {
+  state first, last, begun, done: UInt
+  invariant 0 < first && first < 10^6 && 0 < last && last < 10^6
+
+  constructor(a: UInt, b: UInt, until: UInt) {
+    require 0 < a && a < 10^6 && 0 < b && b < 10^6
+    first = a
+    last = b
+    done = until
+  }
+
+  external move() {
+    require begun <= now && now < done
+    first = if first < last
+      then first + (last - first) * (now - begun) / (done - begun)
+      else first - (first - last) * (now - begun) / (done - begun)
+  }
+}

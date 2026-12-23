@@ -350,10 +350,18 @@ theorem creator_alive (creates : Creates p) (routed : p.env.codeAt = p.env.owner
   rw [List.getElem?_nil] at creates
   exact absurd creates (by decide)
 
+/-- CREATE has an answer only if the initcode stayed on the interpreter of CREATE. -/
+private theorem finish_known {paused : Process} {j : State} {out : EVM.Storage.Outcome}
+    (h : LocalCreate.finish paused j me value out = .next q) : out.1 ≠ .unsupported := by
+  obtain ⟨res,post⟩ := out
+  intro e
+  cases e
+  cases h
+
 /-- One CREATE with the initcode of a certified package, by any code. If it makes a contract, the
     transaction `o` makes the same one. -/
 theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Constructor init need)
-    (iso : C.Isolated init) (safe : ¬ Collides H C.layout.fieldBits asked) (fit : Fit p)
+    (safe : ¬ Collides H C.layout.fieldBits asked) (fit : Fit p)
     (alive : p.journal.ledger.code p.env.owner ≠ []) {v : Talk} (here : v = ⟨p,.created q⟩)
     (clean : Vacant (account v.fresh p.journal))
     (odd : ¬ v.Odd) (creates : Creates p) (go : LocalCreate.step p = .next q)
@@ -427,8 +435,8 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   have same : C.initcode init (order p me value' (p.env.gas - LocalCreate.cost p.cpu.memory off size -
       (p.env.gas - LocalCreate.cost p.cpu.memory off size) / 64) (EVM.slice p.cpu.memory off size) args) =
       EVM.slice p.cpu.memory off size := code.symm
-  have runs := iso lawful accepts (by rw [same,size_]; omega)
-  rw [same] at runs
+  have runs := finish_known go
+  rw [← order_run (args := args)] at runs
   have asks := order_asks runs fun b m => known b (List.mem_append_left _ m)
   have begins := cert.creates lawful accepts (by exact tick) (by rw [same]; exact asks) safe
   rw [same] at begins
@@ -485,7 +493,7 @@ section
 variable {C : Package} {init : Bytes} {need : Nat} [H : Hash] {asked : List Bytes}
 
 /-- The certificate of a package covers the contracts that others create. -/
-theorem Package.Certificate.grows (cert : C.Certificate init need) (iso : C.Isolated init)
+theorem Package.Certificate.grows (cert : C.Certificate init need)
     (safe : ¬ Collides H C.layout.fieldBits asked) (txs : List Transaction) (j : State)
     (known : ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) : C.Grows init need asked txs := by
   induction txs generalizing j with
@@ -507,7 +515,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need) (iso : C.Isol
       have plain := point.stays.plain proper.plain
       have here : blockTime x.journal = i.time := point.time
       have same : blockTime q.journal = i.time := (top_time point.step).trans here
-      have ⟨raised,apart,_⟩ := cert.creation.raises iso safe point.fit (creator_alive point.creates plain) rfl
+      have ⟨raised,apart,_⟩ := cert.creation.raises safe point.fit (creator_alive point.creates plain) rfl
         (point.vacant _ fun me _ _ => proper.empty me) odd point.creates point.step sent accepts
         (by rw [here]; exact tick) point.asks (name := name)
       refine ⟨raised,fun real s ready => ?_⟩

@@ -109,6 +109,12 @@ SAME = [
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
     ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
      "contract C { state o: address state n: UInt external payable f() { require msg.sender == o && block.timestamp > 5 n = msg.value } }"),
+    # A negation binds tighter than every operator, wherever it stands.
+    *(("contract C { state a, b, c: bool state n: UInt invariant " + short + " }",
+       "contract C { state a, b, c: bool state n: UInt invariant " + full + " }") for short, full in [
+        ("!a || b", "(!a) || b"), ("!a && b || c", "((!a) && b) || c"), ("a || !b && c", "a || ((!b) && c)"),
+        ("a && !b == c", "a && ((!b) == c)"), ("!!a || b", "(!(!a)) || b"), ("!(a || b) && c", "(!(a || b)) && c"),
+        ("n + 1 == 2 && !b || c", "((n + 1 == 2) && (!b)) || c"), ("(if a then !b else !c) || a", "(if a then (!b) else (!c)) || a")]),
     # A choice between two texts has room for both.
     ('contract C { external view f(a: bool) = if a then "yes" else "no, not at all" }',
      'contract C { external view f(a: bool): String[14] = if a then "yes" else "no, not at all" }'),

@@ -7,7 +7,8 @@ The first line of each source in tests/core/small says what it is. A source that
 is named and makes the run fail, after the others have been tried.
 An OPEN source is correct, but the engine rejects its package or gives no answer.
 A REFUSED source is wrong, and the engine has to reject it for the reason in that line.
-A contract that creates another one imports its source, and the package of that one comes first.
+It may add "in blocks of N gas", and then it and its imports are built for that limit.
+A contract that creates another one or replaces it imports its source, and the package of that one comes first.
 """
 import argparse
 from pathlib import Path
@@ -18,27 +19,27 @@ import time
 
 from core_suite import BOUND, DRIVER, ROOT, Failure, outcome
 
-MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+))"
+MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+)(?: in blocks of (\d+) gas)?)"
 
 
 def children(source):
-    """The imported sources of the contracts that this one creates."""
+    """The imported sources of the contracts that this one creates or replaces."""
     text = source.read_text()
     found = [source.parent / name for name in re.findall(r'^import "(.+)"', text, re.M)]
-    return [path for path in found if re.search(rf"\bcreate {path.stem}\b", text)]
+    return [path for path in found if re.search(rf"\b(create|upgrade from) {path.stem}\b", text)]
 
 
-def build(source, folder, seconds):
+def build(source, folder, seconds, limit=()):
     """Build one package, after those that it needs. The packages, or a rejection."""
     linked = {}
     for path in children(source):
-        rows, data = build(path, folder, seconds)
+        rows, data = build(path, folder, seconds, limit)
         if data["status"] != "verified":
             return linked, data
         linked |= rows
     flags = [x for path, package in linked.items() for x in ("--callee", path, package)]
     package = folder / source.stem
-    run = subprocess.run([*BOUND, *DRIVER, "build", source, package, *flags], cwd=ROOT,
+    run = subprocess.run([*BOUND, *DRIVER, "build", source, package, *flags, *limit], cwd=ROOT,
                          capture_output=True, text=True, timeout=seconds)
     return linked | {source: package}, outcome("build", run.returncode, run.stdout)
 
@@ -55,9 +56,11 @@ def sources():
 
 def attempt(source, seconds):
     """What the driver says about one source: whether it verifies, the reason if not, and a text about it."""
+    mark = re.match(MARKS, source.read_text())
+    limit = ("--block-gas-limit", mark[3]) if mark and mark[3] else ()
     with TemporaryDirectory(dir=ROOT / ".work", prefix="small-") as tmp:
         try:
-            _, data = build(source, Path(tmp), seconds)
+            _, data = build(source, Path(tmp), seconds, limit)
         except subprocess.TimeoutExpired:
             return False, None, f"no answer in {seconds} seconds"
         except Failure as exc:
