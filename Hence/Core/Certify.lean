@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Succeed
+import Hence.Core.Sound.Refused
 import Hence.Core.Spec.Export
 
 /-! The outer part of a certificate. `core_certificate` proves the guarantee of
@@ -280,7 +281,7 @@ elab "core_report " name:ident : command => liftTermElabM do
   let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows : List Spec.Revert) =>
     Json.mkObj [("signature",title),("gas",gas),("calls",toJson (body.asking + if gives title then 1 else 0)),("reverts",
       .arr ((((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)) ++
-          (gate.toList.filter fun _ => gives title).map fun g => ("external-call","the code at next does not take over",g.line)).eraseDups).map fun (kind,condition,line) =>
+          (if gives title then P.spec.methods.flatMap (·.refused) else [])).eraseDups).map fun (kind,condition,line) =>
         Json.mkObj [("kind",kind),("condition",condition),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
   let first :: rows := P.remaining skip | throwError "no entries"
@@ -301,7 +302,7 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("clock",P.clock.map toJson |>.getD .null),
     ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number)]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),
-      ("version",C.upgrade.number+1),("gas",C.need),
+      ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),
       ("except",toJson C.upgrade.except),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 

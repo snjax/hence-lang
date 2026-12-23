@@ -33,6 +33,7 @@ class Block:
     loop: dict = None
     line: int = 0
     depth: int = 0
+    keeps: tuple = ()       # words that stay in reach during the loop, because its annotation speaks about them
 
 
 FAIL = "fail"
@@ -705,7 +706,7 @@ class Graph:
                     need.update(i.args)
                     if i.op == "guard" and i.attrs["to"] != FAIL:
                         need |= live[i.attrs["to"]]
-                need = {a for a in need if isinstance(a, str)}
+                need = {a for a in need if isinstance(a, str)} | set(block.keeps)
                 if need != live[b]:
                     live[b], changed = need, True
         return live

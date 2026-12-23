@@ -114,7 +114,11 @@ class Entry(Run):
     def commit(self, first):
         """The interpreter finds an unknown from a sum. Find it from a linear equation as well.
         If its only candidate breaks an invariant, the call fails (`commit` in Meaning.lean),
-        where the interpreter reports a broken specification."""
+        where the interpreter reports a broken specification. Who names the next version hands
+        the call over to it, and that code can refuse."""
+        for table, _, _, x in self.updates:
+            if table == "$version":
+                self.outside({"op": "send", "target": x % 2**160, "value": 0}, lambda n: n)
         unknown = any(how == "solve" for _, _, how, _ in self.updates)
         rules = [i["rule"] for i in self.c.spec["invariants"]]
         for i, (table, keys, how, _) in enumerate(self.updates):

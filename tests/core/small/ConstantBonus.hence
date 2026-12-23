@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // A rounded product with a constant in a sum with a limit.
 contract ConstantBonus {
   state total: UInt

@@ -187,6 +187,17 @@ def Spec.Version.json (v : Spec.Version) : Lean.Json := .mkObj
    ("upgrade",match v.upgrade with | some u => u.json | none => .null),
    ("move",match v.upgrade with | some u => u.moving | none => .null)]
 
+/-- The method hands the contract over to the next version. -/
+def Spec.Body.hands : Spec.Body → Bool
+  | .stop | .ret _ => false
+  | .step _ _ s rest => (match s with | .write t _ _ => t == Spec.seat | _ => false) || rest.hands
+  | .branch _ _ yes no rest => yes.hands || no.hands || rest.hands
+  | .inline _ _ _ _ body rest => body.hands || rest.hands
+
+/-- The failure that this adds: the next code can refuse. -/
+def Spec.Method.refused (m : Spec.Method) : List (String × String × Nat) :=
+  if m.body.hands then [("external-call","the code at next does not take over",m.line)] else []
+
 /-- For `hence explain`. The list is complete for valid states whose entries fit
     into one word. It can contain conditions that never occur. `place` gives a line of the source. A file is named if it is not the main one. -/
 def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n => (none,n)) : Lean.Json :=
@@ -196,6 +207,6 @@ def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n =
       (file.map fun f => ("file",Lean.Json.str f)).toList)
   Spec.list (fun (name,rs) => .mkObj [("signature",.str name),("reverts",Spec.list row
     ((rs.map fun r => (r.cause.kind,r.condition p,r.line)).eraseDups ++
-      [("gas","less gas than the proved bound",0)]))]) p.remaining
+      ((p.methods.filter (·.canonical == name)).flatMap (·.refused)) ++ [("gas","less gas than the proved bound",0)]))]) p.remaining
 
 end Hence.Core
