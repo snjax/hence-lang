@@ -26,7 +26,7 @@ method draw(address grantor, uint256 amount) returns (bool) {
 
 | Group | Operations |
 |---|---|
-| Arithmetic | `add sub mul div mod mulmod`, `mulhi a b` for the high word of a product, `divwide hi lo d` for a quotient known to fit |
+| Arithmetic | `add sub mul div mod mulmod`, `mulhi a b` for the high word of a product, `muldiv a b d` and `divwide hi lo d` for a quotient known to fit |
 | Comparison, bits | `lt gt le ge eq ne iszero slt sgt and or xor not shl shr byte` |
 | Environment | `caller callvalue self timestamp selfbalance balance extcodesize` |
 | Storage | `sload F[k…].field`, `sstore F[k…].field v`, and `tload`, `tstore` for transient families. Keys are logical. The IR never contains a slot |
@@ -56,10 +56,10 @@ method draw(address grantor, uint256 amount) returns (bool) {
 ```json
 {"name": "supply",  "class": "scalar", "slot": 0}
 {"name": "balance", "class": "direct", "base": "0x1…0", "keyBits": 160}
-{"name": "limit",   "class": "hashed", "tag": 0, "keys": ["address", "address"]}
+{"name": "limit",   "class": "hashed", "tag": 0, "keys": ["address", "address"], "tagBytes": 12, "widths": [20, 32]}
 ```
 
-Each entry also has `fields: [{name, offset, shift, bits}]`. A single whole word is `{"name": "", "offset": 0, "shift": 0, "bits": 256}`. Well-formedness is decidable: scalar slots and direct intervals `[base, base + 2^keyBits)` are pairwise disjoint and have bit 161 clear, hashed tags are distinct, and offsets are below a fixed small limit. The hash preimage is the word `tag` followed by one word per key.
+Each entry also has `fields: [{name, offset, shift, bits}]`. A single whole word is `{"name": "", "offset": 0, "shift": 0, "bits": 256}`. Well-formedness is decidable: scalar slots and direct intervals `[base, base + 2^keyBits)` are pairwise disjoint and have bit 161 clear, hashed tags are distinct, and offsets are below a fixed small limit. The preimage is `tag` in `tagBytes` bytes followed by each key in its number of bytes, as in `Hence.Core.Storage.Layout`. With a 12-byte tag the first key is an address sharing the tag's word. The slot of a field is `(2^161 ||| H(…)) ^^^ offset`. A direct record adds `stride * offset` to its base.
 
 ### Cut points
 
@@ -113,7 +113,7 @@ The IR of `draw` above has no loop and no call. Its only cut is the entry, and t
 
 ```json
 {"format": "hence-core-hints/1",
- "layout": [{"name": "quota", "class": "hashed", "tag": 0, "keys": ["address", "address"],
+ "layout": [{"name": "quota", "class": "hashed", "tag": 0, "keys": ["address", "address"], "tagBytes": 12, "widths": [20, 32],
              "fields": [{"name": "", "offset": 0, "shift": 0, "bits": 256}]}],
  "methods": [{"name": "draw", "signature": "draw(address,uint256)", "selector": "0x4a03707c",
               "entry": 60, "gas": {"max": 5400, "segments": []}}],
@@ -122,4 +122,4 @@ The IR of `draw` above has no loop and no call. Its only cut is the entry, and t
  "loops": []}
 ```
 
-The PCs and gas in this example are illustrative. The checker derives the slot `2^161 ||| H(0, arg0, caller)` from the bytes, recognizes it through `layout`, and is left with three conditions: the unlimited path changes nothing, the limited path writes `q - amount` under `amount ≤ q`, and the revert path has `q ≠ 2^256 - 1` and `q < amount`.
+The PCs and gas in this example are illustrative. The checker derives the slot `2^161 ||| H(arg0, caller)` from the bytes, recognizes it through `layout`, and is left with three conditions: the unlimited path changes nothing, the limited path writes `q - amount` under `amount ≤ q`, and the revert path has `q ≠ 2^256 - 1` and `q < amount`.
