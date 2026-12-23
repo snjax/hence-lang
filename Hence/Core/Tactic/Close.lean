@@ -10,6 +10,11 @@ private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkCon
 
 /-! ### The table -/
 
+/-- The greatest number whose power `k` is at most `n`. -/
+def rootBound (k n : Nat) : Nat :=
+  if k = 0 then 0 else (List.range (n.log2/k+1)).reverse.foldl (fun r i => if (r+2^i)^k ≤ n then r+2^i else r) 0
+
+mutual
 /-- Records `a ≤ b` and what follows for the parts of both sides. -/
 partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   if depth = 0 then return
@@ -22,11 +27,24 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
     below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
     hi := if s.keep then s.hi else {}
     lo := if s.keep then s.lo else {}}
+  orderParts a b pf depth
+
+/-- What `a ≤ b` says about the parts of both sides, with the bounds known so far. -/
+partial def orderParts (a b pf : Expr) (depth : Nat) : M Unit := do
   if let some (x,y) := bin? a ``HAdd.hAdd then
     if (lit? x).isNone then order x b (C ``part_left #[x,y,b,pf]) (depth-1)
     if (lit? y).isNone then order y b (C ``part_right #[x,y,b,pf]) (depth-1)
+  if let some (x,k) := bin? a ``HPow.hPow then
+    if let (some (n+1),none) := (lit? k,lit? x) then
+      if let some (B,q) ← hi b then
+        let R := rootBound (n+1) B
+        order x (L R) (C ``power_hi #[x,k,b,L B,L R,pf,q,yes]) (depth-1)
   if let some (x,y) := bin? a ``HMul.hMul then
     let bound ← hi b
+    if x == y then
+      if let some (B,q) := bound then
+        let R := rootBound 2 B
+        order x (L R) (C ``square_hi #[x,b,L B,L R,pf,q,yes]) (depth-1)
     for (left,u,v) in [(true,x,y),(false,y,x)] do
       if (lit? u).isSome then continue
       let (k,p) ← lo v
@@ -59,6 +77,7 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
     if 0 < k then
       order y x (C ``divisor #[x,y,a,pf,one]) (depth-1)
       order (L 1) y (C ``divisor_pos #[x,y,a,pf,one]) (depth-1)
+end
 
 /-- Opaque terms: everything that arithmetic does not look into. -/
 def opaque? (e : Expr) : Bool :=
@@ -230,9 +249,14 @@ def rebuild : M Unit := do
   modify fun s => {s with
     above := {}, below := {}, truths := {}, keep := true
     defs := s.eqs.foldl (fun m (v,t,pf) => m.insert v (t,pf)) {}}
-  for _ in [0:2] do
-    modify ({· with hi := {}, lo := {}})
-    for f in (← get).facts do record (← inferType f) f
+  for f in (← get).facts do record (← inferType f) f
+  modify ({· with hi := {}, lo := {}})
+  -- a bound can come after the fact that needs it
+  let bounded := fun (e : Expr) => [``HMul.hMul,``HDiv.hDiv,``HPow.hPow,``HSub.hSub].any fun f => e.isAppOfArity f 6
+  for (a,bs) in (← get).above.toList do
+    for (b,pf) in bs do
+      if bounded a || bounded b then orderParts a b pf 6
+  for f in (← get).facts do record (← inferType f) f
   modify ({· with hi := {}, lo := {}, keep := false})
 
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/

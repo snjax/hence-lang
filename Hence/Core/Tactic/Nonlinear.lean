@@ -120,6 +120,14 @@ def consequences (level : Nat) : M (Array Expr) := do
   let mut out : Array Expr := #[]
   for f in ← useful do
     let t ← inferType f
+    -- a bounded power bounds its root, which no linear solver sees
+    if let some (m,_) := rel? t ``LE.le <|> rel? t ``LT.lt then
+      let base := match bin? m ``HPow.hPow, bin? m ``HMul.hMul with
+        | some (x,_), _ => some x
+        | _, some (x,y) => if x == y then some x else none
+        | _, _ => none
+      if let some x := base then
+        if let some (_,p) ← hi x then out := out.push p
     types := types.push t
     -- Read off the fact itself: a table of bounds knows a product only in one order of its factors.
     let low := match rel? t ``LE.le, rel? t ``LT.lt with
