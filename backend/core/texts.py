@@ -75,21 +75,36 @@ def rewrite(spec):
     out = dict(spec)
     out["tables"] = [x for t in spec["tables"] for x in (
         [t | {"name": n, "value": v} for n, v in fields(t["name"], t["value"])] if is_text(t["value"]) else [t])]
+    texts = set()
+
+    def method(m):
+        while True:
+            try:
+                return Scope(tables, texts).method(m)
+            except Constant as found:
+                texts.add(found.args[0])
     for m in ("constructor", "receive"):
-        out[m] = spec[m] and Scope(tables).method(spec[m])
-    out["methods"] = [Scope(tables).method(m) for m in spec["methods"]]
-    out["invariants"] = [i | {"rule": Scope(tables).rule(i["rule"])} for i in spec["invariants"]]
+        out[m] = spec[m] and method(spec[m])
+    out["methods"] = [method(m) for m in spec["methods"]]
+    out["invariants"] = [i | {"rule": Scope(tables, texts).rule(i["rule"])} for i in spec["invariants"]]
     return out
+
+
+class Constant(Exception):
+    """A name for constants turns out to be a string. The specification does not say so where it is bound."""
 
 
 class Scope:
     """New numbers of the variables: one, or several for a string."""
-    def __init__(self, tables, names=(), count=0):
+    def __init__(self, tables, texts, names=(), count=0, origin=(), step=None):
         self.tables, self.names, self.count = tables, list(names), count
+        self.texts, self.origin = texts, dict(origin)       # places that bind strings, and the place of each name
+        self.step = step        # the step that uses this transition
         self.shape = None       # which results of a transition are strings, once known
 
-    def bind(self, words=None):
+    def bind(self, words=None, origin=None):
         """A new variable, or that many words of a string."""
+        self.origin[len(self.names)] = origin
         new = list(range(self.count, self.count+(words or 1)))
         self.count += len(new)
         self.names.append(new if words else new[0])
@@ -104,7 +119,7 @@ class Scope:
         if r[0] == "sum":
             return ["sum", r[1], self.expr(r[2])]
         if r[0] == "every":
-            inner = Scope(self.tables, range(len(r[1])), len(r[1]))
+            inner = Scope(self.tables, self.texts, range(len(r[1])), len(r[1]))
             return ["every", r[1], inner.expr(r[2])]
         return [r[0], *map(self.expr, r[1:])]
 
@@ -120,13 +135,25 @@ class Scope:
         if e[0] == "ite":
             a, b = self.text(e[2]), self.text(e[3])
             if a or b:
-                a, b = level(a or literal(e[2]), b or literal(e[3]))
-                c = self.expr(e[1])
-                return [["ite", c, x, y] for x, y in zip(a, b)]
+                return self.words(e)
         return None
 
     def words(self, e):
-        return self.text(e) or literal(e)
+        """The words of an expression where a string is expected."""
+        if isinstance(e, int):
+            return literal(e)
+        if e[0] == "ite":
+            c = self.expr(e[1])
+            return [["ite", c, x, y] for x, y in zip(*level(self.words(e[2]), self.words(e[3])))]
+        if words := self.text(e):
+            return words
+        if e[0] == "var" and self.origin.get(e[1]):
+            raise Constant(self.origin[e[1]])
+        raise IRError("a number is used as a string")
+
+    def value(self, e, origin):
+        """The words of a string, or None for a number, in a place that has no type."""
+        return self.words(e) if origin in self.texts else self.text(e)
 
     def expr(self, e):
         if not isinstance(e, list):
@@ -152,14 +179,14 @@ class Scope:
     def body(self, steps, outputs=None):
         """`outputs` are the slots of a method. A transition has none, and its results keep their own shape."""
         out = []
-        for s in steps:
+        for k, s in enumerate(steps):
             s, op = dict(s), s["op"]
             where = f"line {s['line']}: " if "line" in s else ""
             each = lambda es: list(map(self.expr, es))
             if op == "bind":
-                words = self.text(s["value"])
+                words = self.value(s["value"], id(steps[k]))
                 out += [s | {"value": w} for w in words or [self.expr(s["value"])]]
-                self.bind(words and len(words))
+                self.bind(words and len(words), id(steps[k]))
             elif op == "choose":
                 self.bind()
                 out.append(s | {"test": self.expr(s["test"])})
@@ -182,35 +209,36 @@ class Scope:
             elif op == "return":
                 values = []
                 if outputs is None:
-                    shape = [t and len(t) for t in map(self.text, s["values"])]
+                    given = [self.value(v, (self.step, "result", n)) for n, v in enumerate(s["values"])]
+                    shape = [t and len(t) for t in given]
                     if self.shape not in (None, shape):
-                        raise IRError(f"{where}a transition returns strings on some paths only")
+                        raise IRError(f"{where}a transition returns strings of several sizes")
                     self.shape = shape
-                    for v in s["values"]:
-                        values += self.text(v) or [self.expr(v)]
+                    for v, t in zip(s["values"], given):
+                        values += t or [self.expr(v)]
                 else:
                     slots = [x["type"] for x in outputs for _ in range(x.get("count", 1))]
                     for t, v in zip(slots, s["values"]):
-                        words = self.words(v) if is_text(t) else [self.expr(v)]
-                        values += words+[0]*(1+size(t)-len(words)) if is_text(t) else words
+                        # The length is checked at the end. If it fits, the words left out are zero.
+                        values += level(self.words(v), [0]*(1+size(t)))[0][:1+size(t)] if is_text(t) else [self.expr(v)]
                 out.append(s | {"values": values})
             elif op == "branch":
                 arms = {}
                 for side in ("yes", "no"):
-                    arm = Scope(self.tables, self.names, self.count)
+                    arm = Scope(self.tables, self.texts, self.names, self.count, self.origin, self.step)
                     arm.shape = self.shape
                     arms[side] = arm.body(s[side], outputs)
                     self.shape = arm.shape
                 out.append(s | {"test": self.expr(s["test"])} | arms)
             elif op == "inline":
-                args, inner = [], Scope(self.tables)
-                for a in s["args"]:
-                    words = self.text(a)
+                args, inner = [], Scope(self.tables, self.texts, step=id(steps[k]))
+                for n, a in enumerate(s["args"]):
+                    words = self.value(a, (id(steps[k]), n))
                     args += words or [self.expr(a)]
-                    inner.bind(words and len(words))
+                    inner.bind(words and len(words), (id(steps[k]), n))
                 body = inner.body(s["body"])
-                for n in inner.shape or []:
-                    self.bind(n)
+                for n, size_ in enumerate(inner.shape or []):
+                    self.bind(size_, (id(steps[k]), "result", n))
                 out.append(s | {"args": args, "body": body})
             else:       # call, send and create take and give numbers
                 s |= {k: self.expr(s[k]) for k in ("target", "value") if k in s}

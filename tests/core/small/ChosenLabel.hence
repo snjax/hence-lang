@@ -1,0 +1,14 @@
+// VERIFIED
+// A flag selects one of two texts, in the answer itself, by a name or in a transition.
+contract ChosenLabel {
+  transition shown(text: String[32]) { return text }
+  external view label(flag: bool): String[14] = if flag then "yes" else "no, not at all"
+  external view named(flag: bool) {
+    let text = if flag then "a text that needs more than one word" else ""
+    return text
+  }
+  external view passed() {
+    let text = shown("as an argument")
+    return text
+  }
+}

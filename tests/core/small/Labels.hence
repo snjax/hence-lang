@@ -1,0 +1,10 @@
+// VERIFIED
+// Answers with texts. Their lengths are at both sides of the end of a word.
+contract Labels {
+  external view none() = ""
+  external view letter() = "a"
+  external view almost() = "abcdefghijklmnopqrstuvwxyzabcde"
+  external view full() = "abcdefghijklmnopqrstuvwxyzabcdef"
+  external view over() = "abcdefghijklmnopqrstuvwxyzabcdefg"
+  external view mixed(n: UInt) { return (n, "abcdefghijklmnopqrstuvwxyzabcdefg", "a", true) }
+}

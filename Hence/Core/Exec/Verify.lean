@@ -115,8 +115,8 @@ private def kindName (l : Exec.Leaf) : String :=
 private def depth : Nat := 20000
 
 /-- Every path has its own budget, so a long contract needs no larger one. -/
-private def budget {α : Type} (x : TermElabM α) : TermElabM α := do
-  let max := hence.core.effort.get (← getOptions) * 1000
+private def budget {α : Type} (x : TermElabM α) (part : Nat := 1) : TermElabM α := do
+  let max := hence.core.effort.get (← getOptions) * 1000 / part
   let x := withCurrHeartbeats <| withTheReader Core.Context (fun c =>
     {c with maxHeartbeats := max, maxRecDepth := Nat.max c.maxRecDepth depth}) x
   -- an exhausted budget is an open condition like any other
@@ -353,7 +353,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
         -- nothing is owed for a path that no call takes
         if !out.debts.isEmpty && (bad l).isNone then
           try
-            budget <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
+            budget (part := 6) <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
             out := {decls := ← proof, plain := true}
           catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
@@ -370,7 +370,12 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     for (d,m) in out.debts do s.owe d m
     if out.debts.isEmpty then
       -- the kernel checks each proof again, now in the environment of the certificate
-      for d in out.decls do admit d
+      for d in out.decls do
+        -- two paths may have asked the solver the same question
+        if let .axiomDecl v := d then
+          if let some (.axiomInfo w) := (← getEnv).find? v.name then
+            if v.type == w.type then continue
+        admit d
       let some (leaf,table) := found[i]? | throwError "a path was dropped"
       let table ← if out.plain then pure none_ else match table with
         | some t => mkAppM ``Option.some #[t]

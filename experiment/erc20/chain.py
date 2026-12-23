@@ -75,12 +75,12 @@ class RPC:
 
 
 @contextlib.contextmanager
-def anvil():
+def anvil(*flags):
     with socket.socket() as available:
         available.bind(("127.0.0.1", 0))
         port = available.getsockname()[1]
     args = ["anvil", "--silent", "--host", "127.0.0.1", "--port", str(port),
-            "--hardfork", "cancun", "--threads", "2"]
+            "--hardfork", "cancun", "--threads", "2", *flags]
     with subprocess.Popen(args, env={**os.environ, "RAYON_NUM_THREADS": "2"}) as process:
         rpc = RPC(port, serial=True)
         try:

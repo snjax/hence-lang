@@ -238,6 +238,8 @@ class Scheduler:
         a, b = p.op in IMPURE, i.op in IMPURE
         if p.op == "guard" and i.op == "guard":
             return p.attrs["to"] != i.attrs["to"]
+        if p.op == "guard" and i.attrs.get("loops"):
+            return True         # the bounds of a solver rest on the checks before it
         if "guard" in (p.op, i.op):
             return a or b
         if not (a and b):
