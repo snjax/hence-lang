@@ -408,6 +408,26 @@ def applyTo (g : MVarId) (rule : Name) (h : Expr) : MetaM (Option (List MVarId))
   unless ← isDefEq (.mvar i) h do return none
   return some (← rest.filterM fun m => return !(← m.isAssigned))
 
+/-- `L ≤ (x - x*u/t) * (y - y*v/t)`: the rests after two rounded shares of the same whole. -/
+private def shares? (a b : Expr) : M (Option Expr) := do
+  let some (X,Y) := bin? b ``HMul.hMul | return none
+  let rest (e : Expr) : MetaM (Option (Expr × Expr × Expr × Expr × Expr)) := do
+    let some (x,q) := bin? e ``HSub.hSub | return none
+    let some (n,t) := bin? q ``HDiv.hDiv | return none
+    let some (u,v) := bin? n ``HMul.hMul | return none
+    let other := if u == x then some v else if v == x then some u else none
+    let some w := other | return none
+    let some h ← Mono.equal? n (mkNatMul x w) | return none
+    return some (x,n,t,w,h)
+  let some (x,n,t,u,e) ← rest X | return none
+  let some (y,m,t',v,f) ← rest Y | return none
+  unless t == t' do return none
+  let some pos ← linear (mkNatLT (mkNatLit 0) t) | return none
+  let goal := mkNatLE (mkNatMul a (mkNatMul t t)) (mkNatMul (mkNatMul x (mkNatSub t u)) (mkNatMul y (mkNatSub t v)))
+  let some (l,r) := rel? goal ``LE.le | return none
+  let some h ← proveLe l r | return none
+  return some (mkAppN (mkConst ``rests_of_shares) #[x,y,n,m,t,u,v,a,e,f,pos,h])
+
 /-- The condition of a case split among the facts that is closest to the goal. A variable of the goal
 has distance 0, and one more with each fact between them. Of equals the latest counts: a path tells
 what it computed for this goal last. -/
@@ -545,6 +565,12 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
+  if let some (a,b) := rel? t ``LE.le then
+    if let some (k,x,y) ← commonFactor? a b then
+      if let some h ← proveLe x y then
+        if let (some ea,some eb) := (← Mono.equal? a (mkNatMul k x),← Mono.equal? b (mkNatMul k y)) then
+          g.assign (mkAppN (mkConst ``common_factor) #[a,b,k,x,y,ea,eb,h]); return none
+    if let some p ← shares? a b then g.assign p; return none
   if ← quickly (contradictionOf g 0) then return none
   if splits > 0 then
     if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then

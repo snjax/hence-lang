@@ -148,6 +148,18 @@ example (a b c v w lo hi l h : Nat) (hv : v = a*b % modulus) (hw : w = (a+c)%mod
     Math.Top (⟨[0,0,1],0,w⟩ : Convex).Below (1 <<< (h-1)) ∧
       Math.Newton.left (⟨[0,0,1],0,w⟩ : Convex) 2 1 (2^64) (1 <<< (h-1)) ≤ 9 := by core_arith
 
+-- the assets left after a rounded withdrawal still cover the units left
+example (total assets units paid : Nat) (h1 : total ≤ assets) (h2 : units ≤ total) (h3 : paid ≤ assets)
+    (h : paid*(total+1) ≤ units*(assets+1)) : total-units ≤ assets-paid := by core_arith
+-- a step between two greatest roots keeps the invariant of an older root
+example (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y) (h2 : ¬ (p+1)^2 ≤ x*y)
+    (h3 : q^2 ≤ (x+dx)*(y+dy)) (le : p ≤ q) : (t+(q-p))^2 ≤ (x+dx)*(y+dy) := by core_arith
+-- two rounded shares of the same whole
+example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
+    (t-u)^2 ≤ (x-x*u/t)*(y-y*u/t) := by core_arith
+-- a common factor of both sides
+example (x y t a : Nat) (inv : t^2 ≤ x*y) : a^2*(t*t) ≤ (x*a)*(y*a) := by core_arith
+
 /-! False conditions. -/
 
 -- missing check
@@ -186,5 +198,16 @@ example (sel x y dx dy v w lo hi : Nat) (hs : sel < modulus) (h0 : 1997931255 = 
     (h5 : 1 = (hi + modulus - lo) % modulus) (i : Math.Octave.Inv (⟨[0,0,1],0,v⟩ : Convex).Below 105 lo hi)
     (hw : w = (dy + y) % modulus * ((dx + x) % modulus) % modulus) :
     Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
+
+-- the older root may be stale: without `p` as the greatest root the step is too large
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y)
+    (h3 : q^2 ≤ (x+dx)*(y+dy)) (le : p ≤ q) : (t+(q-p))^2 ≤ (x+dx)*(y+dy) := by core_arith
+-- the rests of rounded shares are not below the exact rest
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
+    (x-x*u/t)*(y-y*u/t) ≤ (t-u)^2 := by core_arith
 
 end Hence.Core.Tactic.Tests
