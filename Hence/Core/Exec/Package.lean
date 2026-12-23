@@ -1,7 +1,7 @@
 import Hence.Core.Exec.Entry
 
-/-! One symbolic run per selector, one for unknown selectors and one for
-calldata without a selector cover every input. Histories follow by induction. -/
+/-! One symbolic run per selector, one for unknown selectors, one for calldata
+without a selector and one for `receive` cover every input. Histories follow by induction. -/
 namespace Hence.Core
 open EVM World World.Execution
 
@@ -11,21 +11,30 @@ def selectorWord : W := .bin .shr (.lit 224) (.word .data 0)
 def brief : W := .bin .lt (.size .data) (.lit 4)
 def isSelector (k : Nat) : W := .bin .eq (.lit k) selectorWord
 
+def empty : W := .un .iszero (.size .data)
+
 inductive Way where
   | brief
   | unknown
   | method (m : Spec.Method)
+  | receive (m : Spec.Method)
+
+/-- Where empty calldata has a method of its own, the other runs leave it out. -/
+def filled (p : Core.Spec) : Route := if p.receive.isSome then [.test Exec.empty false] else []
 
 def Way.route (p : Core.Spec) : Way → Route
-  | .brief => [.test Exec.brief true]
+  | .brief => .test Exec.brief true :: filled p
   | .unknown => .test Exec.brief false ::
-      p.methods.map fun m => .test (isSelector (methodID m.canonical)) false
-  | .method m => [.test (isSelector (methodID m.canonical)) true,.test Exec.brief false]
+      (p.methods.map fun m => .test (isSelector (methodID m.canonical)) false) ++ filled p
+  | .method m => .test (isSelector (methodID m.canonical)) true :: .test Exec.brief false :: filled p
+  | .receive _ => [.test Exec.empty true,.test Exec.brief true]
 
-def ways (p : Core.Spec) : List Way := .brief :: .unknown :: p.methods.map .method
+def ways (p : Core.Spec) : List Way :=
+  .brief :: .unknown :: (p.methods.map .method ++ p.receive.toList.map .receive)
 
 def Way.claim (P : Package) : Way → Nat
   | .method m => (P.gas.lookup m.canonical).getD 0
+  | .receive _ => P.bare
   | _ => P.idle
 
 variable [H : Hash] {ρ : Val}
@@ -36,6 +45,20 @@ theorem brief_test (b : Bool) :
     rw [show (W.lit 4).den ρ = 4 from Nat.mod_eq_of_lt (by decide)]; exact Iff.rfl)
   cases b <;> simp only [Fact.holds,e,ne_eq,flag_zero,decide_eq_true_eq,decide_eq_false_iff_not,
     Classical.not_not]
+
+theorem empty_test (b : Bool) :
+    (Fact.test empty b).holds ρ ↔ (decide (ρ.frame.data = []) = b) := by
+  have e : Exec.empty.den ρ = flag (ρ.frame.data = []) := flag_congr List.length_eq_zero_iff
+  cases b <;> simp only [Fact.holds,e,ne_eq,flag_zero,decide_eq_true_eq,decide_eq_false_iff_not,
+    Classical.not_not]
+
+theorem filled_holds {p : Core.Spec} (some_ : p.receive.isSome = true → ρ.frame.data ≠ []) :
+    ∀ x ∈ filled p, x.holds ρ := by
+  intro x m
+  unfold filled at m
+  split at m
+  · next h => rw [List.mem_singleton.mp m]; exact (empty_test false).mpr (decide_eq_false (some_ h))
+  · cases m
 
 theorem selector_test {k : Nat} (small : k < 2^32) (b : Bool) :
     (Fact.test (isSelector k) b).holds ρ ↔ (decide (k = read 4 ρ.frame.data) = b) := by
@@ -51,29 +74,51 @@ theorem ways_cover (P : Package) (ρ : Val) :
     ∃ w ∈ ways P.spec, (∀ x ∈ w.route P.spec, x.holds ρ) ∧ w.claim P = P.claim ρ.frame.data := by
   unfold Package.claim Abi.target
   by_cases short : ρ.frame.data.length < 4
-  · refine ⟨.brief,List.mem_cons_self,?_,by rw [ite_eq_left short]; rfl⟩
-    intro x m
-    rw [List.mem_singleton.mp m]
-    exact (brief_test true).mpr (decide_eq_true short)
+  · rw [ite_eq_left short]
+    have few := (brief_test (ρ := ρ) true).mpr (decide_eq_true short)
+    by_cases none_ : ρ.frame.data = [] ∧ P.spec.receive.isSome = true
+    · obtain ⟨none_,some_⟩ := none_
+      obtain ⟨m,e⟩ := Option.isSome_iff_exists.mp some_
+      refine ⟨.receive m,by simp [ways,e],fun x mem => ?_,(ite_eq_left none_).symm⟩
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact (empty_test true).mpr (decide_eq_true none_)
+      · rw [List.mem_singleton.mp mem]; exact few
+    · refine ⟨.brief,List.mem_cons_self,fun x mem => ?_,?_⟩
+      · rcases List.mem_cons.mp mem with rfl | mem
+        · exact few
+        · exact filled_holds (fun h e => none_ ⟨e,h⟩) x mem
+      · change P.idle = if _ then _ else _
+        split
+        · next e =>
+          unfold Package.bare
+          rw [ite_eq_right fun h => none_ ⟨e,h⟩]
+        · rfl
   rw [ite_eq_right short]
+  have full : ρ.frame.data ≠ [] := fun e => short (by rw [e]; decide)
+  have rest := filled_holds (p := P.spec) fun _ => full
   have size := (brief_test (ρ := ρ) false).mpr (decide_eq_false short)
   cases e : P.spec.methods.find? (fun m => methodID m.canonical = read 4 ρ.frame.data) with
   | none =>
-    refine ⟨.unknown,List.mem_cons_of_mem _ List.mem_cons_self,?_,rfl⟩
+    refine ⟨.unknown,List.mem_cons_of_mem _ List.mem_cons_self,?_,(ite_eq_right full).symm⟩
     intro x m
+    have m : x ∈ Fact.test brief false :: ((P.spec.methods.map fun m =>
+      Fact.test (isSelector (methodID m.canonical)) false) ++ filled P.spec) := m
     rcases List.mem_cons.mp m with rfl | m
     · exact size
+    refine (List.mem_append.mp m).elim (fun m => ?_) (rest x)
     obtain ⟨y,my,rfl⟩ := List.mem_map.mp m
     have := List.find?_eq_none.mp e y my
     exact (selector_test (methodID_lt _) false).mpr (decide_eq_false (by simpa using this))
   | some y =>
     have hit := List.find?_some e
     refine ⟨.method y,List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_map_of_mem (List.mem_of_find?_eq_some e))),?_,rfl⟩
+      (List.mem_append_left _ (List.mem_map_of_mem (List.mem_of_find?_eq_some e)))),?_,rfl⟩
     intro x m
     rcases List.mem_cons.mp m with rfl | m
     · exact (selector_test (methodID_lt _) true).mpr (decide_eq_true (by simpa using hit))
-    · rw [List.mem_singleton.mp m]; exact size
+    rcases List.mem_cons.mp m with rfl | m
+    · exact size
+    · exact rest x m
 
 end Exec
 

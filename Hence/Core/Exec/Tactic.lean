@@ -128,19 +128,19 @@ theorem post_puts (rows : List Row) (s : State) :
       if t = r.table ∧ ks = _ then _ else post σ rows s t ks
     rw [ih]
 
-theorem asks_fault (kind : l.kind = .fault) (long : ¬ tooShort m σ) (ro : σ.frame.readOnly = true)
-    (view : m.view = false) : l.Asks P m rows σ s := by
+theorem asks_fault (kind : l.kind = .fault) (long : ¬ tooShort low σ) (ro : σ.frame.readOnly = true)
+    (view : m.view = false) : l.Asks P m low rows σ s := by
   unfold Leaf.Asks; rw [kind]; exact ⟨long,ro,view⟩
 
 theorem asks_reverted {data : Bytes} {cs : List Heard} (kind : l.kind = .reverted) (is : l.data.den σ = data)
     (hs : l.heard σ = cs)
-    (short : tooShort m σ → data = [])
-    (fails : ¬ tooShort m σ → Failed P data
+    (short : tooShort low σ → data = [])
+    (fails : ¬ tooShort low σ → Failed P data
       (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
-    l.Asks P m rows σ s := by
+    l.Asks P m low rows σ s := by
   subst is hs
   unfold Leaf.Asks; rw [kind]
-  by_cases h : tooShort m σ
+  by_cases h : tooShort low σ
   · exact .inl ⟨h,short h⟩
   · obtain ⟨why,f,same⟩ := fails h
     obtain ⟨n,g,to,f⟩ := play_fails f
@@ -151,10 +151,10 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
     (is : l.data.den σ = data) (hs : l.heard σ = cs)
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
-    (long : ¬ tooShort m σ)
+    (long : ¬ tooShort low σ)
     (agree : Ended P m.outputs σ.frame.owner.val data logs (s.puts ps)
       (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
-    l.Asks P m rows σ s := by
+    l.Asks P m low rows σ s := by
   subst is hs ls rs
   unfold Leaf.Asks; rw [kind]
   obtain ⟨r,flow,data,logs,state⟩ := agree
@@ -588,8 +588,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
-  let solver := fun (e : Expr) => e.isConstOf ``Math.Top || e.isConstOf ``Math.Octave.Inv || e.isConstOf ``Math.Halving.Inv
-  if t.isAppOfArity ``And 2 && (t.find? solver).isNone then
+  if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t then
     for g in ← g.applyConst ``And.intro do search g
     return
   g.withContext do
@@ -1529,7 +1528,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
       let slot ← mkEq (mkApp3 (.const ``Exec.Val.tstore []) (.fvar σ) (mkNatLit 0) e) (mkNatLit 0)
       pure #[← mkExpectedTypeHint (mkApp2 (.fvar free) e (← mkEqRefl (← mkAppM ``Option.some #[e]))) slot]
   let some (g,reads) ← prepare k g path eqs more | return
-  let short := [``Exec.tooShort,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
+  let short := [``Exec.tooShort,``Exec.least,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
   let long := fun (g : MVarId) => do
     if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs k.start g wf σ)
   match k.kind with
@@ -1580,7 +1579,7 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
 where
   solver (g : MVarId) (law : Expr) : MetaM MVarId := do
     let_expr And _ main := law | throwError "one condition"
-    unless [``Math.Top,``Math.Octave.Inv,``Math.Halving.Inv].any main.isAppOf do throwError "no solver"
+    unless main.isAppOf ``Math.Top || Core.Tactic.isLoopLaw main do throwError "no solver"
     let [g] ← g.applyConst ``Spec.regroup | throwError "regroup"
     return g
 

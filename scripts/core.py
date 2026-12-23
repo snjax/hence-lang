@@ -147,10 +147,11 @@ def certificate(source, creation, runtime, hints, limit, first):
                   f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
         "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
                        for t, p in hints["places"].items()),
-        "gas": rows(f"({quote(m['signature'])}, {number(m['gas']['max'])})" for m in hints["methods"]),
+        "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
+                    [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit)}
     # A wrong slot only makes the proof fail.
-    guard = hints.get("guard", 0 if 0x5d in opcodes(runtime) else None)
+    guard = hints.get("guard", 0 if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
     if guard is not None:
         fields["guard"] = f"some {number(guard)}"
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())

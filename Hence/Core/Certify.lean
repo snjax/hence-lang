@@ -28,8 +28,21 @@ structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need 
 and every method. Nobody can call a contract statically or a second time before
 it exists. -/
 def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.Revert) :=
-  (P.entries.zip skip).map fun ((first,m),drop) =>
-    (keep drop (m.reverts P.spec)).filter fun r => !first || (r.cause != .static && r.cause != .reentry)
+  (P.entries.zip skip).zipIdx.map fun (((first,m),drop),i) =>
+    (keep drop (m.reverts P.spec)).filter fun r =>
+      if first then r.cause != .static && r.cause != .reentry
+      -- `receive` takes no arguments, so its calldata always matches
+      else i ≤ P.spec.methods.length || r.cause != .arguments
+
+/-- The most calls to other contracts that one run of a block makes. Of two branches only one runs. -/
+def Spec.Body.asking : Spec.Body → Nat
+  | .stop | .ret _ => 0
+  | .step _ _ s rest =>
+    (match s with
+      | .call .. | .send .. | .create .. => 1
+      | _ => 0) + rest.asking
+  | .branch _ _ yes no rest => max yes.asking no.asking + rest.asking
+  | .inline _ _ _ _ body rest => body.asking + rest.asking
 
 namespace Exec
 
@@ -81,10 +94,10 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) :
     return false
   unless Abi.static P.spec do
     return ← fault "unsupported" "every type is static and no two methods share a selector"
-  if P.spec.receive.isSome then return ← fault "unsupported" "the contract accepts no plain transfer"
   unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
+  let rows := rows ++ P.spec.receive.toList.map fun _ => ("receive()",P.bare,21000)
   let rows := (rows.toArray.qsort (·.2.1 > ·.2.1)).filter fun (_,gas,price) => P.block < gas + price
   for (m,gas,price) in rows do
     owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}"}
@@ -132,8 +145,8 @@ elab "core_report " name:ident : command => liftTermElabM do
   audit root
   let (native,logic) := (← collectAxioms root).toList.partition fun a =>
     a.components.contains `_native && a.components.contains `native_decide
-  let entry := fun (title : String) (gas : Nat) (rows : List Spec.Revert) =>
-    Json.mkObj [("signature",title),("gas",gas),("calls",(0 : Nat)),("reverts",
+  let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows : List Spec.Revert) =>
+    Json.mkObj [("signature",title),("gas",gas),("calls",body.asking),("reverts",
       .arr ((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)).eraseDups.map fun (kind,condition,line) =>
         Json.mkObj [("kind",kind),("condition",condition),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
@@ -143,9 +156,10 @@ elab "core_report " name:ident : command => liftTermElabM do
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
     ("histories",if says == ``VerifiedOpen then "foreign code at any point" else "transactions"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
-    ("constructor",entry "constructor" need first),("idle",P.idle),
-    ("methods",.arr ((P.spec.methods.zip rows).map fun (m,rs) =>
-      entry m.canonical ((P.gas.lookup m.canonical).getD 0) rs).toArray),
+    ("constructor",entry "constructor" need P.spec.creation.body first),("idle",P.idle),
+    ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
+      if bare then entry "receive()" P.bare m.body rs
+      else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{P.layout.fieldBits} / 2^256")]),
     ("clock",P.clock.map toJson |>.getD .null),
     ("axioms",names logic),("native",names native)]).compress}"

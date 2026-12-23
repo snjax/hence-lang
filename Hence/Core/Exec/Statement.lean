@@ -55,10 +55,13 @@ def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
 def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) : Prop :=
   Storage.Represents P.layout asked (j.ledger.state.current a) (P.cells s)
 
+/-- The bound of a call without calldata. -/
+def bare : Nat := if P.spec.receive.isSome then (P.gas.lookup "receive()").getD 0 else P.idle
+
 def claim (data : EVM.Bytes) : Nat :=
   match Abi.target P.spec data with
   | some m => (P.gas.lookup m.canonical).getD 0
-  | none => P.idle
+  | none => if data = [] then P.bare else P.idle
 
 end Package
 

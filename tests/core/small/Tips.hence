@@ -1,0 +1,19 @@
+// Takes ether with and without a method, and counts it.
+contract Tips {
+  entity Giver(who: address) { sum: UInt }
+  state total: UInt
+  invariant sum(Giver.sum) = total
+  invariant total <= 10^30
+  receive() {
+    require total + msg.value <= 10^30 else "full"
+    let giver = Giver(msg.sender)
+    giver.sum += msg.value
+    total += msg.value
+  }
+  external payable give(to: Giver) {
+    require total + msg.value <= 10^30
+    to.sum += msg.value
+    total += msg.value
+  }
+  external view given(who: Giver) = who.sum
+}
