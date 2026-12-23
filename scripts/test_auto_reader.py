@@ -109,14 +109,20 @@ def check : Bool :=
     print("Mixed history preserved both readers across malformed, low-gas and failed reads and a retry", flush=True)
 
 
-def underquote(base, limits):
+def meter(folder):
+    src = (folder / "source.hence").read_bytes()
+    (_, _, _, manifest), _ = verify_auto._evidence(folder, src, verify_auto.parse(src), create=True, gas=True)
+    (folder / "manifest.json").write_bytes(manifest)
+
+
+def underquote(certificate, method, quote):
     """Lower only the replacement budget in the genuine emitted certificate."""
-    proof = (base / "upgrade.lean").read_text()
-    before, after = limits[1, "remaining"]
-    entry = f'("remaining", {before}, {after})'
+    proof = certificate.read_text()
+    before, after = quote
+    entry = f'("{method}", {before}, {after})'
     assert proof.count(entry) == 1
-    path = base / "ShortBudget.lean"
-    path.write_text(proof.replace(entry, f'("remaining", {before}, {after-1})'))
+    path = certificate.with_name("ShortBudget.lean")
+    path.write_text(proof.replace(entry, f'("{method}", {before}, {after-1})'))
     check = lake_build.run(ROOT, "env", "lean", "--trust=0", str(path), text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if check.returncode != 1 or "Reader.quoteReader" not in check.stdout or "is false" not in check.stdout:
@@ -289,11 +295,6 @@ def exercise(base, rpc, controls, history=False):
     after = raw if history else raw.replace(b"return held + amount", b"return amount")
     second = stage(base, "after", after, {"held": 4})[0]
 
-    def meter(folder):
-        src = (folder / "source.hence").read_bytes()
-        (_, _, _, manifest), _ = verify_auto._evidence(folder, src, verify_auto.parse(src), create=True, gas=True)
-        (folder / "manifest.json").write_bytes(manifest)
-
     meter(first)
     # Only the history mode requires retaining book() as well as the two views.
     assert (first / "abi.json").read_bytes() == (second / "abi.json").read_bytes()
@@ -355,7 +356,7 @@ def exercise(base, rpc, controls, history=False):
         assert not list(base.glob("reject-*"))
         return
 
-    underquote(base, limits)
+    underquote(base / "upgrade.lean", "remaining", limits[1, "remaining"])
     bad = stage(base, "bad", raw.replace(b"available() = 10000", b"available() = 10001"), {"held": 4})[0]
     assert (first / "abi.json").read_bytes() == (bad / "abi.json").read_bytes()
     meter(bad)

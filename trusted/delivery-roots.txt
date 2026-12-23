@@ -1959,11 +1959,19 @@ Hence.World.WireCall
 +reader-links
 Hence.IR.Auto.StaticReaders
 
-[upgrade-ProxyFunded Delivery abi-readers]
-+upgrade-ProxyReaders
+[reader-gas]
 Hence.DSL.Attempt
 Hence.IR.Auto.FrameGas
 Hence.IR.Auto.MigrationReaderGas
+
+[upgrade-ProxyFunded Delivery abi-readers]
++upgrade-ProxyReaders
++reader-gas
+
+[upgrade-StaticFunded Delivery abi-factory-readers]
++upgrade-StaticReaders
++reader-gas
+Hence.IR.Auto.StaticReadersGas
 
 [upgrade-ProxyRights Delivery abi-auto]
 +upgrade-ProxyFunded

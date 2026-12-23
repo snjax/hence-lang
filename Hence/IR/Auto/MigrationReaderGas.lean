@@ -405,8 +405,36 @@ end Hence.IR.Auto.Migration
 namespace Hence.IR.Auto
 open World World.Execution Proof Proof.Account Migration Migration.Reader
 
-/-- ProxyReaders supplies a protocol witness. The availability proof works
-    for every such witness and binds the printed per-method schedule. -/
+/-- Bind the reader budgets to both metered implementations. The two parser
+    choices are independent of the fees and the active version at call time. -/
+def ReaderFunding (readers : List Reader) (fees fees' : Fees) (schedule : List (List (String × Nat × Nat)))
+    (target : Address) (cap : Nat) (l l' : Layout) (u v : Bool)
+    (raw : List Nat) (init rt : Bytes) (raw' : List Nat) (init' rt' : Bytes) : Prop :=
+  schedule = readers.map (quoteReader fees fees') ∧
+  ∀ (d : Relay) (a b : DSL.Contract),
+    Version raw a l init rt u → Version raw' b l' init' rt' v →
+    Relay.Protocol d cap a l rt b l' rt' →
+    ∀ r ∈ readers, Available r target d false a a l rt fees ∧ Available r target d true b a l' rt' fees'
+
+theorem ReaderFunding.checked {sender nonce target firstAddr secondAddr cap
+    l l' u v raw init rt raw' init' rt' a b readers fees fees' schedule}
+    (seq : EVM.Create.Sequence sender nonce firstAddr secondAddr target)
+    (old : Version raw a l init rt u) (new : Version raw' b l' init' rt' v)
+    (first : Routed a l rt (Costed a l rt fees)) (second : Routed b l' rt' (Costed b l' rt' fees'))
+    (quoted : schedule = readers.map (quoteReader fees fees'))
+    (clients : ∀ r ∈ readers, Reader.Checked r target a b) :
+    ReaderFunding readers fees fees' schedule target cap l l' u v raw init rt raw' init' rt' := by
+  refine ⟨quoted,?_⟩
+  intro d left right prior later protocol r member
+  have same : left = a :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (prior.program.symm.trans old.program))
+  have same' : right = b :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (later.program.symm.trans new.program))
+  subst left right
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,above⟩ := seq
+  exact (clients _ member).funded (by simp [Calls.precompile,Nat.not_le_of_lt above])
+    protocol first second
+
 def ProxyFunded (readers : List Reader) (fees fees' : Fees) (schedule : List (List (String × Nat × Nat)))
     (sender : Address) (nonce : Nat) (target : Address)
     (deploy code : Bytes) (admin firstAddr secondAddr : Address) (cap : Nat)
@@ -414,11 +442,7 @@ def ProxyFunded (readers : List Reader) (fees fees' : Fees) (schedule : List (Li
     (raw : List Nat) (init rt : Bytes) (raw' : List Nat) (init' rt' : Bytes) : Prop :=
   ProxyReaders readers sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
     raw init rt raw' init' rt' ∧
-  schedule = readers.map (quoteReader fees fees') ∧
-  ∀ (d : Relay) (a b : DSL.Contract),
-    Version raw a l init rt false → Version raw' b l' init' rt' false →
-    Relay.Protocol d cap a l rt b l' rt' →
-    ∀ r ∈ readers, Available r target d false a a l rt fees ∧ Available r target d true b a l' rt' fees'
+  ReaderFunding readers fees fees' schedule target cap l l' false false raw init rt raw' init' rt'
 
 theorem BoundedSequence.withFunding {sender nonce target deploy code admin firstAddr secondAddr cap
     l l' p abi behavior raw init rt raw' init' rt' a b readers fees fees' schedule}
@@ -429,15 +453,7 @@ theorem BoundedSequence.withFunding {sender nonce target deploy code admin first
     (quoted : schedule = readers.map (quoteReader fees fees'))
     (clients : ∀ r ∈ readers, Reader.Checked r target a b) :
     ProxyFunded readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr cap
-      l l' p abi behavior raw init rt raw' init' rt' := by
-  refine ⟨cert.withReaders old new clients,quoted,?_⟩
-  intro d left right v v' protocol r member
-  have same : left = a :=
-    congrArg DSL.Source.Program.contract (Option.some.inj (v.program.symm.trans old.program))
-  have same' : right = b :=
-    congrArg DSL.Source.Program.contract (Option.some.inj (v'.program.symm.trans new.program))
-  subst left right
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,above⟩ := cert.2.1
-  exact (clients _ member).funded (by simp [Calls.precompile,Nat.not_le_of_lt above])
-    protocol first second
+      l l' p abi behavior raw init rt raw' init' rt' :=
+  ⟨cert.withReaders old new clients,ReaderFunding.checked cert.2.1 old new first second quoted clients⟩
+
 end Hence.IR.Auto

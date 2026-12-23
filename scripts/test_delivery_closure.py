@@ -174,6 +174,15 @@ class Inventories(unittest.TestCase):
         self.assertIn("Hence.IR.Auto.MigrationReader", roots[delivery])
         self.assertNotIn("Hence.IR.Auto.BoundedDeploy", roots[delivery])
         self.assertEqual(roots[abi], groups["abi-readers"] | groups["abi-factory"])
+        funded = closure.policy("upgrade-StaticFunded")
+        self.assertEqual(funded[abi], roots[abi])
+        self.assertEqual(funded[delivery] - roots[delivery],
+                         (groups["upgrade-ProxyFunded"] - groups["upgrade-ProxyReaders"]) |
+                         {"Hence.IR.Auto.StaticReadersGas"})
+        self.assertLess(roots[delivery], funded[delivery])
+        log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in roots.items())
+        with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+            closure.validate(log, "upgrade-StaticFunded")
         for other in ("abi-readers", "abi-factory"):
             rows = roots | {abi: groups[other]}
             log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in rows.items())

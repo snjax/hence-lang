@@ -164,7 +164,7 @@ def funding(readers, a, b, expected, keep_behavior=False, reader_sites=()):
         return seq(f"({quote(name)}, {left}, {right})" for name, left, right in rows)
 
     table = seq(quote_rows(rows) for rows in schedule(readers, a, b))
-    subject = "ProxyFunded"
+    subject = "StaticFunded" if a.parameterized or b.parameterized else "ProxyFunded"
     if keep_behavior:
         subject = f"ProxyClients {list(reader_sites)}" if readers else "ProxyRights"
         subject += f" {quote_rows(rights(a, b))}"

@@ -120,8 +120,10 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
     if deployment is not None:
         if migration_proxy is None:
             raise ValueError("--migration-init requires --migration-proxy")
-        if static and (funded or relay_layout is None):
-            raise ValueError("funded and legacy deployments require argument-free constructors")
+        if static and relay_layout is None:
+            raise ValueError("legacy deployments require argument-free constructors")
+        if static and funded and keep_behavior:
+            raise ValueError("--funded with --keep-behavior requires argument-free constructors")
     if migration_proxy is not None and execution is None:
         raise ValueError("--migration-proxy requires --migration-code")
     if execution is not None and not migrate_layout:

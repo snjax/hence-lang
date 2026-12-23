@@ -287,6 +287,7 @@ import Hence.IR.Auto.MigrationDeploy
 import Hence.IR.Auto.MigrationReader
 import Hence.IR.Auto.StaticReaders
 import Hence.IR.Auto.MigrationReaderGas
+import Hence.IR.Auto.StaticReadersGas
 import Hence.IR.Auto.MigrationHistory
 import Hence.IR.Auto.MigrationRights
 import Hence.IR.Auto.MigrationClients
