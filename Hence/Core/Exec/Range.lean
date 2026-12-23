@@ -24,13 +24,21 @@ def Fact.range (t : W) : Fact → Range
   | .test x false => if x = t then (0,0) else .full
   | _ => .full
 
+/-- An interval for `x < y` and one for `x = y`. -/
+def Range.less (a b : Range) : Range :=
+  if a.2 < b.1 then (1,1) else if b.2 ≤ a.1 then (0,0) else .bit
+def Range.same (a b : Range) : Range := if a.2 < b.1 ∨ b.2 < a.1 then (0,0) else .bit
+
 def Bin.range : Bin → Range → Range → Range
   | .add, a, b => Range.fits (a.1+b.1,a.2+b.2)
   | .mul, a, b => Range.fits (a.1*b.1,a.2*b.2)
   | .sub, a, b => if b.2 ≤ a.1 then (a.1-b.2,a.2-b.1) else .full
   | .div, a, _ => (0,a.2)
   | .mod, a, _ => (0,a.2)
-  | .lt, _, _ | .gt, _, _ | .slt, _, _ | .sgt, _, _ | .eq, _, _ => .bit
+  | .lt, a, b => a.less b
+  | .gt, a, b => b.less a
+  | .eq, a, b => a.same b
+  | .slt, _, _ | .sgt, _, _ => .bit
   | .and, a, b => (0,min a.2 b.2)
   | .or, a, b => (max a.1 b.1,2^(max a.2 b.2+1).log2.succ-1)
   | .xor, a, b => (0,2^(max a.2 b.2+1).log2.succ-1)
@@ -64,6 +72,24 @@ theorem Range.full_has {n : Nat} (h : n < modulus) : Range.full.Has n := by
 
 theorem Range.bit_has (p : Prop) [Decidable p] : Range.bit.Has (flag p) := by
   unfold bit Has flag; split <;> decide
+
+theorem Range.less_has {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y) :
+    (a.less b).Has (flag (x < y)) := by
+  simp only [Has] at hx hy
+  unfold less
+  split
+  · unfold flag; rw [ite_eq_left (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  split
+  · unfold flag; rw [ite_eq_right (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  · exact bit_has _
+
+theorem Range.same_has {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y) :
+    (a.same b).Has (flag (x = y)) := by
+  simp only [Has] at hx hy
+  unfold same
+  split
+  · unfold flag; rw [ite_eq_right (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  · exact bit_has _
 
 theorem flag_zero (p : Prop) [Decidable p] : flag p = 0 ↔ ¬p := by
   unfold flag; split <;> simp_all
@@ -113,7 +139,10 @@ theorem Bin.range_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : 
     split
     · exact Nat.zero_le _
     · exact Nat.le_trans (Nat.mod_le _ _) a2
-  case lt | gt | slt | sgt | eq => exact Range.bit_has _
+  case lt => exact Range.less_has ⟨a1,a2⟩ ⟨b1,b2⟩
+  case gt => exact Range.less_has ⟨b1,b2⟩ ⟨a1,a2⟩
+  case eq => exact Range.same_has ⟨a1,a2⟩ ⟨b1,b2⟩
+  case slt | sgt => exact Range.bit_has _
   case and =>
     exact ⟨Nat.zero_le _,Nat.le_min.mpr ⟨Nat.le_trans Nat.and_le_left a2,Nat.le_trans Nat.and_le_right b2⟩⟩
   case or =>
@@ -293,15 +322,7 @@ def W.decided (path : List Fact) (c : W) : Option Bool :=
   if .test c true ∈ path then some true else
   if .test c false ∈ path then some false else
   let r := c.range path 8
-  if r.2 = 0 then some false else if r.1 ≠ 0 then some true else
-  match c with
-  | .bin .lt a b =>
-    let x := a.range path 8; let y := b.range path 8
-    if x.2 < y.1 then some true else if y.2 ≤ x.1 then some false else none
-  | .bin .eq a b =>
-    let x := a.range path 8; let y := b.range path 8
-    if x.2 < y.1 ∨ y.2 < x.1 then some false else none
-  | _ => none
+  if r.2 = 0 then some false else if r.1 ≠ 0 then some true else none
 
 theorem W.decided_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {c : W}
     {b : Bool} (h : c.decided path = some b) : (Fact.test c b).holds ρ := by
@@ -316,24 +337,48 @@ theorem W.decided_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f
   · next z => cases h; have := r.2; rw [z] at this; exact Nat.le_zero.mp this
   split at h
   · next z => cases h; have := r.1; simp only [Fact.holds]; omega
-  split at h
-  · next a b' _ _ _ _ =>
-    have x := a.range_has wf holds 8
-    have y := b'.range_has wf holds 8
-    simp only [Range.Has] at x y
-    split at h
-    · cases h; simp only [Fact.holds,den,Bin.eval,flag]; rw [ite_eq_left (by omega)]; decide
-    split at h
-    · cases h; simp only [Fact.holds,den,Bin.eval,flag]; rw [ite_eq_right (by omega)]
-    · contradiction
-  · next a b' _ _ _ _ =>
-    have x := a.range_has wf holds 8
-    have y := b'.range_has wf holds 8
-    simp only [Range.Has] at x y
-    split at h
-    · cases h; simp only [Fact.holds,den,Bin.eval,flag]; rw [ite_eq_right (by omega)]
-    · contradiction
   · contradiction
+
+/-! ### Reading through pending writes -/
+
+/-- Different storage keys. Nothing is assumed about a hash: its forced bit
+alone separates it from a direct slot. -/
+def W.apart (path : List Fact) (a b : W) : Bool :=
+  let x := a.range path 8; let y := b.range path 8
+  x.2 < y.1 || y.2 < x.1
+
+theorem W.apart_ne (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {a b : W}
+    (h : a.apart path b = true) : a.den ρ ≠ b.den ρ := by
+  have x := a.range_has wf holds 8
+  have y := b.range_has wf holds 8
+  simp only [apart,Bool.or_eq_true,decide_eq_true_eq] at h
+  simp only [Range.Has] at x y
+  omega
+
+/-- `base` reads the store below the listed writes. An undecided key
+comparison becomes an explicit choice in the resulting term. -/
+def Writes.load (path : List Fact) (base : W → W) (k : W) : Writes → W
+  | [] => base k
+  | (key,v) :: r =>
+    if k = key then v else
+    if k.apart path key then load path base k r
+    else .mkIte (.mkBin .eq k key) v (load path base k r)
+
+theorem Writes.load_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ)
+    (base : W → W) (f : Nat → Nat) (h : ∀ k, (base k).den ρ = f (k.den ρ)) (k : W) (ws : Writes) :
+    (ws.load path base k).den ρ = ws.over ρ f (k.den ρ) := by
+  induction ws with
+  | nil => exact h k
+  | cons w r ih =>
+    obtain ⟨key,v⟩ := w
+    simp only [load,over]
+    split
+    · next e => subst e; rw [ite_eq_left rfl]
+    split
+    · next ne => rw [ih,ite_eq_right (W.apart_ne wf holds ne)]
+    · rw [W.mkIte_den,W.mkBin_den,ih]
+      simp only [Bin.eval,flag]
+      by_cases e : k.den ρ = key.den ρ <;> simp [e]
 
 /-- Consequences worth having as separate facts. -/
 def Fact.parts : Fact → List Fact

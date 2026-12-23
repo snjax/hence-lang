@@ -157,7 +157,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | none => .stuck "symbolic memory offset"
   | 0x54, k :: r =>
     .go (if k ∈ s.warm then 100 else 2100) 0
-      {s.step (s.writes.load (.sel s.epoch) k :: r) with warm := k :: s.warm}
+      {s.step (s.writes.load s.path (.sel s.epoch) k :: r) with warm := k :: s.warm}
   | 0x55, k :: v :: r => symStore s k v r
   | 0x56, d :: r => symJump c s 8 d r
   | 0x57, d :: w :: r =>
@@ -170,7 +170,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
       | none => .ask (.test w.cond.1)
   | 0x5a, _ => .gas
   | 0x5b, r => .go 1 0 (s.step r)
-  | 0x5c, k :: r => .go 100 0 (s.step (s.twrites.load (.tsel s.epoch) k :: r))
+  | 0x5c, k :: r => .go 100 0 (s.step (s.twrites.load s.path (.tsel s.epoch) k :: r))
   | 0x5d, k :: v :: r =>
     if .readOnly true ∈ s.path then .stop 0 .fault [] else
     if .readOnly false ∈ s.path then

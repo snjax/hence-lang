@@ -98,56 +98,6 @@ structure Rep (ρ : Val) (s : Sym) (p : Process) : Prop extends At ρ s p where
 
 def Sym.holds (ρ : Val) (s : Sym) : Prop := ∀ f ∈ s.path, f.holds ρ
 
-/-! ### Reading through pending writes -/
-
-/-- Decidable disequality of storage keys. Never assumes anything about a hash:
-the forced bit alone separates a hashed key from a small slot. -/
-def W.apart (a b : W) : Bool :=
-  match a, b with
-  | .lit x, .lit y => x % modulus ≠ y % modulus
-  | .lit x, b => x % modulus < b.lo
-  | a, .lit y => y % modulus < a.lo
-  | _, _ => false
-
-theorem W.apart_ne (ρ : Val) {a b : W} (h : a.apart b = true) : a.den ρ ≠ b.den ρ := by
-  unfold apart at h
-  split at h
-  · simpa [den] using h
-  · have := b.lo_le ρ
-    have h := of_decide_eq_true h
-    rw [den]
-    omega
-  · have := a.lo_le ρ
-    have h := of_decide_eq_true h
-    rw [den]
-    omega
-  · contradiction
-
-/-- `base` reads the store below the listed writes. An undecided key
-comparison becomes an explicit choice in the resulting term. -/
-def Writes.load (base : W → W) (k : W) : Writes → W
-  | [] => base k
-  | (key,v) :: r =>
-    if k = key then v else
-    if k.apart key then load base k r
-    else .mkIte (.mkBin .eq k key) v (load base k r)
-
-theorem Writes.load_den (ρ : Val) (base : W → W) (f : Nat → Nat)
-    (h : ∀ k, (base k).den ρ = f (k.den ρ)) (k : W) (ws : Writes) :
-    (ws.load base k).den ρ = ws.over ρ f (k.den ρ) := by
-  induction ws with
-  | nil => exact h k
-  | cons w r ih =>
-    obtain ⟨key,v⟩ := w
-    simp only [load,over]
-    split
-    · next e => subst e; rw [ite_eq_left rfl]
-    split
-    · next ne => rw [ih,ite_eq_right (W.apart_ne ρ ne)]
-    · rw [W.mkIte_den,W.mkBin_den,ih]
-      simp only [Bin.eval,flag]
-      by_cases e : k.den ρ = key.den ρ <;> simp [e]
-
 /-! ### Scope of a state -/
 
 def Src.within (n : Nat) : Src → Bool

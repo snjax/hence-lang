@@ -377,9 +377,9 @@ theorem At.warmSlot (h : At ρ s p) {k : W} (mem : k ∈ s.warm) :
     p.journal.warmSlot p.env.owner (k.den ρ) = true := by
   rw [h.owner]; exact h.links.warm k mem
 
-theorem sload_sound (h : At ρ s p) (op : opcode p = 0x54) {k : W} {r : List W}
+theorem sload_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (op : opcode p = 0x54) {k : W} {r : List W}
     (st : s.stack = k :: r) : Goes ρ p (if k ∈ s.warm then 100 else 2100) 0
-      {s.step (s.writes.load (.sel s.epoch) k :: r) with warm := k :: s.warm} := by
+      {s.step (s.writes.load s.path (.sel s.epoch) k :: r) with warm := k :: s.warm} := by
   have stk : p.cpu.stack = k.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
   refine ⟨_,_,_,_,step_sload op stk,?_,?_,Nat.le_refl _,regas h.env _,congrArg (·+1) h.pc,?_,
     h.mem,h.ret,?_⟩
@@ -389,7 +389,7 @@ theorem sload_sound (h : At ρ s p) (op : opcode p = 0x54) {k : W} {r : List W}
     simpa using this
   · change _ :: _ = _ :: _
     congr 1
-    rw [Writes.load_den ρ _ (ρ.store s.epoch) (fun _ => by rw [W.den]),h.owner,h.links.store]
+    rw [Writes.load_den wf path _ (ρ.store s.epoch) (fun _ => by rw [W.den]),h.owner,h.links.store]
   · change Links ρ _ (Execution.patch p.journal p.env.owner _)
     rw [h.owner]
     refine h.links.patch _ h.links.store h.links.logs ?_ rfl rfl rfl
@@ -676,7 +676,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
       rw [write_length] at this
       rw [this]
     · trivial
-  · exact sload_sound h op st
+  · exact sload_sound h wf path op st
   · exact store_sound h path op st
   · -- JUMP
     exact jump_sound h img (by decide) fun mem => by
@@ -720,7 +720,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
       congrArg (·+1) h.pc,?_,h.mem,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
     change _ :: _ = _ :: _
     congr 1
-    rw [Writes.load_den ρ _ (ρ.tstore s.epoch) (fun _ => by rw [W.den]),h.owner,h.links.tstore]
+    rw [Writes.load_den wf path _ (ρ.tstore s.epoch) (fun _ => by rw [W.den]),h.owner,h.links.tstore]
   · -- TSTORE
     split
     · next m => exact step_tstore_static op stk (readOnly_of h path m)

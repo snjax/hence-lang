@@ -221,24 +221,6 @@ theorem W.mkIte_den (ρ : Val) (c a b : W) :
   · next h => subst h; split <;> rfl
   · rw [den]
 
-/-! ### Intervals
-
-Only used to separate storage keys. Losing
-precision is safe. -/
-
-def W.lo : W → Nat
-  | .lit n => n % modulus
-  | .bin .or a b => max a.lo b.lo
-  | _ => 0
-
-theorem W.lo_le (ρ : Val) (t : W) : t.lo ≤ t.den ρ := by
-  fun_induction lo with
-  | case1 => rw [den]; exact Nat.le_refl _
-  | case2 a b ha hb =>
-    rw [den]
-    exact Nat.max_le.mpr ⟨Nat.le_trans ha Nat.left_le_or,Nat.le_trans hb Nat.right_le_or⟩
-  | case3 => exact Nat.zero_le _
-
 /-! ### Scope
 
 An extended valuation may only choose values the state does not mention yet.
