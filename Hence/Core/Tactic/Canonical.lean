@@ -226,15 +226,24 @@ def canonical (e : Expr) (apart := false) : M Simp.Result := fun ref => do
     | none => return .done {expr := e}
   return (← Simp.main e ctx {} {post}).1
 
-/-- The goal with a difference written as in the facts: `k*(a-b)` there may be `k*a - k*b` here. What
-is known about a term is found by its form. -/
-def aligned (t : Expr) : M (Option (Expr × Expr)) := do
+/-- The differences in `t`, also those with a factor, and the differences in the facts. -/
+def differences (t : Expr) : M (Array Expr × Array Expr) := do
   let sub (e : Expr) : Bool := !e.hasLooseBVars && ((bin? e ``HSub.hSub).any fun (a,_) => (lit? a).isNone) ||
     !e.hasLooseBVars && (bin? e ``HMul.hMul).isSome && (factors e).any fun t => (bin? t ``HSub.hSub).isSome
   let mine := (heads sub t).toArray
-  if mine.isEmpty then return none
+  if mine.isEmpty then return (#[],#[])
   let facts ← (← get).facts.mapM fun f => return ← instantiateMVars (← inferType f)
-  let theirs := (facts.foldl (fun (s : ExprSet) p => (heads sub p).toArray.foldl (·.insert ·) s) {}).toArray
+  return (mine,(facts.foldl (fun (s : ExprSet) p => (heads sub p).toArray.foldl (·.insert ·) s) {}).toArray)
+
+/-- How many differences in `t` the facts do not have in the same form. -/
+def strange (t : Expr) : M Nat := do
+  let (mine,theirs) ← differences t
+  return (mine.filter fun x => !theirs.contains x).size
+
+/-- The goal with a difference written as in the facts: `k*(a-b)` there may be `k*a - k*b` here. What
+is known about a term is found by its form. -/
+def aligned (t : Expr) : M (Option (Expr × Expr)) := do
+  let (mine,theirs) ← differences t
   let vars (e : Expr) := (collectFVars {} e).fvarSet
   for x in mine do
     if theirs.contains x then continue
