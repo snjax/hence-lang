@@ -1,0 +1,63 @@
+// Savers share one stock of a token. The keeper writes off what is lost.
+contract Cellar {
+  interface ERC20 {
+    transfer(to: address, amount: UInt): bool
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Asset using ERC20
+
+  entity Holder(owner: address) { units: UInt }
+  state asset: Asset
+  state keeper: address
+  state held: uint256
+  state issued: uint256
+  invariant sum(Holder.units) = issued
+
+  event Deposited(indexed address, UInt, UInt)
+  event Redeemed(indexed address, UInt, UInt)
+  event Spoiled(UInt)
+  error OnlyKeeper(address)
+  error NoShares()
+
+  constructor(token: Asset, warden: address) {
+    require warden != zero
+    asset = token
+    keeper = warden
+  }
+
+  // One extra unit on both sides keeps the price defined for an empty cellar.
+  external deposit(amount: UInt) {
+    let me = Holder(msg.sender)
+    let bought = max ? { bought * (held + 1) <= amount * (issued + 1) }
+    require bought > 0 else NoShares()
+    require call asset.transferFrom(msg.sender, self, amount)
+    me.units += bought
+    issued = ?
+    held += amount
+    emit Deposited(msg.sender, amount, bought)
+    return bought
+  }
+
+  // Two percent of the value stays for the other savers.
+  external redeem(units: UInt) {
+    let me = Holder(msg.sender)
+    let paid = max ? { paid * (issued + 1) * 100 <= units * (held + 1) * 98 }
+    me.units -= units
+    issued = ?
+    held -= paid
+    require call asset.transfer(msg.sender, paid)
+    emit Redeemed(msg.sender, units, paid)
+    return paid
+  }
+
+  external spoil(amount: UInt) {
+    require msg.sender == keeper else OnlyKeeper(msg.sender)
+    held -= amount
+    require call asset.transfer(keeper, amount)
+    emit Spoiled(amount)
+  }
+
+  external view sharesOf(owner: Holder) = owner.units
+  external view total() = held
+  external view supply() = issued
+}

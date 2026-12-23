@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Close
+import Hence.Core.Tactic.Loop
 
 /-!
 Search for a small counterexample to an open condition. The search only guides the reader:
@@ -62,10 +62,15 @@ partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
   | .app (.app (.app (.app (.const ``Max.max _) _) _) a) b =>
     return map₂ max (← term a bound fuel) (← term b bound fuel)
   | _ =>
-    if e.getAppFn.isConst && fuel > 0 then
+    if fuel > 0 then
       if let some e' ← delta e then return ← term e' bound (fuel-1)
     if bound.any fun (x,_) => e.containsFVar x then
       throwError "not executable: {e}"
+    -- A defined function of unknown numbers is not free to take any value.
+    if e.getAppFn.isConst then
+      for d in ← getLCtx do
+        if e.containsFVar d.fvarId then
+          if d.type.isConstOf ``Nat then throwError "not executable: {e}"
     let s ← get
     let i ← match s.atoms.findIdx? (· == e) with
       | some i => pure i
@@ -102,7 +107,7 @@ partial def prop (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
     modify ({· with sampled := true})
     return ⟨c.uses,fun ρ => (small (ρ.getD 0 0)).all fun z => c.run (put ρ i z)⟩
   | _ =>
-    if e.getAppFn.isConst && fuel > 0 then
+    if fuel > 0 then
       if let some e' ← delta e then return ← prop e' bound (fuel-1)
     throwError "not executable: {e}"
 where
@@ -121,9 +126,9 @@ partial def put (ρ : Env) (i z : Nat) : Env :=
   ρ.set! i z
 
 partial def delta (e : Expr) : MetaM (Option Expr) := do
-  let e' := e.headBeta
-  if e' != e then return some e'
   try
+    let e' ← whnfCore e
+    if e' != e then return some e'
     let some e' ← unfoldDefinition? e | return none
     return some e'.headBeta
   catch _ => return none
@@ -245,11 +250,11 @@ def literals (e : Expr) : Array Nat :=
 
 def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
   let run : B Problem := do
-    let goal' ← prop goal [] 6
+    let goal' ← prop goal [] 60
     let mut codes := #[]
     for h in hyps do
       -- A fact that cannot be evaluated is dropped, which the report mentions.
-      try codes := codes.push (h,← prop h [] 6) catch _ => modify ({· with sampled := true})
+      try codes := codes.push (h,← prop h [] 60) catch _ => modify ({· with sampled := true})
     let mut sources : Array Source := Array.replicate (← get).atoms.size .free
     let index (e : Expr) : B (Option Nat) := return (← get).atoms.findIdx? (· == e)
     let free (sources : Array Source) (i : Nat) : Bool := match sources[i]? with | some .free => true | _ => false
@@ -270,7 +275,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         for (x,y) in [(a,b),(b,a)] do
           if let some i ← index x then
             if free sources i then
-              let c ← term y [] 6
+              let c ← term y [] 60
               unless reaches sources c.uses i do sources := sources.set! i (.value c)
       let optimum? := match h with
         | .app (.app (.const ``Math.IsMax _) P) x => some (true,P,x)
@@ -280,7 +285,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if let some i ← index x then
           if free sources i then
             let c ← try
-                let c ← withLocalDeclD `z (mkConst ``Nat) fun z => prop (P.beta #[z]) [(z.fvarId!,frame)] 6
+                let c ← withLocalDeclD `z (mkConst ``Nat) fun z => prop (P.beta #[z]) [(z.fvarId!,frame)] 60
                 pure (some c)
               catch _ => pure none
             if let some c := c then

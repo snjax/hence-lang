@@ -37,13 +37,15 @@ class Block:
 
 FAIL = "fail"
 IMPURE = {"load", "store", "log", "call", "staticcall", "create", "balance", "selfbalance",
-          "extcodesize", "returndatasize"}
+          "extcodesize", "returndatasize", "perform"}
+RET = "$ret"            # the return address of a shared function
 SWAPPED = {"lt": "gt", "gt": "lt", "slt": "sgt", "sgt": "slt"}
 
 
 class Builder:
     """One method body. `entry` guards come from the ABI."""
-    def __init__(self, program, names, method, constructor=False):
+    def __init__(self, program, names, method, constructor=False, frames=None):
+        self.frames, self.function = frames or {}, None     # memory used by shared functions
         self.p, self.names, self.m = program, names, method
         self.blocks, self.leaves, self.defs = {}, {}, {}
         self.arrays, self.shared, self.loops = {}, {}, []
@@ -191,6 +193,18 @@ class Builder:
             self.call(n)
         elif op == "create":
             raise IRError(f"line {line}: create needs linked initcode")
+        elif op == "invoke":
+            # The callee owns low memory up to its frame. Results after the first come back there.
+            frame = self.frames[n.attrs["function"]]
+            self.scratch = max(self.scratch, frame)
+            self.add("invoke" if n.attrs["pure"] else "perform", *n.args, out=n.out[0] if n.out else True,
+                     write=(0, frame) if frame else None, attrs={"function": n.attrs["function"]}, line=line)
+            for i, r in enumerate(n.out[1:]):
+                self.add("mload", 32*i, out=r, read=(32*i, 32*i+32), line=line)
+        elif op == "return" and self.function:
+            for i, x in enumerate(n.args[1:]):
+                self.mstore(32*i, x, line)
+            self.block.term = "leave", (n.args[0] if n.args else 0,)
         elif op == "return":
             if self.constructor:
                 self.block.insts.append(Inst("deploy", line=line))
@@ -337,9 +351,11 @@ class Builder:
         self.block = exit
 
 
-def build(program, method, nodes, names, guard_value=False, constructor=False):
-    b = Builder(program, names, method, constructor)
-    if not constructor and method.name != "receive":
+def build(program, method, nodes, names, guard_value=False, constructor=False, frames=None):
+    b = Builder(program, names, method, constructor, frames)
+    if isinstance(method, ir.Function):
+        b.function = method
+    elif not constructor and method.name != "receive":
         b.entry(guard_value)
     b.body(nodes)
     f = Graph(b)
@@ -450,6 +466,8 @@ class Graph:
                 b.term = "jump", t[1], tuple(atom(a) for a in t[2])
             elif t[0] == "branch":
                 b.term = "branch", atom(t[1]), *t[2:]
+            elif t[0] == "leave":
+                b.term = "leave", tuple(atom(a) for a in t[1])
         self.sub = atom
 
     def merge_guards(self):
@@ -535,10 +553,12 @@ class Graph:
                     used.update(b.term[2])
                 elif b.term[0] == "branch":
                     used.add(b.term[1])
+                elif b.term[0] == "leave":
+                    used.update(b.term[1])
             changed = False
             for b in self.blocks.values():
                 keep = [i for i in b.insts if i.out in used or i.op in ("store", "mstore", "log", "call",
-                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy")]
+                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy", "invoke", "perform")]
                 changed |= len(keep) != len(b.insts)
                 b.insts = keep
             for b in self.blocks.values():
@@ -565,7 +585,8 @@ class Graph:
                 t = block.term
                 for x in self.targets(block):
                     need |= live[x] - set(self.blocks[x].params)
-                need.update(t[2] if t[0] == "jump" else [t[1]] if t[0] == "branch" else [])
+                need.update(t[2] if t[0] == "jump" else [t[1]] if t[0] == "branch" else
+                            [*t[1], RET] if t[0] == "leave" else [])
                 for i in reversed(block.insts):
                     need.discard(i.out)
                     need.update(i.args)

@@ -5,6 +5,7 @@ symbolic key on this path, and every SSTORE costs 20,000 more than its access.
 Loops need a bound on the number of iterations. Memory expansion is charged
 once, for the largest size on any path.
 """
+import sys
 from dataclasses import dataclass, field
 
 from .evm import MAX, NAMES, OPS
@@ -13,6 +14,9 @@ from .interp import arithmetic
 UNKNOWN = None
 STEPS = 400_000
 CALLS = ("call", "staticcall", "create")
+
+
+sys.setrecursionlimit(20000)
 
 
 class Unbounded(Exception):
@@ -45,7 +49,8 @@ def memory(size):
 
 
 class Walk:
-    def __init__(self, code, loops, top=0):
+    def __init__(self, code, loops, joins, top=0):
+        self.joins = joins      # pc -> stack positions that differ between incoming paths
         """loops: head pc -> (bound, stack positions that vary). top: end of all arrays."""
         self.top = top
         self.code, self.loops, self.fresh, self.steps = code, loops, 0, 0
@@ -61,9 +66,31 @@ class Walk:
         return "?", self.fresh
 
     def run(self, selector):
-        self.selector, self.steps, self.paths = selector, 0, 0
+        """The worst cost for a selector, or for empty calldata if it is None."""
+        self.selector, self.steps, self.paths, self.memo = selector, 0, 0, {}
         cost = self.walk(0, [], frozenset(), (), 0)
         return cost.after(memory(cost.size))
+
+    def visit(self, pc, stack, warm, heads):
+        """Walk from a jump target. States that differ only in names of unknown values cost the same."""
+        if pc in self.joins:
+            stack = [self.unknown() if i in self.joins[pc] else x for i, x in enumerate(stack)]
+        names = {}
+
+        def plain(x):
+            if isinstance(x, tuple):
+                if x[0] == "?":
+                    return "?", names.setdefault(x[1], len(names))
+                return tuple(plain(y) for y in x)
+            return x
+
+        def reachable(x):
+            return not isinstance(x, tuple) or (x[1] in names if x[0] == "?" else all(reachable(y) for y in x))
+        shape = tuple(plain(x) for x in stack)
+        key = pc, heads, shape, frozenset(plain(x) for x in warm if reachable(x))
+        if key not in self.memo:
+            self.memo[key] = self.walk(pc, stack, warm, heads, 0)
+        return self.memo[key]
 
     def walk(self, pc, stack, warm, heads, size):
         gas = calls = 0
@@ -82,9 +109,9 @@ class Walk:
                     raise Unbounded(f"loop at {pc} has no numeric bound")
                 for i in varies:
                     stack[i] = self.unknown()
-                inner = self.walk(pc, stack, warm, (*heads, (pc, "open"), (pc, "entered")), size)
+                inner = self.visit(pc, stack, warm, (*heads, (pc, "open"), (pc, "entered"))).after(0)
                 g, c = inner.back.pop(pc, (0, 0))
-                return inner.after(gas + bound*g, calls + bound*c)
+                return inner.after(gas + bound*g, calls + bound*c, size)
             if heads and heads[-1] == (pc, "entered"):
                 heads = heads[:-1]
             if name is None or name in ("stop", "return", "revert"):
@@ -110,16 +137,15 @@ class Walk:
                 pc = stack.pop(0)
                 if pc not in self.dests:
                     raise Unbounded(f"jump to {pc}")
-                continue
+                return self.visit(pc, stack, warm, heads).after(gas, calls, size)
             elif name == "jumpi":
                 gas += 10
                 to, cond = stack.pop(0), stack.pop(0)
                 if isinstance(cond, int):
                     pc = to if cond else pc+1
                     continue
-                yes = self.walk(to, stack, warm, heads, size)
-                no = self.walk(pc+1, stack, warm, heads, size)
-                return yes.join(no).after(gas, calls)
+                yes, no = self.visit(to, stack, warm, heads), self.visit(pc+1, stack, warm, heads)
+                return yes.join(no).after(gas, calls, size)
             else:
                 _, needs, gives, price = OPS[name]
                 a, stack = stack[:needs], stack[needs:]
@@ -167,6 +193,10 @@ class Walk:
         return off+n
 
     def value(self, name, a):
+        if name == "calldatasize" and self.selector is None:
+            return 0
+        if name == "iszero" and a == [("calldatasize",)]:
+            return 0
         if name == "calldataload" and a[0] == 0:
             return ("word0",)
         if name == "shr" and a == [224, ("word0",)]:
@@ -189,21 +219,24 @@ class Walk:
         return count(a) <= 60
 
 
-def claims(runtime, program, loops, tops):
+def claims(runtime, program, loops, tops, joins=None):
     """Bounds per method signature and for all other inputs."""
-    w = Walk(runtime, loops)
+    w = Walk(runtime, loops, joins or {})
     out = {}
-    for m in program.methods:
-        w.top = tops.get(m.name, 0)
+
+    def bound(selector, top):
+        w.top = top
         try:
-            c = w.run(m.selector)
-            out[m.signature] = {"max": int(c.gas), "calls": c.calls, "paths": w.paths}
+            c = w.run(selector)
+            return {"max": int(c.gas), "calls": c.calls, "paths": w.paths}
         except Unbounded as e:
-            out[m.signature] = {"max": None, "why": str(e)}
+            return {"max": None, "why": str(e)}
+    for m in program.methods:
+        out[m.signature] = bound(m.selector, tops.get(m.signature, 0))
+    if program.receive:
+        out["receive"] = bound(None, tops.get("receive", 0))
     # Any other selector takes the route of a neighbour in the comparison order.
     known = {m.selector for m in program.methods}
     probes = {0, 2**32-1} | {(s+d) % 2**32 for s in known for d in (-1, 1)}
     idle = max(int(w.run(s).gas) for s in probes-known)
-    if program.receive:
-        idle = None
     return out, idle

@@ -136,7 +136,7 @@ private theorem grow_put (m : Bytes) (off n : Nat) (d : Bytes) (len : d.length =
     memCost (EVM.put m off d).length ≤ memCost m.length + EVM.expand m off n :=
   grow (len ▸ put_length m off d)
 
-private theorem grow_extend (m : Bytes) (off n : Nat) :
+theorem grow_extend (m : Bytes) (off n : Nat) :
     memCost (EVM.Storage.extend m off n).length ≤ memCost m.length + EVM.expand m off n := by
   apply grow
   unfold EVM.Storage.extend

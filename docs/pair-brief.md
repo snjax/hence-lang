@@ -49,12 +49,16 @@ Compute the expected results without Hence, by hand or with your own script. Cov
 {
   "accounts": ["admin", "alice", "bob"],
   "tokens": {"gold": {"alice": 1000, "bob": 50}},
-  "deploy": {"sender": "admin", "args": ["gold", 25]},
+  "contracts": {"feed": [["price(address)", ["gold"], [30]]]},
+  "deploy": {"sender": "admin", "args": ["gold", "feed", 25]},
+  "rejectedDeployments": [
+    {"sender": "admin", "args": ["gold", "zero", 25], "error": []}
+  ],
   "histories": {
     "first deposit": [
-      {"sender": "alice", "call": "deposit(uint256)", "args": [100], "return": [100],
-       "events": [["Deposited", "alice", 100]],
-       "views": {"sharesOf(address)": [["alice"], [100]]},
+      {"sender": "alice", "call": "deposit(uint256)", "args": [100],
+       "return": [100], "events": [["Deposited", "alice", 100]],
+       "views": [["sharesOf(address)", ["alice"], [100]]],
        "tokens": {"gold": {"alice": 900, "this": 100}}},
       {"sender": "bob", "call": "deposit(uint256)", "args": [0], "error": ["ZeroAmount"]}
     ]
@@ -62,12 +66,25 @@ Compute the expected results without Hence, by hand or with your own script. Cov
 }
 ```
 
-* Every history starts from a new deployment. A name from `accounts` or `tokens` stands for its address, and `this` for your contract.
-* The operator supplies ordinary ERC-20 tokens with the listed balances. Every account has approved your contract for any amount.
-* `return`, `events` and `error` give the exact result. An empty `error` list means a revert without data. After a failed call nothing changes.
-* `views` lists arguments and results of view methods after the call. `tokens` lists balances after the call. Give only the values you want checked.
-* `"time": 86400` before a call moves the clock forward by that many seconds. `"value"` sends ether.
-* Write all numbers as whole decimal numbers.
+**Names.** A name from `accounts`, `tokens` or `contracts` stands for its address. `this` is your contract and `zero` the zero address.
+
+**Tokens and other contracts.** The operator supplies ordinary ERC-20 tokens with the listed balances. Every account has approved your contract for any amount. `contracts` stands for any other contract that you call, such as a price source. Each row is a call that it answers: the signature, the arguments and the results. It rejects every other call. Leave out `tokens`, `contracts` or `rejectedDeployments` if you do not need them.
+
+**Histories.** Each one starts with a new deployment at time 2000000000. Every call has a `sender`, a `call` with its full signature and `args`.
+
+| Field | Meaning |
+| --- | --- |
+| `return`, `events` | The exact result of a successful call and all events of your contract in order. State both, also when they are empty |
+| `error` | The call fails with this error. `["Name", 5]` is a typed error, `["Error", "text"]` a text, and `[]` a revert without data |
+| `views` | View methods after the call: signature, arguments, results |
+| `tokens` | Token balances after the call |
+| `value` | Ether sent with the call |
+| `time` | Seconds that pass before the call. Without it no time passes |
+| `set` | New answers of a contract from `contracts`, before the call. They replace all its old ones |
+
+**Values.** Write numbers as whole decimal numbers, also negative ones, and `true` or `false` for `bool`. Use texts for `string`, `"0x..."` for bytes and lists for arrays. A member of an `enum` is its position, starting from 0. The answers of `contracts` can only be numbers, names, `true` and `false`.
+
+The operator checks the format when you send the files. You may correct mistakes of form at that point, but not the numbers.
 
 ## How to work
 
@@ -82,4 +99,12 @@ sha256sum */* > SHA256SUMS
 
 After that, nothing changes. The operator publishes the checksums, runs the frozen tool and shows you all results, including failures. If your specification contradicts itself, you may correct it once, and both versions are kept.
 
-Agree with the operator in writing on how your files may be published and which name to use, before you start.
+## Permission to publish
+
+Hence is open source under the [MIT licence](https://opensource.org/license/mit). We would like to publish your files under the same licence, together with all results, also if the round fails. Please confirm this in writing before you start. Your statement should say
+
+* that you wrote the files yourself and may publish them
+* that they may be published under the MIT licence
+* which name or alias should appear as the author
+
+If you prefer other terms, tell the operator first. The round does not start without your written consent.

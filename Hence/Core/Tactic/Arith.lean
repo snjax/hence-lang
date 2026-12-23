@@ -21,6 +21,10 @@ structure State where
   lo : ExprMap (Nat × Expr) := {}
   /-- Known optima: greatest or least, condition, value, proof. -/
   optima : Array (Bool × Expr × Expr × Expr) := #[]
+  /-- Atoms of all polynomials seen so far. Their order fixes the order of monomials. -/
+  atoms : Array Expr := #[]
+  /-- Loop invariants as they were stated, with proofs. -/
+  raw : Array (Expr × Expr) := #[]
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -118,7 +122,10 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
       if best.all (A < ·.1) then best := some (A,C ``hi_mod #[a,b,L A,p])
     return best
   if let some (a,n) := bin? e ``HPow.hPow then
-    let some k := lit? n | return none
+    let some k := lit? n | do
+      let (some (A,p),some (N,q)) ← two a n | return none
+      if A = 0 || (A.log2+1)*N > 4096 then return none
+      return some (A^N,C ``hi_power #[a,L A,n,L N,L (A^N),p,q,yes,yes])
     let some (A,p) ← hi a | return none
     if A.log2 * k > 4096 then return none
     return some (A^k,C ``hi_pow #[a,L A,L (A^k),n,p,yes])
@@ -195,8 +202,10 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
     let some (B,q) ← hi b | return zero
     return (A/B,C ``lo_div #[a,b,L A,L B,L (A/B),p,q,C ``pos_of_lo #[b,L l,pos,yes],yes])
   if let some (a,n) := bin? e ``HPow.hPow then
-    let some k := lit? n | return zero
     let (A,p) ← lo a
+    let some k := lit? n | do
+      if A = 0 then return zero
+      return (1,C ``lo_power #[a,n,C ``lo_weaken #[a,L A,L 1,p,yes]])
     if A.log2 * k > 4096 then return zero
     return (A^k,C ``lo_pow #[a,L A,L (A^k),n,p,yes])
   match e with
@@ -289,23 +298,31 @@ def saturate (goal : Expr) : M (Array Expr) := do
         out := out.push (C ``mul_pos' #[a,b,C ``pos_of_lo #[a,L A,p,yes],C ``pos_of_lo #[b,L B,q,yes]])
   return out
 
-/-- Runs the linear solver on `goal` with the given proofs and the local context. -/
-def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
+/-- Runs `k` with its own limit of heartbeats, in thousands. Exceeding it is an ordinary failure. -/
+def limited {α : Type} (limit : Nat) (k : MetaM α) : MetaM (Option α) := do
   let saved ← saveState
-  try
+  tryCatchRuntimeEx
+    (withCurrHeartbeats <| withTheReader Core.Context (fun c =>
+      {c with maxHeartbeats := if c.maxHeartbeats = 0 then limit*1000 else min c.maxHeartbeats (limit*1000)})
+      (some <$> k))
+    (fun e => do if e.isInterrupt then throw e else saved.restore; return none)
+
+/-- Runs the linear solver on `goal` with the given proofs. The local context is not used: it still
+has the facts in their original form, and those cost the solver far more than they tell it. -/
+def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
+  let r ← limited 20000 do
     let g ← mkFreshExprMVar goal
+    let before ← getLCtx
     match ← g.mvarId!.falseOrByContra with
     | none => pure ()
     | some g => g.withContext do
       let mut own := #[]
       for d in ← getLCtx do
-        unless d.isImplementationDetail do
+        unless d.isImplementationDetail || before.contains d.fvarId do
           if ← isProp d.type then own := own.push d.toExpr
       Elab.Tactic.Omega.omega (facts ++ own.toList) g
-    return some (← instantiateMVars g)
-  catch _ =>
-    saved.restore
-    return none
+    instantiateMVars g
+  return r
 
 /-- Linear arithmetic from the facts. -/
 def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do

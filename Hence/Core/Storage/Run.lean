@@ -1,6 +1,8 @@
 import Hence.Core.Storage.Oracle
 import Hence.World.Creation
 import Hence.World.Series
+import Hence.World.Fuel
+import Hence.World.ExecutionHistory
 
 /-! Real executions as games against the hash.
 
@@ -128,6 +130,38 @@ private theorem follow_more {n m : Nat} (le : n ≤ m) :
             rw [child] at hb
             rw [drive_more child (Nat.le_of_succ_le_succ le)]
             exact ih (by omega) b hb
+
+/-- More fuel than gas changes nothing. -/
+theorem follow_same {n m : Nat} (entry : State) (p : Process) (low : p.env.gas < n)
+    (low' : p.env.gas < m) : (follow entry n p).asked H = (follow entry m p).asked H := by
+  induction n generalizing entry p m with
+  | zero => omega
+  | succ n ih =>
+    obtain ⟨m,rfl⟩ : ∃ k, m = k+1 := ⟨m-1,by omega⟩
+    rw [follow,follow,Game.asked_bind,Game.asked_bind,move_eval]
+    congr 1
+    cases act : step p with
+    | halt | unsupported => rfl
+    | next q =>
+      have := next_lt act
+      exact ih _ _ (by omega) (by omega)
+    | enter t =>
+      have came := entered_step act
+      have cheap := child_gas came
+      dsimp only
+      split
+      · rfl
+      rw [Game.asked_bind,Game.asked_bind,follow_eval,follow_eval,
+        ih _ (start t.entry t.child) (m := m) (show t.child.gas < n by omega) (show t.child.gas < m by omega),
+        drive_eq (n := n) (m := m) _ (start t.entry t.child) (show t.child.gas < n by omega)
+          (show t.child.gas < m by omega)]
+      congr 1
+      cases ran : drive t.entry m (start t.entry t.child) with
+      | none => rfl
+      | some a =>
+        have paid : a.gasLeft ≤ t.child.gas := drive_metered ran
+        have less : (resume t a).env.gas < p.env.gas := decrease came (a := a) paid
+        exact ih _ _ (by omega) (by omega)
 
 theorem hashed_here {b : Bytes} (h : question p = some b) : b ∈ hashed entry p := by
   unfold hashed
