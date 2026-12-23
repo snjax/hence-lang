@@ -232,7 +232,7 @@ end
 
 /-- The states that the specification alone allows from the creation on. -/
 inductive Reached (P : Package) (me : Address) : Spec.State → Prop
-  | born {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (self : c.self = me.val)
+  | born {now : Nat} {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (real : Genuine me now c)
       (typed : Spec.accepts P.spec.creation.inputs args = true)
       (flow : (P.spec.create c args).Permits [] (.success r)) : Reached P me r.state
   | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
@@ -269,7 +269,7 @@ def _root_.Hence.Core.Package.bound (P : Package) (G : Group) (r : Ours) : Says
 /-- All requests and answers of this visit are like this. -/
 def Visit.Bound [Hash] (asked : List Bytes) (G : Group) (v : Visit) : Prop :=
   ∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
-    v.contract.package.Honest (v.contract.package.bound G v.ours)
+    v.contract.package.Honest asked v.frame.owner (v.contract.package.bound G v.ours)
       (v.contract.package.flow (ctx v.world v.frame) (Abi.input v.contract.package.spec v.frame.data) φ) v.talks
 
 /-- The contracts of the group find all their callees in the group. This is a condition on who
@@ -472,6 +472,10 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
 def Fairly (me : Address) (R : Rules) (vs : List Talk) : Prop :=
   ∀ v ∈ vs, ∀ t b, v.result = .called t b → Fair me R t b
 
+/-- If the contract rests, its storage holds a state that the specification reaches. -/
+def Past (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) : Prop :=
+  ∀ s, P.At asked (account me j) (.idle s) → ∃ t, Reached P me t ∧ P.At asked (account me j) (.idle t)
+
 /-- One entry of an own frame. -/
 structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
     (φ : Phase) : Prop where
@@ -482,12 +486,13 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   tick : P.Ticks (blockTime j)
   at_ : P.At asked (account me j) φ
   safe : ¬ Collides H P.layout.fieldBits asked
+  past : Past P asked me j
 
 /-- The certificate of the runtime, proved from its bytes. What the package says about the answers of
     certified and assumed callees is a premise of `acts`, and of nothing else. -/
 structure Frames (P : Package) : Prop where
   acts : ∀ [Hash] {asked me j f φ vs p e left}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → P.Honest P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs →
+    Fairly me (P.rules asked me) vs → P.Honest asked me P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs →
     LocalCreate.step p = .halt e left →
     ∃ ψ, P.Acts asked j f φ vs (close j p e left) ψ ∧ P.At asked (account me (close j p e left).pending) ψ
   /-- Every call is made in a phase, and never runs other code for the account.

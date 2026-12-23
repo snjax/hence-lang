@@ -1,0 +1,16 @@
+// VERIFIED
+// Every item gets the next free number, and the table of items is indexed by it. The code computes the
+// number modulo 2^256, so the proof has to know that there are not more items than addresses.
+contract Numbered {
+  relation number(address): UInt
+  relation item(UInt): address
+  state count: UInt
+  external add(what: address): UInt {
+    require what != zero && number(what) == 0
+    number(what) = count + 1
+    item(count + 1) = what
+    count += 1
+    return count
+  }
+  abi { view itemOf = item, numberOf = number, items = count }
+}

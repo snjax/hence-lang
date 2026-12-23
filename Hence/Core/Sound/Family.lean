@@ -481,16 +481,16 @@ theorem linked {P : Package} {cs : List Child} (names : (cs.map (·.name)).Nodup
   exact one ▸ spec
 
 /-- Calls to contracts of the group get answers that their specifications give. -/
-theorem honest_of_bound {P : Package} {cs : List Child} {G : Group} {r : Ours} (names : (cs.map (·.name)).Nodup)
+theorem honest_of_bound {me : Address} {P : Package} {cs : List Child} {G : Group} {r : Ours} (names : (cs.map (·.name)).Nodup)
     (peers : ∀ x ∈ P.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2)
     (wire : ∀ D ∈ cs, Abi.static D.package.spec = true) (ours : ∀ a D, (a,D) ∈ r → D ∈ cs)
-    {vs : List Talk} {f : Spec.Flow} (spoken : ∀ v ∈ vs, Spoken G asked r v) (h : P.Honest (P.bound G r) f vs) :
-    P.Honest P.says f vs := by
+    {vs : List Talk} {f : Spec.Flow} (spoken : ∀ v ∈ vs, Spoken G asked r v) (h : P.Honest asked me (P.bound G r) f vs) :
+    P.Honest asked me P.says f vs := by
   induction h with
   | nil f => exact .nil f
   | over ends => exact .over ends
-  | @call q k v vs here rest ih =>
-    refine .call (fun sends => ?_) fun sends s => ih sends s fun u m => spoken u (List.mem_cons_of_mem _ m)
+  | @call q w k v vs here rest ih =>
+    refine .call (fun sends => ?_) fun sends s back => ih sends s back fun u m => spoken u (List.mem_cons_of_mem _ m)
     have placed := here sends
     unfold Package.says
     split

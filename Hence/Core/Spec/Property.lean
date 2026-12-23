@@ -296,7 +296,7 @@ theorem safe_send {target value : Expr} {next : Frame → Flow}
 
 theorem safe_create {name : String} {inputs : List Slot} {es : List Expr} {value : Expr} {next : Frame → Flow}
     (h : ∀ vs v a, f.evalAll c es = some vs → f.eval c value = some v → accepts inputs vs = true →
-      v < 2^256 → a < 2^160 → Safe p cs K f.state (next (f.bind [a]))) :
+      v < 2^256 → a ≠ 0 → a < 2^160 → Safe p cs K f.state (next (f.bind [a]))) :
     Safe p cs K f.state ((Step.create name inputs es value).run p first c f next) := by
   unfold Step.run; dsimp only
   split
@@ -308,7 +308,7 @@ theorem safe_create {name : String} {inputs : List Slot} {es : List Expr} {value
       dsimp only
       split
       · split
-        · next small => exact h _ _ _ b d (Classical.not_not.mp fits).1 (Classical.not_not.mp fits).2 small
+        · next small => exact h _ _ _ b d (Classical.not_not.mp fits).1 (Classical.not_not.mp fits).2 small.1 small.2
         · trivial
       · trivial
   · trivial
@@ -576,7 +576,7 @@ def Method.Starts (p : Core.Spec) (cs : List Claim) (m : Method) : Prop :=
     Spec.Safe p cs (fun _ _ => True) State.empty (m.body.run p true c {state := State.empty, env := args}
       (finish p true m.outputs) (finish p true m.outputs []))
 
-private theorem flow_safe {m : Method} {s : State} {args : List Nat}
+theorem flow_safe {m : Method} {s : State} {args : List Nat}
     (h : accepts m.inputs args = true → (c.value = 0 ∨ m.payable = true) →
       Safe p cs K s (m.body.run p first c {state := s, env := args}
         (finish p first m.outputs) (finish p first m.outputs []))) :

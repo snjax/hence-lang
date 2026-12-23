@@ -231,6 +231,15 @@ structure Package.At (P : Package) [Hash] (asked : List Bytes) (x : Account) (φ
     | .busy (some w) => P.lock x ≠ 0 ∧ P.windows.lookup (P.lock x) = some w.methods ∧
         Represents P.layout asked x.storage (P.cells w.state) ∧ Spec.Valid P.spec w.state
 
+/-- The lock tells whether a contract rests. -/
+theorem Package.At.rests {P : Package} [Hash] {asked : List Bytes} {x : Account} {φ : Phase} {s : Spec.State}
+    (h : P.At asked x φ) (rests : P.At asked x (.idle s)) : ∃ t, φ = .idle t := by
+  have free := rests.phase.1
+  match φ, h.phase with
+  | .idle t, _ => exact ⟨t,rfl⟩
+  | .busy none, h => exact absurd free h.1
+  | .busy (some _), h => exact absurd free h.1
+
 /-! ### One frame -/
 
 /-- The instruction carries the request. A creation deploys the initcode that

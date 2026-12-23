@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. In development two of the eleven milestones of its [engine](../design/Core.md) pass, a set of limits and a token. Each run also rejected all 33 faulty packages. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. In development three of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, and a share ledger with properties that are proved from its source. Each run also rejected every faulty package, more than 30 for each contract. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What you can do now
 
@@ -18,7 +18,7 @@ The beta is not released. In development two of the eleven milestones of its [en
 | Specifications | Proved | Not proved |
 | --- | --- | --- |
 | The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
-| Older examples [converted](../examples/core/migrated) to the new language | 14 of 25 | Two are refused for the same reason, six have open conditions and three ran out of time |
+| Older examples [converted](../examples/core/migrated) to the new language | 18 of 25 | Two are refused for the same reason, three have open conditions and two ran out of time |
 
 The time limit was 60 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 

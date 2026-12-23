@@ -5,36 +5,49 @@ import Hence.Core.Exec.Frames
 namespace Hence.Core
 open Exec
 
+/-- What a path must not do with the lock. A path without a table is taken by nobody,
+or only while the contract is closed. -/
+def Exec.Leaf.guarded (P : Package) (doors : List Nat) (l : Leaf) (table : Bool) : Bool :=
+  if table then match l.owed with
+    | none => l.locked P doors
+    | some _ => l.free P doors
+  else !l.held P doors || l.owed.isNone && l.locked P doors
+
 /-- The code is explored with its lock and its loops, and every path treats the
 lock well. Whatever it creates can be built under CREATE. -/
 def Package.checkCalls (P : Package) (cuts : List Cut) (fuel : Nat) (parts : List Part) : Bool :=
-  P.covers (P.code.cutting cuts) fuel parts && P.windows.isEmpty &&
-  parts.all (·.all fun (l,_) => match l.owed with
-    | none => l.locked P.guard
-    | some _ => l.free P.guard) &&
-  P.children.all fun x => isolated (Code.ofBytes x.2) fuel {}
-
-theorem Exec.Leaf.free_held {guard : Option Nat} {l : Leaf} (a : l.free guard = true) (b : l.held guard = true) : False := by
-  unfold free held at *
-  cases guard with
-  | none => contradiction
-  | some g => simp_all
+  P.covers (P.code.cutting cuts) fuel parts &&
+  (((ways P.spec).zip parts).all fun (w,part) => part.all fun (l,L?) => l.guarded P (w.doors P) L?.isSome) &&
+  (P.children.all fun x => isolated (Code.ofBytes x.2) fuel {}) && P.limits.all P.houses
 
 theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {parts : List Part}
-    (ok : P.checkCalls cuts fuel parts = true)
+    (ok : P.checkCalls cuts fuel parts = true) (limited : P.spec.Limited P.limits)
     (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) : P.Checked := by
-  simp only [checkCalls,Bool.and_eq_true,List.isEmpty_iff,List.all_eq_true] at ok
-  obtain ⟨⟨⟨ok,single⟩,locks⟩,kids⟩ := ok
-  refine ⟨single,fun w mem => ?_,fun x m => Quiet.of_check (kids x m)⟩
+  simp only [checkCalls,Bool.and_eq_true,List.all_eq_true] at ok
+  obtain ⟨⟨⟨ok,locks⟩,kids⟩,housed⟩ := ok
+  refine ⟨fun w mem => ?_,fun x m => Quiet.of_check (kids x m),limited,housed⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
   refine ⟨cuts,fuel,_,run,bound,fun l m => ?_⟩
-  have fine := fine l m
-  obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
-  have lock := locks part my x mx
+  obtain ⟨⟨l,L?⟩,mx,rfl⟩ := List.mem_map.mp m
+  have fine := fine _ mx
+  have lock := locks _ my _ mx
+  unfold Leaf.guarded at lock
   unfold Leaf.Settled
-  unfold Leaf.Proved at fine
-  split
-  · next e => rw [e] at lock fine; exact ⟨lock,fine⟩
-  · next g e => rw [e] at lock fine; exact ⟨lock,fine.resolve_left fun h => Leaf.free_held lock h⟩
+  dsimp only at fine lock ⊢
+  cases L? with
+  | none =>
+    rcases fine with held | void
+    · rw [Option.isSome_none,ite_eq_right (by decide),held] at lock
+      simp only [Bool.not_true,Bool.false_or,Bool.and_eq_true,Option.isNone_iff_eq_none] at lock
+      rw [lock.1]
+      exact .inr ⟨lock.2,.inl held⟩
+    · exact .inl void
+  | some L =>
+    rw [Option.isSome_some,ite_eq_left rfl] at lock
+    unfold Leaf.Proved at fine
+    refine .inr ?_
+    split
+    · next e => rw [e] at lock fine; exact ⟨lock,.inr fine⟩
+    · next g e => rw [e] at lock fine; exact ⟨lock,fine⟩
 
 end Hence.Core

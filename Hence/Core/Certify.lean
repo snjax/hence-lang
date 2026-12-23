@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Verify
 import Hence.Core.Spec.Export
+import Hence.Core.Spec.Limits
 
 /-! The outer part of a certificate. `core_certificate` proves the guarantee of
 a package. The commands here compute the bounds that no compiler has to state,
@@ -9,12 +10,13 @@ namespace Hence.Core
 
 /-- What a verified package proves. The source is the approved text, `init` and
 `P.runtime` are its bytes. `skip` are the listed reasons to revert that cannot
-occur. -/
+occur in a valid state within `P.limits`. Every state that a history reaches is one. -/
 structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
     (skip : List (List Nat)) : Prop where
   source : Spec.parse source = .ok P.spec
   guarantee : P.Guarantee init need
   reasons : P.Reasons skip
+  limits : ∀ me s, Open.Reached P me s → ∀ l ∈ P.limits, l.Holds s
 
 /-- The same for a contract that calls or creates others or has loops. Its guarantee speaks about
 every history in which foreign code runs before, between and during the calls of the contract.
@@ -25,6 +27,7 @@ structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need 
   source : Spec.parse source = .ok P.spec
   guarantee : Open.Guarantee (P.alone init need ++ others.map Prod.snd)
   reasons : P.Reasons skip
+  limits : ∀ me s, Open.Reached P me s → ∀ l ∈ P.limits, l.Holds s
   members : ∀ x ∈ others, Spec.parse x.1 = .ok x.2.package.spec
 
 /-- The reasons to revert that a verified package leaves, for the constructor
@@ -160,10 +163,10 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   if main.type.isAppOf ``Open.Guarantee then
     let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
     elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
-        $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),$each⟩))
+        $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   else
     elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
-      ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
+      ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ _ _ m => nomatch m⟩))
   liftTermElabM (audit full)
 
 private def hexOf (bs : EVM.Bytes) : String :=

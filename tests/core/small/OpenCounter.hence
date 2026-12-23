@@ -1,0 +1,25 @@
+// While a guest is called, only bump() stays open, and it calls nobody.
+contract OpenCounter {
+  interface Guest { ring() }
+  endpoint Visitor using Guest
+
+  state rings, bumps: UInt
+
+  invariant rings <= 2^64 && bumps <= rings * 10^6
+
+  external ring(visitor: Visitor) {
+    require rings < 2^64
+    rings += 1
+    call visitor.ring() during (bump)
+    require bumps < rings
+  }
+
+  external bump() {
+    require bumps + 1 <= rings * 10^6
+    bumps += 1
+  }
+
+  abi {
+    view ringCount = rings, bumpCount = bumps
+  }
+}

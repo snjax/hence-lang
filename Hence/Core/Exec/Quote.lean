@@ -31,6 +31,7 @@ deriving instance Lean.ToExpr for Exec.Read
 deriving instance Lean.ToExpr for Exec.Row
 deriving instance Lean.ToExpr for Exec.Lowered
 deriving instance Lean.ToExpr for Spec.Ty
+deriving instance Lean.ToExpr for Spec.Limit
 deriving instance Lean.ToExpr for Spec.Wire
 deriving instance Lean.ToExpr for Spec.Slot
 deriving instance Lean.ToExpr for Spec.Ambient

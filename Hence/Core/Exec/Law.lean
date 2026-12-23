@@ -123,6 +123,9 @@ inductive Owed where
   | start (c : Cut) (now : List W)
   /-- A round is over. `from_` is the gas at its beginning, for reports only. -/
   | round (c : Cut) (now before : List W) (from_ : Nat)
+  /-- A call begins that leaves methods open. It is the last one that the state lists.
+  The tables have to make sense now, see `Leaf.Shows`. -/
+  | window
   deriving DecidableEq, Repr, Hashable
 
 variable [EVM.Hash]
@@ -131,5 +134,6 @@ def Owed.holds (ρ : Val) : Owed → Prop
   | .start c now => c.law.holds (now.map (W.den ρ)) 0 ∧ c.rank.den (now.map (W.den ρ)) ≤ c.bound
   | .round c now before _ => c.law.holds (now.map (W.den ρ)) 0 ∧
       c.rank.den (now.map (W.den ρ)) < c.rank.den (before.map (W.den ρ))
+  | .window => True
 
 end Hence.Core.Exec
