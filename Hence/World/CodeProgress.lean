@@ -32,7 +32,7 @@ theorem Reached.same (h : Reached root p) : image p = image root := by
   | next _ move ih => exact (next_image move).trans ih
   | returned _ move ran ih => exact (resume_image move ran).trans ih
 
-theorem successor (move : step p = .next q) :
+theorem successor [H : EVM.Hash] (move : step p = .next q) :
     q.cpu.pc = p.cpu.pc + 1 + EVM.width ((image p)[p.cpu.pc]?.getD 0).toNat ∨
     q.cpu.pc ∈ EVM.jumpdests (image p) := by
   unfold step at move
@@ -59,7 +59,7 @@ theorem Reached.covered (h : Reached (Execution.start j f) p) (cert : scan allow
     rw [call_destination move a, before.same.trans installed]
     exact advancePC ih
 
-theorem supported (h : opcode ((image p)[p.cpu.pc]?.getD 0).toNat = true) :
+theorem supported [H : EVM.Hash] (h : opcode ((image p)[p.cpu.pc]?.getD 0).toNat = true) :
     step p ≠ .unsupported := by
   intro bad
   unfold step at bad

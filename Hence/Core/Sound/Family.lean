@@ -437,27 +437,55 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
 
 namespace Open
 
-/-- The address of a certified call is a contract of ours that was created from the package with
-    this name. This is a condition on who deploys the caller, not on what the callee does. -/
-def bound (r : Ours) : Says
-  | .call to _ _ _ (.certified n), _ => ∃ a D, a.val = to ∧ (a,D) ∈ r ∧ D.name = n
-  | _, _ => True
-
-/-- What the certificates of the callees say about a call that a frame made. -/
-def Spoken (asked : List Bytes) (r : Ours) (v : Talk) : Prop :=
+/-- What the certificates of the callees in the group say about a call that a frame made. -/
+def Spoken (G : Group) (asked : List Bytes) (r : Ours) (v : Talk) : Prop :=
   ∀ t b, v.result = .called t b → LocalCreate.step v.parent = .enter t ∧
-    ∀ D, (t.child.owner,D) ∈ r → ∃ φ ψ vs, D.package.At asked (account t.child.owner t.entry) φ ∧
+    ∀ D, (t.child.owner,D) ∈ r → G t.child.owner D → ∃ φ ψ vs, D.package.At asked (account t.child.owner t.entry) φ ∧
       D.package.Acts asked t.entry t.child φ vs b ψ
 
-/-- Computed: the specifications that `P` names are those of the packages in the family. -/
-structure Linked (P : Package) (cs : List Child) : Prop where
-  known : ∀ n p, P.peers.lookup n = some p → ∀ D ∈ cs, D.name = n → D.package.spec = p
-  wire : ∀ D ∈ cs, Abi.static D.package.spec = true
+theorem Spoken.less {G : Group} {r s : Ours} {v : Talk} (h : Spoken G asked s v) (sub : ∀ x ∈ r, x ∈ s) :
+    Spoken G asked r v := fun t b e =>
+  have ⟨act,says⟩ := h t b e
+  ⟨act,fun D m => says D (sub _ m)⟩
 
-/-- Calls to contracts of the family get answers that their specifications give. -/
-theorem honest_of_bound {P : Package} {cs : List Child} {r : Ours} (linked : Linked P cs)
-    (ours : ∀ a D, (a,D) ∈ r → D ∈ cs) {vs : List Talk} {f : Spec.Flow} (spoken : ∀ v ∈ vs, Spoken asked r v)
-    (h : P.Honest (bound r) f vs) : P.Honest P.says f vs := by
+omit H in
+/-- The specifications that `P` names are those of the packages in the family. -/
+theorem linked {P : Package} {cs : List Child} (names : (cs.map (·.name)).Nodup)
+    (peers : ∀ x ∈ P.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2) {n : String} {p : Core.Spec}
+    (look : P.peers.lookup n = some p) {D : Child} (mem : D ∈ cs) (name : D.name = n) : D.package.spec = p := by
+  have there : (n,p) ∈ P.peers := by
+    revert look
+    induction P.peers with
+    | nil => nofun
+    | cons x xs ih =>
+      intro look
+      rw [List.lookup_cons] at look
+      split at look
+      next same => cases look; rw [eq_of_beq same]; exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih look)
+  obtain ⟨E,known,same,spec⟩ := peers _ there
+  have one : E = D := by
+    have pair : ∀ {l : List Child}, (l.map (·.name)).Nodup → E ∈ l → D ∈ l → E.name = D.name → E = D := by
+      intro l
+      induction l with
+      | nil => nofun
+      | cons x xs ih =>
+        intro nodup e d eq
+        rw [List.map_cons,List.nodup_cons] at nodup
+        rcases List.mem_cons.mp e with one | e' <;> rcases List.mem_cons.mp d with two | d'
+        · exact one.trans two.symm
+        · exact (nodup.1 (List.mem_map.mpr ⟨D,d',eq.symm.trans (congrArg _ one)⟩)).elim
+        · exact (nodup.1 (List.mem_map.mpr ⟨E,e',eq.trans (congrArg _ two)⟩)).elim
+        · exact ih nodup.2 e' d' eq
+    exact pair names known mem (same.trans name.symm)
+  exact one ▸ spec
+
+/-- Calls to contracts of the group get answers that their specifications give. -/
+theorem honest_of_bound {P : Package} {cs : List Child} {G : Group} {r : Ours} (names : (cs.map (·.name)).Nodup)
+    (peers : ∀ x ∈ P.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2)
+    (wire : ∀ D ∈ cs, Abi.static D.package.spec = true) (ours : ∀ a D, (a,D) ∈ r → D ∈ cs)
+    {vs : List Talk} {f : Spec.Flow} (spoken : ∀ v ∈ vs, Spoken G asked r v) (h : P.Honest (P.bound G r) f vs) :
+    P.Honest P.says f vs := by
   induction h with
   | nil f => exact .nil f
   | over ends => exact .over ends
@@ -468,8 +496,8 @@ theorem honest_of_bound {P : Package} {cs : List Child} {r : Ours} (linked : Lin
     split
     · next to value sig args n values reply =>
       intro p look offers typed
-      obtain ⟨a,D,same,mem,name⟩ := placed
-      have spec := linked.known n p look D (ours a D mem) name
+      obtain ⟨a,D,same,mem,inside,name⟩ := placed p look
+      have spec := linked names peers look (ours a D mem) name
       subst spec
       obtain ⟨parent,result⟩ := v
       cases result with
@@ -482,8 +510,8 @@ theorem honest_of_bound {P : Package} {cs : List Child} {r : Ours} (linked : Lin
         have ⟨owner,_,_⟩ := asked_frame go (k := if sig.view then .staticCall else .call value) sends (by split <;> nofun)
         have : a = t.child.owner := Fin.ext (same.trans owner.symm)
         subst this
-        obtain ⟨φ,ψ,ws,at_,acts⟩ := says D mem
-        rcases acts.replies go sends typed offers (linked.wire D (ours _ D mem)) at_ with e | ⟨us,e,answer⟩
+        obtain ⟨φ,ψ,ws,at_,acts⟩ := says D mem inside
+        rcases acts.replies go sends typed offers (wire D (ours _ D mem)) at_ with e | ⟨us,e,answer⟩
         · rw [e] at reply; cases reply
         · rw [e] at reply; cases reply; exact answer
     · trivial

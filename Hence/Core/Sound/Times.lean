@@ -36,8 +36,9 @@ def Deed.Has [Hash] (I : Property) (asked : List Bytes) : Deed → Prop
 variable {I : Property} {cs : List Child}
 
 /-- The property as something to know about resting contracts. -/
-def Property.lore (I : Property) (cs : List Child) (lasts : I.Lasts cs) : Lore where
+def Property.lore (I : Property) (cs : List Child) (lasts : I.Lasts cs) (G : Group) : Lore where
   cs := cs
+  In := G
   Holds C a now s := C ∈ cs ∧ Reached C.package a s ∧ I C s now
   Ages now next := now ≤ next
   reached h := h.2.1
@@ -53,26 +54,25 @@ theorem Forward.history (past : Forward cs asked w l v) : History cs asked w l v
   | done w => exact .done w
   | next opens _ steps _ ih => exact .next opens steps ih
 
-theorem Forward.chronicle (lasts : I.Lasts cs) (past : Forward cs asked w l v) :
-    Chronicle (I.lore cs lasts) asked w l v := by
+theorem Forward.chronicle (lasts : I.Lasts cs) (past : Forward cs asked w l v) (G : Group) :
+    Chronicle (I.lore cs lasts G) asked w l v := by
   induction past with
   | done w => exact .done w
   | next opens later steps _ ih => exact .next opens later steps ih
 
-/-- The property holds whenever one of our contracts is entered while it rests,
+/-- The property holds whenever a contract of a closed group is entered while it rests,
     and at the end. -/
 theorem Certificate.lasting (cert : Certificate cs) (steady : ∀ C ∈ cs, Steady C.package) (lasts : I.Lasts cs)
-    (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) :
-    (∀ d ∈ l, d.Has I asked) ∧
-    ∀ a C, (a,C) ∈ w.ours → ∃ s, Reached C.package a s ∧ I C s (blockTime w.state) ∧
+    (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) {G : Group} (closed : Closed asked l G) :
+    (∀ v, .visit v ∈ l → G v.frame.owner v.contract → (Deed.visit v).Has I asked) ∧
+    ∀ a C, (a,C) ∈ w.ours → G a C → ∃ s, Reached C.package a s ∧ I C s (blockTime w.state) ∧
       C.package.At asked (account a w.state) (.idle s) := by
-  have ⟨met,_,rested⟩ := (past.chronicle lasts).explained cert steady safe (.none j)
-  refine ⟨fun d m => ?_,fun a C m => ?_⟩
-  · have held := (met d m).held
-    cases d with
-    | visit v => obtain ⟨φ,at_,holds⟩ := held; exact ⟨φ,at_,fun s e => (holds s e).2⟩
-    | birth | child => trivial
-  · have ⟨_,_,s,⟨_,past,has⟩,at_⟩ := rested.each a C m
+  have ⟨met,_,rested⟩ := (past.chronicle lasts G.wide).explained (K := I.lore cs lasts G.wide) cert
+    (cert.loose rfl rfl) steady safe (.none j) closed.wide
+  refine ⟨fun v m g => ?_,fun a C m g => ?_⟩
+  · obtain ⟨φ,at_,holds⟩ := (met _ m (.inl g)).held
+    exact ⟨φ,at_,fun s e => (holds s e).2⟩
+  · have ⟨s,⟨_,past,has⟩,at_⟩ := rested.each a C m (.inl g)
     exact ⟨s,past,has,at_⟩
 
 end

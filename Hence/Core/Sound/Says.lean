@@ -1,3 +1,4 @@
+import Hence.World.CodeCoverage
 import Hence.Core.Sound.Calls
 import Hence.Core.Spec.Assume
 
@@ -54,12 +55,29 @@ inductive Package.Honest (P : Package) (says : Says) : Spec.Flow → List Talk �
       Honest P says (.call q none k) (v :: vs)
   | over {f : Spec.Flow} {v : Talk} {vs : List Talk} (ends : ∀ q k, f ≠ .call q none k) : Honest P says f (v :: vs)
 
-theorem Package.Honest.alone {P Q : Package} (none_ : Q.peers = []) : ∀ {vs : List Talk} {f : Spec.Flow}, P.Honest Q.says f vs
+theorem Package.Honest.always {P : Package} {says : Says} (true_ : ∀ q r, says q r) :
+    ∀ {vs : List Talk} {f : Spec.Flow}, P.Honest says f vs
   | [], f => .nil f
   | v :: vs, f => by
     by_cases h : ∃ q k, f = .call q none k
     · obtain ⟨q,k,rfl⟩ := h
-      exact .call (fun _ => Q.says_alone none_ q _) fun _ _ => Honest.alone none_
+      exact .call (fun _ => true_ q _) fun _ _ => Honest.always true_
     · exact .over fun q k e => h ⟨q,k,e⟩
+
+theorem Package.Honest.alone {P Q : Package} (none_ : Q.peers = []) {vs : List Talk} {f : Spec.Flow} : P.Honest Q.says f vs :=
+  .always (Q.says_alone none_)
+
+theorem Package.Honest.mono {P : Package} {says says' : Says} (weaker : ∀ q r, says q r → says' q r) {f : Spec.Flow}
+    {vs : List Talk} (h : P.Honest says f vs) : P.Honest says' f vs := by
+  induction h with
+  | nil f => exact .nil f
+  | over ends => exact .over ends
+  | call here _ ih => exact .call (fun sends => weaker _ _ (here sends)) fun sends s => ih sends s
+
+/-- Every instruction of the ordinary machine except DELEGATECALL, which runs other code for our account. -/
+def ownOpcode (n : Nat) : Bool := World.Execution.Coverage.opcode n && n != 0xf4
+
+/-- Computed from the bytes alone. -/
+def Package.contained (P : Package) : Bool := World.Execution.Coverage.scan ownOpcode 0 P.runtime
 
 end Hence.Core

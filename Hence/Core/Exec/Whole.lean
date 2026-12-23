@@ -40,10 +40,14 @@ theorem Package.Checked.whole {P : Package} {init : Bytes} {need : Nat} (cert : 
   have one {Q : Child → Prop} (h : Q ⟨P.spec.name,P,init,need⟩) : ∀ C ∈ P.alone init need, Q C := fun C m => by
     rw [List.mem_singleton.mp m]; exact h
   refine Open.Certificate.guarantee ⟨by simp [Package.alone],one cert.frames,one built.constructor,one isolated,
-    one affordable,one endowed,one wire,one code,one ?_,one alone⟩ (one cert.steady)
-  intro x m
-  dsimp only at m
-  rw [childless] at m
-  cases m
+    one affordable,one endowed,one wire,one code,one ?_,one ?_,one (.inl alone)⟩ (one cert.steady)
+  · intro x m
+    dsimp only at m
+    rw [childless] at m
+    cases m
+  · intro x m
+    dsimp only at m
+    rw [alone] at m
+    cases m
 
 end Hence.Core
