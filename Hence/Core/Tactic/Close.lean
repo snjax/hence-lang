@@ -326,69 +326,10 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   set s
   return a
 
-/-- An integer combination: atoms with their factors, and the constant. -/
-partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
-  if let some n := lit? e then return (acc.1,acc.2 + k*n)
-  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
-  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
-  if let some (a,b) := bin? e ``HMul.hMul then
-    if let some n := lit? a then return combination b (k*n) acc
-    if let some n := lit? b then return combination a (k*n) acc
-  match acc.1.findIdx? (·.1 == e) with
-  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
-  | none => return (acc.1.push (e,k),acc.2)
-
-/-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
-a product or a quotient. Linear uses need no such help. -/
-def express (g : MVarId) : M (Option MVarId) := g.withContext do
-  let lctx ← getLCtx
-  let facts := (← get).facts
-  let props ← facts.mapM fun f => inferType f
-  let mut deep : ExprSet := {}
-  for p in props.push (← instantiateMVars (← g.getType)) do
-    deep := (linearAtoms p).fold (·.insert ·) deep
-  let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
-  let mut g := g
-  for p in props do
-    let some (a,b) := eq? p | continue
-    if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
-      (bin? b ``HSub.hSub).isNone then continue
-    let (terms,c) := combination b (-1) (combination a 1 (#[],0))
-    let terms := terms.filter (·.2 != 0)
-    let free := terms.filter fun (v,k) => k.natAbs = 1 && opaque? v &&
-      deep.any (fun e => e != v && (e.find? (· == v)).isSome) && !terms.any fun (e,_) => e != v && (e.find? (· == v)).isSome
-    let free := free.filter fun (v,_) => age v > 0
-    let some first := free[0]? | continue
-    let (v,k) := free.foldl (fun m x => if age m.1 < age x.1 then x else m) first
-    if (← get).defs.contains v then continue
-    -- `k*v + rest = 0`
-    let side (positive : Bool) : Option Expr := Id.run do
-      let mut out := none
-      let add (out : Option Expr) (e : Expr) := some (out.elim e (mkNatAdd · e))
-      for (e,n) in terms do
-        let n := -k*n
-        if e != v && decide (0 < n) == positive then
-          out := add out (if n.natAbs = 1 then e else mkNatMul (L n.natAbs) e)
-      let c := -k*c
-      if c != 0 && decide (0 < c) == positive then out := add out (L c.natAbs)
-      return out
-    let value := match side true, side false with
-      | some p, some n => mkNatSub p n
-      | some p, none => p
-      | none, _ => L 0
-    let atoms := linearAtoms p
-    let near := (facts.zip props).filter fun (_,q) => (linearAtoms q).any atoms.contains
-    if let some h ← omega? (near.toList.map (·.1)) (mkNatEq v value) then
-      let some g' ← learn g (mkNatEq v value) h | return none
-      g := g'
-  return some g
-
 /-- Normalizes facts again while the table still removes wraps. -/
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
   rebuild
   if fuel = 0 then return some g
-  let some g ← express g | return none
-  g.withContext do
   let facts := (← get).facts
   let mut g := g
   let mut changed := false
