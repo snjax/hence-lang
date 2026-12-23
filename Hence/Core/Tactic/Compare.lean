@@ -81,7 +81,7 @@ def multiplied (a b : Expr) : M (Option Expr) := do
     let vs := (collectFVars {} goal).fvarIds.foldl (·.insert ·) ({} : FVarIdSet)
     modify ({· with facts := s.facts.push h, focus := some vs})
     let facts := (← useful) ++ (← consequences 1)
-    let some p ← omega? facts.toList (mkConst ``False) | return none
+    let some p ← refute facts | return none
     return some (C ``Nat.le_of_not_lt #[b,a,← mkLambdaFVars #[h] p])
   let as := (← get).atoms
   set {s with atoms := as}
