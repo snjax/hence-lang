@@ -285,7 +285,7 @@ private def founded (root pkg init : Name) (need : Nat) : TermElabM Json := do
   let (``Package.Founded,#[p,i,n,x]) := info.type.getAppFnArgs | throwError "{root} is not an example"
   unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
     throwError "{root} is about another package"
-  audit root
+  audit root (again := true)
   let x ← evalAs Sample (.const ``Sample []) x
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("sender",x.sender)]
 
@@ -325,10 +325,7 @@ elab "core_report " name:ident : command => liftTermElabM do
   let source ← evalAs String (.const ``String []) sourceE
   let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
   audit root
-  let (native,rest) := (← collectAxioms root).toList.partition fun a =>
-    a.components.contains `_native && a.components.contains `native_decide
-  let mut (solved,logic) := (([] : List Name),([] : List Name))
-  for a in rest do if ← Tactic.Solver.justified a then solved := a :: solved else logic := a :: logic
+  let (logic,native,solved) ← Tactic.Trust.grounds root (again := true)
   let gate := base.map (·.gate)
   -- the method that upgrades calls the next code, which can refuse
   let gives := fun (title : String) => gate.any (·.signature == title)
