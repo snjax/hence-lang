@@ -16,7 +16,7 @@ nobody reaches a loop or a call. -/
 def Exec.Leaf.guarded (P : Package) (doors : List Nat) (l : Leaf) : Basis → Bool
   | .closed => l.owed.isNone && l.locked P doors
   | .void => true
-  | .table _ => l.minds P doors
+  | .table _ | .barred _ => l.minds P doors
 
 /-- The code is explored with its lock and its loops, and every path treats the
 lock well. Whatever it creates can be built under CREATE. -/
@@ -45,7 +45,7 @@ theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {p
     rw [lock.1]
     exact .inr ⟨lock.2,.inl fine⟩
   | void => exact .inl fine
-  | table L =>
+  | table L | barred L =>
     unfold Leaf.minds at lock
     unfold Leaf.Proved at fine
     refine .inr ?_

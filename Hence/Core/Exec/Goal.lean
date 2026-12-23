@@ -360,6 +360,39 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
     · rw [z]; exact first
     · exact known _ (Classical.not_not.mp fun no => fine ⟨z,no,once⟩)
 
+/-- What the path says about the tables at its start. It leaves out every place that the layout does not know. -/
+def Leaf.glimpse (P : Package) (l : Leaf) : Lowered :=
+  let parts := (l.terms.flatMap W.parts).eraseDups
+  let known (t : W) : Option Read := match l.read P t with
+    | .ok (some r) => if r.epoch = 0 then some r else none
+    | _ => none
+  ⟨parts.filterMap known,parts.filterMap (l.compare P),[],P.words,[]⟩
+
+theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) : (l.glimpse P).Holds σ s := by
+  have first : Stored P σ s 0 := h.stands
+  have wf : P.layout.WellFormed := by
+    simp only [Package.sane,Bool.and_eq_true] at sane
+    exact sane.1.1
+  refine ⟨fun r m => ?_,fun e m => ?_,fun t m => words_small (s := s) wf h.wf first m,nofun⟩
+  · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
+    split at ht
+    · next r' e =>
+      split at ht <;> cases ht
+      next z =>
+      unfold Leaf.read at e
+      split at e
+      · split at e
+        · contradiction
+        split at e <;> cases e
+        next at_ =>
+        dsimp only at z
+        subst z
+        exact read_den h first at_
+      · cases e
+    · cases ht
+  · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
+    exact compare_den sane h ht
+
 /-! ### Conditions of one method -/
 
 /-- The call as the specification sees it. -/

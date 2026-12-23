@@ -363,15 +363,16 @@ what a path does that it must not. -/
 def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
-    (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit)) :
-    TermElabM (Expr × Array Name) := do
+    (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
+    (known : Option (Name → Name → Exec.Leaf → Known) := none) : TermElabM (Expr × Array Name) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
+  let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
   let mut entries : Array Expr := #[]
   let mut names : Array Name := #[]
   -- every path with its table, if it has one
   let mut jobs : Array (TermElabM Outcome) := #[]
-  let mut found : Array (Expr × Option Expr) := #[]
+  let mut found : Array (Expr × Option Expr × Option Expr) := #[]
   for (l,j) in leaves.zipIdx do
     let at_ := s!"{label}, {kindName l} at pc {l.state.pc}"
     let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
@@ -390,13 +391,18 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
         m!"{at_}: needs {need} gas, but {claim} is claimed") :: debts
     let locked := l.held s.P doors
     let mut table : Option Expr := none
+    let mut seen : Option Expr := none
     unless locked && debts.isEmpty do
       match l.lower s.P with
-      | .error e => debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
+      | .error e =>
+        if debts.isEmpty && known.isSome then
+          seen := some (← define (tag "glimpse") (.const ``Exec.Lowered []) (toExpr (l.glimpse s.P)))
+        debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
       | .ok low => if debts.isEmpty then table := some (← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low))
-    found := found.push (leaf,table)
+    found := found.push (leaf,table,seen)
     let owed := debts
     let tables := table
+    let glimpse := seen
     jobs := jobs.push do
       let name := s!"{index}.{j}/{leaves.length} {at_}"
       say name
@@ -427,6 +433,12 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
             budget (part := 6) <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.void [])) (idle (tag "leaf"))
             out := {decls := ← proof, void := true}
           catch _ => setEnv base
+        -- a path that the invariants exclude can read places that the layout does not know
+        if let (false,some tables,some known) := (out.debts.isEmpty,glimpse,known) then
+          try
+            budget (part := 6) <| solve (tag "path") (← condition leaf (excluded tables)) (barred (known (tag "leaf") (tag "glimpse") l))
+            out := {decls := ← proof}
+          catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
       say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms"
@@ -447,10 +459,11 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
           if let some (.axiomInfo w) := (← getEnv).find? v.name then
             if v.type == w.type then continue
         admit d
-      let some (leaf,table) := found[i]? | throwError "a path was dropped"
-      let table := if out.void then .const ``Exec.Basis.void [] else match table with
-        | some t => basis t
-        | none => .const ``Exec.Basis.closed []
+      let some (leaf,table,glimpse) := found[i]? | throwError "a path was dropped"
+      let table := if out.void then .const ``Exec.Basis.void [] else match table,glimpse with
+        | some t, _ => basis t
+        | none, some t => excluded t
+        | none, none => .const ``Exec.Basis.closed []
       let e ← mkAppM ``Prod.mk #[leaf,table]
       lists.modify (·.push e)
   entries ← lists.get
@@ -538,6 +551,11 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit 
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch}
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
+        (match w with
+          | .method m | .receive m => some fun leaf low l => {
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
+          | _ => none)
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
   s.settle

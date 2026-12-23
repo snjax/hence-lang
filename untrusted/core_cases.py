@@ -13,7 +13,9 @@ reasons here. They are what the engine has to prove.
 Each edited source needs a call that it answers differently. Otherwise the old
 package could be right for the new source, and the control would be void. A
 refused source needs a call that breaks its invariants, unless it is no valid
-specification. The original must have no such call. If it relies on an invariant
+specification. The original must have no such call. An edited upgrade needs a state of
+the old version that it spoils: a line without a value, a broken invariant or another
+answer of a view. If the source relies on an invariant
 of a certified contract, "relies" in the case says so. The search respects stated
 assumptions by itself and compares them with the premises of the case.
 """
@@ -56,7 +58,10 @@ def read(case):
             path = Path(tmp) / "edited.hence"
             path.write_text(edited(joined(source), item))
             # No specification at all is the clearest refusal.
-            edits[item["name"]] = lean(path, refused=item["expect"] == "refused")
+            if item["expect"] == "upgrade":
+                edits[item["name"]] = lean("--version", path, refused=True)
+            else:
+                edits[item["name"]] = lean(path, refused=item["expect"] == "refused")
     spec = lean(source)
     premises = [dict(assumption=a["name"], method=a["method"], condition=a["condition"]) for a in spec["assumptions"]]
     need(premises == case.get("premises", []), f"{case['source']}: the specification assumes {json.dumps(premises)}")
@@ -106,33 +111,58 @@ def fails(spec, name, kind, call):
     return reach.play(spec, reach.entry(spec, name), reach.copy(call))[0][:2] == ("fail", kind)
 
 
+def subject(spec, goal):
+    """The specification whose states and methods show what a case claims."""
+    expect = goal["edit"] and goal["edit"]["expect"]
+    # A refused source is drawn on its own: its states need not fit the original.
+    return goal["other"] if expect == "refused" else goal["pair"][0]["spec"] if expect == "upgrade" else spec
+
+
 def shows(spec, goal, name, call):
     """Does this call show what a case claims?"""
     if goal["kind"]:
         return fails(spec, name, goal["kind"], call)
     if goal["edit"]["expect"] == "refused":
         return breaks(goal["other"], name, call)
+    if goal["edit"]["expect"] == "upgrade":
+        return reach.upgraded(goal["pair"][0], goal["other"], call) is not None
     return differs(spec, goal["other"], name, call, goal["edit"])
+
+
+def spoil(goal, draw, end):
+    """A state of the old version that the edited upgrade spoils, and a fault of the original one."""
+    old, new = goal["pair"]
+    while time.monotonic() < end:
+        state = draw.state()
+        if state is None:
+            continue
+        call = dict(state=state, ctx=dict(sender=0, self=reach.ME, value=0, balance=0, time=0), args=[], answers=[])
+        if fault := reach.upgraded(old, new, call):
+            return None, f"the upgrade: {fault} after {json.dumps(reach.pack(call))}"
+        if shows(None, goal, "upgrade", call):
+            return dict(method="upgrade", call=reach.pack(reach.shrink(old["spec"], "upgrade", call, lambda c: shows(None, goal, "upgrade", c)))), None
+    return None, None
 
 
 def search(job):
     """Look for a call that shows GOAL. Also return a call that breaks an invariant of the source, if one turns up."""
     spec, goal, clock, seconds, seed = job
-    # A refused source is drawn on its own: its states need not fit the original.
-    subject = goal["other"] if goal["edit"] and goal["edit"]["expect"] == "refused" else spec
-    draw = reach.Draw(subject, seed, clock, honest=goal["edit"] is not None, others=[goal["other"]] if goal["other"] else ())
+    source, other = subject(spec, goal), goal["other"]
+    if goal["pair"]:
+        return spoil(goal, reach.Draw(source, seed, clock, others=[other["spec"]]), time.monotonic() + seconds)
+    draw = reach.Draw(source, seed, clock, honest=goal["edit"] is not None, others=[other] if other else ())
     names = [goal["method"]] if goal["method"] else [
-        m["signature"] for m in (subject["constructor"], *filter(None, [subject["receive"]]), *subject["methods"])]
+        m["signature"] for m in (source["constructor"], *filter(None, [source["receive"]]), *source["methods"])]
     late, broken, end = {}, None, time.monotonic() + seconds
     while time.monotonic() < end:
         name = draw.rng.choice(names)
-        method = reach.entry(subject, name)
+        method = reach.entry(source, name)
         kept = late.setdefault(name, [])
         call = draw.change(method, draw.rng.choice(kept)) if kept and draw.rng.random() < .5 else draw.call(method)
         if call is None:
             continue
-        ended, asked = reach.play(subject, method, call, draw.reply, draw.guest)
-        if ended[0] == "stuck" and subject is spec:
+        ended, asked = reach.play(source, method, call, draw.reply, draw.guest)
+        if ended[0] == "stuck" and source is spec:
             broken = broken or f"{name}: {ended[1]} after {json.dumps(reach.pack(call))}"
         # Calls that get far are the best start for another one.
         if len(kept) < 40:
@@ -140,8 +170,8 @@ def search(job):
         elif ended[0] == "done" or asked:
             kept[draw.rng.randrange(40)] = call
         if shows(spec, goal, name, call):
-            call = reach.shrink(subject, name, call, lambda c: shows(spec, goal, name, c))
-            reach.play(subject, method, call)
+            call = reach.shrink(source, name, call, lambda c: shows(spec, goal, name, c))
+            reach.play(source, method, call)
             return dict(method=name, call=reach.pack(call)), broken
     return None, broken
 
@@ -151,14 +181,19 @@ def examine(case, known, seconds, pool, workers, seed):
     spec, listed, edits = read(case)
     clock, source, goals = case.get("clock"), case["source"], {}
     for name, kind in compare(case, listed):
-        goals[f"{name} fails for {kind}"] = dict(method=name, kind=kind, edit=None, other=None)
+        goals[f"{name} fails for {kind}"] = dict(method=name, kind=kind, edit=None, other=None, pair=None)
+    pair = None
+    if any(item["expect"] == "upgrade" for item in case["edits"]):
+        new = lean("--version", ROOT / source)
+        pair = lean("--version", ROOT / case["callees"][new["upgrade"]["from"]]), new
     for item in case["edits"]:
         if edits[item["name"]]:
-            goals[item["name"]] = dict(method=item.get("method"), kind=None, edit=item, other=edits[item["name"]])
+            goals[item["name"]] = dict(method=item.get("method"), kind=None, edit=item, other=edits[item["name"]],
+                                       pair=pair if item["expect"] == "upgrade" else None)
 
     def valid(goal, row):
-        call, subject = reach.unpack(row["call"]), goal["other"] if goal["edit"] and goal["edit"]["expect"] == "refused" else spec
-        return (goal["method"] in (None, row["method"]) and reach.allowed(subject, row["method"], call, clock)
+        call = reach.unpack(row["call"])
+        return (goal["method"] in (None, row["method"]) and reach.allowed(subject(spec, goal), row["method"], call, clock)
                 and shows(spec, goal, row["method"], call))
 
     found = {label: known[label] for label, goal in goals.items() if label in known and valid(goal, known[label])}

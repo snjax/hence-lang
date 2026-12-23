@@ -199,7 +199,8 @@ def load(path=MANIFEST):
             for expect in ("stale", "undeclared"):
                 need(any(e["expect"] == expect for e in case["edits"]), f"{case['source']}: no {expect} control")
             for item in case["edits"]:
-                need(item["expect"] in ("stale", "undeclared", "refused"), f"{item['name']}: unknown expectation")
+                need(item["expect"] in ("stale", "undeclared", "refused", "upgrade"), f"{item['name']}: unknown expectation")
+                need(item["expect"] != "upgrade" or others, f"{item['name']}: name the version that it replaces as a callee")
                 need(item["expect"] != "undeclared" or item["method"] in case["methods"],
                      f"{item['name']}: name the method that gets another revert")
                 edited(source, item)

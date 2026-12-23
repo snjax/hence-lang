@@ -558,7 +558,8 @@
             "pointsOf(address)": [],
             "totalPoints()": [],
             "bonus()": [],
-            "owner()": []
+            "owner()": [],
+            "upgradeTo(address)": ["require", "external-call", "static-write"]
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["spend"], "because": "The sum of the points falls, so it stays within the invariants"}
@@ -578,6 +579,7 @@
         },
         {
           "source": "examples/core/upgrade/SavingsV2.hence",
+          "callees": {"Savings": "examples/core/upgrade/Savings.hence"},
           "methods": {
             "constructor": ["require"],
             "grant(address,uint256)": ["require", "no-solution", "static-write"],
@@ -589,7 +591,8 @@
             "pointsOf(address)": [],
             "totalPoints()": [],
             "bonus()": [],
-            "owner()": []
+            "owner()": [],
+            "upgradeTo(address)": ["require", "static-write"]
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["spend"], "because": "The sum of the points falls, so it stays within the invariants"}
@@ -601,10 +604,16 @@
             "pointsOf(address)": 2100
           },
           "edits": [
-            {"name": "refuse to spend 7 points", "expect": "undeclared", "method": "spend(uint256)", "replace": ["external spend(points: UInt) {\n", "external spend(points: UInt) {\n    require points != 7\n"]},
+            {"name": "refuse to spend 7 points", "expect": "undeclared", "method": "spend(uint256)", "replace": ["    Member(caller).points -= points\n    supply = ?\n", "    require points != 7\n    Member(caller).points -= points\n    supply = ?\n"]},
             {"name": "show the bonus in basis points", "expect": "stale", "method": "bonus()", "replace": ["view bonus() = basisPoints / 100", "view bonus() = basisPoints"]},
             {"name": "let everybody take the contract over", "expect": "stale", "method": "accept()", "replace": ["caller == successor && caller != zero", "caller != zero"]},
-            {"name": "pass points without losing them", "expect": "refused", "replace": ["    Member(caller).points -= points\n    to.points += points\n", "    to.points += points\n"]}
+            {"name": "pass points without losing them", "expect": "refused", "replace": ["    Member(caller).points -= points\n    to.points += points\n", "    to.points += points\n"]},
+            {"name": "forget the points of all members", "expect": "upgrade", "replace": ["    Member.points = old.Member.points\n", "    Member.points = 0\n"]},
+            {"name": "swap the total and the bonus", "expect": "upgrade", "replace": ["    supply = old.total\n    basisPoints = 100 * old.percent\n", "    supply = 100 * old.percent\n    basisPoints = old.total\n"]},
+            {"name": "copy the bonus without the new unit", "expect": "upgrade", "replace": ["basisPoints = 100 * old.percent", "basisPoints = old.percent"]},
+            {"name": "start without a manager", "expect": "upgrade", "replace": ["    admin = old.manager\n", "    admin = zero\n"]},
+            {"name": "double the points of all members", "expect": "upgrade", "replace": ["    Member.points = old.Member.points\n", "    Member.points = 2 * old.Member.points\n"]},
+            {"name": "leave the start of a field open", "expect": "upgrade", "replace": ["    successor = zero\n  }\n  state", "  }\n  state"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }

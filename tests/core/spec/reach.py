@@ -6,6 +6,7 @@ the assumptions of the source. The
 search draws such calls at random, with a preference for limits, equal numbers
 and the constants of the source. It never proves that something is impossible.
 """
+import itertools
 from random import Random
 
 from simulate import Revert, Run, Stuck, World, accepts, bound, wire
@@ -367,6 +368,31 @@ def play(spec, method, call, reply=None, guest=None):
         end = "stuck", str(e)
     del call["answers"][len(run.asked):]
     return end, run.asked
+
+
+def upgraded(old, new, call):
+    """What goes wrong if the version NEW replaces OLD in the state of this call, or None. Both are versions as
+    `core_spec.lean --version` prints them."""
+    world, contract = World(), type("Contract", (), {})()
+    contract.spec, contract.state, contract.running = {**old["spec"], "upgradeable": old["upgradeable"]}, dict(call["state"]), False
+    contract.types = {t["name"]: t["value"] for t in old["spec"]["tables"]}
+    world.at[ME] = contract
+    sender = Run(world, contract, 0, ME, 0).eval(old["upgradeable"]["who"], [])
+    try:
+        world.upgrade(sender, ME, {**new["spec"], "upgrade": new["upgrade"]})
+    except Stuck as e:
+        return str(e)
+    known = {k for _, keys in call["state"] for k in keys} | {0, 1}
+    later = {m["signature"]: m for m in new["spec"]["methods"] if m["view"] and m["signature"] not in new["upgrade"]["except"]}
+    for m in old["spec"]["methods"]:
+        if m["view"] and m["signature"] in later:
+            tops = [min(bound(s["type"]) or WORD, wire(s) or WORD) for s in m["inputs"] for _ in range(s.get("count", 1))]
+            for args in itertools.islice(itertools.product(*(sorted(n for n in known if n < top) for top in tops)), 500):
+                ends = [play(spec, method, {**call, "state": state, "args": list(args), "answers": []})[0]
+                        for spec, method, state in ((old["spec"], m, call["state"]), (new["spec"], later[m["signature"]], world.at[ME].state))]
+                if ends[0][0] != ends[1][0] or ends[0][0] == "done" and ends[0][2] != ends[1][2]:
+                    return f"{m['signature']} changes for {list(args)}"
+    return None
 
 
 def allowed(spec, name, call, clock=None):

@@ -1849,6 +1849,16 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     let (other,agree) ← agree.intro `other
     cases_ k (← agree.tryClearMany #[other,free]) wf σ valid s later
 
+/-- A path that contradicts the invariants. -/
+def barred (k : Known) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
+  let some (g,_) ← prepare k (← g.tryClear free) path eqs | return
+  let g ← nameAtoms k.inputs k.start g wf σ
+  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
+  let some g ← entries k g (.fvar valid) | return
+  arith g
+
 /-- The words that the constraint of a solver is made of. No round changes them. -/
 private def coefficients (e : Expr) : Array Expr := Id.run do
   let mut out := #[]
