@@ -1825,7 +1825,7 @@ theorem Spec.create_table (formed : p.formed = true) (fine : p.Knows true (first
   simp only [Bool.and_eq_true,bne_iff_ne,ne_eq]
   constructor <;> intro e <;> rw [e] at this <;> exact this
 
-theorem Spec.typed_empty (formed : p.formed = true) : Typed p.tables State.empty := by
+theorem Spec.start_typed (formed : p.formed = true) : Typed p.tables State.empty := by
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
   exact fun t ht _ => formed.1.1.1 t ht
 
@@ -1842,7 +1842,7 @@ theorem Spec.enter_listed (formed : p.formed = true) (real : c.Real) {s : State}
 theorem Spec.create_listed (formed : p.formed = true) (real : c.Real) {args : List Nat} {why : Failure}
     (h : (p.create c args).CanFail p.tables why) :
     Listed p (Typed p.tables) p.reverts "constructor" p.creation true State.empty c args why :=
-  create_table formed (typed_knows true _) real (typed_empty formed) h
+  create_table formed (typed_knows true _) real (start_typed formed) h
 
 /-- The hypothesis of these theorems holds for everything the parser returns. -/
 theorem Spec.parse_formed {source : String} (h : parse source = .ok p) : p.formed = true := by
