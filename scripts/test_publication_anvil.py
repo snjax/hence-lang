@@ -228,9 +228,6 @@ def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None,
             assert address == predicted
             return address
 
-        if self_publish is not None:
-            check_self_writes(rpc, base, install_self(self_publish, False), invoke, read)
-
         catalog = json.loads((batch / "assumptions.json").read_text())
         peer = f"0x{1024:040x}"
         rpc.call("anvil_setCode", peer, "0x"+catalog["code"]["1024"])
@@ -245,13 +242,6 @@ def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None,
         print("Closed peer recorded 5 then 11. Both rejection paths preserved both states.")
 
         observer, _ = deploy(compile_observer())
-        if self_cache is not None:
-            account = install_self(self_cache, True)
-            assert read(account, "stored") == 0
-            receipt = rpc.send(base | invoke(observer, "checkSelf(address)", int(account, 16)))
-            check_self_reads(rpc, receipt, account)
-            assert read(account, "stored") == int(account, 16)
-            print("Self-call observed source, rejected stored and reacquired the lock in one transaction.")
         if cache is not None:
             costs = []
             for folder in (guard_cache, cache):
@@ -335,6 +325,19 @@ def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None,
                 costs.append(int(receipt["gasUsed"], 16))
             assert read(address, "settled") == 8
             print(folder.name, "deploy, record, settled", deployment, *costs)
+
+        # These deployments change sender nonces, hence addresses and the gas
+        # charged for their constructor arguments. Keep them after the comparisons.
+        if self_publish is not None:
+            check_self_writes(rpc, base, install_self(self_publish, False), invoke, read)
+
+        if self_cache is not None:
+            account = install_self(self_cache, True)
+            assert read(account, "stored") == 0
+            receipt = rpc.send(base | invoke(observer, "checkSelf(address)", int(account, 16)))
+            check_self_reads(rpc, receipt, account)
+            assert read(account, "stored") == int(account, 16)
+            print("Self-call observed source, rejected stored and reacquired the lock in one transaction.")
 
 
 if __name__ == "__main__":
