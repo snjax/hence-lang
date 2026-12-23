@@ -86,6 +86,40 @@ theorem or_apart {x y : Nat} (n : Nat) (h : x < 2^n) : x ||| y*2^n = x + y*2^n :
 theorem or_apart' {x y : Nat} (n : Nat) (h : x < 2^n) : y*2^n ||| x = x + y*2^n := by
   rw [Nat.or_comm]; exact or_apart n h
 
+/-- A disjunction with a field whose place `s..t` is empty. -/
+theorem or_free {x y : Nat} (s t : Nat) (st : s ≤ t) (hx : x/2^s % 2^(t-s) = 0) (hy : y < 2^t)
+    (low : y % 2^s = 0) : x ||| y = x + y := by
+  have pow : 2^t = 2^s*2^(t-s) := by rw [← Nat.pow_add,Nat.add_sub_cancel' st]
+  have ex : x = x%2^s + x/2^t*2^t := by
+    have a := Nat.mod_add_div x (2^s)
+    have b := Nat.mod_add_div (x/2^s) (2^(t-s))
+    rw [hx,Nat.zero_add,Nat.div_div_eq_div_mul,← pow] at b
+    have : 2^s*(x/2^s) = x/2^t*2^t := by
+      rw [← b,← Nat.mul_assoc,← pow,Nat.mul_comm]
+    omega
+  have ey : y = y/2^s*2^s := by have := Nat.div_add_mod y (2^s); rw [low,Nat.mul_comm] at this; omega
+  have small : x%2^s < 2^s := Nat.mod_lt _ (Nat.two_pow_pos s)
+  have small' : x%2^s < 2^t := Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) st)
+  have both : x%2^s + y < 2^t := by
+    have : x%2^s + y = x%2^s ||| y := by rw [ey]; exact (or_apart s small).symm
+    rw [this]; exact Nat.or_lt_two_pow small' hy
+  calc x ||| y = (x%2^s ||| x/2^t*2^t) ||| y := by rw [or_apart t small',← ex]
+    _ = (x%2^s ||| y) ||| x/2^t*2^t := by
+      rw [Nat.or_assoc,Nat.or_comm (x/2^t*2^t),← Nat.or_assoc]
+    _ = (x%2^s + y) + x/2^t*2^t := by
+      have : x%2^s ||| y = x%2^s + y := by
+        have := or_apart (x := x%2^s) (y := y/2^s) s small
+        rwa [← ey] at this
+      rw [this,or_apart t both]
+    _ = x + y := by omega
+
+theorem or_field {x y : Nat} (s t : Nat) (st : Nat.ble s t = true) (hx : x/2^s % 2^(t-s) = 0)
+    (hy : y*2^s < 2^t) : x ||| y*2^s = x + y*2^s :=
+  or_free s t (Nat.le_of_ble_eq_true st) hx hy (Nat.mul_mod_left y (2^s))
+theorem or_field' {x y : Nat} (s t : Nat) (st : Nat.ble s t = true) (hx : x/2^s % 2^(t-s) = 0)
+    (hy : y*2^s < 2^t) : y*2^s ||| x = x + y*2^s := by
+  rw [Nat.or_comm]; exact or_field s t st hx hy
+
 /-- Clearing the field of `b` bits at offset `s` of a word of `w` bits. -/
 theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :
     x &&& (2^w-1 - (2^b-1)*2^s) = x%2^s + x/2^(s+b)*2^(s+b) := by

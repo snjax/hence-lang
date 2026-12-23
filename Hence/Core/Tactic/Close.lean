@@ -359,10 +359,4 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
       solve g' splits
     run.run' {}
 
-elab "core_arith" : tactic => Elab.Tactic.withMainContext do
-  let g ← Elab.Tactic.getMainGoal
-  match ← prove g with
-  | none => Elab.Tactic.replaceMainGoal []
-  | some o => throwError "core_arith: {o.reason}\n{o.goal}"
-
 end Hence.Core.Tactic

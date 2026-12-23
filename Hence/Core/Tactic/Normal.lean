@@ -124,12 +124,16 @@ def step (e : Expr) : M (Option Simp.Result) := do
             (C ``and_hole #[a,L 256,L s,L w,lt,C ``Nat.le_of_ble_eq_true #[L (s+w),L 256,yes]]) (mkNatEq e r))
     return none
   if let some (a,b) := bin? e ``HOr.hOr then
-    for (n,x,y) in [(``or_apart,a,b),(``or_apart',b,a)] do
+    for (n,x,y) in [(``or_field,a,b),(``or_field',b,a)] do
       if let some (z,k) := bin? y ``HMul.hMul then
         if let some s := (lit? k).bind two then
-          if let some lt ← under x k then
+          let some (Y,q) ← hi y | continue
+          let t := Y.log2+1
+          let free := mkNatEq (mkNatMod (mkNatDiv x k) (L (2^(t-s)))) (L 0)
+          if let some h ← omega? (← get).facts.toList free then
             let r := mkNatAdd x y
-            return ← done r (← mkExpectedTypeHint (C n #[x,z,L s,lt]) (mkNatEq e r))
+            return ← done r (← mkExpectedTypeHint
+              (C n #[x,z,L s,L t,yes,h,C ``lt_of_hi #[L (2^t),y,L Y,q,yes]]) (mkNatEq e r))
     return none
   if let .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b := e then
     if t.isConstOf ``Nat then
