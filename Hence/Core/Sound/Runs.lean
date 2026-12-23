@@ -5,13 +5,12 @@ import Hence.Core.Sound.History
 Other code is abstract in `Open`. Here it is the modelled machine: any
 contracts of other people, CREATE at every depth, ordinary transactions and
 pauses between them. `Certificate.mined` says that a certificate covers all of
-this, and that the log names every contract that our code created from the
-initcode of a package. So the hypotheses of `Drift`, `Enters`, `Starts` and
+this, and that every contract that any code created from the initcode of a
+package is one of ours. So the hypotheses of `Drift`, `Enters`, `Starts` and
 `Opens` can be met.
 
 Outside of this machine are CREATE2, SELFDESTRUCT and precompiles. `Steps`
-allows for them, but nothing here shows it. If other code creates a contract
-from the initcode of a package, it counts as other code here. -/
+allows for them, but nothing here shows it. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -145,15 +144,17 @@ theorem Later.enter (h : step p = .enter t) : Later p.journal t.entry ∧ Later 
 omit H in
 theorem Later.depth (n : Nat) : Later j {j with depth := n} := ⟨rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,fun _ _ => rfl⟩
 
-/-- The machine with CREATE at every depth. All that it hashes is in `asked`. -/
-inductive Runs (asked : List Bytes) : State → Process → Outcome → Prop
+/-- The machine with CREATE at every depth. All that it hashes is in `asked`. The list has every
+    creation by any code, except in calls that failed. -/
+inductive Runs (asked : List Bytes) : State → Process → Outcome → List Talk → Prop
   | halt {entry : State} {p : Process} {e : Exit} {left : Nat} (act : LocalCreate.step p = .halt e left) :
-      Runs asked entry p (close entry p e left)
-  | next {entry : State} {p q : Process} {a : Outcome} (act : LocalCreate.step p = .next q)
-      (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) (rest : Runs asked entry q a) : Runs asked entry p a
-  | enter {entry : State} {p : Process} {t : Call} {a b : Outcome} (act : LocalCreate.step p = .enter t)
-      (child : Runs asked t.entry (start t.entry t.child) b) (rest : Runs asked entry (resume t b) a) :
-      Runs asked entry p a
+      Runs asked entry p (close entry p e left) []
+  | next {entry : State} {p q : Process} {a : Outcome} {ms : List Talk} (act : LocalCreate.step p = .next q)
+      (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) (rest : Runs asked entry q a ms) :
+      Runs asked entry p a (note p q ++ ms)
+  | enter {entry : State} {p : Process} {t : Call} {a b : Outcome} {ms ms' : List Talk} (act : LocalCreate.step p = .enter t)
+      (child : Runs asked t.entry (start t.entry t.child) b ms) (rest : Runs asked entry (resume t b) a ms') :
+      Runs asked entry p a ((if b.exit.success = true then ms else []) ++ ms')
 
 /-- The end of a run. -/
 structure Ending (entry : State) (p : Process) (a : Outcome) : Prop where
@@ -181,7 +182,7 @@ theorem Ending.answer (x : Ending t.entry (start t.entry t.child) b) (act : step
       shape ▸ paused.trans (.depth _),nofun⟩
     rw [same]; exact enter_sized act sized
 
-theorem Runs.ending (run : Runs asked entry p a) (fit : Fit p) (sized : Sized p.journal) : Ending entry p a := by
+theorem Runs.ending {ms : List Talk} (run : Runs asked entry p a ms) (fit : Fit p) (sized : Sized p.journal) : Ending entry p a := by
   induction run with
   | @halt entry p e left act =>
     have ⟨gas,size⟩ := top_ends fit act
@@ -222,21 +223,37 @@ structure Proper (r : Ours) (p : Process) : Prop where
     package. `vs` are the calls and creations of the frame. -/
 def Names (cs : List Child) (l : List Deed) (vs : List Talk) : Prop :=
   ∀ p q, ⟨p,.created q⟩ ∈ vs → (∃ C args value, Adopts cs p q C args value) →
-    raised p q = .failed ∨ q.journal.ledger.code (Talk.mk p (.created q)).fresh ≠ [] →
     ∃ C args value, .child C args value ⟨p,.created q⟩ ∈ l
 
 /-- The same for all frames of our code in a log. -/
 def Complete (cs : List Child) (l : List Deed) : Prop := ∀ v, .visit v ∈ l → Names cs l v.talks
 
+/-- Every contract that one of these creations made from the initcode of a package is one of ours. -/
+def Born (cs : List Child) (ms : List Talk) (s : Ours) : Prop :=
+  ∀ p q, ⟨p,.created q⟩ ∈ ms → (∃ C args value, Adopts cs p q C args value) → raised p q ≠ .failed →
+    ∃ C args value, Adopts cs p q C args value ∧ ((Talk.mk p (.created q)).fresh,C) ∈ s
+
+omit H in
+theorem Born.more {ms : List Talk} {s u : Ours} (h : Born cs ms s) (sub : ∀ x ∈ s, x ∈ u) : Born cs ms u :=
+  fun p q m x made => have ⟨C,args,value,adopts,m⟩ := h p q m x made; ⟨C,args,value,adopts,sub _ m⟩
+
+omit H in
+theorem Born.append {ms ms' : List Talk} {s : Ours} (x : Born cs ms s) (y : Born cs ms' s) : Born cs (ms ++ ms') s :=
+  fun p q m => (List.mem_append.mp m).elim (x p q) (y p q)
+
+omit H in
+theorem Born.nil {s : Ours} : Born cs [] s := fun _ _ m => absurd m List.not_mem_nil
+
 /-- New contracts of ours stand where there was no code. -/
-structure Grown (r : Ours) (j : State) (s : Ours) (a : Outcome) : Prop where
+structure Grown (cs : List Child) (r : Ours) (j : State) (ms : List Talk) (s : Ours) (a : Outcome) : Prop where
   fresh : ∀ c C, (c,C) ∈ s → (c,C) ∈ r ∨ j.ledger.code c = []
   solid : a.exit.success = true → Solid s a.pending
   kept : ∀ c C, (c,C) ∈ r → (c,C) ∈ s
+  born : a.exit.success = true → Born cs ms s
 
 omit H in
-theorem Names.more {vs : List Talk} (h : Names cs l vs) (sub : ∀ d ∈ l, d ∈ l') : Names cs l' vs := fun p q m x y =>
-  have ⟨C,args,value,m⟩ := h p q m x y
+theorem Names.more {vs : List Talk} (h : Names cs l vs) (sub : ∀ d ∈ l, d ∈ l') : Names cs l' vs := fun p q m x =>
+  have ⟨C,args,value,m⟩ := h p q m x
   ⟨C,args,value,sub _ m⟩
 
 omit H in
@@ -304,17 +321,18 @@ theorem Later.drift (x : Later p.journal k) (sized : Sized k)
   .same alike x.time x.ether x.warm sized
 
 /-- What is claimed about the rest of a frame. -/
-structure Explains (cs : List Child) (asked : List Bytes) (entry : State) (p : Process) (a : Outcome) (r : Ours) : Prop where
-  own : ∀ C, (p.env.owner,C) ∈ r → ∃ l vs x s, Own cs asked entry r p l vs x a s ∧ Grown r p.journal s a ∧
+structure Explains (cs : List Child) (asked : List Bytes) (entry : State) (p : Process) (a : Outcome) (ms : List Talk)
+    (r : Ours) : Prop where
+  own : ∀ C, (p.env.owner,C) ∈ r → ∃ l vs x s, Own cs asked entry r p l vs x a s ∧ Grown cs r p.journal ms s a ∧
     Complete cs l ∧ Names cs l vs
   other : (∀ C, (p.env.owner,C) ∉ r) → ∃ l w, Steps cs asked p.env.readOnly ⟨p.journal,r⟩ l w ∧
-    (a.exit.success = true → a.pending = w.state) ∧ Grown r p.journal w.ours a ∧ Complete cs l
+    (a.exit.success = true → a.pending = w.state) ∧ Grown cs r p.journal ms w.ours a ∧ Complete cs l
 
 theorem Explains.halt {e : Exit} {left : Nat} (solid : Solid r p.journal) (act : LocalCreate.step p = .halt e left) :
-    Explains cs asked entry p (close entry p e left) r := by
-  have grown : Grown r p.journal r (close entry p e left) := ⟨fun _ _ m => .inl m,fun ok => by
+    Explains cs asked entry p (close entry p e left) [] r := by
+  have grown : Grown cs r p.journal [] r (close entry p e left) := ⟨fun _ _ m => .inl m,fun ok => by
     have ok : e.success = true := ok
-    rw [close,ite_eq_left ok]; exact solid,fun _ _ m => m⟩
+    rw [close,ite_eq_left ok]; exact solid,fun _ _ m => m,fun _ => .nil⟩
   exact ⟨fun C _ => ⟨[],[],true,r,.halt act,grown,.nil,fun _ _ m => absurd m List.not_mem_nil⟩,fun _ =>
     ⟨[],⟨p.journal,r⟩,.done _,fun ok => by
       have ok : e.success = true := ok
@@ -333,70 +351,221 @@ omit H in
 theorem Later.empty (x : Later j k) {c : Address} (h : k.ledger.code c = []) : j.ledger.code c = [] :=
   Decidable.not_not.mp fun ne => ne (by rw [← x.codes c ne]; exact h)
 
-attribute [local irreducible] EVM.Create.address in
-theorem Explains.next (solid : Solid r p.journal) (proper : Proper r p) (sized : Sized q.journal)
+/- The address is a concrete Keccak hash. Nothing here depends on its value. -/
+attribute [local irreducible] EVM.Create.address
+
+omit H in
+/-- The world of an order that does the same as a CREATE. -/
+theorem site_later (sized : Sized p.journal) : Later p.journal (Talk.mk p (.created q)).site ∧
+    Sized (Talk.mk p (.created q)).site ∧ ∀ c, c ≠ p.env.owner → c ≠ (Talk.mk p (.created q)).fresh →
+      account c (Talk.mk p (.created q)).site = account c p.journal := by
+  refine ⟨⟨rfl,Nat.le_refl _,⟨fun a h => ?_,fun _ _ h => h⟩,fun _ _ => rfl⟩,sized,fun c foreign other => ?_⟩
+  · unfold Talk.site LocalCreate.attempt Journal.touch
+    dsimp only
+    rw [h,Bool.or_true]
+  · unfold account Talk.site LocalCreate.attempt
+    simp only [ite_eq_right foreign,ite_eq_right other]
+    rfl
+
+/-- A CREATE with the initcode of a package that did not fail. The new contract has code, and a
+    transaction makes the same one. -/
+theorem Adopts.made (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked) {D : Child} {args : List Nat}
+    {value : Nat} (adopts : Adopts cs p q D args value) (act : LocalCreate.step p = .next q)
+    (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) (fit : Fit p)
+    (ticks : ∀ C ∈ cs, C.package.Ticks (blockTime p.journal)) (alive : p.journal.ledger.code p.env.owner ≠ [])
+    (made : raised p q ≠ .failed) :
+    q.journal.ledger.code (Talk.mk p (.created q)).fresh ≠ [] ∧ p.env.readOnly = false ∧
+      ∃ o : Order, o.world = (Talk.mk p (.created q)).site ∧ o.me = (Talk.mk p (.created q)).fresh ∧ o.args = args ∧
+        o.Lawful ∧ (∀ b ∈ (birthGame o (D.package.initcode D.init o)).asked H, b ∈ asked) ∧
+        birth o (D.package.initcode D.init o) = some (.created q.journal) := by
+  obtain ⟨raises,_,same⟩ := (cert.creation D adopts.known).raises (cert.isolated D adopts.known)
+    (fun h => safe (wider (le_width adopts.known) h)) fit alive rfl adopts.clean adopts.odd
+    adopts.creates act adopts.makes adopts.args (ticks D adopts.known) asks (name := "")
+  refine ⟨?_,same made⟩
+  have made : (Talk.mk p (.created q)).reply (.create "" D.package.spec.creation.inputs args value) ≠ .failed := made
+  revert raises made
+  generalize (Talk.mk p (.created q)).reply (.create "" D.package.spec.creation.inputs args value) = answer
+  intro raises made
+  cases raises with
+  | barred | short | failed => exact absurd rfl made
+  | done r flow ready =>
+    change (account _ (Talk.mk p (.created q)).after).code ≠ []
+    rw [ready.code]; exact cert.code D adopts.known
+
+/-- Whoever executes an instruction has code. -/
+theorem Proper.living (h : Proper r p) (act : LocalCreate.step p = .next q) : p.journal.ledger.code p.env.owner ≠ [] :=
+  h.alive.resolve_right fun none_ => by
+    obtain ⟨e,left,stop⟩ := empty_halts none_
+    rw [stop] at act; contradiction
+
+/-! How our contracts become more, one step at a time. -/
+
+theorem Grown.adopt {ms : List Talk} {s : Ours} {D : Child} {args : List Nat} {value : Nat} (adopts : Adopts cs p q D args value)
+    (act : LocalCreate.step p = .next q) (made : raised p q ≠ .failed)
+    (grown : Grown cs (((Talk.mk p (.created q)).fresh,D) :: r) q.journal ms s a) :
+    Grown cs r p.journal (note p q ++ ms) s a := by
+  have empty := raised_empty adopts.creates act made
+  refine ⟨fun c E h => ?_,grown.solid,fun c E h => grown.kept c E (List.mem_cons_of_mem _ h),fun ok => ?_⟩
+  · rcases grown.fresh c E h with h | h
+    · rcases List.mem_cons.mp h with e | h
+      · cases e; exact .inr empty
+      · exact .inl h
+    · exact .inr ((Later.next act).empty h)
+  · refine .append (fun p' q' m _ _ => ?_) (grown.born ok)
+    obtain ⟨rfl,rfl⟩ := note_created m
+    exact ⟨D,args,value,adopts,grown.kept _ _ (List.mem_cons_self ..)⟩
+
+theorem Grown.plain {ms : List Talk} {s : Ours} (act : LocalCreate.step p = .next q)
+    (none_ : (∃ D args value, Adopts cs p q D args value) → raised p q = .failed)
+    (grown : Grown cs r q.journal ms s a) : Grown cs r p.journal (note p q ++ ms) s a :=
+  ⟨fun c E h => (grown.fresh c E h).imp_right (Later.next act).empty,grown.solid,grown.kept,fun ok =>
+    .append (fun p' q' m x made => by
+      obtain ⟨rfl,rfl⟩ := note_created m
+      exact absurd (none_ x) made) (grown.born ok)⟩
+
+theorem Grown.call {ms ms' : List Talk} {s u : Ours} (act : step p = .enter t)
+    (later : Later p.journal (resume t b).journal) (grown : Grown cs r t.entry ms s b)
+    (more : Grown cs (if b.exit.success = true then s else r) (resume t b).journal ms' u a) :
+    Grown cs r p.journal ((if b.exit.success = true then ms else []) ++ ms') u a := by
+  have code := child_code act
+  refine ⟨fun c C m => ?_,more.solid,fun c C m => more.kept c C (by
+    split
+    · exact grown.kept c C m
+    · exact m),fun ok => .append ?_ (more.born ok)⟩
+  · rcases more.fresh c C m with m | e
+    · split at m
+      · exact (grown.fresh c C m).imp_right fun e => by rw [← code]; exact e
+      · exact .inl m
+    · exact .inr (later.empty e)
+  · split
+    next good =>
+      refine (grown.born good).more fun x m => more.kept x.1 x.2 ?_
+      rw [ite_eq_left good]; exact m
+    · exact .nil
+
+omit H in
+/-- Our contracts have code after a call. -/
+theorem Grown.after {ms : List Talk} {s : Ours} (solid : Solid r p.journal) (later : Later p.journal (resume t b).journal)
+    (back : b.exit.success = true → Later b.pending (resume t b).journal) (grown : Grown cs r t.entry ms s b) :
+    Solid (if b.exit.success = true then s else r) (resume t b).journal := fun c C m => by
+  split at m
+  next ok => exact (grown.solid ok).later (back ok) c C m
+  · exact solid.later later c C m
+
+/-- Some contracts of ours fit any run, also one that no history of ours explains. -/
+theorem Runs.grown {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked)
+    (run : Runs asked entry p a ms) : ∀ r, Fit p → Sized p.journal → (∀ C ∈ cs, C.package.Ticks (blockTime p.journal)) →
+      Solid r p.journal → Proper [] p → ∃ s, Grown cs r p.journal ms s a := by
+  induction run with
+  | @halt entry p e left act =>
+    refine fun r _ _ _ solid _ => ⟨r,fun _ _ m => .inl m,fun ok => ?_,fun _ _ m => m,fun _ => .nil⟩
+    have ok : e.success = true := ok
+    rw [close,ite_eq_left ok]; exact solid
+  | @next entry p q a ms act asks _ ih =>
+    intro r fit sized ticks solid proper
+    have later := Later.next act
+    have go := fun r solid => ih r (top_fit fit act) (top_sized act sized) (by rw [later.time]; exact ticks) solid (proper.next act)
+    by_cases ours : (∃ D args value, Adopts cs p q D args value) ∧ raised p q ≠ .failed
+    · obtain ⟨⟨D,args,value,adopts⟩,made⟩ := ours
+      obtain ⟨s,grown⟩ := go (((Talk.mk p (.created q)).fresh,D) :: r) fun c E h => by
+        rcases List.mem_cons.mp h with e | h
+        · cases e; exact (adopts.made cert safe act asks fit ticks (proper.living act) made).1
+        · exact solid.later later c E h
+      exact ⟨s,grown.adopt adopts act made⟩
+    · obtain ⟨s,grown⟩ := go r (solid.later later)
+      exact ⟨s,grown.plain act fun x => Decidable.not_not.mp fun made => ours ⟨x,made⟩⟩
+  | enter act one _ inner outer =>
+    intro r fit sized ticks solid proper
+    have go := top_enter act
+    have ended := one.ending (fit.enter go).start (enter_sized go sized)
+    have ⟨fit',sized',later,back⟩ := ended.answer go fit sized
+    have ⟨inside,_⟩ := Later.enter go
+    obtain ⟨s,grown⟩ := inner r (fit.enter go).start (enter_sized go sized) (fun C h => Eq.mpr (congrArg C.package.Ticks inside.time) (ticks C h))
+      (solid.later inside) (proper.start act fun _ m => absurd m List.not_mem_nil)
+    obtain ⟨u,more⟩ := outer _ fit' sized' (by rw [later.time]; exact ticks) (grown.after solid later back) (proper.resume act later)
+    exact ⟨u,grown.call go later more⟩
+
+theorem Explains.next {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked) (fit : Fit p)
+    (ticks : ∀ C ∈ cs, C.package.Ticks (blockTime p.journal))
+    (solid : Solid r p.journal) (proper : Proper r p) (sized : Sized p.journal)
     (act : LocalCreate.step p = .next q) (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
-    (rest : ∀ r, Solid r q.journal → Proper r q → Explains cs asked entry q a r) : Explains cs asked entry p a r := by
+    (rest : ∀ r, Solid r q.journal → Proper r q → Explains cs asked entry q a ms r) :
+    Explains cs asked entry p a (note p q ++ ms) r := by
   have later := Later.next act
   have proper' := proper.next act
   have owner := (top_stays act).1
+  have alive := proper.living act
+  -- With a new contract of ours the rest goes on as before.
+  have after {D : Child} {args : List Nat} {value : Nat} (adopts : Adopts cs p q D args value) (made : raised p q ≠ .failed) :
+      Explains cs asked entry q a ms (((Talk.mk p (.created q)).fresh,D) :: r) := by
+    refine rest _ (fun c E h => ?_) (proper'.grow (k := p.journal) (by rw [owner]; exact alive) fun c E h => ?_)
+    · rcases List.mem_cons.mp h with e | h
+      · cases e; exact (adopts.made cert safe act asks fit ticks alive made).1
+      · exact solid.later later c E h
+    · rcases List.mem_cons.mp h with e | h
+      · cases e; exact .inr (raised_empty adopts.creates act made)
+      · exact .inl h
   constructor
   · intro C m
     have m' : (q.env.owner,C) ∈ r := owner ▸ m
-    by_cases ours : (∃ D args value, Adopts cs p q D args value) ∧
-        (raised p q = .failed ∨ q.journal.ledger.code (Talk.mk p (.created q)).fresh ≠ [])
-    · obtain ⟨⟨D,args,value,adopts⟩,made⟩ := ours
-      have empty (ne : raised p q ≠ .failed) := raised_empty adopts.creates act ne
-      have fresh (c E) (h : (c,E) ∈ if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) :
-          (c,E) ∈ r ∨ p.journal.ledger.code c = [] := by
-        split at h
-        · exact .inl h
-        next ne =>
-          rcases List.mem_cons.mp h with e | h
-          · cases e; exact .inr (empty ne)
-          · exact .inl h
-      obtain ⟨l,vs,x,s,run,grown,full,names⟩ := (rest _ (fun c E h => by
-          split at h
-          · exact solid.later later c E h
-          next ne =>
-            rcases List.mem_cons.mp h with e | h
-            · cases e; exact made.resolve_left ne
-            · exact solid.later later c E h)
-        (proper'.grow (k := p.journal) (by rw [owner]; exact solid _ C m) fresh)).own C (by
-          split
-          · exact m'
-          · exact List.mem_cons_of_mem _ m')
-      refine ⟨_,_,x,s,.adopt adopts act asks run,⟨fun c E h => ?_,grown.solid,fun c E h => grown.kept c E (by
+    by_cases ours : ∃ D args value, Adopts cs p q D args value
+    · obtain ⟨D,args,value,adopts⟩ := ours
+      obtain ⟨l,vs,x,s,run,grown,full,names⟩ : ∃ l vs x s, Own cs asked entry
+          (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q l vs x a s ∧
+          Grown cs r p.journal (note p q ++ ms) s a ∧ Complete cs l ∧ Names cs l vs := by
         split
-        · exact h
-        · exact List.mem_cons_of_mem _ h)⟩,fun v h => ?_,fun p' q' h a b => ?_⟩
-      · rcases grown.fresh c E h with h | h
-        · exact fresh c E h
-        · exact .inr (later.empty h)
+        next failed =>
+          obtain ⟨l,vs,x,s,run,grown,more⟩ := (rest r (solid.later later) proper').own C m'
+          exact ⟨l,vs,x,s,run,grown.plain act fun _ => failed,more⟩
+        next made =>
+          obtain ⟨l,vs,x,s,run,grown,more⟩ := (after adopts made).own C (List.mem_cons_of_mem _ m')
+          exact ⟨l,vs,x,s,run,grown.adopt adopts act made,more⟩
+      refine ⟨_,_,x,s,.adopt adopts act asks run,grown,fun v h => ?_,fun p' q' h a => ?_⟩
       · rcases List.mem_cons.mp h with h | h
         · cases h
         · exact (full v h).more fun _ => List.mem_cons_of_mem _
       · rcases List.mem_append.mp h with h | h
         · obtain ⟨rfl,rfl⟩ := note_created h
           exact ⟨D,args,value,List.mem_cons_self ..⟩
-        · exact (names.more fun _ => List.mem_cons_of_mem _) p' q' h a b
+        · exact (names.more fun _ => List.mem_cons_of_mem _) p' q' h a
     · obtain ⟨l,vs,x,s,run,grown,full,names⟩ := (rest r (solid.later later) proper').own C m'
-      refine ⟨_,_,x,s,.next act asks run,⟨fun c E h => (grown.fresh c E h).imp_right later.empty,grown.solid,grown.kept⟩,full,
-        fun p' q' h a b => ?_⟩
+      refine ⟨_,_,x,s,.next act asks run,grown.plain act fun x => absurd x ours,full,fun p' q' h a => ?_⟩
       rcases List.mem_append.mp h with h | h
       · obtain ⟨rfl,rfl⟩ := note_created h
-        exact absurd ⟨a,b⟩ ours
-      · exact names p' q' h a b
+        exact absurd a ours
+      · exact names p' q' h a
   · intro out
-    obtain ⟨l,w,steps,ends,grown,full⟩ := (rest r (solid.later later) proper').other (owner ▸ out)
-    exact ⟨l,w,.drift (later.drift sized fun c C m => (top_foreign (fun e => out C (e ▸ m)) (solid c C m) act).1)
-      (steps.lower fun ro => (still_next ro act).1),ends,
-      ⟨fun c E h => (grown.fresh c E h).imp_right later.empty,grown.solid,grown.kept⟩,full⟩
+    by_cases ours : (∃ D args value, Adopts cs p q D args value) ∧ raised p q ≠ .failed
+    · -- Other code creates one of our contracts.
+      obtain ⟨⟨D,args,value,adopts⟩,made⟩ := ours
+      obtain ⟨_,writes,o,world,me,args_,lawful,asks',born⟩ := adopts.made cert safe act asks fit ticks alive made
+      have empty := raised_empty adopts.creates act made
+      obtain ⟨before,sized',alike⟩ := site_later (q := q) sized
+      obtain ⟨l,w,steps,ends,grown,full⟩ := (after adopts made).other fun C m => by
+        rw [owner] at m
+        rcases List.mem_cons.mp m with e | m
+        · exact alive ((Prod.mk.inj e).1 ▸ empty)
+        · exact out C m
+      refine ⟨_,w,.create (C := D) (o := o) ⟨adopts.known,writes,?_,lawful,args_ ▸ adopts.args⟩ asks' (l := l) ?_,ends,
+        grown.adopt adopts act made,fun v h => ?_⟩
+      · rw [world]
+        exact before.drift sized' fun c C m => alike c (fun e => out C (e ▸ m)) fun e => solid c C m (e ▸ empty)
+      · rw [born]
+        change Steps cs asked _ ⟨q.journal,(o.me,D) :: r⟩ l w
+        rw [me]
+        exact steps.lower fun ro => (still_next ro act).1
+      · rcases List.mem_cons.mp h with h | h
+        · cases h
+        · exact (full v h).more fun _ => List.mem_cons_of_mem _
+    · obtain ⟨l,w,steps,ends,grown,full⟩ := (rest r (solid.later later) proper').other (owner ▸ out)
+      exact ⟨l,w,.drift (later.drift (top_sized act sized) fun c C m => (top_foreign (fun e => out C (e ▸ m)) (solid c C m) act).1)
+        (steps.lower fun ro => (still_next ro act).1),ends,
+        grown.plain act fun x => Decidable.not_not.mp fun made => ours ⟨x,made⟩,full⟩
 
 /-- A frame as a whole. -/
-theorem Explains.called (x : Explains cs asked j (start j f) a r) (fin : Ending j (start j f) a)
+theorem Explains.called {ms : List Talk} (x : Explains cs asked j (start j f) a ms r) (fin : Ending j (start j f) a)
     (routed : ∀ C, (f.owner,C) ∈ r → f.codeAt = f.owner) :
-    ∃ l s, Called cs asked r j f l a s ∧ Grown r j s a ∧ Complete cs l := by
+    ∃ l s, Called cs asked r j f l a s ∧ Grown cs r j ms s a ∧ Complete cs l := by
   by_cases ours : ∃ C, (f.owner,C) ∈ r
   · obtain ⟨C,m⟩ := ours
     obtain ⟨l,vs,x,s,run,grown,full,names⟩ := x.own C m
@@ -433,11 +602,12 @@ theorem resume_alike (act : step p = .enter t) {c : Address} (foreign : p.env.ow
     account c (resume t b).journal = if b.exit.success = true then account c b.pending else account c p.journal := by
   rw [account_resume,(foreign_enter foreign act).2.2.1]
 
-theorem Explains.enter (solid : Solid r p.journal) (proper : Proper r p) (fit : Fit p) (sized : Sized p.journal)
-    (act : LocalCreate.step p = .enter t) (fin : Ending entry p a) (ended : Ending t.entry (start t.entry t.child) b)
-    (child : ∀ r, Solid r t.entry → Proper r (start t.entry t.child) → Explains cs asked t.entry (start t.entry t.child) b r)
-    (rest : ∀ r, Solid r (resume t b).journal → Proper r (resume t b) → Explains cs asked entry (resume t b) a r) :
-    Explains cs asked entry p a r := by
+theorem Explains.enter {ms ms' : List Talk} (solid : Solid r p.journal) (proper : Proper r p) (fit : Fit p) (sized : Sized p.journal)
+    (act : LocalCreate.step p = .enter t)
+    (any : ∃ s, Grown cs r p.journal ((if b.exit.success = true then ms else []) ++ ms') s a) (ended : Ending t.entry (start t.entry t.child) b)
+    (child : ∀ r, Solid r t.entry → Proper r (start t.entry t.child) → Explains cs asked t.entry (start t.entry t.child) b ms r)
+    (rest : ∀ r, Solid r (resume t b).journal → Proper r (resume t b) → Explains cs asked entry (resume t b) a ms' r) :
+    Explains cs asked entry p a ((if b.exit.success = true then ms else []) ++ ms') r := by
   have go := top_enter act
   have ⟨inside,paused⟩ := Later.enter go
   have ⟨_,sized',later,back⟩ := ended.answer go fit sized
@@ -445,33 +615,19 @@ theorem Explains.enter (solid : Solid r p.journal) (proper : Proper r p) (fit : 
   have code := child_code go
   have alive := proper.solid act
   -- The contracts after the call, and what the rest of the frame does with them.
-  have after {s : Ours} (grown : Grown r t.entry s b) :
-      Explains cs asked entry (resume t b) a (if b.exit.success = true then s else r) := by
-    refine rest _ (fun c C m => ?_) ((proper.resume act later).grow (k := p.journal) (by rw [owner]; exact alive)
+  have after {s : Ours} (grown : Grown cs r t.entry ms s b) :
+      Explains cs asked entry (resume t b) a ms' (if b.exit.success = true then s else r) := by
+    refine rest _ (grown.after solid later back) ((proper.resume act later).grow (k := p.journal) (by rw [owner]; exact alive)
       fun c C m => ?_)
-    · split at m
-      next ok => exact (grown.solid ok).later (back ok) c C m
-      · exact solid.later later c C m
-    · split at m
-      · exact (grown.fresh c C m).imp_right fun e => by rw [← code]; exact e
-      · exact .inl m
-  have both {s u : Ours} (grown : Grown r t.entry s b)
-      (more : Grown (if b.exit.success = true then s else r) (resume t b).journal u a) : Grown r p.journal u a := by
-    refine ⟨fun c C m => ?_,more.solid,fun c C m => more.kept c C (by
-      split
-      · exact grown.kept c C m
-      · exact m)⟩
-    rcases more.fresh c C m with m | e
-    · split at m
-      · exact (grown.fresh c C m).imp_right fun e => by rw [← code]; exact e
-      · exact .inl m
-    · exact .inr (later.empty e)
+    split at m
+    · exact (grown.fresh c C m).imp_right fun e => by rw [← code]; exact e
+    · exact .inl m
   constructor
   · intro C m
     by_cases bad : ∃ D, (t.child.owner,D) ∈ r ∧ t.child.codeAt ≠ t.child.owner
     · obtain ⟨D,ours,bad⟩ := bad
-      exact ⟨[],[],false,r,.lost (.inr ⟨t,D,act,ours,bad⟩) a,⟨fun _ _ m => .inl m,fun ok => solid.later (fin.good ok).1,fun _ _ m => m⟩,
-        .nil,fun _ _ m => absurd m List.not_mem_nil⟩
+      obtain ⟨s,grown⟩ := any
+      exact ⟨[],[],false,s,.lost (.inr ⟨t,D,act,ours,bad⟩) a,grown,.nil,fun _ _ m => absurd m List.not_mem_nil⟩
     · have routed : ∀ D, (t.child.owner,D) ∈ r → t.child.codeAt = t.child.owner :=
         fun D m => Decidable.not_not.mp fun ne => bad ⟨D,m,ne⟩
       obtain ⟨l,s,call,grown,full⟩ := (child r (solid.later inside) (proper.start act routed)).called ended routed
@@ -482,10 +638,10 @@ theorem Explains.enter (solid : Solid r p.journal) (proper : Proper r p) (fit : 
         · exact m)
       have same : (settle ⟨t.entry,r⟩ s b).ours = if b.exit.success = true then s else r := by
         unfold settle; split <;> rfl
-      refine ⟨_,_,x,u,.call act call (same ▸ run),both grown more,full.append full',fun p' q' h a b => ?_⟩
+      refine ⟨_,_,x,u,.call act call (same ▸ run),grown.call go later more,full.append full',fun p' q' h a => ?_⟩
       rcases List.mem_cons.mp h with h | h
       · cases h
-      · exact (names.more fun _ => List.mem_append_right _) p' q' h a b
+      · exact (names.more fun _ => List.mem_append_right _) p' q' h a
   · intro out
     have foreign (c C) (m : (c,C) ∈ r) : p.env.owner ≠ c := fun e => out C (e ▸ m)
     have static (ro : p.env.readOnly = true) := still_enter ro go
@@ -493,9 +649,10 @@ theorem Explains.enter (solid : Solid r p.journal) (proper : Proper r p) (fit : 
     have routed : ∀ D, (t.child.owner,D) ∈ r → t.child.codeAt = t.child.owner := fun D m =>
       (enter_code go).resolve_left fun e => out D (e ▸ m)
     -- The rest of the frame, from the world that the call leaves behind.
-    have finish {s : Ours} (grown : Grown r t.entry s b) : ∃ l w,
+    have finish {s : Ours} (grown : Grown cs r t.entry ms s b) : ∃ l w,
         Steps cs asked p.env.readOnly (if b.exit.success = true then ⟨b.pending,s⟩ else ⟨p.journal,r⟩) l w ∧
-        (a.exit.success = true → a.pending = w.state) ∧ Grown r p.journal w.ours a ∧ Complete cs l := by
+        (a.exit.success = true → a.pending = w.state) ∧
+        Grown cs r p.journal ((if b.exit.success = true then ms else []) ++ ms') w.ours a ∧ Complete cs l := by
       obtain ⟨l,w,steps,ends,more,full⟩ := (after grown).other fun C m => by
         rw [owner] at m
         split at m
@@ -503,7 +660,7 @@ theorem Explains.enter (solid : Solid r p.journal) (proper : Proper r p) (fit : 
           · exact out C m
           · exact alive (by rw [← code]; exact e)
         · exact out C m
-      refine ⟨l,w,?_,ends,both grown more,full⟩
+      refine ⟨l,w,?_,ends,grown.call go later more,full⟩
       have steps := steps.lower ro'
       split at steps
       next ok =>
@@ -541,20 +698,24 @@ theorem Explains.enter (solid : Solid r p.journal) (proper : Proper r p) (fit : 
 
 /-- Every run of the machine from a world with our contracts is one of the
     possible histories of these contracts. -/
-theorem Runs.explains (run : Runs asked entry p a) : ∀ r, Fit p → Sized p.journal → Solid r p.journal → Proper r p →
-    Explains cs asked entry p a r := by
+theorem Runs.explains {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked)
+    (run : Runs asked entry p a ms) : ∀ r, Fit p → Sized p.journal → (∀ C ∈ cs, C.package.Ticks (blockTime p.journal)) →
+      Solid r p.journal → Proper r p → Explains cs asked entry p a ms r := by
   induction run with
-  | halt act => exact fun r _ _ solid _ => .halt solid act
+  | halt act => exact fun r _ _ _ solid _ => .halt solid act
   | next act asks _ ih =>
-    intro r fit sized solid proper
-    exact .next solid proper (top_sized act sized) act asks fun r => ih r (top_fit fit act) (top_sized act sized)
+    intro r fit sized ticks solid proper
+    exact .next cert safe fit ticks solid proper sized act asks fun r => ih r (top_fit fit act) (top_sized act sized)
+      (by rw [(Later.next act).time]; exact ticks)
   | enter act one two inner outer =>
-    intro r fit sized solid proper
+    intro r fit sized ticks solid proper
     have go := top_enter act
     have ended := one.ending (fit.enter go).start (enter_sized go sized)
-    have ⟨fit',sized',_,_⟩ := ended.answer go fit sized
-    exact .enter solid proper fit sized act ((Runs.enter act one two).ending fit sized) ended
-      (fun r => inner r (fit.enter go).start (enter_sized go sized)) (fun r => outer r fit' sized')
+    have ⟨fit',sized',later,_⟩ := ended.answer go fit sized
+    exact .enter solid proper fit sized act
+      ((Runs.enter act one two).grown cert safe r fit sized ticks solid ⟨fun _ m => absurd m List.not_mem_nil,proper.alive⟩) ended
+      (fun r => inner r (fit.enter go).start (enter_sized go sized) (fun C h => Eq.mpr (congrArg C.package.Ticks (Later.enter go).1.time) (ticks C h)))
+      (fun r => outer r fit' sized' (by rw [later.time]; exact ticks))
 
 /-! ### The machines that exist already -/
 
@@ -562,8 +723,8 @@ theorem Runs.explains (run : Runs asked entry p a) : ∀ r, Fit p → Sized p.jo
 theorem Runs.of_drive {n : Nat} (done : LocalCreate.drive entry n p = some a)
     (known : ∀ b ∈ (followCreate entry n p).asked H, b ∈ asked)
     (calls : ∀ {t : Call} {b : Outcome}, Execution.run t.entry t.child = some b →
-      (∀ x ∈ (runGame t.entry t.child).asked H, x ∈ asked) → Runs asked t.entry (start t.entry t.child) b) :
-    Runs asked entry p a := by
+      (∀ x ∈ (runGame t.entry t.child).asked H, x ∈ asked) → ∃ ms, Runs asked t.entry (start t.entry t.child) b ms) :
+    ∃ ms, Runs asked entry p a ms := by
   induction n generalizing p with
   | zero => contradiction
   | succ n ih =>
@@ -571,10 +732,11 @@ theorem Runs.of_drive {n : Nat} (done : LocalCreate.drive entry n p = some a)
     rw [followCreate,Game.asked_bind,moveCreate_eval] at known
     cases act : LocalCreate.step p with
     | unsupported => rw [act] at done; contradiction
-    | halt e left => rw [act] at done; cases done; exact .halt act
+    | halt e left => rw [act] at done; cases done; exact ⟨_,.halt act⟩
     | next q =>
       rw [act] at done known
-      exact .next act (fun b m => known b (List.mem_append_left _ m)) (ih done fun b m => known b (List.mem_append_right _ m))
+      have ⟨_,rest⟩ := ih done fun b m => known b (List.mem_append_right _ m)
+      exact ⟨_,.next act (fun b m => known b (List.mem_append_left _ m)) rest⟩
     | enter t =>
       rw [act] at done known
       dsimp only at done known
@@ -583,12 +745,13 @@ theorem Runs.of_drive {n : Nat} (done : LocalCreate.drive entry n p = some a)
       | none => rw [ran] at done; contradiction
       | some b =>
         rw [ran] at done known
-        exact .enter act (calls ran fun x m => known x (List.mem_append_right _ (List.mem_append_left _ m)))
-          (ih done fun x m => known x (List.mem_append_right _ (List.mem_append_right _ m)))
+        have ⟨_,child⟩ := calls ran fun x m => known x (List.mem_append_right _ (List.mem_append_left _ m))
+        have ⟨_,rest⟩ := ih done fun x m => known x (List.mem_append_right _ (List.mem_append_right _ m))
+        exact ⟨_,.enter act child rest⟩
 
 /-- The machine without CREATE. -/
 theorem Runs.of_eval (n : Nat) : ∀ {entry : State} {p : Process} {a : Outcome}, p.env.gas < n → eval entry p = some a →
-    (∀ x ∈ hashed entry p, x ∈ asked) → Runs asked entry p a := by
+    (∀ x ∈ hashed entry p, x ∈ asked) → ∃ ms, Runs asked entry p a ms := by
   induction n with
   | zero => intro _ _ _ h; omega
   | succ n ih =>
@@ -597,13 +760,13 @@ theorem Runs.of_eval (n : Nat) : ∀ {entry : State} {p : Process} {a : Outcome}
     | unsupported => rw [eval,drive,act] at done; contradiction
     | halt e left =>
       rw [eval,drive,act] at done; cases done
-      exact .halt ((step_known (by rw [act]; nofun)).trans act)
+      exact ⟨_,.halt ((step_known (by rw [act]; nofun)).trans act)⟩
     | next q =>
       have less := next_lt act
       rw [eval_next act] at done
       have plain : ¬ Creates p := fun c => by rw [step_create c] at act; contradiction
-      refine .next ((step_plain plain).trans act) (fun b m => ?_)
-        (ih (by omega) done fun x m => known x (hashed_next act less x m))
+      have ⟨_,rest⟩ := ih (by omega) done fun x m => known x (hashed_next act less x m)
+      refine ⟨_,.next ((step_plain plain).trans act) (fun b m => ?_) rest⟩
       unfold Creates at plain
       rw [moveCreate,ite_eq_right plain,move_asked] at m
       cases asks : question p with
@@ -618,21 +781,21 @@ theorem Runs.of_eval (n : Nat) : ∀ {entry : State} {p : Process} {a : Outcome}
         rw [ran] at done
         have cheap := child_gas came
         have less : (resume t b).env.gas < p.env.gas := decrease came (a := b) (metered ran)
-        exact .enter ((step_known (by rw [act]; nofun)).trans act)
-          (ih (by change t.child.gas < n; omega) (run_eval ran) fun x m =>
-            known x (hashed_child act (run_native ran) cheap x m))
-          (ih (by omega) done fun x m => known x (hashed_resume act ran cheap less x m))
+        have ⟨_,child⟩ := ih (by change t.child.gas < n; omega) (run_eval ran) fun x m =>
+          known x (hashed_child act (run_native ran) cheap x m)
+        have ⟨_,rest⟩ := ih (by omega) done fun x m => known x (hashed_resume act ran cheap less x m)
+        exact ⟨_,.enter ((step_known (by rw [act]; nofun)).trans act) child rest⟩
 
 /-- The interpreter of this project, for a transaction whose first frame may create contracts. -/
 theorem Runs.of_run (ran : LocalCreate.run j f = some a) (known : ∀ b ∈ (factoryGame j f).asked H, b ∈ asked) :
-    Runs asked j (start j f) a := by
+    ∃ ms, Runs asked j (start j f) a ms := by
   unfold LocalCreate.run at ran
   unfold factoryGame at known
   split at ran
   · contradiction
   next native =>
   rw [ite_eq_right native] at known
-  refine .of_drive ran known fun {t b} ran sub => .of_eval _ (Nat.lt_succ_self _) (run_eval ran) ?_
+  refine Runs.of_drive ran known fun {t b} ran sub => Runs.of_eval _ (Nat.lt_succ_self _) (run_eval ran) ?_
   unfold runGame at sub
   rw [ite_eq_right (by rw [run_native ran]; nofun)] at sub
   exact sub
@@ -663,16 +826,17 @@ structure Sent (k : State) (f : Frame) : Prop where
 def Sent.world (k : State) (f : Frame) : State := {k with ledger := k.ledger.transfer f.sender f.owner f.value}
 
 /-- Transactions of the machine: calls of anything, and creations from the
-    initcode of a package. -/
-inductive Mined (cs : List Child) (asked : List Bytes) : State → State → Prop
-  | done (j : State) : Mined cs asked j j
-  | call {j k z : State} {f : Frame} {a : Outcome} (pause : Pause cs j k) (sent : Sent k f)
-      (run : Runs asked (Sent.world k f) (start (Sent.world k f) f) a)
-      (rest : Mined cs asked (if a.exit.success = true then a.pending else k) z) : Mined cs asked j z
-  | create {j z : State} {C : Child} {o : Order} (known : C ∈ cs) (pause : Pause cs j o.world) (lawful : o.Lawful)
+    initcode of a package. The list has the creations by any code that were not undone. -/
+inductive Mined (cs : List Child) (asked : List Bytes) : State → State → List Talk → Prop
+  | done (j : State) : Mined cs asked j j []
+  | call {j k z : State} {f : Frame} {a : Outcome} {ms ms' : List Talk} (pause : Pause cs j k) (sent : Sent k f)
+      (run : Runs asked (Sent.world k f) (start (Sent.world k f) f) a ms)
+      (rest : Mined cs asked (if a.exit.success = true then a.pending else k) z ms') :
+      Mined cs asked j z ((if a.exit.success = true then ms else []) ++ ms')
+  | create {j z : State} {C : Child} {o : Order} {ms : List Talk} (known : C ∈ cs) (pause : Pause cs j o.world) (lawful : o.Lawful)
       (args : Spec.accepts C.package.spec.creation.inputs o.args = true)
       (asks : ∀ b ∈ (birthGame o (C.package.initcode C.init o)).asked H, b ∈ asked)
-      (rest : Mined cs asked (founded o C [] (birth o (C.package.initcode C.init o))).state z) : Mined cs asked j z
+      (rest : Mined cs asked (founded o C [] (birth o (C.package.initcode C.init o))).state z ms) : Mined cs asked j z ms
 
 omit H in
 theorem Pause.opens (x : Pause cs j k) (solid : Solid r j) : Opens cs ⟨j,r⟩ k :=
@@ -704,10 +868,11 @@ theorem Sent.pays {c : Address} (ne : c ≠ f.sender) :
     · rfl
 
 /-- One transaction. -/
-theorem Sent.explained (sent : Sent k f) (ether : supply k.ledger.balance < modulus) (sized : Sized k)
-    (solid : Solid r k) (run : Runs asked (Sent.world k f) (start (Sent.world k f) f) a) :
+theorem Sent.explained {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked)
+    (ticks : ∀ C ∈ cs, C.package.Ticks (blockTime k)) (sent : Sent k f) (ether : supply k.ledger.balance < modulus) (sized : Sized k)
+    (solid : Solid r k) (run : Runs asked (Sent.world k f) (start (Sent.world k f) f) a ms) :
     ∃ l s, Steps cs asked false ⟨k,r⟩ l (if a.exit.success = true then ⟨a.pending,s⟩ else ⟨k,r⟩) ∧ Complete cs l ∧
-      (a.exit.success = true → Solid s a.pending ∧ Sized a.pending ∧ ∀ c C, (c,C) ∈ r → (c,C) ∈ s) := by
+      (a.exit.success = true → Solid s a.pending ∧ Sized a.pending ∧ (∀ c C, (c,C) ∈ r → (c,C) ∈ s) ∧ Born cs ms s) := by
   have same : supply (Sent.world k f).ledger.balance = supply k.ledger.balance := supply_transfer _ sent.funds
   have codes : (Sent.world k f).ledger.code = k.ledger.code := (transfer_only _ _ _ _).2
   have states : (Sent.world k f).ledger.state = k.ledger.state := (transfer_only _ _ _ _).1
@@ -723,12 +888,13 @@ theorem Sent.explained (sent : Sent k f) (ether : supply k.ledger.balance < modu
       rw [sent.code]; exact none_
     · exact .inl none_
   have fin := run.ending sane.start sized'
-  have x := run.explains (cs := cs) r sane.start sized' solid' proper
   have time : blockTime (Sent.world k f) = blockTime k := by unfold blockTime; rw [states]
+  have x := run.explains cert safe r sane.start sized' (fun C h => Eq.mpr (congrArg C.package.Ticks time) (ticks C h)) solid' proper
   have warm : Warmer k (Sent.world k f) := ⟨fun _ h => h,fun _ _ h => h⟩
   have apart (c C) (m : (c,C) ∈ r) : c ≠ f.sender := fun e => solid c C m (e ▸ sent.sender)
-  have ends {s : Ours} (grown : Grown r (start (Sent.world k f) f).journal s a) (ok : a.exit.success = true) :
-      Solid s a.pending ∧ Sized a.pending ∧ ∀ c C, (c,C) ∈ r → (c,C) ∈ s := ⟨grown.solid ok,(fin.good ok).2,grown.kept⟩
+  have ends {s : Ours} (grown : Grown cs r (start (Sent.world k f) f).journal ms s a) (ok : a.exit.success = true) :
+      Solid s a.pending ∧ Sized a.pending ∧ (∀ c C, (c,C) ∈ r → (c,C) ∈ s) ∧ Born cs ms s :=
+    ⟨grown.solid ok,(fin.good ok).2,grown.kept,grown.born ok⟩
   by_cases ours : ∃ C, (f.owner,C) ∈ r
   · obtain ⟨C,m⟩ := ours
     have ⟨l,s,call,grown,full⟩ := x.called fin fun _ _ => sent.code
@@ -746,53 +912,59 @@ theorem Sent.explained (sent : Sent k f) (ether : supply k.ledger.balance < modu
     next no => exact .undone moves (.done _)
 
 /-- Every sequence of transactions on the machine is a history. -/
-theorem Mined.history (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k) :
-    ∀ r, Solid r j → ∃ l s, History cs asked ⟨j,r⟩ l ⟨k,s⟩ ∧ Complete cs l := by
+theorem Mined.history {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k ms) :
+    ∀ r, Solid r j → ∃ l s, History cs asked ⟨j,r⟩ l ⟨k,s⟩ ∧ Complete cs l ∧ (∀ c C, (c,C) ∈ r → (c,C) ∈ s) ∧ Born cs ms s := by
   induction run with
-  | done j => exact fun r _ => ⟨[],r,.done _,.nil⟩
-  | @call j k z f a pause sent run rest ih =>
+  | done j => exact fun r _ => ⟨[],r,.done _,.nil,fun _ _ m => m,.nil⟩
+  | @call j k z f a ms ms' pause sent run rest ih =>
     intro r solid
-    have ⟨l,s,steps,full,ends⟩ := sent.explained (cs := cs) pause.ether pause.sized (pause.solid solid) run
+    have ⟨l,s,steps,full,ends⟩ := sent.explained cert safe pause.ticks pause.ether pause.sized (pause.solid solid) run
     split at steps
     next ok =>
       rw [ite_eq_left ok] at ih
-      have ⟨l',u,more,full'⟩ := ih s (ends ok).1
-      exact ⟨_,u,.next (pause.opens solid) steps more,full.append full'⟩
+      have ⟨solid',_,kept,born⟩ := ends ok
+      have ⟨l',u,more,full',kept',born'⟩ := ih s solid'
+      rw [ite_eq_left ok]
+      exact ⟨_,u,.next (pause.opens solid) steps more,full.append full',fun c C m => kept' c C (kept c C m),
+        (born.more fun x m => kept' x.1 x.2 m).append born'⟩
     next no =>
       rw [ite_eq_right no] at ih
-      have ⟨l',u,more,full'⟩ := ih r (pause.solid solid)
-      exact ⟨_,u,.next (pause.opens solid) steps more,full.append full'⟩
-  | @create j z C o known pause lawful args asks rest ih =>
+      have ⟨l',u,more,full',kept,born⟩ := ih r (pause.solid solid)
+      rw [ite_eq_right no]
+      exact ⟨_,u,.next (pause.opens solid) steps more,full.append full',kept,born⟩
+  | @create j z C o ms known pause lawful args asks rest ih =>
     intro r solid
     have old := pause.solid solid
     obtain ⟨b,made,begins⟩ := (cert.creation C known).creates lawful args (pause.ticks C known) asks
       fun h => safe (wider (le_width known) h)
-    have ⟨s,shape,solid'⟩ : ∃ s, founded o C r (birth o (C.package.initcode C.init o)) =
+    have ⟨s,shape,solid',old_⟩ : ∃ s, founded o C r (birth o (C.package.initcode C.init o)) =
         ⟨(founded o C [] (birth o (C.package.initcode C.init o))).state,s⟩ ∧
-        Solid s (founded o C [] (birth o (C.package.initcode C.init o))).state := by
+        Solid s (founded o C [] (birth o (C.package.initcode C.init o))).state ∧ ∀ c D, (c,D) ∈ r → (c,D) ∈ s := by
       rw [made]
       cases begins with
-      | invalid | short | failed => exact ⟨r,rfl,old⟩
+      | invalid | short | failed => exact ⟨r,rfl,old,fun _ _ m => m⟩
       | done k _ flow logs ready =>
-        refine ⟨(o.me,C) :: r,rfl,fun c D m => ?_⟩
+        refine ⟨(o.me,C) :: r,rfl,fun c D m => ?_,fun _ _ => List.mem_cons_of_mem _⟩
         change k.ledger.code c ≠ []
         rcases List.mem_cons.mp m with e | m
         · cases e
           rw [show k.ledger.code o.me = C.package.runtime from ready.code]; exact cert.code C known
         · have ⟨others,_⟩ := birth_world (cert.isolated C known) lawful args made
           rw [(others c fun e => old c D m (e ▸ lawful.code)).1]; exact old c D m
-    have ⟨l,u,more,full⟩ := ih s solid'
+    have ⟨l,u,more,full,kept,born⟩ := ih s solid'
     refine ⟨_,u,.next (pause.opens solid)
-      (.create ⟨known,rfl,.stay pause.sized,lawful,args⟩ asks (.done _)) (by rw [shape]; exact more),.append (fun v m => ?_) full⟩
+      (.create ⟨known,rfl,.stay pause.sized,lawful,args⟩ asks (.done _)) (by rw [shape]; exact more),.append (fun v m => ?_) full,
+      fun c D m => kept c D (old_ c D m),born⟩
     cases List.mem_singleton.mp m
 
 /-- What a certificate says about the machine itself: from any world without our
-    contracts, whatever other people deploy and call. -/
-theorem Certificate.mined (cert : Certificate cs)
-    (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k) :
-    ∃ l s, Explained asked l ⟨k,s⟩ ∧ Complete cs l :=
-  have ⟨l,s,past,full⟩ := run.history cert safe [] fun _ _ m => absurd m List.not_mem_nil
-  ⟨l,s,cert.exact past safe,full⟩
+    contracts, whatever other people deploy and call. The contracts `s` include every one that any
+    code created from the initcode of a package. -/
+theorem Certificate.mined {ms : List Talk} (cert : Certificate cs)
+    (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k ms) :
+    ∃ l s, Explained asked l ⟨k,s⟩ ∧ Complete cs l ∧ Born cs ms s :=
+  have ⟨l,s,past,full,_,born⟩ := run.history cert safe [] fun _ _ m => absurd m List.not_mem_nil
+  ⟨l,s,cert.exact past safe,full,born⟩
 
 end
 end Hence.Core.Open

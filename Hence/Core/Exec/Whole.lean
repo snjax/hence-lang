@@ -31,9 +31,9 @@ def _root_.Hence.Core.Child.raised (C : Child) (cs : List Child) : Bool :=
 def _root_.Hence.Core.Child.backed (C : Child) (cs : List Child) : Bool :=
   C.package.peers.all fun x => cs.any fun D => decide (D.name = x.1) && decide (D.package.spec = x.2)
 
-/-- Computed: a contract with such callees stays inside the modelled instructions, even if it was
-deployed with a wrong one. -/
-def _root_.Hence.Core.Child.confined (C : Child) : Bool := C.package.peers.isEmpty || C.package.contained
+/-- Computed: a contract that relies on others stays inside the modelled instructions, even if it was
+deployed with a wrong callee or got an answer that breaks an assumption. -/
+def _root_.Hence.Core.Child.confined (C : Child) : Bool := decide C.package.Unaided || C.package.contained
 
 /-- Computed: names differ, whatever a member creates or relies on is a member too, and every
 operation has room for the constructors of the children. -/
@@ -48,7 +48,7 @@ follows its specification while these belong to the family, see `Open.Explained`
 theorem _root_.Hence.Core.Child.family {cs : List Child} (each : ∀ C ∈ cs, C.Holds)
     (related : Child.related cs = true) : Open.Guarantee cs := by
   simp only [Child.related,Child.raised,Child.backed,Child.confined,Bool.and_eq_true,Bool.or_eq_true,
-    List.all_eq_true,List.any_eq_true,decide_eq_true_eq,List.isEmpty_iff] at related
+    List.all_eq_true,List.any_eq_true,decide_eq_true_eq] at related
   obtain ⟨names,related⟩ := related
   exact Open.whole _ ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
     fun C m => (each C m).isolated,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,

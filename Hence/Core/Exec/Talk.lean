@@ -21,11 +21,11 @@ instance {outs : List Slot} : (r : Reply) → Decidable (r.Ok outs)
 
 /-- A creation answered with an address. -/
 def Reply.Born : Reply → Prop
-  | .returned [a] => a < 2^160
+  | .returned [a] => a ≠ 0 ∧ a < 2^160
   | _ => False
 
 instance : (r : Reply) → Decidable r.Born
-  | .returned [a] => inferInstanceAs (Decidable (a < 2^160))
+  | .returned [a] => inferInstanceAs (Decidable (a ≠ 0 ∧ a < 2^160))
   | .failed | .returned [] | .returned (_ :: _ :: _) => .isFalse id
 
 def Reply.nth : Reply → Nat → Nat
@@ -102,7 +102,7 @@ private theorem accepts_length {outs : List Slot} {rs : List Nat} (h : accepts o
           match r with
           | .failed | .returned [] | .returned (_ :: _ :: _) => exact (ite_eq_right id).symm
           | .returned [a] =>
-            by_cases lt : a < 2^160
+            by_cases lt : a ≠ 0 ∧ a < 2^160
             · exact (ite_eq_left lt).trans (ite_eq_left (show (Reply.returned [a]).Born from lt)).symm
             · exact (ite_eq_right lt).trans (ite_eq_right (show ¬ (Reply.returned [a]).Born from lt)).symm
         · rw [ite_eq_left (fun h => hv h.2),ite_eq_left hi,ite_eq_right hv]
@@ -384,8 +384,9 @@ variable {t v : Nat} {sig : Signature} {args : List Nat} {trust : Trust} {P : Pa
 
 theorem says_nothing {q : Request} {r : Reply} : nothing q r = True := rfl
 theorem says_abi {r : Reply} : P.says (.call t v sig args .abi) r = True := by unfold Package.says; cases r <;> rfl
-theorem says_assumed {name : String} {law : Expr} {r : Reply} : P.says (.call t v sig args (.assumed name law)) r = True := by
-  unfold Package.says; cases r <;> rfl
+theorem says_law {name : String} {law : Expr} {vs : List Nat} (named : name ∈ P.laws)
+    (h : P.says (.call t v sig args (.assumed name law)) (.returned vs)) : law.eval .empty nobody (args ++ vs) = some 1 := by
+  simpa [Spec.lawful] using h named
 
 /-- Something is known about an answer only if the flow accepts it. -/
 theorem play_answer {k : Reply → Flow} {r : Reply} :
@@ -628,7 +629,7 @@ theorem named_intro {v : Nat} {k : Nat → Prop} (h : ∀ x, x = v → k x) : Sp
 end
 
 theorem born_failed : Reply.failed.Born = False := rfl
-theorem born_returned {a : Nat} : (Reply.returned [a]).Born = (a < 2^160) := rfl
+theorem born_returned {a : Nat} : (Reply.returned [a]).Born = (a ≠ 0 ∧ a < 2^160) := rfl
 theorem nth_returned {rs : List Nat} {i : Nat} : (Reply.returned rs).nth i = rs.getD i 0 := rfl
 theorem returned_failed {rs : List Nat} : (Reply.returned rs = .failed) = False := by simp
 

@@ -514,6 +514,9 @@ theorem honest_of_bound {me : Address} {P : Package} {cs : List Child} {G : Grou
         rcases acts.replies go sends typed offers (wire D (ours _ D mem)) at_ with e | ⟨us,e,answer⟩
         · rw [e] at reply; cases reply
         · rw [e] at reply; cases reply; exact answer
+    · next reply =>
+      rw [reply] at placed
+      exact placed
     · trivial
 
 end Open
