@@ -2410,11 +2410,21 @@ def never (k : Known) (row : Name) (g : MVarId) : TacticM Unit := do
         pure (v,some h,some l,g)
   let mut goal := g
   for part in [``Spec.Ctx.Real.sender,``Spec.Ctx.Real.self,``Spec.Ctx.Real.value,``Spec.Ctx.Real.balance,
-      ``Spec.Ctx.Real.time,``Spec.Ctx.Real.funds] do
+      ``Spec.Ctx.Real.time] do
     let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
     let some g ← simplify g h | return
     goal := g
   let some g ← simpGoal goal true (tracing k row) | return
+  -- What was paid is in the balance. Two more unknowns make every search longer, so this is only for a
+  -- reason that speaks of the balance. The bound of the balance itself is one fact.
+  let speaks ← g.withContext do
+    let facts := (← factsOf).filter fun (_,t) => t.getUsedConstants.contains ``Spec.Ctx.balance
+    return facts.size > 1 || (← instantiateMVars (← g.getType)).getUsedConstants.contains ``Spec.Ctx.balance
+  let g ← if speaks then do
+      let (h,g) ← note g (← g.withContext <| mkAppM ``Spec.Ctx.Real.funds #[.fvar real]) `bound
+      let some g ← simplify g h | return
+      pure g
+    else pure g
   exclude k row g [⟨s,valid,stored,limits⟩]
 
 end Hence.Core.Verify
