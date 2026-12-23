@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Forward
 
 namespace Hence.Market.Route
@@ -53,7 +54,7 @@ theorem collect (h : Live o p o.source)
       (h.returned ready ran) rfl rfl
 
 theorem collectInput (h : Live o p o.source)
-    (cpu : p.cpu = ⟨1395,[word (Pure.input p.env) 4,2819,eth,peer.val,recipient.val],m⟩)
+    (cpu : p.cpu = ⟨1395,[word (Pure.input p.env) 4,Layout.riCollected,eth,peer.val,recipient.val],m⟩)
     (mem : m.length = 64) :
     Checks o p tr (fun rs => forward (ambient (snapshot p)) o.source p.env.sender.val peer.val
       .input (word (Pure.input p.env) 4) eth (word (Pure.input p.env) 36)
@@ -62,7 +63,7 @@ theorem collectInput (h : Live o p o.source)
     h cpu mem (word_fits _ _)
 
 theorem collectOutput (h : Live o p o.source)
-    (cpu : p.cpu = ⟨1395,[n,3137,n,eth,peer.val,recipient.val],m⟩)
+    (cpu : p.cpu = ⟨1395,[n,Layout.roCollected,n,eth,peer.val,recipient.val],m⟩)
     (mem : m.length = 64) (fit : n < 2^256) :
     Checks o p tr (fun rs => forward (ambient (snapshot p)) o.source p.env.sender.val peer.val
       .output n eth (word (Pure.input p.env) 4) (word (Pure.input p.env) 100)

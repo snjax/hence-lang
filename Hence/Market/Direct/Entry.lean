@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Plan
 
 namespace Hence.Market.Direct
@@ -50,7 +51,7 @@ theorem enter (d : Snapshot) (sig : Nat) (side : Direction) (e : Exact) (to : Bo
 
 def target : Direction → Exact → Nat
   | .ethToToken,.input => 2207 | .ethToToken,.output => 2274
-  | .tokenToEth,.input => 2416 | .tokenToEth,.output => 2478
+  | .tokenToEth,.input => 2416 | .tokenToEth,.output => Layout.tokenOutput
 
 def argAt : Direction → Nat
   | .ethToToken => 68 | .tokenToEth => 100
@@ -67,7 +68,7 @@ theorem swap (d : Snapshot) (side : Direction) (e : Exact) :
     exact .refl _
   · walk caller,push2 2416,jump
     exact .refl _
-  · walk caller,push2 2478,jump
+  · walk caller,push2 Layout.tokenOutput,jump
     exact .refl _
 
 section
@@ -113,7 +114,7 @@ theorem pass (d : Snapshot) (side : Direction) (e : Exact) (dst : Nat) :
     exact .refl _
   · walk push2 2416,jump
     exact .refl _
-  · walk push2 2478,jump
+  · walk push2 Layout.tokenOutput,jump
     exact .refl _
 
 end Named

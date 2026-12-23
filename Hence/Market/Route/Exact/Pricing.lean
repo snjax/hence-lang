@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Exact.Limits
 import Hence.Market.Route.Pricing
 
@@ -19,16 +20,16 @@ def inputPrice (j : State) (p : Process) (asset peer recipient : Address) (r : N
   match a with
   | .failure _ => Gate.rejected j p (gas+5)
   | .success v =>
-    low j p gas (minimum j (Gate.back p 2800 [v,peer.val,recipient.val] gas) asset peer recipient v)
+    low j p gas (minimum j (Gate.back p Layout.riPrice [v,peer.val,recipient.val] gas) asset peer recipient v)
 
 theorem inputPrice_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = asset.val)
-    (cpu : p.cpu = ⟨2786,[peer.val,recipient.val],m⟩) (mem : m.length = 64)
+    (cpu : p.cpu = ⟨Layout.riReserve,[peer.val,recipient.val],m⟩) (mem : m.length = 64)
     (load : EVM.read 32 m = r) (reserve : r < 2^256)
     (cash : (snapshot p).balance < 2^256) (positive : 0 < word (snapshot p).input 4)
     (j : State) : eval j p = inputPrice j p asset peer recipient r := by
   have prepare := inputPath (snapshot p) peer recipient (by omega) load
   have path := Price.run .input (snapshot p).input m r (snapshot p).balance (word (snapshot p).input 4)
-    2800 [peer.val,recipient.val] reserve cash (word_fits _ _) (.inl positive)
+    Layout.riPrice [peer.val,recipient.val] reserve cash (word_fits _ _) (.inl positive)
     (by rw [destinations]; decide) (by simp)
   have both := prepare.trans (.pure path)
   unfold inputPrice
@@ -53,10 +54,10 @@ def outputPrice (j : State) (p : Process) (asset peer recipient : Address) (r n 
   match a with
   | .failure _ => Gate.rejected j p (gas+5)
   | .success v =>
-    low j p gas (maximum j (Gate.back p 3114 [v,n,peer.val,recipient.val] gas) asset peer recipient v n)
+    low j p gas (maximum j (Gate.back p Layout.roPrice [v,n,peer.val,recipient.val] gas) asset peer recipient v n)
 
 theorem outputPrice_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = asset.val)
-    (cpu : p.cpu = ⟨3097,[n,peer.val,recipient.val],m⟩) (mem : m.length = 64)
+    (cpu : p.cpu = ⟨Layout.roReserve,[n,peer.val,recipient.val],m⟩) (mem : m.length = 64)
     (load : EVM.read 32 m = r) (reserve : r < 2^256)
     (cash : (snapshot p).balance < 2^256) (fit : n < 2^256)
     (j : State) : eval j p = outputPrice j p asset peer recipient r n := by
@@ -67,11 +68,11 @@ theorem outputPrice_eq (h : Live o p o.source) (token : DSL.Exchange.token o.sou
     exact reject h cpu prepare (by simp) j
   rw [ite_eq_right empty] at prepare ⊢
   have jump : ReadPath code (snapshot p)
-      ⟨3110,[r,(snapshot p).balance,n,3114,n,peer.val,recipient.val],m⟩ 11
-      ⟨1284,[r,(snapshot p).balance,n,3114,n,peer.val,recipient.val],m⟩ :=
+      ⟨Layout.Path.priceOutput.start,[r,(snapshot p).balance,n,Layout.roPrice,n,peer.val,recipient.val],m⟩ 11
+      ⟨1284,[r,(snapshot p).balance,n,Layout.roPrice,n,peer.val,recipient.val],m⟩ :=
     plain fun e s _ => Paths.priceOutput _ _ _ _ _ _ _ _ _ _ _
   have path := Price.run .output (snapshot p).input m r (snapshot p).balance n
-    3114 [n,peer.val,recipient.val] reserve cash fit (.inr ⟨rfl,Nat.pos_of_ne_zero empty⟩)
+    Layout.roPrice [n,peer.val,recipient.val] reserve cash fit (.inr ⟨rfl,Nat.pos_of_ne_zero empty⟩)
     (by rw [destinations]; decide) (by simp)
   have both := (prepare.trans jump).trans (.pure path)
   dsimp only

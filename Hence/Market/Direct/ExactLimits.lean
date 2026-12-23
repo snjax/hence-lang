@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.ExactSend
 import Hence.Market.Direct.Priced
 
@@ -44,10 +45,10 @@ def settle (j : State) (token : Address) (d : Snapshot) (k : Arm) (n : Nat)
     limit j p (n ≤ d.input.value) 22 22 ⟨2332,[n,to.val],m⟩
       (refund j token n t.amount to)
   | .token .input _ =>
-    limit j p (t.limit ≤ n) 46 26 ⟨2532,[t.amount,n,n,to.val],m⟩
+    limit j p (t.limit ≤ n) 46 26 ⟨Layout.payEth,[t.amount,n,n,to.val],m⟩
       (payout j token t.amount n n to)
   | .token .output _ =>
-    limit j p (n ≤ t.limit) 38 26 ⟨2532,[n,t.amount,n,to.val],m⟩
+    limit j p (n ≤ t.limit) 38 26 ⟨Layout.payEth,[n,t.amount,n,to.val],m⟩
       (payout j token n t.amount n to)
 
 def recipient (d : Snapshot) (k : Arm) : Address :=

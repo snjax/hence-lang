@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.PeerAssembly
 
 namespace Hence.Market.Peer
@@ -21,7 +22,7 @@ private theorem head : Head code (mode.start+1) mode.selector mode.offset := by
   cases mode with
   | input => exact ⟨rfl,by decide +kernel,rfl,rfl,rfl,rfl,rfl,⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,rfl,rfl⟩
   | output sold =>
-    change Head code 3138 0x0b573638 4
+    change Head code (Layout.roCollected + 1) 0x0b573638 4
     exact ⟨rfl,by decide +kernel,rfl,rfl,rfl,rfl,rfl,⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,rfl,rfl⟩
 
 private theorem second : Argument code (mode.start+17) 100 36 := by

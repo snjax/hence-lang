@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Exact.Reserve
 
 namespace Hence.Market.Route.Costed
@@ -24,7 +25,7 @@ def quote (j : State) (p : Process) (asset peer recipient : Address) :=
       | some n => low j fin 27 (reserveOut j (PeerCall.proceed fin s) asset peer recipient n)
 
 theorem quote_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = asset.val)
-    (cpu : p.cpu = ⟨3053,[peer.val,recipient.val],m⟩) (mem : m.length ≤ 64)
+    (cpu : p.cpu = ⟨Layout.routeOutputPricing,[peer.val,recipient.val],m⟩) (mem : m.length ≤ 64)
     (cash : (snapshot p).balance < 2^256) (j : State) : eval j p = quote j p asset peer recipient := by
   let q := Peer.Quote.ready p peer [recipient.val]
   let args := Peer.quoteData (Pure.input p.env)

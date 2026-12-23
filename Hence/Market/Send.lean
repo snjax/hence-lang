@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Code
 import Hence.World.Send
 
@@ -12,7 +13,7 @@ theorem withdraw : Send.Guard code 1896 63 := by
 theorem refund : Send.Guard code 2348 63 := by
   constructor <;> first | rfl | rw [destinations]; decide
 
-theorem payment : Send.Guard code 2540 63 := by
+theorem payment : Send.Guard code Layout.sendEth 63 := by
   constructor <;> first | rfl | rw [destinations]; decide
 
 end Hence.Market.Send

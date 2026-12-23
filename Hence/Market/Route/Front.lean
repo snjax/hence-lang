@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Order
 import Hence.Market.RouteEntryPaths
 import Hence.World.GateWrites
@@ -51,14 +52,14 @@ private theorem recipientPath : let a := Kind.mk m w true;
   · exact tokenRecipientO _ _ _
   · exact exchangeRecipientO _ _ _
 
-private theorem selfPath (r : Nat) : ReadPath code d ⟨2723+offset w,[r],[]⟩ 21
-    ⟨if d.owner = r then 63 else 2729+offset w,[r],[]⟩ := by
-  have dup : ReadPath code d ⟨2723+offset w,[r],[]⟩ 3 ⟨2724+offset w,[r,r],[]⟩ := by
+private theorem selfPath (r : Nat) : ReadPath code d ⟨Layout.Path.duplicateI.start+offset w,[r],[]⟩ 21
+    ⟨if d.owner = r then 63 else Layout.Path.selfCheckI.stop+offset w,[r],[]⟩ := by
+  have dup : ReadPath code d ⟨Layout.Path.duplicateI.start+offset w,[r],[]⟩ 3 ⟨Layout.Path.duplicateI.stop+offset w,[r,r],[]⟩ := by
     refine plain fun e s _ => ?_
     cases w
     · exact duplicateI _ _ _ _
     · exact duplicateO _ _ _ _
-  have addr := ReadPath.address (d:=d) (c:=code) (pc:=2724+offset w)
+  have addr := ReadPath.address (d:=d) (c:=code) (pc:=Layout.Path.duplicateI.stop+offset w)
     (m:=[]) (xs:=[r,r]) (by cases w <;> decide +kernel) (by simp)
   refine (dup.trans addr).trans (h:=16) (plain ?_)
   intro e s _
@@ -139,14 +140,14 @@ theorem front (sig : Nat) : Front k d sig := by
         cases market
         · rw [show (Kind.mk .token w true).pc + 21 = (Kind.mk .token w true).lock - 10 by cases w <;> rfl] at q
           exact transferLast d rfl (by simp [Kind.frontFee,good,addr]) q (by simpa [addr] using ok)
-        · rw [show (Kind.mk .exchange w true).pc + 21 = 2723 + offset w by cases w <;> rfl] at q
+        · rw [show (Kind.mk .exchange w true).pc + 21 = Layout.Path.duplicateI.start + offset w by cases w <;> rfl] at q
           have r := q.trans (selfPath d w (word d.input 132))
           by_cases self : d.owner = word d.input 132
           · simp only [self,↓reduceIte] at r
             exact .denied (fun ready => (ok.mp ready).2.1 rfl self)
               (by simp [Kind.frontFee,good,addr,self]) (by simp [Kind.fee]) (by simp) r
           · simp only [self,↓reduceIte] at r
-            rw [show 2729 + offset w = (Kind.mk .exchange w true).lock - 10 by cases w <;> rfl] at r
+            rw [show Layout.Path.selfCheckI.stop + offset w = (Kind.mk .exchange w true).lock - 10 by cases w <;> rfl] at r
             exact transferLast d rfl (by simp [Kind.frontFee,good,addr,self]) r (by simpa [addr,self] using ok)
       · simp only [addr,↓reduceIte] at q
         exact .denied (fun ready => addr (ok.mp ready).1) (by simp [Kind.frontFee,good,addr])

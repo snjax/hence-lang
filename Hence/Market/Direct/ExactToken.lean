@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Token
 import Hence.Market.Exact
 
@@ -55,18 +56,18 @@ def collect (j : State) (token : Address) (sold bought n : Nat) (to : Address)
     (p : Process) : Option Outcome :=
   let tail := [sold,bought,n,to.val]
   let request := Transfer.Request.transferFrom p.env.sender p.env.owner sold
-  let q := next p 17 (Token.start request 2553 tail p.cpu.memory) p.journal
-  Exact.low j p 17 (Exact.token j q token request 2553 tail fun t =>
+  let q := next p 17 (Token.start request Layout.ethPaid tail p.cpu.memory) p.journal
+  Exact.low j p 17 (Exact.token j q token request Layout.ethPaid tail fun t =>
     Gate.finalResult j t 2023 (settled t sold bought) (.returned (EVM.write 32 n)))
 
 theorem collected (h : Live o p o.source)
-    (cpu : p.cpu = ⟨2545,[sold,bought,n,to.val],m⟩)
+    (cpu : p.cpu = ⟨Layout.sendEthDone,[sold,bought,n,to.val],m⟩)
     (mem : m.length = 64) (fit : sold < 2^256) :
     eval o.entry p = collect o.entry (asset o.source h.valid) sold bought n to p := by
   unfold collect
   rw [show p.cpu.memory = m by rw [cpu]]
   apply Exact.adv (takeTokens (snapshot p) m n to.val sold bought p h.img rfl cpu)
-  refine moved (r:=.transferFrom p.env.sender p.env.owner sold) (ret:=2553) (m:=m)
+  refine moved (r:=.transferFrom p.env.sender p.env.owner sold) (ret:=Layout.ethPaid) (m:=m)
     (tail:=[sold,bought,n,to.val]) (h.step _ _) rfl mem fit ⟨rfl,rfl⟩ (by simp)
     (by rw [destinations]; decide) _ ?_
   intro q live pos enough

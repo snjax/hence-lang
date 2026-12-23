@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.DSL.Exchange.Route.Guard
 import Hence.Market.Peer
 import Hence.World.ReadPath
@@ -19,23 +20,23 @@ structure Kind where
 
 def offset : Exact → Nat
   | .input => 0
-  | .output => 280
+  | .output => Layout.routeOutput - Layout.routeInput
 
 def Kind.pc (k : Kind) :=
   (match k.transfer,k.market with
-   | false,.token => 2595
-   | false,.exchange => 2629
-   | true,.token => 2659
-   | true,.exchange => 2702) + offset k.exact
+   | false,.token => Layout.tokenToTokenSwapInput
+   | false,.exchange => Layout.tokenToExchangeSwapInput
+   | true,.token => Layout.tokenToTokenTransferInput
+   | true,.exchange => Layout.tokenToExchangeTransferInput) + offset k.exact
 
 def Kind.lock (k : Kind) :=
   (match k.transfer,k.market with
-   | false,.token => 2617
-   | false,.exchange => 2651
-   | true,.token => 2690
-   | true,.exchange => 2739) + offset k.exact
+   | false,.token => Layout.acquire_tokenToTokenSwapInput
+   | false,.exchange => Layout.acquire_tokenToExchangeSwapInput
+   | true,.token => Layout.acquire_tokenToTokenTransferInput
+   | true,.exchange => Layout.acquire_tokenToExchangeTransferInput) + offset k.exact
 
-def start (e : Exact) := 2747 + offset e
+def start (e : Exact) := Layout.routeInput + offset e
 
 def Kind.order (k : Kind) (i : EVM.Input) : Order :=
   ⟨k.market,k.exact,word i 4,word i 36,word i 68,word i 100,

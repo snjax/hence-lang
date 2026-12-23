@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Code
 import Hence.World.BoolReturn
 
@@ -21,13 +22,13 @@ theorem transfer : Transfer.Guard code 1427 63 :=
 theorem factory : PeerCall.Guard code 1471 63 :=
   ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,valid,deny⟩
 
-theorem peerInput : PeerCall.Guard code 2854 63 :=
+theorem peerInput : PeerCall.Guard code Layout.peerInput 63 :=
   ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,valid,deny⟩
 
-theorem peerQuote : PeerCall.Guard code 3076 63 :=
+theorem peerQuote : PeerCall.Guard code Layout.peerQuote 63 :=
   ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,valid,deny⟩
 
-theorem peerOutput : PeerCall.Guard code 3172 63 :=
+theorem peerOutput : PeerCall.Guard code Layout.peerOutput 63 :=
   ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,valid,deny⟩
 
 end Hence.Market.Guards

@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.OrderProgress
 import Hence.Market.Exact.Progress
 
@@ -63,16 +64,16 @@ private def soldFill (j : State) (f : Frame) (x dst : Address) (a : Fill) (o : O
 private def collectReady (j : State) (f : Frame) (x dst : Address) (a : Fill) (p : Process) :=
   let tail := [a.sold,a.bought,a.result,dst.val]
   let r := Transfer.Request.transferFrom p.env.sender p.env.owner a.sold
-  let q := next p 17 (Token.start r 2553 tail p.cpu.memory) p.journal
+  let q := next p 17 (Token.start r Layout.ethPaid tail p.cpu.memory) p.journal
   decide (17 ≤ p.env.gas) &&
     if funded j f x a.sold then
-      transfer q x r 2553 tail fun t =>
+      transfer q x r Layout.ethPaid tail fun t =>
         decide (2023 ≤ t.env.gas ∧ pulled j t.journal f x a.sold ∧ paid j t.journal f dst a.bought 0)
-    else transferReverted q x r 2553 tail
+    else transferReverted q x r Layout.ethPaid tail
 
 private def payoutReady (j : State) (f : Frame) (x dst : Address) (a : Fill) (p : Process) :=
   let tail := [a.sold,a.bought,a.result,dst.val]
-  let q := next p 17 ⟨2540,0::dst.val::a.bought::0::0::0::0::tail,p.cpu.memory⟩ p.journal
+  let q := next p 17 ⟨Layout.sendEth,0::dst.val::a.bought::0::0::0::0::tail,p.cpu.memory⟩ p.journal
   decide (17 ≤ p.env.gas) &&
     if j.ledger.code dst == [] then
       Exact.Sufficient.send q dst a.bought tail (collectReady j f x dst a)
@@ -83,7 +84,7 @@ private def ready (j : State) (f : Frame) (x : Address) (d : Snapshot) (k : Arm)
     (n : Nat) (q : Process) :=
   let dst := recipient d k
   let pay := fun (fee : Nat) (a : Fill) =>
-    let t := next q fee ⟨2532,[a.sold,a.bought,n,dst.val],q.cpu.memory⟩ q.journal
+    let t := next q fee ⟨Layout.payEth,[a.sold,a.bought,n,dst.val],q.cpu.memory⟩ q.journal
     decide (fee ≤ q.env.gas) && payoutReady j f x dst a t
   if exactOutput k then
     if n ≤ (k.trade d).limit then pay 38 ⟨n,(k.trade d).amount,n⟩ else decide (26+5 ≤ q.env.gas)
@@ -129,10 +130,10 @@ private theorem sale (j : State) (x dst : Address) (d : Snapshot) (k : Arm) (n :
     (p : Process) (ok : supported k = true) :
     settle j x d k n dst p =
       if exactOutput k then
-        limit j p (n ≤ (k.trade d).limit) 38 26 ⟨2532,[n,(k.trade d).amount,n,dst.val],p.cpu.memory⟩
+        limit j p (n ≤ (k.trade d).limit) 38 26 ⟨Layout.payEth,[n,(k.trade d).amount,n,dst.val],p.cpu.memory⟩
           (payout j x n (k.trade d).amount n dst)
       else limit j p ((k.trade d).limit ≤ n) 46 26
-        ⟨2532,[(k.trade d).amount,n,n,dst.val],p.cpu.memory⟩ (payout j x (k.trade d).amount n n dst) := by
+        ⟨Layout.payEth,[(k.trade d).amount,n,n,dst.val],p.cpu.memory⟩ (payout j x (k.trade d).amount n n dst) := by
   cases k <;> (try cases ‹DSL.Exchange.Exact›) <;>
     simp only [supported,exactOutput,settle,Bool.false_eq_true,↓reduceIte] at ok ⊢
 

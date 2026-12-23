@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Guards
 import Hence.DSL.Exchange.Interfaces
 import Hence.IR.ServiceCall
@@ -15,8 +16,8 @@ inductive Mode where
   | output (sold : Nat)
 
 def Mode.start : Mode → Nat
-  | .input => 2819
-  | .output _ => 3137
+  | .input => Layout.riCollected
+  | .output _ => Layout.roCollected
 
 def Mode.pc (mode : Mode) := mode.start + 35
 

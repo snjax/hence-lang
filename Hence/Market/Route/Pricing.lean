@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Limits
 
 namespace Hence.Market.Route
@@ -20,32 +21,32 @@ def computed (d : Snapshot) (k : Kind) (s : DSL.State) (tr : Trace) (peer : Addr
 
 theorem inputPath (d : Snapshot) (peer recipient : Address)
     (room : 32 ≤ m.length) (load : EVM.read 32 m = r) :
-    ReadPath code d ⟨2786,[peer.val,recipient.val],m⟩ (10+5+16)
-      ⟨1242,[r,d.balance,word d.input 4,2800,peer.val,recipient.val],m⟩ := by
-  have a : ReadPath code d ⟨2786,[peer.val,recipient.val],m⟩ 10
-      ⟨2793,[word d.input 4,2800,peer.val,recipient.val],m⟩ :=
+    ReadPath code d ⟨Layout.riReserve,[peer.val,recipient.val],m⟩ (10+5+16)
+      ⟨1242,[r,d.balance,word d.input 4,Layout.riPrice,peer.val,recipient.val],m⟩ := by
+  have a : ReadPath code d ⟨Layout.riReserve,[peer.val,recipient.val],m⟩ 10
+      ⟨Layout.Path.preBalanceI.stop,[word d.input 4,Layout.riPrice,peer.val,recipient.val],m⟩ :=
     plain fun e s _ => Paths.preBalanceI _ _ _ _ _ _
   refine (a.trans (.selfbalance rfl (by simp))).trans ?_
   refine plain fun e s _ => ?_
-  have path := Paths.priceInput d.input e s d.balance (word d.input 4) 2800 peer.val recipient.val m room
+  have path := Paths.priceInput d.input e s d.balance (word d.input 4) Layout.riPrice peer.val recipient.val m room
   rw [List.drop_zero,load] at path
   exact path
 
 theorem outputPath (d : Snapshot) (n : Nat) (peer recipient : Address)
     (room : 32 ≤ m.length) (load : EVM.read 32 m = r) :
-    ReadPath code d ⟨3097,[n,peer.val,recipient.val],m⟩ (7+5+24)
-      ⟨if r = 0 then 63 else 3110,[r,d.balance,n,3114,n,peer.val,recipient.val],m⟩ := by
-  have a : ReadPath code d ⟨3097,[n,peer.val,recipient.val],m⟩ 7
-      ⟨3102,[n,3114,n,peer.val,recipient.val],m⟩ :=
+    ReadPath code d ⟨Layout.roReserve,[n,peer.val,recipient.val],m⟩ (7+5+24)
+      ⟨if r = 0 then 63 else Layout.Path.priceOutput.start,[r,d.balance,n,Layout.roPrice,n,peer.val,recipient.val],m⟩ := by
+  have a : ReadPath code d ⟨Layout.roReserve,[n,peer.val,recipient.val],m⟩ 7
+      ⟨Layout.Path.preBalanceO.stop,[n,Layout.roPrice,n,peer.val,recipient.val],m⟩ :=
     plain fun e s _ => Paths.preBalanceO _ _ _ _ _ _ _
   refine (a.trans (.selfbalance rfl (by simp))).trans ?_
   refine plain fun e s _ => ?_
-  have path := Paths.liquid d.input e s d.balance n 3114 n peer.val recipient.val m room
+  have path := Paths.liquid d.input e s d.balance n Layout.roPrice n peer.val recipient.val m room
   rw [List.drop_zero,load] at path
   exact path
 
 theorem priceInput (h : Live o p o.source)
-    (cpu : p.cpu = ⟨2786,[peer.val,recipient.val],m⟩) (mem : m.length = 64)
+    (cpu : p.cpu = ⟨Layout.riReserve,[peer.val,recipient.val],m⟩) (mem : m.length = 64)
     (load : EVM.read 32 m = r) (reserve : r < 2^256)
     (cash : (snapshot p).balance < 2^256) (positive : 0 < word (snapshot p).input 4)
     (side : k.exact = .input)
@@ -53,7 +54,7 @@ theorem priceInput (h : Live o p o.source)
     Checks o p tr (computed (snapshot p) k o.source tr peer (word (snapshot p).input 4) r) := by
   have prepare := inputPath (snapshot p) peer recipient (by omega) load
   have path := Price.run .input (snapshot p).input m r (snapshot p).balance (word (snapshot p).input 4)
-    2800 [peer.val,recipient.val] reserve cash (word_fits _ _) (.inl positive)
+    Layout.riPrice [peer.val,recipient.val] reserve cash (word_fits _ _) (.inl positive)
     (by rw [destinations]; decide) (by simp)
   have both := prepare.trans (.pure path)
   unfold computed
@@ -69,7 +70,7 @@ theorem priceInput (h : Live o p o.source)
     exact minEther (peer:=peer) (recipient:=recipient) (eth:=v) (h.step _ _) rfl mem side addr
 
 theorem priceOutput (h : Live o p o.source)
-    (cpu : p.cpu = ⟨3097,[n,peer.val,recipient.val],m⟩) (mem : m.length = 64)
+    (cpu : p.cpu = ⟨Layout.roReserve,[n,peer.val,recipient.val],m⟩) (mem : m.length = 64)
     (load : EVM.read 32 m = r) (reserve : r < 2^256)
     (cash : (snapshot p).balance < 2^256) (fit : n < 2^256)
     (side : k.exact = .output)
@@ -84,11 +85,11 @@ theorem priceOutput (h : Live o p o.source)
     simp only [price,empty,Nat.lt_irrefl,false_and,↓reduceIte]; rfl
   rw [ite_eq_right empty] at prepare
   have jump : ReadPath code (snapshot p)
-      ⟨3110,[r,(snapshot p).balance,n,3114,n,peer.val,recipient.val],m⟩ 11
-      ⟨1284,[r,(snapshot p).balance,n,3114,n,peer.val,recipient.val],m⟩ :=
+      ⟨Layout.Path.priceOutput.start,[r,(snapshot p).balance,n,Layout.roPrice,n,peer.val,recipient.val],m⟩ 11
+      ⟨1284,[r,(snapshot p).balance,n,Layout.roPrice,n,peer.val,recipient.val],m⟩ :=
     plain fun e s _ => Paths.priceOutput _ _ _ _ _ _ _ _ _ _ _
   have path := Price.run .output (snapshot p).input m r (snapshot p).balance n
-    3114 [n,peer.val,recipient.val] reserve cash fit (.inr ⟨rfl,Nat.pos_of_ne_zero empty⟩)
+    Layout.roPrice [n,peer.val,recipient.val] reserve cash fit (.inr ⟨rfl,Nat.pos_of_ne_zero empty⟩)
     (by rw [destinations]; decide) (by simp)
   have both := (prepare.trans jump).trans (.pure path)
   cases result : price .output r (snapshot p).balance n with

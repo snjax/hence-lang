@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Price
 
 namespace Hence.Market.Direct
@@ -66,32 +67,32 @@ section
 attribute [local irreducible] arg Reaches
 
 theorem tokensIn :
-    Reaches d ⟨2461,[result,to],m⟩ ⟨2532,[arg d 4,result,result,to],m⟩
+    Reaches d ⟨Layout.tiPrice,[result,to],m⟩ ⟨Layout.payEth,[arg d 4,result,result,to],m⟩
       (decide (arg d 36 ≤ result)) 46 26 := by
-  have check : Reaches d ⟨2461,[result,to],m⟩ ⟨2470,[result,to],m⟩
+  have check : Reaches d ⟨Layout.tiPrice,[result,to],m⟩ ⟨Layout.tiChecked,[result,to],m⟩
       (decide (arg d 36 ≤ result)) 26 := by
     refine Reaches.guarded (xs:=[result,to]) (by simp) ?_
     walk dest,dup1,push1 36,arg,gt,push1 63,branch
     simp only [arg,Proof.flag_zero,gt_iff_lt,Nat.not_lt,decide_eq_true_eq]
     exact .refl _
-  have path : ReadPath code d ⟨2470,[result,to],m⟩ 20
-      ⟨2532,[arg d 4,result,result,to],m⟩ := by
+  have path : ReadPath code d ⟨Layout.tiChecked,[result,to],m⟩ 20
+      ⟨Layout.payEth,[arg d 4,result,result,to],m⟩ := by
     unfold arg
-    walk dup1,push1 4,arg,push2 2532,jump
+    walk dup1,push1 4,arg,push2 Layout.payEth,jump
     exact .refl _
   exact check.extend path
 
 theorem tokensOut :
-    Reaches d ⟨2518,[result,to],m⟩ ⟨2532,[result,arg d 4,result,to],m⟩
+    Reaches d ⟨Layout.toPrice,[result,to],m⟩ ⟨Layout.payEth,[result,arg d 4,result,to],m⟩
       (decide (result ≤ arg d 36)) 38 26 := by
-  have check : Reaches d ⟨2518,[result,to],m⟩ ⟨2527,[result,to],m⟩
+  have check : Reaches d ⟨Layout.toPrice,[result,to],m⟩ ⟨Layout.toChecked,[result,to],m⟩
       (decide (result ≤ arg d 36)) 26 := by
     refine Reaches.guarded (xs:=[result,to]) (by simp) ?_
     walk dest,dup1,push1 36,arg,lt,push1 63,branch
     simp only [arg,Proof.flag_zero,Nat.not_lt,decide_eq_true_eq]
     exact .refl _
-  have path : ReadPath code d ⟨2527,[result,to],m⟩ 12
-      ⟨2532,[result,arg d 4,result,to],m⟩ := by
+  have path : ReadPath code d ⟨Layout.toChecked,[result,to],m⟩ 12
+      ⟨Layout.payEth,[result,arg d 4,result,to],m⟩ := by
     unfold arg
     walk dup1,push1 4,arg,swap
     exact .refl _
@@ -100,15 +101,15 @@ theorem tokensOut :
 end
 
 theorem sendEther (sold bought : Nat) :
-    ReadPath code d ⟨2532,[sold,bought,result,to],m⟩ 17
-      ⟨2540,[0,to,bought,0,0,0,0,sold,bought,result,to],m⟩ := by
+    ReadPath code d ⟨Layout.payEth,[sold,bought,result,to],m⟩ 17
+      ⟨Layout.sendEth,[0,to,bought,0,0,0,0,sold,bought,result,to],m⟩ := by
   walk dest,zero,zero,zero,zero,dup6,dup9,zero
   exact .refl _
 
 theorem takeTokens (sold bought : Nat) :
-    ReadPath code d ⟨2545,[sold,bought,result,to],m⟩ 17
-      ⟨1395,[sold,2553,sold,bought,result,to],m⟩ := by
-  walk push2 2553,dup2,push2 1395,jump
+    ReadPath code d ⟨Layout.sendEthDone,[sold,bought,result,to],m⟩ 17
+      ⟨1395,[sold,Layout.ethPaid,sold,bought,result,to],m⟩ := by
+  walk push2 Layout.ethPaid,dup2,push2 1395,jump
   exact .refl _
 
 end Hence.Market.Direct

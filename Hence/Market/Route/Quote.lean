@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Reserve
 import Hence.Market.Route.Guard
 import Hence.Market.PeerQuote
@@ -27,7 +28,7 @@ theorem inheritRead (h : Live o p o.source)
   · unfold snapshot; rw [env,kept]; rfl
 
 theorem quoteOutput (h : Live o p o.source)
-    (cpu : p.cpu = ⟨3053,[peer.val,recipient.val],m⟩) (mem : m.length ≤ 64)
+    (cpu : p.cpu = ⟨Layout.routeOutputPricing,[peer.val,recipient.val],m⟩) (mem : m.length ≤ 64)
     (cash : (snapshot p).balance < 2^256) (side : k.exact = .output)
     (addr : (k.order (snapshot p).input).recipient.getD (snapshot p).caller = recipient.val) :
     Checks o p tr (fun rs => ask o.source rs tr peer.val peerPrice [word (snapshot p).input 4]

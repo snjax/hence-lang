@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Finish
 import Hence.Market.Direct.Limits
 
@@ -71,12 +72,12 @@ theorem Checks.deliverTokens (h : Live o p o.source)
   exact halt
 
 theorem Checks.collectTokens (h : Live o p o.source)
-    (cpu : p.cpu = ⟨2545,[sold,bought,n,to.val],m⟩)
+    (cpu : p.cpu = ⟨Layout.sendEthDone,[sold,bought,n,to.val],m⟩)
     (mem : m.length = 64) (fit : sold < 2^256) :
     Checks o p tr (askToken o.source (.transferFrom p.env.sender p.env.owner sold)
       (fun rs t => accept o.source false rs t "EthPurchase" p.env.sender.val sold bought [n]) tr) := by
   apply Checks.advance (takeTokens (snapshot p) m n to.val sold bought p h.img rfl cpu) rfl
-  refine Checks.moved (r:=.transferFrom p.env.sender p.env.owner sold) (ret:=2553) (m:=m)
+  refine Checks.moved (r:=.transferFrom p.env.sender p.env.owner sold) (ret:=Layout.ethPaid) (m:=m)
     (tail:=[sold,bought,n,to.val]) (h.step _ _) rfl mem fit ⟨rfl,rfl⟩ (by simp)
     (by rw [destinations]; decide) ?_
   intro q live pos enough same t

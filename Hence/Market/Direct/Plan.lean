@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Walk
 import Hence.Market.Guards
 import Hence.DSL.Exchange.Trade.Admits
@@ -108,15 +109,15 @@ def accepted (d : Snapshot) (k : Arm) :=
 
 def acquire : Arm → Nat
   | .ether .input _ | .receive => 2228 | .ether .output _ => 2291
-  | .token .input _ => 2435 | .token .output _ => 2492
+  | .token .input _ => 2435 | .token .output _ => Layout.acquireTO
 
 def reserve : Arm → Nat
   | .ether .input _ | .receive => 2240 | .ether .output _ => 2303
-  | .token .input _ => 2447 | .token .output _ => 2504
+  | .token .input _ => 2447 | .token .output _ => Layout.toReserve
 
 def price : Arm → Nat
   | .ether .input _ | .receive => 2260 | .ether .output _ => 2325
-  | .token .input _ => 2461 | .token .output _ => 2518
+  | .token .input _ => Layout.tiPrice | .token .output _ => Layout.toPrice
 
 def stack (d : Snapshot) (k : Arm) : List Nat :=
   let t := k.trade d

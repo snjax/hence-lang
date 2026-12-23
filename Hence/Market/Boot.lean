@@ -14,12 +14,18 @@ private def noSlot (_ : String) := 0
 
 theorem image : Proof.Inventory.Boot.checked emptyPlan noSlot init code = true := by decide +kernel
 
-theorem size : init.length = 3209 ∧ code.length = 3190 := by decide +kernel
+def initSize : Nat := by_elab return Lean.toExpr init.length
+def runtimeSize : Nat := by_elab return Lean.toExpr code.length
 
-/-- PUSH2 preserves layout. Its zero bytes still affect the deployment fee.
-    The kernel checks the computed literal against the exact initcode below. -/
+theorem size : init.length = initSize ∧ code.length = runtimeSize := by decide +kernel
+
+/-- Linking changes the copy size, zero-byte count and deposit. Compute the
+    literals once and check each against the actual constructor and runtime. -/
 def intrinsicGas : Nat := by_elab return Lean.toExpr (Deployment.base init)
-def creationGas : Nat := intrinsicGas + 638654
+def constructorGas : Nat := by_elab
+  return Lean.toExpr (19 + Proof.Inventory.Boot.returnFee code.length)
+def depositGas : Nat := by_elab return Lean.toExpr (Deployment.deposit code)
+def creationGas : Nat := intrinsicGas + constructorGas + depositGas
 
 theorem creation (sender addr value gas : Nat) (access : Deployment.AccessList) :
     Deployment.run init sender addr value gas access =
@@ -29,14 +35,14 @@ theorem creation (sender addr value gas : Nat) (access : Deployment.AccessList) 
       else Deployment.reject gas (intrinsicGas + Deployment.accessFee access)
         (intrinsicGas + Deployment.accessFee access + 22) [] := by
   have base : Deployment.base init = intrinsicGas := by decide +kernel
-  have cost : Proof.Inventory.Boot.cost emptyPlan noSlot code addr access = 654 := by
+  have cost : Proof.Inventory.Boot.cost emptyPlan noSlot code addr access = constructorGas := by
     change 19 + 0 + Proof.Inventory.Boot.returnFee code.length = _
     decide +kernel
-  have deposit : Deployment.deposit code = 638000 := by decide +kernel
+  have deposit : Deployment.deposit code = depositGas := by decide +kernel
   rw [Proof.Inventory.Boot.runFresh image _ _ _ _ _ ⟨by simp [emptyPlan],by simp [emptyPlan]⟩]
   unfold Proof.Inventory.Boot.receipt
   simp only [base,cost,deposit]
-  rw [show intrinsicGas + Deployment.accessFee access + 654 + 638000 =
+  rw [show intrinsicGas + Deployment.accessFee access + constructorGas + depositGas =
     creationGas + Deployment.accessFee access by unfold creationGas; omega]
   rfl
 
