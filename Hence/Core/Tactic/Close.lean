@@ -447,6 +447,24 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       g := g'
   return some g
 
+/-- Normalizes the definitions of some variables again. A bound that was learned after a definition
+removes wraps and high words from it, and what uses the variable then sees the short form. A wrap that
+goes away leaves a bound behind, which the high word of the same number needs: hence a second pass. -/
+def renew (used : Expr → Bool) : M Unit := do
+  for _ in [0:2] do
+    let mut changed := false
+    for i in [0:(← get).eqs.size] do
+      let (v,t,pf) := (← get).eqs[i]!
+      unless used v do continue
+      if (heads (fun e => (bin? e ``HMod.hMod).isSome || (bin? e ``HDiv.hDiv).isSome) t).isEmpty then continue
+      let r ← normalize t
+      if r.expr != t then
+        trace[core.arith] "definition of {v} again: {r.expr}"
+        changed := true
+        let pf ← mkEqTrans pf (← r.getProof)
+        modify fun s => {s with eqs := s.eqs.set! i (v,r.expr,pf), defs := s.defs.insert v (r.expr,pf)}
+    unless changed do return
+
 /-- Normalizes facts again while the table still removes wraps. -/
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
   rebuild

@@ -20,11 +20,10 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
   let variables (e : Expr) := (collectFVars {} e).fvarIds
   let mut defs : Std.HashMap FVarId (Array FVarId) := {}
   let mut defines : Array Nat := #[]
-  for h : i in [0:facts.size] do
-    if let some (.fvar v,t) := eq? facts[i] then
-      unless defs.contains v || t.containsFVar v do
-        defs := defs.insert v (variables t)
-        defines := defines.push i
+  for (v,i) in definitions facts do
+    if let some (_,t) := eq? facts[i]! then
+      defs := defs.insert v (variables t)
+      defines := defines.push i
   let cone (from_ : Array FVarId) : Std.HashSet FVarId := Id.run do
     let mut seen := {}
     let mut todo := from_

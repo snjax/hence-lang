@@ -638,6 +638,8 @@ def wordDifference (e a b m : Expr) : M (Option Simp.Result) := do
     return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
   return none
 
+theorem part_sub {a b r : Nat} (h : a = r+b) : a-b = r := by rw [h,Nat.add_sub_cancel]
+
 /-- One rewriting step at the root of a term whose parts are already normal. -/
 def step (e : Expr) : M (Option Simp.Result) := do
   if e.hasLooseBVars then return none
@@ -646,6 +648,12 @@ def step (e : Expr) : M (Option Simp.Result) := do
       else done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e h)
   if let some (t,h) := (← get).defs[e]? then return ← done t h
   if e.isAppOfArity ``Or 2 || e.isAppOfArity ``And 2 then return ← byParts e
+  -- A number less a part of it. The two may be the same products in another order.
+  if let some (a,b) := bin? e ``HSub.hSub then
+    if (lit? a).isSome || (lit? b).isSome then return none
+    let some r ← Mono.minus? a b | return none
+    let some h ← Mono.equal? a (mkNatAdd r b) | return none
+    return ← done r (C ``part_sub #[a,b,r,h])
   if (bin? e ``HAdd.hAdd).isSome then
     if let some r ← recompose e then return r
     if let some r ← rejoin e then return r
