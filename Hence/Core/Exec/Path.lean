@@ -116,11 +116,11 @@ theorem symStep_sha3 {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
   | off :: n :: r =>
     rw [show symSpecial c s 0x20 (off :: n :: r) = match off.num?, n.num? with
       | some o, some k =>
-        match Mem.toArgs (k/32) (s.mem.slice o k) with
+        match Mem.toArgs (min (k/32) mostWords) (s.mem.slice o k) with
         | some args =>
           .go (30+6*words k+grow s o k) 0
             {s.step (.hash args :: r) with mem := s.mem.extend o k, asks := args :: s.asks}
-        | none => .stuck "hash of partial words"
+        | none => .stuck "hash of partial words or of too many"
       | _, _ => .stuck "symbolic hash range" from rfl]
     split
     · next o k ho hk =>

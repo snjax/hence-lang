@@ -91,6 +91,22 @@ class Trust(unittest.TestCase):
                 self.assertEqual(len(reports), name == "same", errors or err)
                 self.assertEqual([e for e in errors if "unsupported" in e and f"pc {at}" in e] != [], name == "changed", errors)
 
+    def test_hash_of_a_huge_range(self):
+        """A wrong instruction can hash 2^200 bytes. Lean has to refuse that and not to run out of stack."""
+        source = core.ROOT / "tests/core/small/NestedOffer.hence"
+        out = codegen.compile(stock.lower(json.loads(core.specification(source)))[0], codegen.Options(packing=False))
+        # A shift that makes a large constant becomes the hash of a range of that length.
+        shifts = [pc for pc, name, _ in disassemble(out.runtime) if name == "shl"]
+        self.assertTrue(shifts)
+        for at in shifts:
+            with self.subTest(at):
+                runtime = out.runtime[:at] + b"\x20" + out.runtime[at+1:]
+                part = core.Part("", core.joined(source), out.creation.replace(out.runtime, runtime), runtime, out.hints)
+                reports, errors, err = self.lean(core.certificate(part, [], core.BLOCK, False))
+                self.assertFalse(reports)
+                self.assertTrue(errors, err)
+                self.assertNotIn("overflow", err)
+
 
 if __name__ == "__main__":
     unittest.main()
