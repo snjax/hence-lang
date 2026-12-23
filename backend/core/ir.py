@@ -55,6 +55,17 @@ class Event:
     def topic(self):
         return topic(self.signature)
 
+    @property
+    def flags(self):
+        """Whether each word is a topic."""
+        out = []
+        for t, i in zip(self.types, self.indexed):
+            n = len(flatten(t, "_"))
+            if i and n != 1:
+                raise IRError(f"event {self.name}: an indexed array is not supported")
+            out += [i]*n
+        return out
+
 
 @dataclass
 class Method:
@@ -564,11 +575,11 @@ def body(p, nodes, defined, scope, arrays, kind, results, loop, where, yields=No
             outs = 1 if n.op == "aload" else 0
         elif n.op == "log":
             e = p.events.get(n.attrs["event"])
-            if not e or len(e.types) != len(n.args):
+            if not e or len(e.flags) != len(n.args):
                 bad(n, f"event {n.attrs['event']} does not match")
             outs = 0
         elif n.op in ("call", "staticcall"):
-            if len(static_words(arguments(n.attrs["signature"]))) != len(n.args)-2:
+            if len(static_words(arguments(n.attrs["signature"] or "()"))) != len(n.args)-2:
                 bad(n, "argument count differs from the signature")
             outs = None
         elif n.op == "create":

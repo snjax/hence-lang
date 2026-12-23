@@ -1,6 +1,6 @@
 # Core IR and checker hints
 
-Interface between the untrusted backend (`backend/core/`) and the checker (`Hence/Core/`). Status: **draft 1**. Nothing here is trusted. A wrong hint can only make a check fail.
+Interface between the untrusted backend (`backend/core/`) and the checker (`Hence/Core/`). Status: **draft 2**, matching the generated files. Nothing here is trusted. A wrong hint can only make a check fail.
 
 ## Implementation IR
 
@@ -41,46 +41,52 @@ method draw(address grantor, uint256 amount) returns (bool) {
 
 `hints.json`, format `hence-core-hints/1`. PCs, offsets and gas are JSON integers. Words of any size may be integers or `"0x…"` strings. Unknown fields must be ignored.
 
+```sh
+python3 -m backend.core tests/core/Token.ir -o out     # creation.hex runtime.hex hints.json ir.json
+```
+
 | Field | Contents |
 |---|---|
 | `runtime`, `creation` | `{size, sha256}`. `creation` adds `{runtimeOffset, argsOffset}` |
-| `layout` | One entry per storage family, see below. `transient` has the same shape |
-| `methods` | `{name, signature, selector, entry, gas}`. `entry` is the PC after dispatch |
-| `cuts` | Symbolic states at the cut points |
-| `loops` | Annotations, keyed by the cut of the loop head |
-| `blocks` | Sorted PCs of all basic blocks, `{pc, end, kind}`. A navigation aid only |
+| `layout`, `places` | The arguments of `Core.Package`, see below |
+| `families`, `transient` | The same storage families in a readable form |
+| `methods` | `{name, signature, selector, entry, line, gas}`. `entry` is the PC after dispatch |
+| `idle` | Gas bound of every input that selects no method |
+| `cuts` | Loop heads and joins |
+| `loops` | Annotations of the loop heads |
+| `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE |
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
+| `fail` | PC of the shared empty revert |
 
 ### Layout
 
+`layout` is the `Storage.Layout` and `places` maps every table to a `Place`:
+
 ```json
-{"name": "supply",  "class": "scalar", "slot": 0}
-{"name": "balance", "class": "direct", "base": "0x1…0", "keyBits": 160}
-{"name": "limit",   "class": "hashed", "tag": 0, "keys": ["address", "address"], "tagBytes": 12, "widths": [20, 32]}
+{"entries": [{"direct": ["0x0"], "bits": 160},
+             {"scalar": [1461501637330902918203684832716283019655932542976]},
+             {"hashed": 0, "widths": [20, 32], "fields": 1}],
+ "tagBytes": 12, "fieldBits": 0}
+{"balance": {"entry": 0, "field": 0, "shift": 0, "bits": 256}}
 ```
 
-Each entry also has `fields: [{name, offset, shift, bits}]`. A single whole word is `{"name": "", "offset": 0, "shift": 0, "bits": 256}`. Well-formedness is decidable: scalar slots and direct intervals `[base, base + 2^keyBits)` are pairwise disjoint and have bit 161 clear, hashed tags are distinct, and offsets are below a fixed small limit. The preimage is `tag` in `tagBytes` bytes followed by each key in its number of bytes, as in `Hence.Core.Storage.Layout`. With a 12-byte tag the first key is an address sharing the tag's word. The slot of a field is `(2^161 ||| H(…)) ^^^ offset`. A direct record adds `stride * offset` to its base.
+The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12-byte tag the first key is an address sharing the tag's word. Every table has its own word unless packing is requested, so `shift` is zero and `bits` is 256 in certified builds.
 
 ### Cut points
 
 ```json
-{"id": "draw.loop1", "pc": 212, "kind": "loop", "method": "draw",
- "vars": ["y", "prev"],
- "stack": ["y", ["arg", 0], "prev", 87],
- "memory": [[64, ["arg", 1]]], "msize": 96,
- "writes": [["quota", [["arg", 0], ["caller"]], "", "y"]],
- "logs": 0,
- "facts": [["<=", "y", ["arg", 1]]]}
+{"id": "root/loop~13", "pc": 94, "kind": "loop", "method": "root", "line": 7, "depth": 4,
+ "vars": [{"name": "y~9", "at": ["stack", 0]}, {"name": "s", "at": ["memory", 96]}],
+ "stack": ["y~9", ["arg", 0], ["div", ["arg", 0], 2], 87],
+ "clobbers": [[0, 32]], "stores": [], "logs": false}
 ```
 
-* `kind` is `entry`, `loop`, `join`, `call` or `create`. A `join` is optional and only prevents path explosion.
-* `vars` are universally quantified at the cut. **Each variable occurs bare in at least one position** of `stack` or `memory`, so an incoming path instantiates it by matching. No search is needed.
-* `stack` lists the top first and is exact. `memory` lists known aligned words as `[offset, expr]`. Every other byte is unspecified. `msize` is an upper bound on the active memory in bytes.
-* `writes` is the ordered list of storage writes since the method entry or since the last external call. `logs` counts the events emitted so far.
-* `facts` are propositions that hold at the cut. The checker must prove them on every incoming path and may assume them on every outgoing one.
-* Several cuts may share a PC if a literal in `stack`, such as a return address, tells them apart.
-
-A `call` cut sits **at the CALL or STATICCALL opcode**. It adds `request: {kind, target, value, selector, args}` and `resume: {vars, stack, memory}` for the state at the following PC, where `success`, `returnSize` and `["reply", i]` are bound to the outcome.
+* **Only the positions in `vars` change at a cut.** Every other stack word and memory word keeps the term it has on the incoming path, so no equation is lost. Replace each listed position by a fresh variable and continue. A path back to the head must agree with the first one everywhere else.
+* A position is `["stack", i]`, counted from the top, or `["memory", offset]` for one aligned word.
+* `clobbers` lists memory ranges the loop body writes and later overwrites before use. They are unspecified at the head. `stores` names the storage families the body writes, and `logs` says whether it emits events.
+* `stack` describes all words for diagnosis. A name starting with `_` is a word nobody uses again.
+* `kind` is `loop` or `join`. A join is optional and only prevents path explosion.
+* Several cuts may share a PC in future versions, told apart by literals in `stack`.
 
 ### Expressions
 
@@ -88,38 +94,25 @@ A string is a variable, an integer is a literal and an array is an application.
 
 | Sort | Heads |
 |---|---|
-| Atoms | `["arg", i]`, `["caller"]`, `["value"]`, `["self"]`, `["timestamp"]`, `["reply", i]`, `["load", family, keys, field]` for a value at method entry |
+| Atoms | `["arg", i]`, `["caller"]`, `["callvalue"]`, `["self"]`, `["timestamp"]`, `["load", family, keys, field]` |
 | Word operations, modulo 2^256 | the names of the IR operations, such as `["add", x, y]` |
-| Mathematics over `Nat` | `+ - * / % ^ min max`. Subtraction truncates, as in Lean |
+| Mathematics over `Nat` | `+ - * / % ^` and the functions `min max`. Subtraction truncates, as in Lean |
 | Propositions | `<= < = != and or not =>` |
 
 ### Loops
 
 ```json
-{"cut": "draw.loop1", "invariant": [["<=", "y", ["arg", 1]]],
- "measure": "y", "bound": 255,
- "solver": {"rule": "newton", "unknown": "y", "equation": ["…", "…"]}}
+{"cut": "root/loop~13", "invariant": [["<=", "y~9", ["arg", 0]]],
+ "measure": "y~9", "bound": 255,
+ "solver": "newton"}
 ```
 
-`measure` is a `Nat` expression over the cut variables that strictly decreases on every path back to the head. `bound` limits the number of iterations and may be an expression. `solver` is optional: it names a general theorem of `Hence/Core/Math` and its arguments.
+`measure` is a `Nat` expression over the cut variables that strictly decreases on every path back to the head. `bound` limits how often control returns to the head. `solver` optionally names a general theorem of `Hence/Core/Math`.
+
+In the text form an invariant is a string in ordinary notation, with several conditions separated by semicolons: `loop (y = x) invariant "y <= x; x < (y+1)*(y+1)" measure "y" bound 255 { … }`.
 
 ### Gas
 
-`gas: {"max": N, "segments": [{"from": cut, "to": cut, "gas": n}]}`. A segment is the most expensive path between two cuts, with every account and slot cold and without memory expansion. `max` adds the segments, multiplied by loop bounds, and the cost of the largest active memory once. A call adds `{"child": true}` to its segment, because the callee's own bound is a separate certificate.
+`gas: {"max": N, "calls": k, "paths": p}`. `max` covers every path from PC 0 through the method, failures included. A slot counts as warm only after an access with the same symbolic key on that path, and an SSTORE costs 20,000 more than its access. Loops count `bound` times and memory is charged once at its largest size. When `calls` is positive, the gas spent inside `k` callees comes on top. `max` is `null` with a reason in `why` if a loop has no numeric bound.
 
-## Worked example
-
-The IR of `draw` above has no loop and no call. Its only cut is the entry, and three paths leave it.
-
-```json
-{"format": "hence-core-hints/1",
- "layout": [{"name": "quota", "class": "hashed", "tag": 0, "keys": ["address", "address"], "tagBytes": 12, "widths": [20, 32],
-             "fields": [{"name": "", "offset": 0, "shift": 0, "bits": 256}]}],
- "methods": [{"name": "draw", "signature": "draw(address,uint256)", "selector": "0x4a03707c",
-              "entry": 60, "gas": {"max": 5400, "segments": []}}],
- "cuts": [{"id": "draw", "pc": 60, "kind": "entry", "method": "draw", "vars": [],
-           "stack": [], "memory": [], "msize": 0, "writes": [], "logs": 0, "facts": []}],
- "loops": []}
-```
-
-The PCs and gas in this example are illustrative. The checker derives the slot `2^161 ||| H(arg0, caller)` from the bytes, recognizes it through `layout`, and is left with three conditions: the unlimited path changes nothing, the limited path writes `q - amount` under `amount ≤ q`, and the revert path has `q ≠ 2^256 - 1` and `q < amount`.
+These numbers come from a separate walk over the final bytes, not from the code generator. The differential tests send every transaction with exactly this much gas.
