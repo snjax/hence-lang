@@ -46,7 +46,7 @@ def prove(path, package=None, limit=None):
     else:
         creation, runtime, hints = core.read(package)
         # Everything stands in one file, the certificate first.
-        about = core.certificate((package / "source.hence").read_text(), creation, runtime, hints, limit, False)
+        about = core.certificate(core.Part("", (package / "source.hence").read_text(), creation, runtime, hints), [], limit, False)
         text = f"import {CARRY}\n{about}\n{text}core_carried carried : Certificate.verified proved\n"
     with TemporaryDirectory(prefix="hence-property-") as tmp:
         file = Path(tmp) / "Properties.lean"
