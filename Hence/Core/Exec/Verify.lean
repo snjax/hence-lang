@@ -425,7 +425,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
           try
             let some run := goal (tag "leaf") (tag "tables") l
               | throwError "the code does not refuse a call that selects no method"
-            budget <| solve (tag "path") (← condition leaf (basis tables)) run
+            stage "path" <| budget <| solve (tag "path") (← condition leaf (basis tables)) run
             out := {decls := ← proof}
           catch e =>
             setEnv base
@@ -458,10 +458,11 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     if out.debts.isEmpty then
       -- the kernel checks each proof again, now in the environment of the certificate
       for d in out.decls do
-        -- two paths may have asked the solver the same question
-        if let .axiomDecl v := d then
-          if let some (.axiomInfo w) := (← getEnv).find? v.name then
-            if v.type == w.type then continue
+        -- two paths may have asked the solver the same question or share a part of their proofs
+        match d with
+        | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+        | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+        | _ => pure ()
         admit d
       let some (leaf,table,glimpse) := found[i]? | throwError "a path was dropped"
       let table := if out.void then .const ``Exec.Basis.void [] else match table,glimpse with
