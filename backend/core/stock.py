@@ -21,7 +21,7 @@ def bound_of(type):
     if isinstance(type, list):
         head, n = type
         if head == "text":
-            raise IRError("strings are not supported by the stock lowering")
+            raise IRError("only constant strings are supported, as results of methods")
         return (1 << n)-1 if head == "word" else n-1
     return {"uint": None, "address": (1 << 160)-1, "bool": 1, "bytes32": MAX}[type]
 
@@ -43,6 +43,37 @@ def flat(slots):
         w = wire_of(abi)
         out += [(abi, w if b is None else min(b, w), s.get("optional", False))]*s.get("count", 1)
     return out
+
+
+def unpack(n):
+    """The bytes of a string from its number, the inverse of `pack` in Lean."""
+    out = []
+    while n:
+        n, b = divmod(n-1, 256)
+        out.append(b)
+    return bytes(out[::-1])
+
+
+def spell(slots, values):
+    """Replace constant strings by the words of their encoding. The other values are words already."""
+    if not any(s["abi"] == "string" for s in slots):
+        return slots, values
+    plain = {"type": "uint", "abi": "uint256"}
+    heads, tail, values = [], [], list(values)
+    size = sum(s.get("count", 1) for s in slots)
+    for s in slots:
+        n = s.get("count", 1)
+        mine, values = values[:n], values[n:]
+        if s["abi"] != "string":
+            heads += [(s | {"count": 1}, v) for v in mine]
+            continue
+        text = value(mine[0])
+        if text is None:
+            raise IRError("only constant strings are supported, as results of methods")
+        text = unpack(text)
+        heads.append((plain, lit(32*(size+len(tail)))))
+        tail += [lit(len(text)), *(lit(int.from_bytes(text[i:i+32].ljust(32, b"\0"), "big")) for i in range(0, len(text), 32))]
+    return [s for s, _ in heads]+[plain]*len(tail), [v for _, v in heads]+tail
 
 
 def abi_type(s):
@@ -962,7 +993,9 @@ class Stock:
 
     # The end of a method
     def finish(self, p, st, values):
-        for v, (_, top, _) in zip(values, flat(self.outputs)):
+        slots, values = spell(self.outputs, values)
+        self.words = [abi_type(s) for s in slots]
+        for v, (_, top, _) in zip(values, flat(slots)):
             self.fit(p, v, top)
         for v in values:
             p.one(v)
@@ -1089,8 +1122,9 @@ class Stock:
             p.guard(free)
         st = State(env)
         self.facts(p, st)
+        self.words = [abi_type(s) for s in m["outputs"]]
         self.run(p, st, m["body"], Later(), True)
-        return ir.Method(m["name"], tuple(params), tuple(abi_type(s) for s in m["outputs"]),
+        return ir.Method(m["name"], tuple(params), tuple(self.words),
                          "payable" if m["payable"] else "view" if m["view"] else "nonpayable", p.out, m["line"])
 
     def program(self):

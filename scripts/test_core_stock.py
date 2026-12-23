@@ -178,6 +178,18 @@ def arguments(rng, slots, state, places):
     return out
 
 
+def answered(m, result):
+    """The return data of a method. The reference counts strings: "", "\\0", "\\1" and so on."""
+    values = list(result) if isinstance(result, tuple) else [result]
+    if [s["abi"] for s in m["outputs"]] != ["string"]:
+        assert all(s["abi"] != "string" for s in m["outputs"]), "a string among other results"
+        return interp.encode(*values)
+    n, size = values[0], 0
+    while n >= 256**size:
+        n, size = n-256**size, size+1
+    return interp.encode(32, size)+n.to_bytes(size, "big")+bytes(-size % 32)
+
+
 def failure(spec, message):
     """What the failure returns, as far as the reference tells."""
     m = re.match(r"line \d+: (.*)", message, re.S)
@@ -240,7 +252,7 @@ def check(node, name, spec, out, calls, seed):
         saved = dict(ref.at[b].state)
         try:
             result = ref.call(sender, b, m["signature"], *args, value=value)
-            want = True, interp.encode(*(result if isinstance(result, tuple) else (result,))), True
+            want = True, answered(m, result), True
         except Revert as e:
             want = False, *failure(spec, str(e))
         except Stuck:

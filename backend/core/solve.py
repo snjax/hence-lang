@@ -968,6 +968,8 @@ def complete(gen, p, st):
     for u in unknown:
         if id(u) in changes and any(c is not None and contains(c, symbols[id(u)]) for _, c, _ in constraints):
             pos, neg = difference(changes[id(u)])
+            if any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
+                raise IRError(f"{line}: a rule limits a balancing value that other updates may change")
             known[symbols[id(u)]] = sub(add(gen.current(p, st, u.table, u.keys), pos), neg)
     values = settle(gen, p, [u for u in unknown if id(u) not in changes], symbols, constraints, known)
     out = []
@@ -978,6 +980,9 @@ def complete(gen, p, st):
             pos, neg = (p.simplify(replace_all(x, values)) for x in difference(changes[id(u)]))
             if neg is ZERO:
                 out.append(Update(u.table, u.keys, "add", pos))
+            elif pos is ZERO:
+                # A debit, so other updates may hit the same place.
+                out.append(Update(u.table, u.keys, "sub", neg))
             elif any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
                 raise IRError(f"{line}: the balancing amount may be negative at a place with other updates")
             else:
