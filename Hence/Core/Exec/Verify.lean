@@ -216,7 +216,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
           debts := [({debt with goal := ← e.toMessageData.toString},
             m!"{at_}: open condition{indentD e.toMessageData}")]
     -- nothing is owed for a path that no call takes
-    if !debts.isEmpty && debts.all (·.1.reason != "unsupported") then
+    if !debts.isEmpty && l.plain then
       let saved ← getEnv
       let none_ := mkApp (.const ``Option.none [0]) (.const ``Exec.Lowered [])
       try
