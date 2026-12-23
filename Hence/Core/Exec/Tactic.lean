@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Check
 import Hence.Core.Exec.Commit
+import Hence.Core.Exec.Opening
 import Hence.Core.Tactic
 
 /-! The condition prover `core_path`.
@@ -92,6 +93,52 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
       if t = r.table ∧ ks = _ then _ else post σ rows s t ks
     rw [ih]
 
+/-! A constructor. Every total and every entry is zero at the start. -/
+
+theorem places_put {t : State} {ps : List (String × List Nat × Nat)}
+    (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
+    (state : t = s.puts ps) : t = post σ rows s := by
+  subst rs
+  refine state.trans ?_
+  clear state
+  induction rows with
+  | nil => rfl
+  | cons r rows ih =>
+    funext t ks
+    change (if t = r.table ∧ ks = _ then _ else s.puts _ t ks) =
+      if t = r.table ∧ ks = _ then _ else post σ rows s t ks
+    rw [ih]
+
+theorem starts_reverted {size : Nat} {data : Bytes} (kind : l.kind = .reverted)
+    (is : l.data.den σ = data)
+    (fails : Failed P data (m.flow P.spec true s (ctx σ.base σ.frame) (supplied m size σ))) :
+    l.Starts P m size rows σ s := by
+  subst is
+  unfold Leaf.Starts; rw [kind]
+  exact fails
+
+theorem starts_returned {size : Nat} {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
+    (kind : l.kind = .returned) (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
+    (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
+    (agree : Ended P [] σ.frame.owner.val [] logs (s.puts ps)
+      (m.flow P.spec true s (ctx σ.base σ.frame) (supplied m size σ))) :
+    l.Starts P m size rows σ s := by
+  subst ls
+  unfold Leaf.Starts; rw [kind]
+  obtain ⟨r,flow,_,logs,state⟩ := agree
+  exact ⟨r,flow,logs,places_put rs state⟩
+
+omit H in
+theorem fresh_entry (h : s = .empty) (t : String) (ks : List Nat) : s t ks = 0 := by rw [h]; rfl
+
+omit H in
+theorem fresh_total (h : s = .empty) (T : String) : Total s T 0 := by rw [h]; exact Total.empty T
+
+omit H in
+theorem fresh_typed (h : s = .empty) {p : Core.Spec}
+    (zero : p.tables.all (fun t => t.value.has 0) = true) : Typed p.tables s := by
+  rw [h]; exact typed_empty fun t m => List.all_eq_true.mp zero t m
+
 omit H in
 theorem slice_word (x : Nat) : EVM.slice (write 32 x) 0 32 = write 32 x := by
   have := slice_all (write 32 x)
@@ -142,6 +189,10 @@ structure Known where
   flow : Name
   kind : Exec.Kind
   inputs : List Spec.Slot
+  /-- A constructor, which starts from the empty state. -/
+  first : Bool := false
+  /-- Where the arguments begin. -/
+  base : Nat := 4
 
 /-- One goal through a tactic script. -/
 def script (g : MVarId) (t : TacticM (TSyntax `tactic)) : TacticM (List MVarId) := do
@@ -409,8 +460,11 @@ private def entries (k : Known) (g : MVarId) (valid : Expr) : MetaM (Option MVar
     let .lit (.strVal t) := e.getArg! 0 | continue
     let some i := k.spec.tables.findIdx? (·.name == t) | continue
     let some ty := k.spec.tables[i]?.map (·.value) | continue
-    if ty.bound.isNone then continue
+    if ty.bound.isNone && !k.first then continue
     let (proof,type) ← g.withContext do
+      if k.first then
+        let proof ← mkAppM ``Exec.fresh_entry #[valid,e.getArg! 0,e.getArg! 1]
+        return (proof,← inferType proof)
       let less ← mkAppM ``LT.lt #[mkNatLit i,← mkAppM ``List.length
         #[← mkAppM ``Core.Spec.tables #[← mkAppM ``Package.spec #[k.package]]]]
       return (← mkAppM ``Exec.entry_has #[valid,mkNatLit i,← mkDecideProof less,e.getArg! 1],
@@ -469,6 +523,20 @@ private def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Ex
     | _ => totals := totals ++ [none]
   return some (g,totals)
 
+/-- The same at the start of a constructor, where only the sums are known. -/
+private def before (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
+    TacticM (Option (MVarId × List (Option Expr))) := do
+  unless k.first do return ← invariants k g valid s xs
+  let mut g := g
+  let mut totals := []
+  for i in k.spec.invariants do
+    if let .sum T _ := i.rule then
+      let (h,g') ← note g (← g.withContext <| mkAppM ``Exec.fresh_total #[valid,toExpr T]) `total
+      g := g'
+      totals := totals ++ [some (.fvar h)]
+    else totals := totals ++ [none]
+  return some (g,totals)
+
 /-- One invariant holds after the transition. -/
 private def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
     TacticM Unit := g.withContext do
@@ -503,7 +571,7 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   -- both states satisfy the invariants
   let valid' ← g.withContext <| mkAppM ``And.left #[← mkAppM ``And.right #[.fvar sol]]
   let some (g,news) ← invariants k g valid' (.fvar other) xs | return
-  let some (g,olds) ← invariants k g valid s xs | return
+  let some (g,olds) ← before k g valid s xs | return
   let mut goal := g
   for ((new,old),i) in (news.zip olds).zip k.spec.invariants do
     let (some new,some old,.sum T _) := (new,old,i.rule) | continue
@@ -524,13 +592,13 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   for g in ← compute goal [] #[.fvar out] do for g in ← pieces g do arith g
 
 /-- A commit ends in the tables that the code wrote. -/
-private def commits (k : Known) (g : MVarId) (valid s us : Expr) (first : Bool)
+private def commits (k : Known) (g : MVarId) (valid s us : Expr)
     (xs : Array (Expr × List Expr)) : TacticM Unit := do
   let some usl ← listLit? us | throwError "the updates are not a finite list"
-  if usl.isEmpty && !first then
+  if usl.isEmpty && !k.first then
     for g in ← g.applyConst ``Spec.commit_quiet do discharge g
     return
-  let some (g,totals) ← invariants k g valid s xs | return
+  let some (g,totals) ← before k g valid s xs | return
   g.withContext do
   let gs ← applyWith g ``Spec.commit_reaches [(`xs,← placeList xs)]
   for g in gs do
@@ -538,7 +606,14 @@ private def commits (k : Known) (g : MVarId) (valid s us : Expr) (first : Bool)
     | `same => for g in ← g.applyConst ``Spec.State.puts_outside do discharge g
     | `valid =>
       let [typed,rules] ← g.applyConst ``And.intro | throwError "valid"
-      let gs ← applyWith typed ``Spec.typed_puts [(`old,← mkAppM ``And.left #[valid])]
+      let old ← if k.first then do
+          let tables ← mkAppM ``Core.Spec.tables #[← mkAppM ``Package.spec #[k.package]]
+          let zero ← withLocalDeclD `t (.const ``Spec.Table []) fun t => do
+            mkLambdaFVars #[t] (← mkAppM ``Spec.Ty.has #[← mkAppM ``Spec.Table.value #[t],mkNatLit 0])
+          let zero ← mkDecideProof (← mkEq (← mkAppM ``List.all #[tables,zero]) (.const ``Bool.true []))
+          mkAppM ``Exec.fresh_typed #[valid,zero]
+        else mkAppM ``And.left #[valid]
+      let gs ← applyWith typed ``Spec.typed_puts [(`old,old)]
       for g in gs do discharge g
       let some rules ← simpGoal rules false facts_ | continue
       for (g,t) in (← pieces rules).zip (totals ++ [none]) do keepInvariant g t xs
@@ -578,7 +653,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
       let [state,values,events] ← g.applyConst ``Exec.Ended.settle | throwError "settle"
       for g in ← compute values (k.method :: wire) do same g
       for g in ← compute events ([``Abi.log,``Abi.entries] ++ wire) do same g
-      commits k state (.fvar valid) (.fvar s) us false xs
+      commits k state (.fvar valid) (.fvar s) us xs
     else
       let [state,empty] ← g.applyConst ``Exec.Failed.settle | throwError "settle"
       discharge empty
@@ -595,7 +670,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
 
 def lab {α} (l : String) (x : TacticM α) : TacticM α := do try x catch e => throwError "{l}: {e.toMessageData}"
 
-def nameAtoms (inputs : List Spec.Slot) (g : MVarId) (wf σ : FVarId) : MetaM MVarId := do
+def nameAtoms (inputs : List Spec.Slot) (g : MVarId) (wf σ : FVarId) (base : Nat := 4) : MetaM MVarId := do
   let found ← g.withContext do
     let hits ← IO.mkRef (#[] : Array Expr)
     let visit := fun (e : Expr) => e.forEach fun e => do
@@ -608,7 +683,7 @@ def nameAtoms (inputs : List Spec.Slot) (g : MVarId) (wf σ : FVarId) : MetaM MV
       unless d.isImplementationDetail do visit (← instantiateMVars d.type)
     hits.get
   let mut places : Array (Nat × String) := #[]
-  let mut offset := 4
+  let mut offset := base
   for a in Spec.flat inputs do
     places := places.push (offset,a.name)
     offset := offset + 32*Abi.Wire.words a.wire
@@ -673,9 +748,18 @@ def nameAtoms (inputs : List Spec.Slot) (g : MVarId) (wf σ : FVarId) : MetaM MV
 def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 7 [`H,`σ,`s,`wf,`valid,`path,`eqs]
   let #[_,σ,s,wf,valid,path,eqs] := xs | throwError "the condition has no path"
+  let mut goal := g
+  if k.first then
+    -- the length of the image and the types of the arguments
+    for n in [`size,`types] do
+      let (h,g') ← goal.intro n
+      let some (h,g') ← simpFact g' h true ([k.method,``Exec.supplied,``Abi.after,``Abi.values,
+        ``Abi.words,``Abi.Wire.words,``List.range,``List.range.loop,``Spec.accepts,``Spec.flat,
+        ``Spec.Slot.accepts,``Spec.Ty.has,``Spec.Ty.bound,``Spec.Wire.carries] ++ facts_) | return
+      let some g' ← scatter g' h | return
+      goal := g'
   -- the entries that the code read
   let base := ([k.low] : List Name) ++ facts_
-  let mut goal := g
   for part in [``Exec.Lowered.Holds.reads,``Exec.Lowered.Holds.same] do
     let (h,g') ← note goal (← goal.withContext <| mkAppM part #[.fvar eqs]) `read
     let some (h,g') ← simpFact g' h false base | return
@@ -706,11 +790,26 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
         let (ctx,procs) ← rules false [k.flow]
         return (← simpTarget g ctx procs).1
       | return
-    let g ← lab "atoms" <| nameAtoms k.inputs g wf σ
+    let g ← lab "atoms" <| nameAtoms k.inputs g wf σ k.base
     let some g ← lab "entries" <| entries k g (.fvar valid) | return
     lab "follow" <| follow k g valid s
   let long := fun (g : MVarId) => do
     if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs g wf σ)
+  if k.first then
+    match k.kind with
+    | .fault => throwError "the code of the constructor throws"
+    | .reverted =>
+      let (kind :: is :: rest) ← g.applyConst ``Exec.starts_reverted | throwError "reverted"
+      kind.refl; den is
+      let [fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst
+        | throwError "reverted"
+      flow fails
+    | .returned =>
+      let (kind :: ls :: rs :: rest) ← g.applyConst ``Exec.starts_returned | throwError "returned"
+      kind.refl; lab "den2" <| den ls; lab "den3" <| den rs
+      let [agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
+      lab "flow" <| flow agree
+    return
   match k.kind with
   | .fault =>
     let [kind,size,ro,view] ← g.applyConst ``Exec.asks_fault | throwError "fault"
@@ -760,6 +859,14 @@ namespace Hence.Core.Exec
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
   (simp -implicitDefEqProofs [$m:ident,Exec.called,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
+     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.Frame.eval,Spec.Frame.evalAll,
+     Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
+     Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,
+     Spec.Wire.carries]))
+
+/-- The same for a constructor. -/
+macro "core_first " m:ident : tactic => `(tactic|
+  (simp -implicitDefEqProofs [$m:ident,Exec.supplied,ctx,Abi.values,Abi.after,Abi.words,Abi.Wire.words,
      List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,
