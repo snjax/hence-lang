@@ -66,6 +66,13 @@ class Solver(unittest.TestCase):
         with patch.object(solver_server, "FIRST", 1):
             self.assertEqual([solver_server.answer(text) for text in EASY], ["unsat", "unsat", "sat", "sat", "unsat"])
 
+    def test_a_forgotten_case_proves_nothing(self):
+        split = solver_server.Query.split
+        for kept in 0, 1:
+            with patch.object(solver_server, "FIRST", 1), \
+                    patch.object(solver_server.Query, "split", lambda *args: split(*args)[kept:][:1]):
+                self.assertEqual(solver_server.answer(HARD[0]), "unknown")
+
     def test_the_facts_alone_are_no_contradiction(self):
         # The first two prove that two numbers are equal. There are values with which they are.
         for text in HARD[:2]:

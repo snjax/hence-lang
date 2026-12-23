@@ -21,7 +21,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 | Keccak-256 behaves like a random function | Storage uses hashed slots for tables with several keys | See below |
 | Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
 | Z3 is right when it answers `unsat` | Linear conditions about numbers are left to it | `unknown`, a limit or an error proves nothing |
-| Our translation gives Z3 the condition that Lean has to prove, and all of its cases | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
+| Our translation gives Z3 the condition that Lean has to prove, and the answers about its cases are put together correctly | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
 
 The compiler, its intermediate representation, the hints and any generated implementation are not trusted. A mistake there can only make a check fail.
 
@@ -50,7 +50,7 @@ Selectors, event topics and contract addresses use the concrete Keccak-256.
 
 **Z3.** The prover asks whether a condition has a counterexample. If Z3 answers `unsat`, the condition becomes an axiom of this certificate, and `solvers` names it. Lean checks neither the answer nor the query. So you believe Z3, and you believe that our [translation](../Hence/Core/Tactic/Solver.lean) states the same condition. The translation reads natural numbers with sums, differences that stop at zero, products and quotients with a constant, comparisons and logical connectives. It leaves out a premise that contains anything else and does not ask at all if the conclusion does. [Small examples](../tests/CoreSolver.lean) check each operation.
 
-Some queries are too hard for one question. Then a [small program](../scripts/solver_server.py) asks about each case of the choices that the query contains, and it lets Z3 prove intermediate values before they are used. You believe that this program covers all cases. The [search](../scripts/solver_unknowns.py) for useful values is not trusted. [Tests](../scripts/test_core_solver.py) give it wrong values.
+Some queries are too hard for one question. Then a [small program](../scripts/solver_server.py) asks about each case of the choices that the query contains. Z3 also confirms that these are all cases, and it proves intermediate values before they are used. You believe that the program puts these answers together correctly. The [search](../scripts/solver_unknowns.py) for useful values is not trusted. [Tests](../scripts/test_core_solver.py) give it wrong values and leave out cases.
 
 `verify` asks Z3 again and accepts only answers from the same run. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limit counts the work of Z3 and not the time. Two runs can still find different proofs of the same theorem, so their lists can differ. Without Z3 the engine prints a warning and goes on with Lean's own `omega`. It then needs more time and can reject a correct package.
 

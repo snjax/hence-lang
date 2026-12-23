@@ -27,17 +27,23 @@ class Query:
         self.names = re.findall(r"\(declare-const (\w+) Int\)", text)
 
     def check(self, work, more=()):
+        """What Z3 says about the facts together with more."""
+        return self.ask(work, [*self.facts, *more])
+
+    def ask(self, work, statements):
         solver = z3.SolverFor("QF_LIA", ctx=self.context)
         solver.set(rlimit=work)
-        solver.add(*self.facts, *more)
+        solver.add(*statements)
         said = solver.check()
         # Z3 counts for the whole context.
         self.asked = solver.statistics().get_key_value("rlimit count")
         return said
 
     def cases(self):
-        """Decide by cases: each condition of a choice between two numbers holds, or it does not."""
-        cases = [(list(self.facts), [])]
+        """Decide by cases: each condition of a choice between two numbers holds, or it does not.
+
+        In the end Z3 has to confirm that the refuted cases are all there are."""
+        cases, refuted = [(list(self.facts), [])], []
         while cases:
             if self.asked + self.searched > TOTAL:
                 return z3.unknown
@@ -45,16 +51,18 @@ class Query:
             said = self.check(STEP, path)
             if said == z3.unknown:
                 if choices := solver_unknowns.conditions(simple):
-                    choice = choices[0]
-                    for value in (True, False):
-                        now = (choice, z3.BoolVal(value, self.context))
-                        cases.append(([z3.simplify(z3.substitute(fact, now)) for fact in simple],
-                                      [*path, choice if value else z3.Not(choice)]))
+                    cases += self.split(choices[0], simple, path)
                     continue
                 said = self.check(LAST, self.settle(simple, path))
             if said != z3.unsat:
                 return said
-        return z3.unsat
+            refuted.append(z3.And(z3.BoolVal(True, self.context), *path))
+        return z3.unsat if self.ask(LAST, [z3.Not(z3.Or(refuted))]) == z3.unsat else z3.unknown
+
+    def split(self, choice, simple, path):
+        """Both cases of a condition: the facts simplified for it, and the conditions so far."""
+        return [([z3.simplify(z3.substitute(fact, (choice, z3.BoolVal(value, self.context)))) for fact in simple],
+                 [*path, choice if value else z3.Not(choice)]) for value in (True, False)]
 
     def settle(self, simple, path):
         """The conditions of a case, and the sums of unknowns that have only one value in it.
