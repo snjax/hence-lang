@@ -4,8 +4,9 @@ import Hence.Core.Sound.Ages
 /-! The certificates of contracts with upgrades.
 
 The first one is about a version that can be replaced, for every successor. The
-second one is about two versions. Both begin with the creation of the first
-version and speak about every history of transactions after it. -/
+second second one is about two versions. Both begin with the creation of the first
+version and speak about every history after it, with foreign code at any point,
+see `Ages.lean`. -/
 namespace Hence.Core
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -37,7 +38,7 @@ structure Certificate (init : Bytes) (need : Nat) : Prop where
   affordable : B.whole.Affordable init need
   wire : Abi.static B.old.spec = true
 
-/-- What it means. Nothing has to be assumed about the transactions but what holds for every contract. -/
+/-- What it means. Nothing has to be assumed about other code but what holds for every contract. -/
 def Guarantee (init : Bytes) (need : Nat) : Prop :=
   B.whole.Pledge init need B.course .first (fun _ _ => True) B.old.Ticks
 
@@ -60,7 +61,7 @@ def course (_ : Hash) (asked : List Bytes) (me : Address) : Course Stage where
   Does := C.Does asked
   Waits := C.Waits
 
-/-- The contracts with the code of the second version are still there in the next transaction. That code cannot
+/-- The contracts with the code of the second version keep it, whatever others do. That code calls nobody and cannot
     remove itself, so this holds on every chain with the rules of Cancun. -/
 def Keeps (j k : State) : Prop := ∀ x, j.ledger.code x = C.new.runtime → k.ledger.code x = C.new.runtime
 
@@ -101,27 +102,28 @@ end Succession
 namespace Sound
 variable [H : Hash] {asked : List Bytes} {me : Address} {j k : State} {f : Frame} {s : Spec.State}
 
-/-- A state does not end between two transactions. -/
-theorem at_next {P : Package} {V : Bytes} {i : Transaction} (at_ : P.At asked (account me (install me V j)) (.idle s))
-    (link : i.Follows me j) : P.At asked (account me (install me V i.world)) (.idle s) := by
+/-- Others leave the state of the contract alone. -/
+theorem at_next {P : Package} {V : Bytes} {Link : State → State → Prop} {Time : Nat → Prop}
+    (at_ : P.At asked (account me (install me V j)) (.idle s)) (link : Between me Link Time j k) :
+    P.At asked (account me (install me V k)) (.idle s) := by
   obtain ⟨code,words,brief,lock,stands,valid⟩ := at_
   refine ⟨?_,?_,?_,?_,?_,valid⟩
   · exact (ite_eq_left rfl).trans ((ite_eq_left rfl : (install me V j).ledger.code me = V).symm.trans code)
-  · change ∀ k, _ → i.world.ledger.state.current me k < _
+  · change ∀ n, _ → k.ledger.state.current me n < _
     rw [link.storage]; exact words
-  · change ∀ k, _ → i.world.ledger.state.transient me k < _
+  · change ∀ n, _ → k.ledger.state.transient me n < _
     rcases link.transient with e | e <;> rw [e]
     · exact brief
     · exact fun _ _ => Nat.two_pow_pos 256
   · unfold Package.lock at lock ⊢
     split
     · rfl
-    next k eq =>
+    next n eq =>
       rw [eq] at lock
-      change i.world.ledger.state.transient me k = 0
+      change k.ledger.state.transient me n = 0
       rcases link.transient with e | e <;> rw [e]
       exact lock
-  · change Represents _ _ (i.world.ledger.state.current me) _
+  · change Represents _ _ (k.ledger.state.current me) _
     rw [link.storage]; exact stands
 
 theorem at_whole {P : Package} {R : Bytes} (at_ : ({P with runtime := R} : Package).At asked (account me j) (.idle s)) :
@@ -134,21 +136,17 @@ theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need
     B.Guarantee init need := by
   refine Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_
   · intro H asked me safe native
-    refine ⟨cert.checked.staged safe,fun {j f s} own sane known at_ none_ => ?_⟩
+    refine ⟨fun own sane known ran at_ => cert.checked.frames safe own sane known ran at_,
+      fun {j f s} own sane known at_ none_ => ?_⟩
     cases s with
-    | first s =>
-      obtain ⟨top,x,named,allowed⟩ := cert.checked.waits own native sane known safe at_ none_
-      exact ⟨⟨x,named,allowed⟩,fun a ran => by rw [top] at ran; cases ran⟩
-    | left x c =>
-      have code : j.ledger.code me = B.code := at_
-      exact ⟨trivial,fun a ran => ⟨.left x c,(top_kept ran me (by rw [code]; exact cert.checked.solid)).trans code,
-        .left x c,.left x c⟩⟩
+    | first s => exact (cert.checked.waits own native sane known safe at_ none_).2
+    | left x c => trivial
   · intro H asked me j s time at_
     have ⟨code,at_⟩ := at_whole at_
     exact ⟨code,time,at_⟩
-  · intro H asked me i j s at_ link _ time
+  · intro H asked me j k s at_ link
     cases s with
-    | first s => exact ⟨link.code.trans at_.1,time,at_next at_.2.2 link⟩
+    | first s => exact ⟨link.code.trans at_.1,link.time,at_next at_.2.2 link⟩
     | left => exact link.code.trans at_
 
 theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need : Nat} (cert : C.Certificate init need) :
@@ -156,27 +154,22 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
   have h := cert.checked
   refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,h.sound,h.was,cert.wire',cert.prices⟩
   · intro H asked me safe native
-    refine ⟨h.staged safe,fun {j f s} own sane known at_ none_ => ?_⟩
+    refine ⟨fun own sane known ran at_ => h.frames safe own sane known ran at_,fun {j f s} own sane known at_ none_ => ?_⟩
     cases s with
-    | first s =>
-      obtain ⟨top,x,named,allowed,other⟩ := h.waits own native sane known safe at_ none_
-      exact ⟨⟨x,named,allowed,other⟩,fun a ran => by rw [top] at ran; cases ran⟩
+    | first s => exact (h.waits own native sane known safe at_ none_).2
     | second x s =>
       obtain ⟨_,ran⟩ := h.replies own native sane known safe at_
       rw [none_] at ran; cases ran
-    | astray x c =>
-      have code : j.ledger.code me = C.code := at_
-      exact ⟨trivial,fun a ran => ⟨.astray x c,(top_kept ran me (by rw [code]; exact h.solid)).trans code,
-        .astray x c,.astray x c⟩⟩
+    | astray x c => trivial
   · intro H asked me j s time at_
     have ⟨code,at_⟩ := at_whole at_
     exact ⟨code,time,at_⟩
-  · intro H asked me i j s at_ link keeps time
+  · intro H asked me j k s at_ link
     cases s with
-    | first s => exact ⟨link.code.trans at_.1,time,at_next at_.2.2 link⟩
+    | first s => exact ⟨link.code.trans at_.1,link.time,at_next at_.2.2 link⟩
     | second x s =>
       obtain ⟨code,_,there,native,seat,at_⟩ := at_
-      exact ⟨link.code.trans code,time,keeps x there,native,seat,at_next at_ link⟩
+      exact ⟨link.code.trans code,link.time,link.link x there,native,seat,at_next at_ link⟩
     | astray => exact link.code.trans at_
 
 end Hence.Core

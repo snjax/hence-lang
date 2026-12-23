@@ -648,6 +648,14 @@ class Gate(unittest.TestCase):
             "the migration writes a slot that no field has": {41: 0x84},
             "the migration keeps the old number": {16: 0xa0},
             "the migration cuts the address of the code": {10: 0x61}})
+        # Another compiler choice: small slots, and the new word is computed after the check of the caller.
+        near = first.replace("543318606457" + seat, "543318606457" + "600160a01b01" + seat)
+        self.assertEqual(self.changes(near, core_suite.upgrading(bytes.fromhex(near), {"version": 1, "move": None})[
+            "others than the authority can upgrade"]), {38: 0x10})
+        near = second.replace(slot, "6003")
+        images = core_suite.upgrading(bytes.fromhex(near), {"move": {"method": "upgradeTo(address)"}})
+        self.assertEqual(self.changes(near, images["the migration writes a slot that no field has"]), {21: 0x83})
+        self.assertEqual(self.changes(near, images["the migration stops after its first write"]), {23: 0})
         self.assertEqual(core_suite.upgrading(bytes.fromhex(first), {}), {})
         for code, hints, message in ((second, {"version": 1}, "fits 0 places"),
                                      (first, {"move": {"method": "upgradeTo(address)"}}, "no migration")):

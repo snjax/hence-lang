@@ -323,9 +323,7 @@ elab "core_report " name:ident : command => liftTermElabM do
       founded (root ++ `first) old init (← evalAs Nat (.const ``Nat []) d)
     | _,_ => pure .null
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
-    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else
-      let end_ := "transactions in which all code is known to the model of the EVM, "
-      if let some C := pair then s!"{end_}from the creation of {C.old.spec.name} on, with the upgrade" else s!"{end_}until an upgrade"),("source",source),
+    ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",P.block),
     ("constructor",entry "constructor" need P.spec.creation.body build),("example",← founded (root ++ `example) pkg init need),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
@@ -340,6 +338,7 @@ elab "core_report " name:ident : command => liftTermElabM do
       ("trust",s!"{B.gate.who.print P.spec [] 0} is trusted with the whole contract: it can install any code, and nothing is claimed about the contract after that")]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),
       ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),("example",first),
+      ("trust",s!"until the upgrade {C.upgrade.gate.who.print C.old.spec [] 0} can name any other code instead, and nothing is claimed about the contract after that"),
       ("except",toJson C.upgrade.except),
       ("removed",toJson ((C.old.spec.methods.filter fun m => !P.spec.methods.any (·.canonical == m.canonical)).map (·.canonical))),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"

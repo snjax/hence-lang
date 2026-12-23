@@ -1,4 +1,5 @@
-import Hence.Core.Sound.Stages
+import Hence.Core.Sound.Calls
+import Hence.Core.Sound.Vacant
 import Hence.Core.Sound.Prologue
 import Hence.Core.Exec.Package
 import Hence.Core.Spec.Host

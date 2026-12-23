@@ -53,16 +53,6 @@ theorem account_ledger {V : Bytes} (same : k.ledger = j.ledger) : account me (in
   unfold account install blockTime
   rw [same]
 
-omit H in
-theorem account_rests {V : Bytes} (r : Rests me j k) :
-    ∃ v, account me (install me V k) = (account me (install me V j)).credit v := by
-  obtain ⟨v,e⟩ := r.account
-  exact ⟨v,by rw [account_install,account_install,e]; rfl⟩
-
-theorem at_rests {x y : Account} (h : P.At asked x (.idle s)) (r : ∃ v, y = x.credit v) : P.At asked y (.idle s) := by
-  obtain ⟨v,rfl⟩ := r
-  exact ⟨h.code,h.words,h.brief,h.phase⟩
-
 end
 
 theorem find_same {α : Type} {p q : α → Bool} : ∀ {xs : List α}, (∀ x ∈ xs, p x = q x) → xs.find? p = xs.find? q
@@ -136,13 +126,6 @@ omit H in
 theorem seat_written {v : Nat} : s.update [⟨Spec.seat,[],.set v⟩] Spec.seat [] = v := by
   unfold Spec.State.update
   simp [Spec.deltas,Spec.result,Spec.assigned]
-
-omit H in
-theorem _root_.Hence.Core.Replaceable.Checked.solid (h : B.Checked) : B.code ≠ [] := by
-  intro e
-  have := h.fronts.real.dests 56 List.mem_cons_self
-  rw [e] at this
-  cases this
 
 /-- The first version answers by itself, or it arrives at the place where it hands over. -/
 theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own me f) (native : precompile me = false)
@@ -292,40 +275,13 @@ theorem _root_.Hence.Core.Replaceable.Checked.waits (h : B.Checked) (own : Own m
   have lost := full.resolve_left fun ⟨_,ran,_⟩ => by rw [ran] at none_; cases none_
   exact ⟨lost.top,x,input,allowed⟩
 
-/-- All that has to be shown about the frames of the contract. -/
-theorem _root_.Hence.Core.Replaceable.Checked.staged (h : B.Checked) (safe : ¬ Collides H B.old.layout.fieldBits asked) :
-    Staged me asked (B.At asked me) (B.Later me) (B.Does asked) where
-  refl := fun _ s => by
-    cases s with
-    | first => exact .first (.refl _ _)
-    | left => exact .left _ _
-  trans := fun a b => by
-    cases a with
-    | first m => cases b with
-      | first n => exact .first (m.trans n)
-      | leave n r w o => exact .leave (m.trans n) r w o
-    | leave m r w o => cases b with | left => exact .leave m r w o
-    | left => exact b
-  rests := fun {j k s} at_ r => by
-    cases s with
-    | first s =>
-      obtain ⟨code,tick,at_⟩ := at_
-      have time : blockTime k = blockTime j := by
-        obtain ⟨v,e⟩ := r.account
-        exact congrArg Account.time e
-      exact ⟨(r.code me (by rw [code]; exact h.solid)).trans code,by rw [time]; exact tick,at_rests at_ (account_rests r)⟩
-    | left x c =>
-      have code : j.ledger.code me = B.code := at_
-      exact (r.code me (by rw [code]; exact h.solid)).trans code
-  solid := fun {j s} at_ => by
-    have code : j.ledger.code me = B.code := by
-      cases s with
-      | first => exact at_.1
-      | left => exact at_
-    rw [code]; exact h.solid
-  frame := fun {j f a s} own sane known ran at_ => by
-    cases s with
-    | first s => exact h.first own sane known safe ran at_
-    | left x c => exact ⟨.left x c,(congrFun (run_code ran) me).trans at_,.left x c,.left x c⟩
+/-- All that has to be shown about the entries into the contract. -/
+theorem _root_.Hence.Core.Replaceable.Checked.frames (h : B.Checked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
+    {s : Replaceable.Stage} (own : Own me f) (sane : Sane j f) (known : ∀ x ∈ hashed j (start j f), x ∈ asked)
+    (ran : run j f = some a) (at_ : B.At asked me j s) :
+    ∃ t, B.At asked me a.pending t ∧ B.Later me (blockTime j) s t ∧ B.Does asked j f a s t := by
+  cases s with
+  | first s => exact h.first own sane known safe ran at_
+  | left x c => exact ⟨.left x c,(congrFun (run_code ran) me).trans at_,.left x c,.left x c⟩
 
 end Hence.Core.Sound
