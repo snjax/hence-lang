@@ -1,9 +1,11 @@
 import Hence.Core.Spec.Meaning
+import Hence.Core.Spec.Check
 
 /-!
-Every reason a method has to revert, implicit ones included. The list is
-complete and not minimal: it follows the text of the specification and does not
-prove that a listed condition can never occur. Running out of gas is not listed.
+Every reason a method has to revert, implicit ones included.
+`Hence.Core.Spec.Explained` proves that the list is complete. It is not minimal:
+a condition is left out only if types, bounds or an earlier condition of the
+same method exclude it. Running out of gas is not listed.
 -/
 namespace Hence.Core.Spec
 
@@ -20,9 +22,9 @@ inductive Cause where
   /-- `x < y` for a difference, `y = 0` for a quotient or remainder. -/
   | undefined (op : Op) (x y : Expr)
   | unsolvable (choice : Choice) (name : String) (test : Expr)
-  /-- The value does not fit the ABI type. -/
-  | large (use : String) (abi : String) (value : Expr)
-  | call (method : String) (target : Expr)
+  /-- The value is not below `limit`, so it does not fit the ABI type. -/
+  | large (use abi : String) (limit : Nat) (value : Expr)
+  | call (method : Signature) (target : Expr)
   | send (target : Expr)
   | create (contract : String)
   /-- The value at entry is smaller than the sum of the debits. -/
@@ -51,41 +53,78 @@ structure Revert where
   data : Reason := .empty
   deriving Repr
 
-/-- An upper bound that follows from the types alone. -/
-def Expr.upper (p : Spec) (k : Known) : Expr → Option Nat
+/- ## Bounds -/
+
+def Ambient.limit : Ambient → Nat
+  | .sender | .self => 2^160
+  | .value | .balance | .time => 2^256
+
+/-- An upper bound that follows from the types alone. `k` holds the bounds of the variables. -/
+def Expr.upper (p : Spec) (k : List (Option Nat)) : Expr → Option Nat
   | .lit n => some (n+1)
-  | .var i => (k[i]?).bind (·.2)
-  | .ctx a => some (match a with | .sender | .self => 2^160 | _ => 2^256)
+  | .var i => k[i]?.join
+  | .ctx a => some a.limit
   | .read t _ => (p.tables.find? (·.name == t)).bind (·.value.bound)
-  | .op o x y => match o with
-    | .add => do return (← x.upper p k) + (← y.upper p k)
-    | .mul => do return (← x.upper p k) * (← y.upper p k)
-    | .sub | .div | .mod => x.upper p k
-    | .eq | .lt | .le => some 2
-    | .pow => none
-  | .ite _ x y => do return max (← x.upper p k) (← y.upper p k)
+  | .op o x y => match o, x.upper p k, y.upper p k with
+    | .add, some a, some b => some (a + b)
+    | .mul, some a, some b => some (a * b)
+    | .sub, a, _ | .div, a, _ | .mod, a, _ => a
+    | .eq, _, _ | .lt, _, _ | .le, _, _ => some 2
+    | _, _, _ => none
+  | .ite _ x y => match x.upper p k, y.upper p k with
+    | some a, some b => some (max a b)
+    | _, _ => none
 
-private def exceeds (p : Spec) (k : Known) (e : Expr) (limit : Option Nat) : Bool :=
-  match limit, e.upper p k with
-  | none, _ => false
-  | some _, none => true
-  | some a, some b => a < b
+/-- The value may be at or above the limit. -/
+def Expr.exceeds (p : Spec) (k : List (Option Nat)) (e : Expr) (limit : Nat) : Bool :=
+  match e.upper p k with
+  | none => true
+  | some b => limit < b
 
-private def Expr.positive : Expr → Bool
+def Wire.limit : Wire → Option Nat
+  | .uint b => some (2^b) | .int b => some (2^(b-1)) | .address => some (2^160)
+  | .bool | .ack => some 2 | .bytes32 => some (2^256) | .pair => some (2^512) | .string => none
+
+def Slot.limit (s : Slot) : Option Nat :=
+  match s.wire.limit, s.ty.bound with
+  | some a, some b => some (min a b)
+  | a, none => a
+  | none, b => b
+
+def answers (slots : List Slot) : List (Option Nat) := (flat slots).map Slot.limit
+
+/- ## Facts -/
+
+/-- What follows from a condition being true or false. -/
+def Expr.facts : Expr → Bool → List (Expr × Bool)
+  | .ite x (.lit 0) (.lit 1), b => x.facts !b
+  | .ite x y (.lit 0), true => x.facts true ++ y.facts true
+  | .ite x (.lit 1) y, false => x.facts false ++ y.facts false
+  | e, b => [(e,b)]
+
+/-- `y ≤ x` follows. -/
+def orders (facts : List (Expr × Bool)) (y x : Expr) : Bool :=
+  facts.contains (.op .lt y x,true) || facts.contains (.op .le y x,true) ||
+  facts.contains (.op .eq y x,true) || facts.contains (.op .eq x y,true) ||
+  facts.contains (.op .lt x y,false) || facts.contains (.op .le x y,false)
+
+def Expr.positive : Expr → Bool
   | .lit n => 0 < n
   | .ite _ x y => x.positive && y.positive
   | _ => false
 
-private def Expr.isCondition : Expr → Bool
-  | .op .eq .. | .op .lt .. | .op .le .. => true
-  | .ite _ (.lit 0) (.lit 1) => true
-  | .ite _ (.lit 1) y => y.isCondition
-  | .ite _ x (.lit 0) => x.isCondition
+/-- `0 < y` follows. -/
+def nonzero (facts : List (Expr × Bool)) (y : Expr) : Bool :=
+  y.positive || facts.contains (.op .lt (.lit 0) y,true) ||
+  facts.contains (.op .eq y (.lit 0),false) || facts.contains (.op .le y (.lit 0),false)
+
+/-- Types or facts exclude the condition. -/
+def Cause.excluded (facts : List (Expr × Bool)) : Cause → Bool
+  | .undefined .sub x y => y == .lit 0 || orders facts y x
+  | .undefined .div _ y | .undefined .mod _ y => nonzero facts y
   | _ => false
 
-private def Wire.limit : Wire → Option Nat
-  | .uint b => some (2^b) | .int b => some (2^(b-1)) | .address => some (2^160)
-  | .bool | .ack => some 2 | .bytes32 => some (2^256) | .pair => some (2^512) | .string => none
+/- ## Undefined operations -/
 
 mutual
 /-- Undefined operations inside an expression, with the branches that lead to them. -/
@@ -94,8 +133,7 @@ def Expr.partials (k : Known) : Expr → List (List Branch × Cause)
   | .read _ keys => partialsAll k keys
   | .op o x y =>
     x.partials k ++ y.partials k ++ match o with
-      | .div | .mod => if y.positive then [] else [([],.undefined o x y)]
-      | .sub => if y == .lit 0 then [] else [([],.undefined o x y)]
+      | .div | .mod | .sub => [([],.undefined o x y)]
       | _ => []
   | .ite c x y => c.partials k ++
       (x.partials k).map (fun (p,r) => (⟨k,c,true⟩ :: p,r)) ++
@@ -105,116 +143,162 @@ def partialsAll (k : Known) : List Expr → List (List Branch × Cause)
   | e :: es => e.partials k ++ partialsAll k es
 end
 
-/-- `y ≤ x` follows from this branch. -/
-private def Branch.orders (b : Branch) (y x : Expr) : Bool :=
-  if b.taken then b.test == .op .lt y x || b.test == .op .le y x
-  else b.test == .op .lt x y || b.test == .op .le x y
-
-/-- Undefined operations of expressions that are read in one state. A row goes
-    away if its own path excludes it, or if it also occurs on a shorter path. -/
-private def undefineds (k : Known) (es : List Expr) : List (List Branch × Cause) :=
-  let rows := (partialsAll k es).filter fun (path,c) => match c with
-    | .undefined .sub x y => !path.any (·.orders y x)
-    | _ => true
+/-- The undefined operations of expressions that are read in one state, without
+    those that are excluded or also occur on a shorter path. -/
+def undefineds (k : Known) (facts : List (Expr × Bool)) (es : List Expr) : List (List Branch × Cause) :=
+  let rows := (partialsAll k es).filter fun (path,c) =>
+    !c.excluded (facts ++ path.flatMap fun b => b.test.facts b.taken)
   rows.eraseDups.filter fun (path,c) =>
     !rows.any fun (path',c') => c == c' && path'.length < path.length && path'.isPrefixOf path
 
-private structure Place' where
+/- ## Rows -/
+
+/-- A place in the text and what is known there. -/
+structure Site where
   line : Nat
-  path : List Branch
-  known : Known
+  path : List Branch := []
+  known : Known := []
+  facts : List (Expr × Bool) := []
 
-private def Place'.at (w : Place') (c : Cause) (data : Reason := .empty) : Revert :=
-  ⟨w.line,w.path,w.known,c,data⟩
+namespace Site
 
-private def Place'.values (w : Place') (es : List Expr) : List Revert :=
-  (undefineds w.known es).map fun (p,c) => {w with path := w.path ++ p}.at c
+def tops (w : Site) : List (Option Nat) := w.known.map (·.2)
 
-private def Place'.fits (w : Place') (p : Spec) (use : String) (slots : List Slot) (es : List Expr) : List Revert :=
-  ((flat slots).zip es).filterMap fun (s,e) =>
-    if exceeds p w.known e s.wire.limit || exceeds p w.known e s.ty.bound then
-      some (w.at (.large use s.wire.abi e)) else none
+def row (w : Site) (c : Cause) (data : Reason := .empty) : Revert := ⟨w.line,w.path,w.known,c,data⟩
 
-private def answers (slots : List Slot) : List (Option Nat) := (flat slots).map fun s =>
-  match s.wire.limit, s.ty.bound with
-  | some a, some b => some (min a b)
-  | a, none => a
-  | none, b => b
+def values (w : Site) (es : List Expr) : List Revert :=
+  (undefineds w.known w.facts es).map fun (p,c) => {w with path := w.path ++ p}.row c
 
-private def Step.reverts (p : Spec) (w : Place') : Step → List Revert
+def large (w : Site) (p : Spec) (use abi : String) (limit : Option Nat) (e : Expr) : List Revert :=
+  match limit with
+  | some n => if e.exceeds p w.tops n then [w.row (.large use abi n e)] else []
+  | none => []
+
+def fits (w : Site) (p : Spec) (use : String) (slots : List Slot) (es : List Expr) : List Revert :=
+  ((flat slots).zip es).flatMap fun (s,e) => w.large p use s.wire.abi s.limit e
+
+/-- The reasons why an update cannot be committed. -/
+def update (w : Site) (p : Spec) (t : String) (keys : List Expr) (change : Change) : List Revert :=
+  let types := (p.tables.filter (·.name == t)).map (·.value)
+  match change with
+  | .set e => types.flatMap fun ty => match ty.bound with
+    | some b => if e.exceeds p w.tops b then [w.row (.outside t keys ty)] else []
+    | none => []
+  | .add _ => (types.filter (·.bound.isSome)).map fun ty => w.row (.outside t keys ty)
+  | .sub e => [w.row (.uncovered t keys e)]
+  | .solve c => [w.row (.unbalanced t keys c)]
+
+/-- New variables, with a name for those that have none in the source. -/
+def bind (w : Site) (names : List String) (other : Nat → String) (bounds : List (Option Nat)) : Site :=
+  {w with known := w.known ++ bounds.zipIdx.map fun (b,i) =>
+    ((names[i]?).getD (other (w.known.length + i)),b)}
+
+end Site
+
+def Change.exprs : Change → List Expr
+  | .set e | .add e | .sub e => [e]
+  | .solve _ => []
+
+def Event.slots (p : Spec) (event : String) : List Slot :=
+  ((p.events.find? (·.name == event)).map (·.inputs.map Prod.fst)).getD []
+
+private def number' (i : Nat) : String := s!"value {i}"
+
+def Step.reverts (p : Spec) (names : List String) (w : Site) : Step → List Revert
   | .bind e => w.values [e]
-  | .choose c test => [w.at (.unsolvable c "" test)]
-  | .require test why => w.values [test] ++ [w.at (.require test) why]
-  | .write t keys change =>
-    let ty := ((p.tables.find? (·.name == t)).map (·.value)).getD .uint
-    let outside e := if exceeds p w.known e ty.bound then [w.at (.outside t keys ty)] else []
-    w.values keys ++ match change with
-      | .set e => w.values [e] ++ outside e
-      | .add e => w.values [e] ++ (if ty.bound.isSome then [w.at (.outside t keys ty)] else [])
-      | .sub e => w.values [e] ++ [w.at (.uncovered t keys e)]
-      | .solve c => [w.at (.unbalanced t keys c)]
-  | .emit event es =>
-    let slots := ((p.events.find? (·.name == event)).map (·.inputs.map Prod.fst)).getD []
-    w.values es ++ w.fits p s!"event {event}" slots es
+  | .choose c test => [(w.bind names number' [none]).row (.unsolvable c (names.headD "") test)]
+  | .require test why => w.values [test] ++ [w.row (.require test) why]
+  | .write t keys change => w.values (keys ++ change.exprs) ++ w.update p t keys change
+  | .emit event es => w.values es ++ w.fits p s!"event {event}" (Event.slots p event) es
   | .call target sig es v _ _ =>
     w.values (target :: es ++ [v]) ++ w.fits p s!"call {sig.name}" sig.inputs es ++
-      (if exceeds p w.known v (some (2^256)) then [w.at (.large "ether" "uint256" v)] else []) ++
-      [w.at (.call sig.name target)]
-  | .send target v => w.values [target,v] ++
-      (if exceeds p w.known v (some (2^256)) then [w.at (.large "ether" "uint256" v)] else []) ++
-      [w.at (.send target)]
-  | .create name slots es v => w.values (es ++ [v]) ++ w.fits p s!"create {name}" slots es ++ [w.at (.create name)]
+      w.large p "ether" "uint256" (some (2^256)) v ++ [w.row (.call sig target)]
+  | .send target v =>
+    w.values [target,v] ++ w.large p "ether" "uint256" (some (2^256)) v ++ [w.row (.send target)]
+  | .create name slots es v =>
+    w.values (es ++ [v]) ++ w.fits p s!"create {name}" slots es ++
+      w.large p "ether" "uint256" (some (2^256)) v ++ [w.row (.create name)]
 
 /-- Bounds of the new variables. -/
-private def Step.answers (p : Spec) (k : Known) : Step → List (Option Nat)
+def Step.tops (p : Spec) (k : List (Option Nat)) : Step → List (Option Nat)
   | .bind e => [e.upper p k]
   | .choose .. => [none]
-  | .call _ sig .. => Spec.answers sig.outputs
+  | .call _ sig .. => answers sig.outputs
   | .create .. => [some (2^160)]
-  | _ => []
+  | .require .. | .write .. | .emit .. | .send .. => []
 
-private def extend (k : Known) (names : List String) (bounds : List (Option Nat)) (other := "value") : Known :=
-  k ++ bounds.zipIdx.map fun (b,i) => ((names[i]?).getD s!"{other} {k.length + i}",b)
+/-- A call with an open window can change the state. -/
+def Step.opens : Step → Bool
+  | .call _ _ _ _ _ during => !during.isEmpty
+  | _ => false
 
-/-- Also returns the bounds of the returned values. -/
-private def Body.reverts (p : Spec) (outputs : Option (List Slot)) (show' : Known → Expr → String) :
-    Body → Place' → List Revert × List (Option Nat)
-  | .stop, _ => ([],[])
-  | .ret es, w =>
-    (w.values es ++ (outputs.map fun slots => w.fits p "result" slots es).getD [],es.map (·.upper p w.known))
+/-- What is known after a step. -/
+def Step.after (p : Spec) (names : List String) (w : Site) (s : Step) : Site :=
+  let facts := match s with
+    | .require test _ => w.facts ++ test.facts true
+    | s => if s.opens then [] else w.facts
+  let other := match s with
+    | .call _ sig .. => fun _ => s!"{sig.name}(…)"
+    | _ => number'
+  {w with facts}.bind names other (s.tops p w.tops)
+
+/-- The larger of two lists of bounds. -/
+def join : Option (List (Option Nat)) → Option (List (Option Nat)) → Option (List (Option Nat))
+  | none, x | x, none => x
+  | some xs, some ys => some (xs.zipWith (fun | some a, some b => some (max a b) | _, _ => none) ys)
+
+/-- Bounds of the returned values. `none` if nothing is returned. -/
+def Body.bounds (p : Spec) : Body → List (Option Nat) → Option (List (Option Nat))
+  | .stop, _ => none
+  | .ret es, k => some (es.map (·.upper p k))
+  | .step _ _ s rest, k => rest.bounds p (k ++ s.tops p k)
+  | .branch _ _ yes no rest, k => join (yes.bounds p k) (join (no.bounds p k) (rest.bounds p k))
+  | .inline _ _ _ args body rest, k =>
+    rest.bounds p (k ++ (body.bounds p (args.map (·.upper p k))).getD [])
+
+/-- A call inside may change the state. -/
+def Body.opens : Body → Bool
+  | .stop | .ret _ => false
+  | .step _ _ s rest => s.opens || rest.opens
+  | .branch _ _ yes no rest => yes.opens || no.opens || rest.opens
+  | .inline _ _ _ _ body rest => body.opens || rest.opens
+
+/-- `outputs` belong to the method and are absent inside a transition. -/
+def Body.reverts (p : Spec) (outputs : Option (List Slot)) (see : Known → Expr → String) :
+    Body → Site → List Revert
+  | .stop, _ => []
+  | .ret es, w => w.values es ++ (outputs.map fun slots => w.fits p "result" slots es).getD []
   | .step line names s rest, w =>
     let w := {w with line}
-    let own := (s.reverts p w).map fun r => match r.cause with
-      | .unsolvable c _ t => {r with
-          cause := .unsolvable c (names.headD "") t, known := extend r.known names [none]}
-      | _ => r
-    let known := match s, names with
-      | .call _ sig .., [] => w.known ++ (s.answers p w.known).map (s!"{sig.name}(…)",·)
-      | _, _ => extend w.known names (s.answers p w.known)
-    let (more,out) := rest.reverts p outputs show' {w with known}
-    (own ++ more,out)
+    s.reverts p names w ++ rest.reverts p outputs see (s.after p names w)
   | .branch line test yes no rest, w =>
     let w := {w with line}
-    let side (b : Bool) := {w with path := w.path ++ [⟨w.known,test,b⟩]}
-    let (a,x) := yes.reverts p outputs show' (side true)
-    let (b,y) := no.reverts p outputs show' (side false)
-    let (more,z) := rest.reverts p outputs show' w
-    (w.values [test] ++ a ++ b ++ more,if x.isEmpty then if y.isEmpty then z else y else x)
+    let side (b : Bool) := {w with
+      path := w.path ++ [⟨w.known,test,b⟩], facts := w.facts ++ test.facts b}
+    w.values [test] ++ yes.reverts p outputs see (side true) ++ no.reverts p outputs see (side false) ++
+      rest.reverts p outputs see {w with facts := if yes.opens || no.opens then [] else w.facts}
   | .inline line _ names args body rest, w =>
     let w := {w with line}
     -- Inside a transition its parameters read as the arguments of this use.
-    let inner := args.map fun e => (show' w.known e,e.upper p w.known)
-    let (own,out) := body.reverts p none show' {w with known := inner}
-    let (more,z) := rest.reverts p outputs show' {w with known := extend w.known names out}
-    (w.values args ++ own ++ more,z)
+    let inner := {w with known := args.map fun e => (see w.known e,e.upper p w.tops), facts := []}
+    w.values args ++ body.reverts p none see inner ++
+      rest.reverts p outputs see ({w with facts := if body.opens then [] else w.facts}.bind names number'
+        ((body.bounds p inner.tops).getD []))
 
-private def Body.calls : Body → Bool
+def Body.calls : Body → Bool
   | .stop | .ret _ => false
   | .step _ _ s rest => (match s with | .call .. | .send .. | .create .. => true | _ => false) || rest.calls
   | .branch _ _ a b rest => a.calls || b.calls || rest.calls
   | .inline _ _ _ _ a rest => a.calls || rest.calls
 
 /- ## Printing -/
+
+private def Expr.isCondition : Expr → Bool
+  | .op .eq .. | .op .lt .. | .op .le .. => true
+  | .ite _ (.lit 0) (.lit 1) => true
+  | .ite _ (.lit 1) y => y.isCondition
+  | .ite _ x (.lit 0) => x.isCondition
+  | _ => false
 
 private def number (n : Nat) : String :=
   let ten := n.log2 * 1233 / 4096
@@ -261,8 +345,19 @@ private def Expr.negation : Expr → Expr
   | .ite x (.lit 0) (.lit 1) => x
   | x => .not x
 
+def Cause.kind : Cause → String
+  | .arguments | .ether => "abi"
+  | .static => "static-write"
+  | .reentry => "reentry"
+  | .require _ => "require"
+  | .undefined .. => "undefined"
+  | .unsolvable .. | .unbalanced .. => "no-solution"
+  | .large .. | .outside .. => "result-width"
+  | .call .. | .send _ | .create _ => "external-call"
+  | .uncovered .. => "debit"
+
 /-- When the call reverts, as a sentence without a full stop. -/
-def Revert.print (p : Spec) (r : Revert) : String :=
+def Revert.condition (p : Spec) (r : Revert) : String :=
   let e := Expr.print p r.known 1
   let place (t : String) (keys : List Expr) := e (.read t keys)
   let text := match r.cause with
@@ -274,8 +369,8 @@ def Revert.print (p : Spec) (r : Revert) : String :=
     | .undefined .sub x y => s!"{e x} < {e y}, so the difference is undefined"
     | .undefined _ _ y => s!"{e y} == 0, so the quotient is undefined"
     | .unsolvable c x t => s!"no {match c with | .only => "" | .least => "least " | .greatest => "greatest "}{x} satisfies {e t}"
-    | .large use abi v => s!"{e v} does not fit {abi} in {use}"
-    | .call m target => s!"{e target}.{m} fails or returns malformed data"
+    | .large use abi _ v => s!"{e v} does not fit {abi} in {use}"
+    | .call m target => s!"{e target}.{m.name} fails or returns malformed data"
     | .send target => s!"{e target} does not accept the ether, or there is too little of it"
     | .create c => s!"{c} cannot be created"
     | .uncovered t keys v => s!"{place t keys} at entry does not cover all debits, here {e v}"
@@ -286,28 +381,38 @@ def Revert.print (p : Spec) (r : Revert) : String :=
     | .empty => ""
     | .text m => s!" [\"{m}\"]"
     | .error x es => s!" [{x}({String.intercalate ", " (es.map e)})]"
-  (if r.line == 0 then "" else s!"line {r.line}: ") ++ text ++
-    (if path.isEmpty then "" else s!" when {String.intercalate " and " path}") ++ data
+  text ++ (if path.isEmpty then "" else s!" when {String.intercalate " and " path}") ++ data
 
-/-- All revert conditions of one method. The first ones do not depend on its body. -/
-def Method.reverts (p : Spec) (m : Method) : List Revert :=
+def Revert.print (p : Spec) (r : Revert) : String :=
+  (if r.line == 0 then "" else s!"line {r.line}: ") ++ r.condition p
+
+/-- What is known when a method begins. -/
+def Method.site (m : Method) : Site :=
   let names := m.inputs.flatMap fun s => match s.count with
     | none => [s.name]
     | some n => (List.range n).map fun i => s!"{s.name}[{i}]"
-  let known := names.zip (answers m.inputs)
+  Site.bind {line := m.line} names number' (answers m.inputs)
+
+/-- All revert conditions of one method. The first ones do not depend on its body. -/
+def Method.reverts (p : Spec) (m : Method) : List Revert :=
   let guarded := (p.methods ++ p.receive.toList).any (·.body.calls)
-  (if m.name == "receive" then [] else [⟨0,[],[],.arguments,.empty⟩]) ++
+  [⟨0,[],[],.arguments,.empty⟩] ++
   (if m.payable then [] else [⟨0,[],[],.ether,.empty⟩]) ++
   (if m.view then [] else [⟨0,[],[],.static,.empty⟩]) ++
   (if guarded then [⟨0,[],[],.reentry,.empty⟩] else []) ++
-  (m.body.reverts p (some m.outputs) (fun k e => e.print p k 1) ⟨m.line,[],known⟩).1
+  m.body.reverts p (some m.outputs) (fun k e => e.print p k 1) m.site
 
 end Spec
 
+/-- The constructor, every method and `receive()`, in this order. -/
+def Spec.reverts (p : Spec) : List (String × List Spec.Revert) :=
+  -- Nobody can call a contract statically or a second time before it exists.
+  ("constructor",(p.creation.reverts p).filter fun r => r.cause != .static && r.cause != .reentry) ::
+    p.methods.map (fun m => (m.canonical,m.reverts p)) ++
+    -- Empty calldata always matches.
+    (p.receive.toList.map fun m => ("receive()",(m.reverts p).filter (·.cause != .arguments)))
+
 def Spec.explain (p : Spec) : List String :=
-  let one (title : String) (rs : List Spec.Revert) := s!"{title} reverts if" :: rs.map ("  " ++ ·.print p)
-  one "constructor" (p.creation.reverts p |>.filter fun r => !(r.cause matches .static | .reentry)) ++
-    p.methods.flatMap (fun m => one m.canonical (m.reverts p)) ++
-    (match p.receive with | some m => one "receive()" (m.reverts p) | none => [])
+  p.reverts.flatMap fun (title,rs) => s!"{title} reverts if" :: (rs.map ("  " ++ ·.print p)).eraseDups
 
 end Hence.Core

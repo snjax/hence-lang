@@ -1,5 +1,6 @@
 import Hence.Core.Spec.Syntax
 import Hence.Core.Spec.Parse
+import Hence.Core.Spec.Check
 
 /-!
 From the surface tree to a specification. Names get their declarations, finite
@@ -18,6 +19,14 @@ inductive Kind where
   /-- An entity or an endpoint. -/
   | named (type : String)
   deriving DecidableEq, Repr
+
+def Kind.print : Kind → String
+  | .nat => "a number"
+  | .bool => "a condition"
+  | .address => "address"
+  | .bytes32 => "bytes32"
+  | .text n => s!"String[{n}]"
+  | .index x | .named x => x
 
 /-- The kind of a value, or of each member of a family over `set`. -/
 structure Shape where
@@ -182,7 +191,7 @@ def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
   if let (.index set, .nat, [.lit n]) := (want.kind,v.kind,v.exprs) then
     unless n < (← g.size set) do throw s!"{n} is outside {set}"
     return {v with toShape := want}
-  unless g.fits want.kind v.kind do throw s!"expected {repr want.kind}, found {repr v.kind}"
+  unless g.fits want.kind v.kind do throw s!"expected {want.kind.print}, found {v.kind.print}"
   return {v with toShape := want}
 
 def Globals.comparable (g : Globals) (a b : Val) : Bool :=
@@ -258,7 +267,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         unless vs.length == ps.length do throw s!"{f} takes {ps.length} arguments"
         return ← g.term {names := (ps.map (·.name)).zip vs, depth := sc.depth} n body
       if (g.curves.lookup f).isSome then throw s!"compare {f}(…) with a number"
-      let some type := g.types.lookup f | throw s!"unknown function {f}"
+      let some type := g.types.lookup f | throw s!"unknown function or transition {f}, a transition is declared before it is used"
       let [a] := args | throw s!"{f} takes one argument"
       let v ← g.term sc n a
       unless g.root v.kind == type.key.kind do throw s!"wrong argument to {f}"
@@ -463,7 +472,10 @@ def Body.yield (line : Nat) (name : String) : Body → M (Wrap)
   | .stop => throw "expected a return"
   | .ret es => pure (binds line [name] es)
   | .step l xs s b => do let w ← Body.yield line name b; return fun rest => .step l xs s (w rest)
-  | .branch l c a b k => do let w ← Body.yield line name k; return fun rest => .branch l c a b (w rest)
+  | .branch l c a b k => do
+    if a.returns || b.returns then throw s!"line {l}: a member of a family returns only at its end"
+    let w ← Body.yield line name k
+    return fun rest => .branch l c a b (w rest)
   | .inline l x xs es a k => do let w ← Body.yield line name k; return fun rest => .inline l x xs es a (w rest)
 
 mutual
@@ -483,6 +495,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
       let mut inner := start
       for (p,v) in tr.params.zip vs do inner ← inner.bind g p.name v
       let (body,out,_) ← block (← m.enter tr.body) earlier inner n tr.body
+      if out.isSome && body.falls then throw s!"{f} does not return a value on every path"
       let (rs,sc) ← g.fresh sc (out.getD [])
       return (.inline line f (labels names rs) es body,sc,rs,true)
     | .term (.tuple ts) => return (id,sc,← ts.mapM (g.expr sc),false)
@@ -630,7 +643,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat)),sc,none)
     | .perform line what =>
       if let .term (.app f _) := what then
-        unless defs.any (·.name == f) do throw s!"unknown transition {f}"
+        unless defs.any (·.name == f) do throw s!"unknown transition {f}, a transition is declared before it is used"
       else if let .term _ := what then throw "this statement has no effect"
       let (w,next,_,_) ← source m defs sc line [] n what
       return (w,{sc with depth := next.depth},none)

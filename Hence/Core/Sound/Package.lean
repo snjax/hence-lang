@@ -1,0 +1,517 @@
+import Hence.Core.Sound.Isolation
+import Hence.Core.Sound.Birth
+import Hence.Core.Exec.Package
+import Hence.Core.Storage.Gas
+
+/-! The theorem a certified package gives, whatever the package is.
+
+`Package.Runtime` speaks about one entry into the code. Here it is extended to
+the creation and to any history of transactions in a world full of hostile
+contracts, for every hash without a collision and with the probability that an
+adversary finds one. -/
+namespace Hence.Core
+open EVM (Bytes Hash modulus)
+open World hiding Bytes
+open World.Execution Storage Sound
+
+/-! ### What is guaranteed -/
+
+/-- What a contract can learn about a call into it. -/
+structure Genuine (me : Address) (c : Spec.Ctx) : Prop where
+  self : c.self = me.val
+  sender : c.sender < 2^160
+  value : c.value < modulus
+  balance : c.balance < modulus
+  time : c.time < modulus
+
+/-- Finitely many successful entries of the specification. -/
+inductive Package.Moves (P : Package) (me : Address) : Spec.State → Spec.State → Prop
+  | refl (s : Spec.State) : Moves P me s s
+  | step {s t : Spec.State} {r : Spec.Outcome} (c : Spec.Ctx) (i : Spec.Input) (real : Genuine me c)
+      (flow : (P.spec.enter s c i).Permits [] (.success r)) (rest : Moves P me r.state t) :
+      Moves P me s t
+
+/-- One frame of the contract. It starts in a state of the specification and
+    does what the specification says in each such state. -/
+def Package.Obeys (P : Package) [Hash] (asked : List Bytes) (me : Address) : Inspection :=
+  fun j f a => (∃ s, P.Ready asked me j s) ∧
+    ∀ s, P.Ready asked me j s → ∃ t, P.Meets asked j f s a t ∧ P.Ready asked me a.pending t
+
+/-- A transaction to any contract. The adversary supplies the whole world it
+    starts in. Only the account of the contract is not free, see `Follows`. -/
+structure Transaction where
+  world : State
+  frame : Frame
+
+def Transaction.turn : Turn Transaction := fun i _ => runGame i.world i.frame
+
+/-- A transaction pays 21000 gas before its frame starts. -/
+def Transaction.limit (i : Transaction) : Nat := i.frame.gas + 21000
+
+/-- The transaction starts where `j` left the contract. Its transient storage
+    may have been cleared. Nothing is said about balances or other accounts. -/
+structure Transaction.Follows (me : Address) (i : Transaction) (j : State) : Prop where
+  code : i.world.ledger.code me = j.ledger.code me
+  storage : i.world.ledger.state.current me = j.ledger.state.current me
+  transient : i.world.ledger.state.transient me = j.ledger.state.transient me ∨
+    i.world.ledger.state.transient me = fun _ => 0
+  /-- Less than `2^256` wei exist, and the gas and the input are machine words. -/
+  sane : Sane i.world i.frame
+  /-- A transaction executes the code of the account it is sent to. -/
+  routed : Routed me i.frame
+
+def Lawful [Hash] (me : Address) : List Transaction → State → Prop
+  | [], _ => True
+  | i :: rest, j => i.Follows me j ∧ ∀ a, run i.world i.frame = some a → Lawful me rest a.pending
+
+/-- What one transaction did to a contract in the state `s`. -/
+structure Package.Answers (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State)
+    (f : Frame) (a : Outcome) (s t : Spec.State) : Prop where
+  /-- A transaction sent to the contract itself returns what is specified. -/
+  direct : Own me f → P.Meets asked j f s a t
+  /-- So does every call to it from other contracts, at any depth. This
+      includes calls that a reverting caller undoes later. -/
+  nested : Watched (fun k g b => Own me g → P.Obeys asked me k g b) j (start j f) a
+  /-- The state changed by entries of the specification and nothing else. -/
+  moves : P.Moves me s t
+  ready : P.Ready asked me a.pending t
+
+/-- A history. The contract itself always finishes. Execution stops only when
+    another contract leaves the supported machine. -/
+def Package.Explains (P : Package) [Hash] (asked : List Bytes) (me : Address) :
+    List Transaction → Spec.State → Prop
+  | [], _ => True
+  | i :: rest, s => (Own me i.frame → ∃ a, run i.world i.frame = some a) ∧
+    ∀ a, run i.world i.frame = some a →
+      ∃ t, P.Answers asked me i.world i.frame a s t ∧ Explains P asked me rest t
+
+namespace Package
+variable (P : Package) (init : Bytes)
+
+/-- The creation transaction carries the encoded constructor arguments. -/
+def initcode (o : Order) : Bytes := init ++ Abi.encode P.spec.creation.inputs o.args
+
+/-- What a creation may do. There is no other way to fail than those listed.
+    In particular too little gas is the only excuse for `invalid` and
+    `exhausted`, see `Begins.decided`. -/
+inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth → Prop
+  /-- The gas does not pay for the transaction itself. -/
+  | invalid (low : o.gas < o.intrinsic (P.initcode init o)) :
+      Begins asked need o .invalid
+  | short (low : o.gas < o.intrinsic (P.initcode init o) + need) : Begins asked need o .exhausted
+  | failed (why : Spec.Failure)
+      (flow : (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
+        o.args).Permits [] (.failure why)) :
+      Begins asked need o (.failed (Abi.failure P.spec why))
+  | done (j : State) (r : Spec.Outcome)
+      (flow : (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
+        o.args).Permits [] (.success r))
+      (logs : j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val))
+      (ready : P.Ready asked o.me j r.state) : Begins asked need o (.created j)
+
+/-- The certificate of the initcode. `need` is the gas that always suffices
+    after the intrinsic price, the deposit of the code included. -/
+structure Constructor (need : Nat) : Prop where
+  creates : ∀ [H : Hash] {asked : List Bytes} {o : Order},
+    o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true →
+    (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
+    ¬ Collides H P.layout.fieldBits asked →
+    ∃ b, birth o (P.initcode init o) = some b ∧ P.Begins init asked need o b
+
+/-- The most a creation transaction without access list pays before the
+    initcode runs. No byte costs more than 16. -/
+def creationPrice : Nat :=
+  let n := init.length + 32 * Abi.words P.spec.creation.inputs
+  21000 + 32000 + 2 * EVM.words n + 16 * n
+
+/-- The same for a call of a method with exactly its arguments. -/
+def callPrice (m : Spec.Method) : Nat := 21000 + 16 * (4 + 32 * Abi.words m.inputs)
+
+/-- No chain has larger blocks. This keeps `Package.block` from being set to
+    a number that makes every bound pass. -/
+def ceiling : Nat := 2^32
+
+/-- Every operation fits a block. Without this a contract could be certified
+    that nobody can ever use. -/
+structure Affordable (need : Nat) : Prop where
+  block : P.block ≤ ceiling
+  creation : P.creationPrice init + need ≤ P.block
+  methods : ∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block
+  idle : 21000 + P.idle ≤ P.block
+
+instance (need : Nat) : Decidable (P.Affordable init need) :=
+  decidable_of_iff (P.block ≤ ceiling ∧ P.creationPrice init + need ≤ P.block ∧
+    (∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block) ∧
+    21000 + P.idle ≤ P.block) ⟨fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩,fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩⟩
+
+/-- Everything that is computed for one package. -/
+structure Certificate (need : Nat) : Prop where
+  runtime : P.Runtime
+  creation : P.Constructor init need
+  affordable : P.Affordable init need
+  /-- The ABI model covers every type in use, and no two methods share a
+      selector. Otherwise the second one could never be called. -/
+  wire : Abi.static P.spec = true
+
+/-- With enough gas the specification alone decides how a creation ends. In
+    the case `call` every answer of the other contract leads to the failure. A
+    constructor that needs an answer to succeed is not certified yet. -/
+def Settles [Hash] (asked : List Bytes) (o : Order) (b : Birth) : Prop :=
+  let c := P.initcode init o
+  match P.spec.create (ctx (o.entry c) (o.frame c)) o.args with
+  | .done r => ∃ j, b = .created j ∧ P.Ready asked o.me j r.state ∧
+      j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val)
+  | .fail why => b = .failed (Abi.failure P.spec why)
+  | .call q w k => ∃ why, (Spec.Flow.call q w k).Fails why ∧ b = .failed (Abi.failure P.spec why)
+  | .stuck => False
+
+/-- A creation in any world and any lawful history after it follow the
+    specification. `asked` contains everything the chain hashes on the way. -/
+def Conforms [H : Hash] (need : Nat) (o : Order) (txs : List Transaction) : Prop :=
+  o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true →
+    ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.fieldBits asked ∧
+      P.Begins init asked need o b ∧
+      (o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
+      ∀ j, b = .created j → Core.Lawful o.me txs j →
+        (∀ p ∈ hashedRuns Transaction.turn txs j, p ∈ asked) ∧
+        ∀ s, P.Ready asked o.me j s → P.Explains asked o.me txs s
+
+end Package
+
+/-! ### Proof -/
+
+variable {P : Package} {me : Address}
+
+section
+variable [H : Hash] {asked : List Bytes}
+
+/-- `Package.Ready` depends on nothing but the account. -/
+structure Package.Holds (P : Package) (asked : List Bytes) (x : Account) (s : Spec.State) : Prop where
+  code : x.code = P.runtime
+  stands : Represents P.layout asked x.storage (P.cells s)
+  valid : Spec.Valid P.spec s
+  words : ∀ k, k < modulus → x.storage k < modulus
+  brief : ∀ k, k < modulus → x.transient k < modulus
+
+theorem Package.holds {j : State} {s : Spec.State} :
+    P.Holds asked (account me j) s ↔ P.Ready asked me j s :=
+  ⟨fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩,fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩⟩
+
+def Package.rules (P : Package) (asked : List Bytes) (me : Address) : Rules where
+  Inv x := ∃ s, P.Holds asked x s
+  Rel x y := ∀ s, P.Holds asked x s → ∃ t, P.Holds asked y t ∧ P.Moves me s t
+  Meets := P.Obeys asked me
+
+omit H in
+theorem Package.Moves.trans {s t u : Spec.State} (a : P.Moves me s t) (b : P.Moves me t u) :
+    P.Moves me s u := by
+  induction a with
+  | refl => exact b
+  | step c i real flow _ ih => exact .step c i real flow (ih b)
+
+theorem Package.Meets.moves {j : State} {f : Frame} {a : Outcome} {s t : Spec.State}
+    (own : f.owner = me) (sane : Sane j f) (h : P.Meets asked j f s a t) : P.Moves me s t := by
+  cases h with
+  | short | static | failed => exact .refl _
+  | done r flow =>
+    exact .step _ _ ⟨by rw [←own]; rfl,f.sender.isLt,sane.value,
+      Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,j.ledger.state.timestamp.isLt⟩ flow (.refl _)
+
+omit H in
+theorem Package.Meets.quiet [H : Hash] {j : State} {f : Frame} {a : Outcome} {s t : Spec.State}
+    (h : P.Meets asked j f s a t) : a.observed = [] := by
+  cases h with
+  | short _ out => rw [out]
+  | static _ _ out => rw [out]
+  | failed _ _ _ _ seen => exact seen
+  | done _ _ _ _ _ _ seen => exact seen
+
+theorem Package.Runtime.disciplined (cert : P.Runtime) (native : World.Calls.precompile me = false)
+    (safe : ¬ Collides H P.layout.fieldBits asked) : Disciplined me asked (P.rules asked me) where
+  refl _ s h := ⟨s,h,.refl s⟩
+  trans := fun one two s h => by
+    obtain ⟨t,ht,st⟩ := one s h
+    obtain ⟨u,hu,tu⟩ := two t ht
+    exact ⟨u,hu,st.trans tu⟩
+  credit := fun _ ⟨s,h⟩ =>
+    ⟨⟨s,⟨h.code,h.stands,h.valid,h.words,h.brief⟩⟩,
+     fun t k => ⟨t,⟨k.code,k.stands,k.valid,k.words,k.brief⟩,.refl t⟩⟩
+  frame := by
+    intro j f a own sane inv known ran _
+    have each : ∀ s, P.Ready asked me j s →
+        ∃ t, P.Meets asked j f s a t ∧ P.Ready asked me a.pending t := by
+      intro s ready
+      obtain ⟨o,t,done,meets,after⟩ := cert.call ready
+        ⟨own.1,own.2,native,sane.gas,sane.value,sane.data⟩ known safe
+      rw [ran] at done
+      cases done
+      exact ⟨t,meets,after⟩
+    obtain ⟨s,holds⟩ := inv
+    obtain ⟨t,meets,after⟩ := each s (Package.holds.mp holds)
+    refine ⟨⟨⟨s,Package.holds.mp holds⟩,each⟩,?_,⟨t,Package.holds.mpr after⟩,?_⟩
+    · rw [children_quiet (n := f.gas+1) (Nat.lt_succ_self _) (run_eval ran) meets.quiet]
+      exact fun _ m => absurd m List.not_mem_nil
+    · intro u hu
+      obtain ⟨v,m,r⟩ := each u (Package.holds.mp hu)
+      exact ⟨v,Package.holds.mpr r,m.moves own.1 sane⟩
+
+/-- One transaction to any contract. -/
+theorem Package.Runtime.answer (cert : P.Runtime) (native : World.Calls.precompile me = false)
+    (safe : ¬ Collides H P.layout.fieldBits asked) {j : State} {f : Frame} {a : Outcome}
+    {s : Spec.State} (sane : Sane j f) (routed : Routed me f) (ready : P.Ready asked me j s)
+    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (ran : run j f = some a) :
+    ∃ t, P.Answers asked me j f a s t := by
+  have kept := (cert.disciplined native safe).call routed sane ⟨s,Package.holds.mpr ready⟩ known ran
+  by_cases own : f.owner = me
+  · obtain ⟨t,meets,after⟩ := (kept.meets ⟨own,routed own⟩).2 s ready
+    exact ⟨t,fun _ => meets,kept.nested,meets.moves own sane,after⟩
+  · obtain ⟨t,after,moves⟩ := kept.rel s (Package.holds.mpr ready)
+    exact ⟨t,fun h => absurd h.1 own,kept.nested,moves,Package.holds.mp after⟩
+
+theorem Package.Runtime.explains (cert : P.Runtime) (native : World.Calls.precompile me = false)
+    (safe : ¬ Collides H P.layout.fieldBits asked) (txs : List Transaction) {j : State}
+    {s : Spec.State} (ready : P.Ready asked me j s) (lawful : Lawful me txs j)
+    (known : ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) : P.Explains asked me txs s := by
+  induction txs generalizing j s with
+  | nil => trivial
+  | cons i rest ih =>
+    obtain ⟨link,later⟩ := lawful
+    have here : P.Ready asked me i.world s := by
+      refine ⟨link.code.trans ready.code,?_,ready.valid,?_,?_⟩
+      · change Represents _ _ (i.world.ledger.state.current me) _
+        rw [link.storage]; exact ready.stands
+      · rw [link.storage]; exact ready.words
+      · rcases link.transient with e | e <;> rw [e]
+        · exact ready.brief
+        · exact fun _ _ => Nat.two_pow_pos 256
+    rw [hashedRuns] at known
+    have mine : World.Calls.precompile i.frame.codeAt = false →
+        ∀ b ∈ hashed i.world (start i.world i.frame), b ∈ asked := fun n b m =>
+      known b (List.mem_append_left _ (by
+        rw [Transaction.turn,runGame_asked H n]; exact m))
+    refine ⟨fun own => ?_,fun a ran => ?_⟩
+    · have n : World.Calls.precompile i.frame.codeAt = false := by rw [own.2]; exact native
+      obtain ⟨o,_,done,_⟩ := cert.call here
+        ⟨own.1,own.2,native,link.sane.gas,link.sane.value,link.sane.data⟩ (mine n) safe
+      exact ⟨o,done⟩
+    · obtain ⟨t,answers⟩ := cert.answer native safe link.sane link.routed here
+        (mine (run_native ran)) ran
+      refine ⟨t,answers,ih answers.ready (later a ran) fun b m => known b (List.mem_append_right _ ?_)⟩
+      rw [Transaction.turn,runGame_eval,ran]; exact m
+
+omit H in
+theorem Package.Begins.decided [H : Hash] {init : Bytes} {need : Nat} {o : Order} {b : Birth}
+    (h : P.Begins init asked need o b) (enough : o.intrinsic (P.initcode init o) + need ≤ o.gas) :
+    P.Settles init asked o b := by
+  unfold Package.Settles
+  cases h with
+  | invalid low => omega
+  | short low => omega
+  | failed why flow =>
+    obtain ⟨n,g,e,fails⟩ := flow
+    rw [List.take_nil,Exec.after_nil] at e
+    cases e
+    dsimp only
+    split
+    next eq => rw [eq] at fails; cases fails
+    next eq => rw [eq] at fails; cases fails; rfl
+    next eq => rw [eq] at fails; exact ⟨why,fails,rfl⟩
+    next eq => rw [eq] at fails; cases fails
+  | done j r flow logs ready =>
+    obtain ⟨g,e,done⟩ := flow
+    rw [Exec.after_nil] at e
+    cases e
+    dsimp only
+    rw [done]
+    exact ⟨j,rfl,ready,logs⟩
+
+/-- Without a collision there is no exception, whatever the hash is. -/
+theorem Package.Certificate.conforms {init : Bytes} {need : Nat} (cert : P.Certificate init need)
+    (o : Order) (txs : List Transaction)
+    (made : ∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked)
+    (called : ∀ j, birth o (P.initcode init o) = some (.created j) →
+      ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked)
+    (safe : ¬ Collides H P.layout.fieldBits asked) : P.Conforms init need o txs := by
+  intro ok args
+  obtain ⟨b,done,begins⟩ := cert.creation.creates ok args made safe
+  refine ⟨asked,b,done,safe,begins,begins.decided,fun j e lawful => ?_⟩
+  subst e
+  exact ⟨called j done,fun s ready => cert.runtime.explains ok.native safe txs ready lawful (called j done)⟩
+
+end
+
+/-! ### Gas -/
+
+/-- The bound of every input fits a block. -/
+theorem Package.Affordable.claim {init : Bytes} {need : Nat} (h : P.Affordable init need)
+    (data : Bytes) : 21000 + P.claim data ≤ P.block := by
+  unfold Package.claim Abi.target
+  split
+  next m eq =>
+    split at eq
+    · contradiction
+    · have := h.methods m (List.mem_of_find?_eq_some eq)
+      unfold Package.callPrice at this
+      omega
+  next => exact h.idle
+
+private theorem encoded (ss : List Spec.Slot) (vs : List Nat) (same : ss.length = vs.length) :
+    ((ss.zip vs).flatMap fun (s,v) => EVM.write (32 * Abi.Wire.words s.wire) v).length =
+      32 * (ss.map fun s => Abi.Wire.words s.wire).sum := by
+  induction ss generalizing vs with
+  | nil => rfl
+  | cons s ss ih =>
+    cases vs with
+    | nil => cases same
+    | cons v vs =>
+      simp only [List.zip_cons_cons,List.flatMap_cons,List.length_append,EVM.write_length,
+        List.map_cons,List.sum_cons,ih vs (Nat.succ.inj same)]
+      omega
+
+theorem Package.initcode_length {init : Bytes} {o : Order}
+    (args : Spec.accepts P.spec.creation.inputs o.args = true) :
+    (P.initcode init o).length = init.length + 32 * Abi.words P.spec.creation.inputs := by
+  unfold Spec.accepts at args
+  rw [Bool.and_eq_true,beq_iff_eq] at args
+  rw [Package.initcode,List.length_append,Abi.encode,encoded _ _ args.1]
+  rfl
+
+private theorem base_le (c : Bytes) :
+    EVM.Deployment.base c ≤ 21000 + 32000 + 2 * EVM.words c.length + 16 * c.length := by
+  have each : ∀ (n : Nat), c.foldl (fun acc b => acc + if b = 0 then 4 else 16) n ≤
+      n + 16 * c.length := by
+    induction c with
+    | nil => intro n; exact Nat.le_refl _
+    | cons b c ih =>
+      intro n
+      refine Nat.le_trans (ih _) ?_
+      rw [List.length_cons]
+      dsimp only
+      split <;> omega
+  have := each 0
+  unfold EVM.Deployment.base
+  omega
+
+/-- The gas of a block always pays for the creation. -/
+theorem Package.Affordable.enough {init : Bytes} {need : Nat} (h : P.Affordable init need)
+    {o : Order} (args : Spec.accepts P.spec.creation.inputs o.args = true) (plain : o.access = [])
+    (gas : P.block ≤ o.gas) : o.intrinsic (P.initcode init o) + need ≤ o.gas := by
+  have price := base_le (P.initcode init o)
+  have fits := h.creation
+  rw [Package.initcode_length args] at price
+  unfold Order.intrinsic
+  rw [plain]
+  change EVM.Deployment.base _ + 0 + need ≤ _
+  unfold Package.creationPrice at fits
+  dsimp only at fits
+  omega
+
+/-! ### The adversary -/
+
+/-- It hashes before the creation and between transactions, sees everything
+    and chooses every step from what it saw. -/
+structure Adversary where
+  order : Game Order
+  player : Order → Option Birth → Player Transaction
+  /-- The most transactions it sends. -/
+  rounds : Nat
+
+namespace Adversary
+variable (A : Adversary) (P : Package) (init : Bytes)
+
+def launch : Game (Order × Option Birth) :=
+  A.order.bind fun o => (birthGame o (P.initcode init o)).bind fun r => .done (o,r)
+
+/-- The world after the creation. -/
+def after (b : Order × Option Birth) : State :=
+  match b.2 with
+  | some (.created j) => j
+  | _ => b.1.world
+
+def game : Game (List Transaction × Option (List Outcome × State)) :=
+  (A.launch P init).bind fun b => play Transaction.turn (A.player b.1 b.2) A.rounds [] (after b)
+
+/-- The hashes it computed itself. -/
+def offline (H : Hash) : Nat :=
+  let b := (A.launch P init).eval H
+  (A.order.asked H).length +
+    Storage.offline (H := H) Transaction.turn (A.player b.1 b.2) A.rounds [] (after b)
+
+/-- The gas limits of the creation and of all transactions it sent. -/
+def gas (H : Hash) : Nat :=
+  ((A.launch P init).eval H).1.gas + (((A.game P init).eval H).1.map Transaction.limit).sum
+
+theorem launch_eval (H : Hash) : (A.launch P init).eval H = (A.order.eval H,
+    birth (H := H) (A.order.eval H) (P.initcode init (A.order.eval H))) := by
+  simp only [launch,Game.eval_bind,birthGame_eval,Game.eval]
+
+theorem launch_asked (H : Hash) : (A.launch P init).asked H = A.order.asked H ++
+    (birthGame (A.order.eval H) (P.initcode init (A.order.eval H))).asked H := by
+  simp only [launch,Game.asked_bind,Game.asked,List.append_nil]
+
+/-- Thirty gas buy one hash, so gas limits the hashes made on chain. -/
+theorem hashes (H : Hash) :
+    ((A.game P init).asked H).length ≤ A.offline P init H + A.gas P init H / 30 := by
+  have made := birthGame_count (H := H) (A.order.eval H) (P.initcode init (A.order.eval H))
+  have played := play_count (H := H) Transaction.turn Transaction.limit
+    (fun i _ => Nat.le_trans (runGame_count i.world i.frame) (Nat.add_le_add_left (by decide) _))
+    (A.player ((A.launch P init).eval H).1 ((A.launch P init).eval H).2) A.rounds []
+    (after ((A.launch P init).eval H))
+  unfold offline gas
+  rw [game,Game.asked_bind,Game.eval_bind,List.length_append,launch_asked,List.length_append]
+  have who : ((A.launch P init).eval H).1 = A.order.eval H := by rw [launch_eval]
+  dsimp only at played ⊢
+  rw [who] at played ⊢
+  omega
+
+end Adversary
+
+/-- The meaning of a certificate. Nothing here depends on how it was found. -/
+structure Package.Guarantee (P : Package) (init : Bytes) (need : Nat) : Prop where
+  /-- Every bound of the statement fits a block. -/
+  affordable : P.Affordable init need
+  /-- No two methods share a selector. -/
+  wire : Abi.static P.spec = true
+  /-- For every hash function, a creation and a history in which no two
+      hashed inputs collide follow the specification. -/
+  exact : ∀ [H : Hash] (asked : List Bytes) (o : Order) (txs : List Transaction),
+    (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
+    (∀ j, birth o (P.initcode init o) = some (.created j) →
+      ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) →
+    ¬ Collides H P.layout.fieldBits asked → P.Conforms init need o txs
+  /-- For a random hash, an adversary that computes at most `offline` hashes
+      and pays for at most `gas` gas almost never sees anything else. -/
+  likely : ∀ (A : Adversary) (offline gas : Nat),
+    (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) →
+    ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) →
+    ∀ H, Pr domain H (fun K =>
+        ¬ P.Conforms (H := K) init need (A.order.eval K) ((A.game P init).eval K).1) ≤
+      (((offline + gas/30) * (offline + gas/30 - 1) * 2^P.layout.fieldBits : Nat) : Rat) /
+        (2^256 : Nat)
+
+/-- The one theorem behind every certificate. -/
+theorem Package.Certificate.guarantee {init : Bytes} {need : Nat} (cert : P.Certificate init need) :
+    P.Guarantee init need where
+  affordable := cert.affordable
+  wire := cert.wire
+  exact _ o txs made called safe := cert.conforms o txs made called safe
+  likely A offline gas less cheap domain nodup cover H := by
+    have := launch_sound P.layout Transaction.turn (A.launch P init) Adversary.after
+      (fun K b txs _ => P.Conforms (H := K) init need b.1 txs)
+      (by
+        intro K txs safe
+        rw [Adversary.launch_eval] at safe ⊢
+        rw [Adversary.launch_asked] at safe
+        refine cert.conforms (H := K) _ txs
+          (fun b m => List.mem_append_left _ (List.mem_append_right _ m)) ?_ safe
+        intro j done b m
+        refine List.mem_append_right _ ?_
+        rw [Adversary.after]
+        simp only [done]
+        exact m)
+      (fun b => A.player b.1 b.2) A.rounds (offline + gas/30)
+      (fun K => Nat.le_trans (A.hashes P init K)
+        (Nat.add_le_add (less K) (Nat.div_le_div_right (cheap K)))) nodup cover H
+    simpa only [Adversary.game,Game.eval_bind,Adversary.launch_eval] using this
+
+end Hence.Core

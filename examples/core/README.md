@@ -21,8 +21,8 @@ arithmetic. Neither is derived from the Lean semantics or from deployed bytecode
 ## Where the pool differs from the 2020 contract
 
 The deployed contract stops an integer iteration when two steps differ by at most one. The
-specification defines the same quantities by the equation, so the last digits differ. We do not
-claim equivalence with the deployed contract.
+specification defines the same quantities as exact solutions of the equation, so on some inputs the
+results differ. This is a decision: equivalence with the deployed contract is not a goal of the beta.
 
 | Quantity | 2020 contract | Specification |
 |---|---|---|
@@ -51,10 +51,20 @@ balance is almost gone. There the old rounding of `D` is wrong by up to millions
 
 Other differences:
 
-* A trade with zero input fails when the exact level is not an integer. The old contract usually paid
-  zero. An unbalanced withdrawal of nothing burns at most a few units of shares instead of failing.
-* Balances are limited to 10^30 units of 10^-18 dollars and every balance must be positive. The old
-  contract had no explicit limit and failed when an intermediate product overflowed.
+* A trade whose input is too small to pay for one unit of the other asset pays zero. This includes a
+  zero input and some positive ones. Paying nothing never lowers the level, and `minimum` protects the
+  trader. The old contract paid zero in about half of these cases and failed in the others. An
+  unbalanced withdrawal of nothing burns at most a few units of shares instead of failing.
+* An unbalanced withdrawal cannot burn the last share. In the old contract it could: the last share
+  then paid for a few units, all other reserves belonged to nobody and the next depositor got them.
+  The last holder uses `remove_liquidity`, which pays out everything.
+* The protocol accepts at most 10^12 dollars of each asset. This limit is part of the protocol, and
+  `--reverts` lists it with its line. The old contract had no explicit limit and failed when an
+  intermediate product overflowed.
+* Trades and unbalanced withdrawals need a positive balance of every asset. `remove_liquidity` does
+  not depend on the limit, the fees, the curve or the stop switch. It fails only for a missing share
+  balance, an unmet minimum or a failed transfer of one of the tokens. `test_pools.py` checks this on
+  full pools, on pools where one unit of an asset is left and with holders of a single unit of shares.
 * Admin fees are recorded in `accrued`. The old contract used the difference between its token balance
   and its reserves, so tokens sent to it by mistake became admin fees.
 * The received amount equals the requested amount. The old contract measured it for the third asset,

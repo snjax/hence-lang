@@ -1,0 +1,13 @@
+exchange.txt and uniswap_exchange.json are unchanged files of Uniswap V1,
+licensed under GPL-3.0. The licence text is in LICENSE.md next to this file.
+
+Source code:
+https://github.com/Uniswap/v1-contracts/tree/c10c08d81d6114f694baa8bd32f555a40f6264da
+  contracts/uniswap_exchange.vy    Vyper source
+  bytecode/exchange.txt            creation code
+  abi/uniswap_exchange.json        interface
+
+../original.hex is the runtime code left by deploying exchange.txt.
+
+A copy of the Vyper source is also kept in the Hence repository:
+https://github.com/snjax/hence-lang/tree/main/experiment/uniswap/upstream

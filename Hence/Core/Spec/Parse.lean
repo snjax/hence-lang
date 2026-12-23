@@ -642,7 +642,9 @@ private def contracts : Nat → P (List Contract)
 /-- All contracts of a file. The last one is the subject, the others may be
     extended or created by it. -/
 def parse (source : String) : Except String (List Contract) := do
-  let (cs,_) ← (contracts 64).run (← tokens source)
-  return cs
+  let last := (source.toList.filter (· == '\n')).length + 1
+  match (contracts 64).run (← tokens source) with
+  | .ok (cs,_) => return cs
+  | .error e => throw (if e.startsWith "end of file" then s!"line {last}: {e}" else e)
 
 end Hence.Core.Spec.Surface

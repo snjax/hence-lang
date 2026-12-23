@@ -45,7 +45,7 @@ def finish (gas : Nat) : Storage.Outcome → Receipt
   | (.exception,_) => .exception gas
   | (.unsupported,_) => .unsupported
 
-def run (init : Bytes) (sender addr value gas : Nat) (access : AccessList) : Receipt :=
+def run [H : Hash] (init : Bytes) (sender addr value gas : Nat) (access : AccessList) : Receipt :=
   let intrinsic := base init + accessFee access
   if 49152 < init.length ∨ gas < intrinsic then .invalid
   else finish gas (Storage.run init ⟨[],value⟩ {caller := sender, self := addr}
@@ -64,6 +64,7 @@ def reject (gas intrinsic total : Nat) (data : Bytes) : Receipt :=
   else .reverted data total
 
 variable {init code data : Bytes} {sender addr value cost : Nat} {access : AccessList}
+  [H : Hash]
          {post : Storage.State}
 
 theorem success (small : init.length ≤ 49152) (valid : validCode code = true)

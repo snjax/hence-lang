@@ -28,9 +28,9 @@ class Inventories(unittest.TestCase):
     def test_profile_counts(self):
         count = len(closure.policies()[1])
         guide = (closure.TRUSTED / "README.md").read_text()
-        beta = (closure.TRUSTED.parent / "BETA.md").read_text()
+        evidence = (closure.TRUSTED.parent / "design/legacy-evidence.md").read_text()
         self.assertIn(f"{count} verifier profiles", " ".join(guide.split()))
-        self.assertIn(f"{count} delivery and property profiles", " ".join(beta.split()))
+        self.assertIn(f"{count} delivery and property profiles", " ".join(evidence.split()))
         table = guide.split("| Family | Profiles | Scope |", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(count, sum(int(row.split("|")[2]) for row in table.splitlines()[2:]))
 

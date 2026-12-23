@@ -468,13 +468,15 @@ class Parser:
                 name = self.ident()
                 self.need("(")
                 p.errors[name] = tuple(self.list(")", self.type))
-            elif word == "function":
+            elif word in ("function", "shared"):
+                if word == "shared":
+                    self.need("function")
                 name = self.ident()
                 self.need("(")
                 params = tuple(self.list(")", self.ident))
                 self.need("->")
                 results = number(self.next())
-                p.functions[name] = Function(name, params, results, self.block(), line)
+                p.functions[name] = Function(name, params, results, self.block(), line, word == "shared")
             elif word in ("method", "constructor", "receive"):
                 name = self.ident() if word == "method" else word
                 m = Method(name, self.params() if word != "receive" else (), line=line)

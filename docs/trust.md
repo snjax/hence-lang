@@ -8,6 +8,38 @@ For [state publication](reentrancy.md), inspect `obligations`, `prefix_certifica
 
 For the default account book build of [Token.hence](../examples/fixed/Token.hence), review the [source interpretation](../Hence/DSL/Fixed/Source.lean), [literal byte selection](../scripts/fixed_source.py) and [delivery target](../scripts/fixed_pair_certificate.py). The checked `Bound` proposition fixes the parser result, endpoints, events and typed errors. Lean checks that the [specializer](../Hence/DSL/Fixed/BookSource.lean) produced the declared endpoints. Review the account book interpretation itself, since that definition assigns meaning to the accepted equations. The history theorem assumes distinct storage keys for the pairs in scope and coverage of the pairs accessed. With `--engine auto`, [indexed storage](conformance.md#indexed-storage) instead limits allocation to 2^95 − 2 distinct spenders over the lifetime of the token.
 
+<a id="core-engine"></a>
+
+## Core engine
+
+**Pending.** The beta engine has not certified a contract yet. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
+
+| Assumption | Why it is needed | What it does not cover |
+| --- | --- | --- |
+| The specification says what you want | The theorem compares the bytes with the approved source | A wrong price formula in the source gives a correct proof of a wrong price |
+| The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs |
+| Keccak-256 behaves like a random function | Storage uses hashed slots for tables with several keys | See below |
+| Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
+| Z3 or cvc5 is right when it answers `unsat` | Some arithmetic goals are left to a solver | `unknown`, a timeout or an error proves nothing |
+
+The compiler, its intermediate representation, the hints and any generated implementation are not trusted. A mistake there can only make a check fail.
+
+### The hash function
+
+Two different table entries could share a storage slot if their hashes collide. No proof can exclude this for a fixed hash function, because collisions exist. Older profiles either avoid the question with permanent IDs or assume that the keys in use are separated. Core will do neither.
+
+* The execution model takes the hash of the `KECCAK256` opcode as a parameter. A theorem holds for **every** hash function under which the queried inputs do not collide. No axiom about Keccak is added.
+* A fixed bit in each hashed slot keeps the tables apart from ordinary fields. That separation holds for every hash function and needs no probability.
+* For a uniformly random hash function, the probability of a collision is at most `q · (q − 1) · 2^f / 2^256`. Here `q` bounds all hash queries made by anyone, including the attacker's own computation, and a table record has at most `2^f` fields. For `q = 2^64` and four fields that is below `2^−125`.
+* Lean proves this bound for creation and any later calls by an attacker who adapts to earlier results, as [`launch_sound`](../Hence/Core/Storage/Run.lean). A package still has to supply its own part: correct behavior for every hash function without a collision. No package does so yet.
+* The deployed chain uses Keccak-256, which is not a random function. Applying the bound to it is the **random oracle assumption**. It is a standard heuristic and not a theorem.
+
+Selectors, event topics and contract addresses use the concrete Keccak-256.
+
+### Solvers and native evaluation
+
+[TASK.md](../TASK.md) allows both in the trusted base for the first release. In alpha.3 you opt in with `--trust`, as described under [trust modes](#trust-modes). For Core, the report of each package lists the axioms, native checks and solver queries its proof used. Replacing them with kernel proofs is planned after the release.
+
 ## Checking the theorem you requested
 
 For the [103 profiles covered in Alpha.3](../trusted/README.md),
@@ -55,7 +87,7 @@ python3 -B scripts/count_evm.py --details
 python3 -B scripts/check_alpha_closure.py --details
 ```
 
-The [EVM check](../scripts/EVMClosure.lean) traverses dependencies of eight entry points and two predicates. The execution definitions account for 139 declarations and 690 nonempty lines. Including input validity brings the count to 141 declarations and 694 lines. These counts cover the selected EVM and World definitions. An audit must also consider DSL semantics, theorem statements, axiom checks and the tools used to run verification.
+The [EVM check](../scripts/EVMClosure.lean) traverses dependencies of nine entry points and two predicates. The execution definitions take the `KECCAK256` hash as an argument and the ninth entry point is the deployed one. They account for 141 declarations and 694 nonempty lines. Including input validity brings the count to 143 declarations and 698 lines. These counts cover the selected EVM and World definitions. An audit must also consider DSL semantics, theorem statements, axiom checks and the tools used to run verification.
 
 The [example audit](../trusted/AlphaClosure.lean.in) follows definition types and bodies, including constructors of inductive types, from the listed roots. It checks the [Hence module list](../trusted/roots.txt), skipping theorem bodies and non-Hence dependencies. A zero location indicates a generated declaration without source coordinates. Review the choice of roots, macro expansion and problem statement manually. The archive split includes the statement roots of the two reference examples and the source account book profile. For Exchange, ThreePool and other profiles, include their roots and inspect the assumptions about external contracts.
 

@@ -21,12 +21,12 @@ contract Exchange {
 
   invariant 0 < amplification && amplification <= 10^6
   invariant fee <= parts && adminShare <= parts
-  invariant reserve[dai] * unit[dai] <= cap
-  invariant reserve[usdc] * unit[usdc] <= cap
-  invariant reserve[usdt] * unit[usdt] <= cap
+  invariant each k in Coin { reserve[k] * unit[k] <= cap }
 
   // StableSwap: 27 A S + D = 27 A D + D^4 / (27 P), where the contract stores 9 A.
   // S is the sum and P the product of the balances.
+  // The level and the balances are the exact solutions, rounded to whole units.
+  // The 2020 contract stops an iteration instead, so some of its results differ.
   curve level(x: UInt[Coin], A: UInt) = D {
     let S = sum k in Coin { x[k] }
     let Q = 27 * product k in Coin { x[k] }
@@ -62,7 +62,8 @@ contract Exchange {
       if k == j then y else if k == i then x[k] + amount * unit[k] else x[k]
     }, amplification) >= D }
 
-    let gross = x[j] - y
+    // An input too small to pay for one unit buys nothing.
+    let gross = if y < x[j] then x[j] - y else 0
     let charge = gross * fee / parts
     let paid = (gross - charge) / unit[j]
     let admin = charge * adminShare / parts / unit[j]

@@ -6,6 +6,8 @@ import Hence.World.ExecutionOps
 namespace Hence.World.Execution.LocalCreate
 open Calls
 
+variable [H : EVM.Hash]
+
 private theorem ordinary {p : Process}
     (supported : EVM.Storage.step (image p) (Pure.input p.env)
       (context p.journal p.env) p.cpu (project p.journal p.env.owner) ≠ .unsupported) :

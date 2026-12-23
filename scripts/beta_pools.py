@@ -1,4 +1,4 @@
-"""Measure the Stable edits in BETA.md. By default only parse and preflight.
+"""Measure the Stable edits in design/legacy-evidence.md. By default only parse and preflight.
 
 python3 -B scripts/beta_pools.py --full --only baseline fee
 python3 -B scripts/beta_pools.py --replay --only fee
