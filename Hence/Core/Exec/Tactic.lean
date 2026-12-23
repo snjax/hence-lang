@@ -633,9 +633,8 @@ private def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Ex
       for (_,ks) in xs do
         if ks.length != tys.length || seen.contains ks then continue
         seen := seen.push ks
-        let some fact ← observing? (instantiate g (.fvar h) tys ks) | continue
-        let (h,g') ← note g fact `rule
-        let some g' ← simplify g' h | return none
+        let (h,g') ← note g (← instantiate g (.fvar h) tys ks) `rule
+        let some g' ← simplify g' h [``Spec.keysFit] | return none
         g := g'
     | _ => totals := totals ++ [none]
   return some (g,totals)
@@ -646,12 +645,17 @@ where
     g.withContext do
       let some list ← keysIn T xs | return none
       return some (← mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list])])
-  /-- A rule about every key at one place. -/
+  /-- A rule about every key at one place. Where the path does not say yet that the
+  key is in range, the range is a condition of the fact. -/
   instantiate (g : MVarId) (h : Expr) (tys : List Spec.Ty) (ks : List Expr) : TacticM Expr :=
     g.withContext do
       let list ← natList ks
-      let fit ← proved (← mkAppM ``Spec.keysFit #[toExpr tys,list])
-      return mkApp2 h list fit
+      let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.keysFit #[toExpr tys,list])
+      let sure ← observing? do
+        for g in ← compute goal.mvarId! do for g in ← pieces g do
+          unless ← linear g do throwError "not known"
+      if sure.isSome then return mkApp2 h list (← instantiateMVars goal)
+      return .app h list
 
 /-- One invariant holds after the transition. -/
 private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
@@ -832,6 +836,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   let (f,ended,fated) ← g.withContext do
     let t ← instantiateMVars (← g.getType)
     return (← whnfR t.appArg!,t.isAppOf ``Exec.Ended,t.isAppOf ``Exec.Fated)
+  if hence.core.steps.get (← getOptions) then g.withContext do
+    say m!"follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
   if f.isAppOf ``ite && (f.getArg! 1).isAppOf ``Exec.Agreed then
     let [asks,rest] ← g.applyConst (if ended then ``Exec.Ended.agreed else ``Exec.Failed.agreed)
       | throwError "agreed"
@@ -898,7 +904,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   else
     let context ← g.getDecl
     let g ← g.exfalso
-    try arith g catch e =>
+    tryCatchRuntimeEx (arith g) fun e => do
       unless f.isAppOf ``Spec.Flow.fail || f.isAppOf ``Spec.Flow.done do
         withLCtx context.lctx context.localInstances do
           throwError "the specification has no normal form here:{indentExpr f}"
