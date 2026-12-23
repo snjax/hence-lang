@@ -62,13 +62,13 @@ theorem Forward.chronicle (lasts : I.Lasts cs) (past : Forward cs asked w l v) (
 
 /-- The property holds whenever a contract of a closed group is entered while it rests,
     and at the end. -/
-theorem Certificate.lasting (cert : Certificate cs) (steady : ∀ C ∈ cs, Steady C.package) (lasts : I.Lasts cs)
+theorem Certificate.lasting (cert : Certificate cs) (lasts : I.Lasts cs)
     (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) {G : Group} (closed : Closed asked l G) :
     (∀ v, .visit v ∈ l → G v.frame.owner v.contract → (Deed.visit v).Has I asked) ∧
     ∀ a C, (a,C) ∈ w.ours → G a C → ∃ s, Reached C.package a s ∧ I C s (blockTime w.state) ∧
       C.package.At asked (account a w.state) (.idle s) := by
   have ⟨met,_,rested⟩ := (past.chronicle lasts G.wide).explained (K := I.lore cs lasts G.wide) cert
-    (cert.loose rfl rfl) steady safe (.none j) closed.wide
+    (cert.loose rfl rfl) safe (.none j) closed.wide
   refine ⟨fun v m g => ?_,fun a C m g => ?_⟩
   · obtain ⟨φ,at_,holds⟩ := (met _ m (.inl g)).held
     exact ⟨φ,at_,fun s e => (holds s e).2⟩

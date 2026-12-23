@@ -47,32 +47,43 @@ theorem Package.says_alone {P : Package} (none_ : P.peers = []) (q : Spec.Reques
   · intro p h; rw [none_] at h; cases h
   · trivial
 
+/-- From these tables the flow may go on after the call `v`. If methods were open during it, they are the
+    tables that the call left behind. Otherwise the flow does not use them. -/
+def Package.Resumes (P : Package) [EVM.Hash] (asked : List EVM.Bytes) (me : World.Address) (v : Talk) :
+    Option Spec.Window → Spec.State → Prop
+  | none, _ => True
+  | some w, s => P.At asked (Sound.account me v.after) (.busy (some {w with state := s}))
+
 /-- Along the flow, each of these calls got an answer of which `says` is true. -/
-inductive Package.Honest (P : Package) (says : Says) : Spec.Flow → List Talk → Prop
-  | nil (f : Spec.Flow) : Honest P says f []
-  | call {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} {v : Talk} {vs : List Talk}
-      (here : P.Sends v q → says q (v.reply q)) (rest : P.Sends v q → ∀ s, Honest P says (k s (v.reply q)) vs) :
-      Honest P says (.call q none k) (v :: vs)
-  | over {f : Spec.Flow} {v : Talk} {vs : List Talk} (ends : ∀ q k, f ≠ .call q none k) : Honest P says f (v :: vs)
+inductive Package.Honest (P : Package) [EVM.Hash] (asked : List EVM.Bytes) (me : World.Address) (says : Says) :
+    Spec.Flow → List Talk → Prop
+  | nil (f : Spec.Flow) : Honest P asked me says f []
+  | call {q : Spec.Request} {w : Option Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow} {v : Talk} {vs : List Talk}
+      (here : P.Sends v q → says q (v.reply q))
+      (rest : P.Sends v q → ∀ s, P.Resumes asked me v w s → Honest P asked me says (k s (v.reply q)) vs) :
+      Honest P asked me says (.call q w k) (v :: vs)
+  | over {f : Spec.Flow} {v : Talk} {vs : List Talk} (ends : ∀ q w k, f ≠ .call q w k) : Honest P asked me says f (v :: vs)
 
-theorem Package.Honest.always {P : Package} {says : Says} (true_ : ∀ q r, says q r) :
-    ∀ {vs : List Talk} {f : Spec.Flow}, P.Honest says f vs
+section
+variable [EVM.Hash] {P : Package} {asked : List EVM.Bytes} {me : World.Address}
+
+theorem Package.Honest.always {says : Says} (true_ : ∀ q r, says q r) :
+    ∀ {vs : List Talk} {f : Spec.Flow}, P.Honest asked me says f vs
   | [], f => .nil f
-  | v :: vs, f => by
-    by_cases h : ∃ q k, f = .call q none k
-    · obtain ⟨q,k,rfl⟩ := h
-      exact .call (fun _ => true_ q _) fun _ _ => Honest.always true_
-    · exact .over fun q k e => h ⟨q,k,e⟩
+  | _ :: _, .call .. => .call (fun _ => true_ _ _) fun _ _ _ => Honest.always true_
+  | _ :: _, .done _ | _ :: _, .fail _ | _ :: _, .stuck => .over nofun
 
-theorem Package.Honest.alone {P Q : Package} (none_ : Q.peers = []) {vs : List Talk} {f : Spec.Flow} : P.Honest Q.says f vs :=
+theorem Package.Honest.alone {Q : Package} (none_ : Q.peers = []) {vs : List Talk} {f : Spec.Flow} :
+    P.Honest asked me Q.says f vs :=
   .always (Q.says_alone none_)
 
-theorem Package.Honest.mono {P : Package} {says says' : Says} (weaker : ∀ q r, says q r → says' q r) {f : Spec.Flow}
-    {vs : List Talk} (h : P.Honest says f vs) : P.Honest says' f vs := by
+theorem Package.Honest.mono {says says' : Says} (weaker : ∀ q r, says q r → says' q r) {f : Spec.Flow}
+    {vs : List Talk} (h : P.Honest asked me says f vs) : P.Honest asked me says' f vs := by
   induction h with
   | nil f => exact .nil f
   | over ends => exact .over ends
-  | call here _ ih => exact .call (fun sends => weaker _ _ (here sends)) fun sends s => ih sends s
+  | call here _ ih => exact .call (fun sends => weaker _ _ (here sends)) fun sends s back => ih sends s back
+end
 
 /-- Every instruction of the ordinary machine except DELEGATECALL, which runs other code for our account. -/
 def ownOpcode (n : Nat) : Bool := World.Execution.Coverage.opcode n && n != 0xf4

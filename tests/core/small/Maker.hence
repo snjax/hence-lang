@@ -1,0 +1,13 @@
+// VERIFIED
+// Create a verified contract and keep its address.
+import "Box.hence"
+
+contract Maker {
+  state last: address
+  external make(first: UInt) {
+    let box = create Box(first)
+    last = box
+    return box
+  }
+  abi { view latest = last }
+}

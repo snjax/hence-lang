@@ -175,9 +175,11 @@ def data(part, limit, initcode, specs):
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit)}
     # A wrong slot only makes the proof fail.
-    guard = hints.get("guard", 0 if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
-    if guard is not None:
-        fields["guard"] = f"some {number(guard)}"
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
+    if lock is not None:
+        fields["guard"] = f"some {number(lock['slot'])}"
+        if lock["windows"]:
+            fields["windows"] = rows(f"({number(v)}, {rows(map(quote, names))})" for v, names in lock["windows"])
     if part.children:
         fields["children"] = rows(f"({quote(name)}, hex \"{initcode[name].hex()}\")" for name in part.children)
     if part.peers:

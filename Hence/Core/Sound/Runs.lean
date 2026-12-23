@@ -788,11 +788,11 @@ theorem Mined.history (cert : Certificate cs) (safe : ¬ Collides H (width cs) a
 
 /-- What a certificate says about the machine itself: from any world without our
     contracts, whatever other people deploy and call. -/
-theorem Certificate.mined (cert : Certificate cs) (steady : ∀ C ∈ cs, Steady C.package)
+theorem Certificate.mined (cert : Certificate cs)
     (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k) :
     ∃ l s, Explained asked l ⟨k,s⟩ ∧ Complete cs l :=
   have ⟨l,s,past,full⟩ := run.history cert safe [] fun _ _ m => absurd m List.not_mem_nil
-  ⟨l,s,cert.exact steady past safe,full⟩
+  ⟨l,s,cert.exact past safe,full⟩
 
 end
 end Hence.Core.Open

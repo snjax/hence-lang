@@ -9,27 +9,6 @@ certified callees. -/
 namespace Hence.Core
 open EVM World.Execution Sound Exec
 
-/-- A frame calls others only while its contract is locked, or before it has changed anything. -/
-theorem Package.Checked.steady {P : Package} (cert : P.Checked) : Open.Steady P := by
-  intro _ asked me j f φ vs p t e path fair act
-  obtain ⟨⟨c,σ,s,ls,hot,hs,new,_,_,set,stage,none_,_⟩,_⟩ := reaches cert e path fair
-  have go := Sound.top_enter act
-  cases stage.turn set.toScene set.known set.kids (set.image stage.at_) (by rw [question_enter go]; nofun) none_ with
-  | short x => rw [act] at x; contradiction
-  | make x => rw [act] at x; contradiction
-  | stop _ _ _ _ _ x => rw [go] at x; contradiction
-  | go x => rw [go] at x; contradiction
-  | @call _ _ m _ _ x _ _ _ _ _ _ same _ _ _ phase =>
-    have x : Action.enter t = .enter (ticket p m) := by
-      rcases x with x | ⟨_,_,x,_⟩
-      · exact go.symm.trans x
-      · rw [go] at x; contradiction
-    cases x
-    refine ⟨fun own => same.symm.trans own,?_⟩
-    rcases phase with x | ⟨_,x⟩
-    · exact ⟨_,x,nofun⟩
-    · exact ⟨_,x,fun _ h => h⟩
-
 /-- What the bytes of one contract prove, whatever family it belongs to. -/
 structure _root_.Hence.Core.Child.Holds (C : Child) : Prop where
   runtime : C.package.Checked
@@ -71,11 +50,10 @@ theorem _root_.Hence.Core.Child.family {cs : List Child} (each : ∀ C ∈ cs, C
   simp only [Child.related,Child.raised,Child.backed,Child.confined,Bool.and_eq_true,Bool.or_eq_true,
     List.all_eq_true,List.any_eq_true,decide_eq_true_eq,List.isEmpty_iff] at related
   obtain ⟨names,related⟩ := related
-  exact Open.Certificate.guarantee ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
+  exact Open.whole _ ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
     fun C m => (each C m).isolated,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
     fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (related C m).1.1.2,
     fun C m => (related C m).1.2,fun C m => (related C m).2⟩
-    fun C m => (each C m).runtime.steady
 
 /-- The contract alone, as a family of one. -/
 def Package.alone (P : Package) (init : Bytes) (need : Nat) : List Child := [⟨P.spec.name,P,init,need⟩]

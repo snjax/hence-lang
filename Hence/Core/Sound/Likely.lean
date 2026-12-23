@@ -463,22 +463,21 @@ theorem play_past (moves : Nat) : ∀ (n : Nat) (m : A.Memory) (w : Chain), Past
 
 end Adversary
 
-/-- `Open.Theorem`, for certificates that say in which state a contract calls others. -/
-theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs)
-    (steady : ∀ C ∈ cs, Steady C.package) : Guarantee cs where
+/-- What a certificate means, for one family. -/
+theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guarantee cs where
   affordable := cert.affordable
   endowed := cert.endowed
   wire := cert.wire
   children := cert.children
   peers := cert.peers
-  exact asked _ _ _ past safe := cert.exact steady past safe
+  exact asked _ _ _ past safe := cert.exact past safe
   likely A moves turns queries gas few cheap domain nodup cover H := by
     refine Pr_le (by decide) (Nat.le_trans (Nat.mul_le_mul_right _ (count_mono (Y := fun K =>
       Collides K (width cs) ((A.game moves turns).asked K)) ?_)) (collision_count (width cs) (queries + gas/30)
         (A.game moves turns) nodup cover (fun K => ?_) H))
     · intro K _ bad
       refine Classical.byContradiction fun safe => bad ?_
-      exact cert.exact (H := K) steady ((Adversary.play_past (H := K) moves turns A.first _).history _ fun _ m => m) safe
+      exact cert.exact (H := K) ((Adversary.play_past (H := K) moves turns A.first _).history _ fun _ m => m) safe
     · have count := (Adversary.play_past (H := K) moves turns A.first ⟨{ledger := {state := {}}},[]⟩).count
       have q := few K
       have g := cheap K
@@ -486,5 +485,7 @@ theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs)
       change 30 * ((A.game moves turns).asked K).length ≤ 30 * ((A.game moves turns).eval K).queries +
         (((A.game moves turns).eval K).log.map Deed.gas).sum at count
       omega
+
+theorem whole : Theorem := fun _ cert => cert.guarantee
 
 end Hence.Core.Open
