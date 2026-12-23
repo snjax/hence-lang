@@ -133,7 +133,7 @@ private theorem local_warms {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {e
     · exact first
     · exact first
 
-private theorem run_warms {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {gas : Nat} {s u : EVM.Storage.State}
+theorem run_warms {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {gas : Nat} {s u : EVM.Storage.State}
     {r : EVM.Result} (h : EVM.Storage.run c i e gas s = (r,u)) (x : Nat) (w : s.warm x = true) : u.warm x = true := by
   have := local_warms (c := c) (i := i) (e := e) (fuel := gas+1) (gas := gas) (f := {}) x w w
   rwa [show EVM.Storage.drive c i e s (gas+1) gas {} s = _ from h] at this
@@ -195,6 +195,7 @@ theorem resume_warm [Hash] (h : step p = .enter t) (warm : Warmer t.entry b.pend
 
 /-! ### Lengths of codes -/
 
+omit H in
 theorem valid_short {c : Bytes} (h : EVM.Deployment.validCode c = true) : c.length < modulus := by
   unfold EVM.Deployment.validCode at h
   simp only [Bool.and_eq_true,decide_eq_true_eq] at h
@@ -286,12 +287,14 @@ private theorem extra_ends : Ends p (extra p) := by
     | trivial
     | exact advance_ends
 
+omit H in
 private theorem cost_mono {a b : Nat} (h : a ≤ b) : memCost a ≤ memCost b := by
   have w : EVM.words a ≤ EVM.words b := by unfold EVM.words; omega
   have := Nat.div_le_div_right (c := 512) (Nat.pow_le_pow_left w 2)
   unfold memCost
   omega
 
+omit H in
 private theorem slice_paid (m : Bytes) (off n : Nat) :
     memCost (EVM.slice m off n).length ≤ memCost m.length + EVM.expand m off n := by
   rw [slice_length]
@@ -376,6 +379,31 @@ theorem top_ends (fit : Fit p) {e : Exit} {left : Nat} (h : LocalCreate.step p =
   · rw [step_plain c] at h
     have := step_ends fit
     rwa [h] at this
+
+/-- No instruction gains gas. -/
+theorem top_gas (h : LocalCreate.step p = .next q) : q.env.gas ≤ p.env.gas := by
+  by_cases c : Creates p
+  · obtain ⟨value,off,size,rest,_,h⟩ := create_step c h
+    have spare := (create_spares (me := p.env.owner) h).gas
+    have memory : q.cpu.memory = EVM.Storage.extend p.cpu.memory off size := by
+      unfold LocalCreate.create at h
+      dsimp only at h
+      split at h
+      · contradiction
+      split at h
+      · cases h; rfl
+      split at h
+      · cases h; rfl
+      exact (finish_next h).2.1
+    have longer : p.cpu.memory.length ≤ q.cpu.memory.length := by
+      rw [memory,EVM.Storage.extend]
+      split
+      · exact Nat.le_refl _
+      · rw [List.length_append]; exact Nat.le_add_right _ _
+    have := cost_mono longer
+    omega
+  · rw [step_plain c] at h
+    exact Nat.le_of_lt (next_lt h)
 
 /-- Our own frames never run foreign code for another account. -/
 theorem enter_code (h : step p = .enter t) : t.child.owner = p.env.owner ∨ t.child.codeAt = t.child.owner := by
