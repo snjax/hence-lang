@@ -9,25 +9,19 @@ transition can take the rest of a known sum.
 namespace Hence.Core.Spec
 variable {p : Spec} {s t : State} {b : Caps}
 
+/-- One storage word holds each entry whose keys have the declared types. -/
+def Words (p : Spec) (s : State) : Prop := ∀ t ∈ p.tables, ∀ ks, keysFit t.keys ks → s t.name ks < 2^256
+
 /-- The state of a deployed contract between two calls. -/
 structure Stored (p : Spec) (s : State) : Prop where
   valid : Valid p s
-  word : ∀ t ks, s t ks < 2^256
+  word : Words p s
 
 /- ## Bounds -/
 
 theorem Bounded.uncons {a : Option Nat} {us : List (Option Nat)} {k : Nat} {ks : List Nat}
     (h : Bounded (a :: us) (k :: ks)) : Below a k ∧ Bounded us ks :=
   ⟨h.2 0 a k rfl rfl,by simpa using h.1,fun i x v hx hv => h.2 (i+1) x v (by simpa using hx) (by simpa using hv)⟩
-
-theorem Low.words (typed : Typed p.tables s) (word : ∀ t ks, s t ks < 2^256) : Low (.words p) s := by
-  intro t us ks known m hm
-  have := word t ks
-  cases e : p.declared t us with
-  | none => simp only [Caps.words,e,Option.some.injEq] at hm; omega
-  | some n =>
-    have := Low.declared typed t us ks known n e
-    simp only [Caps.words,e,Option.some.injEq] at hm; omega
 
 theorem Low.min {a b : Caps} (x : Low a s) (y : Low b s) : Low (a.min b) s := by
   intro t us ks known m hm
@@ -153,6 +147,19 @@ theorem Low.of {cs : List Cap} (h : ∀ c ∈ cs, c.True s) : Low (.of cs) s := 
         simp only [Option.bind_some,Option.pure_def,Option.some.injEq] at hm
         obtain ⟨n,hn,e⟩ := mapM_mem em ks (mem_tuples et known)
         exact hm ▸ Nat.lt_of_lt_of_le (use _ _ e fun _ => id) ((le_foldl_max ns 0).2 n hn)
+
+theorem keysFit_of : ∀ {tys : List Ty} {at' : List Nat}, tys.length = at'.length →
+    (((tys.map fun t => (0,t.bound)).zip at').all fun ((lo,hi),k) => lo ≤ k && hi.all (k < ·)) = true → keysFit tys at'
+  | [], [], _, _ => trivial
+  | t :: tys, a :: at', len, h => by
+    simp only [List.map_cons,List.zip_cons_cons,List.all_cons,Bool.and_eq_true] at h
+    exact ⟨h.1.2,keysFit_of (by simpa using len) h.2⟩
+
+theorem Low.words (typed : Typed p.tables s) (word : Words p s) : Low (.words p) s := by
+  refine .min (.declared typed) (.of fun c hc ks inside => ?_)
+  obtain ⟨t,ht,rfl⟩ := List.mem_map.mp hc
+  simp only [Cap.contains,Option.all_some,Bool.and_eq_true,beq_iff_eq] at inside
+  exact word t ht ks (keysFit_of (by simpa using inside.1) inside.2)
 
 /- ### What the invariants say about single entries -/
 
@@ -293,13 +300,6 @@ theorem whole_eval {tys : List Ty} {at' : List Nat} (len : tys.length = at'.leng
         simp [li]
   rw [go _ vs (by simp [len]) h,len]
   exact List.ext_getElem (by simp) fun i a b => by simp [b]
-
-theorem keysFit_of : ∀ {tys : List Ty} {at' : List Nat}, tys.length = at'.length →
-    (((tys.map fun t => (0,t.bound)).zip at').all fun ((lo,hi),k) => lo ≤ k && hi.all (k < ·)) = true → keysFit tys at'
-  | [], [], _, _ => trivial
-  | t :: tys, a :: at', len, h => by
-    simp only [List.map_cons,List.zip_cons_cons,List.all_cons,Bool.and_eq_true] at h
-    exact ⟨h.1.2,keysFit_of (by simpa using len) h.2⟩
 
 theorem Rule.caps_true {r : Rule} (h : r.Holds s) : ∀ c ∈ r.caps, c.True s := by
   cases r with
@@ -612,7 +612,7 @@ theorem Limits.stored_knows (m : Method) : p.Knows false (.stored p m) (Stored p
 /-- The state of a contract whose constructor has not finished. -/
 structure Fresh (p : Spec) (s : State) : Prop where
   typed : Typed p.tables s
-  word : ∀ t ks, s t ks < 2^256
+  word : Words p s
 
 theorem Limits.words_knows (m : Method) : p.Knows true ⟨.words p,false⟩ (Fresh p) m :=
   ⟨fun _ => True,⟨Fresh.typed,fun h => .words h.typed h.word,nofun⟩,fun _ _ _ _ _ => trivial⟩
@@ -625,14 +625,14 @@ variable {p : Core.Spec} {c : Ctx} {why : Failure}
 
 /-- The shorter list explains every failure of a call to a deployed contract. -/
 theorem Spec.enter_remaining (formed : p.formed = true) (real : c.Real) {s : State} (stored : Stored p s)
-    {i : Input} (h : (p.enter s c i).CanFail (Stored p) why) :
+    {i : Input} (h : (p.enter s c i).CanFailIn (Stored p) why) :
     p.Unknown i ∨ ∃ title m args, Listed p (Stored p) p.remaining title m false s c args why :=
   enter_table formed Limits.stored_knows real stored h
 
 /-- The shorter list explains every failure of the constructor. -/
 theorem Spec.create_remaining (formed : p.formed = true) (real : c.Real) {args : List Nat}
-    (h : (p.create c args).CanFail (Fresh p) why) :
+    (h : (p.create c args).CanFailIn (Fresh p) why) :
     Listed p (Fresh p) p.remaining "constructor" p.creation true State.empty c args why :=
-  create_table formed (Limits.words_knows _) real ⟨typed_empty formed,fun _ _ => Nat.two_pow_pos 256⟩ h
+  create_table formed (Limits.words_knows _) real ⟨typed_empty formed,fun _ _ _ _ => Nat.two_pow_pos 256⟩ h
 
 end Hence.Core

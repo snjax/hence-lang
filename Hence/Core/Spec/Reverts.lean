@@ -443,8 +443,6 @@ def Method.reverts (p : Spec) (m : Method) : List Revert := m.rows p ⟨p.declar
 A contract stores every number in one word, and its invariants hold whenever
 somebody calls it. Both exclude conditions that the types allow. -/
 
-def Caps.words (p : Spec) : Caps := fun t ks => some (match p.declared t ks with | some n => min n (2^256) | none => 2^256)
-
 /-- The entries of a table are below `limit` for all keys in the box, where every
     key has its own range. Without a box this holds for all keys. -/
 structure Cap where
@@ -510,6 +508,10 @@ def Caps.of (cs : List Cap) : Caps := fun t us =>
 def Caps.min (a b : Caps) : Caps := fun t us => match a t us, b t us with
   | some n, some m => some (Nat.min n m)
   | none, x | x, none => x
+
+/-- One word holds an entry whose keys have the declared types. -/
+def Caps.words (p : Spec) : Caps :=
+  p.declared.min (.of (p.tables.map fun t => ⟨t.name,some (t.keys.map fun ty => (0,ty.bound)),2^256⟩))
 
 /-- Bounds that follow from single conditions. -/
 def Rule.caps : Rule → List Cap
