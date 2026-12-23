@@ -444,6 +444,11 @@ def Slotted : List Slot → List Nat → Prop
   | s :: ss, n :: ns => s.accepts n = true ∧ Slotted ss ns
   | _, _ => False
 
+/-- Remembers the arguments of a method while a proof replaces them by equal values. -/
+def Given (_names : List String) (_args : List Nat) : Prop := True
+
+theorem args_given (names : List String) (args : List Nat) : Given names args := trivial
+
 theorem fits_all {slots : List Slot} {q : List Nat → Prop} (h : ∀ xs, Slotted (flat slots) xs → q xs) :
     ∀ xs, accepts slots xs = true → q xs := by
   intro xs fit
