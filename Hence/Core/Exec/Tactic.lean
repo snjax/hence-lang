@@ -105,6 +105,21 @@ theorem shr_zero (x n : Nat) : x >>> n = 0 ↔ x < 2^n := by
 
 end
 
+/-- Missing calldata reads as zero, so fewer than four bytes only match a
+selector that ends in a zero byte. -/
+theorem short_selector (bs : Bytes) :
+    (read 32 (bs.drop 0) >>> 224) % 256 ≤ 256 * (bs.length / 4) := by
+  by_cases h : 4 ≤ bs.length
+  · omega
+  have zero : ∀ n (xs : Bytes), xs.length ≤ n → read (n+29) xs % 256^29 = 0 := by
+    intro n xs le
+    rw [read_split,List.drop_eq_nil_of_le le,Nat.mul_add_mod_self_right]
+    decide
+  have last := zero 3 bs (by omega)
+  rw [List.drop_zero,Nat.shiftRight_eq_div_pow]
+  change read 32 bs % 256^29 = 0 at last
+  omega
+
 /-- What the types of the tables say about one entry. -/
 theorem entry_has {p : Core.Spec} {s : State} (valid : Valid p s) (i : Nat) (h : i < p.tables.length)
     (ks : List Nat) : p.tables[i].value.has (s p.tables[i].name ks) = true :=
@@ -731,6 +746,11 @@ def idle (leaf : Name) (g : MVarId) : TacticM Unit := do
   let #[_,σ,wf,path] := xs | throwError "idle"
   let some (path,g) ← simpFact g path false ([``Exec.Sym.holds,leaf,``Exec.Fact.holds] ++ facts_) | return
   let some g ← scatter g path | return
+  let few ← g.withContext do
+    let frame ← mkAppM ``Exec.Val.frame #[.fvar σ]
+    mkAppM ``Exec.short_selector #[← mkAppM ``World.Frame.data #[frame]]
+  let (few,g) ← note g few `few
+  let some (_,g) ← simpFact g few false facts_ | return
   arith (← nameAtoms [] g wf σ)
 
 end Hence.Core.Verify

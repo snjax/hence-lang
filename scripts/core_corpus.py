@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -81,12 +82,16 @@ def attempt(path, out, seconds):
     file.write_text(lean(path.read_text(), output))
     start = time.monotonic()
     try:
-        run = subprocess.run(["lake", "env", "lean", str(file)], cwd=ROOT, capture_output=True, text=True,
-                             timeout=seconds, env={**os.environ, "LEAN_NUM_THREADS": "2"})
+        # Lean runs below lake, so the limit has to end the whole group.
+        run = subprocess.Popen(["lake", "env", "lean", str(file)], cwd=ROOT, stdout=subprocess.PIPE, text=True,
+                               stderr=subprocess.STDOUT, start_new_session=True,
+                               env={**os.environ, "LEAN_NUM_THREADS": "2"})
+        text, _ = run.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
+        os.killpg(run.pid, signal.SIGKILL)
+        run.wait()
         return "timeout", f"{len(output.runtime)} B"
     size = f"{len(output.runtime)} B, {time.monotonic()-start:.0f} s"
-    text = run.stdout + run.stderr
     file.with_suffix(".log").write_text(text)
     if run.returncode == 0:
         return "proved", size
