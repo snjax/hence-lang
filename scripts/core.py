@@ -521,6 +521,11 @@ DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it call
               "of this package. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
 
+LASTING = ("The theorem covers the time after the upgrade only as long as the account that it installs keeps the code of this package. "
+           "That code cannot remove or replace itself. So under the rules of Cancun it stays, if the account was created with the creation "
+           "code of this package or in an earlier transaction than the upgrade. The certificate cannot see this, so check the transaction "
+           "that created that account.")
+
 
 def verify(source, package, limit, callees=(), first=False):
     main = member(source, package)
@@ -558,6 +563,8 @@ def verify(source, package, limit, callees=(), first=False):
                   runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
     deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))
                   for part in family.values() for name in part.peers]
+    if main.replaces:
+        deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],

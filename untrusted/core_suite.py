@@ -39,13 +39,14 @@ The last line of stdout is a JSON object. A verified package reports
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
                "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
-               "trust": TEXT, "example": as below} or null,
+               "trust": TEXT, "example": as below, with "sender": A} or null,
    "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N} or null,
    "methods": [ENTRY, ...],
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
+   "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
    "premises": [{"assumption": NAME, "method": S, "condition": TEXT}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
@@ -66,7 +67,8 @@ too, and the theorem then covers both, from the creation of the first one on.
 "gas" bounds the whole upgrade. "except" lists the views whose answer changes,
 "removed" the methods that the new version does not have, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
-"example" is a creation of the first version.
+"example" is a creation of the first version and an upgrade by "sender" that succeeds.
+"deployment" then says what has to hold about the account with the new code.
 
 "histories" says that other code may run before, between and during the calls, and
 that this code is not limited to instructions which the model of the EVM knows.
@@ -615,6 +617,10 @@ def check_report(report, package, case, limit, others=()):
         said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example")}
         need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["trust", "gas", "example"])),
              f"the report about '{key}' is incomplete")
+        if key == "upgrade" and report.get(key):
+            need(report[key]["example"].get("sender"), "no upgrade is known to succeed, so the theorem may say nothing about the second version")
+            need(any(row["contract"] == said["from"] and row["condition"] for row in report.get("deployment", [])),
+                 "the report does not say what the theorem needs of the account with the new code")
         need(said == case.get(key, {}), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
     for name, row in found.items():
         kinds = {r["kind"] for r in row["reverts"]}
