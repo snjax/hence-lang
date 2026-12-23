@@ -4,8 +4,9 @@
 library without state. The first contract asks it by STATICCALL at an address
 known when the code is built. Both are ordinary programs for the compiler.
 
-The only new way to fail is a library call that runs out of gas. This holds
-because the certificate binds the address to the bytes of the library.
+The contract reverts unless the call succeeds and returns exactly the words of
+the result. An address without code, or a library that fails, never leaves a
+wrong value. That the words are right follows from the bytes of the library.
 """
 from dataclasses import replace
 
@@ -63,10 +64,13 @@ def split(program, address):
         for n in nodes:
             if n.op == "invoke" and n.attrs["function"] in pure:
                 count += 1
-                ok = f"lib'{count}"
-                out.append(Node("staticcall", (ok, f"{ok}'size", *n.out), (address, 0, *n.args),
+                ok, size, fine = (f"lib'{count}{x}" for x in ("", "'size", "'fine"))
+                fail = [Node("revert", line=n.line)]
+                out.append(Node("staticcall", (ok, size, *n.out), (address, 0, *n.args),
                                 {"signature": signature(program.functions[n.attrs["function"]])}, line=n.line))
-                out.append(Node("if", (), (ok,), line=n.line, blocks=([Node("yield")], [Node("revert", line=n.line)])))
+                out.append(Node("if", (), (ok,), line=n.line, blocks=([Node("yield")], fail)))
+                out.append(Node("eq", (fine,), (size, 32*len(n.out)), line=n.line))
+                out.append(Node("if", (), (fine,), line=n.line, blocks=([Node("yield")], fail)))
             else:
                 out.append(replace(n, blocks=tuple(ask(b) for b in n.blocks)))
         return out

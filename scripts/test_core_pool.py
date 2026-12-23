@@ -423,6 +423,21 @@ def pots(node, pot, calls):
         args = {"add": (size(), size()), "remove": (rng.choice([units, units//3, units+1, 1, 0]),), "unitsOf": (who,)}.get(name, ())
         same = {(w.call(who, a, name, *args), w.reply) for a in both}
         assert len(same) == 1, f"the two packages differ in {name}{args}"
+    # Nothing but the right library lets a computation through.
+    options = codegen.Options(packing=False)
+    program, _ = stock.lower(pot[0])
+    _, asked = placement.split(program, 1)
+    (f,) = [m.name for m in asked.methods]
+    wrong = {"reverts": "{ revert }", "returns nothing": "{ return }",
+             "returns two words": "returns (uint256, uint256) { return 0, 0 }"}
+    bad = {"is missing": 0x123456} | {k: w.pair.deploy(PEOPLE[0], codegen.compile(ir.parse(
+        f"contract Bad\nmethod {f}(uint256 a) {v}"), options))[0] for k, v in wrong.items()}
+    for what, address in bad.items():
+        a, _ = w.pair.deploy(PEOPLE[0], placement.compile(program, address, options)[0])
+        for data in (chain.calldata("sizeOf()"), chain.calldata("add(uint256,uint256)", 5, 5)):
+            ok, reply, _ = w.pair.call(PEOPLE[0], a, data)
+            assert not ok and not reply, f"a library that {what} is trusted"
+    print(f"  a library that {', '.join(bad)} is refused")
     w.report("Pot", ["Pot."+n for n in ("add", "remove", "sizeOf")])
 
 
