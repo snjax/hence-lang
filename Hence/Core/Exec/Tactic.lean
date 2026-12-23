@@ -44,6 +44,11 @@ theorem Failed.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Failed P d
   · exact yes ‹_›
   · exact no ‹_›
 
+theorem Ended.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Ended P outs self data logs t (k x)) :
+    Ended P outs self data logs t (Spec.named v k) := all v rfl
+theorem Failed.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Failed P data (k x)) :
+    Failed P data (Spec.named v k) := all v rfl
+
 theorem Ended.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .ok t)
     (values : data = Abi.encode outs vs) (events : logs = ls.map (Abi.log P.spec self)) :
     Ended P outs self data logs t (settle vs ls c) :=
@@ -80,6 +85,8 @@ theorem Fated.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Fated why a
   split
   · exact yes ‹_›
   · exact no ‹_›
+theorem Fated.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Fated why (k x)) :
+    Fated why (Spec.named v k) := all v rfl
 theorem Fated.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .fail)
     (empty : Failure.empty = why) : Fated why (settle vs ls c) := by rw [state,← empty]; exact .now
 theorem Fated.fail {why' : Failure} (same : why' = why) : Fated why (.fail why') := same ▸ .now
@@ -204,7 +211,7 @@ register_option hence.core.steps : Bool := {
 /-- Progress of a long run. -/
 def say (line : MessageData) : MetaM Unit := do
   let file := hence.core.progress.get (← getOptions)
-  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← line.toString)
+  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← (← addMessageContextFull line).toString)
 
 /-- What the prover knows about the package. -/
 structure Known where
@@ -280,7 +287,7 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     sets := sets.push (← ext.getTheorems)
   let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := sets)
     (congrTheorems := ← getSimpCongrTheorems)
-  return (ctx,#[← Simp.getSimprocs])
+  return (ctx,#[← Simp.getSimprocs,← ({} : Simprocs).add ``Spec.named_brief true])
 
 /-- Simplifies the goal. `none` when it is closed. -/
 def simpGoal (g : MVarId) (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
@@ -334,23 +341,38 @@ private def facts (g : MVarId) : MetaM (List Expr) := g.withContext do
       if ← isProp d.type then fs := fs.push d.toExpr
   return fs.toList
 
+/-- A fact on which the linear solver need not split. -/
+private def plain (fact : Expr) : MetaM Bool := do
+  let t ← instantiateMVars (← inferType fact)
+  return (t.find? fun e => e.isAppOf ``ite || e.isAppOf ``Or || e.isAppOf ``HMod.hMod || e.isAppOf ``HDiv.hDiv ||
+    e.isForall || (e.isAppOfArity ``Not 1 && !e.appArg!.isAppOf ``Eq)).isNone
+
+/-- Linear arithmetic without cases, first on the plain facts. This only tests
+whether a branch is worth following, so it must stay quick. -/
+private def omega (g : MVarId) : MetaM Bool := do
+  let all ← facts g
+  let some_ ← g.withContext <| all.filterM fun f => plain f
+  for fs in if some_.length == all.length then [all] else [some_,all] do
+    let s ← saveState
+    let run : MetaM Unit := Omega.omega fs g {splitDisjunctions := false}
+    if (← try Tactic.limited 30000 run catch _ => pure none).isSome then return true
+    s.restore
+  return false
+
 /-- Linear arithmetic over the local facts. The goal stays open on failure. -/
 def linear (g : MVarId) : MetaM Bool := do
   let s ← saveState
-  try
-    let g ← g.falseOrByContra
-    match g with
-    | none => return true
-    | some g => Omega.omega (← facts g) g; return true
-  catch _ => s.restore; return false
+  match ← g.falseOrByContra with
+  | none => return true
+  | some g =>
+    if ← omega g then return true
+    s.restore; return false
 
 /-- Closes a goal whose assumptions contradict each other linearly. -/
 def dead? (g : MVarId) : MetaM Bool := do
   let s ← saveState
-  try
-    let g ← g.exfalso
-    Omega.omega (← facts g) g; return true
-  catch _ => s.restore; return false
+  if ← omega (← g.exfalso) then return true
+  s.restore; return false
 
 /-- Drops what arithmetic cannot use. Terms of the machine must not become atoms:
 the kernel would unfold them to compare two sums. -/
@@ -386,9 +408,11 @@ private def search (g : MVarId) : TacticM Unit := do
 def arith (g : MVarId) : TacticM Unit := do
   unless hence.core.steps.get (← getOptions) do return ← search g
   let start ← IO.monoMsNow
+  -- a failed search may assign the goal
+  let shown ← ppGoal g
   let slow (what : MessageData) : TacticM Unit := do
     let time := (← IO.monoMsNow) - start
-    if time > 500 then say m!"{what} after {time} ms{indentD (MessageData.ofGoal g)}"
+    if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
     search g
     slow "found"
@@ -878,7 +902,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
     let t ← instantiateMVars (← g.getType)
     return (← whnfR t.appArg!,t.isAppOf ``Exec.Ended,t.isAppOf ``Exec.Fated)
   if hence.core.steps.get (← getOptions) then g.withContext do
-    say m!"follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
+    say m!"{(← IO.monoMsNow) % 1000000} ms: follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
   if f.isAppOf ``ite && (f.getArg! 1).isAppOf ``Exec.Agreed then
     let [asks,rest] ← g.applyConst (if ended then ``Exec.Ended.agreed else ``Exec.Failed.agreed)
       | throwError "agreed"
@@ -886,8 +910,22 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
     follow k rest valid s
   else if f.isAppOf ``ite then
     for g in ← g.applyConst (if ended then ``Exec.Ended.ite else if fated then ``Exec.Fated.ite else ``Exec.Failed.ite) do
-      let (_,g) ← g.intro1
+      let (h,g) ← g.intro1
+      let some g ← scatter g h | continue
       unless ← dead? g do follow k g valid s
+  else if f.isAppOfArity ``Spec.named 3 then
+    let (v,rest) := (f.getArg! 1,f.getArg! 2)
+    if Spec.brief v then
+      follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s
+    else if v.isAppOfArity ``ite 5 then
+      let e ← g.withContext <| mkAppOptM ``Spec.named_ite #[none,v.getArg! 1,v.getArg! 2,v.getArg! 3,v.getArg! 4,rest]
+      let some (_,_,next) := (← g.withContext <| inferType e).eq? | throwError "named"
+      follow k (← g.withContext do g.replaceTargetEq (.app (← g.getType).appFn! next) (← mkCongrArg (← g.getType).appFn! e)) valid s
+    else
+      let [g] ← g.applyConst (if ended then ``Exec.Ended.named else if fated then ``Exec.Fated.named else ``Exec.Failed.named)
+        | throwError "named"
+      let (_,g) ← g.introN 2 [`value,`is]
+      follow k g valid s
   else if f.isAppOf ``Spec.settle then
     let us := (← g.withContext <| instantiateMVars f.appArg!).appArg!
     let ps ← g.withContext do
@@ -1106,7 +1144,7 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
   unless f.isAppOfArity ``Exec.play 3 do return g
   let (e,proof) ← if (f.getArg! 1).isAppOf ``List.nil then
       pure (f.appArg!,← mkAppOptM ``Exec.play_nil #[f.getArg! 0,f.getArg! 2])
-    else simpTerm f true ([``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_send,
+    else simpTerm f true ([``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_send,
       ``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.ack_zero,
       ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
       ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire)
@@ -1388,7 +1426,7 @@ namespace Hence.Core.Exec
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
   (simp -implicitDefEqProofs (maxSteps := 5000000) [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
-     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.Frame.eval,Spec.Frame.evalAll,
+     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.named_brief,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,
      Spec.Wire.carries]))
