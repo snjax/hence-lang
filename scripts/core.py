@@ -535,8 +535,8 @@ DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it call
 
 LASTING = ("The theorem covers the time after the upgrade only as long as the account that it installs keeps the code of this package. "
            "That code cannot remove or replace itself. So under the rules of Cancun it stays, if the account was created with the creation "
-           "code of this package or in an earlier transaction than the upgrade. The certificate cannot see this, so check the transaction "
-           "that created that account.")
+           "code of this package or in an earlier transaction than the upgrade. Otherwise its creator may be able to delete it and put other "
+           "code there. The certificate cannot see this, so check the transaction that created that account.")
 
 
 def verify(source, package, limit, callees=(), first=False):

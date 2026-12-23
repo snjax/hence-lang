@@ -63,7 +63,8 @@ def course (_ : Hash) (asked : List Bytes) (me : Address) : Course Stage where
 
 /-- What has to be true about the account that the seat word names, and so only after an upgrade: it keeps the code of
     the second version. By `Guarantee.stays` this code cannot remove or replace itself. An account can still disappear
-    at the end of the transaction that created it, if its creation code has executed SELFDESTRUCT (EIP-6780). -/
+    at the end of the transaction that created it, if its creation code has executed SELFDESTRUCT (EIP-6780). See
+    `scripts/test_core_upgrade.py` for what happens then. -/
 def Keeps (me : Address) (j k : State) : Prop := Lasts C.new.runtime (seated j me) j k
 
 /-- A transaction can pay for the upgrade and for every method of the second version. -/

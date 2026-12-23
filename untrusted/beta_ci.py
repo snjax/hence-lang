@@ -92,6 +92,7 @@ SUITES = {
         (*PY, "scripts/test_core_random.py"),
         (*PY, "scripts/test_core_pool.py"),
         (*PY, "scripts/test_core_runs.py"),
+        (*PY, "scripts/test_core_upgrade.py"),
     ],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),
