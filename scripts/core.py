@@ -151,7 +151,7 @@ def data(source, creation, runtime, hints, limit, children=()):
                        for t, p in hints["places"].items()),
         "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
-        "idle": "idle", "block": str(limit)}
+        "idle": "idle", "block": str(limit), "laws": "core_laws spec"}
     # A wrong slot only makes the proof fail.
     guard = hints.get("guard", 0 if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
     if guard is not None:
@@ -363,9 +363,9 @@ def verify(source, package, limit, callees=(), first=False):
     bound = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
                   runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
-            "sourceSha256": digest(text.encode()), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
+            "premises": found["premises"], "sourceSha256": digest(text.encode()), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
-            "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],
+            "idle": found["idle"], "storage": found["storage"], "callees": bound,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"]}
 
