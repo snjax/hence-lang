@@ -8,6 +8,7 @@ def next (p : Process) (cost : Nat) (cpu : EVM.Frame) (j : State) : Process :=
   {p with cpu, journal := j, env := {p.env with gas := p.env.gas - cost}}
 
 variable {p : Process} {cost guard k v : Nat} {stack : List Nat} {b : EVM.Frame} {s : State}
+  [H : EVM.Hash]
 
 theorem Path.advance (h : step p = Execution.advance p cost guard b s)
     (pos : 0 < cost) (paid : cost ≤ p.env.gas) (safe : guard ≤ p.env.gas)

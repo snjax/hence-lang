@@ -45,7 +45,7 @@ private theorem pureStep (code : Bytes) (i : Input) (f : Frame) :
       exact ⟨Bool.eq_false_iff.mpr (by assumption),
         fun h => by rcases h with h | h | h <;> contradiction⟩
 
-private theorem extraStep (op : Nat) (e : Storage.Env) (f : Frame) (s : Storage.State) :
+private theorem extraStep [H : Hash] (op : Nat) (e : Storage.Env) (f : Frame) (s : Storage.State) :
     ExtraStep f op (Storage.extra op e f s) := by
   unfold Storage.extra
   dsimp only
@@ -54,7 +54,7 @@ private theorem extraStep (op : Nat) (e : Storage.Env) (f : Frame) (s : Storage.
   all_goals simp only [ExtraStep,storageOpcode,decide_eq_false_iff_not,width] <;> grind only
 
 variable {code : Bytes} {i : Input} {e : Storage.Env} {f b : Frame} {s t : Storage.State}
-  {cost guard : Nat}
+  {cost guard : Nat} [H : Hash]
 
 theorem supported_step (h : supported ((code[f.pc]?.getD 0).toNat) = true) :
     Storage.step code i e f s ≠ .unsupported := by

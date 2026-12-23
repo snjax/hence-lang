@@ -11,7 +11,7 @@ private theorem parsed_opcode {op : UInt8} {xs : List Nat} {m : Message}
   unfold parse at h
   split at h <;> first | contradiction | simp_all
 
-theorem step_enter (h : beginCall p = .entered t) : step p = .enter t := by
+theorem step_enter [H : EVM.Hash] (h : beginCall p = .entered t) : step p = .enter t := by
   have tag : ((image p)[p.cpu.pc]?.getD 0).toNat = 0xf1 ∨
       ((image p)[p.cpu.pc]?.getD 0).toNat = 0xf4 ∨
       ((image p)[p.cpu.pc]?.getD 0).toNat = 0xfa := parsed_opcode (entered h).opcode
@@ -32,7 +32,7 @@ theorem child_gas (h : beginCall p = .entered t) : t.child.gas < p.env.gas := by
     split <;> split <;> omega
   omega
 
-theorem Path.enter (h : beginCall p = .entered t) (body : run t.entry t.child = some a)
+theorem Path.enter [H : EVM.Hash] (h : beginCall p = .entered t) (body : run t.entry t.child = some a)
     (metered : a.gasLeft ≤ t.child.gas) : Path p (resume t a) := by
   intro j b tail
   unfold eval at *
