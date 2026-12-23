@@ -45,9 +45,11 @@ inductive W where
   deriving DecidableEq, Repr, Hashable, Inhabited
 
 /-- One counter numbers variables, replies and epochs. `world 0` is the journal
-of the entered frame and `world i` the journal when call `i` returned. -/
+of the entered frame and `world i` the journal when call `i` returned. `asked`
+lists every preimage hashed during the whole history under consideration. -/
 structure Val where
   frame : World.Frame
+  asked : List EVM.Bytes
   world : Nat → Journal
   var : Nat → Nat
   reply : Nat → EVM.Bytes
@@ -261,18 +263,19 @@ def W.within (n : Nat) : W → Bool
 structure Agree (n : Nat) (ρ σ : Val) : Prop where
   pos : 0 < n
   frame : σ.frame = ρ.frame
+  asked : σ.asked = ρ.asked
   world : ∀ i, i < n → σ.world i = ρ.world i
   var : ∀ i, i < n → σ.var i = ρ.var i
   reply : ∀ i, i < n → σ.reply i = ρ.reply i
 
 omit H in
 theorem Agree.refl {n : Nat} (pos : 0 < n) (ρ : Val) : Agree n ρ ρ :=
-  ⟨pos,rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩
 
 omit H in
 theorem Agree.trans {n m : Nat} {ρ σ τ : Val} (h : Agree n ρ σ) (k : Agree m σ τ)
     (le : n ≤ m) : Agree n ρ τ :=
-  ⟨h.pos,k.frame.trans h.frame,
+  ⟨h.pos,k.frame.trans h.frame,k.asked.trans h.asked,
    fun i lt => (k.world i (Nat.lt_of_lt_of_le lt le)).trans (h.world i lt),
    fun i lt => (k.var i (Nat.lt_of_lt_of_le lt le)).trans (h.var i lt),
    fun i lt => (k.reply i (Nat.lt_of_lt_of_le lt le)).trans (h.reply i lt)⟩
@@ -310,6 +313,9 @@ theorem Agree.both {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) (t : W) (ok : t.w
   | cons _ _ ha hb =>
     simp only [W.within,Bool.and_eq_true] at ok
     simp only [W.den,W.bytes,(ha ok.1).1,(hb ok.2).2,and_self]
+
+theorem Agree.bytes {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) {t : W} (ok : t.within n = true) :
+    t.bytes σ = t.bytes ρ := (h.both t ok).2
 
 theorem Agree.den {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) {t : W} (ok : t.within n = true) :
     t.den σ = t.den ρ := (h.both t ok).1

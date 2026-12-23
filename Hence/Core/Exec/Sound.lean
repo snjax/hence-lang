@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Step
+import Hence.Core.Storage.Run
 
 /-! Every symbolic instruction describes the real one, for every hash. -/
 namespace Hence.Core.Exec
@@ -68,10 +69,11 @@ theorem goes_pure (h : At ρ s p) {g : Nat} {b : EVM.Frame} {t : Sym}
 
 theorem Links.same {t : Sym} {j : Journal} (h : Links ρ s j) (a : t.writes = s.writes)
     (b : t.twrites = s.twrites) (d : t.warm = s.warm) (e : t.logs = s.logs)
-    (f : t.epoch = s.epoch) (g : t.outer = s.outer) : Links ρ t j := by
-  obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11⟩ := h
+    (f : t.epoch = s.epoch) (g : t.outer = s.outer) (k : t.asks = s.asks := by rfl) :
+    Links ρ t j := by
+  obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12⟩ := h
   exact ⟨h1,h2,h3,h4,by rw [g]; exact h5,by rw [g]; exact h6,by rw [g]; exact h7,
-    by rw [a,f]; exact h8,by rw [b,f]; exact h9,by rw [e,g]; exact h10,by rw [d]; exact h11⟩
+    by rw [a,f]; exact h8,by rw [b,f]; exact h9,by rw [e,g]; exact h10,by rw [d]; exact h11,by rw [k]; exact h12⟩
 
 theorem At.step_ (h : At ρ s p) {g : Nat} {stack : List W} {mem : Mem} {m : EVM.Bytes}
     {vals : List Nat} (act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
@@ -325,7 +327,8 @@ theorem Links.patch {t : Sym} {j : Journal} (h : Links ρ s j) (u : Storage.Stat
     (cur : u.current = t.writes.over ρ (ρ.store t.epoch))
     (logs : u.logs = (ρ.world t.outer).ledger.state.logs ++ t.logs.reverse.map (SLog.den ρ))
     (warm : ∀ k ∈ t.warm, u.warm (k.den ρ) = true)
-    (tw : t.twrites = s.twrites) (ep : t.epoch = s.epoch) (out : t.outer = s.outer) :
+    (tw : t.twrites = s.twrites) (ep : t.epoch = s.epoch) (out : t.outer = s.outer)
+    (ask : t.asks = s.asks := by rfl) :
     Links ρ t (Execution.patch j ρ.frame.owner u) := by
   constructor
   · exact h.code
@@ -345,6 +348,7 @@ theorem Links.patch {t : Sym} {j : Journal} (h : Links ρ s j) (u : Storage.Stat
   · exact logs
   · intro k mem
     exact (congrFun (ite_eq_left rfl) _).trans (warm k mem)
+  · rw [ask]; exact h.asks
 
 omit H in
 theorem sload_le {warm b : Bool} (h : b = true → warm = true) :
@@ -565,8 +569,10 @@ theorem tstore_sound (h : At ρ s p) (path : s.holds ρ) (op : opcode p = 0x5d) 
     rfl
   · exact l.logs
   · exact l.warm
+  · exact l.asks
 
 theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
+    (ask : ∀ b, Storage.question p = some b → b ∈ ρ.asked)
     (img : c.For (Execution.image p)) : (symSpecial c s (opcode p) s.stack).Sound ρ p := by
   have stk := h.stack
   have inp : (Pure.input p.env).data = ρ.buf .data := by rw [h.env]; rfl
@@ -601,7 +607,19 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
         have act := step_sha3 op stk
         rw [num_den (ρ := ρ) ho,num_den (ρ := ρ) hk,h.grow] at act
         refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
-          congrArg (·+1) h.pc,?_,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+          congrArg (·+1) h.pc,?_,?_,h.ret,?_⟩
+        rotate_left 2
+        · have l := h.links
+          refine ⟨l.code,l.time,l.original,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,
+            l.logs,l.warm,?_⟩
+          intro a mem
+          rcases List.mem_cons.mp mem with rfl | m
+          · refine ask _ ?_
+            rw [Mem.toArgs_den ha,Mem.slice_den,← h.mem,← num_den (ρ := ρ) ho,← num_den (ρ := ρ) hk]
+            simp only [Storage.question]
+            rw [show ((Execution.image p)[p.cpu.pc]?.getD 0).toNat = 0x20 from op',stk]
+            rfl
+          · exact l.asks a m
         · change _ :: _ = _ :: _
           rw [W.den,Mem.toArgs_den ha,Mem.slice_den,h.mem]
         · change Storage.extend p.cpu.memory o k = _
@@ -680,10 +698,19 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     split
     · next e => exact no (num_den e)
     · next n ne e => exact yes (by rw [num_den (ρ := ρ) e]; exact fun z => ne z)
+    have form := w.cond_den wf
     split
-    · next m => exact yes (path _ m)
-    split
-    · next m => exact no (path _ m)
+    · next b e =>
+      have fact := W.decided_den wf path e
+      split
+      · next same =>
+        refine yes (form.mpr ?_)
+        cases f : w.cond.2 <;> rw [f] at same <;> subst same <;> exact fact
+      · next differ =>
+        refine no (Classical.not_not.mp fun z => ?_)
+        have z := form.mp z
+        cases f : w.cond.2 <;> rw [f] at differ z <;> cases b <;>
+          first | exact absurd rfl differ | exact fact z | exact z fact
     · trivial
   · exact step_gas op
   · refine h.step_ (mem := s.mem) (vals := List.map _ _) ?_ (by decide) rfl h.mem (Nat.le_refl _)
@@ -712,6 +739,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
   · trivial
 
 theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
+    (ask : ∀ b, Storage.question p = some b → b ∈ ρ.asked)
     (img : c.For (Execution.image p)) : (symStep c s).Sound ρ p := by
   unfold symStep
   split
@@ -766,7 +794,7 @@ theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     split
     · next st => exact log_sound h path op r.1 r.2 st
     · trivial
-  · rw [← op]; exact special_sound h wf path img
+  · rw [← op]; exact special_sound h wf path ask img
 
 theorem Query.total (ρ : Val) (q : Query) : (q.fact true).holds ρ ∨ (q.fact false).holds ρ := by
   cases q with

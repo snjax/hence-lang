@@ -18,7 +18,18 @@ def W.heavy : W → Bool
   | .bin .mul .. | .bin .div .. | .bin .mod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
   | _ => false
 
-def Sym.tidy (s : Sym) : Sym :=
+/-- A computed value that the path condition fixes, such as a known selector. -/
+def W.resolve (path : List Fact) (t : W) : W :=
+  match t with
+  | .bin .. | .un .. => let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | _ => t
+
+def Sym.settle (s : Sym) : Sym :=
+  match s.stack with
+  | t :: r => {s with stack := t.resolve s.path :: r}
+  | [] => s
+
+def Sym.label (s : Sym) : Sym :=
   match s.stack with
   | t :: r =>
     if t.heavy && s.within s.vars then
@@ -26,12 +37,14 @@ def Sym.tidy (s : Sym) : Sym :=
     else s
   | [] => s
 
+def Sym.tidy (s : Sym) : Sym := s.settle.label
+
 def Sym.charge (s : Sym) (cost guard : Nat) (t : Sym) : Sym :=
   {t with
     path := s.path, vars := s.vars
     cost := s.cost+cost, need := max s.need (s.cost+max cost guard)}
 
-def Sym.assume (s : Sym) (f : Fact) : Sym := {s with path := f :: s.path}
+def Sym.assume (s : Sym) (f : Fact) : Sym := {s with path := f :: (f.parts ++ s.path)}
 
 /-- A gas reading is an arbitrary word. -/
 def Sym.reading (s : Sym) : Sym :=
@@ -63,7 +76,7 @@ def Val.with (ρ : Val) (n v : Nat) : Val := {ρ with var := fun i => if i = n t
 
 omit H in
 theorem Val.with_agree (ρ : Val) {n : Nat} (pos : 0 < n) (v : Nat) : Agree n ρ (ρ.with n v) :=
-  ⟨pos,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),fun _ _ => rfl⟩
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),fun _ _ => rfl⟩
 
 omit H in
 theorem Val.WF.with {ρ : Val} (h : ρ.WF) {n v : Nat} (small : v < modulus) : (ρ.with n v).WF := by
@@ -80,7 +93,7 @@ of the frame, which every failure restores. -/
 inductive Leaf.Ends (σ : Val) (j : Journal) (p : Process) (l : Leaf) : Prop where
   | short (out : eval j p = some ⟨j,.exception,0,p.observations⟩)
       (low : σ.frame.gas < l.state.need)
-  | fault (kind : l.kind = .fault) (out : eval j p = some ⟨j,.exception,0,p.observations⟩)
+  | fault (q : Process) (at_ : At σ l.state q) (kind : l.kind = .fault) (out : eval j p = some ⟨j,.exception,0,p.observations⟩)
   | done (q : Process) (left : Nat) (at_ : At σ l.state q) (seen : q.observations = p.observations)
       (kind : l.kind ≠ .fault) (out : eval j p = some (close j q (l.kind.exit (l.data.den σ)) left))
       (paid : σ.frame.gas ≤ left + l.state.cost)
@@ -88,12 +101,49 @@ inductive Leaf.Ends (σ : Val) (j : Journal) (p : Process) (l : Leaf) : Prop whe
 def Covers (ρ : Val) (vars : Nat) (j : Journal) (p : Process) (ls : List Leaf) : Prop :=
   ∃ σ, Agree vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ l.Ends σ j p
 
+theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
+    (t.resolve s.path).den ρ = t.den ρ := by
+  have r := t.range_has wf path 8
+  have small := W.den_lt wf t
+  unfold resolve
+  split <;> try rfl
+  all_goals
+    dsimp only
+    split
+    · next e =>
+      have : (W.range s.path 8 _).1 = _ := Nat.le_antisymm r.1 (e ▸ r.2)
+      rw [this,W.den,Nat.mod_eq_of_lt small]
+    · rfl
+
+theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by
+  unfold Sym.settle
+  split
+  · next t r st =>
+    refine ⟨h.env,h.pc,?_,h.mem,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+    rw [h.stack,st]
+    exact congrArg (· :: _) (W.resolve_den wf path t).symm
+  · exact h
+
+omit H in
+theorem Sym.settle_same (s : Sym) : s.settle.path = s.path ∧ s.settle.vars = s.vars ∧
+    s.settle.cost = s.cost ∧ s.settle.need = s.need := by
+  unfold settle; split <;> exact ⟨rfl,rfl,rfl,rfl⟩
+
+theorem assume_holds (wf : ρ.WF) (path : s.holds ρ) {f : Fact} (h : f.holds ρ) :
+    (s.assume f).holds ρ := by
+  intro g mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact h
+  rcases List.mem_append.mp mem with mem | mem
+  · exact Fact.parts_holds wf h g mem
+  · exact path g mem
+
 /-- A named value is chosen by extending the valuation. -/
-theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
-    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.tidy.holds σ ∧ 0 < s.tidy.vars ∧
-      s.vars ≤ s.tidy.vars ∧ s.tidy.cost = s.cost ∧ s.tidy.need = s.need ∧
-      ∀ p, At ρ s p → At σ s.tidy p := by
-  unfold Sym.tidy
+theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.label.holds σ ∧ 0 < s.label.vars ∧
+      s.vars ≤ s.label.vars ∧ s.label.cost = s.cost ∧ s.label.need = s.need ∧
+      ∀ p, At ρ s p → At σ s.label p := by
+  unfold Sym.label
   split
   next t r st =>
     split
@@ -104,7 +154,7 @@ theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
       have top : t.within s.vars = true := by
         have all := ok.2
         simp only [Sym.within,Bool.and_eq_true] at all
-        exact List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1 t (by rw [st]; exact List.mem_cons_self)
+        exact List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1 t (by rw [st]; exact List.mem_cons_self)
       have var : (ρ.with s.vars (t.den ρ)).var s.vars = t.den ρ := ite_eq_left rfl
       refine ⟨ρ.with s.vars (t.den ρ),agree,wf.with (W.den_lt wf t),?_,Nat.succ_pos _,
         Nat.le_succ _,rfl,rfl,fun p h => ?_⟩
@@ -121,18 +171,28 @@ theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
     · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h⟩
   · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h⟩
 
+theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.tidy.holds σ ∧ 0 < s.tidy.vars ∧
+      s.vars ≤ s.tidy.vars ∧ s.tidy.cost = s.cost ∧ s.tidy.need = s.need ∧
+      ∀ p, At ρ s p → At σ s.tidy p := by
+  obtain ⟨a,b,c,d⟩ := s.settle_same
+  have := label_step (s := s.settle) wf (by unfold Sym.holds; rw [a]; exact path) (by rw [b]; exact pos)
+  rw [b,c,d] at this
+  obtain ⟨σ,ag,wf',hold,pos',le,cost,need,at_⟩ := this
+  exact ⟨σ,ag,wf',hold,pos',le,cost,need,fun p h => at_ p (h.settle wf path)⟩
+
 theorem At.keep (h : At ρ s p) (pc : t.pc = s.pc) (stack : t.stack = s.stack)
     (mem : t.mem = s.mem) (ret : t.ret = s.ret) (a : t.writes = s.writes)
     (b : t.twrites = s.twrites) (d : t.warm = s.warm) (e : t.logs = s.logs)
-    (f : t.epoch = s.epoch) (g : t.outer = s.outer) : At ρ t p :=
+    (f : t.epoch = s.epoch) (g : t.outer = s.outer) (k : t.asks = s.asks := by rfl) : At ρ t p :=
   ⟨h.env,by rw [pc]; exact h.pc,by rw [stack]; exact h.stack,by rw [mem]; exact h.mem,
-    by simp only [Sym.returned,ret]; exact h.ret,h.links.same a b d e f g⟩
+    by simp only [Sym.returned,ret]; exact h.ret,h.links.same a b d e f g k⟩
 
 theorem Leaf.Ends.back {σ : Val} {j : Journal} {l : Leaf} (same : eval j p = eval j q)
     (seen : q.observations = p.observations) (h : l.Ends σ j q) : l.Ends σ j p := by
   cases h with
   | short out low => exact .short (same.trans (by rw [out,seen])) low
-  | fault kind out => exact .fault kind (same.trans (by rw [out,seen]))
+  | fault r at_ kind out => exact .fault r at_ kind (same.trans (by rw [out,seen]))
   | done r left at_ s kind out paid =>
     exact .done r left at_ (s.trans seen) kind (same.trans out) paid
 
@@ -155,10 +215,10 @@ theorem exec_leaf {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.h
       next a b ha hb =>
       rcases q.total ρ with h | h
       · obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := ih ha wf (s := s.assume (q.fact true))
-          (List.forall_mem_cons.mpr ⟨h,path⟩) pos
+          (assume_holds wf path h) pos
         exact ⟨σ,ag,wf,l,List.mem_append_left _ mem,ok,le⟩
       · obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := ih hb wf (s := s.assume (q.fact false))
-          (List.forall_mem_cons.mpr ⟨h,path⟩) pos
+          (assume_holds wf path h) pos
         exact ⟨σ,ag,wf,l,List.mem_append_right _ mem,ok,le⟩
     · split at run <;> try contradiction
       next ok =>
@@ -178,12 +238,13 @@ theorem exec_leaf {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.h
 
 set_option maxHeartbeats 800000 in
 theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
-    (pos : 0 < s.vars) (img : c.For (Execution.image p)) (h : Rep ρ s p) (j : Journal) :
+    (pos : 0 < s.vars) (img : c.For (Execution.image p)) (h : Rep ρ s p) (j : Journal)
+    (asked : ∀ b ∈ Storage.hashed j p, b ∈ ρ.asked) :
     Covers ρ s.vars j p ls := by
   induction n generalizing s ls ρ p with
   | zero => contradiction
   | succ n ih =>
-    have sound := step_sound h.toAt wf path img
+    have sound := step_sound h.toAt wf path (fun b e => asked b (Storage.hashed_here e)) img
     have h' := h
     rw [exec] at run
     split at run <;> rename_i act <;> rw [act] at sound
@@ -195,7 +256,7 @@ theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.
       refine ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,?_⟩
       by_cases ne : k = .fault
       · subst ne
-        exact .fault rfl (halt sound j)
+        exact .fault p (h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl (halt sound j)
       have ⟨paid,le,stop⟩ : ∃ d, d ≤ cost ∧ step p = if p.env.gas < d then .halt .exception 0
           else .halt (k.exit (data.den ρ)) (p.env.gas-d) := by
         cases k
@@ -214,12 +275,12 @@ theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.
       next a b ha hb =>
       rcases q.total ρ with f | f
       · obtain ⟨σ,ag,wf,l,mem,ok,done⟩ := ih ha wf (s := s.assume (q.fact true))
-          (List.forall_mem_cons.mpr ⟨f,path⟩) pos img
-          ⟨h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,h.gas,h.most,h.need⟩
+          (assume_holds wf path f) pos img
+          ⟨h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,h.gas,h.most,h.need⟩ asked
         exact ⟨σ,ag,wf,l,List.mem_append_left _ mem,ok,done⟩
       · obtain ⟨σ,ag,wf,l,mem,ok,done⟩ := ih hb wf (s := s.assume (q.fact false))
-          (List.forall_mem_cons.mpr ⟨f,path⟩) pos img
-          ⟨h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,h.gas,h.most,h.need⟩
+          (assume_holds wf path f) pos img
+          ⟨h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,h.gas,h.most,h.need⟩ asked
         exact ⟨σ,ag,wf,l,List.mem_append_right _ mem,ok,done⟩
     · -- GAS
       split at run <;> try contradiction
@@ -261,6 +322,7 @@ theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.
             omega
         obtain ⟨σ,ag,wf,l,mem,ok,done⟩ := ih run (wf.with small)
           (have h := agree.holds ok.2 path; h) (Nat.succ_pos s.vars) (by exact img) rep
+          (fun b m => asked b (Storage.hashed_next sound (by change p.env.gas-2 < p.env.gas; omega) b m))
         have same := eval_next sound j
         have le : s.vars ≤ s.reading.vars := Nat.le_succ s.vars
         refine ⟨σ,agree.trans ag le,wf,l,mem,ok,Leaf.Ends.back same ?_ done⟩
@@ -304,6 +366,9 @@ theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.
         have img' : c.For (Execution.image (next p paid cpu k)) := by
           rw [at'.image,← h.image]; exact img
         obtain ⟨τ,ag',wf'',l,mem,ok,done⟩ := ih run wf' path' pos'' img' rep
+          (fun b m => by
+            rw [ag.asked]
+            exact asked b (Storage.hashed_next act (by change p.env.gas-paid < p.env.gas; omega) b m))
         exact ⟨τ,ag.trans ag' mono,wf'',l,mem,ok,done.back (eval_next act j) rfl⟩
 
 end Hence.Core.Exec

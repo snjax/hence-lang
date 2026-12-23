@@ -38,6 +38,8 @@ structure Sym where
   need : Nat := 0
   vars : Nat := 1
   path : List Fact := []
+  /-- The preimages hashed so far. -/
+  asks : List W := []
   deriving DecidableEq, Repr, Inhabited
 
 variable [H : Hash]
@@ -78,6 +80,7 @@ structure Links (ρ : Val) (s : Sym) (j : Journal) : Prop where
   logs : j.ledger.state.logs =
     (ρ.world s.outer).ledger.state.logs ++ (s.logs.reverse.map (SLog.den ρ))
   warm : ∀ k ∈ s.warm, j.warmSlot ρ.frame.owner (k.den ρ) = true
+  asks : ∀ a ∈ s.asks, a.bytes ρ ∈ ρ.asked
 
 /-- Everything but the gas. -/
 structure At (ρ : Val) (s : Sym) (p : Process) : Prop where
@@ -167,7 +170,7 @@ def Fact.within (n : Nat) : Fact → Bool
 def Sym.within (n : Nat) (s : Sym) : Bool :=
   s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
   s.warm.all (W.within n) && s.logs.all (SLog.within n) && s.path.all (Fact.within n) &&
-  (match s.ret with | none => true | some i => i < n) && s.epoch < n && s.outer < n
+  (match s.ret with | none => true | some i => i < n) && s.epoch < n && s.outer < n && s.asks.all (W.within n)
 
 variable {n : Nat} {ρ σ : Val} {s : Sym} {p : Process}
 
@@ -218,12 +221,12 @@ theorem Agree.holds (h : Agree n ρ σ) (ok : s.within n = true) (all : s.holds 
     s.holds σ := by
   simp only [Sym.within,Bool.and_eq_true] at ok
   intro f mem
-  exact (h.fact (List.all_eq_true.mp ok.1.1.1.2 f mem)).mpr (all f mem)
+  exact (h.fact (List.all_eq_true.mp ok.1.1.1.1.2 f mem)).mpr (all f mem)
 
 theorem Agree.links (h : Agree n ρ σ) (ok : s.within n = true) {j : Journal}
     (l : Links ρ s j) : Links σ s j := by
   simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_,_⟩,ws⟩,ts⟩,wm⟩,ls⟩,_⟩,_⟩,ep⟩,out⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,_⟩,ws⟩,ts⟩,wm⟩,ls⟩,_⟩,_⟩,ep⟩,out⟩,as⟩ := ok
   constructor
   · rw [h.base]; exact l.code
   · rw [h.base]; exact l.time
@@ -241,11 +244,14 @@ theorem Agree.links (h : Agree n ρ σ) (ok : s.within n = true) {j : Journal}
   · intro k mem
     rw [h.den (List.all_eq_true.mp wm k mem),h.frame]
     exact l.warm k mem
+  · intro a mem
+    rw [h.bytes (List.all_eq_true.mp as a mem),h.asked]
+    exact l.asks a mem
 
 theorem Agree.at_ (h : Agree n ρ σ) (ok : s.within n = true) (r : At ρ s p) : At σ s p := by
   have all := ok
   simp only [Sym.within,Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨st,mm⟩,_⟩,_⟩,_⟩,_⟩,_⟩,rt⟩,_⟩,_⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨st,mm⟩,_⟩,_⟩,_⟩,_⟩,_⟩,rt⟩,_⟩,_⟩,_⟩ := ok
   constructor
   · rw [h.frame]; exact r.env
   · exact r.pc

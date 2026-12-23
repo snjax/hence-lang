@@ -1,5 +1,5 @@
 import Hence.Core.Exec.Code
-import Hence.Core.Exec.State
+import Hence.Core.Exec.Range
 
 /-! One symbolic instruction. `symStep` is total: whatever it cannot model
 exactly is `stuck`, which no certificate accepts. -/
@@ -133,7 +133,8 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | some o, some k =>
       match Mem.toArgs (k/32) (s.mem.slice o k) with
       | some args =>
-        .go (30+6*words k+grow s o k) 0 {s.step (.hash args :: r) with mem := s.mem.extend o k}
+        .go (30+6*words k+grow s o k) 0
+          {s.step (.hash args :: r) with mem := s.mem.extend o k, asks := args :: s.asks}
       | none => .stuck "hash of partial words"
     | _, _ => .stuck "symbolic hash range"
   | 0x35, off :: r =>
@@ -164,9 +165,9 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | some 0 => .go 10 0 (s.step r)
     | some _ => symJump c s 10 d r
     | none =>
-      if .test w true ∈ s.path then symJump c s 10 d r
-      else if .test w false ∈ s.path then .go 10 0 (s.step r)
-      else .ask (.test w)
+      match w.cond.1.decided s.path with
+      | some b => if b = w.cond.2 then symJump c s 10 d r else .go 10 0 (s.step r)
+      | none => .ask (.test w.cond.1)
   | 0x5a, _ => .gas
   | 0x5b, r => .go 1 0 (s.step r)
   | 0x5c, k :: r => .go 100 0 (s.step (s.twrites.load (.tsel s.epoch) k :: r))
