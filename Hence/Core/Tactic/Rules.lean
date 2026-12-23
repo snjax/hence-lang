@@ -27,6 +27,21 @@ attribute [word_simp] EVM.modulus Nat.shiftLeft_eq Nat.lt_add_one_iff Nat.add_on
 @[word_simp] theorem flag_T [d : Decidable True] : flag True = 1 := ite_eq_left trivial
 @[word_simp] theorem flag_F [d : Decidable False] : flag False = 0 := ite_eq_right not_false
 @[word_simp] theorem ite_one_zero (p : Prop) [Decidable p] : (if p then 1 else 0) = flag p := rfl
+/-! A condition with several clauses is a nest of choices between 0 and 1. A clause that was
+rewritten carries another proof that it can be decided, so the rules accept every such proof. -/
+section
+variable {p q : Prop} {dp : Decidable p} {dq : Decidable q}
+@[word_simp] theorem ite_zero_one : (if p then 0 else 1) = flag (¬p) := by
+  unfold flag; by_cases p <;> simp_all
+@[word_simp] theorem ite_zero_flag : (if p then 0 else flag q) = flag (¬p ∧ q) := by
+  unfold flag; by_cases p <;> by_cases q <;> simp_all
+@[word_simp] theorem ite_one_flag : (if p then 1 else flag q) = flag (p ∨ q) := by
+  unfold flag; by_cases p <;> by_cases q <;> simp_all
+@[word_simp] theorem ite_flag_one : (if p then flag q else 1) = flag (¬p ∨ q) := by
+  unfold flag; by_cases p <;> by_cases q <;> simp_all
+@[word_simp] theorem ite_flag_zero' : (if p then flag q else 0) = flag (p ∧ q) := by
+  unfold flag; by_cases p <;> by_cases q <;> simp_all
+end
 @[word_simp] theorem not_and' (p q : Prop) : (¬(p ∧ q)) = (¬p ∨ ¬q) :=
   propext Classical.not_and_iff_not_or_not
 @[word_simp] theorem not_or' (p q : Prop) : (¬(p ∨ q)) = (¬p ∧ ¬q) := propext not_or

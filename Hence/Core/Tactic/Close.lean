@@ -607,6 +607,9 @@ partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
+    if let some p ← known? a b then g.assign p; return none
+  if let some (a,b) := rel? t ``LT.lt then
+    if let some p ← known? (mkNatAdd a (L 1)) b then g.assign (← mkExpectedTypeHint p t); return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
     if let some (k,x,y) ← commonFactor? a b then

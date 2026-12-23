@@ -210,6 +210,37 @@ example (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y)
 example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
     (x-x*u/t)*(y-y*u/t) ≤ (t-u)^2 := by core_arith
 
+/-! Conditions that the arguments of a method have to satisfy, and long words. -/
+
+-- the clauses of a condition are nested choices, and each gives a bound
+example (A B C x : Nat) (h : (if A = 0 then 0 else if 10 < B then 0 else if C ≤ 10^6 then 1 else 0) = 1)
+    (hx : x = C*3 % modulus) : 0 < A ∧ B ≤ 10 ∧ x = 3*C := by core_arith
+example (A B : Nat) (h : (if 10 < A then 1 else if B < 7 then 1 else 0) = 0) : A ≤ 10 ∧ 7 ≤ B := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A : Nat) : (if 10 < A then 0 else 1) = 1 := by core_arith
+
+-- two-word comparisons in any order and negated
+example (u v : Nat) (h : ¬(v/modulus ≤ u/modulus ∧ ¬(u%modulus < v%modulus ∧ u/modulus = v/modulus))) :
+    u < v := by core_arith
+example (u v : Nat) (h : ¬(u/modulus = v/modulus ∧ u%modulus < v%modulus) ∧ v/modulus ≤ u/modulus) :
+    v ≤ u := by core_arith
+
+-- the high word of a product, when the low word groups its factors in another way
+example (A x y z k lo mm : Nat) (hk : k < modulus) (hl : lo = k*A % modulus * (x+(y+z)) % modulus)
+    (hm : mm = A*(x+(y+z)) % modulus * k % (modulus-1)) :
+    ((mm + modulus - lo) % modulus + modulus - (if mm < lo then 1 else 0)) % modulus =
+      A*(x+(y+z)) % modulus * k / modulus := by core_arith
+
+-- what is known, with the factors in other groups
+example (a b c d e : Nat) (h : a*(b*c+d) + a*e ≤ d*(a+b*e)) : a*(d+(e+c*b)) ≤ a*d + d*b*e := by core_arith
+
+-- a word that wraps next to a literal of another size: the linear solver would not end
+example (x y z A p q u v : Nat) (hA : A < modulus) (r : (if A = 0 then 0 else if A ≤ 10^6 then 1 else 0) = 1)
+    (rx : x ≤ 10^30) (ry : y*10^12 ≤ 10^30) (rz : z*10^12 ≤ 10^30) (hp : p = x*y % modulus)
+    (hq : q = z*p % modulus) (hu : u = A*3 % modulus)
+    (hv : v = (u + (modulus-1)) % modulus * q % modulus) : v = (3*A-1)*(x*(y*z)) := by core_arith
+
 /-! A proof may get other terms in place of its numbers later, for example words of the calldata.
 The kernel must not start to compute with them. -/
 

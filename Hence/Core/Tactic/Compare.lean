@@ -111,7 +111,9 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let (some (_,m),some (_,n)) := (bin? a ``HMod.hMod,bin? b ``HMod.hMod) then
     if (lit? m).isSome && (lit? n).isSome && lit? m != lit? n then return none
   if ← falsified goal then return none
-  let r ← match ← linear goal with
+  let direct ← linear goal
+  if direct.isNone && (lit? b).isSome then if ← unlikely goal then return ← note goal none
+  let r ← match direct with
     | some p => pure (some p)
     | none =>
       let more ← saturate goal

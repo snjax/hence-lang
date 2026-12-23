@@ -67,10 +67,15 @@ private def sameLow (m a b n : Expr) : MetaM (Option Expr) := do
   if ab == n then return some (← mkEqRefl (mkNatMod ab m))
   let bare (x : Expr) : MetaM (Expr × Expr) := do
     return (← strip m x).getD (x,← mkEqRefl (mkNatMod x m))
-  let ((x,p),(y,q)) := (← bare ab,← bare n)
-  let some e ← Mono.equal? x y | return none
-  let same ← mkExpectedTypeHint (C ``mod_eq_of_eq #[m,x,y,e]) (mkNatEq (mkNatMod x m) (mkNatMod y m))
-  return some (← mkEqTrans p (← mkEqTrans same (← mkEqSymm q)))
+  let (n',q) ← bare n
+  for swap in [false,true] do
+    let (x,p) ← if swap then pure (mkNatMul b a,mkApp3 (.const ``mod_mul_comm []) m a b) else pure (ab,← mkEqRefl (mkNatMod ab m))
+    let (x',p') ← bare x
+    if x' == n' then return some (← mkEqTrans p (← mkEqTrans p' (← mkEqSymm q)))
+  -- Products with sums among their factors can be grouped in several ways.
+  let (x,p) ← bare ab
+  let some h ← Mono.equal? x n' | return none
+  return some (← mkEqTrans p (← mkEqTrans (← mkCongrArg (.lam `x (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default) h) (← mkEqSymm q)))
 
 /-- The high half of a product as computed with MULMOD: the factors, the low half and why
 it is one. -/
@@ -299,8 +304,48 @@ def carryOf (e u v : Expr) : M (Option Simp.Result) := do
     let some h ← Mono.equal? S (mkNatAdd A v) | return none
     done r (← mkExpectedTypeHint (C ``carry_word #[m,S,A,v,lt,h]) (mkNatEq e r))
 
+section
+variable {a b : Nat} {s r : Prop}
+theorem parts_1 (h : s = (a = b)) : (a < b ∨ (s ∧ r)) = (a < b ∨ (a = b ∧ r)) := by rw [h]
+theorem parts_2 (h : s = (a = b)) : (a < b ∨ (r ∧ s)) = (a < b ∨ (a = b ∧ r)) := by rw [h,and_comm]
+theorem parts_3 (h : s = (a = b)) : ((s ∧ r) ∨ a < b) = (a < b ∨ (a = b ∧ r)) := by rw [h,or_comm]
+theorem parts_4 (h : s = (a = b)) : ((r ∧ s) ∨ a < b) = (a < b ∨ (a = b ∧ r)) := by rw [h,or_comm,and_comm]
+theorem parts_5 (h : s = (a = b)) : (a ≤ b ∧ (¬s ∨ r)) = (a < b ∨ (a = b ∧ r)) := by
+  subst h; by_cases r <;> simp_all <;> omega
+theorem parts_6 (h : s = (a = b)) : (a ≤ b ∧ (r ∨ ¬s)) = (a < b ∨ (a = b ∧ r)) := by rw [or_comm (a := r),parts_5 h]
+theorem parts_7 (h : s = (a = b)) : ((¬s ∨ r) ∧ a ≤ b) = (a < b ∨ (a = b ∧ r)) := by rw [and_comm,parts_5 h]
+theorem parts_8 (h : s = (a = b)) : ((r ∨ ¬s) ∧ a ≤ b) = (a < b ∨ (a = b ∧ r)) := by rw [and_comm,parts_6 h]
+end
+
+/-- A comparison part by part in the form `a < b ∨ (a = b ∧ r)`, with a proof. Code tests the parts in
+any order, and its negation is `a ≤ b ∧ (a ≠ b ∨ r)`. -/
+def arranged (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  let same (s a b : Expr) : MetaM (Option Expr) := do
+    let some (x,y) := eq? s | return none
+    if x == a && y == b then return some (← mkEqRefl s)
+    if x == b && y == a then return some (← mkPropExt (mkApp3 (mkConst ``eq_comm [1]) (mkConst ``Nat) x y))
+    return none
+  let two (op : Name) (e : Expr) : Option (Expr × Expr) :=
+    if e.isAppOfArity op 2 then some (e.getArg! 0,e.getArg! 1) else none
+  let build (rule : Name) (a b s r h : Expr) : Expr × Expr :=
+    (mkOr (mkNatLT a b) (mkAnd (mkNatEq a b) r),C rule #[a,b,s,r,h])
+  for (outer,inner,rel,rules) in [(``Or,``And,``LT.lt,[``parts_1,``parts_2,``parts_3,``parts_4]),
+      (``And,``Or,``LE.le,[``parts_5,``parts_6,``parts_7,``parts_8])] do
+    let some (p,q) := two outer e | continue
+    for (first,rest,i) in [(p,q,0),(q,p,2)] do
+      let some (a,b) := rel? first rel | continue
+      let some (x,y) := two inner rest | continue
+      for (s,r,j) in [(x,y,0),(y,x,1)] do
+        let some s := if outer == ``Or then some s else s.not? | continue
+        if let some h ← same s a b then return some (build rules[i+j]! a b s r h)
+  return none
+
 /-- Numbers compared part by part: the high parts, then the low parts if the high ones agree. -/
-def byParts (e : Expr) : M (Option Simp.Result) := do
+partial def byParts (e : Expr) : M (Option Simp.Result) := do
+  if let some (e',h) ← arranged e then
+    if e' != e then
+      let some r ← byParts e' | return none
+      return ← done r.expr (← mkEqTrans h (← r.getProof))
   let (first,rest) ← match e with
     | .app (.app (.const ``Or _) p) q => pure (some p,q)
     | .app (.app (.const ``And _) _) _ => pure (none,e)
@@ -482,17 +527,13 @@ def step (e : Expr) : M (Option Simp.Result) := do
     return none
   if let .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b := e then
     if t.isConstOf ``Nat then
-      -- Shifts and MOD in machine form.
-      if let some (n,_) := rel? c ``LT.lt then
-        if let some k := lit? n then
-          if k < 256 then
-            return ← done a (mkApp6 (mkConst ``ite_eq_left [1]) t c d a b (C ``lit_lt #[n,L 256,yes]))
+      -- MOD in machine form.
       if let some (x,z) := eq? c then
         if lit? z == some 0 then
           let (l,p) ← lo x
           if 0 < l then
             let pos := C ``pos_of_lo #[x,L l,p,yes]
-            return ← done b (← mkAppOptM ``ite_eq_right #[c,d,t,a,b,C ``Nat.ne_of_gt #[L 0,x,pos]])
+            return ← done b (mkAppN (mkConst ``ite_eq_right [1]) #[c,d,C ``Nat.ne_of_gt #[x,L 0,pos],t,a,b])
     return none
   if let some (a,b) := rel? e ``LT.lt then
     if let some (p,d) := flag? b then
