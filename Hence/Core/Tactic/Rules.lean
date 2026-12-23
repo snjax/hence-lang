@@ -145,6 +145,13 @@ theorem carry_left {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < a) 
 theorem carry_right {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < b) = (a+b)/m := by
   rw [← carry_bit (by omega) (by omega)]
   unfold flag; simp only [test_add' ha hb]
+/-- The same carry when the sum is already a polynomial `S = A+B`. -/
+theorem carry_low {m S A B : Nat} (pos : 0 < m) (h : S = A+B) : flag (S%m < B%m) = (A%m + B%m)/m := by
+  have := carry_right (Nat.mod_lt A pos) (Nat.mod_lt B pos)
+  rwa [← Nat.add_mod,← h] at this
+theorem carry_word {m S A B : Nat} (hb : B < m) (h : S = A+B) : flag (S%m < B) = (A%m + B)/m := by
+  have := carry_low (Nat.zero_lt_of_lt hb) h
+  rwa [Nat.mod_eq_of_lt hb] at this
 /-- A borrow. -/
 theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(m-1)-p)/m := by
   rw [← carry_bit (by omega) (by omega)]
@@ -154,6 +161,12 @@ theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(
 theorem bit_or {x y : Nat} (h : x+y ≤ 1) : x ||| y = x+y := by
   have : (x = 0 ∧ y = 0) ∨ (x = 0 ∧ y = 1) ∨ (x = 1 ∧ y = 0) := by omega
   rcases this with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rfl
+
+/-- A quotient takes back the high parts `r` of the numbers whose low parts are in its dividend. -/
+theorem join {m T r A : Nat} (F : Nat → Nat) (pos : 0 < m) (h : T + m*r = F (A%m + m*(A/m))) :
+    T/m + r = F A/m := by
+  rw [Nat.mod_add_div] at h
+  rw [← h,Nat.add_mul_div_left _ _ pos]
 
 /-- A number times a cofactor by its parts. -/
 theorem parts (a m c : Nat) : a*c = m*(a/m*c) + a%m*c := by

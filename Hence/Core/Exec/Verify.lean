@@ -6,8 +6,6 @@ bytes and the layout, and nothing else has to be believed. -/
 namespace Hence.Core.Verify
 open Lean Meta Elab Command Term
 
-initialize registerTraceClass `Hence.core
-
 register_option hence.core.effort : Nat := {
   defValue := 1000000
   descr := "heartbeats, in thousands, that one path of the code may take"
