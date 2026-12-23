@@ -157,7 +157,7 @@
  ],
  "examples/core/Lender.hence": [
   "15 refuted",
-  "16 open",
+  "16 proved",
   "17 proved",
   "19 proved"
  ],
@@ -167,7 +167,7 @@
   "14 proved"
  ],
  "examples/core/ThreePool.hence": [
-  "47 open",
+  "47 proved",
   "48 proved",
   "49 proved",
   "50 proved",
@@ -372,13 +372,16 @@
   "7 proved"
  ],
  "tests/core/small/NestedOffer.hence": [
-  "9 proved"
+  "10 proved"
  ],
  "tests/core/small/OpenCounter.hence": [
-  "8 proved"
+  "9 proved"
  ],
  "tests/core/small/OwnLock.hence": [
   "10 proved"
+ ],
+ "tests/core/small/Portions.hence": [
+  "6 proved"
  ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
@@ -420,6 +423,11 @@
  "tests/core/small/TotalBelow.hence": [
   "6 refuted",
   "7 proved"
+ ],
+ "tests/core/small/Tour.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
  ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",

@@ -39,7 +39,7 @@ The last line of stdout is a JSON object. A verified package reports
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
                "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
-               "example": as below} or null,
+               "trust": TEXT, "example": as below, with "creator": N and "sender": A} or null,
    "constructor": ENTRY, "creations": TEXT,
    "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N},
    "methods": [ENTRY, ...],
@@ -47,6 +47,7 @@ The last line of stdout is a JSON object. A verified package reports
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
+   "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
    "premises": [{"assumption": NAME, "method": S, "condition": TEXT}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
@@ -67,7 +68,8 @@ too, and the theorem then covers both, from the creation of the first one on.
 "gas" bounds the whole upgrade. "except" lists the views whose answer changes,
 "removed" the methods that the new version does not have, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
-"example" is a creation of the first version.
+"example" is a creation of the first version and an upgrade by "sender" that succeeds.
+"deployment" then says what has to hold about the account with the new code.
 
 "histories" says that other code may run before, between and during the calls, and
 that this code is not limited to instructions which the model of the EVM knows.
@@ -326,14 +328,14 @@ def confirm(driver, said, source, package, *options, what="reports"):
     return report
 
 
-def reject(driver, name, *args, reasons=FOUND, methods=None, step=None):
-    """Require a rejection. With METHODS, require an open condition in one of them. With STEP, a
-    rejection of an unsupported step must name this one."""
+def reject(driver, name, *args, reasons=FOUND, methods=None, goal="", step=None):
+    """Require a rejection. With METHODS, require an open condition in one of them, and GOAL in its
+    text. With STEP, a rejection of an unsupported step must name this one."""
     data = invoke(driver, *args)
     need(data["status"] == "rejected", f"negative control '{name}' was accepted")
     need(data["reason"] in reasons, f"'{name}' was rejected for {data['reason']} before its fault was checked")
     if methods is not None:
-        shown = {row["method"] for row in data["open"] if row["goal"]}
+        shown = {row["method"] for row in data["open"] if row["goal"] and goal in row["goal"]}
         need(shown & set(methods), f"'{name}' was rejected without an open condition in the altered code")
     if step is not None and data["reason"] == "unsupported":
         need(any(step in (row["goal"] or "") for row in data["open"]),
@@ -504,17 +506,28 @@ def upgrading(code, hints):
         # RETURN in the place of REVERT, so what the call has written stays.
         put("a failed upgrade keeps its writes", rb"\x3d\x5f\x5f\x3e\x3d\x5f", rb"\xfd", rb"\x5b\x00\x5b\x50", b"\xf3")
         # XOR with the caller becomes a comparison that others can pass.
-        put("others than the authority can upgrade", rb"\x54\x33", rb"\x18", rb"(?:\x60.|\x61..)\x57" + seat + rb"\x55" + hand, b"\x10")
+        # The code can compute the new word before or after this check.
+        put("others than the authority can upgrade", rb"\x54\x33", rb"\x18",
+            rb"(?:\x60.|\x61..)\x57.{0,16}?" + seat + rb"\x55" + hand, b"\x10")
     if hints.get("move"):
         begin = re.search(rb"\x60\xa0\x1c\x60(.)\x18", code, re.S)
         need(begin, "no migration in the runtime")
-        old, begin, store = begin[1][0], begin.start(), rb"\x74\x01.{19}"
-        slot = re.search(store + rb"(.)\x55", code[begin:], re.S)
-        need(slot, "the migration writes no field")
+        old, begin = begin[1][0], begin.start()
+        # From here to the STOP. A push of the slot comes before every store, and the number of the version is written last.
+        steps = [begin + pc for pc in instructions(code[begin:])]
+        steps = steps[:next(i for i, pc in enumerate(steps) if code[pc] == 0) + 1]
+        stores = [i for i, pc in enumerate(steps) if code[pc] == OPCODES["SSTORE"]]
+        need(len(stores) > 1, "the migration writes no field")
+
+        def at(name, pc, new):
+            images[name] = code[:pc] + bytes([new]) + code[pc + 1:]
+
+        slot, first = steps[stores[0] - 1], steps[stores[0]]
+        need(0x60 <= code[slot] <= 0x7f, "the first field of the migration has no pushed slot")
         put("the migration can run twice", rb"\x60\xa0\x1c\x60", rb".\x18", b"", bytes([old + 1, 0x10]))
-        put("the migration does not say that it ran", seat, rb"\x55", rb"\x00", b"\x00")
-        put("the migration stops after its first write", store + rb".\x55", rb".", b"", b"\x00", since=begin)
-        put("the migration writes a slot that no field has", store, rb".", rb"\x55", bytes([slot[1][0] ^ 0x80]), since=begin)
+        at("the migration does not say that it ran", steps[stores[-1]], 0)
+        at("the migration stops after its first write", first + 1, 0)
+        at("the migration writes a slot that no field has", first - 1, code[first - 1] ^ 0x80)
         put("the migration keeps the old number", rb"\x5f\x19\x60\x60\x1c\x16\x60\x01\x60", rb"\xa1", rb"\x1b\x01", b"\xa0")
         put("the migration cuts the address of the code", rb"\x5f\x19\x60", rb"\x60", rb"\x1c\x16", b"\x61")
     return images
@@ -600,15 +613,24 @@ def check_package(report, package, source, limit, premises=(), others=()):
     return found
 
 
+def check_versions(report, case):
+    """What the report says about upgrades. Nothing that the theorem needs or leaves out may be hidden."""
+    for key in "upgradeable", "upgrade":
+        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example")}
+        need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["trust", "gas", "example"])),
+             f"the report about '{key}' is incomplete")
+        if key == "upgrade" and report.get(key):
+            need(report[key]["example"].get("sender"), "no upgrade is known to succeed, so the theorem may say nothing about the second version")
+            need(any(row["contract"] == said["from"] and row["condition"] for row in report.get("deployment", [])),
+                 "the report does not say what the theorem needs of the account with the new code")
+        need(said == case.get(key, {}) and bool(report.get(key)) == bool(said), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
+
+
 def check_report(report, package, case, limit, others=()):
     found = check_package(report, package, ROOT / case["source"], limit, case.get("premises", ()), others)
     need(found.keys() == case["methods"].keys(), "report lists different methods")
     need(report.get("clock") == case.get("clock"), f"theorem limits block times to {report.get('clock')} bits, expected {case.get('clock')}")
-    for key in "upgradeable", "upgrade":
-        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example")}
-        need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["gas", "example"])),
-             f"the report about '{key}' is incomplete")
-        need(said == case.get(key, {}), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
+    check_versions(report, case)
     for name, row in found.items():
         kinds = {r["kind"] for r in row["reverts"]}
         target = case.get("gasBelow", {}).get(name, limit + 1)
@@ -738,13 +760,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
             else:
                 controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
-        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, step=None):
+        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None):
             """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
                         runtime=new if old is runtime else runtime)
-            rejects(name, "verify", source, folder, reasons=reasons, methods=methods, step=step)
+            rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step)
 
         # The creation code of other contracts at the end is not code of this one.
         others_code = [read_hex(path / "creation.hex") for name, _, path in others if name in case.get("creates", {})]
@@ -759,7 +781,9 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
             # The checker follows no external call while the lock is open, and says so.
             image(name, code, reasons={"condition", "unsupported"}, step="a call while other methods are open")
         for name, code in upgrading(runtime, hints).items():
-            image(name, code)
+            # These two use places that the running version does not have, and the checker has to say this.
+            outside = name in ("the migration can run twice", "the migration writes a slot that no field has")
+            image(name, code, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout") if outside else {})
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
             image(f"runtime only {word}", whole(runtime, body))

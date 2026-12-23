@@ -245,7 +245,7 @@ def data(part, limit, initcode, specs, other={}):
         # Only the certificates of other contracts speak about whole histories inside of a call.
         fields["limits"], limits = "[]", ""
     # A wrong slot only makes the proof fail.
-    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not part.version else None)
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not (part.version or part.replaces) else None)
     if lock is not None:
         fields["guard"] = f"some {number(lock['slot'])}"
         if lock["windows"]:
@@ -300,6 +300,18 @@ core_succession verified : source version package creation move mover from
   Before.source Before.version Before.package Before.code Before.creation{trying(main)}{trying(old) if 'example' in main.hints else ''}
 core_report verified
 end Certificate
+"""
+
+
+def library(part, limit):
+    """What the bytes of a library prove, as part of a Lean file. The library tests no bounds of its arguments. It is
+    right for those that its hints name, and every contract that asks it has to show them."""
+    text, loops = data(part, limit, {}, {})
+    return f"""{approved(part.source)}
+{text}
+def bounds : String := {quote(json.dumps(dict(requires=part.hints["requires"])))}
+core_library proof for package requires bounds{loops}
+theorem verified : Library source package proof.needs := ⟨spec.parsed,proof,proof.computes⟩
 """
 
 
@@ -529,6 +541,12 @@ DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it call
               "of this package and the standard ABI encoding of its arguments. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
 
+LASTING = ("Deploy the new version yourself with the creation code of this package, or check before the upgrade that its account has had this "
+           "code since an earlier transaction. Other creation code can install the same bytes, delete the account at the end of the "
+           "transaction and put other code there later, and then its creator controls the contract. The certificate cannot see this. The "
+           "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
+           "or replace itself, so under the rules of Cancun it stays in the two cases above.")
+
 
 def verify(source, package, limit, callees=(), first=False):
     main = member(source, package)
@@ -566,6 +584,8 @@ def verify(source, package, limit, callees=(), first=False):
                   runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
     deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))
                   for part in family.values() for name in part.peers]
+    if main.replaces:
+        deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
@@ -606,11 +626,11 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
         if address is None:
-            out, second = codegen.compile(program, options, places=places, library=library), None
+            out, second, text = codegen.compile(program, options, places=places, library=library), None, None
         elif places:
             raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
         else:
-            out, second = placement.compile(program, address, options, library)
+            out, second, text = placement.compile(program, address, options, library)
     except ir.IRError as exc:
         raise Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc)) from exc
     package.parent.mkdir(parents=True, exist_ok=True)
@@ -626,6 +646,7 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
         (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
         if second:
             (folder / "library").mkdir()
+            (folder / "library/source.hence").write_text(text)
             (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
             (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
             (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")

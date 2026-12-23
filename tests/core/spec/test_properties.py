@@ -279,10 +279,12 @@ def shares(tmp):
 
 
 def listed(tmp):
-    """test_claims.py must not pass without comparing anything, and must say so before any proof."""
+    """test_claims.py must not pass without comparing anything, and must say so before any proof.
+    Two cases compare a result and have to prove the rule for this."""
     script, known = ROOT / "tests/core/spec/test_claims.py", ("examples/auto/Booking.hence", "examples/auto/Grant.hence")
     full = json.loads((ROOT / "tests/core/spec/claims.json").read_text())
     without = {s: x for s, x in full.items() if s != known[1]}
+    tries = ("a rule that moved to another line", "a rule with a worse result")
     for name, store, args, code, expected in (
             ("a missing list", None, (), 1, "is missing or empty"),
             ("an empty list", {}, (), 1, "is missing or empty"),
@@ -290,13 +292,15 @@ def listed(tmp):
             ("a chosen source without an entry", without, known, 1, f"{known[1]}: has rules and no stored results"),
             ("an entry without a source", {**full, "examples/Nothing.hence": ["3 proved"]}, (), 1, "examples/Nothing.hence: has stored results and no rules"),
             ("a new rule in a known source", {**full, known[1]: []}, ("--stored", *known), 1, f"{known[1]}: has 1 rules and 0 stored results"),
+            ("a rule that moved to another line", {**full, known[1]: ["99 proved"]}, known[1:], 0, "moved, please store it"),
+            ("a rule with a worse result", {**full, known[1]: ["99 refuted"]}, known[1:], 1, "WORSE"),
             ("nothing to check", full, ("examples/Weighted.hence",), 1, "none of these sources has a rule"),
             ("a complete list", full, ("--stored", *known), 0, "2 sources, 2 rules, 0 sources have changed")):
         path = tmp / f"{name.replace(' ', '_')}.json"
         if store is not None:
             path.write_text(json.dumps(store))
         run = command(sys.executable, "-B", script, "--store", path, *args)
-        if run.returncode != code or expected not in run.stdout + run.stderr or " proved (" in run.stdout:
+        if run.returncode != code or expected not in run.stdout + run.stderr or (" proved (" in run.stdout) != (name in tries):
             yield f"{name}\n    expected: {expected}\n    got: {run.returncode} {run.stderr or run.stdout}"
 
 

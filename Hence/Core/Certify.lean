@@ -134,7 +134,7 @@ private def ownSample (x : TSyntax ``tryingThis) : CommandElabM Sample := match 
 /-- One creation that succeeds, as the theorem `name`. A guarantee about all histories is empty if there is none,
 so without an example the package is rejected. -/
 private def exemplify (at_ : Syntax) (name : Name) (pkg init : Ident) (P : Package) (code : EVM.Bytes) (need : Nat)
-    (own : Option (TSyntax ``tryingThis) := none) (contract : Option String := none) : CommandElabM Unit := do
+    (own : Option (TSyntax ``tryingThis) := none) (contract : Option String := none) : CommandElabM (Option Sample) := do
   let own ← own.mapM ownSample
   let known := own.filter (·.founds P code need)
   let found ← match known with
@@ -142,12 +142,14 @@ private def exemplify (at_ : Syntax) (name : Name) (pkg init : Ident) (P : Packa
     | none => P.sample code need
   let tried := if own.isSome then "Neither the given example nor any" else "None"
   let some x := found
-    | owe at_ {reason := "example", method := "constructor", path := "creation", pc := 0, contract, goal :=
+    | do owe at_ {reason := "example", method := "constructor", path := "creation", pc := 0, contract, goal :=
         s!"no creation of {P.spec.name} that succeeds was found. {tried} of the arguments, payments and senders that were tried creates it. This does not prove that there are none, but if there are none, the theorem says nothing. Look at the conditions of the constructor and at the invariants, or give an example with --example"}
+         return none
   elabCommand (← `(theorem $(mkIdent name) : Package.Founded $pkg $init $(quote need)
       ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ := Package.Founded.of_check (by native_decide)))
   let full := (← getCurrNamespace) ++ name
   liftTermElabM (audit full)
+  return some x
 
 /-- `core_member m : source spec package init` proves what a family needs to know about one of its
 contracts. Conditions that stay open name this contract. -/
@@ -162,7 +164,7 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
   unless (← getEnv).contains ((← getCurrNamespace) ++ part.getId ++ `holds) do return
   elabCommand (← `(theorem $name : Member $source $(mkIdent (part.getId ++ `child)) :=
     ⟨$(mkIdent (spec.getId ++ `parsed)),$(mkIdent (part.getId ++ `holds))⟩))
-  exemplify name (name.getId ++ `example) pkg init P code need own P.spec.name
+  discard <| exemplify name (name.getId ++ `example) pkg init P code need own P.spec.name
 
 /-- `core_verified c : source spec package init` proves the statement about a
 package, `spec` being the result of `core_spec` for `source`. `with a b` names the other contracts
@@ -194,7 +196,7 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
       $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   liftTermElabM (audit full)
-  exemplify name (name.getId ++ `example) pkg init P code need own
+  discard <| exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_replaceable c : source version package code init` proves the statement about a version with
 `upgradeable by`. `version` is the result of `core_version` for `source`, `code` are the real bytes, and
@@ -223,7 +225,7 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
   elabCommand (← `(theorem $name : VerifiedReplaceable $source $version $record $init $(quote need) $(quote skip) :=
     ⟨$(mkIdent (version.getId ++ `parsed)),by native_decide,by native_decide,by native_decide,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
-  exemplify name (name.getId ++ `example) pkg init P code need own
+  discard <| exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_succession c : source version package creation move mover from source' version' package' code' creation'`
 proves the statement about a version with `upgrade from`. The first names are those of `core_verified`, `move` is the
@@ -271,9 +273,18 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
     ⟨$(mkIdent (version.getId ++ `parsed)),$computed,$computed,$own,$(mkIdent (`_root_ ++ reasons)),
       $(mkIdent (version'.getId ++ `parsed)),$computed,$computed,$computed,$part⟩))
   liftTermElabM (audit full)
-  exemplify name (name.getId ++ `example) pkg init P (← liftTermElabM (bytes (← resolve init))) need here
+  discard <| exemplify name (name.getId ++ `example) pkg init P (← liftTermElabM (bytes (← resolve init))) need here
   -- the histories of both versions begin with the creation of the first one
-  exemplify name (name.getId ++ `first) pkg' init' P' (← liftTermElabM (bytes (← resolve init'))) need' before P'.spec.name
+  let code' ← liftTermElabM (bytes (← resolve init'))
+  let some x ← exemplify name (name.getId ++ `first) pkg' init' P' code' need' before P'.spec.name | return
+  let C ← liftTermElabM do evalAs Succession (.const ``Succession []) (.const (full ++ `contract) [])
+  -- the authority can get its address later, so this search may find nothing
+  let some who := C.sample code' need' x | return
+  let renewed := name.getId ++ `renewed
+  elabCommand (← `(theorem $(mkIdent renewed) : Succession.Renewed $record $init' $(quote need')
+      ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ (Fin.ofNat _ $(quote who.val)) :=
+    Succession.Renewed.of_check (by native_decide)))
+  liftTermElabM (audit ((← getCurrNamespace) ++ renewed))
 
 private def hexOf (bs : EVM.Bytes) : String :=
   let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
@@ -288,6 +299,19 @@ private def founded (root pkg init : Name) (need : Nat) : TermElabM Json := do
   audit root (again := true)
   let x ← evalAs Sample (.const ``Sample []) x
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("sender",x.sender)]
+
+/-- The same for an upgrade that succeeds. `creator` creates the contract first, and `sender` upgrades it. -/
+private def renewed (root record init : Name) (need : Nat) : TermElabM Json := do
+  let some (.thmInfo info) := (← getEnv).checked.get.find? root | return .null
+  let (``Succession.Renewed,#[c,i,n,x,who]) := info.type.getAppFnArgs | throwError "{root} is not an example"
+  unless c.constName? == some record && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
+    throwError "{root} is about another contract"
+  audit root (again := true)
+  let x ← evalAs Sample (.const ``Sample []) x
+  let who ← evalAs World.Address (.const ``World.Address []) who
+  let digits := String.ofList (Nat.toDigits 16 who.val)
+  return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
+    ("sender","0x" ++ String.ofList (List.replicate (40 - digits.length) '0') ++ digits)]
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
@@ -341,13 +365,11 @@ elab "core_report " name:ident : command => liftTermElabM do
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   let first ← match says,args with
     | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,c,d] =>
-      let (some old,some init) := ((← field b 0).constName?,c.constName?) | throwError "{info.type}"
-      founded (root ++ `first) old init (← evalAs Nat (.const ``Nat []) d)
+      let (some record,some init) := (b.constName?,c.constName?) | throwError "{info.type}"
+      renewed (root ++ `renewed) record init (← evalAs Nat (.const ``Nat []) d)
     | _,_ => pure .null
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
-    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else
-      let end_ := "transactions in which all code is known to the model of the EVM, "
-      if let some C := pair then s!"{end_}from the creation of {C.old.spec.name} on, with the upgrade" else s!"{end_}until an upgrade"),("source",source),
+    ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",P.block),
     ("constructor",entry "constructor" need P.spec.creation.body build),("example",← founded (root ++ `example) pkg init need),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
@@ -362,6 +384,7 @@ elab "core_report " name:ident : command => liftTermElabM do
       ("trust",s!"{B.gate.who.print P.spec [] 0} is trusted with the whole contract: it can install any code, and nothing is claimed about the contract after that")]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),
       ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),("example",first),
+      ("trust",s!"until the upgrade {C.upgrade.gate.who.print C.old.spec [] 0} can name any other code instead, and nothing is claimed about the contract after that"),
       ("except",toJson C.upgrade.except),
       ("removed",toJson ((C.old.spec.methods.filter fun m => !P.spec.methods.any (·.canonical == m.canonical)).map (·.canonical))),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"

@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Paths that go on as one: a package that verifies, and wrong hints or code that must not.
+
+    python3 -B scripts/test_core_joins.py
+
+The source is tests/core/small/Distances.hence. Both sides of each choice go on as one, and the hints state
+what the result is. Nothing trusts this statement: each side has to prove it, and the rest may use only it.
+"""
+import json
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "untrusted"))
+from core_suite import BEHAVIOR, DRIVER, accept, need, parallel, read_hex, reject, write_image
+
+SOURCE = ROOT / "tests/core/small/Distances.hence"
+METHOD = "settle(uint256[5],uint256)"
+LIMIT = 10**30
+
+
+def swap(term, old, new):
+    return new if term == old else [swap(t, old, new) for t in term] if isinstance(term, list) else term
+
+
+def false(cut):
+    """It names another divisor than the code uses."""
+    cut["law"] = swap(cut["law"], 1000, 1001)
+
+
+def weak(cut):
+    """It holds, but the sum needs the value itself."""
+    cut["law"] = [["<=", cut["law"][0][1], LIMIT]]
+
+
+def cheap(cut):
+    """The more expensive side takes one gas more."""
+    cut["arms"] -= 1
+
+
+CONTROLS = {
+    "a false statement where paths meet": (false, BEHAVIOR),
+    "a statement that says too little": (weak, BEHAVIOR),
+    # The walk stops here, so the checker cannot follow the code.
+    "a price below the cost of one side": (cheap, {"unsupported"}),
+}
+
+
+def first(hints):
+    return next(c for c in hints["cuts"] if c.get("law") and "split" in c)
+
+
+def main():
+    (ROOT / ".work").mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=ROOT / ".work", prefix="joins-") as tmp:
+        good = Path(tmp) / "good"
+        accept(DRIVER, "build", SOURCE, good)
+        hints = json.loads((good / "hints.json").read_text())
+        need(sum("split" in c for c in hints["cuts"]) > 1, "no paths go on as one")
+        tasks = []
+
+        def control(name, reasons):
+            bad = Path(tmp) / f"bad{len(tasks)}"
+            shutil.copytree(good, bad)
+            tasks.append(lambda: reject(DRIVER, name, "verify", SOURCE, bad, reasons=reasons, methods=[METHOD]))
+            return bad
+
+        for name, (change, reasons) in CONTROLS.items():
+            data = json.loads(json.dumps(hints))
+            before = json.dumps(data)
+            change(first(data))
+            need(json.dumps(data) != before, f"'{name}' changes nothing")
+            (control(name, reasons) / "hints.json").write_text(json.dumps(data))
+
+        # The hints stay as they are, but one side divides by 1001: PUSH2 1000, SWAP1, DIV.
+        old, new = bytes.fromhex("6103e89004"), bytes.fromhex("6103e99004")
+        code = read_hex(good / "runtime.hex")
+        at = code.find(old)
+        need(at >= 0, "no side divides by 1000")
+        altered = code[:at] + new + code[at+len(old):]
+        creation = read_hex(good / "creation.hex")
+        need(creation.count(code) == 1, "the creation code does not hold the runtime code once")
+        write_image(control("another divisor in the code of one side", BEHAVIOR),
+                    runtime=altered, creation=creation.replace(code, altered))
+        parallel(tasks, 2)
+    print(f"joins: one package verified, {len(tasks)} wrong ones rejected")
+
+
+if __name__ == "__main__":
+    main()

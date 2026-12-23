@@ -1,7 +1,7 @@
-import Hence.Core.Sound.Founded
+import Hence.Core.Sound.Renewed
 
 /-! The search for a creation that succeeds. It runs the initcode on arguments that look useful.
-Nothing here is trusted: `Package.Founded.of_check` runs the example once more. -/
+Nothing here is trusted: `Package.Founded.of_check` and `Succession.Renewed.of_check` run the example once more. -/
 namespace Hence.Core
 open EVM (Bytes)
 
@@ -38,5 +38,18 @@ def Package.sample (P : Package) (init : Bytes) (need : Nat) (tries : Nat := 200
     let x := Sample.guess slots P.spec.creation.payable time numbers k
     if x.founds P init need then return some x
   return none
+
+open World.Execution Storage Sound in
+/-- Who can upgrade the contract that `x` creates. The authority is an argument, the deployer or an address that the
+constructor has stored, perhaps next to other fields in the same word. -/
+def Succession.sample (C : Succession) (init : Bytes) (need : Nat) (x : Sample) : Option World.Address :=
+  let order := x.order C.base.whole init need
+  match birth (H := EVM.Hash.keccak) order (C.base.whole.initcode init order) with
+  | some (.created j) =>
+    let words := (List.range 32).map (j.ledger.state.current Sample.place)
+    let stored := words.flatMap fun w => if w = 0 then [] else (List.range 13).map fun k => w >>> (8*k)
+    let all := (x.deployer.val :: x.args ++ stored).map (· % 2^160) |>.filter (· ≠ 0) |>.eraseDups
+    all.map (Fin.ofNat (2^160)) |>.find? fun who => C.renews init need x who
+  | _ => none
 
 end Hence.Core

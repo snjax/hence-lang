@@ -6,7 +6,10 @@ known when the code is built. Both are ordinary programs for the compiler.
 
 The contract reverts unless the call succeeds and returns exactly the words of
 the result. An address without code, or a library that fails, never leaves a
-wrong value. That the words are right follows from the bytes of the library.
+wrong value. That the words are right follows from the bytes of the library, for
+the arguments that `requires` in its hints allows. The contract that asks has to
+show at each call that its arguments are among them. So the library of one
+contract is not made for others.
 """
 from dataclasses import replace
 
@@ -40,19 +43,34 @@ def signature(f):
 
 
 def compile(program, address, options=None, library=None):
-    """The outputs of both contracts. The hints of the first name the second one."""
+    """The outputs of both contracts and the source of the second one. The hints of the first name the second."""
     parts = split(program, address)
     if parts is None:
         raise ir.IRError(f"{program.name} has no shared mathematics that a library could hold")
     main, other = codegen.compile(parts[0], options, library=library), codegen.compile(parts[1], options)
     main.hints["placement"] = {"address": f"{address:#042x}", "runtime": digest(other.runtime), "creation": digest(other.creation)}
-    return main, other
+    asked = [(m, program.functions[m.name].states) for m in parts[1].methods]
+    other.hints["requires"] = [{"signature": signature(program.functions[m.name]), "words": s["inputs"], "law": s["law"]}
+                               for m, s in asked]
+    return main, other, statement(parts[1].name, asked)
+
+
+def statement(name, asked):
+    """What the methods of a library compute, as a source."""
+    rows = [f"// Shared mathematics that `hence build --library` has moved here. It serves one contract.\ncontract {name} {{"]
+    for m, s in asked:
+        rows += [f"  external view {m.name}({', '.join(f'a{i}: UInt' for i in range(s['inputs']))}) {{",
+                 *(f"    {x}" for x in s["body"]), "  }"]
+    return "\n".join([*rows, "}", ""])
 
 
 def split(program, address):
     """The contract that asks a library at `address`, and the library. None if there is nothing to move."""
+    # Only what comes with a statement can move, since the library is proved on its own.
     pure = set()
     for f in program.functions.values():
+        if not f.states:
+            continue
         ops = [n for g in {f.name, *used(program, [f.body])} for n in walk(program.functions[g].body)]
         if f.shared and all(n.op in ir.PURE or n.op in CONTROL or n.op == "invoke" for n in ops):
             pure.add(f.name)
