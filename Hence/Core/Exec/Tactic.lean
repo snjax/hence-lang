@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Refuse
+import Hence.Core.Exec.Talk
 import Hence.Core.Exec.Commit
 import Hence.Core.Tactic
 
@@ -20,9 +21,10 @@ def Ended (P : Package) (outs : List Slot) (self : Nat) (data : Bytes) (logs : L
   ∃ r, f = .done r ∧ data = Abi.encode outs r.values ∧ logs = r.logs.map (Abi.log P.spec self) ∧
     r.state = t
 
-/-- The code reverted. -/
+/-- The code reverted. Further calls do not matter if every answer leads to the
+same failure. -/
 def Failed (P : Package) (data : Bytes) (f : Flow) : Prop :=
-  ∃ why, f = .fail why ∧ data = Abi.failure P.spec why
+  ∃ why, f.Fails why ∧ data = Abi.failure P.spec why
 
 section
 variable {P : Package} {outs : List Slot} {self : Nat} {data : Bytes} {logs : List Storage.Log}
@@ -47,10 +49,25 @@ theorem Ended.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .
   ⟨⟨t,vs,ls⟩,by rw [state]; rfl,values,events,rfl⟩
 
 theorem Failed.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .fail)
-    (empty : data = []) : Failed P data (settle vs ls c) := ⟨.empty,by rw [state]; rfl,empty⟩
+    (empty : data = []) : Failed P data (settle vs ls c) := ⟨.empty,by rw [state]; exact .now,empty⟩
 
 theorem Failed.fail {why : Failure} (same : data = Abi.failure P.spec why) :
-    Failed P data (.fail why) := ⟨why,rfl,same⟩
+    Failed P data (.fail why) := ⟨why,.now,same⟩
+
+open Classical in
+/-- Both sides made the same call. -/
+theorem Ended.agreed {a b : World.Kind × Nat × Bytes} {f g : Flow} (same : a = b)
+    (rest : Ended P outs self data logs t f) : Ended P outs self data logs t (if Agreed a b then f else g) := by
+  rw [ite_eq_left (show Agreed a b from same)]; exact rest
+
+open Classical in
+theorem Failed.agreed {a b : World.Kind × Nat × Bytes} {f g : Flow} (same : a = b)
+    (rest : Failed P data f) : Failed P data (if Agreed a b then f else g) := by
+  rw [ite_eq_left (show Agreed a b from same)]; exact rest
+
+theorem Failed.later {q : Request} {w : Option Window} {k : State → Reply → Flow} {why : Failure}
+    (same : data = Abi.failure P.spec why) (all : ∀ s r, (k s r).Fails why) :
+    Failed P data (.call q w k) := ⟨why,.later all,same⟩
 
 end
 
@@ -71,28 +88,33 @@ theorem asks_fault (kind : l.kind = .fault) (long : ¬ tooShort m σ) (ro : σ.f
     (view : m.view = false) : l.Asks P m rows σ s := by
   unfold Leaf.Asks; rw [kind]; exact ⟨long,ro,view⟩
 
-theorem asks_reverted {data : Bytes} (kind : l.kind = .reverted) (is : l.data.den σ = data)
+theorem asks_reverted {data : Bytes} {cs : List Heard} (kind : l.kind = .reverted) (is : l.data.den σ = data)
+    (hs : l.heard σ = cs)
     (short : tooShort m σ → data = [])
-    (fails : ¬ tooShort m σ → Failed P data (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+    (fails : ¬ tooShort m σ → Failed P data
+      (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
     l.Asks P m rows σ s := by
-  subst is
+  subst is hs
   unfold Leaf.Asks; rw [kind]
   by_cases h : tooShort m σ
   · exact .inl ⟨h,short h⟩
-  · exact .inr ⟨h,fails h⟩
+  · obtain ⟨why,f,same⟩ := fails h
+    obtain ⟨n,g,to,f⟩ := play_fails f
+    exact .inr ⟨h,why,n,g,to,f,same⟩
 
 theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
-    (kind : l.kind = .returned)
-    (is : l.data.den σ = data) (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
+    {cs : List Heard} (kind : l.kind = .returned)
+    (is : l.data.den σ = data) (hs : l.heard σ = cs)
+    (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
     (long : ¬ tooShort m σ)
     (agree : Ended P m.outputs σ.frame.owner.val data logs (s.puts ps)
-      (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
+      (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
     l.Asks P m rows σ s := by
-  subst is ls rs
+  subst is hs ls rs
   unfold Leaf.Asks; rw [kind]
   obtain ⟨r,flow,data,logs,state⟩ := agree
-  exact ⟨long,r,flow,data,logs,state.trans (post_puts rows s)⟩
+  exact ⟨long,r,play_done flow,data,logs,state.trans (post_puts rows s)⟩
 
 theorem founds_reverted {data : Bytes} {args : List Nat} (kind : l.kind = .reverted)
     (is : l.data.den σ = data)
@@ -201,6 +223,9 @@ def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_imp
 def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     MetaM (Simp.Context × Simp.SimprocsArray) := do
   let mut thms ← if full then getSimpTheorems else pure {}
+  -- the length of an answer stays a number
+  for d in [``List.length_eq_zero_iff,``List.length_pos_iff] do
+    if thms.isLemma (.decl d) then thms := thms.eraseCore (.decl d)
   for d in decls do
     if ← isProp (← getConstInfo d).type then thms ← thms.addConst d
     else thms ← thms.addDeclToUnfold d
@@ -626,7 +651,12 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   let (f,ended) ← g.withContext do
     let t ← instantiateMVars (← g.getType)
     return (← whnfR t.appArg!,t.isAppOf ``Exec.Ended)
-  if f.isAppOf ``ite then
+  if f.isAppOf ``ite && (f.getArg! 1).isAppOf ``Exec.Agreed then
+    let [asks,rest] ← g.applyConst (if ended then ``Exec.Ended.agreed else ``Exec.Failed.agreed)
+      | throwError "agreed"
+    for g in ← compute asks (k.method :: wire) do same g
+    follow k rest valid s
+  else if f.isAppOf ``ite then
     for g in ← g.applyConst (if ended then ``Exec.Ended.ite else ``Exec.Failed.ite) do
       let (_,g) ← g.intro1
       unless ← dead? g do follow k g valid s
@@ -669,6 +699,13 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
       let verb := if ended then "rejects" else "accepts"
       throwError "the specification {verb} a request on this path{indentD e.toMessageData}"
 
+/-- The call whose return data `e` reads. -/
+private partial def answerOf (e : Expr) : Option Nat :=
+  match e.getAppFnArgs with
+  | (``Exec.Val.reply,#[_,i]) => i.nat?
+  | (``List.drop,#[_,_,b]) | (``EVM.read,#[_,b]) | (``List.length,#[_,b]) => answerOf b
+  | _ => none
+
 /-- Gives the arguments and the environment names of their own, with bounds. -/
 def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) : MetaM MVarId := do
   let found ← g.withContext do
@@ -691,7 +728,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
   -- bytes past the end of the calldata are zero
   for e in found do
     if e.isAppOfArity ``EVM.read 2 then
-      if (e.getArg! 1).isAppOf ``List.drop || (e.getArg! 0).nat? != some 32 then continue
+      if (e.getArg! 1).isAppOf ``List.drop || (e.getArg! 0).nat? != some 32 || (answerOf e).isSome then continue
       let (_,g') ← note g (← g.withContext <| mkAppM ``Exec.selector_short #[e.getArg! 1]) `short
       g := g'
   let mut names : Array (Expr × Name) := #[]
@@ -701,9 +738,10 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
         let off := match (e.getArg! 1).getAppFnArgs with
           | (``List.drop,#[_,n,_]) => n.nat?.getD 0
           | _ => 0
-        let name := match places.find? (·.1 == off) with
-          | some (_,n) => Name.mkSimple n
-          | none => if off == 0 then `selector else Name.mkSimple s!"input_{off}"
+        let name := match answerOf e, places.find? (·.1 == off) with
+          | some i,_ => Name.mkSimple s!"answer_{i}_{off}"
+          | _,some (_,n) => Name.mkSimple n
+          | _,none => if off == 0 then `selector else Name.mkSimple s!"input_{off}"
         return (some (← mkAppM ``EVM.read_lt #[e.getArg! 0,e.getArg! 1]),name)
       else if e.isAppOfArity ``Exec.Val.var 2 then
         return (some (← mkAppM ``Exec.Val.WF.var #[.fvar wf,e.getArg! 1]),
@@ -716,7 +754,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
         return (some (← mkAppM ``Fin.isLt #[a]),name)
       else if e.isAppOf ``World.Frame.value then
         return (some (← mkAppM ``Exec.Val.WF.value #[.fvar wf]),`callvalue)
-      else return (none,`size)
+      else return (none,match answerOf e with | some i => Name.mkSimple s!"size_{i}" | none => `size)
     names := names.push (e,name)
     if let some proof := proof? then
       let (h,g') ← note g proof `bound
@@ -796,16 +834,31 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
 private def normal (k : Known) (reads : Array Expr) (g : MVarId) : MetaM Unit := g.withContext do
   let some (_,a,b) := (← instantiateMVars (← g.getType)).eq? | throwError "no equation"
   let (v,proof) ← simpTerm a false ([k.leaf,k.low,``Exec.Mem.den,``Exec.Chunk.den,``Exec.Src.den,
-    ``Exec.SLog.den,``Exec.slice_word,``List.reverse_cons,``List.reverse_nil,``List.nil_append,
+    ``Exec.SLog.den,``Exec.slice_word,``Exec.Leaf.heard,``Exec.Leaf.calls,``Exec.Sent.heard,
+    ``Exec.Sent.asks,``Exec.logged,``List.reverse_cons,``List.reverse_nil,``List.nil_append,
     ``List.cons_append,``List.flatMap_cons,``List.flatMap_nil,``List.append_nil] ++ facts_) reads
   unless ← isDefEq b v do throwError "the result has no normal form"
   g.assign proof
+
+/-- Puts the answers of a path into the flow of the specification. -/
+private def answers (g : MVarId) : MetaM MVarId := g.withContext do
+  let goal ← instantiateMVars (← g.getType)
+  let f := goal.appArg!
+  unless f.isAppOfArity ``Exec.play 3 do return g
+  let (e,proof) ← if (f.getArg! 1).isAppOf ``List.nil then
+      pure (f.appArg!,← mkAppOptM ``Exec.play_nil #[f.getArg! 0,f.getArg! 2])
+    else simpTerm f true ([``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_send,
+      ``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.ack_zero,
+      ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
+      ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire)
+  g.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
 
 /-- Replaces the method by its cases, names the unknowns and follows them. -/
 private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM Unit := do
   let g ← g.withContext do
     let r ← g.rewrite (← g.getType) (.const k.flow [])
     g.replaceTargetEq r.eNew r.eqProof
+  let g ← answers g
   let g ← nameAtoms k.inputs k.start g wf σ
   let some (g,_) ← invariants k g (.fvar valid) (.fvar s) #[] | return
   let some g ← entries k g (.fvar valid) | return
@@ -827,8 +880,9 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     unless ← ro.assumptionCore do
       throwError "the code throws although the call is not static"
   | .reverted =>
-    let (kind :: is :: rest) ← g.applyConst ``Exec.asks_reverted | throwError "reverted"
-    kind.refl; normal k reads is
+    let (kind :: is :: hs :: rest) ← g.applyConst ``Exec.asks_reverted | throwError "reverted"
+    kind.refl
+    for g in [is,hs] do normal k reads g
     let [empty,fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst
       | throwError "reverted"
     let (h,empty) ← empty.intro `few
@@ -840,9 +894,9 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     let some (_,fails) ← simpFact fails h true short | return
     cases_ k fails wf σ valid s
   | .returned =>
-    let (kind :: is :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_returned | throwError "returned"
+    let (kind :: is :: hs :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_returned | throwError "returned"
     kind.refl
-    for g in [is,ls,rs] do normal k reads g
+    for g in [is,hs,ls,rs] do normal k reads g
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
     long size
     cases_ k agree wf σ valid s
