@@ -318,7 +318,7 @@ def grown(g):
 def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
     nodes = opt.inline(program, method.body, names, shared=frames.keys())
     nodes = opt.simplify(nodes, names)
-    nodes = opt.simplify(opt.lower(nodes, places, names, opt.EXACT in frames), names)
+    nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
     return Routine(graph, prefix, options, base)
 
