@@ -1,5 +1,5 @@
 import tests.ThreePoolForecast
-import Hence.ThreePool.ReadBudgets
+import Hence.ThreePool.ReadSuccess
 
 /-! Replay the same ABI request at budgets immediately on either side of
 the STATICCALL, the child's execution threshold and the final return.
@@ -31,7 +31,8 @@ def check (state : Run) (name : String) (args : List Nat) (success : Bool)
   let p := state.snapshot
   let coin := targetCoins books who p.book owner state.k state.pool
   let share := targetShares lp p.ledger p.valid owner state.k state.pool
-  for (g,want,count) in trials ++ [(b.frame + 5,.matchDSL,b.methods.length)] do
+  let limit := b.frame + if success then 0 else 5
+  for (g,want,count) in trials ++ [(limit,.matchDSL,b.methods.length)] do
     let label := s!"{name} at {g}"
     let some i := funded user owner (IR.FixedEntry.tag d.header) args g | throw <| IO.userError label
     let predict := fun j => (coin j).orElse fun _ => share j
@@ -63,12 +64,29 @@ def check (state : Run) (name : String) (args : List Nat) (success : Bool)
 -- actual paid receipt. This test deliberately has no forecast premise.
 open JournalReplay.Participants in
 example {rate : DSL.Fixed.Header → Nat} {k : State} {target}
-    (cert : Budgets rate owner k remoteRows (owner.val ∈ who) target)
-    {d} (row : d ∈ pick methods remoteRows) {i}
+    (cert : Budgets rate owner k ThreePool.remoteRows (owner.val ∈ who) target)
+    {d} (row : d ∈ pick methods ThreePool.remoteRows) {i}
     (accepted : NextResolved.envelope owner k d i 0) :
     ∃ r, target i = some r ∧ ReadForecast.ReceiptsAt ThreePool.storage rate k i r := by
   obtain ⟨r,hit⟩ := cert.total (by decide) d row i accepted
   exact ⟨r,hit,cert.replay i r hit⟩
+
+-- The priced claim chooses a schedule and obtains a DSL prediction before
+-- requiring gas. No receipt, success or oracle hit is supplied by the test.
+open JournalReplay.Participants in
+example {k : State} {s : Pool} {prices} {book : Books}
+    (cert : ReadForecast.FundedRows ThreePool.storage owner k s (pick methods ThreePool.remoteRows)
+      prices (coinReader books who book))
+    {d} (row : d ∈ pick methods ThreePool.remoteRows) {i}
+    (accepted : NextResolved.envelope owner k d i 0) :
+    ∃ b ∈ prices, b.signature = d.header.canonical ∧
+      ∃ r, ReadForecast.request (coinReader books who book i) k s d b i = some r ∧
+        (b.frame + r.padding ≤ i.frame.gas →
+          quoteCoins books who book owner k s prices i = some r ∧
+          ∃ o, ServiceReplay.driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
+            o.exit.success = r.success ∧ PredictedExit ThreePool.storage i.frame.owner (i.credit k) r o) := by
+  obtain ⟨b,mem,sig,proof⟩ := cert d row
+  exact ⟨b,mem,sig,proof i accepted⟩
 
 def rolesMatch : IO Unit := do
   let some txs := ProjectReplay.materialize images creates | throw <| IO.userError "creates"
@@ -81,6 +99,9 @@ def rolesMatch : IO Unit := do
       check lp (books ++ books) then throw <| IO.userError "accepted the wrong peer roles"
 
 def test : IO Unit := do
+  unless coinPlan.aligned (ThreePool.ReadGas.Coins.table ThreePool.code Token.code) &&
+      sharePlan.aligned (ThreePool.ReadGas.Shares.prices ThreePool.code CurveLP.code) do
+    throw <| IO.userError "source read schedules disagree with runtime prices"
   rolesMatch
   let some (_,k) := deployed | throw <| IO.userError "deploy"
   let .done pool := DSL.ThreePool.init.init ⟨user.val,owner.val,1700000000⟩ args

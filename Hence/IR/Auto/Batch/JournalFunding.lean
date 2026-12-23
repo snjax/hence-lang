@@ -211,7 +211,7 @@ private theorem nextRead {hint : Remote.Hint} {d : DSL.Fixed.Endpoint σ}
   exact Timed.Calls.ReadEstimate.runs proof price code normal hit allow ready (narrow rep)
     coinsAt depth effects prediction
 
-private theorem nextRows {selected : List (DSL.Fixed.Endpoint σ)}
+theorem nextReadRows {selected : List (DSL.Fixed.Endpoint σ)}
     (closed : Coverage.Closed pre encode ds)
     (narrow : ∀ {a t}, pre a t → readPre a t)
     (gated : Gate.Screened rt) (effects : TokenPeer.Effects hs Token.code)
@@ -421,7 +421,7 @@ theorem readAfter
     obtain ⟨ne,_,peer,_⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp seed).1
     exact ⟨ne,peer⟩
   obtain ⟨book,paths,start⟩ := coinBooks sites accounts
-  exact ⟨book,paths,start,nextRows cert.closed narrow gated effects native live state start
+  exact ⟨book,paths,start,nextReadRows cert.closed narrow gated effects native live state start
     (Timed.Calls.readEstimates_funded proofs costs)⟩
 
 end Hence.IR.Auto.Batch.JournalReplay.Participants

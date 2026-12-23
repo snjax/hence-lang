@@ -99,7 +99,7 @@ def NextLeaf (encode : σ → List Nat) (peer : Timed.Calls.ReadPeer Scope) (tok
   NextFrame encode owner k d b fun i r => LeafReads peer token i.frame.owner ledger r
     (Remote.program d s (i.credit k) i.frame) b.methods
 
-private theorem nextLeafRows {selected : List (DSL.Fixed.Endpoint σ)}
+theorem nextLeafRows {selected : List (DSL.Fixed.Endpoint σ)}
     (closed : Coverage.Closed pre encode ds) (gated : Gate.Screened rt)
     (native : World.Calls.precompile owner = false) (image : k.ledger.code owner = rt)
     (start : pre s (project k owner))

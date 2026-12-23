@@ -46,13 +46,12 @@ theorem shareRowsSafe :
 variable {owner : World.Address} {k : World.Execution.State} {s : Pool} {d : Endpoint Pool}
   {i : ServiceReplay.Request} {token : World.Address} {books : List Book}
 
-theorem resolveCoins {who : List Nat} (book : Timed.Calls.Books)
+theorem supportsCoins {who : List Nat} (book : Timed.Calls.Books)
     (pins : peerAddresses s = token.val :: books.map (·.token.val))
     (tracked : owner.val ∈ who)
-    (mem : d ∈ pick methods remoteRows) (admitted : NextResolved.envelope owner k d i 0) :
-    ∃ r, targetCoins books who book owner k s i = some r := by
-  refine Timed.Calls.ReadForecast.allGas_total (coinReader books who book) complete mem admitted
-    (coinRowsSafe d mem) ?_
+    (direct : Coverage.Direct owner i.frame) :
+    (coinReader books who book i).Supports
+      (coinCall s (Surface.message (i.credit k) i.frame)) := by
   rintro q ⟨method,hit,args⟩ valid v
   rw [(List.cons.inj pins).2] at hit
   obtain ⟨b,mb,eq⟩ := List.mem_map.mp hit
@@ -61,16 +60,29 @@ theorem resolveCoins {who : List Nat} (book : Timed.Calls.Books)
     (Timed.Calls.ReadForecast.CoinReadable.ofParticipants bound
       ⟨b,mb,Fin.ext eq.symm⟩ (by rw [method]; exact .head _) valid ?_) v
   · change q.args = [i.frame.owner.val] at args
-    simpa [args,admitted.1.2] using tracked
+    simpa [args,direct.2] using tracked
+
+theorem supportsShares {ledger : DSL.State} (valid : DSL.CurveLP.Valid ledger)
+    (pins : peerAddresses s = token.val :: books.map (·.token.val)) :
+    (shareReader token ledger valid i).Supports
+      (shareCall s (Surface.message (i.credit k) i.frame)) := by
+  rintro q ⟨method,hit,_⟩ accepted v
+  exact supply valid v (hit.trans (List.cons.inj pins).1) method accepted
+
+theorem resolveCoins {who : List Nat} (book : Timed.Calls.Books)
+    (pins : peerAddresses s = token.val :: books.map (·.token.val))
+    (tracked : owner.val ∈ who)
+    (mem : d ∈ pick methods remoteRows) (admitted : NextResolved.envelope owner k d i 0) :
+    ∃ r, targetCoins books who book owner k s i = some r := by
+  exact Timed.Calls.ReadForecast.allGas_total (coinReader books who book) complete mem admitted
+    (coinRowsSafe d mem) (supportsCoins book pins tracked admitted.1)
 
 theorem resolveShares {ledger : DSL.State} (valid : DSL.CurveLP.Valid ledger)
     (pins : peerAddresses s = token.val :: books.map (·.token.val))
     (mem : d ∈ pick methods ReadGas.Shares.selected) (admitted : NextResolved.envelope owner k d i 0) :
     ∃ r, targetShares token ledger valid owner k s i = some r := by
-  refine Timed.Calls.ReadForecast.allGas_total (shareReader token ledger valid) complete mem admitted
-    (shareRowsSafe d mem) ?_
-  rintro q ⟨method,hit,_⟩ accepted v
-  exact supply valid v (hit.trans (List.cons.inj pins).1) method accepted
+  exact Timed.Calls.ReadForecast.allGas_total (shareReader token ledger valid) complete mem admitted
+    (shareRowsSafe d mem) (supportsShares valid pins)
 end
 
 /-- Totality is a separate obligation from matching the receipt. A missing

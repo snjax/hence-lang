@@ -1,4 +1,4 @@
-import Hence.IR.Auto.Batch.ReadTotal
+import Hence.IR.Auto.Batch.ReadSuccess
 
 /-! Reusable strict read certification. No facts about a deployed contract
 or observed output are used to establish forecast totality. -/
@@ -54,6 +54,42 @@ def policy (peer : Nat) (_ : Context) (q : Request) :=
 
 theorem checked : Endpoint.StrictReads policy refresh := by
   verify_strict_reads [policy,ask,read]
+
+def supply : Header := ⟨"totalSupply",[],[.scalar .uint],true⟩
+
+-- The guard can deny a request after one read. All successful paths
+-- consume both headers, even when the reader can refuse the second.
+def combined : Endpoint Nat :=
+  ackAction "update" [] fun peer c => show Flow (Result Nat) from do
+    let balance ← read (ask peer c.self) .fail
+    require (balance ≠ 0)
+    let n ← read ⟨peer,supply,[]⟩ .fail
+    return {state := n}
+
+def schedule : SourcePlan [one .fail,combined] := by
+  infer_read_plan [ask,read]
+
+example : schedule.val = [[balance],[balance,supply]] := rfl
+
+def first : ReadEstimate := ⟨"funds()",[balance],3,5⟩
+def second : ReadEstimate := ⟨"update()",[balance,supply],12,20⟩
+
+example : schedule.aligned (some [first,second]) = true := by decide +kernel
+example : schedule.aligned none = false := rfl
+example : schedule.aligned (some [first]) = false := by decide +kernel
+example : schedule.aligned (some [first,{second with signature := "wrong()"}]) = false := by
+  decide +kernel
+example : schedule.aligned (some [first,{second with methods := [supply,balance]}]) = false := by
+  decide +kernel
+example : schedule.aligned (some [first,{second with methods := [balance,balance,supply]}]) = false := by
+  decide +kernel
+
+-- Strictness alone cannot certify a two- or three-read success path as
+-- having a single fixed schedule.
+example : True := by
+  fail_if_success
+    have : SourcePlan [refresh] := by infer_read_plan [ask,read]
+  trivial
 
 -- Leaving one branch out of the policy, reading a mutable method or
 -- supplying a non-address must all prevent a certificate.
