@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Verify
+import Hence.Core.Exec.Example
 import Hence.Core.Spec.Export
 
 /-! The outer part of a certificate. `core_certificate` proves the guarantee of
@@ -142,10 +143,25 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
       $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),$each⟩))
   liftTermElabM (audit full)
+  -- a guarantee about all histories is empty if no creation succeeds
+  let some x ← P.sample code need | return
+  elabCommand (← `(theorem $(mkIdent (name.getId ++ `example)) : Package.Founded $pkg $init $(quote need)
+      ⟨$(quote x.args),$(quote x.value),$(quote x.time)⟩ := Package.Founded.of_check (by native_decide)))
+  liftTermElabM (audit (full ++ `example))
 
 private def hexOf (bs : EVM.Bytes) : String :=
   let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
   .ofList (bs.flatMap fun b => [digit (b / 16),digit (b % 16)])
+
+/-- The example of a creation that belongs to the certificate `root`, read off its type. -/
+private def founded (root pkg init : Name) (need : Nat) : TermElabM Json := do
+  let some (.thmInfo info) := (← getEnv).checked.get.find? (root ++ `example) | return .null
+  let (``Package.Founded,#[p,i,n,x]) := info.type.getAppFnArgs | throwError "{root ++ `example} is not an example"
+  unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
+    throwError "{root ++ `example} is about another package"
+  audit (root ++ `example)
+  let x ← evalAs Sample (.const ``Sample []) x
+  return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time)]
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
@@ -177,7 +193,7 @@ elab "core_report " name:ident : command => liftTermElabM do
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
-    ("constructor",entry "constructor" need P.spec.creation.body first),("idle",P.idle),
+    ("constructor",entry "constructor" need P.spec.creation.body first),("example",← founded root pkg init need),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
       if bare then entry "receive()" P.bare m.body rs
       else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),

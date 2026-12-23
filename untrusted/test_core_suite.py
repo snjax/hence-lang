@@ -189,6 +189,7 @@ if FAULT == "unbound":
     bound = bound[1:]
 finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.verified",
        histories="transactions" if FAULT == "narrow" else "foreign code at any point",
+       example=None if FAULT == "empty" else dict(arguments=[], value=0, time=0),
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
@@ -398,6 +399,7 @@ class Gate(unittest.TestCase):
             "drops-require": "did not change the code", "expensive": "no gas bound", "cheap": "storage alone costs",
             "extra-revert": "reverts for", "moved": "reports differ", "premise": "has the premises",
             "axiom": "unexpected axioms", "narrow": "covers only these histories: transactions",
+            "empty": "so the theorem may be empty",
             "axiom": "unexpected axioms", "compiled": "not verified with interpreted tactics",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):

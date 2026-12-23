@@ -195,6 +195,20 @@ def packaged(tmp, name):
         yield f"a package of another contract\n    got: {run.stderr or reports}"
 
 
+def empty(tmp):
+    """Every claim holds for a contract that cannot be created. The answer has to say so."""
+    (tmp / "Never.hence").write_text("contract Never {\n  state a: UInt\n  constructor() { require 1 == 2 }\n  external put(n: UInt) { a = n }\n}\n")
+    run = command(sys.executable, ROOT / "scripts/core.py", "build", tmp / "Never.hence", tmp / "Never")
+    if run.returncode or json.loads(run.stdout.splitlines()[-1])["example"] is not None or "the theorem says nothing" not in run.stderr:
+        yield f"a contract that cannot be created\n    got: {run.stderr or run.stdout}"
+        return
+    path = tmp / "Property.hence"
+    path.write_text('import "Never.hence"\nproperty P of Never { a < 5 && a > 5 }\n')
+    run, _ = prove(path, "--package", tmp / "Never")
+    if "the theorem says nothing" not in run.stderr:
+        yield f"a property of a contract that cannot be created\n    got: {run.stderr or run.stdout}"
+
+
 def beside(tmp):
     """The certificate of a contract would not mention a property in its source."""
     path = tmp / "Property.hence"
@@ -229,7 +243,7 @@ def check(case):
 
 def main():
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
-        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (shares,)]
+        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (empty,), (shares,)]
     with ThreadPoolExecutor(WORKERS) as pool:
         failures = [x for found in pool.map(check, cases) for x in found]
     for x in failures:
