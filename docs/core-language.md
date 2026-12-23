@@ -151,7 +151,35 @@ Calls run in the order in which they are written.
 An `endpoint` says what is known about the other contract:
 
 * `endpoint Asset using ERC20`: only the ABI. The contract may do anything, including calling back.
-* `endpoint Asset using ERC20 assumed Name` and `certified Name`: a stated behavior or a verified package. The rules for these two forms are not final.
+* `endpoint Source using Feed certified PriceFeed`: the contract is a verified package of the specification `PriceFeed`. What its invariants say about its answers is proved, not assumed.
+* `endpoint Source using Feed assumed PositivePrice`: you accept a statement about its answers that nobody has proved.
+
+```hence
+interface Feed { view price(): UInt }
+assumption PositivePrice of Feed { price() > 0 }
+
+contract Tickets {
+  endpoint Source using Feed assumed PositivePrice
+  state feed: Source
+  state sold, income: uint256
+  invariant sold <= income
+
+  constructor(source: Source) { feed = source }
+
+  external payable buy(count: UInt) {
+    let price = call feed.price()
+    require paid == count * price
+    sold += count
+    income += paid
+  }
+}
+```
+
+Without the assumption a price of zero would break `sold <= income`, and the build would fail. An assumption can be declared next to an interface or inside a contract. Each of its conditions speaks about one answer. Names in the call stand for its arguments, as in `quote(n) <= 2 * n`. The source is rejected if no answer that fits is found. For a method with arguments this is a search over sample arguments, not a proof.
+
+The certificate lists every assumption it uses, with an example of an answer. From the first answer that breaks one it promises nothing. Everything before that answer stays guaranteed.
+
+The engine does not certify contracts with assumed or certified endpoints yet.
 
 While a call is running, every entry to your contract reverts, views included. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
 

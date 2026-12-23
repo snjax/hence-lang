@@ -191,7 +191,8 @@ inductive Reason where
     depends on it. A proof about several contracts does. -/
 inductive Trust where
   | abi
-  | assumed (name : String)
+  /-- `law` is a condition on the arguments followed by the results. Nobody has proved it. -/
+  | assumed (name : String) (law : Expr)
   | certified (name : String)
   deriving Repr, DecidableEq
 
