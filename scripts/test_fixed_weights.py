@@ -253,6 +253,39 @@ class WeightedDispatch(unittest.TestCase):
                         rest = int(receipt["gasUsed"], 16) - predicted
                         self.assertEqual(common.setdefault(raw, rest), rest, (count, n, raw))
 
+    def test_private_snapshot_order(self):
+        # Replay the race deterministically. A mined receipt can be visible
+        # while the discarded nonce is still reserved by the Anvil pool.
+        with patch.object(sys, "path", [str(ROOT / "experiment/erc20"), *sys.path]):
+            import chain
+        rpc = chain.RPC(0, serial=True)
+        pending = {"result": {"pending": "0x1", "queued": "0x0"}}
+        queued = {"result": {"pending": "0x0", "queued": "0x1"}}
+        idle = {"result": {"pending": "0x0", "queued": "0x0"}}
+        with patch.object(rpc, "request", side_effect=[pending, queued, idle, {"result": True}]) as request:
+            self.assertIs(rpc.call("evm_revert", "0x7"), True)
+            self.assertEqual([(c.args[0]["method"], c.args[0]["params"]) for c in request.call_args_list],
+                             [("txpool_status", ())] * 3 + [("evm_revert", ("0x7",))])
+        # Never ignore stuck transactions, clear them, or retry a failed RPC.
+        with patch.object(rpc, "request", return_value=pending) as request, \
+                patch.object(chain.time, "monotonic", side_effect=[0, 11]):
+            with self.assertRaisesRegex(TimeoutError, "pending"):
+                rpc.call("evm_revert", "0x7")
+            self.assertEqual(request.call_count, 1)
+        with patch.object(rpc, "request", return_value={"error": {"code": -32601}}) as request:
+            with self.assertRaisesRegex(RuntimeError, "txpool_status"):
+                rpc.call("evm_revert", "0x7")
+            self.assertEqual(request.call_count, 1)
+        with patch.object(rpc, "request", return_value={"error": {"code": -32003}}) as request:
+            with self.assertRaisesRegex(RuntimeError, "-32003"):
+                rpc.send({"from": "0x1", "nonce": "0x0"})
+            self.assertEqual(request.call_count, 1)
+        # Other clients may share a node with unrelated transactions.
+        shared = chain.RPC(0)
+        with patch.object(shared, "request", return_value={"result": False}) as request:
+            self.assertIs(shared.call("evm_revert", "0x7"), False)
+            self.assertEqual(request.call_count, 1)
+
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")
     def test_private_node_nonce(self):
         with sandbox() as (rpc, isolated, _):
@@ -276,6 +309,13 @@ class WeightedDispatch(unittest.TestCase):
                 check("0x1", explicit=True)
                 rpc.call("anvil_setNonce", sender, "0x8")
                 check("0x8")
+            # Alternate different transactions with the same restored
+            # nonce. The receipt and the charged gas must belong to this run.
+            for data, gas in (("0x", 21000), ("0x01", 21016)) * 4:
+                with isolated(rpc):
+                    receipt = rpc.send(dict(tx, data=data))
+                    self.assertEqual((receipt["blockNumber"], int(receipt["gasUsed"], 16)), ("0x1", gas))
+                self.assertEqual(rpc.call("txpool_status"), {"pending": "0x0", "queued": "0x0"})
             check("0x0")
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")

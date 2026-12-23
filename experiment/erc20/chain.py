@@ -19,7 +19,22 @@ class RPC:
         self.conn.request("POST", "/", json.dumps(args), {"Content-Type": "application/json"})
         return json.loads(self.conn.getresponse().read())
 
+    def _wait_for_empty_pool(self):
+        # Anvil 1.4.4 can publish a receipt before retiring the transaction
+        # from its pool. A snapshot restores the nonce, but not the pool.
+        # Only our single-writer, automining test node must become idle.
+        deadline = time.monotonic() + 10
+        while True:
+            status = self.call("txpool_status")
+            if int(status["pending"], 16) == int(status["queued"], 16) == 0:
+                return
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Anvil transaction pool before evm_revert: {status}")
+            time.sleep(0.001)
+
     def call(self, method, *params):
+        if self.serial and method == "evm_revert":
+            self._wait_for_empty_pool()
         res = self.request(dict(id=1, jsonrpc="2.0", method=method, params=params))
         if "error" in res:
             raise RuntimeError((method, res["error"]))
