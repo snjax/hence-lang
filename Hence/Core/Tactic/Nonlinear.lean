@@ -49,6 +49,26 @@ theorem difference' (a b c : Nat) : a*c ≤ (a-b+b)*c := Nat.mul_le_mul_right c 
 theorem remainder (a b : Nat) : a/b*b + a%b = a := by rw [Nat.mul_comm]; exact Nat.div_add_mod a b
 theorem remainder_lt (a b : Nat) (pos : 0 < b) : a%b+1 ≤ b := Nat.mod_lt a pos
 
+/-- A product with a bounded sum is largest in the middle, so a large product has a large sum. -/
+theorem sum_of_product {x y n t : Nat} (h : n ≤ x*y) (e : Nat.blt (t*t) (4*n) = true) : t+1 ≤ x+y := by
+  have e : t*t < 4*n := Nat.le_of_ble_eq_true e
+  have key : 4*(x*y) ≤ (x+y)*(x+y) := by
+    rcases Nat.le_total x y with l | l
+    · obtain ⟨d,rfl⟩ := Nat.exists_eq_add_of_le l
+      grind
+    · obtain ⟨d,rfl⟩ := Nat.exists_eq_add_of_le l
+      grind
+  refine Nat.lt_of_not_le fun small => ?_
+  have := Nat.mul_le_mul small small
+  omega
+
+/-- The largest number whose square is at most `n`. -/
+def root (n : Nat) : Nat := Id.run do
+  let mut r := 0
+  for i in (List.range (n.log2/2+1)).reverse do
+    if (r+2^i)*(r+2^i) ≤ n then r := r+2^i
+  return r
+
 /-- Cofactors of each atom in the monomials of a sum. -/
 private def cofactors (as : Array Expr) (p : Mono.P) : Array (Expr × Expr) := Id.run do
   let mut out := #[]
@@ -84,8 +104,19 @@ def knownLe (a b : Expr) : M (Option Expr) := do
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
 def consequences (level : Nat) : M (Array Expr) := do
   let mut types := #[]
-  for f in ← useful do types := types.push (← inferType f)
   let mut out : Array Expr := #[]
+  for f in ← useful do
+    let t ← inferType f
+    types := types.push t
+    -- Read off the fact itself: a table of bounds knows a product only in one order of its factors.
+    let low := match rel? t ``LE.le, rel? t ``LT.lt with
+      | some (n,m), _ => (lit? n).map (·,m)
+      | _, some (n,m) => (lit? n).map (·+1,m)
+      | _, _ => none
+    if let some (n,m) := low then
+      if let some (x,y) := bin? m ``HMul.hMul then
+        if 4 < n && (lit? x).isNone && (lit? y).isNone then
+          out := out.push (C ``sum_of_product #[x,y,L n,L (root (4*n-1)),f,yes])
   let mut atoms := (← get).atoms
   let mut pairs : Array (Expr × Expr) := #[]
   let mut seen : ExprSet := {}
