@@ -2,10 +2,11 @@ import Hence.Core.Spec.Meaning
 import Hence.Core.Spec.Check
 
 /-!
-Every reason a method has to revert, implicit ones included.
-`Hence.Core.Spec.Explained` proves that the list is complete. It is not minimal:
-a condition is left out only if types, bounds or an earlier condition of the
-same method exclude it. Running out of gas is not listed.
+Every reason a method has to revert, implicit ones included. There are two lists.
+`Spec.reverts` leaves out what types and earlier conditions of the same method
+exclude. `Spec.remaining` also uses the invariants and that every entry fits into
+one word. `Explained` and `Remaining` prove that both are complete. They are not
+minimal. Running out of gas is not listed.
 -/
 namespace Hence.Core.Spec
 
@@ -80,8 +81,8 @@ def Expr.upper (b : Caps) (k : List (Option Nat)) : Expr → Option Nat
   | .ctx a => some a.limit
   | .read t keys => b t (uppers b k keys)
   | .op o x y => match o, x.upper b k, y.upper b k with
-    | .add, some a, some b => some (a + b)
-    | .mul, some a, some b => some (a * b)
+    | .add, some a, some b => some (a + b - 1)
+    | .mul, some a, some b => some ((a-1) * (b-1) + 1)
     | .sub, a, _ | .div, a, _ | .mod, a, _ => a
     | .eq, _, _ | .lt, _, _ | .le, _, _ => some 2
     | _, _, _ => none
@@ -608,6 +609,6 @@ def Spec.remaining (p : Spec) : List (String × List Spec.Revert) :=
   p.table (fun _ => ⟨.words p,false⟩) (.stored p)
 
 def Spec.explain (p : Spec) (place : Nat → String := fun n => s!"line {n}") : List String :=
-  p.reverts.flatMap fun (title,rs) => s!"{title} reverts if" :: (rs.map ("  " ++ ·.print p place)).eraseDups
+  p.remaining.flatMap fun (title,rs) => s!"{title} reverts if" :: (rs.map ("  " ++ ·.print p place)).eraseDups
 
 end Hence.Core

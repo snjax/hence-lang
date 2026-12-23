@@ -376,7 +376,7 @@ theorem upper_sound {s : State} {env : List Nat} {k : List (Option Nat)} (real :
           have hy := hy _ uy
           simp only [Op.apply,Option.some.injEq] at h
           subst h hm
-          first | omega | exact Nat.mul_lt_mul_of_lt_of_lt hx hy
+          first | omega | exact Nat.lt_succ_of_le (Nat.mul_le_mul (Nat.le_pred_of_lt hx) (Nat.le_pred_of_lt hy))
         | sub | div | mod =>
           have hx := hx m (by simpa using hm)
           simp only [Op.apply] at h
@@ -752,6 +752,7 @@ theorem Fits.single {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {caus
 
 /- ### Values that do not fit -/
 
+set_option exponentiation.threshold 512 in
 theorem Slot.accepts_iff (s : Slot) (v : Nat) : s.accepts v = true ↔ Below s.limit v := by
   have carry : s.wire.carries v = true ↔ Below s.wire.limit v := by
     unfold Wire.carries Wire.limit Below
