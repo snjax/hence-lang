@@ -7,10 +7,12 @@ namespace Hence.Core.Exec
 open EVM
 
 /-- How a contract closes itself while it calls others: its lock, and the
-values of the lock that leave some methods open. -/
+values of the lock that leave some methods open. `kids` are the contracts that
+it may create, with their initcode. -/
 structure Outside where
   guard : Option Nat
   windows : List (Nat × List String)
+  kids : List (String × Bytes) := []
   deriving DecidableEq, Repr
 
 structure Code where
@@ -20,6 +22,8 @@ structure Code where
   outside : Option Outside := none
   /-- The heads of loops. A wrong list makes the code impossible to follow. -/
   cuts : List Cut := []
+  /-- Nothing follows the bytes, so the code knows its own length. -/
+  whole : Bool := false
 
 namespace Code
 
@@ -37,6 +41,7 @@ structure For (c : Code) (image : Bytes) : Prop where
   at_ : ∀ {i : Nat} {b : UInt8}, c.bytes[i]? = some b → image[i]? = some b
   push : ∀ {k w : Nat}, k+w ≤ c.bytes.size → read w (image.drop k) = c.fetch k w
   dest : ∀ {d : Nat}, c.jumps d = true → d ∈ jumpdests image
+  size : c.whole = true → image.length = c.bytes.size
 
 private theorem read_take' (n : Nat) (bs : Bytes) : read n (bs.take n) = read n bs := by
   induction n generalizing bs with
@@ -99,9 +104,17 @@ theorem ofBytes_for (bs tail : Bytes) : (ofBytes bs).For (bs ++ tail) where
   dest := by
     intro d h
     exact jumpdests_append _ _ (table_mem _ _ h)
+  size := nofun
 
 theorem ofBytes_self (bs : Bytes) : (ofBytes bs).For bs := by
   simpa using ofBytes_for bs []
+
+/-- The same bytes as a complete image. -/
+def ofWhole (bs : Bytes) : Code := {ofBytes bs with whole := true}
+
+theorem ofWhole_self (bs : Bytes) : (ofWhole bs).For bs :=
+  have h := ofBytes_self bs
+  ⟨h.at_,h.push,h.dest,fun _ => List.size_toArray.symm⟩
 
 def facing (c : Code) (o : Outside) : Code := {c with outside := some o}
 
@@ -110,10 +123,10 @@ def cutAt (c : Code) (pc : Nat) : Option Cut := c.cuts.find? (·.pc = pc)
 def cutting (c : Code) (cuts : List Cut) : Code := {c with cuts}
 
 theorem For.cutting {c : Code} {bs : Bytes} (h : c.For bs) (cuts : List Cut) : (c.cutting cuts).For bs :=
-  ⟨h.at_,h.push,h.dest⟩
+  ⟨h.at_,h.push,h.dest,h.size⟩
 
 theorem For.facing {c : Code} {bs : Bytes} (h : c.For bs) (o : Outside) : (c.facing o).For bs :=
-  ⟨h.at_,h.push,h.dest⟩
+  ⟨h.at_,h.push,h.dest,h.size⟩
 
 end Code
 end Hence.Core.Exec

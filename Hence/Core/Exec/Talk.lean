@@ -18,6 +18,15 @@ instance {outs : List Slot} : (r : Reply) → Decidable (r.Ok outs)
   | .failed => .isFalse id
   | .returned rs => inferInstanceAs (Decidable (accepts outs rs = true))
 
+/-- A creation answered with an address. -/
+def Reply.Born : Reply → Prop
+  | .returned [a] => a < 2^160
+  | _ => False
+
+instance : (r : Reply) → Decidable r.Born
+  | .returned [a] => inferInstanceAs (Decidable (a < 2^160))
+  | .failed | .returned [] | .returned (_ :: _ :: _) => .isFalse id
+
 def Reply.nth : Reply → Nat → Nat
   | .failed, _ => 0
   | .returned rs, i => rs.getD i 0
@@ -67,6 +76,37 @@ private theorem accepts_length {outs : List Slot} {rs : List Nat} (h : accepts o
           · rw [ite_eq_left (fun h => hv h.2),ite_eq_left hi,ite_eq_right hv]
         · rw [ite_eq_left (fun h => hi h.1),ite_eq_right hi]
 
+/-- The new address is the only result. A creation may fail for any reason. -/
+@[core_flow] theorem step_create (name : String) (ins : List Slot) (es : List Expr) (value : Expr) :
+    (Step.create name ins es value).run p first c f next =
+      given (f.evalAll c es) (.fail .empty) fun vs => given (f.eval c value) (.fail .empty) fun v =>
+        if accepts ins vs then
+          if v < 2^256 then
+            .call (.create name ins vs v) none fun _ r =>
+              if r.Born then next (f.bind [r.nth 0]) else .fail .empty
+          else .fail .empty
+        else .fail .empty := by
+  unfold Step.run; dsimp only
+  cases f.evalAll c es with
+  | none => rfl
+  | some vs => cases f.eval c value with
+    | none => rfl
+    | some v =>
+      dsimp only [given]
+      by_cases hi : accepts ins vs = true
+      · by_cases hv : v < 2^256
+        · rw [ite_eq_right (not_not_intro ⟨hi,hv⟩),ite_eq_left hi,ite_eq_left hv]
+          congr 1
+          funext _ r
+          match r with
+          | .failed | .returned [] | .returned (_ :: _ :: _) => exact (ite_eq_right id).symm
+          | .returned [a] =>
+            by_cases lt : a < 2^160
+            · exact (ite_eq_left lt).trans (ite_eq_left (show (Reply.returned [a]).Born from lt)).symm
+            · exact (ite_eq_right lt).trans (ite_eq_right (show ¬ (Reply.returned [a]).Born from lt)).symm
+        · rw [ite_eq_left (fun h => hv h.2),ite_eq_left hi,ite_eq_right hv]
+      · rw [ite_eq_left (fun h => hi h.1),ite_eq_right hi]
+
 @[core_flow] theorem step_send (target value : Expr) :
     (Step.send target value).run p first c f next =
       given (f.eval c target) (.fail .empty) fun a => given (f.eval c value) (.fail .empty) fun v =>
@@ -102,7 +142,7 @@ open Classical in
 noncomputable def play (s : State) : List Heard → Flow → Flow
   | [], f => f
   | x :: xs, .call q none k =>
-    if Abi.sent q = some x.asks then play s xs (k s (x.reply q)) else .stuck
+    if x.Meets q then play s xs (k s (x.reply q)) else .stuck
   | _ :: _, .fail why => .fail why
   | _ :: _, _ => .stuck
 
@@ -152,6 +192,32 @@ theorem play_ite {q : Prop} [Decidable q] {a b : Flow} :
 
 theorem play_named {v : Nat} {k : Nat → Flow} : play s xs (Spec.named v k) = Spec.named v fun v => play s xs (k v) := rfl
 
+theorem meets {a : World.Kind × Nat × Bytes} {ok code : Nat} {data : Bytes} {q : Request}
+    (h : ∀ name ins args v, q ≠ .create name ins args v) {b : World.Kind × Nat × Bytes} (sent : Abi.sent q = some b) :
+    (⟨a,ok,code,data,none⟩ : Heard).Meets q ↔ Agreed a b := by
+  have : (⟨a,ok,code,data,none⟩ : Heard).Meets q ↔ Abi.sent q = some a := by
+    cases q with
+    | create name ins args v => exact absurd rfl (h name ins args v)
+    | call | send => exact ⟨fun x => x.2,fun x => ⟨rfl,x⟩⟩
+  rw [this,sent]
+  exact ⟨fun x => (Option.some.inj x).symm,fun x => congrArg some (Eq.symm x)⟩
+
+/-- The created package is the one that the specification names. -/
+theorem play_create {v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String} {ins : List Slot}
+    {args : List Nat} {k : State → Reply → Flow} :
+    play s (⟨a,ok,code,data,some name⟩ :: xs) (.call (.create name ins args v) none k) =
+      open Classical in if Agreed a (.call v,0,Abi.encode ins args) then
+        if ok = 0 then play s xs (k s .failed) else play s xs (k s (.returned [ok]))
+      else .stuck := by
+  rw [play]
+  have : (⟨a,ok,code,data,some name⟩ : Heard).Meets (.create name ins args v) ↔ Agreed a (.call v,0,Abi.encode ins args) :=
+    ⟨fun x => x.2,fun x => ⟨rfl,x⟩⟩
+  by_cases h : Agreed a (.call v,0,Abi.encode ins args)
+  · rw [ite_eq_left (this.mpr h),ite_eq_left h]
+    unfold Heard.reply; dsimp only
+    split <;> rfl
+  · rw [ite_eq_right (fun e => h (this.mp e)),ite_eq_right h]
+
 /-- The answers wait until the number is chosen. -/
 theorem play_choice {c : Choice} {P : Nat → Prop} {k : Nat → Flow} :
     play s xs (Spec.choice c P k) = Spec.choice c P fun n => play s xs (k n) := by
@@ -163,16 +229,17 @@ theorem play_choice {c : Choice} {P : Nat → Prop} {k : Nat → Flow} :
     · exact play_fail
 
 theorem play_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
-    play s (⟨a,ok,code,data⟩ :: xs) (.call (.send t v) none k) =
+    play s (⟨a,ok,code,data,none⟩ :: xs) (.call (.send t v) none k) =
       open Classical in if Agreed a (.call v,t,[]) then
         if ok = 0 then play s xs (k s .failed) else play s xs (k s (.returned []))
       else .stuck := by
-  rw [play,show Abi.sent (.send t v) = some (.call v,t,[]) from rfl]
+  rw [play]
+  have same := meets (a := a) (ok := ok) (code := code) (data := data) (q := .send t v) nofun rfl
   by_cases h : Agreed a (.call v,t,[])
-  · rw [ite_eq_left (congrArg some (Eq.symm h)),ite_eq_left h]
+  · rw [ite_eq_left (same.mpr h),ite_eq_left h]
     unfold Heard.reply; dsimp only
     split <;> rfl
-  · rw [ite_eq_right (fun e => h (Option.some.inj e).symm),ite_eq_right h]
+  · rw [ite_eq_right (fun e => h (same.mp e)),ite_eq_right h]
 
 theorem play_no {outs : List Slot} {k : Reply → Flow} :
     play s xs (if Reply.failed.Ok outs then k .failed else .fail .empty) = .fail .empty :=
@@ -187,7 +254,7 @@ theorem play_yes {outs : List Slot} {k : Reply → Flow} {rs : List Nat} :
 theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String}
     {ins outs : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {k : Reply → Flow}
     (strict : outs.map (·.wire) ≠ [.ack]) :
-    play s (⟨a,ok,code,data⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay⟩ args trust) none
+    play s (⟨a,ok,code,data,none⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay⟩ args trust) none
       fun _ r => if r.Ok outs then k r else .fail .empty) =
       open Classical in if Agreed a (if view then .staticCall else .call v,t,
           EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) then
@@ -198,11 +265,13 @@ theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
           play s xs (k (.returned (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i))))))
         else .fail .empty
       else .stuck := by
-  rw [play,show Abi.sent (.call t v _ args trust) = some (if view then .staticCall else .call v,t,
-      EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) from rfl]
+  rw [play]
+  have same := meets (a := a) (ok := ok) (code := code) (data := data) (q := .call t v ⟨name,ins,outs,view,pay⟩ args trust)
+    nofun (b := (if view then .staticCall else .call v,t,
+      EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)) rfl
   by_cases h : Agreed a (if view then .staticCall else .call v,t,
       EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)
-  · rw [ite_eq_left (congrArg some (Eq.symm h)),ite_eq_left h]
+  · rw [ite_eq_left (same.mpr h),ite_eq_left h]
     generalize e : Heard.reply _ _ = r
     unfold Heard.reply at e; dsimp only at e
     have empty : data = [] ↔ data.length = 0 := List.length_eq_zero_iff.symm
@@ -223,12 +292,12 @@ theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
     · rw [ite_eq_right l] at e
       change Reply.returned _ = r at e; subst e
       exact play_yes.trans (ite_eq_right l).symm
-  · rw [ite_eq_right (fun e => h (Option.some.inj e).symm),ite_eq_right h]
+  · rw [ite_eq_right (fun e => h (same.mp e)),ite_eq_right h]
 
 /-- An acknowledgement may be missing if there is code. -/
 theorem play_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name out : String}
     {ty : Ty} {ins : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {k : Reply → Flow} :
-    play s (⟨a,ok,code,data⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust) none
+    play s (⟨a,ok,code,data,none⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust) none
       fun _ r => if r.Ok [⟨out,ty,.ack,none⟩] then k r else .fail .empty) =
       open Classical in if Agreed a (if view then .staticCall else .call v,t,
           EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) then
@@ -239,11 +308,13 @@ theorem play_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : By
           play s xs (k (.returned [if data.length = 0 then 1 else read 32 data]))
         else .fail .empty
       else .stuck := by
-  rw [play,show Abi.sent (.call t v _ args trust) = some (if view then .staticCall else .call v,t,
-      EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) from rfl]
+  rw [play]
+  have same := meets (a := a) (ok := ok) (code := code) (data := data) (q := .call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust)
+    nofun (b := (if view then .staticCall else .call v,t,
+      EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)) rfl
   by_cases h : Agreed a (if view then .staticCall else .call v,t,
       EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)
-  · rw [ite_eq_left (congrArg some (Eq.symm h)),ite_eq_left h]
+  · rw [ite_eq_left (same.mpr h),ite_eq_left h]
     generalize e : Heard.reply _ _ = r
     unfold Heard.reply at e; dsimp only at e
     have empty : data = [] ↔ data.length = 0 := List.length_eq_zero_iff.symm
@@ -277,8 +348,10 @@ theorem play_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : By
     · rw [ite_eq_right l] at e
       change Reply.returned _ = r at e; subst e
       exact play_yes.trans (ite_eq_right (fun x => l x.2)).symm
-  · rw [ite_eq_right (fun e => h (Option.some.inj e).symm),ite_eq_right h]
+  · rw [ite_eq_right (fun e => h (same.mp e)),ite_eq_right h]
 
+theorem born_failed : Reply.failed.Born = False := rfl
+theorem born_returned {a : Nat} : (Reply.returned [a]).Born = (a < 2^160) := rfl
 theorem nth_returned {rs : List Nat} {i : Nat} : (Reply.returned rs).nth i = rs.getD i 0 := rfl
 theorem returned_failed {rs : List Nat} : (Reply.returned rs = .failed) = False := by simp
 
