@@ -591,7 +591,7 @@ class Stock:
                 if key:
                     site = self.sites.setdefault(key, Site(bounds=bounds))
                     site.count += 1
-                    site.size = max(site.size, nodes(p.out)-before)
+                    site.size = max(site.size, nodes(p.out)-before+self.pending(p, r.values or []))
                     site.bounds = [(min(a, c), max(b, d)) for (a, b), (c, d) in zip(site.bounds, bounds)]
             elif op == "return":
                 values = [self.eval(p, st, v) for v in s["values"]]
@@ -611,6 +611,23 @@ class Stock:
             self.finish(p, st, [])
             return None
         return Result()
+
+    def pending(self, p, values):
+        """Nodes that it still takes to compute these values, for the pass that counts.
+
+        They are emitted for a trial, and nothing of it stays.
+        """
+        if self.plan is not None:
+            return 0
+        kept = dict(self.uses), dict(self.solvers), dict(self.functions), list(self.notes), self.count
+        q = Path(self, p)
+        try:
+            for v in values:
+                q.words(v)
+        except IRError:
+            q.out = []      # a value that nobody uses may be too wide for the code
+        self.uses, self.solvers, self.functions, self.notes, self.count = kept
+        return nodes(q.out)
 
     def harmless(self, p, st, e):
         """The value of an expression, or None if it could be undefined."""

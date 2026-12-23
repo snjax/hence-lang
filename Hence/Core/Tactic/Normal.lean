@@ -60,6 +60,24 @@ partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   return none
 
+/-- `x%m = x'%m` where factors `a+m-b` with `b ≤ a` have become `a-b`. The reduction of such a difference is
+dropped under an outer one, so the rule for `(a+m-b)%m` does not see it in a product. -/
+partial def borrowless (m x : Expr) (factor := false) : M (Option (Expr × Expr)) := do
+  let refl (x : Expr) := mkEqRefl (mkNatMod x m)
+  for (op,rule,mk,factor) in [(``HAdd.hAdd,``mod_add,mkNatAdd,false),(``HMul.hMul,``mod_mul,mkNatMul,true)] do
+    if let some (a,b) := bin? x op then
+      let (p,q) := (← borrowless m a factor,← borrowless m b factor)
+      if p.isNone && q.isNone then return none
+      let (a',p) ← match p with | some r => pure r | none => pure (a,← refl a)
+      let (b',q) ← match q with | some r => pure r | none => pure (b,← refl b)
+      return some (mk a' b',C rule #[m,a,b,a',b',p,q])
+  unless factor do return none
+  let some (y,b) := bin? x ``HSub.hSub | return none
+  let some (a,w) := bin? y ``HAdd.hAdd | return none
+  unless w == m do return none
+  let some le ← proveLe b a | return none
+  return some (mkNatSub a b,C ``wrap_sub #[m,a,b,le])
+
 /-- `a*b%m = n%m` for equal polynomials, also when one side is already free of inner
 reductions. -/
 private def sameLow (m a b n : Expr) : MetaM (Option Expr) := do
@@ -183,6 +201,21 @@ def quotientOf (A m : Expr) : Expr × Option Expr := Id.run do
       return (mkNatDiv W n,some (C ``quotient_twice #[W,k,m,n,yes]))
   return (mkNatDiv A m,none)
 
+/-- The quotient `A/m` as the terms `rest` write it, with a proof that it is `A/m` if they differ. A sum of
+powers stands expanded in a remainder and as a product in a quotient. -/
+private def highPart (A m : Expr) (rest : Array Expr) : MetaM (Expr × Option Expr) := do
+  let r := quotientOf A m
+  if r.2.isSome then return r
+  let as ← rest.foldlM (fun (as : Array Expr) t => return as ++ (← Mono.atomsOf t)) #[]
+  if as.contains r.1 then return r
+  for q in as do
+    let some (B,k) := bin? q ``HDiv.hDiv | continue
+    unless k == m do continue
+    let some h ← Mono.equal? B A | continue
+    let half := .lam `n (mkConst ``Nat) (mkNatDiv (.bvar 0) m) .default
+    return (q,some (← mkExpectedTypeHint (← mkCongrArg half h) (mkNatEq q r.1)))
+  return r
+
 /-- `(… + A%m*w)/m + A/m*w` is `(… + A*w)/m`: the parts of a number meet again. -/
 def recompose (e : Expr) : M (Option Simp.Result) := do
   let S := summands e
@@ -211,7 +244,7 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
       let mut e := e
       let mut start := none
       let mut rest := rest
-      if let (Q',some h) := quotientOf A m then
+      if let (Q',some h) ← highPart A m rest then
         let e' := Mono.swap Q' Q e
         if e' != e then
           start := some (← mkCongrArg (.lam `n (mkConst ``Nat) (Mono.swap Q' (.bvar 0) e) .default) h)
@@ -324,6 +357,28 @@ def carry (e : Expr) : M (Option Simp.Result) := do
   let r := mkNatDiv t m
   done r (← mkExpectedTypeHint (C ``carry_code #[m,s,a,b,x,h,ha,hb,which]) (mkNatEq e r))
 
+/-- `S = A+B` for a number in limbs. For `S = c*R/m` and `B = c*(R/m)` it is `A = c*(R%m)/m`, and for
+`S = (C+R)/m` and `B = R/m` it is `A = (C + R%m)/m`. -/
+def highRest? (S B m : Expr) : M (Option (Expr × Expr)) := do
+  let some (N,k) := bin? S ``HDiv.hDiv | return none
+  unless k == m && (lit? m).any (0 < ·) do return none
+  if let some (R,k) := bin? B ``HDiv.hDiv then
+    if k == m then
+      if let some C' ← Mono.minus? N R then
+        if let some h ← Mono.equal? N (mkNatAdd C' R) then
+          return some (mkNatDiv (mkNatAdd C' (mkNatMod R m)) m,C ``sum_high #[m,N,R,C',C ``lit_lt #[L 0,m,yes],h])
+  let (p,as) ← (Mono.reify B).run (← get).atoms
+  modify ({· with atoms := as})
+  let p := p.norm
+  for i in [0:as.size] do
+    let some (R,k) := bin? as[i]! ``HDiv.hDiv | continue
+    unless k == m && !p.isEmpty && p.all (·.2.contains i) do continue
+    let c := Mono.build as (p.map fun (k,l) => (k,l.erase i))
+    let some hN ← Mono.equal? N (mkNatMul c R) | continue
+    let some hB ← Mono.equal? B (mkNatMul c as[i]!) | continue
+    return some (mkNatDiv (mkNatMul c (mkNatMod R m)) m,C ``product_high #[m,N,B,c,R,C ``lit_lt #[L 0,m,yes],hN,hB])
+  return none
+
 /-- `R` with `X = m*B + R` where `B` has quotients by `m`: each quotient `Y/m` stands for a part `Y`
 of `X`, and its remainder is a part of `R`. -/
 def upperParts (X B m : Expr) : M (Option (Expr × Expr)) := do
@@ -431,7 +486,12 @@ def carryOf (e u v : Expr) : M (Option Simp.Result) := do
         let some lt ← under v m | return none
         let r := mkNatDiv X K
         return ← done r (← mkExpectedTypeHint (C ``carry_last #[m,K,X,v,R,C ``lit_lt #[L 0,m,yes],yes,h,small,lt]) (mkNatEq e r))
-  let some A ← Mono.minus? S (part.getD v) | return none
+  let some A ← Mono.minus? S (part.getD v) | do
+    -- The sum is the high part of a longer number: the carry between the upper two of its three words.
+    let some B := part | return none
+    let some (A,h) ← highRest? S B m | return none
+    let r := mkNatDiv (mkNatAdd (mkNatMod A m) v) m
+    return ← done r (← mkExpectedTypeHint (C ``carry_low #[m,S,A,B,C ``lit_lt #[L 0,m,yes],h]) (mkNatEq e r))
   if (lit? A) == some 0 then return none
   let r := mkNatDiv (mkNatAdd (mkNatMod A m) v) m
   match part with
@@ -606,6 +666,12 @@ def step (e : Expr) : M (Option Simp.Result) := do
                 (C ``word_sub_lit #[m,a,k,C ``Nat.le_of_ble_eq_true #[k,m,yes],
                   ← mkExpectedTypeHint le (mkNatLE (mkNatSub m k) a),lt]) (mkNatEq e (mkNatSub a b)))
     if let some (y,b) := bin? x ``HSub.hSub then
+      -- A literal less a number: `a+N` has become one literal.
+      if let some K := lit? y then
+        if N ≤ K && K-N < N then
+          let a := L (K-N)
+          if let some le ← proveLe b a then
+            return ← done (mkNatSub a b) (C ``word_sub_from #[m,y,a,b,yes,le,C ``lit_lt #[a,m,yes]])
       if let some (a,w) := bin? y ``HAdd.hAdd then
         if lit? w == some N then return ← wordDifference e a b m
         if lit? a == some N then
@@ -616,6 +682,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
           return ← done r.expr (← mkEqTrans p (← r.getProof))
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
+    if let some (x',pf) ← borrowless m x then return ← done (mkNatMod x' m) pf
     if let some lt ← proveLt x m then
       noteBound x m lt
       return ← done x (C ``word_small #[m,x,lt])
@@ -697,6 +764,19 @@ def step (e : Expr) : M (Option Simp.Result) := do
             let r := mkNatAdd x y
             return ← done r (← mkExpectedTypeHint
               (C n #[x,z,L s,L t,yes,h,C ``lt_of_hi #[L (2^t),y,L Y,q,yes]]) (mkNatEq e r))
+    for (x,y,flip) in [(a,b,false),(b,a,true)] do
+      -- `x ||| 2^s*z%2^k` with `x < 2^s`: the parts have no bit in common
+      let some (p,m) := bin? y ``HMod.hMod | continue
+      let some k := (lit? m).bind two | continue
+      let some (u,v) := bin? p ``HMul.hMul | continue
+      let (z,q,n) := if (lit? u).isSome then (v,u,``or_shifted) else (u,v,``or_shifted')
+      let some s := (lit? q).bind two | continue
+      unless s ≤ k do continue
+      let some lt ← under x (L (2^s)) | continue
+      let r := mkNatAdd x y
+      let pf := C n #[x,z,L s,L k,C ``Nat.le_of_ble_eq_true #[L s,L k,yes],lt]
+      let pf ← if flip then mkEqTrans (C ``Nat.or_comm #[a,b]) (← mkExpectedTypeHint pf (mkNatEq (← mkAppM ``HOr.hOr #[x,y]) r)) else pure pf
+      return ← done r (← mkExpectedTypeHint pf (mkNatEq e r))
     return none
   if let .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b := e then
     if t.isConstOf ``Nat then
@@ -775,7 +855,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
   return none
 where
   /-- Only bounds and table look-ups: comparisons occur in every fact. -/
-  proveLeCheap (a b : Expr) : M (Option Expr) := quickLe a b 1
+  proveLeCheap (a b : Expr) : M (Option Expr) := do
+    if let some p ← quickLe a b 1 then return some p
+    partsLe a b
   overflow (s x : Expr) (n n' : Name) : M (Option Simp.Result) := do
     let some (y,m) := bin? s ``HMod.hMod | return none
     if (lit? m).isNone then return none

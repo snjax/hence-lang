@@ -1,4 +1,6 @@
 import Hence.Core.Tactic.Refute
+import Hence.Core.Tactic.Condense
+import Hence.Core.Tactic.Seal
 
 /-!
 `core_arith` closes conditions over words from the local context. An open condition is reported
@@ -19,6 +21,17 @@ private def values (e : Refute.Example) : MetaM MessageData := do
   let list ← e.values.toList.mapM fun (a,n) => return m!"{← ppExpr a} = {Refute.show? n}"
   let note := if e.sampled then m!"\n(a quantified fact was tested on samples only)" else m!""
   return m!"{MessageData.joinSep list ", "}{note}"
+
+/-- Whether a proof of `g` is found. On failure the state is unchanged and nothing says why: a selection
+of the facts may well have a counterexample that the others exclude, so none is searched for. `again` as
+for `prove`. -/
+def closes (g : MVarId) (splits : Nat := 4) (again := true) : MetaM Bool := do
+  let saved ← saveState
+  let done ← try pure (← prove g splits again).isNone catch e => do
+    if e.isInterrupt then throw e
+    pure false
+  unless done do saved.restore
+  return done
 
 /-- Tries to prove `g`. On failure the metavariable context is unchanged. -/
 def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do

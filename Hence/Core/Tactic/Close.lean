@@ -242,11 +242,21 @@ def normalize (e : Expr) : M Simp.Result := fun ref => normalizeWith ref e
 
 /-! ### Facts -/
 
-/-- A condition inside a flag or a conditional value, without conditions of its own. -/
+/-- The first simple statement of a condition. Without it the case `¬(p ∧ q)` would decide neither part. -/
+partial def firstAtom (p : Expr) : Expr :=
+  match p with
+  | .app (.app (.const ``And _) a) _ => firstAtom a
+  | .app (.app (.const ``Or _) a) _ => firstAtom a
+  | .app (.const ``Not _) a => firstAtom a
+  | _ => p
+
+/-- A simple condition inside a flag or a conditional value, without conditions of its own. The outer ones come
+first: with them the inner ones disappear or remain in one case only. -/
 partial def condition? (e : Expr) : Option Expr := Id.run do
-  let isCond (e : Expr) := e.isAppOfArity ``EVM.flag 2 || e.isAppOfArity ``ite 5
-  let found := (heads isCond e).toArray.map fun c => if c.isAppOf ``ite then c.getArg! 1 else c.getArg! 0
-  return found.find? fun p => (heads isCond p).isEmpty
+  let isCond (e : Expr) := (e.isAppOfArity ``EVM.flag 2 || e.isAppOfArity ``ite 5) && !e.hasLooseBVars
+  let some c := e.find? isCond | return none
+  let c := if c.isAppOf ``ite then c.getArg! 1 else c.getArg! 0
+  return some ((condition? c).getD (firstAtom c))
 
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
@@ -340,7 +350,8 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   set {s.withoutProofs with facts := s.facts.filter (· != f)}
   rebuild
   let a ← k
-  set s
+  let failed := (← get).failed
+  set {s with failed}
   return a
 
 /-- An integer combination: atoms with their factors, and the constant. -/
@@ -632,14 +643,15 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
     let fits := if max then y == x else mkNatAdd y (L 1) == x
     if fits && !known then
       let q ← mkFreshExprSyntheticOpaqueMVar (Q.beta #[y])
-      if ← quickly (return (← solve q.mvarId! 1).isNone) then
+      -- its condition can depend on the same cases as the goal
+      if ← quickly (return (← solve q.mvarId! (Nat.max 1 splits)).isNone) then
         let m ← mkAppM ``Math.Top.max #[h,← instantiateMVars q]
         if max then modify fun s => {s with optima := s.optima.push (true,Q,y,m)}
         else
           let ok ← quickly do
             let some gs ← applyTo g ``Math.Newton.least_of m | return false
             for g in gs do
-              unless (← solve g 1).isNone do return false
+              unless (← solve g (Nat.max 1 splits)).isNone do return false
             return true
           if ok then return none
   for (max',Q,y,h) in (← get).optima do
@@ -691,13 +703,15 @@ partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
+    if let some p ← partsLe a b then g.assign p; return none
     if let some p ← known? a b then g.assign p; return none
   if let some (a,b) := rel? t ``LT.lt then
     if let some p ← known? (mkNatAdd a (L 1)) b then g.assign (← mkExpectedTypeHint p t); return none
   if let some (t',h) ← aligned t then
     let g' ← mkFreshExprSyntheticOpaqueMVar t'
     g.assign (← mkEqMPR h g')
-    return ← solve g'.mvarId! splits
+    -- The normal form of the goal could undo this, and then it would never end.
+    return ← close g'.mvarId! t' splits
   if let some r ← expanded t then g.assign r; return none
   if let some r ← byFactor t then g.assign r; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
@@ -710,23 +724,30 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if ← quickly (contradictionOf g 0) then return none
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
-  if splits > 0 then
+  if splits > 0 || 0 < (← get).decisions then
     if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
-      let d := mkApp (mkConst ``Classical.propDecidable) p
-      let yes ← mkFreshExprSyntheticOpaqueMVar (.forallE `h p t .default)
-      let no ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot p) t .default)
-      g.assign (← mkAppOptM ``dite #[t,p,d,yes,no])
-      let s ← get
-      for side in [yes,no] do
-        set s
-        let (h,g) ← side.mvarId!.intro1P
-        let o ← g.withContext do
-          restrict (← instantiateMVars (← h.getType))
-          let some g ← learn g (← h.getType) (.fvar h) | return none
+      if 0 < (← get).decisions then
+        if let some (q,h) ← decided? p then
+          modify fun s => {s with decisions := s.decisions-1}
+          let some g ← learn g q h | return none
           let some g ← refresh g | return none
-          solve g (splits-1)
-        if o.isSome then return o
-      return none
+          return ← solve g splits
+      if splits > 0 then
+        let d := mkApp (mkConst ``Classical.propDecidable) p
+        let yes ← mkFreshExprSyntheticOpaqueMVar (.forallE `h p t .default)
+        let no ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot p) t .default)
+        g.assign (← mkAppOptM ``dite #[t,p,d,yes,no])
+        let s ← get
+        for side in [yes,no] do
+          set s
+          let (h,g) ← side.mvarId!.intro1P
+          let o ← g.withContext do
+            restrict (← instantiateMVars (← h.getType))
+            let some g ← learn g (← h.getType) (.fvar h) | return none
+            let some g ← refresh g | return none
+            solve g (splits-1)
+          if o.isSome then return o
+        return none
   if let some (a,b) := eq? t then
     for op in [``HDiv.hDiv,``HMod.hMod] do
       if let (some (x,y),some (u,v)) := (bin? a op,bin? b op) then
