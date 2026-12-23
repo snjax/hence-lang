@@ -13,6 +13,7 @@ GOLDEN = {"Token": "examples/fixed/Token.hence", "Limits": "examples/auto/Limits
 UNSUPPORTED = {
     "examples/auto/CreditLines.hence", "examples/auto/curves/FeeBand.hence", "examples/auto/curves/TwoWay.hence",
     "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
+    "examples/core/tokens/FixedToken.hence",  # Lacks the constants that a token declares.
 }
 # Files of one protocol, the main one first, and the expected report of --check without the folder.
 PROTOCOLS = [

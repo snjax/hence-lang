@@ -10,10 +10,9 @@ import Hence.Core.Spec.Import
 
 open Hence.Core.Spec Hence.Core.Spec.Import
 
-/-- An imported file as seen from the working folder. -/
+/-- A file of the protocol as seen from the working folder. -/
 def shown (main name : String) : String :=
-  let folder := String.intercalate "/" (main.splitOn "/").dropLast
-  if folder.isEmpty then name else s!"{folder}/{name}"
+  if some name == (main.splitOn "/").getLast? then main else resolve main name
 
 def main (args : List String) : IO UInt32 := do
   let has := args.contains
@@ -22,7 +21,7 @@ def main (args : List String) : IO UInt32 := do
     match parseFiles (← readFiles file) with
     | .error (name,line,message) =>
       failed := true
-      let at' := if shown file name == file then file else shown file name
+      let at' := shown file name
       if has "--json" then
         IO.println (Lean.Json.mkObj [("source",at'),("ok",false),("line",.num line),("message",message)]).compress
       else if has "--check" then IO.println s!"no  {at'}: line {line}: {message}"
