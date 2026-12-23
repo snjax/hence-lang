@@ -209,6 +209,15 @@ private theorem paidS [H : Hash] (code : Bytes) (i : EVM.Input) (e : EVM.Storage
     | exact PaidS.extend
     | split
 
+/-- One instruction of a constructor pays for the memory that it adds. -/
+theorem storage_paid [H : Hash] {code : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {f b : EVM.Frame}
+    {s u : EVM.Storage.State} {cost guard : Nat} (h : EVM.Storage.step code i e f s = .next cost guard b u) :
+    memCost b.memory.length ≤ memCost f.memory.length + cost := by
+  have := paidS code i e f s
+  rw [h] at this
+  unfold PaidS at this
+  exact this
+
 end
 
 /-! ### Processes -/

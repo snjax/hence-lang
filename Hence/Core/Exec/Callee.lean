@@ -21,7 +21,7 @@ omit H in
 theorem Kept.answer {t v : Nat} {sig : Spec.Signature} {args : List Nat} {trust : Spec.Trust}
     {k : Spec.State → Spec.Reply → Spec.Flow} {x : Heard} {xs : List Heard}
     (h : Kept says (.call (.call t v sig args trust) none k) (x :: xs))
-    (sends : Abi.sent (.call t v sig args trust) = some x.asks) {rs : List Nat}
+    (sends : x.Meets (.call t v sig args trust)) {rs : List Nat}
     (reply : x.reply (.call t v sig args trust) = .returned rs) :
     says (.call t v sig args trust) (.returned rs) ∧ ∀ s, Kept says (k s (.returned rs)) xs := by
   have := h sends

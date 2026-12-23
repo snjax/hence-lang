@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Attr
+import Hence.Core.Tactic.Report
 import Hence.Core.Tactic.Word
 
 /-! Rewriting rules for conditions, overflow tests, masks and double words. -/
