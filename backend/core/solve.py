@@ -514,12 +514,19 @@ def search(gen, p, P, M, E, given, violates, monotone):
             x = p.simplify(guess)
             # It must be close too, which keeps the number of steps small.
             near = p.simplify(div(x, lit(1 << NEAR)))
-            holds = lambda z: compare("le", horner(P, z), horner(M, z))
-            useless = ite(holds(x), ONE, ite(holds(near), ZERO, ONE))
+            # Both tests always run. Skipping one would save gas only where the guess is bad,
+            # and every branch doubles the paths that the prover follows.
+            holds = lambda z: p.truth(compare("le", horner(P, z), horner(M, z)))
+            useless = 0
             if p.hi(x) > top:
-                useless = ite(compare("lt", lit(top), x), ONE, useless)
+                # A larger guess is useless whatever the tests say about its low bits.
+                useless = p.truth(compare("lt", lit(top), x))
+                x = word(p.words(x, size), top)
+                near = p.simplify(div(x, lit(1 << NEAR)))
+            useless = p.op("or", useless, p.op("or", holds(x), p.op("iszero", holds(near))))
+            useless = word((useless,), 1)
             start = p.words(either(gen, p, useless, lambda q: octave(gen, q, P, M, E),
-                                   lambda q: word(q.words(x, size), top)), size)
+                                   lambda q: x), size)
         else:
             start = p.words(octave(gen, p, P, M, E), size)
     return descend(gen, p, P, M, slopes, start, E, factor, monotone)
