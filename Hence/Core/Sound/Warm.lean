@@ -397,8 +397,36 @@ private theorem local_metered {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} 
     · exact Nat.zero_le _
     · exact Nat.zero_le _
 
-private theorem run_metered {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {gas : Nat} {s : EVM.Storage.State} :
+theorem run_metered {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {gas : Nat} {s : EVM.Storage.State} :
     remaining (EVM.Storage.run c i e gas s) ≤ gas := local_metered
+
+private theorem local_short {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {entry s u : EVM.Storage.State}
+    {fuel gas left : Nat} {f : EVM.Frame} {r : Bool} {d : Bytes} (paid : gas + memCost f.memory.length < modulus)
+    (h : EVM.Storage.drive c i e entry fuel gas f s = (.done r d left,u)) : d.length < modulus := by
+  induction fuel generalizing gas f s with
+  | zero => cases h
+  | succ n ih =>
+    rw [EVM.Storage.drive] at h
+    split at h
+    next eq =>
+      split at h
+      · cases h
+      · have := storage_paid eq
+        exact ih (by omega) h
+    next eq =>
+      split at h
+      · cases h
+      · cases h
+        have := pure_ends (storage_ends eq)
+        exact length_lt (by omega)
+    · cases h
+    · cases h
+
+/-- What a constructor returns fits a machine word. -/
+theorem run_short {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {gas left : Nat} {s u : EVM.Storage.State}
+    {r : Bool} {d : Bytes} (small : gas < modulus) (h : EVM.Storage.run c i e gas s = (.done r d left,u)) :
+    d.length < modulus :=
+  local_short (by change gas + memCost 0 < modulus; exact small) h
 
 /-- Every instruction costs gas. -/
 theorem top_less (h : LocalCreate.step p = .next q) : q.env.gas < p.env.gas := by

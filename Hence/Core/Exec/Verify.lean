@@ -125,15 +125,17 @@ def fuel : Nat := 1000000
 
 /-- Something that the certificate still owes. -/
 structure Debt where
-  /-- `condition`, `gas`, `layout` or `unsupported`. -/
+  /-- `condition`, `gas`, `layout`, `callee` or `unsupported`. -/
   reason : String
   method : Option String
   path : String
   pc : Nat
   goal : String
   assumptions : List String := []
+  /-- Another member of the family, if the problem is not in the contract itself. -/
+  contract : Option String := none
 
-def Debt.json (d : Debt) : Json := Json.mkObj [("reason",d.reason),
+def Debt.json (d : Debt) : Json := Json.mkObj [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
   ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
 
@@ -162,6 +164,7 @@ private structure Session where
   /-- The heads of the loops with their prices. -/
   cuts : List Exec.Cut
   debts : IO.Ref (Array Debt)
+  contract : Option String := none
 
 /-- What one path has come to: the declarations of its proof, or what is still owed. -/
 private structure Outcome where
@@ -224,7 +227,7 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (t
 private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
   logErrorAt s.ref report
-  logInfoAt s.ref m!"hence-open {d.json.compress}"
+  logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
   if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
 /-- The gas of one round of every loop. A round is explored with a price that
@@ -392,7 +395,7 @@ private def Session.settle (s : Session) : MetaM Unit := do
 
 /-- A contract that calls others or has loops is explored with its lock. -/
 private def Session.calls (s : Session) : Bool :=
-  s.P.guard.isSome || !s.cuts.isEmpty || (Exec.ways s.P.spec).any fun w =>
+  s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || (Exec.ways s.P.spec).any fun w =>
     match Exec.exec s.P.code fuel (w.route s.P.spec).start with
     | .ok ls => ls.any (!·.state.sent.isEmpty)
     | .error _ => false
@@ -568,50 +571,108 @@ elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? : command =
   s.runtime root s.calls
   audit root
 
+/-- What the bytes of one contract prove by themselves. `apart` says that its constructor can run
+under CREATE, which only histories with foreign code need. -/
+private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) (calls apart : Bool) : TermElabM Unit := do
+  let root := s.root
+  unless decide (s.P.Affordable code need) do
+    s.owe {reason := "gas", method := none, path := "", pc := 0, goal := "the claims fit a transaction"}
+      m!"a claimed gas bound does not fit the limit of {s.P.block}"
+  -- both halves report before one of them stops
+  try s.creation (root ++ `built) init code need catch e =>
+    if hence.core.first.get (← getOptions) then throw e else logException e
+  s.runtime (root ++ `runtime) calls
+  s.settle
+  prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
+    (← `(by native_decide))
+  prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
+    (← `(by native_decide))
+  if apart then
+    unless Exec.isolated (Exec.Code.ofBytes code) fuel {} do
+      s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := "the constructor runs under CREATE as well"}
+        m!"the constructor uses an instruction that is not modelled under CREATE"
+      s.settle
+    let steps := mkAppN (.const ``Exec.isolated []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
+    prove (root ++ `apart) (← mkEq steps (.const ``Bool.true [])) (← `(by native_decide))
+
+/-- The parts as one fact about a member of a family. -/
+private def Session.holds (s : Session) (init : Name) (need : Nat) : TermElabM Unit := do
+  let root := s.root
+  prove (root ++ `code) (← mkEq (← mkAppM ``List.isEmpty #[← mkAppM ``Package.runtime #[s.package]]) (.const ``Bool.false []))
+    (← `(by native_decide))
+  let part := fun n => Expr.const (root ++ n) []
+  let child ← mkAppM ``Child.mk #[← mkAppM ``Core.Spec.name #[← mkAppM ``Package.spec #[s.package]],s.package,.const init [],mkNatLit need]
+  theorem_ (root ++ `holds) (.app (.const ``Child.Holds []) child) <| mkAppN (.const ``Child.Holds.of [])
+    #[child.appFn!.appFn!.appFn!.appArg!,s.package,.const init [],mkNatLit need,mkNatLit fuel,
+      part `runtime,part `built,part `apart,part `affordable,part `wire,part `code]
+
+/-- What a contract proves for every family that it belongs to. The source binds its specification. -/
+structure Member (source : String) (C : Child) : Prop where
+  source : Spec.parse source = .ok C.package.spec
+  holds : C.Holds
+
+/-- `core_member m for p from init within need` proves what a family needs to know about one of its
+contracts. The result is a fact about `m.child`. -/
+elab "core_member " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)? : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+    let root := (← getCurrNamespace) ++ name.getId
+    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
+    let s := {s with contract := some s.P.spec.name}
+    let init ← realizeGlobalConstNoOverloadWithInfo init
+    let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
+    discard <| define (root ++ `child) (.const ``Child []) (← mkAppM ``Child.mk
+      #[← mkAppM ``Core.Spec.name #[← mkAppM ``Package.spec #[s.package]],s.package,.const init [],mkNatLit need.getNat])
+    s.parts init code need.getNat true true
+    s.holds init need.getNat
+    audit (root ++ `holds)
+
+syntax membersWith := " with " ident+
+
 /-- `core_certificate c for p from init within need` proves the final guarantee
-`c : p.Guarantee init need` of a package without external calls. -/
-elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)? : command =>
+`c : p.Guarantee init need` of a package without external calls. A contract that calls or creates
+others gets a guarantee about all histories with foreign code. `with a b` names the other contracts
+of the family, each proved by `core_member`. -/
+elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)?
+    others:(membersWith)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
     let root := (← getCurrNamespace) ++ name.getId
     let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
     let init ← realizeGlobalConstNoOverloadWithInfo init
     let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
     let need := need.getNat
-    unless decide (s.P.Affordable code need) do
-      s.owe {reason := "gas", method := none, path := "", pc := 0, goal := "the claims fit a transaction"}
-        m!"a claimed gas bound does not fit the limit of {s.P.block}"
-    -- both halves report before one of them stops
-    try s.creation (root ++ `built) init code need catch e =>
-      if hence.core.first.get (← getOptions) then throw e else logException e
-    let calls := s.calls
-    s.runtime (root ++ `runtime) calls
-    s.settle
-    prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
-      (← `(by native_decide))
-    prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
-      (← `(by native_decide))
+    let members ← match others with
+      | none => pure #[]
+      | some x => match x with
+        | `(membersWith| with $xs*) => xs.mapM fun x => realizeGlobalConstNoOverloadWithInfo x
+        | _ => throwUnsupportedSyntax
+    let calls := s.calls || !members.isEmpty
+    s.parts init code need calls calls
     s.explain (root ++ `reasons)
     if calls then
       -- foreign code can run between the calls of this contract and in the middle of them
-      let decided := fun (part : Name) (type : Expr) => do
-        try prove (root ++ part) type (← `(by native_decide)); return true
-        catch _ => return false
-      unless ← decided `childless (← mkEq (← mkAppM ``Package.children #[s.package]) (toExpr ([] : List (String × EVM.Bytes)))) do
-        s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "the contract creates others"}
-          m!"a contract that creates others needs the certificates of its children"
-        s.settle
-      let steps := mkAppN (.const ``Exec.isolated []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
-      unless ← decided `apart (← mkEq steps (.const ``Bool.true [])) do
-        s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := "the constructor runs under CREATE as well"}
-          m!"the constructor uses an instruction that is not modelled under CREATE"
-        s.settle
-      let family ← mkAppM ``Package.alone #[s.package,.const init [],mkNatLit need]
-      prove (root ++ `endowed) (← mkAppM ``Package.Endowed #[s.package,.const init [],mkNatLit need,family])
-        (← `(by native_decide))
+      s.holds init need
+      let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
+      let rows ← members.mapM fun m => do
+        let some info := (← getEnv).find? m | throwError "{m} is missing"
+        let (``Member,#[source,child]) := info.type.getAppFnArgs | throwError "{m} is not about a member of a family"
+        mkAppM ``Prod.mk #[source,child]
+      let others ← define (root ++ `others) (← mkAppM ``List #[pair]) (← mkListLit pair rows.toList)
+      let family ← mkAppM ``HAppend.hAppend #[← mkAppM ``Package.alone #[s.package,.const init [],mkNatLit need],
+        ← mkAppM ``List.map #[← mkAppOptM ``Prod.snd #[some (.const ``String []),some (.const ``Child [])],others]]
+      let all ← evalAs (List Child) (.app (.const ``List [0]) (.const ``Child [])) family
+      for C in all do
+        for (n,code) in C.package.children do
+          unless all.any fun D => D.name = n ∧ D.init = code do
+            s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{C.name} creates {n}, so its package is needed"}
+              m!"{C.name} creates {n}, whose certificate is missing"
+        unless decide (C.package.Endowed C.init C.need all) do
+          s.owe {reason := "gas", method := none, path := "", pc := 0, goal := s!"{C.name} can pay for the contracts that it creates"}
+            m!"the gas for the contracts that {C.name} creates does not fit the limit of {C.package.block}"
+      s.settle
+      prove (root ++ `related) (← mkEq (.app (.const ``Child.related []) family) (.const ``Bool.true [])) (← `(by native_decide))
+      let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($(global m)).holds,$rest⟩)
       prove root (← mkAppM ``Open.Guarantee #[family])
-        (← `(Package.Checked.whole $(global (root ++ `runtime)) $(global (root ++ `built))
-          (Package.Isolated.of_check $(global (root ++ `apart))) $(global (root ++ `affordable))
-          $(global (root ++ `endowed)) $(global (root ++ `wire)) (by native_decide) $(global (root ++ `childless))))
+        (← `(Child.with_others $(global (root ++ `holds)) $each $(global (root ++ `related))))
     else
       prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
         (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
