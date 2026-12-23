@@ -96,6 +96,8 @@ Run the full regression suite before merging. Set `FIXED_ANVIL=1` to include Anv
 FIXED_ANVIL=1 python3 -B scripts/compiler_regressions.py --linked
 ```
 
+For a frozen beta candidate, follow the [independent pair procedure](pair-round.md) to validate two external submissions and replay them through the installed archive. The ordinary holdout suite covers earlier rounds.
+
 ## How to read the result
 
 - With `--gas`, the `frame` field gives a sufficient gas budget under the report's assumptions. Deployment and the intrinsic transaction cost, including calldata, are separate. A value of `unknown` means the verifier has no checked bound.

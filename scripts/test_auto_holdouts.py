@@ -137,24 +137,70 @@ def parse(section):
     return totals, account, abi, tables
 
 
+IDENT = r"[a-zA-Z_][a-zA-Z_0-9]*"
+
+
+def unsigned(n, bits=256):
+    assert type(n) is int and 0 <= n < (1 << bits), f"expected unsigned {bits}-bit integer"
+    return n
+
+
+def static_signature(name, args, *, legacy_address=False):
+    """Validate ABI arguments and normalize the UInt shorthand."""
+    if "(" in name:
+        name, _, tail = name.partition("(")
+        assert tail.endswith(")")
+        types = tail[:-1].split(",") if tail != ")" else []
+    else:
+        types = ["address"] if legacy_address else ["uint256"] * len(args)
+    assert re.fullmatch(IDENT, name) and len(types) == len(args)
+    for kind, value in zip(types, args):
+        assert kind in ("address", "uint256", "bool")
+        unsigned(value, {"address": 160, "uint256": 256, "bool": 1}[kind])
+    return name + "(" + ",".join(types) + ")"
+
+
+def payload_signature(payload):
+    name, *args = payload
+    # The original third pair used bare names for its two caller errors.
+    return static_signature(name, args, legacy_address=name in ("ClerkOnly", "AgentOnly"))
+
+
 def parse_histories(case, paths):
     """Translate frozen JSON into the same rows as the earlier Markdown tables."""
-    assert paths["creator"] == case["creator"] and paths["constructor"] == []
+    assert set(case) == {"creator", "views", "initial", "histories"}
+    assert set(paths) == {"creator", "constructor", "paths"} and paths["constructor"] == []
+    assert unsigned(paths["creator"], 160) == unsigned(case["creator"], 160)
+    assert isinstance(case["views"], list) and case["views"] and all(re.fullmatch(IDENT, n) for n in case["views"])
     views = tuple(f"{view}()" for view in case["views"])
     abi = {sig: ("view", ("uint256",)) for sig in views}
+    assert len(abi) == len(views) and isinstance(case["histories"], dict) and case["histories"]
     tables = []
 
     def state(values):
-        assert len(values) == len(views)
-        return tuple(values), (), ()
+        assert isinstance(values, list) and len(values) == len(views)
+        return tuple(map(unsigned, values)), (), ()
 
     creator = f"0x{case['creator']:040x}"
     for history, entries in case["histories"].items():
+        assert isinstance(entries, list) and entries
         rows = [Row(history, creator, "", (), "deployed", state(case["initial"]))]
         for i, item in enumerate(entries, 1):
-            sender = f"0x{item.get('sender', case['creator']):040x}"
+            assert {"method", "args", "state"} <= item.keys() <= {
+                "method", "args", "state", "sender", "return", "error", "event"}
+            assert isinstance(item["args"], list)
+            for key in ("event", "error"):
+                if key in item:
+                    assert isinstance(item[key], list)
+                    if item[key]:
+                        payload_signature(item[key])
+                    else:
+                        assert key == "error"
+            if "return" in item:
+                unsigned(item["return"])
+            sender = f"0x{unsigned(item.get('sender', case['creator']), 160):040x}"
             args = tuple(item["args"])
-            sig = item["method"] + "(" + ",".join(["uint256"] * len(args)) + ")"
+            sig = static_signature(item["method"], args)
             result = "revert" if "error" in item else str(item.get("return", "ok"))
             label = f"{history}/{i} {sig}"
             row = Row(label, sender, sig, args, result, state(item["state"]),
@@ -168,16 +214,16 @@ def parse_histories(case, paths):
             rows.append(row)
         tables.append(rows)
     assert all(row.method in abi for table in tables for row in table[1:])
-    assert paths["paths"].keys() == {sig.partition("(")[0] for sig in abi}
-    assert all(seq and seq[-1][0] == name for name, seq in paths["paths"].items())
+    methods = {sig.partition("(")[0]: sig for sig in abi}
+    assert isinstance(paths["paths"], dict) and len(methods) == len(abi) and paths["paths"].keys() == methods.keys()
+    for name, seq in paths["paths"].items():
+        assert isinstance(seq, list) and 1 <= len(seq) <= 32 and seq[-1][0] == name
+        for call in seq:
+            assert isinstance(call, list) and len(call) == 3 and call[0] in methods
+            unsigned(call[1], 160)
+            assert isinstance(call[2], list)
+            static_signature(methods[call[0]], call[2])
     return views, (), abi, tables
-
-
-def payload_signature(payload):
-    # The two authorization errors carry the caller. All other arguments are UInt.
-    name, *args = payload
-    types = ["address"] if name in ("ClerkOnly", "AgentOnly") else ["uint256"] * len(args)
-    return name + "(" + ",".join(types) + ")"
 
 
 def selectors(rpc, package, expected, tables):
@@ -227,17 +273,19 @@ def replay(rpc, rows, create, runtime, tags, totals, account):
     gas = dict(deploy=0, success=0, revert=0)
     steps, reads, slots, probes = [], 0, {}, set()
 
+    def address_words(sig):
+        return {(sig, i) for i, kind in enumerate(sig.partition("(")[2][:-1].split(",")) if kind == "address"}
+
     def noncanonical(tx, sig):
-        # Every address input in the fixtures is the first word. Check both
-        # mutations on a state where the canonical call must succeed.
-        if "(address" not in sig or sig in probes:
-            return
-        data = bytes.fromhex(tx["data"][2:])
-        for bit in (160, 255):
-            dirty = word(int.from_bytes(data[4:36], "big") | (1 << bit))
-            altered = data[:4] + dirty + data[36:]
-            assert rpc.query(dict(tx, data="0x" + altered.hex())) == (False, "0x"), sig
-        probes.add(sig)
+        # Mutate each address argument in a state where the canonical call succeeds.
+        for _, i in address_words(sig) - probes:
+            data = bytes.fromhex(tx["data"][2:])
+            pos = 4 + 32 * i
+            for bit in (160, 255):
+                dirty = word(int.from_bytes(data[pos:pos + 32], "big") | (1 << bit))
+                altered = data[:pos] + dirty + data[pos + 32:]
+                assert rpc.query(dict(tx, data="0x" + altered.hex())) == (False, "0x"), sig
+            probes.add((sig, i))
 
     for row in rows:
         tx = {"from": users[row.sender], "gas": hex(12_000_000)}
@@ -288,7 +336,8 @@ def replay(rpc, rows, create, runtime, tags, totals, account):
         if fixed_senders and row.method:
             steps[-1].update(sender=tx["from"], input=tx["data"], output=output, logs=chain.logs(receipt),
                              state=pool, transaction=receipt["transactionHash"])
-    assert probes == {sig for sig in tags if "address" in sig}
+    exercised = {r.method for r in rows if r.method and r.result != "revert"} if fixed_senders else tags
+    assert probes == {probe for sig in exercised for probe in address_words(sig)}
     return dict(contract=address, addresses=users, steps=steps, gas=gas,
                 getterChecks=reads, invalidAddressChecks=2 * len(probes))
 
