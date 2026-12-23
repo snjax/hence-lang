@@ -152,6 +152,16 @@ theorem play_ite {q : Prop} [Decidable q] {a b : Flow} :
 
 theorem play_named {v : Nat} {k : Nat → Flow} : play s xs (Spec.named v k) = Spec.named v fun v => play s xs (k v) := rfl
 
+/-- The answers wait until the number is chosen. -/
+theorem play_choice {c : Choice} {P : Nat → Prop} {k : Nat → Flow} :
+    play s xs (Spec.choice c P k) = Spec.choice c P fun n => play s xs (k n) := by
+  unfold Spec.choice
+  split
+  · rfl
+  · split
+    · cases xs <;> unfold play <;> rfl
+    · exact play_fail
+
 theorem play_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
     play s (⟨a,ok,code,data⟩ :: xs) (.call (.send t v) none k) =
       open Classical in if Agreed a (.call v,t,[]) then

@@ -462,8 +462,8 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
       cases x
       refine ⟨fun own => same.symm.trans own,?_⟩
       rcases phase with x | ⟨_,x⟩
-      · exact ⟨_,x⟩
-      · exact ⟨_,x⟩
+      · exact ⟨_,x,nofun⟩
+      · exact ⟨_,x,fun _ h => h⟩
   · intro _ asked me j f φ vs p e path fair bad
     obtain ⟨⟨c,σ,s,ls,hot,hs,new,_,_,set,stage,none_,_⟩,_⟩ := reaches cert e path fair
     have img := set.image stage.at_
