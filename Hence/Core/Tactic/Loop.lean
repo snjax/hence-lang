@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Close
+import Hence.Core.Tactic.Machine
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -75,39 +75,59 @@ private def byCases (g : MVarId) (p : Expr) (k : MVarId → M (Option Open)) : M
     if o.isSome then return o
   return none
 
-partial def newtonRound (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
+/-- What one round of Newton knows before the shape of its update matters. -/
+structure Round where
+  form : Expr
+  shape : Expr
+  top : Expr
+  out : Expr
+  /-- Shift of the divisor before the quotient, if there is one. -/
+  scale : Option Nat
+
+/-- The state before the round, its shape, and the fact that it lies outside the constraint. The
+size of the step is a new fact: it shows that the subtraction of the step does not wrap. -/
+def roundFacts (g : MVarId) (P x' l : Expr) (splits : Nat) : M (Except Open (MVarId × Round)) := g.withContext do
+  let_expr Newton.left f k K W x := l | return .error ⟨g,"round"⟩
+  let some (_,top) ← raw? (fun p => p.isAppOfArity ``Top 2 && p.getArg! 0 == P && p.getArg! 1 == x)
+    | return .error ⟨g,"no fact `Top` for the state before the round"⟩
+  let z := Expr.bvar 0
+  let below := mkApp2 (mkConst ``Convex.Below) f z
+  let form ← mkFreshExprSyntheticOpaqueMVar (.forallE `x (mkConst ``Nat) (mkApp2 (mkConst ``Iff) (P.beta #[z]) below) .default)
+  forms form.mvarId!
+  let sh ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Newton.Shape) f k K W)
+  if let some o ← shape sh.mvarId! splits then return .error o
+  let out ← mkFreshExprSyntheticOpaqueMVar (mkNot (P.beta #[x]))
+  if let some o ← solveAll [out.mvarId!] splits then return .error o
+  let out ← mkExpectedTypeHint (← instantiateMVars out) (mkNot (mkApp P x))
+  let nf := (← normalize x').expr
+  let r : Round := ⟨← instantiateMVars form,← instantiateMVars sh,top,out,(scales nf)[0]?⟩
+  let known := #[r.form,← mkAppM ``Newton.Shape.zero #[r.shape],out]
+  let small ← match r.scale with
+    | none => mkAppM ``Newton.step_le known
+    | some s => mkAppM ``Newton.step_le_by (#[mkNatLit s] ++ known)
+  let some g ← learn g (← inferType small) small | throwError "the step of a round contradicts the facts"
+  let some g ← settle g 1 | throwError "the step of a round contradicts the facts"
+  return .ok (g,r)
+
+partial def newtonRound (g : MVarId) (r : Round) (splits : Nat) : M (Option Open) := g.withContext do
   let t ← instantiateMVars (← g.getType)
-  let_expr And top lt := t | return some ⟨g,"round"⟩
-  let_expr Top P x' := top | return some ⟨g,"round"⟩
-  let some (_,l) := rel? lt ``LT.lt | return some ⟨g,"round"⟩
-  let_expr Newton.left f k K W x := l | return some ⟨g,"round"⟩
-  let some (_,h) ← raw? (fun p => p.isAppOfArity ``Top 2 && p.getArg! 0 == P && p.getArg! 1 == x)
-    | return some ⟨g,"no fact `Top` for the state before the round"⟩
+  let_expr And top _ := t | return some ⟨g,"round"⟩
+  let_expr Top _ x' := top | return some ⟨g,"round"⟩
   let nf := (← normalize x').expr
   let choice := (heads (fun e => e.isAppOfArity ``ite 5) nf).toArray.map (·.getArg! 1)
   if splits > 0 then
     if let some c := choice.find? fun p => (condition? p).isNone then
-      return ← byCases g c (newtonRound · (splits-1))
-  let gs ← g.apply (mkConst ``Newton.top_round)
-  let [form,sh,top,out,step] := gs | return some ⟨g,"round"⟩
-  forms form
-  top.assign h
-  if let some o ← shape sh splits then return some o
-  if let some o ← solveAll [out] splits then return some o
-  let known := #[← instantiateMVars (.mvar form),← mkAppM ``Newton.Shape.zero #[.mvar sh],.mvar out]
-  let ss := scales nf
-  let small ← if ss.isEmpty then mkAppM ``Newton.step_le known
-    else mkAppM ``Newton.step_le_by (#[mkNatLit ss[0]!] ++ known)
-  let some step ← step.withContext do learn step (← inferType small) small | return none
-  step.withContext do
-  if ss.isEmpty then return ← update step (mkConst ``Newton.round_exact') known splits
-  let mut last := none
-  for s in ss do
-    let saved ← (saveState : MetaM _)
-    last ← update step (mkApp (mkConst ``Newton.round_by) (mkNatLit s)) known splits
-    if last.isNone then return none
-    if ss.size > 1 then saved.restore
-  return last
+      return ← byCases g c (newtonRound · r (splits-1))
+  let zero ← mkAppM ``Newton.Shape.zero #[r.shape]
+  let [form,sh,top,out,step] ← g.apply (mkConst ``Newton.top_round) | return some ⟨g,"round"⟩
+  form.assign r.form
+  sh.assign r.shape
+  top.assign r.top
+  out.assign r.out
+  let rule := match r.scale with
+    | none => mkConst ``Newton.round_exact'
+    | some s => mkApp (mkConst ``Newton.round_by) (mkNatLit s)
+  update step rule #[r.form,zero,r.out] splits
 where
   /-- Applies a rule for the update. Its first premises are already proved. -/
   update (step : MVarId) (rule : Expr) (known : Array Expr) (splits : Nat) : M (Option Open) := do
@@ -156,20 +176,28 @@ def newtonStart (g : MVarId) (x0 : Expr) (splits : Nat) : M (Option Open) := do
     solveAll rest splits
 
 /-- The loop rule for a goal, if one applies. -/
-partial def loop? (g : MVarId) (splits : Nat) : M (Option (Option Open)) := g.withContext do
+partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M (Option (Option Open)) := g.withContext do
   let t ← instantiateMVars (← g.getType)
   if t.isAppOfArity ``Octave.Inv 4 || t.isAppOfArity ``Halving.Inv 4 then
     let name := if t.isAppOf ``Octave.Inv then ``Octave.start else ``Halving.start
     return some (← solveAll (← g.apply (mkConst name)) splits)
   let_expr And a b := t | return none
   let isLoop (e : Expr) := e.isConstOf ``Top || e.isConstOf ``Octave.Inv || e.isConstOf ``Halving.Inv
+  -- The step of a Newton round also bounds the other parts of the invariant.
+  if round.isNone then
+    if let some c := t.find? fun e => (e.isAppOfArity ``And 2) && (e.getArg! 0).isAppOfArity ``Top 2 &&
+        ((rel? (e.getArg! 1) ``LT.lt).any (·.2.isAppOfArity ``Newton.left 5)) then
+      let some (_,l) := rel? (c.getArg! 1) ``LT.lt | return none
+      match ← roundFacts g ((c.getArg! 0).getArg! 0) ((c.getArg! 0).getArg! 1) l splits with
+      | .error o => return some (some o)
+      | .ok (g,r) => return ← loop? g splits (some r)
   unless isLoop a.getAppFn do
     if (a.find? isLoop).isNone then return none
     let [x,y] ← g.apply (mkConst ``And.intro) | return none
     let s ← get
     for m in [x,y] do
       set s
-      let r ← match ← loop? m splits with
+      let r ← match ← loop? m splits round with
         | some r => pure r
         | none => solve m splits
       if r.isSome then return some r
@@ -183,7 +211,7 @@ partial def loop? (g : MVarId) (splits : Nat) : M (Option (Option Open)) := g.wi
       let some rest ← applyTo g rule h | return some (some ⟨g,"the invariant does not match"⟩)
       return some (← solveAll rest splits)
   if a.isAppOfArity ``Top 2 then
-    if (rel? b ``LT.lt).isSome then return some (← newtonRound g splits)
+    if let some r := round then return some (← newtonRound g r splits)
     let some (l,_) := rel? b ``LE.le | return none
     unless l.isAppOfArity ``Newton.left 5 do return none
     return some (← newtonStart g (l.getArg! 4) splits)
@@ -197,12 +225,9 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
     let mut hyps := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
-        if ← isProp d.type then hyps := hyps.push (d.type,d.toExpr)
+        if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run : M (Option Open) := do
-      let mut g := g
-      for (p,h) in hyps do
-        let some g' ← learn g p h | return none
-        g := g'
+      let some g ← learnAll g hyps | return none
       let some g' ← settle g | return none
       if let some r ← loop? g' splits then return r
       solve g' splits
