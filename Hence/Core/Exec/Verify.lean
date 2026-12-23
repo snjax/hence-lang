@@ -600,7 +600,7 @@ private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes)
 
 /-- Reasons that a proof may exclude. The others come from outside the contract. -/
 private def implicit : Spec.Cause → Bool
-  | .arguments | .ether | .static | .reentry | .call .. | .send _ | .create _ => false
+  | .arguments | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
   | _ => true
 
 /-- Proves which of the listed reasons cannot occur. A reason that resists stays

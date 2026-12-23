@@ -16,8 +16,9 @@ inductive Cause where
   | ether
   /-- A state-changing method inside a static call. -/
   | static
-  /-- Another contract calls back while this one waits for an answer. -/
-  | reentry
+  /-- Another contract calls back while this one waits for an answer. The calls in
+  these lines leave the method open. -/
+  | reentry (lines : List Nat)
   /-- The condition is false. -/
   | require (test : Expr)
   /-- `x < y` for a difference, `y = 0` for a quotient or remainder. -/
@@ -381,13 +382,18 @@ private def Expr.negation : Expr → Expr
 def Cause.kind : Cause → String
   | .arguments | .ether => "abi"
   | .static => "static-write"
-  | .reentry => "reentry"
+  | .reentry _ => "reentry"
   | .require _ => "require"
   | .undefined .. => "undefined"
   | .unsolvable .. | .unbalanced .. => "no-solution"
   | .large .. | .outside .. => "result-width"
   | .call .. | .send _ | .create _ => "external-call"
   | .uncovered .. => "debit"
+
+/-- It needs a contract that exists already. -/
+def Cause.later : Cause → Bool
+  | .static | .reentry _ => true
+  | _ => false
 
 /-- When the call reverts, as a sentence without a full stop. -/
 def Revert.condition (p : Spec) (r : Revert) : String :=
@@ -397,7 +403,10 @@ def Revert.condition (p : Spec) (r : Revert) : String :=
     | .arguments => "the calldata does not match the signature"
     | .ether => "ether is sent"
     | .static => "it runs inside a static call and has an effect"
-    | .reentry => "another contract calls it while a call of this contract is running"
+    | .reentry lines => "another contract calls it while a call of this contract is running" ++ match lines with
+      | [] => ""
+      | [n] => s!", unless the latest such call is the one in line {n}"
+      | ns => s!", unless the latest such call is one of those in lines {String.intercalate ", " (ns.map toString)}"
     | .require t => e t.negation
     | .undefined .sub x y => s!"{e x} < {e y}, so the difference is undefined"
     | .undefined _ _ y => s!"{e y} == 0, so the quotient is undefined"
@@ -427,14 +436,23 @@ def Method.site (m : Method) : Site :=
     | some n => (List.range n).map fun i => s!"{s.name}[{i}]"
   Site.bind {line := m.line} names number' (answers m.inputs)
 
+/-- The lines with calls that leave the method open. -/
+def Body.leaves (name : String) : Body → List Nat
+  | .stop | .ret _ => []
+  | .step n _ (.call _ _ _ _ _ during) rest => (if during.contains name then [n] else []) ++ rest.leaves name
+  | .step _ _ _ rest => rest.leaves name
+  | .branch _ _ yes no rest => yes.leaves name ++ no.leaves name ++ rest.leaves name
+  | .inline _ _ _ _ body rest => body.leaves name ++ rest.leaves name
+
 /-- All revert conditions of one method, except those that `l` excludes. The first
     ones do not depend on its body. -/
 def Method.rows (p : Spec) (l : Limits) (m : Method) : List Revert :=
-  let guarded := (p.methods ++ p.receive.toList).any (·.body.calls)
+  let entries := p.methods ++ p.receive.toList
+  let guarded := entries.any (·.body.calls)
   [⟨0,[],[],.arguments,.empty⟩] ++
   (if m.payable then [] else [⟨0,[],[],.ether,.empty⟩]) ++
   (if m.view then [] else [⟨0,[],[],.static,.empty⟩]) ++
-  (if guarded then [⟨0,[],[],.reentry,.empty⟩] else []) ++
+  (if guarded then [⟨0,[],[],.reentry (entries.flatMap (·.body.leaves m.name)).eraseDups,.empty⟩] else []) ++
   m.body.reverts p l (some m.outputs) (fun k e => e.print p k 1) m.site
 
 /-- The conditions that the declared types do not exclude. -/
@@ -622,7 +640,7 @@ end Spec
 /-- The constructor, every method and `receive()`, in this order. -/
 def Spec.table (p : Spec) (first later : Spec.Method → Spec.Limits) : List (String × List Spec.Revert) :=
   -- Nobody can call a contract statically or a second time before it exists.
-  ("constructor",(p.creation.rows p (first p.creation)).filter fun r => r.cause != .static && r.cause != .reentry) ::
+  ("constructor",(p.creation.rows p (first p.creation)).filter fun r => !r.cause.later) ::
     p.methods.map (fun m => (m.canonical,m.rows p (later m))) ++
     -- Empty calldata always matches.
     (p.receive.toList.map fun m => ("receive()",(m.rows p (later m)).filter (·.cause != .arguments)))

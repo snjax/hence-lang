@@ -674,7 +674,7 @@ def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List N
       ty.has (pt.frame.state.update pt.updates table ks) = false
   | .unbalanced .. => ¬ ∃ t, Solution p first pt.updates pt.frame.state t
   -- A method called from outside never fails for these reasons.
-  | .static | .reentry => False
+  | .static | .reentry _ => False
 
 def Taken.True (c : Ctx) (b : Taken) : Prop := Truth b.frame c b.test b.yes
 
@@ -1822,8 +1822,8 @@ theorem Spec.create_table (formed : p.formed = true) (fine : p.Knows true (first
   obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_known fine real mild good creation h
   refine ⟨_,List.mem_cons_self,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
   have := holds.cause
-  simp only [Bool.and_eq_true,bne_iff_ne,ne_eq]
-  constructor <;> intro e <;> rw [e] at this <;> exact this
+  generalize r.cause = cause at this
+  cases cause <;> first | rfl | exact this.elim
 
 theorem Spec.start_typed (formed : p.formed = true) : Typed p.tables State.empty := by
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
@@ -1901,7 +1901,7 @@ theorem Spec.Body.waits {first : Bool} (b : Body) : ∀ {f : Frame} {back : List
 /-- Another entry during a call is possible only if some method waits for an
     answer, and then every method lists it. -/
 theorem Spec.reentry_listed {l : Limits} {m : Method} (mem : m ∈ p.methods ++ p.receive.toList) {s : State} {args : List Nat}
-    (waits : (m.flow p false s c args).Waits) (m' : Method) : ∃ r ∈ m'.rows p l, r.cause = .reentry := by
+    (waits : (m.flow p false s c args).Waits) (m' : Method) : ∃ r ∈ m'.rows p l, ∃ lines, r.cause = .reentry lines := by
   have calls : m.body.calls = true := by
     refine Classical.byContradiction fun no => ?_
     have quiet : m.body.calls = false := by simpa using no
@@ -1918,7 +1918,8 @@ theorem Spec.reentry_listed {l : Limits} {m : Method} (mem : m ∈ p.methods ++ 
       · exact waits
       · exact m.body.waits quiet done (done []) waits
   have guarded : (p.methods ++ p.receive.toList).any (·.body.calls) = true := List.any_eq_true.mpr ⟨m,mem,calls⟩
-  exact ⟨⟨0,[],[],.reentry,.empty⟩,by simp only [Method.rows,guarded]; simp,rfl⟩
+  exact ⟨⟨0,[],[],.reentry _,.empty⟩,
+    by unfold Method.rows; simp only [guarded]; exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self),_,rfl⟩
 
 /- ## Static calls -/
 
