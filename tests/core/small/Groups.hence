@@ -1,0 +1,17 @@
+// VERIFIED
+// The size of a group counts its members. A member that leaves makes room for another.
+contract Groups {
+  relation joined(UInt, address): address
+  relation size(UInt): UInt
+  external join(group: UInt, by: address) {
+    require joined(group, caller) == zero && by != zero
+    joined(group, caller) = by
+    size(group) += 1
+  }
+  external leave(group: UInt) {
+    require joined(group, caller) != zero && size(group) > 0
+    joined(group, caller) = zero
+    size(group) -= 1
+  }
+  abi { view inviter = joined, members = size }
+}

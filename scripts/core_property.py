@@ -80,6 +80,8 @@ def prove(path, package=None, limit=None):
     if carried:
         if (verified["creation"], verified["runtime"]) != (creation.hex(), runtime.hex()):
             raise RuntimeError("the theorem is about a different package")
+        if verified["example"] is None:
+            print(f"core_property: warning: {core.EMPTY}", file=sys.stderr, flush=True)
         for r in reports:
             r["package"] = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime)}
     for r in reports:

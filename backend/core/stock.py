@@ -12,6 +12,7 @@ import json
 from . import excess, ir, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
+from .meet import needs_note
 from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, negate, power, rebuild,
                   sub, subterms, term, value, word)
 
@@ -446,6 +447,7 @@ class Stock:
                     flag = p.truth(c)
                     p.out.append(Node("if", (), (flag,), line=p.line,
                                       blocks=tuple(q.out + [Node("yield")] for q in arms)))
+                    needs_note(p, p, [o])
 
     def eval(self, p, st, e):
         t, o = self.expr(p, st, e)

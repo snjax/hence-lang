@@ -1,6 +1,7 @@
 import Hence.Core.Spec.Explained
 import Hence.Core.Exec.Build
 import Hence.Core.Exec.Commit
+import Hence.Core.Exec.Lock
 
 /-! Which of the listed reasons to revert can occur.
 
@@ -214,7 +215,7 @@ def paid (q : Request) (pt : Point) (next : Trace) : Trace :=
 
 def born (q : Request) (pt : Point) (next : Nat → Trace) : Trace :=
   .call q none fun _ r => match r with
-    | .returned [a] => if a < 2^160 then next a else .fail .empty [{pt with reply := some r}]
+    | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next a else .fail .empty [{pt with reply := some r}]
     | _ => .fail .empty [{pt with reply := some r}]
 
 /-- An answer blames the call or fits the declaration. -/
@@ -273,8 +274,8 @@ theorem avoids_paused {k : Commit} {blame : List Point} {ms : List String} {q : 
   | returned _ => exact a.2
 
 @[core_trace] theorem avoids_born {q : Request} {pt : Point} {next : Nat → Trace} :
-    (born q pt next).Avoids G Q ↔ (∀ r, (∀ a, a < 2^160 → r ≠ .returned [a]) → Q {pt with reply := some r}) ∧
-      ∀ a, a < 2^160 → (next a).Avoids G Q := by
+    (born q pt next).Avoids G Q ↔ (∀ r, (∀ a, a ≠ 0 ∧ a < 2^160 → r ≠ .returned [a]) → Q {pt with reply := some r}) ∧
+      ∀ a, a ≠ 0 ∧ a < 2^160 → (next a).Avoids G Q := by
   refine avoids_call.trans ⟨fun h => ⟨fun r bad => ?_,fun a ok => ?_⟩,fun h _ r _ => ?_⟩
   · have := h State.empty r nofun
     split at this
@@ -379,13 +380,20 @@ theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (t 
   rw [find] at this
   exact this
 
-/-- What is known before an entry: empty tables or a valid state. -/
-def Package.Begin (P : Package) (first : Bool) (s : Spec.State) : Prop :=
-  if first then s.Blank else P.Stored s ∧ Spec.Valid P.spec s
+/-- What is known before an entry: empty tables, or a valid state. It is within the limits if the method runs
+only while the contract rests. Nothing is said about the limits if a call can leave the method open. -/
+def Package.Begin (P : Package) (first : Bool) (m : Spec.Method) (s : Spec.State) : Prop :=
+  if first then s.Blank else
+    P.Stored s ∧ Spec.Valid P.spec s ∧ ((Exec.Way.method m).doors P = [0] → ∀ l ∈ P.limits, l.Holds s)
 
-theorem Package.Begin.blank {P : Package} {s : Spec.State} (h : P.Begin true s) : s.Blank := h
-theorem Package.Begin.stored {P : Package} {s : Spec.State} (h : P.Begin false s) : P.Stored s := h.1
-theorem Package.Begin.valid {P : Package} {s : Spec.State} (h : P.Begin false s) : Spec.Valid P.spec s := h.2
+section
+variable {P : Package} {m : Spec.Method} {s : Spec.State}
+theorem Package.Begin.blank (h : P.Begin true m s) : s.Blank := h
+theorem Package.Begin.stored (h : P.Begin false m s) : P.Stored s := h.1
+theorem Package.Begin.valid (h : P.Begin false m s) : Spec.Valid P.spec s := h.2.1
+theorem Package.Begin.limits (h : P.Begin false m s) (rests : (Exec.Way.method m).doors P = [0]) :
+    ∀ l ∈ P.limits, l.Holds s := h.2.2 rests
+end
 
 /-- What is known about the state when a call returns that left methods open. A
 constructor makes no calls. -/
@@ -397,12 +405,12 @@ theorem Package.Between.valid {P : Package} {s : Spec.State} (h : P.Between fals
 
 /-- No failure of this method satisfies the row. -/
 def Package.Never (P : Package) (first : Bool) (m : Spec.Method) (r : Spec.Revert) : Prop :=
-  ∀ s c args, P.Begin first s → c.Real → (m.trace P.spec first s c args).Avoids (P.Between first) fun pt =>
+  ∀ s c args, P.Begin first m s → c.Real → (m.trace P.spec first s c args).Avoids (P.Between first) fun pt =>
     r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt
 
 theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : Spec.Revert} (n : Nat)
     (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
-    (all : ∀ s c, P.Begin first s → c.Real → Spread n fun args => accepts m.inputs args = true →
+    (all : ∀ s c, P.Begin first m s → c.Real → Spread n fun args => accepts m.inputs args = true →
       (c.value ≠ 0 → m.payable = true) →
       (m.body.trace P.spec first c ⟨m.line,[]⟩ {state := s, env := args}
         (fun pt => ending P.spec first m.outputs [pt]) (ending P.spec first m.outputs [] [])).Avoids (P.Between first)
@@ -435,7 +443,7 @@ def keep (skip : List Nat) (rows : List Spec.Revert) : List Spec.Revert :=
 /-- The rows that are left explain every failure of the method, whatever other contracts
 answer and whichever open methods they enter meanwhile. -/
 def Package.Refuses (P : Package) (first : Bool) (m : Spec.Method) (rows : List Spec.Revert) : Prop :=
-  ∀ s c args why, P.Begin first s → c.Real → (m.flow P.spec first s c args).CanFailIn (P.Between first) why →
+  ∀ s c args why, P.Begin first m s → c.Real → (m.flow P.spec first s c args).CanFailIn (P.Between first) why →
     ∃ r ∈ rows, ∃ points, (m.trace P.spec first s c args).ReachesIn (P.Between first) why points ∧
       ∃ pt ∈ points, r.Holds P.spec first c m args pt why
 
@@ -448,7 +456,7 @@ theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : L
     unfold Begin at start
     split at start
     · next yes => exact ⟨start.typed zero,fun no => absurd (yes.symm.trans no) nofun⟩
-    · exact ⟨start.2.1,fun _ => start⟩
+    · exact ⟨start.2.1.1,fun _ => ⟨start.1,start.2.1⟩⟩
   have fine : Fine P.spec first ⟨P.spec.declared,false⟩ (P.Between first) fun _ => True :=
     ⟨fun h => h.1,fun h => .declared h.1,nofun⟩
   obtain ⟨r,mem,points,reach,pt,at_,holds⟩ := Method.failure_known fine real (fun _ _ _ _ _ => trivial) good formed fails

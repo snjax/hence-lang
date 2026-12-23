@@ -1,4 +1,4 @@
-import Hence.Core.Spec.Property
+import Hence.Core.Spec.Tally
 import Hence.Core.Spec.Export
 import Hence.Core.Exec.Tactic
 
@@ -17,6 +17,7 @@ open Spec hiding Expr
 open Verify (simpFact simpTerm simpGoal scatter pieces dead? linear lists)
 
 deriving instance ToExpr for Claim
+deriving instance ToExpr for Tally
 
 /-- A claim that was not proved, with the numbers that break it if some were found. -/
 structure Open where
@@ -36,6 +37,8 @@ structure Job where
   first : Bool
   /-- Whether answers obey the assumptions about the contracts that give them. -/
   laws : Bool
+  /-- What each commit has to keep in place of the claims about changes. -/
+  tally? : Option Tally := none
 
 /-- One claim after one commit: `s` is the state before it and `t` the state after it. -/
 structure Commit where
@@ -56,9 +59,9 @@ abbrev M := StateRefT Found TacticM
 private def put (g : MVarId) (proof : Expr) (name : Name := `raw) : MetaM MVarId := g.withContext do
   return (← (← g.assert name (← instantiateMVars (← inferType proof)) proof).intro1P).2
 
-private def more : List Name := lists ++ [``Frame.eval,``Frame.evalAll,``Change.eval,``Slot.accepts,
-  ``Wire.carries,``Rule.Holds,``State.empty,``lawful,``Trust.Obeyed,``Choice.Picks,
-  ``keysFit,``yes_some,``yes_none,``yes_ite,``off_one,``on_one]
+private def more : List Name := lists ++ [``Tally.named,``Frame.eval,``Frame.evalAll,``Change.eval,``Slot.accepts,
+  ``Wire.carries,``Rule.Holds,``State.empty,``lawful,``Trust.Obeyed,``Slotted,``Suits,``Choice.Picks,
+  ``keysFit,``yes_some,``yes_none,``yes_ite,``off_one,``on_one,``and_assoc,``exists_and_left]
 
 /-- Decided equations between keys. They compute which updates meet. -/
 private def keyFacts (g : MVarId) : MetaM (Array Expr) := g.withContext do
@@ -126,12 +129,20 @@ private def law (g : MVarId) (h : LocalDecl) : MetaM (Option MVarId) := g.withCo
   let proof ← mkExpectedTypeHint (← mkAppM ``obeyed_law #[h.toExpr]) holds
   return some (← (← put g proof).clear h.fvarId)
 
+/-- The bounds of values that fit their slots. -/
+private def fits (g : MVarId) (h : LocalDecl) : MetaM (Option MVarId) := g.withContext do
+  let some (_,l,_) := (← instantiateMVars h.type).eq? | return none
+  let (``accepts,#[slots,values]) := l.getAppFnArgs | return none
+  let slots ← mkListLit (.const ``Slot []) (← listOf (← mkAppM ``flat #[slots]))
+  let values ← mkListLit nat (← listOf values)
+  let proof ← mkExpectedTypeHint (← mkAppM ``accepts_slotted #[h.toExpr]) (← mkAppM ``Slotted #[slots,values])
+  return some (← (← put g proof).clear h.fvarId)
+
 /-- One fact as arithmetic. `none` if it is false. -/
 private def digest (g : MVarId) (h : LocalDecl) : MetaM (Option MVarId) := do
   if let some g ← value g h.fvarId then return some g
   if let some g ← law g h then return some g
-  -- that values fit their slots matters to the caller, not to the state
-  if h.type.eq?.any (·.2.1.isAppOf ``accepts) then return some (← g.clear h.fvarId)
+  if let some g ← fits g h then return some g
   let some (h,g) ← simpFact g h.fvarId true more (← keyFacts g) | return none
   let g ← g.rename h `h
   let some g ← scatter g h | return none
@@ -197,23 +208,23 @@ private def intros (g : MVarId) (names : List String) : MetaM MVarId := do
 /-- Values of slots, each with a name and its type. -/
 private partial def spread (g : MVarId) (names : List String) : MetaM MVarId := do
   let [g] ← g.applyConst ``fits_all | throwError "fits_all"
-  go g names
+  go g names []
 where
-  go (g : MVarId) (names : List String) : MetaM MVarId := do
+  go (g : MVarId) (rest : List String) (args : List Expr) : MetaM MVarId := do
     let t ← g.withContext do instantiateMVars (← g.getType)
     let slots ← g.withContext do whnf (t.bindingBody!.bindingDomain!.getArg! 0)
     if slots.isAppOf ``List.nil then
       let [g] ← g.applyConst ``fits_nil | throwError "fits_nil"
-      return g
+      return ← put g (← g.withContext do mkAppM ``args_given #[toExpr names,← mkListLit nat args]) `given
     let g ← g.replaceTargetDefEq (← g.withContext do
       let some d := t.bindingBody!.bindingDomain!.getAppFn.constName? | throwError "slots"
       let fits := mkApp2 (.const d []) slots (.bvar 0)
       return .forallE t.bindingName! t.bindingDomain!
         (.forallE t.bindingBody!.bindingName! fits t.bindingBody!.bindingBody! .default) .default)
     let [g] ← g.applyConst ``fits_cons | throwError "fits_cons"
-    let (_,g) ← g.intro (match names with | n :: _ => if n.isEmpty then `x else .mkSimple n | [] => `x)
+    let (x,g) ← g.intro (match rest with | n :: _ => if n.isEmpty then `x else .mkSimple n | [] => `x)
     let (_,g) ← g.intro `raw
-    go g names.tail
+    go g rest.tail (args ++ [.fvar x])
 
 /-! ### One commit -/
 
@@ -299,7 +310,7 @@ private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Exam
   g.withContext do
   let lost := (← getLCtx).any (·.userName == `lost)
   let example? := if lost then none else example?
-  let text := if lost then m!"a condition of the method was too large for the search\n{text}" else text
+  let text := if lost then m!"the search left out a condition of the method\n{text}" else text
   let entry? (e : Expr) : Option (String × List Expr) := do
     guard (e.getAppNumArgs == 2 && e.getAppFn.isFVar)
     let (.lit (.strVal T),some (_,ks)) := (e.getArg! 0,(e.getArg! 1).listLit?) | none
@@ -324,11 +335,21 @@ private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Exam
       if a.getAppFn == x.t then after := after ++ [(name,n)] else before := before ++ [(name,n)]
     -- only the caller matters if nothing mentions the rest
     else unless n == 0 && (ambient a).any (· != "caller") do values := values ++ [(← show_ a,n)]
+  -- An argument that equals something else has lost its name.
+  if let some h ← find g ``Given then
+    let #[names,args] := (← inferType h).getAppArgs | throwError "Given"
+    for name in (names.listLit?.map (·.2)).getD [], arg in ← listOf args do
+      let .lit (.strVal name) := name | continue
+      if name.isEmpty || (values.lookup name).isSome || (← show_ arg) == name then continue
+      let arg := arg.replace fun a =>
+        (e.values.find? fun (b,_) => b == a || (ambient a).isSome && ambient a == ambient b).map (mkNatLit ·.2)
+      if let some n := Tactic.Refute.value? arg then values := values ++ [(name,n)]
   let changes := (before.map (·.1) ++ after.map (·.1)).eraseDups.map fun name =>
     (name,before.lookup name,after.lookup name)
   add ⟨x.job.entry,x.claim.line,x.line,some (values,changes),← text.toString⟩
 
-/-- Without the bounds of numbers that nothing else mentions. They only slow down the search. -/
+/-- Without the bounds of numbers that nothing else mentions. They only slow down the search.
+    A bound of a sum or a product says something about its parts, so it stays. -/
 private def relevant (g : MVarId) : MetaM MVarId := g.withContext do
   let mut facts := #[]
   for d in ← getLCtx do
@@ -336,7 +357,10 @@ private def relevant (g : MVarId) : MetaM MVarId := g.withContext do
   let goal ← instantiateMVars (← g.getType)
   let mut g := g
   for (h,t) in facts do
-    let some x := (match t.getAppFnArgs with | (``LT.lt,#[_,_,x,_]) => some x | _ => none) | continue
+    let some x := (match t.getAppFnArgs with
+      | (``LT.lt,#[_,_,x,b]) => if b.nat?.any (0 < ·) then some x else none
+      | _ => none) | continue
+    unless x.getAppFn.isFVar do continue
     if x.isFVar || (goal.find? (· == x)).isSome then continue
     unless facts.any (fun (h',t') => h' != h && (t'.find? (· == x)).isSome) do g ← g.tryClear h
   return g
@@ -502,6 +526,29 @@ private partial def total (x : Commit) (all done : Array Place) (rounds : Nat) (
   let some g ← simpAll g | return
   gather x done rounds g
 
+/-- A counter moves with the entries that it counts. By now equal keys are equal terms. -/
+private partial def moved (x : Commit) (y : Tally) (done : Array Place) (rounds : Nat) (g : MVarId) : M Unit := do
+  let (change,us) ← updates g
+  let g ← g.withContext do
+    let ks ← us.filterMapM fun u => do
+      let u ← whnf u
+      let .lit (.strVal T) ← whnf (u.getArg! 0) | throwError "an update without a table"
+      if T == y.table then some <$> listOf (u.getArg! 1) else return none
+    let xs ← keyLists ks.eraseDups
+    let some nd ← sure (← mkAppM ``List.Nodup #[xs]) | throwError "equal keys"
+    let some cover ← sure (← covers (← mkListLit (.const ``Update []) us) (toExpr y.table) xs) | throwError "an entry is missing"
+    let typed ← withLocalDeclD `k nats fun k => do
+      mkForallFVars #[k] (← mkArrow (← mkAppM ``Membership.mem #[xs,k]) (← mkAppM ``keysFit #[toExpr y.keys,k]))
+    let some typed ← sure typed | throwError "a key without its type"
+    let goal := (← instantiateMVars (← g.getType)).headBeta
+    let part ← mkAppOptM ``Tally.Moves.of #[x.s,x.t,goal.appArg!,toExpr y.counter,toExpr y.table,toExpr y.fields,toExpr y.keys,
+      toExpr y.owner,toExpr y.step,none,change,xs,nd,cover,typed]
+    let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
+    g.assign (← mkExpectedTypeHint (.app part next) goal)
+    return next.mvarId!
+  let some g ← simpAll g | return
+  gather x done rounds g
+
 /-- Collects what is known about every entry that matters, until nothing new appears. -/
 private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g : MVarId) : M Unit := do
   let some g ← learn g | return
@@ -519,6 +566,7 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
   if fresh.isEmpty || rounds = 0 then
     let goal ← g.withContext do instantiateMVars (← g.getType)
     if goal.isAppOf ``Rule.Holds then return ← total x all done rounds g
+    if let (some y,true) := (x.job.tally?,goal.isAppOf ``Tally.Moves) then return ← moved x y done rounds g
     return ← close x g
   let mut g := g
   let (change,us) ← updates g
@@ -588,15 +636,64 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
   for state in [x.s,x.t] do
     for (r,proof) in ← x.rules g state do
       if r matches .holds _ then g ← put g proof
+  -- the rules about the change
+  let known (name : Name) : MetaM Expr := g.withContext do
+    let some d := (← getLCtx).findFromUserName? name | throwError "no commit"
+    return d.toExpr
+  let (keeps,firm) := (← known `keeps,← known `firm)
+  unless x.job.first do
+    for (i,k) in x.job.spec.invariants.zipIdx do
+      unless i.rule matches .grows .. do continue
+      g ← put g (← g.withContext do
+        let list ← mkAppM ``Core.Spec.invariants #[(← inferType (← find g ``Valid x.t).get!).getArg! 0]
+        let rhs ← mkAppM ``Option.some #[toExpr i]
+        let hit ← mkExpectedTypeHint (← mkEqRefl rhs) (← mkEq (← mkAppM ``GetElem?.getElem? #[list,mkNatLit k]) rhs)
+        mkAppM ``keeps_at #[keeps,← mkEqRefl (.const ``Bool.false []),mkNatLit k,toExpr i,hit])
+  -- the least and the greatest values
+  let (change,us) ← updates g
+  for (u,i) in us.zipIdx do
+    let (.lit (.strVal T),``Delta.solve,#[k]) := (← whnf (u.getArg! 0),(← whnf (u.getArg! 2)).getAppFnArgs) | continue
+    if (← whnf k).isConstOf ``Choice.only then continue
+    let some table := x.job.spec.tables.find? (·.name == T) | continue
+    let rs := (x.job.spec.invariants.map (·.rule)).filter fun r => r.reads T || r.sums? T
+    -- Such rules say something about other entries too, so the neighbour cannot be tested here.
+    if rs.any (· matches .sum .. | .every ..) then g ← put g (.const ``trivial []) `lost; continue
+    let next ← g.withContext do
+      let some valid ← find g ``Valid x.t | throwError "no commit"
+      let list := (← inferType change).getArg! 0
+      let one ← mkAppM ``Option.some #[mkApp3 (.const ``Update.mk []) (toExpr T) (u.getArg! 1) (mkApp (.const ``Delta.solve []) k)]
+      let here ← mkAppM ``List.mem_of_getElem? #[← mkExpectedTypeHint (← mkEqRefl one)
+        (← mkEq (← mkAppM ``GetElem?.getElem? #[list,mkNatLit i]) one)]
+      let part ← mkAppM ``firm_next #[firm,change,valid,keeps,toExpr T,u.getArg! 1,k,here,toExpr rs]
+      let all ← mkExpectedTypeHint (← mkEqRefl (toExpr rs)) (← inferType part).bindingDomain!
+      let types ← mkExpectedTypeHint (← mkEqRefl (.const ``Bool.true []))
+        ((← inferType (mkAppN part #[all,toExpr table.value])).bindingDomain!)
+      let proof := mkAppN part #[all,toExpr table.value,types]
+      mkExpectedTypeHint proof (← whnfR (← inferType proof))
+    g ← put g next
   unless x.claim.rule matches .sum .. do
     let some g' ← simpAll g | return
     g := g'
   gather x #[] 4 g
 
+/-- A tally after one commit, for any key of the counter. -/
+private def counted (y : Tally) (x : Commit) (g : MVarId) : M Unit := do
+  let mut g ← g.replaceTargetDefEq (← g.withContext do withLocalDeclD `ks nats fun ks => do
+    mkForallFVars #[ks] (← mkArrow (← mkAppM ``keysFit #[toExpr y.fields,ks]) (← mkAppM ``Tally.Moves #[toExpr y,x.s,x.t,ks])))
+  for _ in y.fields do
+    let [g'] ← g.applyConst ``every_cons | throwError "every"
+    g := (← (← g'.intro `key).2.intro `raw).2
+  let [g'] ← g.applyConst ``every_nil | throwError "every"
+  g := g'
+  for state in [x.s,x.t] do
+    for (r,proof) in ← x.rules g state do
+      if r matches .holds _ then g ← put g proof
+  gather x #[] 4 g
+
 /-- A claim that the search cannot follow stays open like one that it cannot prove. -/
-private def attempt (x : Commit) (g : MVarId) : M Unit := do
+private def attempt (x : Commit) (g : MVarId) (run := condition) : M Unit := do
   let old ← Tactic.saveState
-  try condition x g catch e =>
+  try run x g catch e =>
     let text ← e.toMessageData.toString
     old.restore
     note x g none s!"the search stopped: {text}"
@@ -613,7 +710,7 @@ private def settle (k : Job) (line : Nat) (g : MVarId) : M Unit := do
   let g ← g.replaceTargetDefEq goal
   let (_,g) ← g.intro `some
   let (t,g) ← g.intro `after
-  let (_,g) ← g.introN 4 [`cover,`change,`valid,`keeps]
+  let (_,g) ← g.introN 5 [`cover,`change,`valid,`keeps,`firm]
   let [now,change] ← g.applyConst ``And.intro | throwError "commit"
   let mut g := now
   for claim in k.claims do
@@ -623,6 +720,8 @@ private def settle (k : Job) (line : Nat) (g : MVarId) : M Unit := do
     g := rest
   for _ in ← g.applyConst ``claimed_nil do throwError "claims"
   g := change
+  if let some y := k.tally? then
+    return ← attempt {job := k, line, claim := {rule := .holds (.lit 1)}, s, t := .fvar t} g (counted y)
   if k.first then
     for _ in ← g.applyConst ``trivial do throwError "claims"
     return
@@ -689,19 +788,25 @@ private partial def walk (k : Job) (line : Nat) (names : List String) (g : MVarI
         go line [] g
     | (``Step.require,_) => one g ``safe_require
     | (``Step.write,_) => one g ``safe_write
-    | (``Step.emit,_) => one g ``safe_emit
+    | (``Step.emit,args) =>
+      let .lit (.strVal event) ← whnf args[0]! | throwError "an event without a name"
+      let some d := k.spec.events.find? (·.name == event) | throwError "an unknown event"
+      let [e,found,g] ← rule g ``safe_emit | throwError "safe_emit"
+      e.assign (toExpr d)
+      found.assign (← mkExpectedTypeHint (← mkEqRefl (← mkAppM ``Option.some #[toExpr d])) (← instantiateMVars (← found.getType)))
+      go line [] (← intros g names)
     | (``Step.send,_) => one g ``safe_send
     | (``Step.create,_) => one g ``safe_create
     | (``Step.call,args) =>
       if (← whnf args[5]!).isAppOf ``List.nil then
-        for g in ← rule g ``safe_call do answered g 2 names
+        for g in ← rule g ``safe_call do answered g 3 names
       else
         let gs ← rule g ``safe_window
         for g in gs do
           let t ← g.withContext do instantiateMVars (← g.getType)
           if t.isAppOf ``Commits then settle k line g
           else if t.isAppOf ``Still || t.isAppOf ``Good then calm g
-          else if t.isForall then answered g 1 names
+          else if t.isForall then answered g 2 names
           else unless (← simpGoal g true []).isNone do throwError "the window is empty"
     | _ => throwError "unknown step{indentExpr step}"
   | ``finish =>
@@ -709,8 +814,9 @@ private partial def walk (k : Job) (line : Nat) (names : List String) (g : MVarI
     for g in ← rule g ``safe_finish do
       let t ← g.withContext do instantiateMVars (← g.getType)
       if t.isForall then
-        let (results,g) ← g.intro `results
-        settle k line (← g.clear results)
+        let (_,g) ← g.intro `raw
+        let some g ← learn g | return
+        settle k line g
       else calm g
   | _ =>
     if flow != goal.appArg! then go line names (← g.replaceTargetDefEq (.app goal.appFn! flow))
@@ -729,7 +835,8 @@ where
   calm (g : MVarId) : M Unit := g.withContext do
     let t ← instantiateMVars (← g.getType)
     if t.isAppOf ``Still then
-      for _ in ← g.applyConst (if k.first then ``still_true else ``still_kept) do throwError "still"
+      for _ in ← g.applyConst (if k.tally?.isSome then ``Tally.still else if k.first then ``still_true else ``still_kept) do
+        throwError "still"
     else if k.first then
       for g in ← g.applyConst ``Or.inl do g.refl
     else
@@ -779,12 +886,12 @@ theorem some_one {α : Type} {q : α → Prop} {a : α} (h : q a) : ∀ x ∈ so
 
 deriving instance ToExpr for Spec.Property
 
-private def define (name : Name) (type value : Expr) : MetaM Expr := do
+def define (name : Name) (type value : Expr) : MetaM Expr := do
   withOptions (Elab.async.set · false) do
     addAndCompile (.defnDecl {name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
   return .const name []
 
-private def add (name : Name) (type value : Expr) : MetaM Expr := do
+def add (name : Name) (type value : Expr) : MetaM Expr := do
   let (type,value) := (← instantiateMVars type,← instantiateMVars value)
   if type.hasMVar || value.hasMVar || value.hasSorry then throwError "the proof of {name} is not complete"
   withOptions (Elab.async.set · false) do
@@ -798,10 +905,12 @@ register_option hence.property.effort : Nat := {
 }
 
 /-- Every method has its own budget. A limit that stops the search leaves the claims open.
-    `stopped` gets the reason, because time is not the only limit. -/
+    `stopped` gets the reason, because time is not the only limit. Numbers of two words have
+    bounds like 2^512, which Lean evaluates only if the exponent is allowed. -/
 private def budget {α} (x : TermElabM α) (stopped : String → TermElabM α) : TermElabM α := do
   let most := hence.property.effort.get (← getOptions) * 1000
-  tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := most}) x) fun e => do
+  tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := most}) <|
+      withOptions (exponentiation.threshold.set · 4096) x) fun e => do
     unless e.isRuntime do throw e
     -- `simp` puts a line of its own before the reason.
     let lines := (← e.toMessageData.toString).splitOn "\n" |>.map (·.trimAscii.toString)
@@ -827,8 +936,10 @@ private def Found.refuted (f : Found) : Array Open := f.opens.filter (·.example
 /-- Follows the steps of an entry up to its commits. -/
 private def follow (name : Name) (k : Job) (m : Method) (p cs : Expr) : TermElabM Walked := do
   let m' ← define (name ++ `method) (.const ``Method []) (toExpr m)
-  let type ← if k.first then mkAppM ``Method.Starts #[p,cs,m']
-    else mkAppM ``Method.Safe #[p,cs,toExpr k.entry,m']
+  let type ← match k.tally?, k.first with
+    | some y, first => mkAppM (if first then ``Tally.Starts else ``Tally.Safe) #[p,toExpr y,m']
+    | none, true => mkAppM ``Method.Starts #[p,cs,m']
+    | none, false => mkAppM ``Method.Safe #[p,cs,toExpr k.entry,m']
   let goal ← mkFreshExprSyntheticOpaqueMVar type
   let run : TacticM Found := do
     let mut g ← getMainGoal
@@ -876,9 +987,10 @@ private def Walked.finish (w : Walked) : TermElabM (Except (Array Open) Expr) :=
   if f.opens.isEmpty then return .ok (← add w.name w.type w.proof) else return .error f.opens
 
 /-- Follows all entries of the specification `p`. The first one is the constructor. -/
-private def followAll (root : Name) (x : Spec.Property) (p cs : Expr) (laws : Bool) : TermElabM (Array Walked) := do
+private def followAll (root : Name) (x : Spec.Property) (p cs : Expr) (laws : Bool) (tally? : Option Tally := none) :
+    TermElabM (Array Walked) := do
   let one (name : Name) (entry : String) (first : Bool) (m : Method) :=
-    follow (root ++ name) {spec := x.spec, claims := x.claims, entry, first, laws} m p cs
+    follow (root ++ name) {spec := x.spec, claims := x.claims, entry, first, laws, tally?} m p cs
   let mut ws := #[← one `constructor "constructor" true x.spec.creation]
   for (m,i) in x.spec.methods.zipIdx do ws := ws.push (← one (.mkSimple s!"method{i}") m.canonical false m)
   if let some m := x.spec.receive then ws := ws.push (← one `receive "receive()" false m)
@@ -887,7 +999,7 @@ private def followAll (root : Name) (x : Spec.Property) (p cs : Expr) (laws : Bo
 private def refuted (ws : Array Walked) : Array Open := ws.flatMap (·.found.refuted)
 
 /-- The theorem about all entries together. -/
-private def conclude (root : Name) (x : Spec.Property) (p cs : Expr) (ws : Array Walked) :
+private def conclude (root : Name) (x : Spec.Property) (type : Expr) (rule : Name) (ws : Array Walked) :
     TermElabM (Except (Array Open) Expr) := do
   let mut opens := #[]
   let mut proofs := #[]
@@ -898,9 +1010,8 @@ private def conclude (root : Name) (x : Spec.Property) (p cs : Expr) (ws : Array
       opens := opens ++ os
       if os.any (·.example?.isSome) then return .error (opens.filter (·.example?.isSome))
   unless opens.isEmpty do return .error opens
-  let type ← mkAppM ``Core.Spec.Fulfils #[p,cs]
   let goal ← mkFreshExprSyntheticOpaqueMVar type
-  let [a,b,c] ← goal.mvarId!.applyConst ``fulfils | throwError "fulfils"
+  let [a,b,c] ← goal.mvarId!.applyConst rule | throwError "{rule}"
   a.assign (← mkExpectedTypeHint proofs[0]! (← a.getType))
   let methods := x.spec.methods.length
   let mut g := b
@@ -921,14 +1032,23 @@ def prove (root : Name) (x : Spec.Property) : TermElabM (Except (Array Open) Exp
   let p ← define (root ++ `spec) (.const ``Core.Spec []) (toExpr x.spec)
   let cs ← define (root ++ `claims) (toTypeExpr (List Claim)) (toExpr x.claims)
   let assumes := !x.spec.assumes.isEmpty
+  let type ← mkAppM ``Core.Spec.Fulfils #[p,cs]
   let ws ← followAll root x p cs assumes
   unless (refuted ws).isEmpty do return (.error (refuted ws),assumes)
   if assumes then
     let alone ← followAll (root ++ `alone) x p cs false
     if (refuted alone).isEmpty then
-      let r ← conclude (root ++ `alone) x p cs alone
+      let r ← conclude (root ++ `alone) x type ``fulfils alone
       if r.isOk then return (r,false)
-  return (← conclude root x p cs ws,assumes)
+  return (← conclude root x type ``fulfils ws,assumes)
+
+/-- Tries to prove `p.Counts x` for a definition `p` of the specification. -/
+def count (root : Name) (spec : Core.Spec) (p : Expr) (x : Tally) : TermElabM (Except (Array Open) Expr) := do
+  let cs ← define (root ++ `claims) (toTypeExpr (List Claim)) (toExpr ([] : List Claim))
+  let y : Spec.Property := {name := x.counter, spec, claims := []}
+  let ws ← followAll root y p cs false (some x)
+  unless (refuted ws).isEmpty do return .error (refuted ws)
+  conclude root y (← mkAppM ``Core.Spec.Counts #[p,toExpr x]) ``Spec.counts ws
 
 private def Open.json (o : Open) : Json := .mkObj [("entry",o.entry),("claim",o.claim),("line",o.line),
   ("example",match o.example? with

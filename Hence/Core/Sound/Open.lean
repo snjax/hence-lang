@@ -1,4 +1,5 @@
 import Hence.Core.Sound.System
+import Hence.Core.Sound.Alone
 import Hence.Core.Sound.Says
 
 /-! Our contracts in an open world.
@@ -19,13 +20,9 @@ that are not well formed. The second is any other initcode, also if it installs
 the same runtime. In both cases the new contract is part of the other code.
 
 Limits of what is proved. `Runs.lean` shows that the exact machine produces such
-histories, except for this:
-* A contract that other code creates from the initcode of a package is not
-  covered. `Starts` can describe its creation, but `Runs.lean` treats the new
-  contract as other code.
-* CREATE2, SELFDESTRUCT and precompiled contracts in the code of others. The
-  exact machine does not have them, so no proof in Lean compares the definitions
-  with what they do on a chain. -/
+histories, also if other code creates a contract from the initcode of a package.
+The exact machine has no CREATE2, SELFDESTRUCT and precompiled contracts. So no
+proof in Lean compares the definitions with what these do on a chain. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -236,7 +233,7 @@ end
 
 /-- The states that the specification alone allows from the creation on. -/
 inductive Reached (P : Package) (me : Address) : Spec.State → Prop
-  | born {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (self : c.self = me.val)
+  | born {now : Nat} {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (real : Genuine me now c)
       (typed : Spec.accepts P.spec.creation.inputs args = true)
       (flow : (P.spec.create c args).Permits [] (.success r)) : Reached P me r.state
   | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
@@ -262,20 +259,26 @@ def Deed.Meets [Hash] (asked : List Bytes) : Deed → Prop
 abbrev Group := Address → Child → Prop
 
 /-- A request for the callee `n` of `P` goes to a contract of the group that was created from the
-    package with this name. Equal code is not enough: other initcode can install it in another state. -/
+    package with this name. Equal code is not enough: other initcode can install it in another state.
+    An answer about which `P` assumes something obeys this assumption. -/
 def _root_.Hence.Core.Package.bound (P : Package) (G : Group) (r : Ours) : Says
   | .call to _ _ _ (.certified n), _ => ∀ p, P.peers.lookup n = some p →
       ∃ a D, a.val = to ∧ (a,D) ∈ r ∧ G a D ∧ D.name = n
+  | .call _ _ _ args (.assumed n law), .returned vs => n ∈ P.laws → Spec.lawful law args vs = true
   | _, _ => True
 
-/-- All requests of this visit are bound in this way. -/
+/-- All requests and answers of this visit are like this. -/
 def Visit.Bound [Hash] (asked : List Bytes) (G : Group) (v : Visit) : Prop :=
   ∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
     v.contract.package.Honest asked v.frame.owner (v.contract.package.bound G v.ours)
       (v.contract.package.flow (ctx v.world v.frame) (Abi.input v.contract.package.spec v.frame.data) φ) v.talks
 
 /-- The contracts of the group find all their callees in the group. This is a condition on who
-    deploys and configures them. A contract without certified callees always fulfils it. -/
+    deploys and configures them. And the group got only answers that obey its assumptions, up to the
+    end of this log. A contract without certified callees and assumptions always fulfils both.
+
+    One answer that breaks an assumption takes the contract out of every closed group for the rest of
+    the history. The history before that transaction has a log of its own, so its claims stay. -/
 def Closed [Hash] (asked : List Bytes) (log : List Deed) (G : Group) : Prop :=
   ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.Bound asked G
 
@@ -470,6 +473,10 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
 def Fairly (me : Address) (R : Rules) (vs : List Talk) : Prop :=
   ∀ v ∈ vs, ∀ t b, v.result = .called t b → Fair me R t b
 
+/-- If the contract rests, its storage holds a state that the specification reaches. -/
+def Past (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) : Prop :=
+  ∀ s, P.At asked (account me j) (.idle s) → ∃ t, Reached P me t ∧ P.At asked (account me j) (.idle t)
+
 /-- One entry of an own frame. -/
 structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
     (φ : Phase) : Prop where
@@ -480,9 +487,10 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   tick : P.Ticks (blockTime j)
   at_ : P.At asked (account me j) φ
   safe : ¬ Collides H P.layout.fieldBits asked
+  past : Past P asked me j
 
 /-- The certificate of the runtime, proved from its bytes. What the package says about the answers of
-    certified callees is a premise of `acts`, and of nothing else. -/
+    certified and assumed callees is a premise of `acts`, and of nothing else. -/
 structure Frames (P : Package) : Prop where
   acts : ∀ [Hash] {asked me j f φ vs p e left}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → P.Honest asked me P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs →
@@ -510,7 +518,7 @@ structure Certificate (cs : List Child) : Prop where
   names : (cs.map (·.name)).Nodup
   runtime : ∀ C ∈ cs, Frames C.package
   creation : ∀ C ∈ cs, C.package.Constructor C.init C.need
-  isolated : ∀ C ∈ cs, C.package.Isolated C.init
+  alone : ∀ C ∈ cs, C.package.Alone C.init
   affordable : ∀ C ∈ cs, C.package.Affordable C.init C.need
   endowed : ∀ C ∈ cs, C.package.Endowed C.init C.need cs
   wire : ∀ C ∈ cs, Abi.static C.package.spec = true
@@ -519,8 +527,9 @@ structure Certificate (cs : List Child) : Prop where
   children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
   /-- Every callee that a proof relies on belongs to the family, with this specification. -/
   peers : ∀ C ∈ cs, ∀ x ∈ C.package.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2
-  /-- With a wrong callee a contract can leave its states, but not the modelled instructions. -/
-  contained : ∀ C ∈ cs, C.package.peers = [] ∨ C.package.contained = true
+  /-- With a wrong callee or a wrong answer a contract can leave its states, but not the modelled
+      instructions. -/
+  contained : ∀ C ∈ cs, C.package.Unaided ∨ C.package.contained = true
 
 /-- The widest storage record of the family. -/
 def width (cs : List Child) : Nat := cs.foldr (fun C n => max C.package.layout.fieldBits n) 0

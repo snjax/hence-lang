@@ -504,7 +504,7 @@ noncomputable def Step.trace (p : Spec) (first : Bool) (c : Ctx) (h : Here) (t :
     | some vs, some v =>
       if ¬ (accepts inputs vs ∧ v < 2^256) then .fail .empty [h.point t.toFrame] else
       .call (.create name inputs vs v) none fun _ r => match r with
-        | .returned [a] => if a < 2^160 then next (t.bind [a])
+        | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next (t.bind [a])
           else .fail .empty [{h.point t.toFrame with reply := some r}]
         | _ => .fail .empty [{h.point t.toFrame with reply := some r}]
     | _, _ => .fail .empty [h.point t.toFrame]
@@ -668,7 +668,7 @@ def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List N
   | .large _ _ limit e => ∃ v, pt.frame.eval c e = some v ∧ limit ≤ v
   | .call sig _ => ∃ r, pt.reply = some r ∧ ∀ vs, r = .returned vs → accepts sig.outputs vs = false
   | .send _ => pt.reply = some .failed
-  | .create _ => ∃ r, pt.reply = some r ∧ ∀ a, r = .returned [a] → 2^160 ≤ a
+  | .create _ => ∃ r, pt.reply = some r ∧ ∀ a, r = .returned [a] → a = 0 ∨ 2^160 ≤ a
   | .uncovered table keys _ => ∃ ks, pt.frame.evalAll c keys = some ks ∧
       pt.frame.state table ks < debits (deltas pt.updates table ks)
   | .outside table keys ty => ∃ ks, pt.frame.evalAll c keys = some ks ∧
@@ -1388,7 +1388,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
           · exact fit.ether real (fine.low held.good) ev big rl
           · refine fit.slots real (fine.low held.good) ee len ?_ rf
             exact Bool.eq_false_iff.mpr fun ok => bad ⟨ok,by omega⟩
-        · have failed : ∀ r : Reply, (∀ a, r = .returned [a] → 2^160 ≤ a) →
+        · have failed : ∀ r : Reply, (∀ a, r = .returned [a] → a = 0 ∨ 2^160 ≤ a) →
               Explained p G first c m input R (.fail .empty [{h.point t.toFrame with reply := some r}]) :=
             fun r bad => fit.single (cause := .create name) (rc List.mem_cons_self) _ ⟨r,rfl,bad⟩
           refine explained_call fun _ r _ => ?_
@@ -1397,7 +1397,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
             split
             · next ok =>
               exact on _ [a] ⟨held.good,held.kinds,held.origin⟩ rfl rfl
-                (.one fun n hn => Option.some.inj hn ▸ ok) id
+                (.one fun n hn => Option.some.inj hn ▸ ok.2) id
             · next bad => exact failed _ fun x e => by cases e; omega
           · next other => exact failed _ fun x e => absurd e (other x)
 

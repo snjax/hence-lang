@@ -1,0 +1,401 @@
+{
+ "examples/auto/Allocation.hence": [
+  "4 refuted"
+ ],
+ "examples/auto/Booking.hence": [
+  "3 proved"
+ ],
+ "examples/auto/Distribution.hence": [
+  "3 proved",
+  "4 refuted",
+  "5 refuted"
+ ],
+ "examples/auto/ExtendedReserve.hence": [
+  "3 proved",
+  "4 proved"
+ ],
+ "examples/auto/FixedUnits.hence": [
+  "3 refuted"
+ ],
+ "examples/auto/FixedUnitsV2.hence": [
+  "3 refuted"
+ ],
+ "examples/auto/Funded.hence": [
+  "9 proved",
+  "10 proved"
+ ],
+ "examples/auto/Grant.hence": [
+  "3 proved"
+ ],
+ "examples/auto/LoanBook.hence": [
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 proved"
+ ],
+ "examples/auto/Matching.hence": [
+  "3 proved"
+ ],
+ "examples/auto/Product.hence": [
+  "4 proved",
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "examples/auto/Registration.hence": [
+  "3 proved"
+ ],
+ "examples/auto/Reservations.hence": [
+  "5 proved",
+  "6 refuted",
+  "7 proved"
+ ],
+ "examples/auto/Reserve.hence": [
+  "3 proved"
+ ],
+ "examples/auto/ReserveV2.hence": [
+  "3 proved",
+  "4 proved"
+ ],
+ "examples/auto/ShareLedger.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "examples/auto/SharedGrant.hence": [
+  "3 proved"
+ ],
+ "examples/auto/Shares.hence": [
+  "4 proved"
+ ],
+ "examples/auto/SplitPay.hence": [
+  "3 refuted"
+ ],
+ "examples/auto/affine/Batches.hence": [
+  "4 proved",
+  "5 refuted",
+  "6 refuted"
+ ],
+ "examples/auto/affine/Rebate.hence": [
+  "3 proved",
+  "4 refuted",
+  "5 refuted",
+  "6 refuted",
+  "7 refuted"
+ ],
+ "examples/auto/affine/Sharing.hence": [
+  "3 proved",
+  "4 refuted",
+  "5 refuted"
+ ],
+ "examples/auto/affine/Tranches.hence": [
+  "4 proved",
+  "5 refuted",
+  "6 refuted"
+ ],
+ "examples/auto/curves/Boundary.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 refuted",
+  "10 refuted"
+ ],
+ "examples/auto/curves/Join.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 refuted",
+  "9 open",
+  "10 refuted",
+  "12 refuted"
+ ],
+ "examples/auto/curves/ProductBand.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 refuted",
+  "10 refuted"
+ ],
+ "examples/auto/curves/Rate.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 refuted",
+  "9 refuted"
+ ],
+ "examples/auto/curves/StoredBand.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 refuted",
+  "10 refuted"
+ ],
+ "examples/auto/incidents/Ballot.hence": [
+  "5 proved"
+ ],
+ "examples/auto/incidents/Exercise.hence": [
+  "5 proved"
+ ],
+ "examples/auto/incidents/Solvency.hence": [
+  "5 refuted",
+  "6 refuted"
+ ],
+ "examples/core/CurveLP.hence": [
+  "12 proved",
+  "15 proved"
+ ],
+ "examples/core/Exchange.hence": [
+  "30 proved",
+  "31 proved",
+  "32 proved",
+  "32 proved",
+  "32 proved"
+ ],
+ "examples/core/Lender.hence": [
+  "15 refuted",
+  "16 open",
+  "17 proved",
+  "19 proved"
+ ],
+ "examples/core/Pot.hence": [
+  "11 refuted",
+  "12 proved",
+  "14 proved"
+ ],
+ "examples/core/ThreePool.hence": [
+  "47 open",
+  "48 proved",
+  "49 proved",
+  "50 proved",
+  "50 proved",
+  "50 proved"
+ ],
+ "examples/core/external/BoundShop.hence": [
+  "12 proved",
+  "13 proved",
+  "15 refuted"
+ ],
+ "examples/core/external/OpenShop.hence": [
+  "12 proved",
+  "13 proved",
+  "15 proved"
+ ],
+ "examples/core/external/PriceFeed.hence": [
+  "5 proved"
+ ],
+ "examples/core/external/Shop.hence": [
+  "12 proved",
+  "13 proved",
+  "15 proved"
+ ],
+ "examples/core/external/TrustingShop.hence": [
+  "12 proved",
+  "13 proved",
+  "15 proved"
+ ],
+ "examples/core/migrated/auto/formulas/Pair.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved",
+  "14 proved",
+  "15 proved"
+ ],
+ "examples/core/migrated/auto/formulas/Seats.hence": [
+  "6 proved"
+ ],
+ "examples/core/migrated/tokens/OpenToken.hence": [
+  "21 refuted"
+ ],
+ "examples/core/migrated/tokens/OpenTwo.hence": [
+  "22 refuted"
+ ],
+ "examples/core/migrated/tokens/Silver.hence": [
+  "22 refuted"
+ ],
+ "examples/core/migrated/tokens/StableB.hence": [
+  "22 refuted"
+ ],
+ "examples/core/uniswap/Exchange.hence": [
+  "18 proved",
+  "21 proved"
+ ],
+ "examples/core/upgrade/Savings.hence": [
+  "7 refuted",
+  "8 proved",
+  "10 refuted"
+ ],
+ "examples/core/upgrade/SavingsV2.hence": [
+  "9 refuted",
+  "10 proved",
+  "11 refuted"
+ ],
+ "examples/fixed/Token.hence": [
+  "5 refuted"
+ ],
+ "examples/historical/LiquidityToken.hence": [
+  "5 refuted"
+ ],
+ "examples/ledgers/Credits.hence": [
+  "5 refuted"
+ ],
+ "examples/ledgers/Panel.hence": [
+  "5 refuted"
+ ],
+ "examples/ledgers/Restricted.hence": [
+  "6 refuted"
+ ],
+ "examples/ledgers/Rewards.hence": [
+  "5 refuted"
+ ],
+ "examples/ledgers/Split.hence": [
+  "5 proved"
+ ],
+ "examples/rates/Policy.hence": [
+  "3 proved"
+ ],
+ "examples/static/Limits.hence": [
+  "3 proved"
+ ],
+ "tests/auto/holdout-1/ReserveCredit.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved",
+  "14 proved",
+  "15 proved",
+  "16 proved"
+ ],
+ "tests/auto/holdout-1/StagedVault.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved"
+ ],
+ "tests/auto/holdout-2/ExitVault.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/auto/holdout-2/RevolvingMarket.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 proved",
+  "13 proved",
+  "14 proved"
+ ],
+ "tests/auto/holdout-3/BondDesk/BondDesk.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/auto/holdout-3/GrainReserve/GrainReserve.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/Powers.hence": [
+  "8 proved"
+ ],
+ "tests/core/ShareToken.hence": [
+  "7 proved"
+ ],
+ "tests/core/Wide.hence": [
+  "7 proved"
+ ],
+ "tests/core/callees/Desk.hence": [
+  "13 proved",
+  "14 refuted"
+ ],
+ "tests/core/callees/Rates.hence": [
+  "8 proved"
+ ],
+ "tests/core/callees/RelayShop.hence": [
+  "12 proved",
+  "13 proved",
+  "15 refuted"
+ ],
+ "tests/core/callees/Swap.hence": [
+  "24 proved",
+  "24 proved"
+ ],
+ "tests/core/round/Cellar/Cellar.hence": [
+  "14 refuted"
+ ],
+ "tests/core/round/Pledge/Pledge.hence": [
+  "22 refuted",
+  "23 refuted"
+ ],
+ "tests/core/small/ConstantBonus.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/ExactPayment.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/GuestList.hence": [
+  "10 proved"
+ ],
+ "tests/core/small/LevelOfThree.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/LowerTotal.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/NestedOffer.hence": [
+  "9 proved"
+ ],
+ "tests/core/small/OpenCounter.hence": [
+  "8 proved"
+ ],
+ "tests/core/small/OwnLock.hence": [
+  "10 proved"
+ ],
+ "tests/core/small/RaiseTotal.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/RampedRoot.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/RootAfter.hence": [
+  "10 proved"
+ ],
+ "tests/core/small/RootOfSums.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/RootStored.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/Shapes.hence": [
+  "17 proved"
+ ],
+ "tests/core/small/StoredBonus.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/small/Tips.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/TotalAbove.hence": [
+  "7 refuted",
+  "8 refuted"
+ ],
+ "tests/core/small/TotalBelow.hence": [
+  "6 refuted",
+  "7 proved"
+ ],
+ "tests/core/spec/Vault.hence": [
+  "13 refuted",
+  "14 proved",
+  "15 proved",
+  "16 proved"
+ ]
+}

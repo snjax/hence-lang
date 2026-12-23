@@ -112,6 +112,10 @@ private theorem step_warms : Warms p (step p) := by
   · trivial
   · exact extra_warms
 
+theorem next_warm (h : step p = .next q) : Warmer p.journal q.journal := by
+  have := step_warms (p := p)
+  rwa [h] at this
+
 /-- A whole local constructor. -/
 private theorem local_warms {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {entry : EVM.Storage.State}
     (x : Nat) {fuel gas : Nat} {f : EVM.Frame} {s : EVM.Storage.State} (first : entry.warm x = true)

@@ -218,7 +218,7 @@ def data(part, limit, initcode, specs):
                        for t, p in hints["places"].items()),
         "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
-        "idle": "idle", "block": str(limit)}
+        "idle": "idle", "block": str(limit), "laws": "core_laws spec", "limits": "limits"}
     # A wrong slot only makes the proof fail.
     lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
     if lock is not None:
@@ -233,6 +233,7 @@ def data(part, limit, initcode, specs):
     text, loops = annotations(hints)
     return f"""def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
+core_limits limits for spec
 {text}core_idle idle for spec runtime{loops}
 
 def package : Package := {{
@@ -240,28 +241,30 @@ def package : Package := {{
 """, loops
 
 
-def certificate(main, others, limit, first):
+def certificate(main, others, limit, first, alone=False):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
-    specifications come first, since any contract may rely on any other."""
+    specifications come first, since any contract may rely on any other. With `alone` the file has no
+    theorem about the family and only proves what `main` contributes to it."""
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
     specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
     initcode = {part.name: part.creation for part in (main, *others)}
     texts = [f"namespace {spaces[part.name]}\n{approved(part.source)}end {spaces[part.name]}\n\n" for part in others]
     texts.append(approved(main.source) + "\n")
-    for part in others:
+    for part in () if alone else others:
         text, loops = data(part, limit, initcode, specs)
         texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
                      f"end {spaces[part.name]}\n\n")
     text, loops = data(main, limit, initcode, specs)
     names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
+    goal = (f"core_member member : source spec package creation{loops}" if alone else
+            f"core_verified verified : source spec package creation{loops}{names}\ncore_report verified")
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
 open Hence Hence.Core
 
 {"".join(texts)}{text}
-core_verified verified : source spec package creation{loops}{names}
-core_report verified
+{goal}
 end Certificate
 """
 
@@ -277,10 +280,15 @@ def expensive(main, limit):
             for name, fee, gas in rows if gas is not None and fee + gas > limit]
 
 
-def check(main, others, limit, first):
-    """Run the certificate. Returns what its theorem says or raises Rejected."""
+def check(main, others, limit, first, alone=False):
+    """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
+    for a fault of `main` and returns nothing."""
+    if first and others and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
+        # The family is proved together, the others first, and that can take much longer than `main`.
+        # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
+        check(main, others, limit, first, alone=True)
     try:
-        text = certificate(main, others, limit, first)
+        text = certificate(main, others, limit, first, alone)
         high = expensive(main, limit) if others else []
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
@@ -303,11 +311,11 @@ def check(main, others, limit, first):
         elif message["severity"] == "error":
             failures.append(data)
     if found:
-        raise opened(found, main.hints)
+        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints)
     refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
     if refusal:
         raise Rejected("source", refusal)
-    if code or failures or report is None:
+    if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
 
@@ -432,6 +440,8 @@ def member(source, package):
     return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec))
 
 
+EMPTY = ("no arguments were found with which the contract can be created. If there are none, the theorem says nothing.\n"
+         "Look at the conditions of the constructor and at the invariants.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
               "of this package. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
@@ -467,8 +477,8 @@ def verify(source, package, limit, callees=(), first=False):
                   for part in family.values() for name in part.peers]
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
-            "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
-            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": [],
+            "blockGasLimit": limit, "constructor": found["constructor"], "example": found["example"], "methods": found["methods"],
+            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
@@ -549,6 +559,8 @@ def main():
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"core: {exc}", file=sys.stderr)
         return 1
+    if report["example"] is None:
+        print(f"core: warning: {EMPTY}", file=sys.stderr, flush=True)
     print(json.dumps(report, ensure_ascii=False))
     return 0
 

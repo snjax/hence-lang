@@ -18,6 +18,7 @@ def site : Json → Except String Site
   | .arr #[.str "memory",i] => return .memory (← i.getNat?)
   | .arr #[.str "split",.arr #[.str "stack",i]] => return .oldStack (← i.getNat?)
   | .arr #[.str "split",.arr #[.str "memory",i]] => return .oldMemory (← i.getNat?)
+  | .arr #[.str "split",.arr #[.str "store",i]] => return .oldStore (← i.getNat?)
   | .arr #[.str "arg",i] => return .word (.word .data (4+32*(← i.getNat?)))
   | .arr #[.str "callvalue"] => return .word .value
   | .arr #[.str "caller"] => return .word .caller

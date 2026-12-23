@@ -1,6 +1,8 @@
 import Hence.Core.Exec.Verify
+import Hence.Core.Exec.Example
 import Hence.Core.Sound.Refused
 import Hence.Core.Spec.Export
+import Hence.Core.Spec.Limits
 
 /-! The outer part of a certificate. `core_certificate` proves the guarantee of
 a package. The commands here compute the bounds that no compiler has to state,
@@ -10,15 +12,9 @@ namespace Hence.Core
 
 /-- What a verified package proves. The source is the approved text, `init` and
 `P.runtime` are its bytes. `skip` are the listed reasons to revert that cannot
-occur. -/
-structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
-    (skip : List (List Nat)) : Prop where
-  source : Spec.parse source = .ok P.spec
-  guarantee : P.Guarantee init need
-  reasons : P.Reasons skip
-
-/-- The same for a contract that calls or creates others or has loops. Its guarantee speaks about
-every history in which foreign code runs before, between and during the calls of the contract.
+occur in a valid state within `P.limits`. Every state that a history reaches is one. The guarantee
+speaks about every history in which foreign code runs before, between and during the calls of the
+contract.
 `others` are the sources and the packages of the contracts that the guarantee covers as well, for
 example those that this one creates. -/
 structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
@@ -26,6 +22,7 @@ structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need 
   source : Spec.parse source = .ok P.spec
   guarantee : Open.Guarantee (P.alone init need ++ others.map Prod.snd)
   reasons : P.Reasons skip
+  limits : ∀ me s, Open.Reached P me s → ∀ l ∈ P.limits, l.Holds s
   members : ∀ x ∈ others, Spec.parse x.1 = .ok x.2.package.spec
 
 /-- The reasons to revert that a verified package leaves, for the constructor
@@ -87,6 +84,17 @@ elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)?
     let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf hints)
     discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
 
+/-- `core_laws spec` is the list of the assumptions about others that this specification states and
+uses. A package that takes it over has them as premises. -/
+elab "core_laws " spec:ident : term => do
+  let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const (← realizeGlobalConstNoOverloadWithInfo spec) [])
+  return toExpr (p.assumes.map (·.name)).eraseDups
+
+/-- The premises of a certificate, in the form of `Spec.assumesJson`. -/
+private def premises (P : Package) : List Json :=
+  (P.spec.assumes.filter fun a => P.laws.contains a.name).map fun a =>
+    Json.mkObj [("assumption",a.name),("method",a.method.canonical),("condition",a.print P.spec)]
+
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
   logErrorAt at_ m!"{(d.method.map (· ++ ", ")).getD ""}{d.reason}: {d.goal}"
@@ -146,35 +154,38 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
   let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
   let parsed := mkIdent (spec.getId ++ `parsed)
-  let some main := (← getEnv).find? (full ++ `guarantee) | throwErrorAt name "the guarantee is missing"
-  if main.type.isAppOf ``Open.Guarantee then
-    let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
-    elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
-        $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),$each⟩))
-  else
-    elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
-      ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
+  let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
+  elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
+      $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   liftTermElabM (audit full)
+  -- a guarantee about all histories is empty if no creation succeeds
+  let some x ← P.sample code need | return
+  elabCommand (← `(theorem $(mkIdent (name.getId ++ `example)) : Package.Founded $pkg $init $(quote need)
+      ⟨$(quote x.args),$(quote x.value),$(quote x.time)⟩ := Package.Founded.of_check (by native_decide)))
+  liftTermElabM (audit (full ++ `example))
 
 private def hexOf (bs : EVM.Bytes) : String :=
   let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
   .ofList (bs.flatMap fun b => [digit (b / 16),digit (b % 16)])
+
+/-- The example of a creation that belongs to the certificate `root`, read off its type. -/
+private def founded (root pkg init : Name) (need : Nat) : TermElabM Json := do
+  let some (.thmInfo info) := (← getEnv).checked.get.find? (root ++ `example) | return .null
+  let (``Package.Founded,#[p,i,n,x]) := info.type.getAppFnArgs | throwError "{root ++ `example} is not an example"
+  unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
+    throwError "{root ++ `example} is about another package"
+  audit (root ++ `example)
+  let x ← evalAs Sample (.const ``Sample []) x
+  return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time)]
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
 elab "core_report " name:ident : command => liftTermElabM do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
-  let (says,args) := info.type.getAppFnArgs
-  let (sourceE,pkgE,initE,needE,skipE,othersE) ← match says,args with
-    | ``Verified,#[a,b,c,d,e] => pure (a,b,c,d,e,none)
-    | ``VerifiedOpen,#[a,b,c,d,e,f] => pure (a,b,c,d,e,some f)
-    | _,_ => throwError "{root} does not state that a package is verified"
-  let others ← match othersE with
-    | none => pure []
-    | some e =>
-      let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
-      evalAs (List (String × Child)) (← mkAppM ``List #[pair]) e
+  let (``VerifiedOpen,#[sourceE,pkgE,initE,needE,skipE,othersE]) := info.type.getAppFnArgs
+    | throwError "{root} does not state that a package is verified"
+  let others ← evalAs (List (String × Child)) (← mkAppM ``List #[← mkAppM ``Prod #[.const ``String [],.const ``Child []]]) othersE
   let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
   let P ← package pkg
   let need ← evalAs Nat (.const ``Nat []) needE
@@ -195,12 +206,13 @@ elab "core_report " name:ident : command => liftTermElabM do
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
-    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else "transactions"),("source",source),
+    ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
-    ("constructor",entry "constructor" need P.spec.creation.body first),("idle",P.idle),
+    ("constructor",entry "constructor" need P.spec.creation.body first),("example",← founded root pkg init need),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
       if bare then entry "receive()" P.bare m.body rs
       else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
+    ("premises",.arr ((P :: others.map (·.2.package)).flatMap premises).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),

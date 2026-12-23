@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Abi
+import Hence.Core.Spec.Limit
 import Hence.Core.Storage.Represent
 import Hence.World.Series
 
@@ -41,9 +42,19 @@ structure Package where
   /-- The specifications behind the names of certified endpoints. What they say about an answer
   is a premise here. The certificate of a family proves it from the packages of the callees. -/
   peers : List (String × Core.Spec) := []
+  /-- The assumptions about the answers of others that the proof may use, by name. Each one is a
+  premise of the guarantee. -/
+  laws : List String := []
+  /-- Bounds of tables that the proof may use. The certificate proves that every history keeps them. -/
+  limits : List Spec.Limit := []
 
 namespace Package
 variable (P : Package)
+
+/-- No proof used anything about the answers of other contracts. -/
+def Unaided : Prop := P.peers = [] ∧ P.laws = []
+
+instance : Decidable P.Unaided := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The block times the package is certified for. -/
 def Ticks (now : Nat) : Prop := ∀ n, P.clock = some n → now < 2^n

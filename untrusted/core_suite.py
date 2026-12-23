@@ -33,9 +33,11 @@ Exit code 0 means verified and 3 means rejected. Any other code is an error and 
 The last line of stdout is a JSON object. A verified package reports
 
   {"schema": "hence.core.report.v1", "status": "verified", "theorem": NAME,
+   "histories": "foreign code at any point",
    "sourceSha256": H, "creationSha256": H, "runtimeSha256": H,
    "blockGasLimit": N, "clock": N or null,
-   "constructor": ENTRY, "methods": [ENTRY, ...],
+   "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N} or null,
+   "methods": [ENTRY, ...],
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
@@ -53,6 +55,13 @@ contracts may answer anything that fits their interface. "gas" covers the contra
 constructor with the deposit of the code. The gas used inside its "calls"
 external calls comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
+
+"histories" says that other code may run before, between and during the calls, and
+that this code is not limited to instructions which the model of the EVM knows.
+
+"example" is one creation that succeeds, run on the model of the EVM as a part of the
+verification. Without it the theorem can be empty: if no creation succeeds, no history
+contains the contract. null says that none was found. Every case needs an example.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "libraries" says the same
@@ -120,7 +129,8 @@ PROVER = (sys.executable, "-B", str(ROOT / "scripts/core_property.py"))
 FILES = {"source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"}
 KINDS = {"require", "debit", "undefined", "no-solution", "result-width", "abi",
          "static-write", "reentry", "external-call", "gas"}
-STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-math", "core-release"}
+STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-math", "core-release", "core-callee",
+           "core-upgrade", "core-create", "core-reentry", "core-paths", "core-audit", "core-gas"}
 # Every entry can reject a malformed request or run out of gas.
 COMMON = {"abi", "gas"}
 REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported"}
@@ -134,6 +144,7 @@ OPCODES = {"ADD": 0x01, "SUB": 0x03, "LT": 0x10, "GT": 0x11, "OR": 0x17, "XOR": 
            "POP": 0x50, "SSTORE": 0x55, "TSTORE": 0x5d}
 JUMPI = 0x57
 JUMPDEST = 0x5b
+CALLS = {0xf1, 0xf2, 0xf4, 0xf5, 0xfa}  # every instruction that runs other code, except CREATE
 INVALID = b"\xfe"
 REVERT = bytes.fromhex("5f5ffd")  # PUSH0 PUSH0 REVERT
 STOP = b"\x00"
@@ -373,11 +384,13 @@ def unchecked(code, call, fail):
     return None
 
 
-def unlocked(code, lock):
+def unlocked(code, lock, calls=True):
     """Name images that treat the lock wrongly. LOCK is what the hints say about it.
 
     A store of a known value V is PUSH1 V, or PUSH0 for zero, then the slot, then TSTORE. All images
-    keep the place of every instruction and the height of the stack."""
+    keep the place of every instruction and the height of the stack. CALLS says that the lock
+    has something to guard. It has nothing if the code only creates contracts whose constructors are
+    proved to call nobody."""
     need(lock["slot"] == 0, "the lock is not in slot 0")
     skipped, images = bytearray(code), {}
 
@@ -407,7 +420,8 @@ def unlocked(code, lock):
                 put(f"the lock of the outer call is released at {pc}", pc - 2, [0x5f])
         else:
             need(code[pc - 3:pc - 1] == bytes([0x60, value]), f"the store at {pc} does not take the lock")
-            put(f"the lock is released early at {pc}", pc - 2, [0])
+            if calls:
+                put(f"the lock is released early at {pc}", pc - 2, [0])
             for other in values:
                 if other != value:
                     put(f"the lock at {pc} leaves other methods open, {value} to {other}", pc - 2, [other])
@@ -463,6 +477,8 @@ def check_package(report, package, source, limit, premises=(), others=()):
     for name, digest in digests(package).items():
         need(report[name] == digest, f"report names a different {name.removesuffix('Sha256')}")
     need(report["schema"] == "hence.core.report.v1" and report["theorem"], "report names no theorem")
+    need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
+    need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
     need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
     order = partial(json.dumps, sort_keys=True)
     actual, expected = sorted(report["premises"], key=order), sorted(premises, key=order)
@@ -633,9 +649,16 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                         runtime=new if old is runtime else runtime)
             rejects(name, "verify", source, folder, reasons=reasons, methods=methods)
 
+        # The creation code of other contracts at the end is not code of this one.
+        others_code = [read_hex(path / "creation.hex") for name, _, path in others if name in case.get("creates", {})]
+        own = min((at for code in others_code if (at := runtime.find(code)) >= 0), default=len(runtime))
         for before, after in case["opcodes"]:
-            image(f"{before} replaced by {after}", swap(runtime, before, after), reasons=BEHAVIOR | {"layout"})
-        for name, code in unlocked(runtime, hints["lock"]).items() if "lock" in hints else ():
+            image(f"{before} replaced by {after}", swap(runtime[:own], before, after) + runtime[own:], reasons=BEHAVIOR | {"layout"})
+        # The verified theorem says of every contract that this one creates that its constructor calls
+        # nobody (`Package.Checked.kids`). So only code without any call may run it with an open lock.
+        proved = case.get("creates", {}).keys() <= {row["contract"] for row in said["callees"]}
+        calls = not proved or any(runtime[pc] in CALLS for pc in instructions(runtime[:own]))
+        for name, code in unlocked(runtime, hints["lock"], calls).items() if "lock" in hints else ():
             # The checker follows no external call while the lock is open, and says so.
             image(name, code, reasons={"condition", "unsupported"})
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
