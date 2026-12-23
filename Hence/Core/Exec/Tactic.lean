@@ -2,6 +2,7 @@ import Hence.Core.Exec.Refuse
 import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
 import Hence.Core.Exec.Commit
+import Hence.Core.Exec.Meet
 import Hence.Core.Tactic
 
 /-! The condition prover `core_path`.
@@ -37,19 +38,19 @@ def Failed (w : Flow) (P : Package) (data : Bytes) (f : Flow) : Prop := f = w �
 
 /-- A call fails if it fails with every number that the specification can pick. -/
 theorem Failed.greatest {w : Flow} {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
-    (none_ : Failed w P data (.fail .empty)) (all : ∀ n, Math.IsMax Q n → Failed w P data (next n)) :
+    (none_ : (¬ ∃ n, Math.IsMax Q n) → Failed w P data (.fail .empty)) (all : ∀ n, Math.IsMax Q n → Failed w P data (next n)) :
     Failed w P data (Spec.choice .greatest Q next) := by
   by_cases h : ∃ n, Math.IsMax Q n
   · obtain ⟨n,h⟩ := h
     rw [Spec.choice_max h]; exact all n h
-  · rw [Spec.choice_none (k := .greatest) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_
+  · rw [Spec.choice_none (k := .greatest) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_ h
 theorem Failed.least {w : Flow} {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
-    (none_ : Failed w P data (.fail .empty)) (all : ∀ n, Math.IsMin Q n → Failed w P data (next n)) :
+    (none_ : (¬ ∃ n, Math.IsMin Q n) → Failed w P data (.fail .empty)) (all : ∀ n, Math.IsMin Q n → Failed w P data (next n)) :
     Failed w P data (Spec.choice .least Q next) := by
   by_cases h : ∃ n, Math.IsMin Q n
   · obtain ⟨n,h⟩ := h
     rw [Spec.choice_min h]; exact all n h
-  · rw [Spec.choice_none (k := .least) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_
+  · rw [Spec.choice_none (k := .least) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_ h
 
 section
 variable {w : Flow} {P : Package} {outs : List Slot} {self : Nat} {data : Bytes} {logs : List Storage.Log}
@@ -1266,13 +1267,15 @@ private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array E
   let (old,new) := out.partition (·.occurs f)
   return new ++ old
 
-/-- Replaces a choice of the specification by the number that the code found. -/
-private def choose (g : MVarId) (f : Expr) : TacticM MVarId := do
+/-- Replaces a choice of the specification by the number that the code found. With `plain` it is a number
+that needs no search, such as the root of zero. -/
+private def choose (g : MVarId) (f : Expr) (plain := false) : TacticM MVarId := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
   let greatest := kind.isConstOf ``Spec.Choice.greatest
   unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
   let mut first := none
-  for x in ← solutions g f greatest do
+  let found ← if plain then pure (#[mkNatLit 0,mkNatLit 1] ++ Exec.sides P) else solutions g f greatest
+  for x in found do
     let saved ← saveState
     try
       let h ← g.withContext <| mkFreshExprSyntheticOpaqueMVar
@@ -1288,6 +1291,37 @@ private def choose (g : MVarId) (f : Expr) : TacticM MVarId := do
       saved.restore
   if let some e := first then throw e
   throwError "no loop has found it"
+
+/-- One attempt of several, with an eighth of the budget. -/
+private def attempt {α : Type} (x : TacticM α) : TacticM (Option α) := do
+  let saved ← saveState
+  let part := (← readThe Core.Context).maxHeartbeats / 8
+  let run := withTheReader Core.Context ({· with maxHeartbeats := part}) <| withCurrHeartbeats <| some <$> x
+  tryCatchRuntimeEx run fun e => do
+    if e.isInterrupt then throw e
+    saved.restore
+    return none
+
+/-- Refutes the assumption `none_` that the specification has no number to pick. -/
+private def meets (g : MVarId) (none_ : FVarId) (P : Expr) (greatest : Bool) : TacticM Unit := do
+  let first (xs : List Expr) (type : Expr → MetaM Expr) : TacticM (Expr × Expr) := do
+    for x in xs do
+      let goal ← g.withContext <| type x
+      let found ← attempt do
+        let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar goal
+        arith (← (← m.mvarId!.clear none_).intros).2
+        instantiateMVars m
+      if let some h := found then return (x,h)
+    throwError "no number is known to meet the constraint{indentExpr P}"
+  let sides := (Exec.sides P).toList
+  let (z,fits) ← first ([mkNatLit 0,mkNatLit 1] ++ sides ++ [mkNatLit (2^256)]) fun x => return P.beta #[x]
+  let proof ← g.withContext do
+    if greatest then
+      let (b,top) ← first (sides ++ [mkNatLit (2^256)]) fun b =>
+        withLocalDeclD `n (.const ``Nat []) fun n => do mkForallFVars #[n] (← mkArrow (P.beta #[n]) (← mkLe n b))
+      mkAppM ``Math.max_meets #[.fvar none_,z,b,fits,top]
+    else mkAppM ``Math.min_meets #[.fvar none_,z,fits]
+  (← g.exfalso).assign proof
 
 /-- Turns the newest fact into the goal, so that arithmetic sees what matters. With
 `tested` it is the newest test of the code. -/
@@ -1525,13 +1559,18 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       let kind := f.getArg! 0
       let greatest := kind.isConstOf ``Spec.Choice.greatest
       unless !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least) do
+        if let some next ← attempt (choose g f true) then return ← follow k next valid s seen
         g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
       -- the code reverts first: either no call comes here, or every number leads to this failure
       let some_ ← g.withContext <| observing? do arith (← lastly (← g.exfalso) true)
       if some_.isSome then return
       let [no,all] ← g.applyConst (if greatest then ``Exec.Failed.greatest else ``Exec.Failed.least)
         | throwError "choice"
-      follow k no valid s seen
+      let (none_,no) ← no.intro `none_
+      -- without a number the specification fails with empty data
+      let data ← no.withContext do whnfR (← instantiateMVars ((← no.getType).getArg! 2))
+      if data.isAppOf ``List.nil then follow k (← no.clear none_) valid s seen
+      else meets no none_ (f.getArg! 1) greatest
       let (_,all) ← all.introN 2 [`number,`picked]
       follow k all valid s seen
   else
