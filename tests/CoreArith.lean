@@ -850,4 +850,18 @@ example (j amount minimum r0 r1 r2 a1 fee w7 w8 w9 w11 w12 w13 w16 w18 w19 w22 w
     (e0 : v0 = (v2 - v1) / if ¬j = 0 then 10^12 else 1) (ok : ¬ v0 < minimum) : ¬ w24 < minimum := by
   core_arith
 
+/-! A product less one in two words, divided and rounded up. The code tests for a product of zero, and that the
+quotient still has room for the one. Without that test the result can be 2^256 (p = r = 2^128, e = 1). -/
+example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < modulus) (e0 : e ≠ 0) (hw : w = p*r % modulus)
+    (pos : ¬(p*r/modulus = 0 ∧ ¬(p*r/modulus = 0 ∧ ¬w = 0))) (hl : l = (w + (modulus-1))%modulus)
+    (hh : h = (p*r/modulus + modulus - flag (w = 0))%modulus) (hv : v = (h%e*modulus + l)/e)
+    (test : (h/e + flag ((v+1)%modulus < v))%modulus = 0)
+    (hu : u = if p*r = 0 then 0 else 1 + (p*r-1)/e) : (v+1)%modulus = u ∧ u < modulus := by core_arith
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < modulus) (e0 : e ≠ 0) (hw : w = p*r % modulus)
+    (pos : ¬(p*r/modulus = 0 ∧ ¬(p*r/modulus = 0 ∧ ¬w = 0))) (hl : l = (w + (modulus-1))%modulus)
+    (hh : h = (p*r/modulus + modulus - flag (w = 0))%modulus) (hv : v = (h%e*modulus + l)/e) (test : h/e = 0)
+    (hu : u = if p*r = 0 then 0 else 1 + (p*r-1)/e) : u < modulus := by core_arith
+
 end Hence.Core.Tactic.Tests
