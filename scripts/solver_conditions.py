@@ -9,7 +9,9 @@ Lean must have built Hence.Core.Tactic. Every example has the word operations of
 equation per operation. The goals are the loop rules of Hence/Core/Tactic/Loop.lean.
 """
 import argparse
+import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -331,12 +333,16 @@ def prove(job):
     path = Path(folder)/f"c{i}.lean"
     path.write_text(f"{HEAD}\n{text}\n{TAIL}\n")
     start = time.monotonic()
+    # A group of its own: `lake` starts `lean`, which has to stop with it.
+    p = subprocess.Popen(["lake", "env", "lean", f"-DmaxHeartbeats={opts.effort}", str(path)], text=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
+                         cwd=Path(__file__).resolve().parent.parent)
     try:
-        r = subprocess.run(["lake", "env", "lean", f"-DmaxHeartbeats={opts.effort}", str(path)], capture_output=True,
-                           text=True, timeout=opts.time, cwd=Path(__file__).resolve().parent.parent)
-        state = "ok" if r.returncode == 0 else "FAIL"
-        said = r.stdout+r.stderr
+        said, _ = p.communicate(timeout=opts.time)
+        state = "ok" if p.returncode == 0 else "FAIL"
     except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
         state, said = "TIME", ""
     return state, time.monotonic()-start, text.split("\n")[0][4:-3], said
 
