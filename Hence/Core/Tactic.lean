@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Condense
+import Hence.Core.Tactic.Seal
 
 /-!
 `core_arith` closes conditions over words from the local context. An open condition is reported

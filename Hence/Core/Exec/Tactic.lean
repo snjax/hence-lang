@@ -636,8 +636,8 @@ private partial def search (g : MVarId) : TacticM Unit := do
   | .refuted _ r => throwError r
   | .stuck r => throwError r
 
-/-- Closes a goal over numbers or fails with a report. -/
-def arith (g : MVarId) : TacticM Unit := do
+/-- Closes a goal over numbers with a theorem of its own, or fails with a report. -/
+def arith (goal : MVarId) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
   unless hence.core.steps.get (← getOptions) do return ← search g
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
@@ -1653,15 +1653,18 @@ private def condensed (g : MVarId) : TacticM (Option MVarId) := do
     saved.restore
     return some g
 
-/-- Replaces the method by its cases, names the unknowns and follows them. -/
-private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM Unit := do
+/-- Replaces the method by its cases, names the unknowns and follows them. The goal lies behind one step
+for every fact of the path, and each case behind several for every word. Lean keeps a copy of the whole
+proof for each step, so both are theorems of their own. -/
+private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) : TacticM Unit :=
+  Core.Tactic.Seal.part goal fun g => do
   let g ← g.withContext do
     let r ← g.rewrite (← g.getType) (.const k.flow [])
     g.replaceTargetEq r.eNew r.eqProof
   let g ← stage "answers" <| answers g
   let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
-  numbered g valid s fun g valid s => do
+  numbered g valid s fun g valid s => Core.Tactic.Seal.part g fun g => do
     let some g ← stage "entries" <| entries k g (.fvar valid) | return
     let some g ← stage "condense" <| condensed g | return
     follow k g valid s

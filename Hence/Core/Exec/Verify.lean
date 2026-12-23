@@ -371,10 +371,11 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     if out.debts.isEmpty then
       -- the kernel checks each proof again, now in the environment of the certificate
       for d in out.decls do
-        -- two paths may have asked the solver the same question
-        if let .axiomDecl v := d then
-          if let some (.axiomInfo w) := (← getEnv).find? v.name then
-            if v.type == w.type then continue
+        -- two paths may have asked the solver the same question or share a part of their proofs
+        match d with
+        | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+        | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+        | _ => pure ()
         admit d
       let some (leaf,table) := found[i]? | throwError "a path was dropped"
       let table ← if out.plain then pure none_ else match table with

@@ -16,6 +16,7 @@ open Lean Meta
 def sequences : List Name := [``Math.Exact.high,``Math.Exact.high',``Math.Exact.quotient,``Math.Exact.remainder,``Math.Exact.remainder']
 
 theorem swap_add {x a b m : Nat} (h : x = (a+b)%m) : x = (b+a)%m := by rw [Nat.add_comm]; exact h
+theorem times_one {v x m : Nat} (h : v = x % m) : v = x*1 % m := by rw [Nat.mul_one]; exact h
 theorem swap_mul {x a b m : Nat} (h : x = a*b%m) : x = b*a%m := by rw [Nat.mul_comm]; exact h
 theorem swap_and {x a b : Nat} (h : x = a &&& b) : x = b &&& a := by rw [Nat.and_comm]; exact h
 theorem swap_or {x a b : Nat} (h : x = a ||| b) : x = b ||| a := by rw [Nat.or_comm]; exact h
@@ -34,6 +35,13 @@ private def swapped (e : Expr) : Option (Expr × Name) := do
   if (bin? e ``HOr.hOr).isSome then return (turn e,``swap_or)
   if (bin? e ``HXor.hXor).isSome then return (turn e,``swap_xor)
   none
+
+/-- A remainder as that of a product with 1. When a factor is chosen among constants and is 1, no product
+is left of the operation. -/
+private def single (e : Expr) : Option (Expr × Name) := do
+  let (x,m) ← bin? e ``HMod.hMod
+  guard (bin? x ``HMul.hMul).isNone
+  return (mkNatMod (mkNatMul x (mkNatLit 1)) m,``times_one)
 
 /-- The value of a term without variables. -/
 private partial def ground? (e : Expr) : Option Nat := do
@@ -106,11 +114,11 @@ private partial def follow (code : Code) (fuel : IO.Ref Nat) : List (MVarId × E
       h.assign pf
       if let some r ← follow code fuel rest used then return some r
     s.restore
-    let some (e',rule) := swapped e | return none
-    if ← unify p e' then
-      h.assign (← mkAppM rule #[pf])
-      if let some r ← follow code fuel rest used then return some r
-    s.restore
+    for (e',rule) in (swapped e).toList ++ (single e).toList do
+      if ← unify p e' then
+        h.assign (← mkAppM rule #[pf])
+        if let some r ← follow code fuel rest used then return some r
+      s.restore
     return none
 
 /-- One sequence with the result `e`. -/

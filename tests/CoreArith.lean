@@ -15,13 +15,14 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
-/-! The code chooses between two bounded words without a jump, with the choice on either side. The test
-that bounds an input comes after the operations that use it. -/
+/-! The code chooses between two words without a jump, more often than the search may split. -/
 
-example (c r a b n p q w : Nat) (hr : r < modulus) (hn : n < modulus) (hb : b ≤ 10^30)
-  (hp : p = 10^12 * ((r + n) % modulus) % modulus) (hq : q = flag (c = 0) * (b ^^^ p) % modulus)
-  (hw : w = (q ^^^ p) * (q ^^^ p) % modulus) (ha : a = (r + n) % modulus) (no : ¬(a < r))
-  (cap : ¬10^18 < a) : w = (if c = 0 then b else 10^12*(r+n))^2 := by core_arith
+example (c0 c1 c2 c3 c4 c5 b p q v : Nat) (_ : b < 2^200) (_ : p < 2^200)
+    (_ : q*(((flag (c0 = 0) * (b ^^^ p)) ^^^ p) + ((flag (c1 = 0) * (b ^^^ p)) ^^^ p) +
+      ((flag (c2 = 0) * (b ^^^ p)) ^^^ p) + ((flag (c3 = 0) * (b ^^^ p)) ^^^ p) +
+      ((flag (c4 = 0) * (b ^^^ p)) ^^^ p) + ((flag (c5 = 0) * (b ^^^ p)) ^^^ p)) ≤ v) :
+    q*((if c0 = 0 then b else p) + (if c1 = 0 then b else p) + (if c2 = 0 then b else p) +
+      (if c3 = 0 then b else p) + (if c4 = 0 then b else p) + (if c5 = 0 then b else p)) ≤ v := by core_arith
 
 /-! The code tests a product and its high word against the amount paid. -/
 
@@ -137,6 +138,11 @@ example (a d q v : Nat)
 example (d n p : Nat) (_ : d ≤ 3000) (_ : n*p ≤ (modulus + 3000 - d) % modulus * p) :
     n*p + d*p ≤ 3000*p := by core_arith
 
+-- a product in two words whose factor is 1, so that the code has no product
+example (x p lo mm hi : Nat) (_ : lo = x % modulus % modulus) (_ : mm = x % modulus % (modulus-1))
+    (_ : hi = ((mm + modulus - lo) % modulus + modulus - if mm < lo then 1 else 0) % modulus) :
+    p*(hi+lo) = p*(x%modulus) := by core_arith
+
 /-! A solver's result in a description with other cases than the specification. -/
 
 open Math in
@@ -212,6 +218,12 @@ example (a b : Nat) : (a+b)/modulus ≤ a/modulus + b/modulus := by core_arith
 #guard_msgs (error, substring := true) in
 example (a b d q v : Nat) (_ : q*((3*a + (b+d*b) % modulus)/modulus + b*(1+d)/modulus) ≤ v) :
   q*((4*a + (1+d)*b)/modulus) ≤ v := by core_arith
+-- a test of the low word says nothing about the whole number
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x lo mm hi : Nat) (_ : lo = x % modulus % modulus) (_ : mm = x % modulus % (modulus-1))
+    (_ : hi = ((mm + modulus - lo) % modulus + modulus - if mm < lo then 1 else 0) % modulus)
+    (_ : ¬(10^30 < lo ∧ hi = 0)) : x ≤ 10^30 := by core_arith
 -- no limit on the number subtracted
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -342,5 +354,28 @@ recheck heavy_xor
 recheck heavy_octave
 recheck heavy_share
 recheck heavy_root
+
+/-! A finished part of a proof becomes a theorem of its own. -/
+
+open Lean Meta Elab Command in
+/-- What it rests on stays in sight, and a hole is never put under another name. -/
+elab "check_seal" : command => liftTermElabM do
+  let long (last : Expr) : MetaM (Expr × Expr) := do
+    let mut (p,t) := (last,← inferType last)
+    for i in [0:900] do
+      let q ← mkEqRefl (mkNatLit i)
+      (p,t) := (← mkAppM ``And.intro #[q,p],mkAnd (← inferType q) t)
+    return (p,t)
+  withLocalDeclD `n (mkConst ``Nat) fun n => withLocalDeclD `h (mkNatEq n (mkNatLit 7)) fun h => do
+    let (p,t) ← long h
+    let e ← Seal.sealed p t
+    unless e.getAppFn.isConst && e.getAppArgs == #[n,h] do throwError "not sealed"
+    unless ← isDefEq (← inferType e) t do throwError "another statement"
+    let (p,t) ← long (mkApp (mkConst ``Classical.em) (mkNatEq n n))
+    let some name := (← Seal.sealed p t).getAppFn.constName? | throwError "not sealed"
+    unless (← collectAxioms name).contains ``Classical.choice do throwError "an axiom is out of sight"
+    let (p,t) ← long (← mkSorry (mkNatEq n n) true)
+    if (← Seal.sealed p t) != p then throwError "a hole is sealed"
+check_seal
 
 end Hence.Core.Tactic.Tests

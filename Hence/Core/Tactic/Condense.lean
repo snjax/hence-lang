@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Refute
+import Hence.Core.Tactic.Seal
 
 /-!
 The facts of a path in normal form, once for all of its goals.
@@ -63,7 +64,10 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
 
 /-- Puts the normal form of the context in place of the facts for which `skip` is false. A fact with
 the name `test` keeps it, and what the context says after the last of them about numbers without a
-definition stays behind it. The result is `none` if the facts contradict each other. -/
+definition stays behind it. The result is `none` if the facts contradict each other.
+
+The new facts are one theorem about the old ones. Otherwise the proofs of all goals behind them would
+lie inside of the steps that led to them. -/
 def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   withOptions (exponentiation.threshold.set · 4096) <| g.withContext do
   let mut all : Array (Expr × Expr × Name) := #[]
@@ -88,44 +92,75 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let order := (← getLCtx).foldl (fun (m : Std.HashMap FVarId Nat) d => m.insert d.fvarId d.index) {}
   let stale := rejected (facts.map (·.1)) about (order.getD · 0)
   let facts := (facts.zipIdx.filter fun (_,i) => !stale.contains i).map (·.1)
-  let run : M (Option MVarId) := do
+  -- what the facts say together is known only at the end
+  let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
+  let part ← mkFreshExprSyntheticOpaqueMVar claim
+  let run : M (Option (Array (Name × Expr))) := do
     let hyps := (facts ++ after).map fun (p,h,_) => (p,h)
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
     unless p.loose do modify ({· with problem := some p, models := p.raised (p.models 6 200)})
-    let some g ← Verify.stage "condense: learn" <| learnAll g hyps | return none
-    let some g ← Verify.stage "condense: settle" <| settle g | return none
-    g.withContext do
+    let contradiction : M (Option (Array (Name × Expr))) := do
+      claim.mvarId!.assign (mkConst ``False)
+      return none
+    let some g' ← Verify.stage "condense: learn" <| learnAll part.mvarId! hyps | contradiction
+    let some g' ← Verify.stage "condense: settle" <| settle g' | contradiction
+    g'.withContext do
     let s ← get
+    let outer := (← g.getDecl).lctx
     let mut new : Array (Name × Expr × Expr) := #[]
+    -- what was learned is in the context, next to the definitions
+    let defines : FVarIdSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
+    for d in ← getLCtx do
+      if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
+      if ← isProp d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     for (p,h) in s.raw do
       let r ← normalize p
       new := new.push (`found,r.expr,← r.mkCast h)
     for (p,h,_) in tests do
       let r ← normalize p
       if r.expr.isConstOf ``False then
-        g.assign (← mkFalseElim (← g.getType) (← r.mkCast h))
-        return none
+        g'.assign (← r.mkCast h)
+        return ← contradiction
       new := new.push (`test,r.expr,← r.mkCast h)
-    for (p,h,n) in after do new := new.push (n,p,h)
     -- a definition is written out everywhere but in the goal
-    let mut known : FVarIdMap (FVarId × Expr) := {}
-    for (p,h,_) in facts do if let some (.fvar v,t) := eq? p then unless known.contains v do known := known.insert v (h.fvarId!,t)
-    let mut stay : FVarIdSet := {}
-    let mut todo := (variables (← instantiateMVars (← g.getType))) ++ new.flatMap fun (_,p,_) => variables p
+    let mut known : FVarIdMap (Expr × Expr) := {}
+    for (p,h,_) in facts do if let some (.fvar v,t) := eq? p then unless known.contains v do known := known.insert v (h,t)
+    let mut definitions : Array (Name × Expr × Expr) := #[]
+    let mut todo := variables (← instantiateMVars (← g.getType))
+    for (_,p,_) in new do todo := todo ++ variables p
+    for (p,_) in after do todo := todo ++ variables p
     let mut seen : FVarIdSet := {}
     while !todo.isEmpty do
       let v := todo.back!
       todo := todo.pop
       if seen.contains v then continue
       seen := seen.insert v
-      match s.eqs.find? (·.1 == .fvar v), known.get? v with
-      | some (_,t,.fvar h), _ => stay := stay.insert h; todo := todo ++ variables t
-      | _, some (h,t) => stay := stay.insert h; todo := todo ++ variables t
-      | _, none => pure ()
-    let old := (all.map (·.2.1.fvarId!)) ++ s.eqs.filterMap (·.2.2.fvarId?)
-    let mut g := g
-    for (n,p,h) in new do g := (← (← g.assert n p h).intro1P).2
-    return some (← g.tryClearMany (old.filter (!stay.contains ·)))
-  run.run' {}
+      let some (t,h) := ((s.eqs.find? (·.1 == .fvar v)).map (·.2)).orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
+      definitions := definitions.push (`found,mkNatEq (.fvar v) t,h)
+      todo := todo ++ variables t
+    new := definitions.reverse ++ new
+    if new.isEmpty then return some #[]
+    -- a number that a fact introduces exists only here
+    if new.any fun (_,p,_) => (variables p).any (!outer.contains ·) then throwError "a fact about a new number"
+    let (all,proof) := new.pop.foldr (init := (new.back!.2.1,new.back!.2.2)) fun (_,p,h) (q,k) =>
+      (mkAnd p q,mkApp4 (mkConst ``And.intro) p q h k)
+    g'.assign proof
+    claim.mvarId!.assign all
+    return some (new.map fun (n,p,_) => (n,p))
+  let some new ← run.run' {} | do
+    let pf ← Seal.sealed part (mkConst ``False)
+    g.assign (← mkFalseElim (← g.getType) pf)
+    return none
+  let mut rest ← Verify.stage "condense: seal" <| Seal.sealed part claim
+  let mut hyps : Array Hypothesis := #[]
+  for h : i in [0:new.size] do
+    let (n,p) := new[i]
+    if i+1 = new.size then hyps := hyps.push {userName := n, type := p, value := rest}
+    else
+      hyps := hyps.push {userName := n, type := p, value := ← mkAppM ``And.left #[rest]}
+      rest ← mkAppM ``And.right #[rest]
+  for (p,h,n) in after do hyps := hyps.push {userName := n, type := p, value := h}
+  let (_,g) ← g.assertHypotheses hyps
+  return some (← g.tryClearMany (all.map (·.2.1.fvarId!)))
 
 end Hence.Core.Tactic
