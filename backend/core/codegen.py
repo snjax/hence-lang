@@ -307,9 +307,9 @@ def touch(graph):
     for head in heads:
         inside = g.natural(head)
         fill([p for p in g.preds()[head] if p not in inside], inside)
-    # Paths that meet go on from one state, so they must have grown the memory alike.
-    for split, between, ends in g.shared().values():
-        fill(ends, between)
+    # Paths that meet go on from one state, so the memory grows before they part.
+    for split, between, _ in g.shared().values():
+        fill([split], between)
     return g
 
 

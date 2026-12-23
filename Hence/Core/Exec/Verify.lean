@@ -238,8 +238,8 @@ private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM 
   logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
   if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
-/-- The gas of one round of every loop. A round is explored with a price that
-exceeds everything else. A loop inside of another one is priced first. -/
+/-- The gas of one round of every loop whose hints do not name it. A round is explored with a price
+that exceeds everything else. A loop inside of another one is priced first. -/
 def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec.Cut :=
   let starts := (Exec.ways p).map fun w => (w.route p).start
   let huge := 2^64
@@ -251,9 +251,9 @@ def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec
       | .error _ => []
     cuts.map fun c =>
       let most := rounds.foldl (fun m (pc,spent) => if pc = c.pc then max m spent else m) 0
-      if most < huge then {c with price := most} else c
+      if c.price = huge && most < huge then {c with price := most} else c
   (List.range (cuts.length+1)).foldl (fun cs _ => if cs.any (·.price = huge) then step cs else cs)
-    (cuts.map ({· with price := huge}))
+    (cuts.map fun c => if c.bound > 0 && c.price = 0 then {c with price := huge} else c)
 
 /-- The parts of a specification that conditions mention. -/
 private def exposed (name : Name) (spec : Expr) (p : Core.Spec) : MetaM Unit := do
