@@ -590,7 +590,8 @@ CREATIONS = ("The theorem covers a contract that was created with exactly this c
              "too long or outside of their types.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
               "of this package and the standard ABI encoding of its arguments. The certificate cannot see this, so check the transaction that created that contract. "
-              "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
+              "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has. "
+              "Check the values of these arguments too. The theorem holds for all of them, also for an owner or a limit that you would not accept.")
 
 LASTING = ("Deploy the new version yourself with the creation code of this package, or check before the upgrade that its account has had this "
            "code since an earlier transaction. Other creation code can install the same bytes, delete the account at the end of the "
