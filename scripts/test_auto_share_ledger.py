@@ -143,6 +143,47 @@ def ceiling(rpc, folder, data, image):
         call("amount", expected=last)
 
 
+MINT = b"""contract Mint {
+  state assets, issued: UInt
+  const cap = 1000000
+  invariant assets <= cap
+  invariant issued <= cap
+  constructor() { assets = 3 issued = 2 }
+  external mint(n: UInt, limit: UInt) {
+    require n > 0 && n <= cap - issued
+    let due = min ? { due * issued >= n * assets }
+    require due <= limit && due <= cap - assets
+    issued += n
+    assets += due
+    return due
+  }
+  external view totalAssets() = assets
+  external view totalSupply() = issued
+}"""
+REORDERED_MINT = MINT.replace(b"assets, issued:", b"issued, assets:").replace(b"n * assets", b"assets * n")
+MINT_WITHOUT_LIMIT = MINT.replace(b", limit: UInt", b"").replace(b"due <= limit && ", b"")
+
+
+def mint(rpc, folder, data, image):
+    _, _, _, call = deploy_ledger(rpc, folder, data)
+    has_limit = len(next(m["inputs"] for m in data["abi"] if m.get("name") == "mint")) == 2
+    assets, issued = 3, 2
+    cases = [(0, 99), (1, 2), (3, 5), (999_994, MAX), (599_994, MAX), (1, MAX), (MAX, MAX)]
+    if has_limit:
+        cases.insert(1, (1, 1))
+    for n, limit in cases:
+        due = (n * assets + issued - 1) // issued
+        accept = 0 < n <= 1_000_000 - issued and due <= 1_000_000 - assets and (not has_limit or due <= limit)
+        args = (n, limit) if has_limit else (n,)
+        call("mint", *args, expected=due if accept else None)
+        if accept:
+            assets += due
+            issued += n
+        call("totalAssets", expected=assets)
+        call("totalSupply", expected=issued)
+    assert (assets, issued) == (1_000_000, 600_000)
+
+
 CREDIT = b"""contract Credit {
   state total: uint256
   external credit(x: UInt, y: UInt, d: UInt) {
@@ -215,6 +256,8 @@ def main(linked, gas):
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
         for name, source, test in (("ceiling", CEILING, ceiling), ("quote", QUOTE, quote),
+                                   ("mint", MINT_WITHOUT_LIMIT, mint), ("reordered", REORDERED_MINT, mint),
+                                   ("limit", MINT, mint),
                                    ("credit", CREDIT, credit), ("ceil-credit", CEIL_CREDIT, ceil_credit),
                                    ("guarded", GUARDED_CREDIT, credit), ("reversed", REVERSED_CREDIT, credit),
                                    ("ledger", raw, ledger),
@@ -238,6 +281,8 @@ def main(linked, gas):
                 audit(folder, source, data, create=True)
         if linked:
             trial(base / "wrong", "Undercharged burn", QUOTE, candidate=wrong, reject=True)
+            floor = MINT.replace(b"min ?", b"max ?").replace(b">=", b"<=")
+            trial(base / "undercharge", "Undercharged mint", MINT, candidate=floor, reject=True)
             trial(base / "unbounded", "Spurious guard on UInt state", RAW_CREDIT,
                   candidate=CREDIT, reject=True, reason="unsolved goals")
 

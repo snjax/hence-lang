@@ -191,6 +191,7 @@ class Evidence(unittest.TestCase):
         commands = [row[2:] for row in beta_ci.SUITES["cancun"]]
         for stage in [
             ("scripts/test_affine_chain.py", "--linked", "--gas"),
+            ("scripts/test_auto_share_ledger.py", "--linked", "--gas"),
             ("scripts/test_placement.py", "--wide", "--anvil"),
             ("scripts/test_flash_source.py",),
             ("scripts/test_land_flash.py", "--full", "--anvil"),

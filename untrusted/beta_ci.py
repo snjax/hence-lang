@@ -58,6 +58,7 @@ SUITES = {
         # Replay one specialized package with both sale guards changed.
         (*PY, "scripts/test_market_sale_limit.py", "--anvil", "--model"),
         (*PY, "scripts/test_affine_chain.py", "--linked", "--gas"),
+        (*PY, "scripts/test_auto_share_ledger.py", "--linked", "--gas"),
         (*PY, "scripts/test_placement.py", "--wide", "--anvil"),
         (*PY, "scripts/test_flash_source.py"),
         (*PY, "scripts/test_land_flash.py", "--full", "--anvil"),

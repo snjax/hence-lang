@@ -141,6 +141,17 @@ With a base price of 5, a fee of 2 and a budget of 20, the quote returns 2. For 
 
 Auto handles two full-width input rates and a one-word budget or target. When the sum reaches `2^256`, no positive purchase fits the budget. One unit covers any positive target. These results also hold when the intermediate sum exceeds the ABI width. More general sums can parse and still fail during compilation.
 
+A caller can cap a rounded payment. In a vault with 3 assets and 2 shares, minting one share costs 2 assets. A limit of 1 makes the call revert with both balances unchanged. Put the limit after the minimum so the price is independent of the caller's budget.
+
+```hence
+let due = min ? { due * issued >= n * assets }
+require due <= limit && due <= cap - assets
+issued += n
+assets += due
+```
+
+This formula requires an existing share supply. Define a separate initial price if the vault can start with no shares.
+
 The source parser recognizes implicit curves of the form `a*d*w + d^k == b*sum*w`. Here `w` is a positive integer multiple of the product of all reserves, `sum` adds those reserves in declaration order, `0 < a < b <= 2*a` and `k` is 2, 3 or 4. For a maximum, exactly one reserve has the form `y-dy`. The Stable backend supports [changing the curve coefficients and fee rules](../examples/pools/projects/Guide.md#changing-the-economics-of-stable) in [FullStable.hence](../examples/pools/projects/FullStable.hence). It specializes the implementation and proofs to those values. Other equation shapes can parse successfully and still fail preflight.
 
 ### Preserving a fraction

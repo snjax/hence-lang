@@ -1248,7 +1248,9 @@ def local_divisions(m, hints):
         if n[0] == "sub" and n[2] == ("lit", 1) and n[1][0] == "add" and n[1][2] == d:
             base = n[1][1]
             if base in terms and ("add", d, base) in terms:
-                yield f"try simp only [Nat.add_comm {terms[d]} {terms[base]}] at *"
+                # Keep definitional equalities such as the modulus bound in
+                # the context. Even simp only can discard them as trivial.
+                yield f"try rw [Nat.add_comm {terms[d]} {terms[base]}] at *"
 
 
 def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=False, *, entries=(), before_logs=None):
@@ -1327,7 +1329,7 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     if any(name is None for name, _ in facts):
         proofs.extend(["  first", "  | (exfalso; omega)", "  |"])
         pad = "    "
-    if hints.local and (image.banks or hints.rounded_terms):
+    if hints.local:
         proofs.extend(pad + tactic for tactic in local_divisions(m, hints))
     proofs.append(pad + "constructor")
     store = ("· repeat' first | exact good.1 | assumption | refine Storage.State.Valid.store ?_ _ _ ?_ "
@@ -1538,10 +1540,9 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         if hints.local:
             yield indent + "all_goals try simp [-Nat.add_eq_zero_iff, *]"
     elif hints.local:
-        # Align commuted sums only when it preserves the syntax of bank
-        # keys and the FullMath quotient equalities proved on this path.
-        commute = "" if hints.image.banks or hints.rounded_terms else "Nat.add_comm, "
-        yield indent + f"all_goals try simp (disch := omega) [{keep_div}{commute}inv, leYes, leNo, ltYes, ltNo]"
+        # local_divisions already aligned the ceiling bias. Commuting sums
+        # in just the goal can detach a limit check from its stack quotient.
+        yield indent + f"all_goals try simp (disch := omega) [{keep_div}inv, leYes, leNo, ltYes, ltNo]"
     yield indent + f"all_goals try simp (disch := omega) [-Nat.add_eq_zero_iff, {keep_div}leYes, leNo, ltYes, ltNo]"
     if deferred or hints.image.banks:
         yield indent + f"all_goals try simp (disch := omega) [{keep_div}equation, Update.target, ltYes, ltNo]"
