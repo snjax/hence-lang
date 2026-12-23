@@ -352,12 +352,13 @@ theorem entry_doors (cert : P.CheckedFor N) {w : Way} (e : Open.Entry P asked me
     (¬ P.Opens (w.doors P) σ ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = .fail .empty) := by
   have store : σ.store 0 = (account me j).storage := by
     change σ.base.ledger.state.current σ.frame.owner = _; rw [frame,base,e.own.1]; rfl
+  have tick : P.Ticks σ.base.ledger.state.timestamp.val := by rw [base]; exact e.tick
   unfold Package.entered
   rw [store,frame,base]
   have here := e.at_.phase
   match φ with
   | .idle s =>
-    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_⟩,rfl,here.2⟩
+    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_,tick⟩,rfl,here.2⟩
     rw [← lock_eq frame base e.own.1 guard,here.1]; exact List.mem_cons_self
   | .busy none =>
     refine .inr ⟨fun opens => ?_,rfl⟩
@@ -379,7 +380,7 @@ theorem entry_doors (cert : P.CheckedFor N) {w : Way} (e : Open.Entry P asked me
       rw [lock_eq frame base e.own.1 guard] at here
       rcases doors_flow (σ := σ) (c := ctx j f) (by rw [frame]; exact target) guard here.1 here.2.1 with ⟨o,h⟩ | ⟨o,h⟩ <;>
         rw [frame] at h
-      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1⟩,h,here.2.2⟩
+      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1,tick⟩,h,here.2.2⟩
       · exact .inr ⟨o,h⟩
 
 /-- What a leaf needs to know when its way is open. -/

@@ -1,0 +1,12 @@
+// REFUSED condition
+// Without a bound on block times the end of the period may not fit a word.
+contract PauseAtAnyTime {
+  const day = 86400
+  state end: UInt
+  constructor() { end = now + 60 * day }
+  external start() {
+    require end < now
+    end = now + 60 * day
+  }
+  abi { view until = end }
+}
