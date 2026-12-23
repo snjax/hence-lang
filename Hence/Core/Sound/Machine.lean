@@ -463,12 +463,12 @@ theorem Fit.enter (h : Fit p) (move : step p = .enter t) : Sane t.entry t.child 
     have := room.2.1
     split at this <;> omega
 
-theorem Fit.resume (h : Fit p) (move : step p = .enter t) (ran : run t.entry t.child = some a) :
-    Fit (resume t a) := by
+/-- Any answer to a call that makes no gas and no ether will do. -/
+theorem Fit.answer (h : Fit p) (move : step p = .enter t) (left : a.gasLeft ≤ t.child.gas)
+    (made : supply a.pending.ledger.balance ≤ supply t.entry.ledger.balance) : Fit (resume t a) := by
   have came := entered_step move
   have cost := (Calls.gas came).1
   have cover := fee p t.msg
-  have left := metered ran
   have low := h.gas
   have ⟨entry,paused⟩ := supply_enter move
   have shape : t.suspended.cpu.memory.length = t.msg.memorySize p.cpu.memory ∧
@@ -486,7 +486,7 @@ theorem Fit.resume (h : Fit p) (move : step p = .enter t) (ran : run t.entry t.c
   · change supply (Attempt.finish _ t.suspended.journal).ledger.balance < _
     unfold Attempt.finish
     split
-    · exact (supply_run ran).trans entry ▸ h.ether
+    · exact Nat.lt_of_le_of_lt made (entry ▸ h.ether)
     · exact paused ▸ h.ether
   · have small := cost_mono (settled_memory t
       {a with observed := ⟨t.msg.kind,t.child,a.exit,a.gasLeft⟩ :: a.observed}
@@ -494,5 +494,8 @@ theorem Fit.resume (h : Fit p) (move : step p = .enter t) (ran : run t.entry t.c
     rw [shape.1] at small
     change t.suspended.env.gas + a.gasLeft + memCost (finishCall t _).cpu.memory.length < _
     omega
+
+theorem Fit.resume (h : Fit p) (move : step p = .enter t) (ran : run t.entry t.child = some a) :
+    Fit (resume t a) := h.answer move (metered ran) (Nat.le_of_eq (supply_run ran))
 
 end Hence.Core.Sound
