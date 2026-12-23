@@ -20,14 +20,13 @@ partial def unknowns (e : Expr) (acc : ExprSet := {}) : ExprSet := Id.run do
   | .mdata _ b | .proj _ _ b => return unknowns b acc
   | _ => return acc
 
-/-- What the code computes: a variable and its term. The first equation counts. -/
+/-- What the code computes: a variable and its term. -/
 abbrev Defs := Std.HashMap FVarId Expr
 
 def defsOf (hyps : Array (Expr × Expr)) : Defs := Id.run do
   let mut defs : Defs := {}
-  for (p,_) in hyps do
-    if let some (.fvar v,t) := eq? p then
-      unless defs.contains v || t.containsFVar v do defs := defs.insert v t
+  for (v,i) in definitions (hyps.map (·.1)) do
+    if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v t
   return defs
 
 /-- The words behind a term, and the unknowns that they are computed from. -/
@@ -84,10 +83,11 @@ partial def choices (defs : Defs) (e : Expr) : StateM (Std.HashMap FVarId Bool �
   | .lam _ _ b _ | .forallE _ _ b _ | .mdata _ b => choices defs b
   | _ => return
 
-/-- `v = t` or `v < 2^256` for a computed word: it matters where the word is used. -/
+/-- `v = t` or `v < 2^256` for a computed word: it matters where the word is used. A second equation
+is a test of the word, and matters for all that the word is computed from. -/
 def ofWord? (defs : Defs) (p : Expr) : Option FVarId := do
-  if let some (.fvar v,_) := eq? p then
-    guard (defs.contains v)
+  if let some (.fvar v,t) := eq? p then
+    guard (defs[v]? == some t)
     return v
   let (.fvar v,n) ← rel? p ``LT.lt | none
   guard (defs.contains v && (lit? n).any (EVM.modulus ≤ ·))

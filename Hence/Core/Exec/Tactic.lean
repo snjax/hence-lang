@@ -555,8 +555,13 @@ private def factsOf : MetaM (Array (FVarId × Expr)) := do
 
 /-- Names that the context gives to terms. -/
 private def namesOf (facts : Array (FVarId × Expr)) : Array (Expr × Expr × FVarId) :=
-  facts.foldl (init := #[]) fun out (h,t) => match t.eq? with
-    | some (_,a,b) => if a.isFVar && !a.occurs b && !out.any (·.1 == a) then out.push (a,b,h) else out
+  let numbers := Core.Tactic.definitions (facts.map (·.2))
+  facts.zipIdx.foldl (init := #[]) fun out ((h,t),i) => match t.eq? with
+    | some (_,a,b) =>
+      let own := match a with
+        | .fvar v => (numbers[v]?).elim (!a.occurs b && !out.any (·.1 == a)) (· == i)
+        | _ => false
+      if own then out.push (a,b,h) else out
     | none => out
 
 /-- Leaves of a term. A name counts as what it stands for. -/
@@ -725,11 +730,14 @@ private def numbers (e : Expr) (acc : Array Expr := #[]) : MetaM (Array Expr) :=
   hits.get
 
 /-- The same goal with those facts only that speak about its numbers and about
-what these are computed from. With `forward` also what is computed from them. The result is `none`
-if that leaves nothing out. -/
+what these are computed from. With `forward` also what is computed from them. A round of a loop comes
+with the tests of what the code has computed from the state of the loop, such as its own condition.
+The result is `none` if that leaves nothing out. -/
 private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.withContext do
   let mut near ← numbers (← instantiateMVars (← g.getType))
   if near.isEmpty then return none
+  let own := near
+  let mut state : Array Expr := #[]
   let mut all : Array (FVarId × Array Expr × Option (Expr × Array Expr)) := #[]
   let mut found : Array (Array Expr) := #[]
   for d in ← getLCtx do
@@ -740,7 +748,18 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
       | none => pure none
     let xs ← numbers t
     all := all.push (d.fvarId,xs,equation)
-    if (`Hence.Core.Math).isPrefixOf (t.getAppFn.constName?.getD .anonymous) then found := found.push xs
+    if (`Hence.Core.Math).isPrefixOf (t.getAppFn.constName?.getD .anonymous) then
+      found := found.push xs
+      for v in Core.Tactic.loopVariables t do
+        if own.contains (.fvar v) then state := state.push (.fvar v)
+  -- the words that the code computes from the state, and the tests of them
+  unless forward || state.isEmpty do
+    for (_,_,equation) in all do
+      if let some (x,xs) := equation then
+        if !state.contains x && xs.any state.contains then state := state.push x
+    for (_,xs,equation) in all do
+      if equation.all (·.2.isEmpty) && xs.any fun x => state.contains x && !near.contains x then
+        near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
   for _ in [0:all.size] do
     let before := near.size
     for (_,_,equation) in all do
@@ -1005,6 +1024,7 @@ partial def same (g : MVarId) : TacticM Unit := g.withContext do
         let r ← g.rewrite t d.toExpr
         for g in ← compute (← g.replaceTargetEq r.eNew r.eqProof) do same g
         return
+  if let some g ← blank? g a b then return ← same g
   if a.isAppOfArity ``Piece.trimmed 2 && b.isAppOfArity ``Piece.trimmed 2 then
     for g in ← g.applyConst ``Piece.trimmed_eq do same g
     return
@@ -1022,7 +1042,6 @@ partial def same (g : MVarId) : TacticM Unit := g.withContext do
         let r ← g.rewrite t (← mkAppM ``Piece.text_laid #[← instantiateMVars h])
         for g in ← compute (← g.replaceTargetEq r.eNew r.eqProof) [``Piece.laid,``List.append_assoc,``List.append_nil,``List.nil_append] do same g
         return
-  if let some g ← blank? g a b then return ← same g
   let heads := [(``List.cons,``Spec.cons_eq),(``Spec.Failure.error,``Exec.error_eq),(``HAppend.hAppend,``Spec.append_eq),
     (``EVM.Storage.Log.mk,``Spec.log_eq),(``EVM.write,``Spec.write_eq)]
   if let (.const f _,.const f' _) := (a.getAppFn,b.getAppFn) then

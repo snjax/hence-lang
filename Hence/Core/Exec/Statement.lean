@@ -20,6 +20,11 @@ def Piece.of : Piece → Nat → Nat
   | .length, v => (Abi.unpack v).length
   | .word i, v => read 32 ((Abi.unpack v).drop (32*i))
 
+/-- The words that a value of this type needs. All of them together determine it, see `Package.housed_same`. -/
+def Spec.Ty.pieces : Spec.Ty → List Piece
+  | .text most => .length :: (List.range ((most+31)/32)).map .word
+  | _ => [.whole]
+
 /-- Where one part of a table lives: a storage family and a field of its records. -/
 structure Place where
   entry : Nat

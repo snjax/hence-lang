@@ -386,6 +386,9 @@
  "tests/core/small/OwnLock.hence": [
   "10 proved"
  ],
+ "tests/core/small/PaidShares.hence": [
+  "6 proved"
+ ],
  "tests/core/small/Portions.hence": [
   "6 proved"
  ],
@@ -417,6 +420,9 @@
  "tests/core/small/Scale.hence": [
   "7 proved"
  ],
+ "tests/core/small/Season.hence": [
+  "8 proved"
+ ],
  "tests/core/small/Shapes.hence": [
   "17 proved"
  ],
@@ -436,6 +442,15 @@
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
   "6 proved"
+ ],
+ "tests/core/small/Stuck.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/Term.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/TermV2.hence": [
+  "0 proved"
  ],
  "tests/core/small/Tips.hence": [
   "6 proved",

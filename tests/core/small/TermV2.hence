@@ -1,0 +1,21 @@
+// VERIFIED with --clock 64
+// The limit of the block time counts for both versions, also after the upgrade.
+import "Term.hence"
+
+contract TermV2 {
+  upgrade from Term {
+    keeper = old.keeper
+    end = old.end
+  }
+
+  const day = 86400
+  state keeper: address
+  state end: UInt
+
+  external extend() {
+    require caller == keeper && end < now
+    end = now + 90 * day
+  }
+
+  abi { view until = end }
+}

@@ -39,9 +39,10 @@ The last line of stdout is a JSON object. A verified package reports
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
                "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
-               "trust": TEXT, "example": as below, with "sender": A} or null,
-   "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N} or null,
-   "methods": [ENTRY, ...],
+               "trust": TEXT, "example": as below, with "creator": N and "sender": A} or null,
+   "constructor": ENTRY, "creations": TEXT,
+   "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N},
+   "methods": [ENTRY with "example": CALL or null, ...],
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
@@ -75,7 +76,16 @@ that this code is not limited to instructions which the model of the EVM knows.
 
 "example" is one creation that succeeds, run on the model of the EVM as a part of the
 verification. Without it the theorem can be empty: if no creation succeeds, no history
-contains the contract. null says that none was found. Every case needs an example.
+contains the contract. So the reason "example" rejects a package for which none is found.
+"creations" says which creations the theorem covers.
+
+CALL is one successful call of the method, run in the same way. It is {"arguments": [N, ...],
+"value": N, "time": N, "sender": N, "others": OTHERS, "inside": BOOL, "creation": like "example",
+or null if it is the one of the report, "after": [CALL with "method", ...]}. "after" are the calls
+before it. OTHERS is what every contract does that is called, {"answer": N, "callsBack": {"method": S,
+"arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. With "inside" the
+call is the one that a called contract makes during the last one of "after". If the search finds no
+call, the example is null. This is no error: the method may be hard to call, or it always fails.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "libraries" says the same
@@ -151,9 +161,10 @@ STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-ma
            "core-upgrade", "core-create", "core-reentry", "core-paths", "core-audit", "core-gas"}
 # Every entry can reject a malformed request or run out of gas.
 COMMON = {"abi", "gas"}
-REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported"}
+REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported",
+           "example"}
 # The checker must reach the altered part. A parser error proves nothing about it.
-FOUND = REASONS - {"source", "unsupported", "callee"}
+FOUND = REASONS - {"source", "unsupported", "callee", "example"}
 # The checker followed the altered behavior and names what it could not prove.
 BEHAVIOR = {"condition", "gas"}
 AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
@@ -205,7 +216,7 @@ def load(path=MANIFEST):
             for row in case.get("impossible", ()):
                 need(row.keys() - {"methods"} == {"kind", "because"} and row["kind"] in KINDS - COMMON and row["because"],
                      f"{case['source']}: state why a kind of revert is impossible")
-            need(type(case.get("clock", 1)) is int and case.get("clock", 1) > 0, f"{case['source']}: invalid clock")
+            need(type(case.get("clock", 64)) is int and case.get("clock", 64) >= 32, f"{case['source']}: invalid clock")
             limits = case.get("gasBelow", {})
             need(limits.keys() - {"comment"} <= case["methods"].keys(), f"{case['source']}: gas target for an unknown method")
             others = callees(data, case)
@@ -580,6 +591,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report["schema"] == "hence.core.report.v1" and report["theorem"], "report names no theorem")
     need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
+    need(report.get("creations"), "report does not say which creations the theorem covers")
     need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
     order = partial(json.dumps, sort_keys=True)
     actual, expected = sorted(report["premises"], key=order), sorted(premises, key=order)
@@ -606,7 +618,14 @@ def check_package(report, package, source, limit, premises=(), others=()):
         need(type(row["calls"]) is int and row["calls"] >= ("external-call" in kinds), f"{name} does not count its calls")
         need(kinds <= KINDS, f"{name} has an unknown kind of revert")
         need(all(r["condition"] for r in row["reverts"]), f"{name} has a revert without a condition")
+        need(name == "constructor" or "example" in row, f"the report does not say whether a call of {name} is known to succeed")
     return found
+
+
+def uncalled(report):
+    """The methods without an example. A method that upgrades needs code that the search does not have."""
+    upgrades = {(report.get(key) or {}).get("method") for key in ("upgradeable", "upgrade")}
+    return [m["signature"] for m in report["methods"] if not m["example"] and m["signature"] not in upgrades]
 
 
 def check_versions(report, case):
