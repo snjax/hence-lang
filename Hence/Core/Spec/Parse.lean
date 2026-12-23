@@ -109,7 +109,8 @@ inductive Decl where
   | curve (name : String) (params : List Param) (level : String) (lets : List (String × Term)) (equation : Term)
   | function (name : String) (params : List Param) (value : Term)
   | event (name : String) (inputs : List Param)
-  | abi (lines : List External)
+  /-- Signatures, and the values that everybody can read under a name. -/
+  | abi (lines : List External) (views : List (Nat × String × Term))
   | error (name : String) (inputs : List Param)
   | creation (head : Head) (body : List Stmt)
   | transition (name : String) (params : List Param) (body : List Stmt)
@@ -122,6 +123,8 @@ structure Contract where
   name : String
   base : Option (String × List String) := none
   decls : List (Nat × Decl)
+  /-- Interfaces declared outside of all contracts. -/
+  shared : List (Nat × Decl) := []
   deriving Repr, Inhabited
 
 /- ## Words -/
@@ -411,6 +414,17 @@ private def orElse {α} (first second : P α) : P α := fun ts =>
   | .ok r => .ok r
   | .error _ => second ts
 
+/-- `receive n of token from x` and `pay n of token to x` stand for the ERC-20 transfer and the
+    demand that it succeeds. Without `x` it is the caller. -/
+private def payment (line : Nat) (incoming : Bool) : P Stmt := do
+  let amount ← expression
+  expect "of"
+  let token ← place
+  let other ← if ← accept (if incoming then "from" else "to") then expression
+    else pure (.field (.name "msg") "sender")
+  return .require line (.call (if incoming then .invoke token "transferFrom" [other,.name "self",amount]
+    else .invoke token "transfer" [other,amount]) none []) none
+
 mutual
 def statement : Nat → P Stmt
   | 0 => error "statements are nested too deeply"
@@ -450,6 +464,11 @@ def statement : Nat → P Stmt
       expect "{"
       return .each line i set (← block n)
     if ← accept "invariant" then return .want line (← expression)
+    if ← accept "receive" then return ← payment line true
+    -- `pay` can also be a name.
+    if (← sees "pay") && !(← ["(","[",".","=","+=","-="].anyM (sees · 1)) then
+      skip
+      return ← payment line false
     if ← accept "return" then return .ret line (← source)
     if (← sees "call") || (← sees "create") then return .perform line (← source)
     let place ← place
@@ -508,6 +527,18 @@ private def abiType : P String := do
   let name ← plain
   let size ← if ← accept "[" then do let n ← plain; expect "]"; pure s!"[{n}]" else pure ""
   return name ++ size ++ (if ← accept "?" then "?" else "")
+
+/-- `x = value`, or `x` for `x = x`. -/
+private def shown (line : Nat) : P (Nat × String × Term) := do
+  let x ← ident
+  return (line,x,← if ← accept "=" then expression else pure (.name x))
+
+private def shownRow (line : Nat) : Nat → P (List (Nat × String × Term))
+  | 0 => error "too many names"
+  | n+1 => do
+    let x ← shown line
+    if ← accept "," then return x :: (← shownRow line n)
+    return [x]
 
 private def external : P External := do
   let line ← here
@@ -629,7 +660,11 @@ def declaration : P Decl := do
     return .function name ps (← expression)
   | "event" => return .event (← ident) (← params true)
   | "error" => return .error (← ident) (← params true)
-  | "abi" => return .abi (← braces external)
+  | "abi" =>
+    let rows ← braces do
+      let line ← here
+      if ← accept "view" then return (none,← shownRow line 64) else return (some (← external),[])
+    return .abi (rows.filterMap (·.1)) (rows.flatMap (·.2))
   | "constructor" =>
     let ps ← params
     let payable ← accept "payable"
@@ -658,21 +693,26 @@ def contract : P Contract := do
       let without ← if ← accept "except" then do expect "("; items ")" ident else pure []
       pure (some (b,without))
     else pure none
-  return ⟨line,name,base,← braces do return (← here, ← declaration)⟩
+  return {line, name, base, decls := ← braces do return (← here, ← declaration)}
 
-private def contracts : Nat → P (List Contract)
+private def topLevel : Nat → P (List (Nat × Decl) × List Contract)
   | 0 => error "too many contracts"
   | n+1 => do
-    if (← get).isEmpty then return []
+    if (← get).isEmpty then return ([],[])
+    if ← sees "interface" then
+      let d := (← here,← declaration)
+      let (ds,cs) ← topLevel n
+      return (d :: ds,cs)
     let c ← contract
-    return c :: (← contracts n)
+    let (ds,cs) ← topLevel n
+    return (ds,c :: cs)
 
 /-- All contracts of a file. The last one is the subject, the others may be
-    extended or created by it. -/
+    extended or created by it. Interfaces outside of them belong to all. -/
 def parse (source : String) : Except String (List Contract) := do
   let last := (source.toList.filter (· == '\n')).length + 1
-  match (contracts 64).run (← tokens source) with
-  | .ok (cs,_) => return cs
+  match (topLevel 64).run (← tokens source) with
+  | .ok ((shared,cs),_) => return cs.map ({· with shared})
   | .error e => throw (if e.startsWith "end of file" then s!"line {last}: {e}" else e)
 
 end Hence.Core.Spec.Surface

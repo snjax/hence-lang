@@ -44,6 +44,35 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → 
     (k : α → β) : given (if q then a else b) n k = if q then given a n k else given b n k := by
   split <;> rfl
 
+/-- A checked operation inside an expression moves its test outward. -/
+@[core_flow] theorem bind_ite {α β : Type} (q : Prop) [Decidable q] (a b : Option α)
+    (k : α → Option β) : (if q then a else b).bind k = if q then a.bind k else b.bind k := by
+  split <;> rfl
+@[core_flow] theorem bind_some' {α β : Type} (a : α) (k : α → Option β) : (some a).bind k = k a := rfl
+@[core_flow] theorem bind_none' {α β : Type} (k : α → Option β) : (none : Option α).bind k = none := rfl
+@[core_flow] theorem map_ite {α β : Type} (q : Prop) [Decidable q] (a b : Option α) (k : α → β) :
+    (if q then a else b).map k = if q then a.map k else b.map k := by split <;> rfl
+
+@[core_flow] theorem getD_ite {α : Type} (q : Prop) [Decidable q] (a b : Option α) (d : α) :
+    (if q then a else b).getD d = if q then a.getD d else b.getD d := by split <;> rfl
+
+@[core_flow] theorem failure_empty (p : Spec) : Abi.failure p .empty = [] := rfl
+@[core_flow] theorem failure_text (p : Spec) (m : String) :
+    Abi.failure p (.text m) = Abi.message m := rfl
+@[core_flow] theorem failure_error (p : Spec) (name : String) (args : List Nat) :
+    Abi.failure p (.error name args) = ((p.errors.find? (·.name == name)).map fun d =>
+      EVM.write 4 (EVM.methodID d.canonical) ++ Abi.encode d.inputs args).getD [] := by
+  unfold Abi.failure; dsimp only; cases p.errors.find? (·.name == name) <;> rfl
+@[core_flow] theorem failure_ite (p : Spec) (q : Prop) [Decidable q] (a b : Failure) :
+    Abi.failure p (if q then a else b) = if q then Abi.failure p a else Abi.failure p b := by
+  split <;> rfl
+
+theorem eq_ite {α : Type} {q : Prop} [Decidable q] {a x y : α} (yes : q → a = x)
+    (no : ¬ q → a = y) : a = if q then x else y := by
+  by_cases h : q
+  · rw [ite_eq_left h]; exact yes h
+  · rw [ite_eq_right h]; exact no h
+
 @[core_flow] theorem bool_num (q : Prop) [Decidable q] : ((if q then 1 else 0) = 0) ↔ ¬ q := by
   split <;> simp_all
 
@@ -203,6 +232,13 @@ theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p �
   by_cases e : p
   · rw [ite_eq_left e,ite_eq_left (h.mp e)]
   · rw [ite_eq_right e,ite_eq_right (mt h.mpr e)]
+
+/-- The last bytes of a written word: selectors of errors are stored so. -/
+@[core_word] theorem slice_end {off n w : Nat} (h : off + n = w) (x : Nat) :
+    EVM.slice (EVM.write w x) off n = EVM.write n x := by
+  subst h
+  rw [write_append,slice_pad,List.drop_append_of_le_length (by simp),List.length_append]
+  simp [List.drop_eq_nil_of_le,List.take_of_length_le]
 
 @[core_word] theorem lt_value : (W.bin .lt a b).den σ = if a.den σ < b.den σ then 1 else 0 :=
   ite_congr' Iff.rfl 1 0

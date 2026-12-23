@@ -1,0 +1,13 @@
+// Answers with a number that a test chooses, or not at all.
+contract Feed {
+  state live: bool
+  state answer: UInt
+  external plan(answers: bool, x: UInt) {
+    live = answers
+    answer = x
+  }
+  external view price(token: address) {
+    require live
+    return answer
+  }
+}

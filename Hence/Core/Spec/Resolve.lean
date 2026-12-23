@@ -271,7 +271,12 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     | .field (.name "block") "timestamp" => return value .nat (.ctx .time)
     | .name x => match sc.names.lookup x, g.consts.lookup x with
       | some v, _ | none, some v => return v
-      | _, _ => throw s!"unknown name {x}"
+      -- These words are free for other names.
+      | _, _ => match x with
+        | "caller" => return value .address (.ctx .sender)
+        | "paid" => return value .nat (.ctx .value)
+        | "now" => return value .nat (.ctx .time)
+        | _ => throw s!"unknown name {x}"
     | .field (.name set) x =>
       let some xs := g.enums.lookup set | throw s!"unknown field {x}"
       let some k := xs.idxOf? x | throw s!"{set} has no member {x}"

@@ -10,18 +10,11 @@ contract FixedToken extends TokenABI {
   invariant sum(Account.balance) = supply
 
   constructor() {
-    let creator = Account(msg.sender)
+    let creator = Account(caller)
     require creator != zero else ERC20InvalidReceiver(creator)
     creator.balance = supply
     emit Transfer(zero, creator, supply)
   }
-
-  external view name() = label
-  external view symbol() = ticker
-  external view decimals() = places
-  external view totalSupply() = supply
-  external view balanceOf(account: Account) = account.balance
-  external view allowance(owner: Account, spender: Account) = limit(owner, spender)
 
   transition move(src: Account, dst: Account, value: UInt) {
     require dst != zero else ERC20InvalidReceiver(dst)
@@ -33,14 +26,14 @@ contract FixedToken extends TokenABI {
   }
 
   external transfer(to: Account, value: UInt) {
-    let src = Account(msg.sender)
+    let src = Account(caller)
     require src != zero else ERC20InvalidSender(src)
     move(src, to, value)
     return true
   }
 
   external approve(spender: Account, value: UInt) {
-    let owner = Account(msg.sender)
+    let owner = Account(caller)
     require owner != zero else ERC20InvalidApprover(owner)
     require spender != zero else ERC20InvalidSpender(spender)
     limit(owner, spender) = value
@@ -49,7 +42,7 @@ contract FixedToken extends TokenABI {
   }
 
   external transferFrom(owner: Account, to: Account, value: UInt) {
-    let spender = Account(msg.sender)
+    let spender = Account(caller)
     let allowed = limit(owner, spender)
     require allowed >= value else ERC20InsufficientAllowance(spender, allowed, value)
     require owner != zero else ERC20InvalidApprover(owner)
@@ -61,8 +54,10 @@ contract FixedToken extends TokenABI {
     return true
   }
 
-  // ERC-20 fixes this type.
   abi {
+    view name = label, symbol = ticker, decimals = places
+    view totalSupply = supply, balanceOf = Account.balance, allowance = limit
+    // ERC-20 fixes this type.
     decimals(): uint8
   }
 }

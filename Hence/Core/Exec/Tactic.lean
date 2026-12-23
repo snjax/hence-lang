@@ -287,8 +287,10 @@ def dead? (g : MVarId) : MetaM Bool := do
 /-- Closes a goal over numbers or fails with a report. -/
 def arith (g : MVarId) : TacticM Unit := g.withContext do
   let t ← instantiateMVars (← g.getType)
+  trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
   if !t.hasFVar && !t.isConstOf ``False then
-    if ← (try let gs ← script g `(tactic| native_decide); return gs.isEmpty catch _ => return false) then
+    if ← (try let gs ← script g `(tactic| native_decide); return gs.isEmpty
+      catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
   match ← Core.Tactic.attempt g with
@@ -349,12 +351,34 @@ def discharge (g : MVarId) : TacticM Unit := do
 
 /-- Both sides of an equation of bytes, logs or numbers, piece by piece. -/
 partial def same (g : MVarId) : TacticM Unit := g.withContext do
-  let some (_,a,b) := (← instantiateMVars (← g.getType)).eq? | arith g
-  if a == b then g.assign (← mkEqRefl a); return
+  let t ← instantiateMVars (← g.getType)
+  if t.isAppOfArity ``And 2 then
+    for g in ← pieces g do same g
+    return
+  let some (_,a,b) := t.eq? | arith g
+  if a == b then
+    g.assign (← mkEqRefl a)
+    return
+  if b.isAppOfArity ``ite 5 then
+    for g in ← g.applyConst ``Spec.eq_ite do
+      let (_,g) ← g.intro1
+      unless ← dead? g do same g
+    return
   let heads := [``List.cons,``HAppend.hAppend,``EVM.Storage.Log.mk,``EVM.write]
   if let (.const f _,.const f' _) := (a.getAppFn,b.getAppFn) then
     if f == f' && heads.contains f && a.getAppNumArgs == b.getAppNumArgs then
-      let gs ← g.congrN 1
+      let args := a.getAppArgs.zip b.getAppArgs
+      let same_ := (args.takeWhile fun (x,y) => x == y).size
+      let mut h ← mkEqRefl (mkAppN a.getAppFn (a.getAppArgs.take same_))
+      let mut gs := #[]
+      -- never by unfolding: one side may be the hash of a signature
+      for (x,y) in args.drop same_ do
+        if x == y then h ← mkCongrFun h x
+        else
+          let m ← mkFreshExprSyntheticOpaqueMVar (← mkEq x y)
+          gs := gs.push m.mvarId!
+          h ← mkCongr h m
+      g.assign h
       for g in gs do same g
       return
   arith g
@@ -636,8 +660,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
       for g in gs do discharge g
   else if f.isAppOf ``Spec.Flow.fail && !ended then
     let [g] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
-    for g in ← compute g ([``Abi.failure] ++ wire) do same g
+    for g in ← compute g ([``Option.getD_some,``Option.getD_none,``Option.map_some,``Option.map_none] ++ wire) do same g
   else
+    unless f.isAppOf ``Spec.Flow.fail || f.isAppOf ``Spec.Flow.done do
+      throwError "the specification has no normal form here:{indentExpr f}"
     let g ← g.exfalso
     try arith g catch e =>
       let verb := if ended then "rejects" else "accepts"
@@ -780,7 +806,9 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM U
   let g ← g.withContext do
     let r ← g.rewrite (← g.getType) (.const k.flow [])
     g.replaceTargetEq r.eNew r.eqProof
-  let some g ← entries k (← nameAtoms k.inputs k.start g wf σ) (.fvar valid) | return
+  let g ← nameAtoms k.inputs k.start g wf σ
+  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) #[] | return
+  let some g ← entries k g (.fvar valid) | return
   follow k g valid s
 
 /-- One path of one method. -/
@@ -803,8 +831,11 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     kind.refl; normal k reads is
     let [empty,fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst
       | throwError "reverted"
-    let (_,empty) ← empty.intro1
-    for g in ← compute empty do arith g
+    let (h,empty) ← empty.intro `few
+    -- without data nothing is owed, with data the calldata is long enough
+    if let [empty] ← compute empty then
+      if let some (_,g) ← simpFact empty h true short then
+        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ)
     let (h,fails) ← fails.intro `long
     let some (_,fails) ← simpFact fails h true short | return
     cases_ k fails wf σ valid s

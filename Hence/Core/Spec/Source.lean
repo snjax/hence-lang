@@ -8,13 +8,13 @@ namespace Hence.Core.Spec.Resolve
 open Surface (Term Type' Param Source Stmt Head Peer Law Decl Contract)
 
 /-- Declarations of an extended contract come first. -/
-def inherit (all : List Contract) : Nat → Contract → M (List (Nat × Decl))
+def inherited (all : List Contract) : Nat → Contract → M (List (Nat × Decl))
   | 0, _ => throw "circular extends"
   | n+1, c => match c.base with
     | none => pure c.decls
     | some (name,without) => do
       let some b := all.find? (·.name == name) | throw s!"unknown contract {name}"
-      let rows ← inherit all n b
+      let rows ← inherited all n b
       let named (x : String) : Decl → Bool
         | .method h .. => h.name == x
         | .event e _ | .error e _ => e == x
@@ -22,6 +22,9 @@ def inherit (all : List Contract) : Nat → Contract → M (List (Nat × Decl))
       for x in without do
         unless rows.any (named x ·.2) do throw s!"{name} has no {x}"
       return rows.filter (fun (_,d) => !without.any (named · d)) ++ c.decls
+
+def inherit (all : List Contract) (c : Contract) : M (List (Nat × Decl)) :=
+  return c.shared ++ (← inherited all 16 c)
 
 private def unique (what : String) (xs : List (Nat × String)) : M Unit := do
   let mut seen : List String := []
@@ -45,7 +48,7 @@ private def trustOf : Option (String × String) → Trust
 
 /-- Names of types may be used before their declaration. -/
 def types (rows : List (Nat × Decl)) : M Globals := do
-  let mut g : Globals := {abi := rows.flatMap fun | (_,.abi xs) => xs | _ => []}
+  let mut g : Globals := {abi := rows.flatMap fun | (_,.abi xs _) => xs | _ => []}
   for (line,d) in rows do
     if let .enum name xs := d then
       if xs.isEmpty then throw s!"line {line}: {name} is empty"
@@ -205,6 +208,31 @@ private def forwarded (defs : List Transition) (ps : List Param) (body : List St
   unless last.map (·.name) == ps.map (·.name) do throw s!"these are not the last parameters of {f}"
   return (last,[.ret line (.term (.app f (args ++ ps.map (Term.name ·.name))))])
 
+/-- A type that names this kind. -/
+private def Kind.type : Kind → Type'
+  | .nat => ⟨"UInt",none,false⟩
+  | .bool => ⟨"bool",none,false⟩
+  | .address => ⟨"address",none,false⟩
+  | .bytes32 => ⟨"bytes32",none,false⟩
+  | .text n => ⟨"String",some (toString n),false⟩
+  | .index x | .named x => ⟨x,none,false⟩
+
+/-- `view x = t` in the `abi` section. If `t` is a whole table, its keys become parameters. -/
+private def reader (g : Globals) (line : Nat) (name : String) (t : Term) : Head × List Stmt :=
+  let (table,entry) := match t with
+    | .name x => (x,fun | [] => t | ks => .app x ks)
+    | .field (.name e) f => (s!"{e}.{f}",fun
+      | [k] => if (g.types.lookup e).isSome then .field k f else .field (.app e [k]) f
+      | ks => .field (.app e ks) f)
+    | t => ("",fun _ => t)
+  let info := (g.tables.lookup table).getD {toShape := ⟨.nat,none⟩, keys := []}
+  let params := (info.keys ++ (info.set.map Kind.index).toList).zipIdx.map fun (k,i) =>
+    ({name := s!"_{i+1}", type := some (Kind.type k)} : Param)
+  let names := params.map (Term.name ·.name)
+  let one := entry (names.take info.keys.length)
+  let one := if info.set.isSome then names.getLast?.elim one (.at one) else one
+  ({name, params, view := true},[.ret line (.term one)])
+
 inductive Role where
   | external | creation | internal
   deriving BEq
@@ -241,13 +269,15 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
       rs.mapM (g.slot "")
   if role == .creation && !outputs.isEmpty then throw "a constructor returns nothing"
   let (inputs,outputs) ← if role == .internal then pure (inputs,outputs) else g.travels false h.name inputs outputs
-  return {name := h.name, inputs, outputs, view := h.view, payable := h.payable, body := code, line}
+  -- A method without any effect is a view, also without the word.
+  let view := h.view || role == .external && !h.payable && code.quiet
+  return {name := h.name, inputs, outputs, view, payable := h.payable, body := code, line}
 
 /-- Constructors of the other contracts, for `create`. -/
 private def creations (all : List Contract) (self : String) :
     M (List (String × List Slot × List Shape × Bool)) :=
   (all.filter (·.name != self)).mapM fun c => do
-    let rows ← inherit all 16 c
+    let rows ← inherit all c
     let head := (rows.findSome? fun | (_,.creation h _) => some h | _ => none).getD {name := "constructor"}
     let g ← types rows
     let (slots,shapes) ← g.signature head.params
@@ -259,7 +289,7 @@ private def creations (all : List Contract) (self : String) :
     return (c.name,slots,plain,head.payable)
 
 def contract (all : List Contract) (c : Contract) : M Spec := do
-  let rows ← inherit all 16 c
+  let rows ← inherit all c
   unique "name" (rows.flatMap fun (l,d) => (named d).map (l,·))
   unique "event" (rows.filterMap fun | (l,.event x _) => some (l,x) | _ => none)
   unique "error" (rows.filterMap fun | (l,.error x _) => some (l,x) | _ => none)
@@ -284,6 +314,9 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
       unless creation.line == 0 do throw s!"line {line}: second constructor"
       creation ← method b.g defs .creation line h none body
     | .method h domain body => methods := methods ++ [← method b.g defs .external line h domain body]
+    | .abi _ views => for (line,name,t) in views do
+        let (h,body) := reader b.g line name t
+        methods := methods ++ [← method b.g defs .external line h none body]
     | .receive body =>
       if receive.isSome then throw s!"line {line}: second receive"
       receive := some {← method b.g defs .external line {name := "receive", payable := true} none body with outputs := []}

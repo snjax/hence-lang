@@ -1,0 +1,36 @@
+// Arithmetic that the other examples do not reach.
+contract Powers {
+  state total: UInt
+  entity Box(id: address) {
+    left: UInt
+    right: UInt
+  }
+  invariant each b: Box, b.left <= 10^40
+
+  external view power(x: UInt, n: UInt) { require n <= 300 return x^n }
+  external view small(n: UInt) { require n < 78 return 10^n }
+  external view scaled(x: UInt, n: UInt) { require n <= 40 && x <= 10^40 return x * 10^n / 7^n }
+  external view cube(n: UInt) {
+    let r = max ? { r^3 + r <= n }
+    return r
+  }
+  external view logarithm(n: UInt) {
+    require n > 0
+    let k = max ? { k <= 255 && 2^k <= n }
+    return k
+  }
+  external view ceiling(a: UInt, b: UInt) {
+    let q = min ? { a <= q * b }
+    return q
+  }
+  external split(b: Box, amount: UInt, both: bool) {
+    require b.left + amount <= 10^40
+    if both {
+      b.left += amount
+      b.right = b.left / 2
+    } else {
+      b.right = amount % 97
+    }
+    total = total * 3 / 4 + amount % 1000
+  }
+}

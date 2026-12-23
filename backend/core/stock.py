@@ -21,7 +21,7 @@ def bound_of(type):
     if isinstance(type, list):
         head, n = type
         if head == "text":
-            raise IRError("strings are not supported by the stock lowering")
+            raise IRError("only constant strings are supported, as results of methods")
         return (1 << n)-1 if head == "word" else n-1
     return {"uint": None, "address": (1 << 160)-1, "bool": 1, "bytes32": MAX}[type]
 
@@ -43,6 +43,37 @@ def flat(slots):
         w = wire_of(abi)
         out += [(abi, w if b is None else min(b, w), s.get("optional", False))]*s.get("count", 1)
     return out
+
+
+def unpack(n):
+    """The bytes of a string from its number, the inverse of `pack` in Lean."""
+    out = []
+    while n:
+        n, b = divmod(n-1, 256)
+        out.append(b)
+    return bytes(out[::-1])
+
+
+def spell(slots, values):
+    """Replace constant strings by the words of their encoding. The other values are words already."""
+    if not any(s["abi"] == "string" for s in slots):
+        return slots, values
+    plain = {"type": "uint", "abi": "uint256"}
+    heads, tail, values = [], [], list(values)
+    size = sum(s.get("count", 1) for s in slots)
+    for s in slots:
+        n = s.get("count", 1)
+        mine, values = values[:n], values[n:]
+        if s["abi"] != "string":
+            heads += [(s | {"count": 1}, v) for v in mine]
+            continue
+        text = value(mine[0])
+        if text is None:
+            raise IRError("only constant strings are supported, as results of methods")
+        text = unpack(text)
+        heads.append((plain, lit(32*(size+len(tail)))))
+        tail += [lit(len(text)), *(lit(int.from_bytes(text[i:i+32].ljust(32, b"\0"), "big")) for i in range(0, len(text), 32))]
+    return [s for s, _ in heads]+[plain]*len(tail), [v for _, v in heads]+tail
 
 
 def abi_type(s):
@@ -308,6 +339,8 @@ class Stock:
 
     def exponential(self, p, base, exponent, k):
         """Repeated multiplication. The exponent is small whenever the result fits."""
+        if k == 1 and value(base) == 2:
+            return [p.op("shl", p.one(exponent), 1)]
         names = [self.fresh() for _ in range(k)]
         left = self.fresh()
         q = Path(self, p)
@@ -320,6 +353,23 @@ class Stock:
         start = p.one(exponent)
         p.out.append(Node("loop", tuple(outs), (1, *[0]*(k-1), start), {"vars": (*names, left), "bound": p.hi(exponent)+1,
                           "measure": left}, (body,), p.line))
+        return outs
+
+    def saturated(self, p, base, exponent, cap, k):
+        """min(base^exponent, cap+1) by repeated squaring, for results of any size."""
+        top, names, squares, left = lit(cap+1), *([self.fresh() for _ in range(k)] for _ in "rb"), self.fresh()
+        most = (1 << 256*k)-1
+        q = Path(self, p)
+        x, y = word(names, min(cap+1, most)), word(squares, min(cap+1, most))
+        clamp = lambda t: ite(compare("le", t, lit(cap)), t, top)
+        odd = word((q.op("and", left, 1),), 1)
+        nxt = q.words(ite(compare("eq", odd, ONE), clamp(mul(x, y)), x), k)
+        q.emit("continue", *nxt, *q.words(clamp(mul(y, y)), k), q.op("shr", 1, left))
+        outs = [self.fresh() for _ in range(k)]
+        body = [Node("if", (), (left,), blocks=([Node("yield")], [Node("break", (), tuple(names))]), line=p.line), *q.out]
+        start = p.words(base if p.hi(base) <= cap else clamp(base), k)
+        p.out.append(Node("loop", tuple(outs), (1, *[0]*(k-1), *start, p.one(exponent)), {
+            "vars": (*names, *squares, left), "bound": p.hi(exponent).bit_length()+1, "measure": left}, (body,), p.line))
         return outs
 
     def long_division(self, p, op, a, b, k):
@@ -910,6 +960,15 @@ class Stock:
         ok, size, *ws = names = [self.fresh() for _ in range(2+len(outs))]
         p.emit("staticcall" if m["view"] else "call", *xs, out=names, signature=m["signature"])
         p.guard(ok)
+        # A call to an address without code succeeds in the EVM and fails in the
+        # specification. Only empty return data leaves the question open, and
+        # the answer is the same after the call, when the address is warm.
+        silent = Path(self, p)
+        code = self.fresh()
+        silent.emit("extcodesize", xs[0], out=(code,))
+        silent.guard(silent.op("ne", code, 0))
+        if not outs:
+            p.out += silent.out
         if opened:
             self.reopen(p, st)
         if len(outs) == 1 and outs[0][2]:
@@ -918,7 +977,7 @@ class Stock:
             q.guard(q.op("lt", ws[0], 2))
             v = self.fresh()
             p.out.append(Node("if", (v,), (size,), line=p.line,
-                              blocks=(q.out + [Node("yield", (), (ws[0],))], [Node("yield", (), (1,))])))
+                              blocks=(q.out + [Node("yield", (), (ws[0],))], silent.out + [Node("yield", (), (1,))])))
             st.env.append(word((v,), 1))
             return
         if outs:
@@ -953,7 +1012,9 @@ class Stock:
 
     # The end of a method
     def finish(self, p, st, values):
-        for v, (_, top, _) in zip(values, flat(self.outputs)):
+        slots, values = spell(self.outputs, values)
+        self.words = [abi_type(s) for s in slots]
+        for v, (_, top, _) in zip(values, flat(slots)):
             self.fit(p, v, top)
         for v in values:
             p.one(v)
@@ -1080,8 +1141,9 @@ class Stock:
             p.guard(free)
         st = State(env)
         self.facts(p, st)
+        self.words = [abi_type(s) for s in m["outputs"]]
         self.run(p, st, m["body"], Later(), True)
-        return ir.Method(m["name"], tuple(params), tuple(abi_type(s) for s in m["outputs"]),
+        return ir.Method(m["name"], tuple(params), tuple(self.words),
                          "payable" if m["payable"] else "view" if m["view"] else "nonpayable", p.out, m["line"])
 
     def program(self):

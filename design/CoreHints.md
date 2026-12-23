@@ -45,11 +45,13 @@ method draw(address grantor, uint256 amount) returns (bool) {
 
 | Specification | Implementation |
 |---|---|
-| Exact arithmetic | Words of 256 bits, several of them where the proven bounds require it |
+| Exact arithmetic | Words of 256 bits, several of them where the proven bounds require it. A power of unknown size is only computed up to the number it is compared with |
 | `min ?`, `max ?` | Division for a linear unknown, guarded Newton steps for a convex polynomial, bisection for any other monotone test |
 | `= ?` | The difference that an invariant leaves, or a choice as above |
 | Transitions used several times | One shared function |
 | Calls that let nobody in | A transient word `lock`. Every method checks it. Methods that change state set it to 1, or to the number of the declared window |
+
+A callee that returns nothing must have code. The bytecode reads EXTCODESIZE after the call for methods without results, and for `bool?` only if no data came back. Results can be constant strings. Strings in storage or calldata and pairs of words are not supported.
 
 All checks of a method come before its writes, and its events after them. The compiler emits only failures that the specification lists. Where a new value has to fit a word and no failure is listed, the bytecode does **not** check it. The command below prints these places as `to prove`.
 
