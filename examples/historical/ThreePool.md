@@ -40,6 +40,8 @@ For example, if a trader sends 100 units of the third coin and the pool receives
 
 The [indexed action parser](../../Hence/DSL/Fixed/IndexedAction.lean) checks the two signed indices against the size of the declared reserve array. Each right-hand side reads the reserves at entry. Two writes to the same array require a prior guard proving that their keys differ. A repeated key or a missing guard is a source error. The action can call only the typed operations of the imported model. The shared model also uses this rule for `remove_liquidity_one_coin`, where it deducts both the payout and the admin share from one reserve.
 
+Use `require dy >= minimum` to accept a payout equal to the minimum. With `require dy > minimum`, a payout of 100 succeeds at a minimum of 99 and reverts at 100 with the declared error. Choose the comparison independently for `exchange` and `remove_liquidity_one_coin`. The compiler compares the final payout directly. For a strict bound at the largest `uint256` value, this preserves the declared error without computing `minimum + 1`.
+
 ## Withdraw a share of every reserve
 
 A holder of 10 out of 100 shares can withdraw 10, 20 and 30 units from reserves of 105, 200 and 301. Each payout rounds down independently. Asking for 11 units of the first coin reverts the entire withdrawal.
@@ -491,6 +493,12 @@ The `--recheck` flag triggers independent verification of the exported package i
 
 ```sh
 python3 -B scripts/test_three_pool_rebuild.py --rename --reverse --extend --native-images --recheck
+```
+
+The [public module test](../../scripts/test_pool_public.py) builds a 40-method pool with a strict exchange minimum and inclusive single-coin exits. It replays the exported package and checks that changing the comparison in either the source or the deployed code invalidates verification. With `--anvil`, it also checks all six trading directions and three exits against exact payouts, adjacent minima and the largest `uint256`. Each rejected call must return the specified error and leave balances and logs unchanged.
+
+```sh
+python3 -B scripts/test_pool_public.py --anvil
 ```
 
 ## Reproduction

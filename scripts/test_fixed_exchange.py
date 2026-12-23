@@ -131,6 +131,16 @@ example : obligations
 end Hence.ThreePool
 """
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
+    # The candidate and its lifted paths still agree with each other.
+    # Only the selected model now requires a strict payout on every lane.
+    strict = source.replace("dy ≥ minimum", "minimum < dy")
+    assert strict != source
+    try:
+        fixed._lake("env", "lean", "--trust=0", "--stdin", source=strict)
+    except RuntimeError as exc:
+        assert "could not unify the conclusion of `@branchInsist`" in str(exc), exc
+    else:
+        raise AssertionError("accepted inclusive bytecode for a strict minimum")
 
 
 def simulate(code):
@@ -198,7 +208,7 @@ def main():
         replay(changed)
     if args.anvil:
         simulate(alternate)
-    print("Fixed exchanges: exact bytes and trace, all pairs inferred, variant and ten negative controls")
+    print("Fixed exchanges: exact bytes and trace, all pairs inferred, variant and negative controls")
 
 
 if __name__ == "__main__":

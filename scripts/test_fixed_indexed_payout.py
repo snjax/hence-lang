@@ -97,6 +97,12 @@ def variant(data, helpers, linked):
     assert trace.count(".move") == 2 and ".reason" in trace and ".log 2" in trace
     if linked:
         first = pc + len(lift.ACQUIRE)
+        # Keep destinations and all postconditions fixed while changing just
+        # the comparator. Replay must reject the old hint for the changed code.
+        predicate = bytes.fromhex("1115" if plan.comparison.value == "lt" else "10")
+        guard = predicate + b"\x61" + image.labels["low"].to_bytes(2, "big") + b"\x57"
+        assert code.count(guard) == 1
+        comparison = code.index(guard)
         source = f"""
 import Hence.IR.Auto.Remote.Sequence.Replay
 open Hence EVM IR.Auto IR.Auto.FrameProof
@@ -106,6 +112,7 @@ def rt : Bytes := {list(code)}
 def body : Remote.Sequence.Trace := {trace}
 #guard body.check rt (jumpdests rt) {first}
 #guard !(body.check (rt.set {first} 0) (jumpdests rt) {first})
+#guard !(body.check (rt.set {comparison} {predicate[0] ^ 1}) (jumpdests rt) {first})
 """
         fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
     return code, plan
@@ -130,7 +137,7 @@ def execute(variants):
                 init = creation(code, [], [(i, "lit", v) for i, v in enumerate(values)])
                 client = create(rpc, sender, code, init)
                 for i, n, least in [(1, 21, 10), (1, 21, 9), (1, 21, 11), (1, 25, 13),
-                                    (2, 17, 7), (0, 9, 0),
+                                    (1, 21, 2**256-1), (2, 17, 7), (0, 9, 0),
                                     (0, 400, 12), (3, 19, 0), (0, 2**256-1, 0)]:
                     paid = n//2
                     charged = paid + ((n-paid)*2)//denominator

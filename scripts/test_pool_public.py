@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from test_three_pool_rebuild import ROOT, SOURCE, mutate, check_change, images
 
 
-def check_minima(package, *, strict_exit=False):
+def check_minima(package):
     """Exercise the exact linked client and peers on both sides of each minimum."""
     from itertools import permutations
     from test_three_pool_views import curve, deployed
@@ -26,7 +26,8 @@ def check_minima(package, *, strict_exit=False):
             before = curve.observe(node, pool, coins, lp)
             assert amount > 0
             reason = reason.encode()
-            error = "0x08c379a0" + curve.words(32, len(reason)) + reason.ljust((len(reason)+31)//32*32, b"\0").hex()
+            payload = reason.ljust((len(reason) + 31) // 32 * 32, b"\0")
+            error = "0x08c379a0" + curve.words(32, len(reason)) + payload.hex()
             for minimum in (amount + 1, amount, amount - 1, curve.MAX):
                 rejected = minimum >= amount if strict else minimum > amount
                 result = node.call(pool, request(minimum))
@@ -47,7 +48,7 @@ def check_minima(package, *, strict_exit=False):
         for j in range(3):
             out = node.read(pool, "calc_withdraw_one_coin(uint256,int128)", 10**18, j)
             check(lambda m: curve.data("remove_liquidity_one_coin(uint256,int128,uint256)", 10**18, j, m),
-                  j, out, strict_exit, "Not enough coins removed")
+                  j, out, False, "Not enough coins removed")
 
 
 def run(root, linked, anvil=False):
@@ -118,17 +119,23 @@ def run(root, linked, anvil=False):
     # GT ISZERO -> LT ISZERO. The constructor deploys the stale runtime exactly.
     paths = [package / name for name in ("creation.hex", "runtime.hex")]
     saved = [path.read_bytes() for path in paths]
+    guard = bytes.fromhex("51111561")  # MLOAD GT ISZERO PUSH2
     for path, data in zip(paths, saved, strict=True):
-        assert data.count(b"111561") == 1
-        path.write_bytes(data.replace(b"111561", b"101561"))
-    cli("verify", reject="native_decide")
+        code = bytes.fromhex(data.decode()[2:])
+        assert code.count(guard) == 1
+        changed = code.replace(guard, bytes.fromhex("51101561"))
+        path.write_bytes(b"0x" + changed.hex().encode() + b"\n")
+    cli("verify", reject="Tactic `native_decide` evaluated")
     for path, data in zip(paths, saved, strict=True):
         path.write_bytes(data)
     assert public.read_bytes() == strict
 
     # Same ABI, different economics. Replaying the prior package must fail.
-    public.write_bytes(inclusive)
-    cli("verify", reject="Packaged DSL differs")
+    changed = strict.replace(b"delay > 0", b"delay > 1")
+    assert changed != strict
+    for edit in (inclusive, changed):
+        public.write_bytes(edit)
+        cli("verify", reject="Packaged DSL differs")
     print("Replayed the edited public module and rejected a stale delivery", flush=True)
 
 
