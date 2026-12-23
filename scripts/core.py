@@ -121,6 +121,13 @@ def entry(e):
     return f".hashed {number(e['hashed'])} {rows(map(number, e['widths']))} {number(e['fields'])}"
 
 
+def opcodes(code):
+    pc = 0
+    while pc < len(code):
+        yield code[pc]
+        pc += code[pc] - 0x5e if 0x60 <= code[pc] <= 0x7f else 1
+
+
 def certificate(source, creation, runtime, hints, limit, first):
     """The Lean file. Everything specific to the package is data."""
     layout = hints["layout"]
@@ -132,6 +139,10 @@ def certificate(source, creation, runtime, hints, limit, first):
                        for t, p in hints["places"].items()),
         "gas": rows(f"({quote(m['signature'])}, {number(m['gas']['max'])})" for m in hints["methods"]),
         "idle": "idle", "block": str(limit)}
+    # A wrong slot only makes the proof fail.
+    guard = hints.get("guard", 0 if 0x5d in opcodes(runtime) else None)
+    if guard is not None:
+        fields["guard"] = f"some {number(guard)}"
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}

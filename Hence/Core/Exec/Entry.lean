@@ -34,7 +34,7 @@ def Leaf.Fulfills (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : 
   let flow := P.spec.enter s (ctx σ.base σ.frame) i
   match l.kind with
   | .fault => σ.frame.readOnly = true ∧ writes P.spec i = true
-  | .reverted => ∃ why, flow = .fail why ∧ l.data.den σ = Abi.failure P.spec why
+  | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
   | .returned => ∃ r, flow = .done r ∧
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
@@ -142,7 +142,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
       simp only [Leaf.Fulfills,k,frame,base] at g
       obtain ⟨why,flow,data⟩ := g
       rw [k] at o
-      exact ⟨_,s,open_.trans o,.failed why ⟨0,_,after_nil _,by rw [flow]; exact .now⟩
+      exact ⟨_,s,open_.trans o,.failed why ⟨0,_,after_nil _,flow⟩
         (by rw [← data]; rfl) rfl seen,ready⟩
     | returned =>
       simp only [Leaf.Fulfills,k,frame,base,asks] at g

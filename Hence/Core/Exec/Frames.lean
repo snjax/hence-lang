@@ -1,5 +1,4 @@
 import Hence.Core.Exec.Path
-import Hence.Core.Exec.Package
 
 /-! From verified leaves to the certificate of a contract that calls others. -/
 namespace Hence.Core
@@ -97,88 +96,23 @@ theorem Spec.enter_ends {p : Core.Spec} {s : Spec.State} {c : Spec.Ctx} {i : Spe
     · exact Spec.flow_ends (.inr v)
     · trivial
 
-/-! ### Conditions -/
+/-! ### From conditions to the certificate -/
 
 namespace Exec
 open EVM World World.Execution
 open World.Calls hiding data
 
-/-- What the specification makes of the answer to a call. The three parts are the
-success flag, the returned data and the length of the target's code. -/
-def Sent.reply (σ : Val) (x : Sent) : Spec.Request → Spec.Reply
-  | .call _ _ sig _ _ =>
-    if σ.var x.id = 0 ∨ σ.var (x.id+1) = 0 ∧ (σ.reply x.id = [] ∨ sig.outputs = []) then .failed
-    else ((Abi.results sig.outputs (σ.reply x.id)).map .returned).getD .failed
-  | .send .. => if σ.var x.id = 0 then .failed else .returned []
-  | .create .. => .failed
-
-/-- The calls of a path are the requests of a flow, in order. `g` is the rest
-of the flow after them. All methods are closed during each call, so the state
-that the specification continues with does not matter. -/
-inductive Follows [Hash] (σ : Val) : Spec.Flow → List Sent → Spec.Flow → Prop
-  | nil (g : Spec.Flow) : Follows σ g [] g
-  | call {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} {x : Sent} {xs : List Sent} {g : Spec.Flow}
-      (s : Spec.State) (sends : Abi.sent q = some (x.asks σ)) (tail : Follows σ (k s (x.reply σ q)) xs g) :
-      Follows σ (.call q none k) (x :: xs) g
-
-/-- The calls of a leaf in order. -/
-def Leaf.calls (l : Leaf) : List Sent := l.state.sent.reverse
-
-/-- `Fulfills` for a path with calls. -/
-def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
-  let i := Abi.input P.spec σ.frame.data
-  let flow := P.spec.enter s (ctx σ.base σ.frame) i
-  match l.kind with
-  | .fault => σ.frame.readOnly = true ∧ writes P.spec i = true
-  -- The failure may be certain already after some of the calls.
-  | .reverted => ∃ why n g, Follows σ flow (l.calls.take n) g ∧ g.Fails why ∧ l.data.den σ = Abi.failure P.spec why
-  | .returned => ∃ r, Follows σ flow l.calls (.done r) ∧
-      l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
-      logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) =
-        r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0)) (P.cells r.state)
-
-/-- What is to be shown about a path of an entry between two calls of the
-contract. Then the lock is open. -/
-def Leaf.Fine (P : Package) (l : Leaf) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → (∀ g, P.guard = some g → σ.tstore 0 g = 0) → l.Obeys P σ s
-
-/-- The path knows the lock: `some true` if it is taken. -/
-def Sym.lock (g : Nat) (s : Sym) : Option Bool :=
-  let e := W.tsel 0 (.lit g)
-  s.path.findSome? fun f => match f with
-    | .test w b => if w = e then some b else match w with
-      | .var i => if .name i e ∈ s.path then some b else none
-      | _ => none
-    | _ => none
-
-/-- Checked by computation. The lock is open again at the end, and nobody gets
-past it while it is taken. -/
-def Leaf.locked (guard : Option Nat) (l : Leaf) : Bool :=
-  match guard with
-  | none => l.state.twrites.isEmpty
-  | some g => g < modulus && (l.kind != .returned || l.state.twrites.isEmpty ||
-      l.state.twrites.all (fun w => w.1.num? = some g) && l.state.twrites.latest g = some 0) &&
-    (l.state.lock g = some false || l.kind = .reverted && l.data.isEmpty)
-
-/-- The path is only taken while the contract is locked. -/
-def Leaf.held (guard : Option Nat) (l : Leaf) : Bool :=
-  match guard with
-  | none => false
-  | some g => g < modulus && l.state.lock g = some true
-
-/-! ### From conditions to the certificate -/
-
 variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {me : Address} {φ : Phase} {σ : Val} {l : Leaf}
   {xs : List Sent} {vs : List Talk} {g : Spec.Flow}
 
-theorem Follows.ends {V : Spec.State → Prop} {f : Spec.Flow} (h : Follows σ f xs g) (e : f.Ends V) : g.Ends V := by
+omit H in
+theorem Follows.ends {V : Spec.State → Prop} {f : Spec.Flow} {xs : List Heard} (h : Follows f xs g) (e : f.Ends V) : g.Ends V := by
   induction h with
   | nil => exact e
   | call s _ _ ih => exact ih (e s _ (.inl rfl))
 
 theorem Told.reply {x : Sent} {v : Talk} (h : Told P asked me φ σ x v) (q : Spec.Request) :
-    v.reply q = x.reply σ q := by
+    v.reply q = (x.heard σ).reply q := by
   obtain ⟨parent,result⟩ := v
   rcases h.answer with ⟨e,no⟩ | ⟨t,b,e,ok,data,code⟩
   · cases e
@@ -187,7 +121,7 @@ theorem Told.reply {x : Sent} {v : Talk} (h : Told P asked me φ σ x v) (q : Sp
     | send => exact (ite_eq_left no).symm
     | create => rfl
   · cases e
-    have failed (bad : b.exit.success = false) : x.reply σ q = .failed := by
+    have failed (bad : b.exit.success = false) : (x.heard σ).reply q = .failed := by
       rw [bad] at ok
       cases q with
       | call => exact ite_eq_left (.inl ok)
@@ -202,9 +136,9 @@ theorem Told.reply {x : Sent} {v : Talk} (h : Told P asked me φ σ x v) (q : Sp
       have data : σ.reply x.id = bs := data
       cases q with
       | call to v sig args trust =>
-        unfold Abi.reply Sent.reply
+        unfold Abi.reply Heard.reply Sent.heard
         simp only [ok,code,data,List.length_eq_zero_iff,Nat.one_ne_zero,false_or]
-      | send => unfold Abi.reply Sent.reply; simp only [ok,Nat.one_ne_zero,↓reduceIte]
+      | send => unfold Abi.reply Heard.reply Sent.heard; simp only [ok,Nat.one_ne_zero,↓reduceIte]
       | create => rfl
     | reverted | exception | refused => rw [failed rfl]; cases q <;> rfl
 
@@ -215,7 +149,7 @@ theorem Tells.take {n : Nat} (h : Tells P asked me φ σ xs vs) : Tells P asked 
     | zero => exact .nil
     | succ n => exact .cons head ih
 
-theorem Tells.walk {now : Nat} {f : Spec.Flow} (h : Tells P asked me φ σ xs vs) (to : Follows σ f xs g) :
+theorem Tells.walk {now : Nat} {f : Spec.Flow} (h : Tells P asked me φ σ xs vs) (to : Follows f (xs.map (·.heard σ)) g) :
     P.Walk asked me now φ f vs g := by
   induction h generalizing f with
   | nil => cases to; exact .nil _
@@ -396,7 +330,6 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
         simp [open_] at this
     have obeys := (good.resolve_left free) σ s ⟨⟨wf,holds,at_.links.asks,by rw [asks]; exact e.safe,
       by rw [asks,frame,base,e.own.1]; exact stands,by rw [base]; exact e.tick⟩,valid⟩
-      fun g guard => by rw [← lock_eq frame base e.own.1 guard]; exact open_
     unfold Leaf.Obeys at obeys
     dsimp only at obeys
     rw [frame,base] at obeys
@@ -407,7 +340,7 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
     | reverted =>
       rw [kind] at obeys undone
       obtain ⟨why,n,g,follows,fails,data⟩ := obeys
-      exact ⟨_,.failed why n g (by rw [e.own.1]; exact tells.take.walk follows) fails (by rw [← data]; rfl) (undone rfl),
+      exact ⟨_,.failed why n g (by rw [e.own.1]; exact tells.take.walk (List.map_take ▸ follows)) fails (by rw [← data]; rfl) (undone rfl),
         by rw [undone rfl]; exact here⟩
     | returned =>
       rw [kind] at obeys
