@@ -695,7 +695,12 @@ private def one (name : Name) (k : Job) (m : Method) (p cs : Expr) : TermElabM (
         mkAppM ``unpaid #[.fvar pays,no])
     if m.payable then g := g'
     g ← g.clear pays
-    let (_,opens) ← (do walk k m.line [] g : M Unit).run #[]
+    let old ← Tactic.saveState
+    let opens ← try pure (← (do walk k m.line [] g : M Unit).run #[]).2 catch e =>
+      -- Without a fact that was set aside, the next step of the method can be unreadable.
+      let text ← e.toMessageData.toString
+      old.restore
+      pure (k.claims.toArray.map fun claim => ⟨k.entry,claim.line,m.line,none,s!"the search stopped: {text}"⟩)
     setGoals []
     return opens
   let opens ← IO.mkRef #[]
