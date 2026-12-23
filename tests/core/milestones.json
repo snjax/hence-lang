@@ -100,7 +100,8 @@
           "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
           "Read the lock as the condition reentry",
           "Certify calls: a certified callee, and one known only by its interface",
-          "Prove the loops of the solvers from their bounds in the hints"
+          "Prove the loops of the solvers from their bounds in the hints",
+          "Reach a verdict. A trial was stopped after 400 seconds"
         ]
       },
       "cases": [
@@ -151,6 +152,7 @@
         ],
         "core-checker": [
           "Everything that slice needs",
+          "Reach a verdict. A trial stopped at Lean's recursion limit",
           "Accept String[N] in the ABI and in storage (CurveLP)",
           "Accept --clock and print it in the report, also for histories. ThreePool stores block.timestamp + 60 days"
         ]
@@ -531,7 +533,7 @@
         ],
         "core-checker": [
           "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
-          "Prove the loops of the solvers from their bounds in the hints (the square root of Pot)",
+          "Prove the loops of the solvers from their bounds in the hints (the square root of Pot). A trial was stopped after 900 seconds",
           "Bind the address and the bytes of a library in the theorem"
         ],
         "core-release": [
@@ -788,6 +790,9 @@
         "Losses are published next to the gains"
       ],
       "missing": {
+        "core-storage": [
+          "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,387 gas in the recorded calls because of it"
+        ],
         "core-checker": [
           "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
           "Use the invariants to resolve wrapped sums and differences in joined tests (allocate)"
