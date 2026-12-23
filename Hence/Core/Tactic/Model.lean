@@ -55,6 +55,21 @@ def eq? (e : Expr) : Option (Expr × Expr) :=
   | .app (.app (.app (.const ``Eq _) t) a) b => if t.isConstOf ``Nat then some (a,b) else none
   | _ => none
 
+/-- The facts `v = t` that define a variable, by their places. A word that the code compares with a number
+has two equations, in any order: its operation is the definition, and the number says something about
+the word. Only a variable without an operation is defined by a number or by another variable. -/
+def definitions (facts : Array Expr) : Std.HashMap FVarId Nat := Id.run do
+  let mut out : Std.HashMap FVarId Nat := {}
+  let mut given : Std.HashSet FVarId := {}
+  for h : i in [0:facts.size] do
+    let some (.fvar v,t) := eq? facts[i] | continue
+    if t.containsFVar v then continue
+    let plain := (lit? t).isSome || t.isFVar
+    if !out.contains v || given.contains v && !plain then
+      out := out.insert v i
+      given := if plain then given.insert v else given.erase v
+  return out
+
 /-- Subterms with a given head. -/
 partial def heads (test : Expr → Bool) (e : Expr) (acc : ExprSet := {}) : ExprSet := Id.run do
   if e.hasLooseBVars then return acc
@@ -436,13 +451,27 @@ partial def value? (e : Expr) : Option Nat :=
 def literals (e : Expr) : Array Nat :=
   (heads (fun e => (value? e).isSome) e).toArray.filterMap value?
 
+/-- Whether a number occurs in a fact. One such as `frame.readOnly = false` leaves all values as they are. -/
+def speaksOfNumbers (e : Expr) : MetaM Bool := do
+  if (e.find? fun e => e.isLambda || e.isForall || e.isLet).isSome then return true
+  let seen ← IO.mkRef ({} : Std.HashSet Expr)
+  let found ← IO.mkRef false
+  e.forEach' fun t => do
+    if (← found.get) || (← seen.get).contains t then return false
+    seen.modify (·.insert t)
+    if (← inferType t).isConstOf ``Nat then found.set true
+    return true
+  found.get
+
 def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
   let run : B Problem := do
     let goal' ← prop goal [] 60
     let mut codes := #[]
     for h in (← hyps.toList.mapM fun h => (conjuncts h : MetaM _)).flatten do
       -- A fact that cannot be evaluated is dropped, which the report mentions.
-      try codes := codes.push (h,← prop h [] 60) catch _ => modify ({· with sampled := true, loose := true})
+      try codes := codes.push (h,← prop h [] 60) catch _ =>
+        let numeric ← speaksOfNumbers h
+        modify fun s => {s with sampled := true, loose := s.loose || numeric}
     -- Entries of a table at the same place have the same value.
     let entries := (← get).atoms.filter (·.isApp)
     let mut shared := #[]
@@ -610,26 +639,42 @@ def Problem.change (p : Problem) (ρ : Env) (place v : Nat) : Option Env := Id.r
       ρ := ρ'
   return if p.goal.run ρ then none else some ρ
 
+private def isFree (p : Problem) (i : Nat) : Bool := match p.sources[i]? with | some .free => true | _ => false
+
+/-- The choice with one unknown as large as the facts allow. -/
+private def raise (p : Problem) (ρ : Env) (i : Nat) : Option Env := Id.run do
+  -- The conditions between free unknowns are cheap. The others need the consequences of the value.
+  let own := p.tests.flatten.filter fun c => c.uses.contains i && c.uses.all (isFree p)
+  let fits := fun v => let ρ := ρ.set! i v; if own.all (·.run ρ) then valid p ρ else none
+  let mut best := none
+  -- the greatest length that fits, by halving
+  let mut lo := ρ[i]!.log2
+  let mut hi := 257
+  while hi-lo > 1 do
+    let k := (lo+hi)/2
+    match (fits (2^k)).orElse fun _ => fits (2^k-1) with
+    | some ρ' => best := some ρ'; lo := k
+    | none => hi := k
+  return best
+
+/-- A choice that satisfies the facts and not `c`, from the given ones, by raising the unknowns of `c`.
+A bound may hold for one of them only until another is raised, such as the factors of a product and the
+number that divides it, so every unknown has a second turn. -/
+def Problem.escape (p : Problem) (c : Code Bool) (ρs : Array Env) : Option Env := Id.run do
+  let free := p.order.filter fun i => isFree p i && c.uses.contains i
+  for ρ in ρs do
+    let mut ρ := ρ
+    for i in free ++ free do
+      if let some ρ' := raise p ρ i then
+        if !c.run ρ' then return some ρ'
+        ρ := ρ'
+  return none
+
 /-- Variants of the given choices with one unknown as large as the facts allow, and variants with all
 of them raised in turn. They show which values can leave a word. -/
 def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 12) : Array Env := Id.run do
-  let tests := p.tests.flatten
-  let free := p.order.filter fun i => match p.sources[i]! with | .free => true | _ => false
-  let isFree (i : Nat) : Bool := match p.sources[i]? with | some .free => true | _ => false
-  let raise (ρ : Env) (i : Nat) : Option Env := Id.run do
-    -- The conditions between free unknowns are cheap. The others need the consequences of the value.
-    let own := tests.filter fun c => c.uses.contains i && c.uses.all isFree
-    let fits := fun v => let ρ := ρ.set! i v; if own.all (·.run ρ) then valid p ρ else none
-    let mut best := none
-    -- the greatest length that fits, by halving
-    let mut lo := ρ[i]!.log2
-    let mut hi := 257
-    while hi-lo > 1 do
-      let k := (lo+hi)/2
-      match (fits (2^k)).orElse fun _ => fits (2^k-1) with
-      | some ρ' => best := some ρ'; lo := k
-      | none => hi := k
-    return best
+  let free := p.order.filter (isFree p)
+  let raise := raise p
   let mut out := ρs
   for ρ in ρs do
     let ρ' := free.foldl (fun ρ i => (raise ρ i).getD ρ) ρ

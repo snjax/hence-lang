@@ -165,15 +165,24 @@ where
 
 /-- Proves the conditions of a match and records its value. -/
 def accept (f : Found) : M Bool := do
+  let types ← f.sides.toArray.mapM fun g => do instantiateMVars (← g.getType)
+  let used := (types.push f.value).foldl collectFVars {}
+  renew fun v => v.isFVar && used.visitedExpr.contains v
   let s ← get
   let ok ← quickly do
+    let mut before : Array (Expr × Expr) := #[]
     for g in f.sides do
       set s
       unless ← g.isAssigned do
-        -- The facts learned since the match are only in the present context.
-        let m ← mkFreshExprSyntheticOpaqueMVar (← instantiateMVars (← g.getType))
-        if (← solve m.mvarId! 0).isSome then return false
-        g.assign (← instantiateMVars m)
+        -- The facts learned since the match are only in the present context. A condition may use the
+        -- ones before it: that a quotient is a word needs a divisor that is not zero.
+        let t ← instantiateMVars (← g.getType)
+        let m ← mkFreshExprSyntheticOpaqueMVar (before.foldr (fun (p,_) t => .forallE `h p t .default) t)
+        if (← solve m.mvarId! 0).isSome then
+          trace[core.arith] "open condition of a sequence: {t}"
+          return false
+        g.assign (mkAppN (← instantiateMVars m) (before.map (·.2)))
+        unless (eq? t).isSome do before := before.push (t,mkMVar g)
     return true
   trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
   if ok then
@@ -194,9 +203,8 @@ the tests without a product need comes before everything else: they bound the in
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
   let mut defs : FVarIdMap (Array FVarId × (Expr × Expr)) := {}
-  for (p,h) in hyps do
-    if let some (.fvar v,t) := eq? p then
-      unless defs.contains v do defs := defs.insert v ((collectFVars {} t).fvarIds,(p,h))
+  for (v,i) in definitions (hyps.map (·.1)) do
+    if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v ((collectFVars {} t).fvarIds,hyps[i]!)
   let rec visit (v : FVarId) (acc : FVarIdSet × Array (Expr × Expr)) : FVarIdSet × Array (Expr × Expr) := Id.run do
     if acc.1.contains v then return acc
     let some (uses,d) := defs.get? v | return acc
@@ -230,8 +238,9 @@ partial def isWord (words : FVarIdSet) (e : Expr) : Bool := Id.run do
   return false
 
 /-- Learns the hypotheses: every operation after those it uses, and every other fact as soon as its
-variables are defined, with those that have several cases last. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
-def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := do
+variables are defined, with those that have several cases last. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. `later` are
+statements that the caller reads afterwards, next to the goal. -/
+def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #[]) : M (Option MVarId) := do
   let operation (p : Expr) := match eq? p with
     | some (.fvar _,e) => (lit? e).isNone && !e.isFVar
     | _ => false
@@ -258,7 +267,8 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
   modify ({· with code := equations})
   let mut found : Array (Array Found) := #[]
   for (p,_) in hyps do found := found.push (← findSequences code p)
-  let mut last ← findSequences code (← instantiateMVars (← g.getType))
+  let ends := #[← instantiateMVars (← g.getType)] ++ later
+  let last ← ends.flatMapM fun e => findSequences code e
   for f in found.flatten ++ last do trace[core.arith] "sequence: {f.term} is {f.value}"
   -- A definition says nothing unless its variable is used. The steps of a sequence are used only
   -- where something besides the sequence reads them.
@@ -281,7 +291,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
     return v
   let short (fs : Array Found) (p : Expr) := p.replace fun e => (fs.find? (·.term == e)).map (·.value)
   let uses : ExprMap (Array Found) := (hyps.zip found).foldl (init := {}) fun m ((_,h),fs) => m.insert h fs
-  let mut todo := #[short last (← instantiateMVars (← g.getType))]
+  let mut todo := ends.map (short last)
   for (p,h) in hyps, fs in found do
     let own := match defines p h with
       | some v => fs.isEmpty || !inside.contains v

@@ -1,0 +1,7 @@
+// VERIFIED
+// Only one address can create this contract. The search for an example has to find it in the code.
+contract FixedCreator {
+  state a: UInt
+  constructor() { require caller == 0x00000000219ab540356cBB839Cbe05303d7705Fa }
+  external put(n: UInt) { a = n }
+}

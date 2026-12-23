@@ -219,6 +219,9 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
     | _, _ => .stuck "symbolic range of initcode"
   else .ask .readOnly
 
+/-- No longer input of a hash is followed. A wrong length can be any number, and the words are looked at one by one. -/
+def mostWords : Nat := 1024
+
 /-- Instructions with a fixed operand shape other than the binary ones. -/
 def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x00, _ => .stop 0 .returned []
@@ -228,11 +231,11 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x20, off :: n :: r =>
     match off.num?, n.num? with
     | some o, some k =>
-      match Mem.toArgs (k/32) (s.mem.slice o k) with
+      match Mem.toArgs (min (k/32) mostWords) (s.mem.slice o k) with
       | some args =>
         .go (30+6*words k+grow s o k) 0
           {s.step (.hash args :: r) with mem := s.mem.extend o k, asks := args :: s.asks}
-      | none => .stuck "hash of partial words"
+      | none => .stuck "hash of partial words or of too many"
     | _, _ => .stuck "symbolic hash range"
   | 0x35, off :: r =>
     match off.num? with

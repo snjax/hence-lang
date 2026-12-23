@@ -118,9 +118,11 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let (some (_,m),some (_,n)) := (bin? a ``HMod.hMod,bin? b ``HMod.hMod) then
     if (lit? m).isSome && (lit? n).isSome && lit? m != lit? n then return none
   if ← falsified goal then route.set s!"models {models} falsified"; return none
+  if let some p ← shareLe a b then route.set "share"; return ← note goal (some p)
   let direct ← linear goal
   if direct.isNone && (lit? b).isSome then if ← unlikely goal then route.set s!"models {models} unlikely"; return ← note goal none
   route.set s!"models {models} direct {direct.isSome}"
+  let direct ← if direct.isSome then pure direct else boundedLe a b
   let r ← match direct with
     | some p => pure (some p)
     | none =>
@@ -145,7 +147,8 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
       | none => pure none
   route.set s!"{← route.get}, more {r.isSome}"
   let r ← if r.isNone then do
-      if (← falsified goal true) || (← get).inside then pure none else multiplied a b
+      if (← falsified goal true) || (← get).inside then pure none
+      else Verify.stage "multiplied" <| multiplied a b
     else pure r
   route.set s!"{← route.get}, end {r.isSome}"
   note goal r

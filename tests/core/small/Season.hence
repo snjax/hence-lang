@@ -1,0 +1,25 @@
+// VERIFIED
+// The constructor reads the time, and a method calls another contract.
+contract Season {
+  interface Bell { ring(at: UInt) }
+  endpoint Ringer using Bell
+
+  state opened, ends, rung: UInt
+  invariant opened <= ends && ends < 2^65 && rung <= 10^9
+
+  constructor(length: UInt) {
+    require length <= 10^9
+    require now < 2^64
+    opened = now
+    ends = now + length
+  }
+
+  external ring(to: Ringer) {
+    require opened <= now && now <= ends
+    require rung < 10^9
+    rung += 1
+    call to.ring(now)
+  }
+
+  external view left() = if now <= ends then ends - now else 0
+}

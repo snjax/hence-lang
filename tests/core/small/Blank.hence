@@ -1,0 +1,10 @@
+// VERIFIED
+contract Blank {
+  enum Coin { a, b, c }
+  state total: UInt
+  event Paid(who: address, parts: UInt[Coin], rest: UInt)
+  external pay(amount: UInt) {
+    total = amount
+    emit Paid(caller, each k in Coin { 0 }, amount)
+  }
+}

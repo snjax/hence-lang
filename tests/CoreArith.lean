@@ -37,6 +37,71 @@ example (H I J u a b : Nat) (g : a*(I+1) < (b+1)*(H+1)) (h : b*(H+1) ≤ a*(I+1)
   (h1 : H < modulus) (h2 : I < modulus) (h3 : H + a < modulus) (h4 : J < modulus) (e1 : u + b ≤ J) (e2 : u ≤ I) :
   (H+1)*(J+1) ≤ (H+a+1)*(I+1) := by core_arith
 
+/-! A sum of products is zero, so each of them is, one factor of each, and every multiple of it. -/
+
+example (a b c x : Nat) (h : ¬c*(a*b)*(c+(a+b)) = 0)
+    (g : c*(a*b)*(c+(a+b)) < 1 + (2*(c*(a*(b*x))) + x*(x*(x*x)))) :
+  0 < 2*(c*(a*b)) + 4*(x*(x*x)) := by core_arith
+example (a b c x : Nat) (hc : c ≤ 10^30) (ha : a ≤ 10^30) (hb : b ≤ 10^30)
+    (h : modulus ≤ c*(a*b)*(c+(a+b)) ∨ (¬c = 0 ∧ ¬a = 0 ∧ ¬b = 0) ∧ ¬ c+(a+b) = 0) :
+  ¬ x*(x*x)*2 + c*(a*b) = 0 := by core_arith
+
+/-! The same products in another order cancel. -/
+
+example (a b c n x : Nat) (h : 0 < x) :
+  (n + modulus*(x*(2*(c*(a*b)) - c*(a*b)*2)))/(x + modulus*(2*(c*(a*b)) - c*(a*b)*2)) = n/x := by core_arith
+
+/-! The remainder of a long number by a word. The code computes the high word of the divisor and finds
+it zero: this test comes first in the context, and only its operation tells what it is about. The
+divisor is positive because a sum of products cannot be zero. -/
+
+example (P x n h l d t w28 w29 a z m s r c p q k : Nat) (hx : x ≤ 2^104) (hP : P ≤ 2^299) (hn : n < 2*P*x + x*(x*(x*x)))
+  (lt : t < modulus) (e0 : t = 0) (h28 : w28 = 2*(P + 2*(x*(x*x))) % modulus) (e1 : t = 2*(P + 2*(x*(x*x)))/modulus)
+  (hl : l = n % modulus) (hh : h = n/modulus)
+  (hz : z = if w28 = 0 then 0 else (modulus-1) % w28) (ha : a = if w28 = 0 then 0 else (z+1) % modulus % w28)
+  (hm : m = if w28 = 0 then 0 else h*a % w28) (hk : k = if w28 = 0 then 0 else l % w28)
+  (hp : p = w28*(if (w28 + modulus - m) % modulus ≤ k then 1 else 0) % modulus)
+  (hq : q = ((m+k) % modulus + modulus - p) % modulus) :
+  q = n % (2*P + 4*(x*(x*x))) := by core_arith
+
+/-! A round of Newton for `D^4 + 2*P*D ≥ (a+b+c)*P` with numbers of two words. The step is a division of
+such a number by the slope, which the code first finds to be a word. That it is not zero and that the
+quotient is a word follow only from the shape of the equation. -/
+
+set_option maxHeartbeats 1000000 in
+example (a b c w1 w2 w3 w4 w5 w6 w7 w8 w9 w18 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57 w58 : Nat)
+    (h0 : w25 < modulus) (h1 : w1 = c) (h2 : w2 = a) (h3 : w3 = b) (h4 : w4 = w2 * w3 % modulus) (h5 : w5 = w1 * w4 % (modulus-1))
+    (h6 : w6 = w1 * w4 % modulus) (h7 : w7 = (w1 + (w2 + w3) % modulus) % modulus * w6 % modulus)
+    (h8 : w8 = (w1 + (w2 + w3) % modulus) % modulus * (((w5 + modulus - w6) % modulus + modulus - if w5 < w6 then 1 else 0) % modulus) % modulus)
+    (h9 : w9 = (w1 + (w2 + w3) % modulus) % modulus * w6 % (modulus-1))
+    (h10 : ¬((((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus = 0 ∧ ¬(¬w7 = 0 ∧ (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus = 0)))
+    (h11 : w18 = w6 * 2 % (modulus-1)) (h12 : w25 ≤ 2^104)
+    (h13 : Math.Top ({p := [1, w6 <<< 1 % modulus + (((w18 + modulus - w6 <<< 1 % modulus) % modulus + modulus - if w18 < w6 <<< 1 % modulus then 1 else 0) % modulus + (((w5 + modulus - w6) % modulus + modulus - if w5 < w6 then 1 else 0) % modulus) <<< 1 % modulus) % modulus * modulus, 0, 0, 1], c := w7 + (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus * modulus} : Convex).Below w25)
+    (h14 : w26 = w25 * w25 % modulus) (h15 : w27 = w26 * w25 % (modulus-1)) (h16 : w28 = w25 * w26 % modulus)
+    (h17 : w29 = w25 * (((((w27 + modulus - w28) % modulus + modulus - if w27 < w28 then 1 else 0) % modulus + (((w18 + modulus - w6 <<< 1 % modulus) % modulus + modulus - if w18 < w6 <<< 1 % modulus then 1 else 0) % modulus + (((w5 + modulus - w6) % modulus + modulus - if w5 < w6 then 1 else 0) % modulus) <<< 1 % modulus) % modulus) % modulus + if (w28 + w6 <<< 1 % modulus) % modulus < w28 then 1 else 0) % modulus) % modulus)
+    (h18 : w30 = (w28 + w6 <<< 1 % modulus) % modulus * w25 % (modulus-1)) (h19 : w31 = w25 * ((w28 + w6 <<< 1 % modulus) % modulus) % modulus)
+    (h20 : ¬w32 = 0)
+    (h21 : w32 = ((if ((if (w31 + 1) % modulus < w31 then 1 else 0) + (((w30 + modulus - w31) % modulus + modulus - if w30 < w31 then 1 else 0) % modulus + w29) % modulus) % modulus = (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus then 1 else 0) &&& if w7 < (w31 + 1) % modulus then 1 else 0) ||| if (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus < ((if (w31 + 1) % modulus < w31 then 1 else 0) + (((w30 + modulus - w31) % modulus + modulus - if w30 < w31 then 1 else 0) % modulus + w29) % modulus) % modulus then 1 else 0)
+    (h22 : w33 = w28 * 2 % (modulus-1)) (h23 : w34 = (w28 <<< 1 % modulus + w6) % modulus * 2 % (modulus-1)) (h24 : w35 = 0)
+    (h25 : w35 = (((w34 + modulus - ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus) % modulus + modulus - if w34 < ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus then 1 else 0) % modulus + (((if (w28 <<< 1 % modulus + w6) % modulus < w28 <<< 1 % modulus then 1 else 0) + (((w5 + modulus - w6) % modulus + modulus - if w5 < w6 then 1 else 0) % modulus + (((w33 + modulus - w28 <<< 1 % modulus) % modulus + modulus - if w33 < w28 <<< 1 % modulus then 1 else 0) % modulus + (((w27 + modulus - w28) % modulus + modulus - if w27 < w28 then 1 else 0) % modulus) <<< 1 % modulus) % modulus) % modulus) % modulus) <<< 1 % modulus) % modulus)
+    (h26 : w36 = if ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus = 0 then 0 else (modulus-1) % (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus))
+    (h27 : w37 = if ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus = 0 then 0 else (1 + w36) % modulus % (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus))
+    (h28 : w38 = if ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus = 0 then 0 else ((((if (w31 + 1) % modulus < w31 then 1 else 0) + (((w30 + modulus - w31) % modulus + modulus - if w30 < w31 then 1 else 0) % modulus + w29) % modulus) % modulus + modulus - (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus) % modulus + modulus - if (w31 + 1) % modulus < w7 then 1 else 0) % modulus * w37 % (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus))
+    (h29 : w39 = if ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus = 0 then 0 else ((w31 + 1) % modulus + modulus - w7) % modulus % (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus))
+    (h30 : w40 = (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus * if (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus + modulus - w38) % modulus ≤ w39 then 1 else 0) % modulus)
+    (h31 : w41 = ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus / (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus &&& (modulus - ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus) % modulus))
+    (h32 : w42 = (modulus - (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus &&& (modulus - ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus) % modulus)) % modulus / (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus &&& (modulus - ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus) % modulus))
+    (h33 : w43 = (1 + w42) % modulus * ((((((if (w31 + 1) % modulus < w31 then 1 else 0) + (((w30 + modulus - w31) % modulus + modulus - if w30 < w31 then 1 else 0) % modulus + w29) % modulus) % modulus + modulus - (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus) % modulus + modulus - if (w31 + 1) % modulus < w7 then 1 else 0) % modulus + modulus - if ((w31 + 1) % modulus + modulus - w7) % modulus < ((w38 + w39) % modulus + modulus - w40) % modulus then 1 else 0) % modulus) % modulus)
+    (h34 : w44 = w41 * 3 % modulus) (h35 : w45 = (2 ^^^ w44) * w41 % modulus) (h36 : w46 = ((2+modulus) - w45) % modulus * (2 ^^^ w44) % modulus)
+    (h37 : w47 = w46 * w41 % modulus) (h38 : w48 = ((2+modulus) - w47) % modulus * w46 % modulus) (h39 : w49 = w48 * w41 % modulus)
+    (h40 : w50 = ((2+modulus) - w49) % modulus * w48 % modulus) (h41 : w51 = w50 * w41 % modulus)
+    (h42 : w52 = ((2+modulus) - w51) % modulus * w50 % modulus) (h43 : w53 = w52 * w41 % modulus)
+    (h44 : w54 = ((2+modulus) - w53) % modulus * w52 % modulus) (h45 : w55 = w54 * w41 % modulus)
+    (h46 : w56 = w54 * (((2+modulus) - w55) % modulus) % modulus)
+    (h47 : w57 = (((w31 + 1) % modulus + modulus - w7) % modulus + modulus - ((w38 + w39) % modulus + modulus - w40) % modulus) % modulus / (((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus &&& (modulus - ((w28 <<< 1 % modulus + w6) % modulus) <<< 1 % modulus) % modulus))
+    (h48 : w58 = (w57 ||| w43) * w56 % modulus) (h49 : c ≤ 10^30) (h50 : b ≤ 10^30) (h51 : a ≤ 10^30) :
+  (Math.Top ({p := [1, w6 <<< 1 % modulus + (((w18 + modulus - w6 <<< 1 % modulus) % modulus + modulus - if w18 < w6 <<< 1 % modulus then 1 else 0) % modulus + (((w5 + modulus - w6) % modulus + modulus - if w5 < w6 then 1 else 0) % modulus) <<< 1 % modulus) % modulus * modulus, 0, 0, 1], c := w7 + (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus * modulus} : Convex).Below ((w25 + modulus - ((if w58 = 0 then 1 else 0) + w58) % modulus) % modulus) ∧ Math.Newton.left ({p := [1, w6 <<< 1 % modulus + (((w18 + modulus - w6 <<< 1 % modulus) % modulus + modulus - if w18 < w6 <<< 1 % modulus then 1 else 0) % modulus + (((w5 + modulus - w6) % modulus + modulus - if w5 < w6 then 1 else 0) % modulus) <<< 1 % modulus) % modulus * modulus, 0, 0, 1], c := w7 + (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus * modulus} : Convex) 4 3 (2^64) ((w25 + modulus - ((if w58 = 0 then 1 else 0) + w58) % modulus) % modulus) < Math.Newton.left ({p := [1, w6 <<< 1 % modulus + (((w18 + modulus - w6 <<< 1 % modulus) % modulus + modulus - if w18 < w6 <<< 1 % modulus then 1 else 0) % modulus + (((w5 + modulus - w6) % modulus + modulus - if w5 < w6 then 1 else 0) % modulus) <<< 1 % modulus) % modulus * modulus, 0, 0, 1], c := w7 + (((w9 + modulus - w7) % modulus + modulus - if w9 < w7 then 1 else 0) % modulus + w8) % modulus * modulus} : Convex) 4 3 (2^64) w25) ∧ (w25 + modulus - ((if w58 = 0 then 1 else 0) + w58) % modulus) % modulus ≤ 2^104 := by core_arith
+
 /-! Checks, fees, shares and packed fields. -/
 
 -- token
@@ -224,7 +289,68 @@ example (n r : Nat) (hr : r = n/modulus%3 + n%modulus%3) (one : r < 3) (h : n/3 
 -- no remainder at all
 example (x : Nat) (h : 7000*x < modulus) : 77812283967476483324639701925838274077397429695310459034515496453317623118037 * (7000*x%modulus/8) % modulus = 7*x := by core_arith
 
+/-! A share of a number does not exceed it, whatever form the dividend has. Subtracting it from a word needs that. -/
+
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - 997*s*y/(997*s + 1000*x)) % modulus = y - 997*s*y/(997*s + 1000*x) := by core_arith
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < y) (_ : 0 < x) :
+    0 < (y + modulus - 997*s*y/(997*s + 1000*x)) % modulus := by core_arith
+example (a b y z : Nat) (_ : z < modulus) (_ : 5*y ≤ z) (_ : 0 < b) :
+    (z + modulus - 15*a*y/(3*a + b)) % modulus = z - 15*a*y/(3*a + b) := by core_arith
+example (n d y z : Nat) (_ : 3*n ≤ d) (_ : y*z < modulus) (_ : 0 < d) :
+    (y*z + modulus - 3*n*y*z/d) % modulus = y*z - 3*n*y*z/d := by core_arith
+-- Rounded up, in the three ways of the code.
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - (997*s*y + (997*s + 1000*x - 1))/(997*s + 1000*x)) % modulus =
+      y - (997*s*y + (997*s + 1000*x - 1))/(997*s + 1000*x) := by core_arith
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - (997*s*y/(997*s + 1000*x) + (if 997*s*y%(997*s + 1000*x) = 0 then 0 else 1))) % modulus =
+      y - (997*s*y/(997*s + 1000*x) + (if 997*s*y%(997*s + 1000*x) = 0 then 0 else 1)) := by core_arith
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) (_ : 0 < 997*s*y) :
+    (y + modulus - ((997*s*y - 1)/(997*s + 1000*x) + 1)) % modulus =
+      y - ((997*s*y - 1)/(997*s + 1000*x) + 1) := by core_arith
+-- The quotient of two words. Its high word is 0, because the dividend is a share of a word times the divisor.
+example (s a b : Nat) (_ : b < modulus) (_ : ¬s = 0) :
+    (modulus*(997*(s*b)/modulus - (1000*a + s*997)*(997*(s*b)/(modulus*997*s + modulus*1000*a))) +
+      997*(s*b)%modulus)/(997*s + 1000*a) = 997*(s*b)/(997*s + 1000*a) := by core_arith
+-- The same as a fact, with a borrow that was 0.
+example (s a b l w v : Nat) (_ : b < modulus) (_ : w < modulus) (_ : 997*s + 1000*a < modulus) (_ : ¬s = 0)
+    (_ : w = (modulus*((modulus + 997*(s*b)/modulus)%modulus) + 997*(s*b)%modulus)/(997*s + 1000*a))
+    (_ : ¬(¬w < l ∧ w ≤ b)) (_ : v = 997*(s*b)/(997*s + 1000*a)) (_ : ¬v < l) : False := by core_arith
+-- Quotients by one divisor compare like the dividends.
+example (n d : Nat) (_ : 0 < n) (_ : n%modulus = 0) :
+    ((modulus - 1 + n)%modulus + modulus*(n/modulus - 1))/d + 1 = 1 + (n - 1)/d := by core_arith
+example (a b d : Nat) (_ : a ≤ b) : a/d ≤ b/d + 1 := by core_arith
+
 /-! False conditions. -/
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - 1000*s*y/(997*s + x)) % modulus = y - 1000*s*y/(997*s + x) := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b y z : Nat) (_ : z < modulus) (_ : 4*y ≤ z) (_ : 0 < b) :
+    (z + modulus - 15*a*y/(3*a + b)) % modulus = z - 15*a*y/(3*a + b) := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - (997*s*y/(997*s + 1000*x) + 1)) % modulus = y - (997*s*y/(997*s + 1000*x) + 1) := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n y d : Nat) (_ : n ≤ d + 1) (_ : 0 < d) : n*y/d + (if n*y%d = 0 then 0 else 1) ≤ y := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n d : Nat) (_ : 0 < n) (_ : n%modulus = 0) :
+    ((modulus - 1 + n)%modulus + modulus*(n/modulus))/d = (n - 1)/d := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b d : Nat) (_ : a ≤ b + 1) : a/d ≤ b/d := by core_arith
 
 -- the assets can exceed the shares by one
 /-- error: core_arith: the condition is false for -/
@@ -437,6 +563,41 @@ example (j r0 r1 r2 y f min g c p : Nat) (hj : j ≤ 2) (h2 : ¬j = 2) (hy : y �
       else if ¬j = 0 then r1*10^12 - (y+1) else r0 - (y+1))
     (hc : c = g*f/10^10) (hp : p = (g-c) / if ¬j = 0 then 10^12 else 1) : ¬p < min := by core_arith
 
+open Lean Elab Tactic in
+/-- Whether the search has values that satisfy the facts, and can drop comparisons that are false for them. -/
+elab "has_models" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+  if ((← Refute.setup facts (mkConst ``False)).models 1 20).isEmpty then throwError "no model"
+
+-- A fact that mentions no number changes none.
+example (readOnly : Bool) (free : readOnly = false) (x y : Nat) (h : x < y) : True := by has_models; trivial
+-- One that does, and that cannot be evaluated, may exclude the values.
+/-- error: no model -/
+#guard_msgs in
+example (f : Nat → Bool) (x y : Nat) (free : f x = false) (h : x < y) : True := by has_models; trivial
+
+open Lean Elab Tactic in
+/-- How many values of an earlier goal satisfy the facts of this one. The first goal finds its own. -/
+elab "recalled" n:num : tactic => withMainContext do
+  let setup : TacticM Refute.Problem := do
+    let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+      if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+    Refute.setup facts (mkConst ``False)
+  let p ← setup
+  let found := (p.recall (← Undecided.known).samples).size
+  unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
+  discard <| Refute.samples p
+
+-- Values of one goal serve the next one, with a new number, but only if they satisfy its own facts.
+example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
+  recalled 0
+  constructor
+  · have ⟨z,hz⟩ : ∃ z, z = x+y := ⟨_,rfl⟩
+    recalled 1; trivial
+  · intro other
+    recalled 0; trivial
+
 -- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :
     w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
@@ -624,6 +785,18 @@ run_meta
     ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → y - x = 0 → y ≤ x)) none),
     ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
   logInfo m!"{answers}"
+
+/-! ### A long division that is over -/
+
+-- The low word and the high word of the divisor come from one sum in two orders.
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*997) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
+
+-- They come from two sums.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*996) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
 
 /-! ### A cap less a number -/
 

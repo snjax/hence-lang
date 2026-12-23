@@ -1,12 +1,10 @@
 import Hence.Core.Exec.Frames
+import Hence.Core.Spec.Fixed
 import Hence.Core.Spec.Reverts
 
 /-! A table that no method writes keeps its entries. This is read off the text of the methods. -/
 namespace Hence.Core.Spec
 variable {p : Core.Spec} {c : Ctx} {T : String} {s₀ : State}
-
-/-- Nothing in the body writes the table. -/
-def Body.spares (T : String) (b : Body) : Bool := b.writes.all fun w => w.1 != T
 
 private structure Spared (T : String) (s₀ : State) (f : Frame) : Prop where
   state : f.state T = s₀ T

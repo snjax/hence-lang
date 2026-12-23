@@ -326,7 +326,7 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
 private def variables (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
 
 /-- The variables that a loop invariant is about. -/
-private def loopVariables (p : Expr) : Array FVarId := Id.run do
+def loopVariables (p : Expr) : Array FVarId := Id.run do
   let mut out := #[]
   let mut todo := [p]
   while !todo.isEmpty do
@@ -345,12 +345,10 @@ depend on any of them: it speaks about values from before the loop. -/
 def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × Expr)) := Id.run do
   let mut defs : Std.HashMap FVarId (Array FVarId) := {}
   let mut defines : Std.HashSet Nat := {}
-  for ((p,_),i) in hyps.zipIdx do
-    if let some (.fvar v,t) := eq? p then
-      let vs := variables t
-      unless defs.contains v || vs.contains v do
-        defs := defs.insert v vs
-        defines := defines.insert i
+  for (v,i) in definitions (hyps.map (·.1)) do
+    if let some (_,t) := eq? hyps[i]!.1 then
+      defs := defs.insert v (variables t)
+      defines := defines.insert i
   -- All variables behind some variables, and those without a definition among them.
   let cone (from_ : Array FVarId) (known : Std.HashSet FVarId := {}) : Std.HashSet FVarId := Id.run do
     let mut seen := known
@@ -382,7 +380,7 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
 what the path could not decide. -/
 partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true) : MetaM (Option Open) :=
   withOptions (exponentiation.threshold.set · 4096) do
-  let {goals,atoms} ← Undecided.known
+  let {goals,atoms,..} ← Undecided.known
   let undecided := if again then {} else goals
   if let some r ← Verify.stage "divisionRound" <| divisionRound g (prove · splits again ·) then return r
   let g ← if join then Verify.stage "joinWords" <| joinWords g else pure g
@@ -393,7 +391,9 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do Verify.stage "models" <| modify ({· with problem := some p, models := p.raised (p.models 6 200)})
+      unless p.loose do
+        let models ← Verify.stage "models" <| Refute.samples p
+        modify ({· with problem := some p, models})
       let some g ← Verify.stage "learnAll" <| learnAll g hyps | return none
       let some g' ← Verify.stage "settle" <| settle g | return none
       let some g' ← Verify.stage "powerExits" <| powerExits g' | return none
