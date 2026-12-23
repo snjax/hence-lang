@@ -65,7 +65,7 @@ theorem word_high' (x y lo : Nat) (hx : x < modulus) (hy : y < modulus) (low : x
       flag (x*y%(modulus-1) < lo))%modulus = x*y/modulus := by
   subst low; exact word_high x y hx hy
 
-theorem mod_mul_comm (m a b : Nat) : a*b%m = b*a%m := by rw [Nat.mul_comm]
+theorem mod_eq_of_eq (m a b : Nat) (h : a = b) : a%m = b%m := by rw [h]
 
 theorem low_add : (a%m + b%m)%m = (a+b)%m := (Nat.add_mod a b m).symm
 theorem low_add_left : (a%m + b)%m = (a+b)%m := Nat.mod_add_mod a m b
