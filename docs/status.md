@@ -32,7 +32,7 @@ A journal can demonstrate that each pool entry succeeded at least once. It does 
 
 ## Features now and in the beta
 
-The beta replaces these profiles with [one engine](../design/Core.md). It is in development and no contract passes through it yet. "Pending" names the [milestone](../BETA.md#milestones) that must pass first.
+The beta replaces these profiles with [one engine](../design/Core.md). It is in development and has verified a few small contracts. "Pending" names the [milestone](../BETA.md#milestones) that must pass first.
 
 | Feature | Available in alpha.3 | Beta engine |
 |---|---|---|
