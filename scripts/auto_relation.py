@@ -113,7 +113,7 @@ def describe(parsed):
 
 
 def options(args):
-    for flag in ("qualify", "gas", "cover", "auto_pack", "pack", "workload", "layout", "layout_from",
+    for flag in ("qualify", "gas", "auto_pack", "pack", "workload", "layout", "layout_from",
                  "peer", "peer_package", "at", "router", "smt", "optimize", "direct_entry"):
         if getattr(args, flag, None) not in (None, False):
             raise ValueError(f"indexed Auto does not support --{flag.replace('_', '-')}")
@@ -136,6 +136,7 @@ def request(raw, init, runtime, *, batch=False):
         entry = "entry"
         install = "Installed raw d entry"
         allocation = "bindings"
+        history = "Factory"
         proof = "Generated.verified.proof.runtime"
         scope = "WorldSpecWith (IR.Auto.Relation.JointWrites l name IR.Auto.Relation.capacity)"
     else:
@@ -144,10 +145,11 @@ def request(raw, init, runtime, *, batch=False):
         entry = "d.initializer"
         install = "Verified raw d"
         allocation = "assignments"
+        history = "Plain"
         proof = "Generated.verified.runtime"
         scope = "WorldSpec"
-    extra = "import Hence.IR.Auto.Relation.Mixed\n" if batch else ""
-    expected = f"""{extra}import Hence.IR.Auto.Relation.World
+    extra = ".Factory" if batch else ""
+    expected = f"""import Hence.IR.Auto.Relation.Lifecycle{extra}
 import Hence.DSL.Source.Json
 import Hence.DSL.Determinism
 import Hence.IR.Auto.Footprint
@@ -159,6 +161,7 @@ def Delivery : Prop :=
   ∃ d {ctor}l name xs,
     IR.Auto.Relation.{install} l name IR.Auto.Relation.capacity xs {list(init)} code ∧
     IR.Auto.StorageMap d l ∧ DSL.Contract.Determined d {entry} ∧
+    IR.Auto.Relation.Lifecycle.{history} d {ctor}l name IR.Auto.Relation.capacity {list(init)} code ∧
     ∀ j f, IR.Auto.WorldReady d l code j f →
       IR.Auto.Relation.Sound d l name IR.Auto.Relation.capacity (World.Execution.project j f.owner) →
       IR.Auto.Relation.{scope} d l name IR.Auto.Relation.capacity j f ∧
@@ -177,6 +180,7 @@ set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
   ⟨Generated.spec, {args}Generated.layout, Generated.relationName, Generated.{allocation},
     Generated.verified, Generated.storageMap, Generated.UniqueState.determined,
+    IR.Auto.Relation.Lifecycle.{history.lower()} Generated.verified Generated.storageMap Generated.transparent,
     fun _ _ h ok => IR.Auto.Relation.world {proof} Generated.transparent h ok⟩
 #print axioms delivered
 end Hence.Request

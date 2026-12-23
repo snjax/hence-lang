@@ -1404,11 +1404,13 @@ For [Token](../examples/fixed/Token.hence), the default engine uses the account 
 
 ```sh
 token=examples/fixed/Token.hence
-hence build "$token" .work/AutoToken --engine auto
-hence verify "$token" .work/AutoToken --engine auto
+hence build "$token" .work/AutoToken --engine auto --cover
+hence verify "$token" .work/AutoToken --engine auto --cover
 ```
 
-The [combined certificate](../Hence/IR/Auto/Relation/Mixed.lean) checks the constructor, balances, supply, allowances and event sequence against the original source. The constructor can initialize scalar and entity fields. The relation starts empty. This profile supports field-sum invariants, grants with optional events and debits with a field or scalar write. It checks at most one pair per method. Both indexed profiles support strict checking and `--trust native`. They exclude links, the ordinary `upgrade` command, tuning, `--gas`, `--cover` and `--qualify`.
+The [combined certificate](../Hence/IR/Auto/Relation/Mixed.lean) checks the constructor, balances, supply, allowances and event sequence against the original source. The constructor can initialize scalar and entity fields. The relation starts empty. This profile supports field-sum invariants, grants with optional events and debits with a field or scalar write. It checks at most one pair per method. Both indexed profiles support strict checking and `--trust native`. They exclude links, the ordinary `upgrade` command, tuning, `--gas` and `--qualify`.
+
+Both profiles check [every finite series of direct calls](../docs/conformance.md#indexed-storage) from successful installation, including rollbacks. The optional `--cover` check also finds a successful path for every ABI entry. For this token, the path for `transferFrom` starts with an approval by the owner. Save the `witness` field of the `Entry coverage` record as JSON and use `--paths FILE` to replay it against the same source and bytecode. Removing the approval leaves a positive transfer without permission and verification fails.
 
 For example, the compiler may debit the allowance before checking the balance. If the balance is insufficient, the entire call reverts, including that debit. If the owner and recipient coincide, the balance stays constant and a finite allowance still decreases. The [guarded debit](../Hence/IR/Auto/Relation/Join.lean) skips an unlimited allowance. Both paths continue into the same balance and event code. Exhaustion can affect only a positive approval for a previously unseen spender. It never blocks a transfer under an existing allowance.
 

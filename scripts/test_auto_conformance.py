@@ -44,6 +44,24 @@ class Receipts(unittest.TestCase):
             self.assertEqual(inv["supplementaryGas"]["profile"], extra["profile"] + "-gas")
             self.assertNotEqual(inv["delivery"]["sha256"], inv["supplementaryGas"]["sha256"])
 
+    def test_indexed(self):
+        for profile, paths, history, writes in (
+            ("relation", "paths", "Plain", "Writes"),
+            ("relation-batch", "paths-factory", "Factory", "JointWrites"),
+        ):
+            result = self.result(profile=profile, paths=True)
+            self.assertEqual(result["inventories"]["paths"]["profile"], paths)
+            rules = result["obligations"]
+            self.assertEqual(rules["history"]["theorem"], "IR.Auto.Relation.Lifecycle." + history)
+            self.assertEqual(rules["writes"]["theorem"], "IR.Auto.Relation." + writes)
+            self.assertEqual(rules["allocation"]["status"], "conditional")
+            self.assertEqual(rules["reachableEntries"]["status"], "proved")
+            for key in ("fundedOutcome", "creationBudget"):
+                self.assertEqual(rules[key]["status"], "open")
+                self.assertNotIn("--gas", str(rules[key]))
+            with self.assertRaisesRegex(ValueError, "indexed Auto"):
+                self.result(profile=profile, gas=True)
+
     def test_mismatched_input(self):
         with self.assertRaisesRegex(ValueError, "missing Auto package gas"):
             self.result(stored=True)

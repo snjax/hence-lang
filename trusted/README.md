@@ -53,7 +53,7 @@ to the two constructors and the presence of external readers.
 | Auto | 6 | Creation and all finite direct frame histories for three constructor forms, with and without gas budgets |
 | Successful entry paths | 2 | One deployment and a successful call history per method, with or without constructor inputs |
 | Scalar properties | 7 | Model-only order and ratio claims and their links to deployments |
-| Indexed relations | 4 | Storage refinement and execution with or without constructor inputs, including indexed grants, debits and account fields |
+| Indexed relations | 4 | Storage refinement and execution with or without constructor inputs, including finite histories from installation, grants, debits and account fields |
 | Account books | 6 | Base delivery, local entry, stored supply and input-only histories over checked keys |
 | Binary functions and libraries | 3 | Inline substitution and two library dispatch modes |
 | Library placement | 4 | Inline and linked hosts with either dispatch mode, for an installed address or a three-contract CREATE plan |

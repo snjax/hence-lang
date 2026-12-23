@@ -22,11 +22,17 @@ For [Market](../Hence/Market/KernelTail.lean) and [ThreePool](../Hence/ThreePool
 
 ## From creation to the last receipt
 
-Every direct Auto delivery includes a [history theorem](../Hence/IR/Auto/Lifecycle.lean). Choose any creator, a vacant target outside the precompiles, a ledger and an access list. Send zero value and canonical constructor arguments. For all sufficiently large creation budgets the initcode installs the certified bytes in an initialized state. A [constructor with arguments](../Hence/IR/Auto/Lifecycle/Factory.lean) may instead revert with empty data when the source allows that rejection. Use `--gas` for explicit bounds and `--cover` to check successful examples.
+Every direct Auto delivery includes a [history theorem](../Hence/IR/Auto/Lifecycle.lean). Choose any creator, a vacant target outside the precompiles, a ledger and an access list. Send zero value and canonical constructor arguments. For all sufficiently large creation budgets the initcode installs the certified bytes in an initialized state. A [constructor with arguments](../Hence/IR/Auto/Lifecycle/Factory.lean) may instead revert with empty data when the source allows that rejection. Use `--cover` to check successful examples. The scalar and account profiles also support explicit bounds with `--gas`.
 
 After installation, choose any finite sequence of entered frames whose storage owner and code address are the target. Callers, calldata, values, static flags and budgets may vary. An invocation can open a fresh transaction. The verifier derives the starting state from deployment and proves that the whole sequence has receipts. Each receipt must match the source transition, calldata and storage guarantees together. A failed frame leaves the logical state unchanged. For example, a failing withdrawal between two reads cannot change the balance observed by the second read.
 
 The theorem begins at the creation envelope and uses the entered frame model. Address derivation, transaction inclusion, sender nonces and balance transfers by a parent frame lie outside this claim. Linked calls and proxies use their own delivery rules.
+
+### Indexed storage
+
+The indexed [plain](../Hence/IR/Auto/Relation/Lifecycle.lean) and [constructor](../Hence/IR/Auto/Relation/Lifecycle/Factory.lean) proofs carry the map from addresses to storage slots through the entire series. A spender gets a permanent ID on the first positive grant. If all 2^95 − 2 IDs have been assigned, a positive grant to a new spender can revert. Clearing an allowance keeps the ID. Reading a pair, spending an allowance or setting it to zero requires no allocation.
+
+Run [the indexed token](../scripts/hence.md#indexed-auto-bytecode) with `--cover`. The report distinguishes a successful example of each method from the universal history guarantee. The allocation requirement is explicit. The numeric gas bounds for deployment and calls remain open for these profiles.
 
 ### Linked ThreePool calls
 

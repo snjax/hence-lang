@@ -76,10 +76,13 @@ def strict(folder):
     source.write_bytes(REGISTRY)
     package = folder / "table"
     run(folder, "explain", source, contains="permanent counterparty IDs")
-    for opt in ("--qualify", "--gas", "--cover", "--pack", "--auto-pack"):
+    for opt in ("--qualify", "--gas", "--pack", "--auto-pack"):
         run(folder, "build", source, package, "--engine", "auto", opt, success=False, contains="indexed Auto")
         assert not package.exists()
-    run(folder, "build", source, package, "--engine", "auto", contains="Verified Registry")
+    log = run(folder, "build", source, package, "--engine", "auto", "--cover", contains="Verified Registry")
+    record = json.loads(next(s for s in log.splitlines() if s.startswith("Conformance  ")).split(None, 1)[1])
+    assert record["profile"] == "auto-relation"
+    assert record["obligations"]["reachableEntries"]["steps"] == {"price": 1, "offer": 1}
     replay = ("verify", source, package)
     run(folder, *replay, contains="Verified Registry")
     blocks(package)

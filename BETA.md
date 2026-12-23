@@ -166,7 +166,7 @@ Ship one documented path from an empty project to an independently verified pack
 
 ### Risks to test early
 
-* **Storage layout.** During the token milestone, classify every storage assumption. For unbounded mappings, test a layout that tracks occupied keys and handles collisions explicitly. Verify lookup, insertion and an achievable gas budget under the declared capacity. An assumption that distinct keys always land in distinct slots leaves a conditional result.
+* **Storage layout.** The [indexed layout](docs/conformance.md#indexed-storage) checks collision-free lookup, insertion and explicit capacity exhaustion over arbitrary finite direct histories. The six-method token uses permanent IDs for up to 2^95 − 2 spenders. Establish numeric gas bounds for the indexed implementation and classify storage assumptions for linked peers. An assumption that distinct keys always land in distinct slots leaves a conditional result.
 * **Curve arithmetic.** Before migrating the full pool, benchmark a single generated swap with wide products and extreme reserve ratios. Check the search bound, maximal payout and worst-case gas. If the search is too expensive, try a faster estimate with a proven correction step. Keep the same payout specification.
 * **Cross-contract execution.** Before adding every protocol entry, verify one two-pool swap through the factory and two tokens, including rollback after the second transfer fails. Use it to measure how many proof obligations are shared when a second route is added.
 

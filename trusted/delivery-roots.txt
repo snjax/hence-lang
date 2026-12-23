@@ -2218,12 +2218,16 @@ Hence.DSL.Source.Factory
 [auto-relation-common]
 +indexed-model
 Hence.DSL.Determinism
+Hence.DSL.Property
 Hence.IR.Auto.Extension
 Hence.IR.Auto.Footprint
+Hence.IR.Auto.Relation.Lifecycle
 Hence.IR.Auto.Relation.Runtime
 Hence.IR.Auto.Relation.World
 Hence.IR.Auto.Routing
+Hence.Proof.Activate
 Hence.World.GatedStorage
+Hence.World.Series
 
 [upgrade-indexed Delivery abi-auto]
 +indexed-factory
@@ -2292,6 +2296,7 @@ Hence.World.Pure
 [auto-relation-batch Delivery abi-factory]
 +auto-relation-common
 +batch
+Hence.IR.Auto.Relation.Lifecycle.Factory
 Hence.IR.Auto.Relation.Mixed
 
 [indexed-series]

@@ -233,6 +233,26 @@ class Inventories(unittest.TestCase):
             elif name.startswith("upgrade-") or name in ("view-Linked", "view-Version"):
                 self.assertIn("Hence.IR.Auto.Extension", modules, name)
 
+    def test_indexed_histories(self):
+        from auto_relation import request
+        from verify_auto import replay_targets
+        for batch in (False, True):
+            profile = "auto-relation" + ("-batch" if batch else "")
+            claim = "Factory" if batch else "Plain"
+            module = "Hence.IR.Auto.Relation.Lifecycle" + (".Factory" if batch else "")
+            with self.subTest(profile=profile):
+                expected, binding = request(b"", b"\x01", b"\x02", batch=batch)
+                self.assertIn(f"IR.Auto.Relation.Lifecycle.{claim} ", expected)
+                self.assertIn(f"IR.Auto.Relation.Lifecycle.{claim.lower()} Generated.verified", binding)
+                self.assertIn(module, replay_targets(expected, "import Hence.IR.Auto.Relation.World"))
+                roots = closure.policy(profile)
+                for missing in (module, "Hence.World.Series", "Hence.Proof.Activate", "Hence.DSL.Property"):
+                    self.assertIn(missing, roots["Hence.Request.Delivery"])
+                    log = "".join(closure.PREFIX + json.dumps([k, sorted(v - {missing})]) + "\n"
+                                  for k, v in roots.items())
+                    with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                        closure.validate(log, profile)
+
     def test_indexed_forwarding(self):
         groups, _ = closure.policies()
         delegated = {"Hence.IR.Auto.Relation.MigrationCalls", "Hence.IR.Auto.ProxyJournal",

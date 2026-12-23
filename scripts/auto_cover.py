@@ -112,7 +112,9 @@ def exportABI : IO Unit := match {parser}.parse raw with
 end Hence.Request
 """
     tactic = auto_trust.Tactics(trust).closed
-    decl = "\n".join(model(data["ast"]["contract"], data.get("constructor"), closed=tactic))
+    contract = data["ast"]["contract"]
+    decl = "\n".join(model(contract, data.get("constructor"), closed=tactic,
+                           indexed=bool(contract.get("relations"))))
     proof = f"""import Expected
 namespace Hence.Generated
 open DSL

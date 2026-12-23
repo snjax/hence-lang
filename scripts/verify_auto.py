@@ -187,6 +187,7 @@ def checked_fees(abi, fees):
 def replay_targets(expected, certificate):
     """Read the two locally generated import prefixes, never the supplied package."""
     allowed = {*SUPPORT, "Hence.IR.Auto.Relation.Mixed", "Hence.IR.Auto.Relation.Join",
+               "Hence.IR.Auto.Relation.Lifecycle", "Hence.IR.Auto.Relation.Lifecycle.Factory",
                "Hence.IR.Auto.Relation.Runtime", "Hence.IR.Auto.Relation.Blocks",
                "Hence.IR.Auto.Relation.World", "Hence.IR.Auto.Deploy", "Hence.IR.Auto.Payload", "Hence.IR.Auto.Compact",
                "Hence.IR.Auto.FrameGas", "Hence.IR.Auto.Fulfillment", "Hence.IR.Auto.CreationGas",
@@ -381,7 +382,7 @@ def _report(raw, parsed, init, runtime, used, *, fees, creation_limit):
 
 def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=None):
     indexed = bool(parsed["ast"]["contract"].get("relations"))
-    if indexed and (gas or cover is not None or trust not in (None, "native")):
+    if indexed and (gas or trust not in (None, "native")):
         raise ValueError("indexed Auto supports standalone strict or native verification only")
     if trust in ("z3", "cvc5"):
         dependencies("Hence.Automation.Solver")
@@ -428,7 +429,10 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=No
         paths = auto_cover.verify(raw, init, runtime, parsed, cover, trust)
     if gas or cover is not None:
         from auto_conformance import summarize
-        profile, *_ = deployment(obj(parsed["abi"]), auto_parameter.batch(parsed))
+        if indexed:
+            profile = "relation-batch" if auto_parameter.batch(parsed) else "relation"
+        else:
+            profile, *_ = deployment(obj(parsed["abi"]), auto_parameter.batch(parsed))
         result = summarize(raw, init, runtime, manifest, profile, trust, report, limits, paths, stored=stored)
         print("Conformance  " + json.dumps(result, sort_keys=True), flush=True)
     if create:
