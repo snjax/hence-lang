@@ -20,8 +20,7 @@ def say (line : MessageData) : MetaM Unit := do
   unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← (← addMessageContextFull line).toString)
 
 /-- Reports the time and the heartbeats, in thousands, of a stage that takes long. -/
-def stageOf {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [MonadFinally m] (name : MetaM MessageData) (x : m α) :
-    m α := do
+def stage {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [MonadFinally m] (name : String) (x : m α) : m α := do
   let (on,ms,beats) ← (show MetaM _ from do
     return (hence.core.steps.get (← getOptions),← IO.monoMsNow,← IO.getNumHeartbeats))
   unless on do return ← x
@@ -29,16 +28,6 @@ def stageOf {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [Mona
     (show MetaM Unit from do
       let ms := (← IO.monoMsNow) - ms
       let now ← IO.getNumHeartbeats
-      if ms ≥ 50 then say m!"  stage {← name}: {ms} ms, {if beats ≤ now then (now-beats)/1000 else 0} beats")
-
-def stage {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [MonadFinally m] (name : String) (x : m α) : m α :=
-  stageOf (pure name) x
-
-/-- A proposition on one line. -/
-def brief (p : Expr) : MetaM MessageData := do
-  let words := (toString (← ppExpr p)).split fun c => c == '\n' || c == ' '
-  let line := " ".intercalate (words.toList.map (·.toString) |>.filter (· != ""))
-  let line := (line.replace (toString (2^256)) "M").replace (toString (2^256-1)) "(M-1)"
-  return m!"{(line.take 300).toString}"
+      if ms ≥ 50 then say m!"  stage {name}: {ms} ms, {if beats ≤ now then (now-beats)/1000 else 0} beats")
 
 end Hence.Core.Verify

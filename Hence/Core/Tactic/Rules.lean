@@ -475,13 +475,6 @@ attribute [word_simp] Math.Convex.Below Math.Convex.gap Math.Convex.slope Math.P
 @[word_simp] theorem xor_select' (p : Prop) [Decidable p] (u v : Nat) :
     v ^^^ (flag p * (v ^^^ u)) = if p then u else v := by
   rw [Nat.xor_comm v u]; exact xor_select p u v
-/-- The same two with the choice on the left. -/
-@[word_simp] theorem select_xor (p : Prop) [Decidable p] (u v : Nat) :
-    (flag p * (u ^^^ v)) ^^^ v = if p then u else v := by
-  rw [Nat.xor_comm]; exact xor_select p u v
-@[word_simp] theorem select_xor' (p : Prop) [Decidable p] (u v : Nat) :
-    (flag p * (v ^^^ u)) ^^^ v = if p then u else v := by
-  rw [Nat.xor_comm]; exact xor_select' p u v
 
 /-! ### Shifts of a number in limbs -/
 
