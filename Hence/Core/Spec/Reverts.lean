@@ -16,8 +16,9 @@ inductive Cause where
   | ether
   /-- A state-changing method inside a static call. -/
   | static
-  /-- Another contract calls back while this one waits for an answer. -/
-  | reentry
+  /-- Another contract calls back while this one waits for an answer. The calls in
+  these lines leave the method open. -/
+  | reentry (lines : List Nat)
   /-- The condition is false. -/
   | require (test : Expr)
   /-- `x < y` for a difference, `y = 0` for a quotient or remainder. -/
@@ -381,13 +382,18 @@ private def Expr.negation : Expr → Expr
 def Cause.kind : Cause → String
   | .arguments | .ether => "abi"
   | .static => "static-write"
-  | .reentry => "reentry"
+  | .reentry _ => "reentry"
   | .require _ => "require"
   | .undefined .. => "undefined"
   | .unsolvable .. | .unbalanced .. => "no-solution"
   | .large .. | .outside .. => "result-width"
   | .call .. | .send _ | .create _ => "external-call"
   | .uncovered .. => "debit"
+
+/-- It needs a contract that exists already. -/
+def Cause.later : Cause → Bool
+  | .static | .reentry _ => true
+  | _ => false
 
 /-- When the call reverts, as a sentence without a full stop. -/
 def Revert.condition (p : Spec) (r : Revert) : String :=
@@ -397,7 +403,10 @@ def Revert.condition (p : Spec) (r : Revert) : String :=
     | .arguments => "the calldata does not match the signature"
     | .ether => "ether is sent"
     | .static => "it runs inside a static call and has an effect"
-    | .reentry => "another contract calls it while a call of this contract is running"
+    | .reentry lines => "another contract calls it while a call of this contract is running" ++ match lines with
+      | [] => ""
+      | [n] => s!", unless the latest such call is the one in line {n}"
+      | ns => s!", unless the latest such call is one of those in lines {String.intercalate ", " (ns.map toString)}"
     | .require t => e t.negation
     | .undefined .sub x y => s!"{e x} < {e y}, so the difference is undefined"
     | .undefined _ _ y => s!"{e y} == 0, so the quotient is undefined"
@@ -427,14 +436,23 @@ def Method.site (m : Method) : Site :=
     | some n => (List.range n).map fun i => s!"{s.name}[{i}]"
   Site.bind {line := m.line} names number' (answers m.inputs)
 
+/-- The lines with calls that leave the method open. -/
+def Body.leaves (name : String) : Body → List Nat
+  | .stop | .ret _ => []
+  | .step n _ (.call _ _ _ _ _ during) rest => (if during.contains name then [n] else []) ++ rest.leaves name
+  | .step _ _ _ rest => rest.leaves name
+  | .branch _ _ yes no rest => yes.leaves name ++ no.leaves name ++ rest.leaves name
+  | .inline _ _ _ _ body rest => body.leaves name ++ rest.leaves name
+
 /-- All revert conditions of one method, except those that `l` excludes. The first
     ones do not depend on its body. -/
 def Method.rows (p : Spec) (l : Limits) (m : Method) : List Revert :=
-  let guarded := (p.methods ++ p.receive.toList).any (·.body.calls)
+  let entries := p.methods ++ p.receive.toList
+  let guarded := entries.any (·.body.calls)
   [⟨0,[],[],.arguments,.empty⟩] ++
   (if m.payable then [] else [⟨0,[],[],.ether,.empty⟩]) ++
   (if m.view then [] else [⟨0,[],[],.static,.empty⟩]) ++
-  (if guarded then [⟨0,[],[],.reentry,.empty⟩] else []) ++
+  (if guarded then [⟨0,[],[],.reentry (entries.flatMap (·.body.leaves m.name)).eraseDups,.empty⟩] else []) ++
   m.body.reverts p l (some m.outputs) (fun k e => e.print p k 1) m.site
 
 /-- The conditions that the declared types do not exclude. -/
@@ -537,6 +555,29 @@ def readsAny (t : String) : List Expr → Bool
   | e :: es => e.reads t || readsAny t es
 end
 
+/- An expression has the same value in two states with the same tables, as far as it reads them. -/
+mutual
+theorem reads_eval {s t : State} (c : Ctx) (env : List Nat) : ∀ (e : Expr), (∀ T, e.reads T = true → s T = t T) →
+    e.eval s c env = e.eval t c env
+  | .lit _, _ | .var _, _ | .ctx _, _ => rfl
+  | .read T keys, h => by
+    simp only [Expr.reads,Bool.or_eq_true] at h
+    rw [Expr.eval,Expr.eval,readsAny_eval c env keys fun T' h' => h T' (.inr h'),h T (.inl (by simp))]
+  | .op _ x y, h => by
+    simp only [Expr.reads,Bool.or_eq_true] at h
+    rw [Expr.eval,Expr.eval,reads_eval c env x fun T h' => h T (.inl h'),reads_eval c env y fun T h' => h T (.inr h')]
+  | .ite x y z, h => by
+    simp only [Expr.reads,Bool.or_eq_true] at h
+    rw [Expr.eval,Expr.eval,reads_eval c env x fun T h' => h T (.inl (.inl h')),
+      reads_eval c env y fun T h' => h T (.inl (.inr h')),reads_eval c env z fun T h' => h T (.inr h')]
+theorem readsAny_eval {s t : State} (c : Ctx) (env : List Nat) : ∀ (es : List Expr), (∀ T, readsAny T es = true → s T = t T) →
+    evalAll s c env es = evalAll t c env es
+  | [], _ => rfl
+  | e :: es, h => by
+    simp only [readsAny,Bool.or_eq_true] at h
+    rw [evalAll,evalAll,reads_eval c env e fun T h' => h T (.inl h'),readsAny_eval c env es fun T h' => h T (.inr h')]
+end
+
 /-- The rule depends on single entries of the table. -/
 def Rule.reads (t : String) : Rule → Bool
   | .holds e | .every _ e | .sum _ e => e.reads t
@@ -599,7 +640,7 @@ end Spec
 /-- The constructor, every method and `receive()`, in this order. -/
 def Spec.table (p : Spec) (first later : Spec.Method → Spec.Limits) : List (String × List Spec.Revert) :=
   -- Nobody can call a contract statically or a second time before it exists.
-  ("constructor",(p.creation.rows p (first p.creation)).filter fun r => r.cause != .static && r.cause != .reentry) ::
+  ("constructor",(p.creation.rows p (first p.creation)).filter fun r => !r.cause.later) ::
     p.methods.map (fun m => (m.canonical,m.rows p (later m))) ++
     -- Empty calldata always matches.
     (p.receive.toList.map fun m => ("receive()",(m.rows p (later m)).filter (·.cause != .arguments)))

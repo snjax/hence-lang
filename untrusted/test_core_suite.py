@@ -3,8 +3,10 @@ import contextlib
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -128,14 +130,14 @@ if args.action == "build":
     (package / "runtime.hex").write_text("0x" + runtime.hex())
     (package / "abi.json").write_text("[]")
     image = lambda code: dict(size=len(code), sha256=digest(code))
-    calls = [dict(pc=START + SIZE * i + 14) for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
+    calls = [dict(pc=START + SIZE * i + 14, kind="call") for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
     (package / "hints.json").write_text(json.dumps(dict(runtime=image(runtime), creation=image(creation), fail=0, calls=calls, methods=[
         dict(signature=m, entry=START + SIZE * i, gas=dict(max=GAS, calls=0, paths=1)) for i, m in enumerate(NAMES)],
         **(dict(runs=runs) if runs is not None else {{}}),
         **(dict(placement=dict(address=f"{{place:#042x}}")) if place is not None else {{}}))))
     if place is not None:
         hints = json.loads((package / "hints.json").read_text())
-        hints["calls"].append(dict(pc=len(runtime) - 4))
+        hints["calls"].append(dict(pc=len(runtime) - 4, kind="call"))
         (package / "hints.json").write_text(json.dumps(hints))
 else:
     expected = creation, runtime
@@ -191,7 +193,7 @@ finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.ver
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
-       axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=[],
+       axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=["an answer for " + args.action],
        tactics=args.tactics or ("compiled" if args.action == "build" or FAULT == "compiled" else "interpreted"))
 '''
 # Proves a claim if the source credits `give` and the claim says so.
@@ -301,7 +303,7 @@ class Gate(unittest.TestCase):
         self.data["milestones"][-1]["cases"].reverse()
         # Leave out the controls of Coin, a case of its own.
         with patch.object(core_suite, "run_case", side_effect=lambda case, *args, run=core_suite.run_case:
-                          case["source"] == "Shop.hence" and run(case, *args)):
+                          run(case, *args) if case["source"] == "Shop.hence" else ([], 0)):
             self.every_control([
                 *self.common("constructor", "sell(uint256)", "open()"), "give away", "sell(uint256) claims too little gas",
                 "failed call 1 is ignored",
@@ -341,6 +343,49 @@ class Gate(unittest.TestCase):
         for name, message in (("sample", "gate stays closed"), ("absent", "unknown milestone")):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(only=name)
+
+    def long_milestone(self):
+        self.add_shop()
+        self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]
+        self.data["milestones"][0]["cases"].append(self.data["milestones"].pop()["cases"][0])
+
+    def test_parts_of_other_processes(self):
+        """Parts run on their own. Each must list the checks in the same order, whatever its hash seed is."""
+        code = ("import test_core_suite as t; g = t.Gate('test_parts'); g.setUp(); g.long_milestone(); "
+                "g.run_suite(only='sample', part=(1, 1000)); text = g.log.getvalue(); g.doCleanups(); print(text)")
+        said = {re.search(r"^Part 1/1000 .*, list \w{16}\.", subprocess.run(
+            [sys.executable, "-B", "-c", code], cwd=Path(__file__).parent, env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            capture_output=True, text=True, check=True).stdout, re.M)[0] for seed in range(6)}
+        self.assertEqual(len(said), 1, said)
+
+    def test_parts(self):
+        """The parts of a milestone cover each of its checks once, and none of them says that it passed."""
+        self.long_milestone()
+        real, seen = core_suite.parallel, []
+        # The first check of each package prints nothing, so count the calls as well.
+        with patch.object(core_suite, "parallel", lambda tasks, jobs: (seen.append(len(tasks)), real(tasks, jobs))):
+            def run(**kwargs):
+                self.log.seek(0)
+                self.log.truncate()
+                seen.clear()
+                self.run_suite(only="sample", **kwargs)
+                return self.rejected(), sum(seen), self.log.getvalue()
+
+            names, count, said = run()
+            self.assertIn("Passed sample", said)
+            for total in 1, 3, count + 1:
+                found, ran = [], 0
+                for k in range(1, total + 1):
+                    some, n, said = run(part=(k, total))
+                    self.assertNotIn("Passed", said)
+                    self.assertIn(f"Part {k}/{total} of sample: {n} of {count} checks succeeded", said)
+                    found, ran = found + some, ran + n
+                self.assertEqual((sorted(found), ran), (sorted(names), count))
+        for options in ["--part", "1/2"], ["--ready", "--part", "1/2"], *(["--milestone", "token", "--part", x] for x in ("0/2", "3/2", "2", "1/0")):
+            with (self.subTest(options), patch.object(sys, "argv", ["core_suite", *options]), contextlib.redirect_stderr(io.StringIO()) as said,
+                  self.assertRaises(SystemExit)):
+                core_suite.main()
+            self.assertIn("--part takes K/N", said.getvalue())
 
     def test_variants(self):
         self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]
@@ -452,8 +497,9 @@ class Gate(unittest.TestCase):
         self.run_suite(ready_only=True)
 
     def test_small_sources_are_marked(self):
-        verified, still, unmarked = core_small.sources()
-        self.assertTrue(verified and still and not unmarked)
+        marks = core_small.sources().values()
+        self.assertEqual({mark for mark, _ in marks}, {"VERIFIED", "OPEN", "REFUSED"})
+        self.assertTrue(all((mark == "REFUSED") == (reason is not None) for mark, reason in marks))
         with TemporaryDirectory() as tmp, patch.object(core_small, "ROOT", Path(tmp)):
             small = Path(tmp, "tests/core/small")
             small.mkdir(parents=True)
@@ -462,7 +508,7 @@ class Gate(unittest.TestCase):
             (small / "C.hence").write_text("// VERIFIED\ncontract C {}\n")
             Path(tmp, ".work").mkdir()
             # The run names B and goes on with C, but it does not pass.
-            with (patch.object(core_small, "attempt", return_value=(True, None)), patch.object(sys, "argv", ["core_small"]),
+            with (patch.object(core_small, "attempt", return_value=(True, None, "verified")), patch.object(sys, "argv", ["core_small"]),
                   contextlib.redirect_stdout(io.StringIO()) as said, self.assertRaisesRegex(SystemExit, "^unmarked: B$")):
                 core_small.main()
             self.assertEqual([x.split()[0] for x in said.getvalue().splitlines()], ["B", "A", "C"])
@@ -471,6 +517,24 @@ class Gate(unittest.TestCase):
         said = json.dumps({"status": "rejected", "reason": "condition", "open": [], "warning": "Z3 does not answer"})
         with self.assertRaisesRegex(core_suite.Failure, "without all of its tools: Z3"):
             core_suite.outcome("verify", 3, said)
+
+    def test_small_sources_do_what_their_marks_say(self):
+        # The verdict of the engine, and whether a source with this mark may have it.
+        verified, wrong, other = (True, None, ""), (False, "condition", ""), (False, "layout", "")
+        cases = ("VERIFIED", verified, True), ("VERIFIED", wrong, False), ("REFUSED condition", wrong, True), \
+                ("REFUSED condition", verified, False), ("REFUSED condition", other, False), \
+                ("REFUSED condition", (False, None, "no answer"), False)
+        for mark, verdict, good in cases:
+            with self.subTest(mark=mark, verdict=verdict), TemporaryDirectory() as tmp, \
+                    patch.object(core_small, "ROOT", Path(tmp)), patch.object(sys, "argv", ["core_small.py"]), \
+                    patch.object(core_small, "attempt", lambda source, seconds: verdict), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                small = Path(tmp, "tests/core/small")
+                small.mkdir(parents=True)
+                (small / "A.hence").write_text(f"// {mark}\ncontract A {{}}\n")
+                with self.assertRaises(SystemExit) as end:
+                    core_small.main()
+                self.assertEqual(end.exception.code == 0, good)
 
     def test_manifest(self):
         path = self.root / "milestones.json"
@@ -517,6 +581,28 @@ class Gate(unittest.TestCase):
         for entry, message in ((2, "not an instruction"), (4, "too short"), (6, "too short")):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.patch(code, entry, core_suite.REVERT)
+
+    def test_images_with_a_wrong_lock(self):
+        # test the lock, take it for a window, put the old value back, release it
+        code = bytes.fromhex("5f5c80600757" "60025f5d" "805f5d" "5f5f5d00")
+        sites = [{"pc": 1, "op": "tload"}, {"pc": 9, "op": "tstore", "value": 2},
+                 {"pc": 12, "op": "tstore", "value": "entry"}, {"pc": 15, "op": "tstore", "value": 0}]
+        lock = {"slot": 0, "windows": [[2, ["a"]], [3, ["b"]]], "sites": sites}
+        images = core_suite.unlocked(code, lock)
+        self.assertEqual({k: v.hex() for k, v in images.items()}, {
+            "there is no lock": "5f5b80600757" "5b5b5b5b" "805f5d" "5b5b5b00",
+            "the entry at 1 ignores the lock": "5f5b80600757" "60025f5d" "805f5d" "5f5f5d00",
+            "the lock is released early at 9": "5f5c80600757" "60005f5d" "805f5d" "5f5f5d00",
+            "the lock at 9 leaves other methods open, 2 to 1": "5f5c80600757" "60015f5d" "805f5d" "5f5f5d00",
+            "the lock at 9 leaves other methods open, 2 to 3": "5f5c80600757" "60035f5d" "805f5d" "5f5f5d00",
+            "the lock of the outer call is released at 12": "5f5c80600757" "60025f5d" "5f5f5d" "5f5f5d00",
+            "the lock is not released at 15": "5f5c80600757" "60025f5d" "805f5d" "5b5b5b00"})
+        # A constructor that this contract runs calls nobody, so an open lock is no fault then.
+        early = images.keys() - core_suite.unlocked(code, lock, calls=False).keys()
+        self.assertEqual(early, {"the lock is released early at 9"})
+        for site in ({"pc": 2, "op": "tload"}, {"pc": 9, "op": "tload"}, {"pc": 9, "op": "tstore", "value": 1}):
+            with self.assertRaises(core_suite.Failure):
+                core_suite.unlocked(code, lock | {"sites": [site]})
 
     def test_opcode_replacement_skips_data(self):
         self.assertEqual(core_suite.swap(bytes.fromhex("6055556155555555"), "SSTORE", "POP"),

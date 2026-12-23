@@ -15,12 +15,6 @@ namespace Abi
 open EVM
 open Spec (Wire Slot)
 
-/-- Every value of this wire type fits the words that carry it. -/
-def fits : Wire → Bool
-  | .uint bits | .int bits => bits ≤ 256
-  | .string => false
-  | _ => true
-
 /-- The first `n` pieces of `w` bytes. -/
 def split (w n : Nat) (data : Bytes) : List Nat :=
   (List.range n).map fun i => read w (data.drop (w*i))
@@ -139,9 +133,10 @@ def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (ar
       r.state = post σ rows Spec.State.empty
 
 /-- `n` is the length of the initcode without arguments. -/
-def Founding (P : Package) (n : Nat) (l : Leaf) : Option Lowered → Prop
-  | none => l.Void
-  | some L => ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
+def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
+  | .closed => False
+  | .void => l.Void
+  | .table L => ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
     σ.frame.readOnly = false →
     (σ.buf .code).length = n + 32 * Abi.words P.spec.creation.inputs →
     Spec.accepts P.spec.creation.inputs (supplied P n σ) = true →
@@ -165,9 +160,9 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
   (match exec (Code.ofBytes init) fuel {} with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
-  part.all fun (l,L?) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&
+  part.all fun (l,b) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&
     decide (l.state.cost + EVM.Deployment.deposit P.runtime ≤ need) &&
-    (match L? with | some L => l.lowers P L | none => true) &&
+    (match b with | .table L => l.lowers P L | .closed | .void => true) &&
     (l.kind != .returned || l.carries P init)
 
 namespace Exec
@@ -263,8 +258,9 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     refine ⟨plain,cap,price,fun {H} σ o h => ?_⟩
     have cond := all _ my
     match L, low, cond with
-    | none, _, void => exact (void σ h.wf h.path).elim
-    | some L, low, cond =>
+    | .closed, _, no => exact no.elim
+    | .void, _, void => exact (void σ h.wf h.path).elim
+    | .table L, low, cond =>
     have lk := Leaf.lowers_is low
     have ⟨eqs,_,stand⟩ := lower_holds sane h.placed (fun e m => by rw [none_] at m; contradiction) lk
     have args := h.supplied wire fits

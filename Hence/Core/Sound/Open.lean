@@ -1,4 +1,5 @@
 import Hence.Core.Sound.System
+import Hence.Core.Sound.Says
 
 /-! Our contracts in an open world.
 
@@ -18,13 +19,9 @@ that are not well formed. The second is any other initcode, also if it installs
 the same runtime. In both cases the new contract is part of the other code.
 
 Limits of what is proved. `Runs.lean` shows that the exact machine produces such
-histories, except for this:
-* A contract that other code creates from the initcode of a package is not
-  covered. `Starts` can describe its creation, but `Runs.lean` treats the new
-  contract as other code.
-* CREATE2, SELFDESTRUCT and precompiled contracts in the code of others. The
-  exact machine does not have them, so no proof in Lean compares the definitions
-  with what they do on a chain. -/
+histories, also if other code creates a contract from the initcode of a package.
+The exact machine has no CREATE2, SELFDESTRUCT and precompiled contracts. So no
+proof in Lean compares the definitions with what these do on a chain. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -105,6 +102,8 @@ structure Opens (cs : List Child) (w : Chain) (k : State) : Prop where
 structure Visit where
   contract : Child
   world : State
+  /-- Our contracts when it began. -/
+  ours : Ours
   frame : Frame
   /-- Its calls and creations, with the results. -/
   talks : List Talk
@@ -195,7 +194,7 @@ inductive Called : Ours → State → Frame → List Deed → Outcome → Ours �
   | ours {r s : Ours} {j : State} {f : Frame} {l : List Deed} {vs : List Talk} {x : Bool}
       {a : Outcome} {C : Child} (mem : (f.owner,C) ∈ r) (code : f.codeAt = f.owner)
       (run : Own j r (start j f) l vs x a s) :
-      Called r j f (l ++ [.visit ⟨C,j,f,vs,x,a⟩]) a s
+      Called r j f (l ++ [.visit ⟨C,j,r,f,vs,x,a⟩]) a s
   /-- Other code answers what it likes. It cannot return more gas than it got. -/
   | others {r : Ours} {j : State} {f : Frame} {l : List Deed} {w : Chain} {a : Outcome}
       (out : ∀ C, (f.owner,C) ∉ r) (steps : Steps f.readOnly ⟨j,r⟩ l w)
@@ -233,7 +232,7 @@ end
 
 /-- The states that the specification alone allows from the creation on. -/
 inductive Reached (P : Package) (me : Address) : Spec.State → Prop
-  | born {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (self : c.self = me.val)
+  | born {now : Nat} {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (real : Genuine me now c)
       (typed : Spec.accepts P.spec.creation.inputs args = true)
       (flow : (P.spec.create c args).Permits [] (.success r)) : Reached P me r.state
   | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
@@ -255,11 +254,39 @@ def Deed.Meets [Hash] (asked : List Bytes) : Deed → Prop
       (o.intrinsic (C.package.initcode C.init o) + C.need ≤ o.gas → C.package.Settles C.init asked o b)
   | .child C args value v => C.package.Raised asked C.need args value v (v.reply (.create "" [] [] 0))
 
-/-- The specifications explain everything that happened, and the state in which
-    each contract is now. -/
+/-- A set of contracts, each with its address. -/
+abbrev Group := Address → Child → Prop
+
+/-- A request for the callee `n` of `P` goes to a contract of the group that was created from the
+    package with this name. Equal code is not enough: other initcode can install it in another state.
+    An answer about which `P` assumes something obeys this assumption. -/
+def _root_.Hence.Core.Package.bound (P : Package) (G : Group) (r : Ours) : Says
+  | .call to _ _ _ (.certified n), _ => ∀ p, P.peers.lookup n = some p →
+      ∃ a D, a.val = to ∧ (a,D) ∈ r ∧ G a D ∧ D.name = n
+  | .call _ _ _ args (.assumed n law), .returned vs => n ∈ P.laws → Spec.lawful law args vs = true
+  | _, _ => True
+
+/-- All requests and answers of this visit are like this. -/
+def Visit.Bound [Hash] (asked : List Bytes) (G : Group) (v : Visit) : Prop :=
+  ∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
+    v.contract.package.Honest asked v.frame.owner (v.contract.package.bound G v.ours)
+      (v.contract.package.flow (ctx v.world v.frame) (Abi.input v.contract.package.spec v.frame.data) φ) v.talks
+
+/-- The contracts of the group find all their callees in the group. This is a condition on who
+    deploys and configures them. And the group got only answers that obey its assumptions, up to the
+    end of this log. A contract without certified callees and assumptions always fulfils both.
+
+    One answer that breaks an assumption takes the contract out of every closed group for the rest of
+    the history. The history before that transaction has a log of its own, so its claims stay. -/
+def Closed [Hash] (asked : List Bytes) (log : List Deed) (G : Group) : Prop :=
+  ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.Bound asked G
+
+/-- The specifications explain all creations. For every closed group they explain what its contracts
+    did and in which state they are now, whatever happened to contracts outside of the group. -/
 structure Explained [Hash] (asked : List Bytes) (log : List Deed) (w : Chain) : Prop where
-  deeds : ∀ d ∈ log, d.Meets asked
-  now : ∀ a C, (a,C) ∈ w.ours → ∃ s, Reached C.package a s ∧
+  births : ∀ d ∈ log, (∀ v, d ≠ .visit v) → d.Meets asked
+  visits : ∀ G, Closed asked log G → ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.Meets asked
+  now : ∀ G, Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → ∃ s, Reached C.package a s ∧
     C.package.At asked (account a w.state) (.idle s)
 
 /-! ### The adversary
@@ -364,7 +391,7 @@ noncomputable def own (others : A.Memory → Bool → Chain → Game A.Turn) :
         (own others n m t.entry r (start t.entry t.child)).bind fun b =>
         (own others n b.memory entry (settle ⟨t.entry,r⟩ b.ours b.result).ours (resume t b.result)).bind fun y =>
         .done (y.after [⟨p,.called t b.result⟩]
-          (b.log ++ [.visit ⟨h.choose,t.entry,t.child,b.talks,b.exact,b.result⟩]) b.queries)
+          (b.log ++ [.visit ⟨h.choose,t.entry,r,t.child,b.talks,b.exact,b.result⟩]) b.queries)
       else
         (others (A.hears m (.called t.child)) t.child.readOnly ⟨t.entry,r⟩).bind fun b =>
         let exit := if (data b.exit).length < modulus then b.exit else .exception
@@ -381,7 +408,7 @@ noncomputable def others : Nat → A.Memory → Bool → Chain → Game A.Turn
     | .drift k _ => (others n m static ⟨k,w.ours⟩).bind fun y => .done (y.after [] q)
     | .enter C f k _ =>
       (A.own (others n) (f.gas+1) m k w.ours (start k f)).bind fun b =>
-      let d := Deed.visit ⟨C,k,f,b.talks,b.exact,b.result⟩
+      let d := Deed.visit ⟨C,k,w.ours,f,b.talks,b.exact,b.result⟩
       (others n (A.hears b.memory (.done d)) static (settle w b.ours b.result)).bind fun y =>
       .done (y.after (b.log ++ [d]) (q + b.queries))
     | .create C o _ => (birthGame o (C.package.initcode C.init o)).bind fun b =>
@@ -445,6 +472,10 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
 def Fairly (me : Address) (R : Rules) (vs : List Talk) : Prop :=
   ∀ v ∈ vs, ∀ t b, v.result = .called t b → Fair me R t b
 
+/-- If the contract rests, its storage holds a state that the specification reaches. -/
+def Past (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) : Prop :=
+  ∀ s, P.At asked (account me j) (.idle s) → ∃ t, Reached P me t ∧ P.At asked (account me j) (.idle t)
+
 /-- One entry of an own frame. -/
 structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
     (φ : Phase) : Prop where
@@ -455,11 +486,14 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   tick : P.Ticks (blockTime j)
   at_ : P.At asked (account me j) φ
   safe : ¬ Collides H P.layout.fieldBits asked
+  past : Past P asked me j
 
-/-- The certificate of the runtime, proved from its bytes. -/
+/-- The certificate of the runtime, proved from its bytes. What the package says about the answers of
+    certified and assumed callees is a premise of `acts`, and of nothing else. -/
 structure Frames (P : Package) : Prop where
   acts : ∀ [Hash] {asked me j f φ vs p e left}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → LocalCreate.step p = .halt e left →
+    Fairly me (P.rules asked me) vs → P.Honest asked me P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs →
+    LocalCreate.step p = .halt e left →
     ∃ ψ, P.Acts asked j f φ vs (close j p e left) ψ ∧ P.At asked (account me (close j p e left).pending) ψ
   /-- Every call is made in a phase, and never runs other code for the account.
       If the contract looks idle meanwhile, its state is the one it was entered
@@ -490,6 +524,11 @@ structure Certificate (cs : List Child) : Prop where
   code : ∀ C ∈ cs, C.package.runtime ≠ []
   /-- Whatever they create belongs to the family. -/
   children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
+  /-- Every callee that a proof relies on belongs to the family, with this specification. -/
+  peers : ∀ C ∈ cs, ∀ x ∈ C.package.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2
+  /-- With a wrong callee or a wrong answer a contract can leave its states, but not the modelled
+      instructions. -/
+  contained : ∀ C ∈ cs, C.package.Unaided ∨ C.package.contained = true
 
 /-- The widest storage record of the family. -/
 def width (cs : List Child) : Nat := cs.foldr (fun C n => max C.package.layout.fieldBits n) 0
@@ -500,7 +539,9 @@ structure Guarantee (cs : List Child) : Prop where
   endowed : ∀ C ∈ cs, C.package.Endowed C.init C.need cs
   wire : ∀ C ∈ cs, Abi.static C.package.spec = true
   children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
-  /-- Every history is explained, if no two of the hashed inputs collide. -/
+  peers : ∀ C ∈ cs, ∀ x ∈ C.package.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2
+  /-- Every history is explained, if no two of the hashed inputs collide. This holds at the end of
+      each transaction. A callee that is replaced later changes nothing about the time before. -/
   exact : ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Deed) (w : Chain),
     History cs asked ⟨j,[]⟩ log w → ¬ Collides H (width cs) asked → Explained asked log w
   /-- For a random hash, an adversary with `queries` hashes that makes our

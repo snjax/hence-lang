@@ -1,0 +1,145 @@
+import Hence.Core.Exec.Goal
+import Hence.Core.Spec.History
+import Hence.Core.Spec.Tally
+import Hence.Core.Sound.Open
+
+/-! The limits of a package hold whenever the contract rests. The specification keeps them, and the
+storage determines every value that they speak about. -/
+namespace Hence.Core
+open EVM
+open Sound (account)
+
+/-! ### Along a history -/
+
+section
+variable {P : Package} {x : Spec.Tally} {me : World.Address}
+
+/-- A tally holds after everything that happens in one transaction, by calls at any depth. -/
+theorem Spec.Counts.moves (h : P.spec.Counts x) (free : P.spec.assumes = []) {now : Nat} {d : Doors}
+    {s t : Spec.State} (moves : P.Moves me now d s t) (good : Spec.Valid P.spec s ∧ x.Holds s) :
+    Spec.Valid P.spec t ∧ x.Holds t := by
+  induction moves using Package.Moves.rec (motive_2 := fun g r _ => ∀ s, g.Free → x.Holds s →
+      Spec.Safe P.spec [] x.Step s g → Spec.Valid P.spec r.state ∧ x.Holds r.state) with
+  | refl d s => exact good
+  | @step d s t r c i real flow rest ihf ihr =>
+    refine ihr (ihf s ?_ good.2 ?_)
+    · have open_ := Spec.enter_free free s c i
+      unfold Package.turn Spec.reenter
+      repeat' split
+      all_goals first | assumption | trivial
+    · have safe := h.lasts s c i real.real good.1
+      unfold Package.turn Spec.reenter
+      repeat' split
+      all_goals first | assumption | trivial
+  | done r => rename_i s _ now safe; exact ⟨safe.1.1,safe.2.holds now⟩
+  | shut s' a _ ih => rename_i s free now safe; exact ih s (free.2 s' a) now (safe s' a (free.1 a))
+  | window during a _ ihm ihr =>
+    rename_i s free now safe
+    have meanwhile := ihm ⟨safe.1.1,safe.2.1.holds now⟩
+    exact ihr _ (free.2 _ a) meanwhile.2 (safe.2.2 _ a ⟨meanwhile.1,Spec.claimed_nil⟩ (free.1 a))
+
+/-- Every state that a history reaches is within the limits. -/
+theorem Open.Reached.limits (limited : P.spec.Limited P.limits) {s : Spec.State} (h : Open.Reached P me s) :
+    ∀ l ∈ P.limits, l.Holds s := by
+  intro l mem
+  rcases limited with none_ | ⟨free,each⟩
+  · rw [none_] at mem; cases mem
+  obtain ⟨x,counts,most⟩ := each l mem
+  suffices Spec.Valid P.spec s ∧ x.Holds s from this.2.limit most
+  induction h with
+  | @born now c args r real typed flow =>
+    have safe := counts.starts c args real.real
+    obtain ⟨g,e,rfl⟩ := flow
+    rw [show (P.spec.create c args).after [] = some (P.spec.create c args) by cases P.spec.create c args <;> rfl] at e
+    rw [Option.some.inj e] at safe
+    exact ⟨safe.1.1,safe.2.holds (.empty x)⟩
+  | later _ moves ih => exact counts.moves free moves ih
+end
+
+/-! ### In the storage -/
+
+/-- Every value of this type is below `n`. -/
+def Spec.Ty.under (t : Spec.Ty) (n : Nat) : Bool := t.bound.any (· ≤ n)
+
+theorem Spec.Ty.under_lt {t : Spec.Ty} {n k : Nat} (h : t.under n = true) (fits : t.has k = true) : k < n := by
+  unfold under at h
+  unfold has at fits
+  cases e : t.bound with
+  | none => rw [e] at h; cases h
+  | some b =>
+    rw [e] at h fits
+    simp only [Option.any_some,Option.all_some,decide_eq_true_eq] at h fits
+    omega
+
+/-- Keys of these types fit the entry. -/
+def Storage.Entry.houses : Storage.Entry → Nat → List Spec.Ty → Bool
+  | .scalar slots, f, ts => ts.isEmpty && decide (f < slots.length)
+  | .direct banks bits, f, [t] => t.under (2^bits) && decide (f < banks.length)
+  | .direct .., _, _ => false
+  | .hashed _ widths fields, f, ts => keys ts widths && decide (f < fields)
+where
+  keys : List Spec.Ty → List Nat → Bool
+    | [], [] => true
+    | t :: ts, w :: ws => t.under (256^w) && keys ts ws
+    | _, _ => false
+
+theorem Storage.Entry.houses_fits : ∀ {ts : List Spec.Ty} {ws ks : List Nat}, houses.keys ts ws = true →
+    Spec.keysFit ts ks → Storage.Fits ks ws
+  | [], [], [], _, _ => trivial
+  | t :: ts, w :: ws, k :: ks, h, fit => by
+    simp only [houses.keys,Bool.and_eq_true] at h
+    exact ⟨Spec.Ty.under_lt h.1 fit.1,houses_fits h.2 fit.2⟩
+
+theorem Storage.Entry.houses_admits {E : Storage.Entry} {f : Nat} {ts : List Spec.Ty} {ks : List Nat}
+    (h : E.houses f ts = true) (fit : Spec.keysFit ts ks) : E.Admits ks f := by
+  unfold houses at h
+  split at h
+  · simp only [Bool.and_eq_true,List.isEmpty_iff,decide_eq_true_eq] at h
+    obtain ⟨rfl,lt⟩ := h
+    match ks, fit with
+    | [], _ => exact ⟨rfl,lt⟩
+  · simp only [Bool.and_eq_true,decide_eq_true_eq] at h
+    match ks, fit with
+    | [k], fit => exact ⟨⟨k,rfl,Spec.Ty.under_lt h.1 fit.1⟩,h.2⟩
+  · cases h
+  · simp only [Bool.and_eq_true,decide_eq_true_eq] at h
+    exact ⟨houses_fits h.1 fit,h.2⟩
+
+/-- Every value that the limit speaks about has a place in the storage. -/
+def Package.houses (P : Package) (l : Spec.Limit) : Bool :=
+  P.places.any fun (t,p) => decide (Exec.tableAt P ⟨p.entry,[],p.field⟩ = some l.table) && t == l.table &&
+    (P.layout.entries[p.entry]?).any (·.houses p.field l.keys)
+
+/-- Two states of one storage have the same values there. -/
+theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store : Nat → Nat} {s t : Spec.State}
+    {l : Spec.Limit} (home : P.houses l = true) (a : Storage.Represents P.layout asked store (P.cells s))
+    (b : Storage.Represents P.layout asked store (P.cells t)) {ks : List Nat} (fit : Spec.keysFit l.keys ks) :
+    s l.table ks = t l.table ks := by
+  unfold houses at home
+  obtain ⟨⟨_,p⟩,_,h⟩ := List.any_eq_true.mp home
+  simp only [Bool.and_eq_true,decide_eq_true_eq,Option.any_eq_true] at h
+  obtain ⟨⟨at_,_⟩,E,entry,keys⟩ := h
+  have valid : P.layout.Valid ⟨p.entry,ks,p.field⟩ := ⟨E,entry,Storage.Entry.houses_admits keys fit⟩
+  have cell (u : Spec.State) : P.cells u ⟨p.entry,ks,p.field⟩ = u l.table ks := by
+    unfold Exec.tableAt at at_
+    simp only [Option.map_eq_some_iff] at at_
+    obtain ⟨q,find,name⟩ := at_
+    unfold Package.cells
+    dsimp only
+    rw [find,← name]
+  rw [← cell s,← cell t]
+  by_cases known : P.layout.Asked asked ⟨p.entry,ks,p.field⟩
+  · exact (a.read valid known).symm.trans (b.read valid known)
+  · exact (a.fresh valid known).trans (b.fresh valid known).symm
+
+/-- A contract that rests is within its limits. -/
+theorem Open.Past.limits {P : Package} [Hash] {asked : List EVM.Bytes} {me : World.Address}
+    {j : World.Execution.State} {s : Spec.State} (limited : P.spec.Limited P.limits)
+    (housed : ∀ l ∈ P.limits, P.houses l = true) (past : Open.Past P asked me j)
+    (here : P.At asked (account me j) (.idle s)) : ∀ l ∈ P.limits, l.Holds s := by
+  intro l mem ks fit
+  obtain ⟨t,reached,there⟩ := past s here
+  rw [Package.houses_same (housed l mem) here.phase.2.1 there.phase.2.1 fit]
+  exact reached.limits limited l mem ks fit
+
+end Hence.Core

@@ -504,7 +504,7 @@ noncomputable def Step.trace (p : Spec) (first : Bool) (c : Ctx) (h : Here) (t :
     | some vs, some v =>
       if ¬ (accepts inputs vs ∧ v < 2^256) then .fail .empty [h.point t.toFrame] else
       .call (.create name inputs vs v) none fun _ r => match r with
-        | .returned [a] => if a < 2^160 then next (t.bind [a])
+        | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next (t.bind [a])
           else .fail .empty [{h.point t.toFrame with reply := some r}]
         | _ => .fail .empty [{h.point t.toFrame with reply := some r}]
     | _, _ => .fail .empty [h.point t.toFrame]
@@ -656,25 +656,28 @@ theorem method_flow {first : Bool} (m : Method) (s : State) (args : List Nat) :
 
 /- ## What a row says -/
 
-/-- The condition of a row is true at this statement. -/
+/-- The condition of a row is true at this statement. A choice is judged where it is made and not
+where its value is written, and an unknown is blamed only if all debits are covered. -/
 def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List Nat) (pt : Point) : Cause → Prop
   | .arguments => accepts m.inputs input = false
   | .ether => c.value ≠ 0 ∧ m.payable = false
   | .require test => Truth pt.frame c test false
   | .undefined o x y => Lacks pt.frame c o x y
   | .unsolvable k _ test =>
-    ¬ ∃ n, k.Picks (fun n => test.True pt.frame.state c (pt.frame.env ++ [n])) n
+    pt.updates = [] ∧ ¬ ∃ n, k.Picks (fun n => test.True pt.frame.state c (pt.frame.env ++ [n])) n
   | .large _ _ limit e => ∃ v, pt.frame.eval c e = some v ∧ limit ≤ v
   | .call sig _ => ∃ r, pt.reply = some r ∧ ∀ vs, r = .returned vs → accepts sig.outputs vs = false
   | .send _ => pt.reply = some .failed
-  | .create _ => ∃ r, pt.reply = some r ∧ ∀ a, r = .returned [a] → 2^160 ≤ a
+  | .create _ => ∃ r, pt.reply = some r ∧ ∀ a, r = .returned [a] → a = 0 ∨ 2^160 ≤ a
   | .uncovered table keys _ => ∃ ks, pt.frame.evalAll c keys = some ks ∧
       pt.frame.state table ks < debits (deltas pt.updates table ks)
   | .outside table keys ty => ∃ ks, pt.frame.evalAll c keys = some ks ∧
       ty.has (pt.frame.state.update pt.updates table ks) = false
-  | .unbalanced .. => ¬ ∃ t, Solution p first pt.updates pt.frame.state t
+  | .unbalanced .. =>
+    (∀ u ∈ pt.updates, debits (deltas pt.updates u.table u.keys) ≤ pt.frame.state u.table u.keys) ∧
+      ¬ ∃ t, Solution p first pt.updates pt.frame.state t
   -- A method called from outside never fails for these reasons.
-  | .static | .reentry => False
+  | .static | .reentry _ => False
 
 def Taken.True (c : Ctx) (b : Taken) : Prop := Truth b.frame c b.test b.yes
 
@@ -694,7 +697,7 @@ structure Revert.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input :
     lets them change the state, but only to one with values of the declared types. -/
 inductive Trace.ReachesIn (G : State → Prop) (why : Failure) (points : List Point) : Trace → Prop
   | now : ReachesIn G why points (.fail why points)
-  | later {q w k} (s : State) (r : Reply) (good : G s) (rest : ReachesIn G why points (k s r)) :
+  | later {q w k} (s : State) (r : Reply) (good : w ≠ none → G s) (rest : ReachesIn G why points (k s r)) :
       ReachesIn G why points (.call q w k)
 
 section
@@ -709,7 +712,7 @@ theorem explained_fail {why : Failure} {points : List Point}
   cases reach
   exact h
 
-theorem explained_call {q w k} (h : ∀ s r, G s → Explained p G first c m input R (k s r)) :
+theorem explained_call {q w k} (h : ∀ s r, (w ≠ none → G s) → Explained p G first c m input R (k s r)) :
     Explained p G first c m input R (.call q w k) := by
   intro why points reach
   cases reach with
@@ -996,8 +999,9 @@ theorem Held.blame (fine : Fine p first l G K) {t : Track} (held : Held p G K l 
         none_ (fine.solves yes held.good held.kinds ⟨u,hu,k,d⟩ calm)
       refine fit.row (cause := .unbalanced u.table keys k') (data := .empty) (rows (by simp [Site.update,open_]))
         {pt with updates := t.updates} rfl rfl rfl ?_
-      show ¬ ∃ s', Solution p first t.updates pt.frame.state s'
-      rw [st]; exact none_
+      show (∀ u ∈ t.updates, debits (deltas t.updates u.table u.keys) ≤ pt.frame.state u.table u.keys) ∧
+        ¬ ∃ s', Solution p first t.updates pt.frame.state s'
+      rw [st]; exact ⟨fun u hu => of_decide_eq_true (calm u hu).2,none_⟩
     | set e | add e | sub e => simp [Change.eval,d] at dv
   · refine ⟨u,hu,fun pt ⟨w,keys,change,fit,st,ks,dv,rows⟩ => ?_⟩
     have typ : row.value ∈ (p.tables.filter (·.name == u.table)).map (·.value) :=
@@ -1191,7 +1195,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
       split
       · exact explained_stuck
       · refine explained_fail ⟨_,rows List.mem_cons_self,_,List.mem_singleton.mpr rfl,?_⟩
-        exact ⟨fit.line,rfl,⟨[],by simp [Site.row,Site.bind,Here.point,fit.path],fit.taken,by simp [AllTrue]⟩,none_⟩
+        exact ⟨fit.line,rfl,⟨[],by simp [Site.row,Site.bind,Here.point,fit.path],fit.taken,by simp [AllTrue]⟩,⟨rfl,none_⟩⟩
   | require test why =>
     simp only [Step.formed] at formed
     simp only [Step.reverts,List.append_subset] at rows
@@ -1316,6 +1320,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
               cases committed : commit p first t.state t.updates with
               | ok u =>
                 refine explained_call fun s r good => ?_
+                have good := good nofun
                 cases r with
                 | failed => exact failed .failed (by simp)
                 | returned rs =>
@@ -1383,7 +1388,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
           · exact fit.ether real (fine.low held.good) ev big rl
           · refine fit.slots real (fine.low held.good) ee len ?_ rf
             exact Bool.eq_false_iff.mpr fun ok => bad ⟨ok,by omega⟩
-        · have failed : ∀ r : Reply, (∀ a, r = .returned [a] → 2^160 ≤ a) →
+        · have failed : ∀ r : Reply, (∀ a, r = .returned [a] → a = 0 ∨ 2^160 ≤ a) →
               Explained p G first c m input R (.fail .empty [{h.point t.toFrame with reply := some r}]) :=
             fun r bad => fit.single (cause := .create name) (rc List.mem_cons_self) _ ⟨r,rfl,bad⟩
           refine explained_call fun _ r _ => ?_
@@ -1392,7 +1397,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
             split
             · next ok =>
               exact on _ [a] ⟨held.good,held.kinds,held.origin⟩ rfl rfl
-                (.one fun n hn => Option.some.inj hn ▸ ok) id
+                (.one fun n hn => Option.some.inj hn ▸ ok.2) id
             · next bad => exact failed _ fun x e => by cases e; omega
           · next other => exact failed _ fun x e => absurd e (other x)
 
@@ -1673,11 +1678,11 @@ end
 
 /- ## The theorem -/
 
-/-- Some answers of the other contracts lead to this failure. With an open window
-    they find or leave the contract in a state from `G`. -/
+/-- Some answers of the other contracts lead to this failure. They leave the contract in a
+    state from `G` if a window was open. The flow does not read the state after any other call. -/
 inductive Flow.CanFailIn (G : State → Prop) (why : Failure) : Flow → Prop
   | now : CanFailIn G why (.fail why)
-  | later {q w k} (s : State) (r : Reply) (good : G s) (rest : CanFailIn G why (k s r)) :
+  | later {q w k} (s : State) (r : Reply) (good : w ≠ none → G s) (rest : CanFailIn G why (k s r)) :
       CanFailIn G why (.call q w k)
 
 /-- The same for all states with values of the declared types. -/
@@ -1699,15 +1704,17 @@ theorem Trace.reaches {G : State → Prop} {why : Failure} {t : Trace} (h : t.fl
     obtain ⟨points,h⟩ := ih rfl
     exact ⟨points,.later s r typed h⟩
 
+theorem Flow.Fails.canFail {G : State → Prop} {why : Failure} {s : State} (good : G s) {f : Flow}
+    (h : f.Fails why) : f.CanFailIn G why := by
+  induction h with
+  | now => exact .now
+  | later _ ih => exact .later s .failed (fun _ => good) (ih _ _)
+
 /-- Every failure that `Permits` accepts can happen in this sense. -/
 theorem Flow.Permits.canFail {G : State → Prop} {why : Failure} {s : State} (good : G s) :
     ∀ {calls : List Exchange} {f : Flow}, f.Permits calls (.failure why) →
     (∀ x ∈ calls, G x.state) → f.CanFailIn G why := by
-  have sure : ∀ {g : Flow}, g.Fails why → g.CanFailIn G why := by
-    intro g h
-    induction h with
-    | now => exact .now
-    | later _ ih => exact .later s .failed good (ih _ _)
+  have sure : ∀ {g : Flow}, g.Fails why → g.CanFailIn G why := fun h => h.canFail good
   intro calls
   induction calls with
   | nil =>
@@ -1723,7 +1730,7 @@ theorem Flow.Permits.canFail {G : State → Prop} {why : Failure} {s : State} (g
     | succ n =>
       cases f <;> simp only [List.take_succ_cons,Flow.after,reduceCtorEq] at h
       split at h
-      · exact .later x.state x.reply (all x List.mem_cons_self)
+      · exact .later x.state x.reply (fun _ => all x List.mem_cons_self)
           (ih ⟨n,g,h,fails⟩ fun y hy => all y (List.mem_cons_of_mem _ hy))
       · cases h
 
@@ -1822,8 +1829,8 @@ theorem Spec.create_table (formed : p.formed = true) (fine : p.Knows true (first
   obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_known fine real mild good creation h
   refine ⟨_,List.mem_cons_self,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
   have := holds.cause
-  simp only [Bool.and_eq_true,bne_iff_ne,ne_eq]
-  constructor <;> intro e <;> rw [e] at this <;> exact this
+  generalize r.cause = cause at this
+  cases cause <;> first | rfl | exact this.elim
 
 theorem Spec.start_typed (formed : p.formed = true) : Typed p.tables State.empty := by
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
@@ -1901,7 +1908,7 @@ theorem Spec.Body.waits {first : Bool} (b : Body) : ∀ {f : Frame} {back : List
 /-- Another entry during a call is possible only if some method waits for an
     answer, and then every method lists it. -/
 theorem Spec.reentry_listed {l : Limits} {m : Method} (mem : m ∈ p.methods ++ p.receive.toList) {s : State} {args : List Nat}
-    (waits : (m.flow p false s c args).Waits) (m' : Method) : ∃ r ∈ m'.rows p l, r.cause = .reentry := by
+    (waits : (m.flow p false s c args).Waits) (m' : Method) : ∃ r ∈ m'.rows p l, ∃ lines, r.cause = .reentry lines := by
   have calls : m.body.calls = true := by
     refine Classical.byContradiction fun no => ?_
     have quiet : m.body.calls = false := by simpa using no
@@ -1918,7 +1925,8 @@ theorem Spec.reentry_listed {l : Limits} {m : Method} (mem : m ∈ p.methods ++ 
       · exact waits
       · exact m.body.waits quiet done (done []) waits
   have guarded : (p.methods ++ p.receive.toList).any (·.body.calls) = true := List.any_eq_true.mpr ⟨m,mem,calls⟩
-  exact ⟨⟨0,[],[],.reentry,.empty⟩,by simp only [Method.rows,guarded]; simp,rfl⟩
+  exact ⟨⟨0,[],[],.reentry _,.empty⟩,
+    by unfold Method.rows; simp only [guarded]; exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self),_,rfl⟩
 
 /- ## Static calls -/
 

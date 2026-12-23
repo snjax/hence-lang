@@ -36,6 +36,10 @@ class Node:
     line: int = 0
 
 
+# The word that closes a contract during its calls. No name in a source has a dot in front.
+LOCK = ".lock"
+
+
 @dataclass
 class Family:
     name: str

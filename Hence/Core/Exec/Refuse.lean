@@ -1,6 +1,7 @@
 import Hence.Core.Spec.Explained
 import Hence.Core.Exec.Build
 import Hence.Core.Exec.Commit
+import Hence.Core.Exec.Lock
 
 /-! Which of the listed reasons to revert can occur.
 
@@ -11,21 +12,22 @@ satisfies it, and the rows that are left still explain every failure. -/
 namespace Hence.Core
 open EVM
 namespace Spec
-variable {p : Core.Spec} {first : Bool} {c : Ctx} {h : Here} {t : Track} {Q : Point → Prop}
+variable {p : Core.Spec} {first : Bool} {c : Ctx} {h : Here} {t : Track} {G : State → Prop} {Q : Point → Prop}
 
-/-- Every failure of this run blames only points in `Q`. -/
-def Trace.Avoids (p : Core.Spec) (Q : Point → Prop) (r : Trace) : Prop :=
-  ∀ why points, r.Reaches p why points → ∀ pt ∈ points, Q pt
+/-- Every failure of this run blames only points in `Q`, if calls with an open window leave
+the contract in states from `G`. -/
+def Trace.Avoids (G : State → Prop) (Q : Point → Prop) (r : Trace) : Prop :=
+  ∀ why points, r.ReachesIn G why points → ∀ pt ∈ points, Q pt
 
-@[core_trace] theorem avoids_done (r : Outcome) : (Trace.done r).Avoids p Q ↔ True :=
+@[core_trace] theorem avoids_done (r : Outcome) : (Trace.done r).Avoids G Q ↔ True :=
   iff_true_intro fun _ _ h => nomatch h
-@[core_trace] theorem avoids_stuck : Trace.stuck.Avoids p Q ↔ True :=
+@[core_trace] theorem avoids_stuck : Trace.stuck.Avoids G Q ↔ True :=
   iff_true_intro fun _ _ h => nomatch h
 @[core_trace] theorem avoids_fail (why : Failure) (pts : List Point) :
-    (Trace.fail why pts).Avoids p Q ↔ ∀ pt ∈ pts, Q pt :=
+    (Trace.fail why pts).Avoids G Q ↔ ∀ pt ∈ pts, Q pt :=
   ⟨fun a => a _ _ .now,fun a _ _ h => by cases h; exact a⟩
 @[core_trace] theorem avoids_ite (q : Prop) [Decidable q] (a b : Trace) :
-    (if q then a else b).Avoids p Q ↔ (q → a.Avoids p Q) ∧ (¬ q → b.Avoids p Q) := by
+    (if q then a else b).Avoids G Q ↔ (q → a.Avoids G Q) ∧ (¬ q → b.Avoids G Q) := by
   split <;> simp_all
 
 def ended (vs : List Nat) (t : Track) : Commit → Trace
@@ -35,7 +37,7 @@ def ended (vs : List Nat) (t : Track) : Commit → Trace
 
 /-- Why the commit failed is not used. -/
 theorem avoids_ended {vs : List Nat} {k : Commit} (a : ∀ pt ∈ t.blame, Q pt) :
-    (ended vs t k).Avoids p Q := by
+    (ended vs t k).Avoids G Q := by
   cases k with
   | ok => exact (avoids_done _).mpr trivial
   | fail => exact (avoids_fail _ _).mpr a
@@ -109,8 +111,8 @@ variable {next : Track → Trace}
 
 /-- A choice goes on with every value that it can pick, and fails where there is none. -/
 @[core_trace] theorem avoids_choose (k : Choice) (test : Expr) :
-    ((Step.choose k test).trace p first c h t next).Avoids p Q ↔
-      (∀ n, k.Picks (fun n => test.eval t.state c (t.env ++ [n]) = some 1) n → (next (t.bind [n])).Avoids p Q) ∧
+    ((Step.choose k test).trace p first c h t next).Avoids G Q ↔
+      (∀ n, k.Picks (fun n => test.eval t.state c (t.env ++ [n]) = some 1) n → (next (t.bind [n])).Avoids G Q) ∧
       ((¬ ∃ n, k.Picks (fun n => test.eval t.state c (t.env ++ [n]) = some 1) n) →
         ¬ (k = .only ∧ ∃ n, test.eval t.state c (t.env ++ [n]) = some 1) → Q (h.point t.toFrame)) := by
   unfold Step.trace Expr.True; dsimp only
@@ -175,6 +177,170 @@ theorem Spread.at {n : Nat} {Q : List Nat → Prop} (h : Spread n Q) (as : List 
     | nil => cases len
     | cons a as => exact ih (h a) as (Nat.succ.inj len)
 
+theorem Spread.all {n : Nat} {Q : List Nat → Prop} (h : ∀ as, Q as) : Spread n Q := by
+  induction n generalizing Q with
+  | zero => exact h []
+  | succ n ih => exact fun a => ih fun as => h (a :: as)
+
+/-! ### Calls
+
+After any answer that the declaration allows the run goes on. Every other answer
+is a failure of this statement. -/
+
+theorem avoids_call {q : Request} {w : Option Window} {k : State → Reply → Trace} :
+    (Trace.call q w k).Avoids G Q ↔ ∀ s r, (w ≠ none → G s) → (k s r).Avoids G Q :=
+  ⟨fun a s r good _ _ h => a _ _ (.later s r good h),fun a _ _ h => by
+    cases h with | later s r good rest => exact a s r good _ _ rest⟩
+
+def answered (outs : List Slot) (pt : Point) (next : List Nat → Trace) : Reply → Trace
+  | .returned rs => if accepts outs rs then next rs else .fail .empty [{pt with reply := some (.returned rs)}]
+  | .failed => .fail .empty [{pt with reply := some .failed}]
+
+/-- A call during which every method is closed. -/
+def asked (q : Request) (outs : List Slot) (pt : Point) (next : List Nat → Trace) : Trace :=
+  .call q none fun _ => answered outs pt next
+
+/-- A call that leaves the methods `ms` open. The changes so far are committed before. -/
+def paused (k : Commit) (blame : List Point) (ms : List String) (q : Request) (outs : List Slot) (pt : Point)
+    (next : State → List Nat → Trace) : Trace :=
+  match k with
+  | .ok u => .call q (some ⟨u,ms⟩) fun s => answered outs pt (next s)
+  | .fail => .fail .empty blame
+  | .stuck => .stuck
+
+def paid (q : Request) (pt : Point) (next : Trace) : Trace :=
+  .call q none fun _ r => match r with
+    | .returned _ => next
+    | .failed => .fail .empty [{pt with reply := some .failed}]
+
+def born (q : Request) (pt : Point) (next : Nat → Trace) : Trace :=
+  .call q none fun _ r => match r with
+    | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next a else .fail .empty [{pt with reply := some r}]
+    | _ => .fail .empty [{pt with reply := some r}]
+
+/-- An answer blames the call or fits the declaration. -/
+theorem avoids_answered {outs : List Slot} {pt : Point} {next : List Nat → Trace} :
+    (∀ r, (answered outs pt next r).Avoids G Q) ↔ Q {pt with reply := some .failed} ∧
+      (∀ rs, ¬ accepts outs rs = true → Q {pt with reply := some (.returned rs)}) ∧
+      Spread (flat outs).length fun rs => accepts outs rs = true → (next rs).Avoids G Q := by
+  constructor
+  · intro a
+    refine ⟨(avoids_fail _ _).mp (a .failed) _ List.mem_cons_self,fun rs bad => ?_,?_⟩
+    · have := a (.returned rs)
+      unfold answered at this; dsimp only at this
+      rw [ite_eq_right bad] at this
+      exact (avoids_fail _ _).mp this _ List.mem_cons_self
+    · refine Spread.all fun rs ok => ?_
+      have := a (.returned rs)
+      unfold answered at this; dsimp only at this
+      rw [ite_eq_left ok] at this
+      exact this
+  · rintro ⟨failed,bad,good⟩ r
+    unfold answered
+    cases r with
+    | failed => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ failed
+    | returned rs =>
+      dsimp only
+      split
+      · next ok =>
+        have ok' := ok
+        unfold accepts at ok'
+        rw [Bool.and_eq_true,beq_iff_eq] at ok'
+        exact good.at rs ok'.1.symm ok
+      · next no => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ bad rs no
+
+@[core_trace] theorem avoids_asked {q : Request} {outs : List Slot} {pt : Point} {next : List Nat → Trace} :
+    (asked q outs pt next).Avoids G Q ↔ Q {pt with reply := some .failed} ∧
+      (∀ rs, ¬ accepts outs rs = true → Q {pt with reply := some (.returned rs)}) ∧
+      Spread (flat outs).length fun rs => accepts outs rs = true → (next rs).Avoids G Q :=
+  avoids_call.trans <| ⟨fun a => avoids_answered.mp fun r => a State.empty r nofun,fun a _ r _ => avoids_answered.mpr a r⟩
+
+theorem avoids_paused {k : Commit} {blame : List Point} {ms : List String} {q : Request} {outs : List Slot} {pt : Point}
+    {next : State → List Nat → Trace} (blames : ∀ pt ∈ blame, Q pt) (failed : Q {pt with reply := some .failed})
+    (bad : ∀ rs, ¬ accepts outs rs = true → Q {pt with reply := some (.returned rs)})
+    (good : ∀ s, G s → Spread (flat outs).length fun rs => accepts outs rs = true → (next s rs).Avoids G Q) :
+    (paused k blame ms q outs pt next).Avoids G Q := by
+  cases k with
+  | ok u => exact avoids_call.mpr fun s r here => avoids_answered.mpr ⟨failed,bad,good s (here nofun)⟩ r
+  | fail => exact (avoids_fail _ _).mpr blames
+  | stuck => exact avoids_stuck.mpr trivial
+
+@[core_trace] theorem avoids_paid {q : Request} {pt : Point} {next : Trace} :
+    (paid q pt next).Avoids G Q ↔ Q {pt with reply := some .failed} ∧ next.Avoids G Q := by
+  refine avoids_call.trans ⟨fun a => ⟨(avoids_fail _ _).mp (a State.empty .failed nofun) _ List.mem_cons_self,
+    a State.empty (.returned []) nofun⟩,fun a _ r _ => ?_⟩
+  cases r with
+  | failed => exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ a.1
+  | returned _ => exact a.2
+
+@[core_trace] theorem avoids_born {q : Request} {pt : Point} {next : Nat → Trace} :
+    (born q pt next).Avoids G Q ↔ (∀ r, (∀ a, a ≠ 0 ∧ a < 2^160 → r ≠ .returned [a]) → Q {pt with reply := some r}) ∧
+      ∀ a, a ≠ 0 ∧ a < 2^160 → (next a).Avoids G Q := by
+  refine avoids_call.trans ⟨fun h => ⟨fun r bad => ?_,fun a ok => ?_⟩,fun h _ r _ => ?_⟩
+  · have := h State.empty r nofun
+    split at this
+    · next a =>
+      rw [ite_eq_right fun ok => bad a ok rfl] at this
+      exact (avoids_fail _ _).mp this _ List.mem_cons_self
+    · exact (avoids_fail _ _).mp this _ List.mem_cons_self
+  · have := h State.empty (.returned [a]) nofun
+    dsimp only at this
+    rwa [ite_eq_left ok] at this
+  · split
+    · next a =>
+      split
+      · next ok => exact h.2 a ok
+      · next no =>
+        exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ h.1 _ fun b ok e => by cases e; exact no ok
+    · next other =>
+      exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ h.1 _ fun b _ e => other b e
+
+@[core_trace] theorem trace_call (target : Expr) (sig : Signature) (es : List Expr) (value : Expr) (trust : Trust)
+    (during : List String) : (Step.call target sig es value trust during).trace p first c h t next =
+      given (t.toFrame.eval c target) (.fail .empty [h.point t.toFrame]) fun a =>
+        given (t.toFrame.evalAll c es) (.fail .empty [h.point t.toFrame]) fun vs =>
+          given (t.toFrame.eval c value) (.fail .empty [h.point t.toFrame]) fun v =>
+            if accepts sig.inputs vs ∧ v < 2^256 then
+              if during = [] then asked (.call a v sig vs trust) sig.outputs (h.point t.toFrame) fun rs => next (t.bind rs)
+              else paused (commit p first t.state t.updates) t.blame during (.call a v sig vs trust) sig.outputs
+                (h.point t.toFrame) fun s rs => next (({t with state := s, updates := [], writes := []} : Track).bind rs)
+            else .fail .empty [h.point t.toFrame] := by
+  unfold Step.trace; dsimp only
+  cases t.toFrame.eval c target <;> cases t.toFrame.evalAll c es <;> cases t.toFrame.eval c value <;> try rfl
+  next a vs v =>
+  dsimp only [given]
+  by_cases ok : accepts sig.inputs vs = true ∧ v < 2^256
+  · rw [ite_eq_right (not_not_intro ok),ite_eq_left ok]
+    by_cases none_ : during = []
+    · rw [ite_eq_left none_,ite_eq_left none_]
+      unfold asked; congr 1
+    · rw [ite_eq_right none_,ite_eq_right none_]
+      unfold paused
+      cases commit p first t.state t.updates <;> rfl
+  · rw [ite_eq_left ok,ite_eq_right ok]
+
+@[core_trace] theorem trace_send (target value : Expr) : (Step.send target value).trace p first c h t next =
+    given (t.toFrame.eval c target) (.fail .empty [h.point t.toFrame]) fun a =>
+      given (t.toFrame.eval c value) (.fail .empty [h.point t.toFrame]) fun v =>
+        if 2^256 ≤ v then .fail .empty [h.point t.toFrame] else paid (.send a v) (h.point t.toFrame) (next t) := by
+  unfold Step.trace; dsimp only
+  cases t.toFrame.eval c target <;> cases t.toFrame.eval c value <;> rfl
+
+@[core_trace] theorem trace_create (name : String) (inputs : List Slot) (es : List Expr) (value : Expr) :
+    (Step.create name inputs es value).trace p first c h t next =
+      given (t.toFrame.evalAll c es) (.fail .empty [h.point t.toFrame]) fun vs =>
+        given (t.toFrame.eval c value) (.fail .empty [h.point t.toFrame]) fun v =>
+          if accepts inputs vs ∧ v < 2^256 then
+            born (.create name inputs vs v) (h.point t.toFrame) fun a => next (t.bind [a])
+          else .fail .empty [h.point t.toFrame] := by
+  unfold Step.trace; dsimp only
+  cases t.toFrame.evalAll c es <;> cases t.toFrame.eval c value <;> try rfl
+  next vs v =>
+  dsimp only [given]
+  by_cases ok : accepts inputs vs = true ∧ v < 2^256
+  · rw [ite_eq_right (not_not_intro ok),ite_eq_left ok]; rfl
+  · rw [ite_eq_left ok,ite_eq_right ok]
+
 /-- One solution, for reasons that the specification allows several of. -/
 theorem solution_is {us : List Update} {s t : State} (xs : List (String × List Nat))
     (cover : ∀ x ∈ touched us, x ∈ xs) (same : ∀ T k, (T,k) ∉ xs → t T k = s T k)
@@ -214,28 +380,43 @@ theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (t 
   rw [find] at this
   exact this
 
-/-- What is known before an entry: empty tables or a valid state. -/
-def Package.Begin (P : Package) (first : Bool) (s : Spec.State) : Prop :=
-  if first then s.Blank else P.Stored s ∧ Spec.Valid P.spec s
+/-- What is known before an entry: empty tables, or a valid state. It is within the limits if the method runs
+only while the contract rests. Nothing is said about the limits if a call can leave the method open. -/
+def Package.Begin (P : Package) (first : Bool) (m : Spec.Method) (s : Spec.State) : Prop :=
+  if first then s.Blank else
+    P.Stored s ∧ Spec.Valid P.spec s ∧ ((Exec.Way.method m).doors P = [0] → ∀ l ∈ P.limits, l.Holds s)
 
-theorem Package.Begin.blank {P : Package} {s : Spec.State} (h : P.Begin true s) : s.Blank := h
-theorem Package.Begin.stored {P : Package} {s : Spec.State} (h : P.Begin false s) : P.Stored s := h.1
-theorem Package.Begin.valid {P : Package} {s : Spec.State} (h : P.Begin false s) : Spec.Valid P.spec s := h.2
+section
+variable {P : Package} {m : Spec.Method} {s : Spec.State}
+theorem Package.Begin.blank (h : P.Begin true m s) : s.Blank := h
+theorem Package.Begin.stored (h : P.Begin false m s) : P.Stored s := h.1
+theorem Package.Begin.valid (h : P.Begin false m s) : Spec.Valid P.spec s := h.2.1
+theorem Package.Begin.limits (h : P.Begin false m s) (rests : (Exec.Way.method m).doors P = [0]) :
+    ∀ l ∈ P.limits, l.Holds s := h.2.2 rests
+end
+
+/-- What is known about the state when a call returns that left methods open. A
+constructor makes no calls. -/
+def Package.Between (P : Package) (first : Bool) (s : Spec.State) : Prop :=
+  Typed P.spec.tables s ∧ (first = false → P.Stored s ∧ Spec.Valid P.spec s)
+
+theorem Package.Between.stored {P : Package} {s : Spec.State} (h : P.Between false s) : P.Stored s := (h.2 rfl).1
+theorem Package.Between.valid {P : Package} {s : Spec.State} (h : P.Between false s) : Spec.Valid P.spec s := (h.2 rfl).2
 
 /-- No failure of this method satisfies the row. -/
 def Package.Never (P : Package) (first : Bool) (m : Spec.Method) (r : Spec.Revert) : Prop :=
-  ∀ s c args, P.Begin first s → c.Real → (m.trace P.spec first s c args).Avoids P.spec fun pt =>
+  ∀ s c args, P.Begin first m s → c.Real → (m.trace P.spec first s c args).Avoids (P.Between first) fun pt =>
     r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt
 
 theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : Spec.Revert} (n : Nat)
     (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
-    (all : ∀ s c, P.Begin first s → c.Real → Spread n fun args => accepts m.inputs args = true →
+    (all : ∀ s c, P.Begin first m s → c.Real → Spread n fun args => accepts m.inputs args = true →
       (c.value ≠ 0 → m.payable = true) →
       (m.body.trace P.spec first c ⟨m.line,[]⟩ {state := s, env := args}
-        (fun pt => ending P.spec first m.outputs [pt]) (ending P.spec first m.outputs [] [])).Avoids P.spec
+        (fun pt => ending P.spec first m.outputs [pt]) (ending P.spec first m.outputs [] [])).Avoids (P.Between first)
         fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) : P.Never first m r := by
   intro s c args start real
-  have zero : (Trace.fail .empty [(Here.mk 0 []).point {state := s, env := args}]).Avoids P.spec
+  have zero : (Trace.fail .empty [(Here.mk 0 []).point {state := s, env := args}]).Avoids (P.Between first)
       fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt :=
     (avoids_fail _ _).mpr fun pt mem e => absurd (by rw [e,List.mem_singleton.mp mem]; rfl) line
   unfold Method.trace
@@ -259,10 +440,11 @@ theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : 
 def keep (skip : List Nat) (rows : List Spec.Revert) : List Spec.Revert :=
   (rows.zipIdx.filter fun x => !skip.contains x.2).map (·.1)
 
-/-- The rows that are left explain every failure of the method. -/
+/-- The rows that are left explain every failure of the method, whatever other contracts
+answer and whichever open methods they enter meanwhile. -/
 def Package.Refuses (P : Package) (first : Bool) (m : Spec.Method) (rows : List Spec.Revert) : Prop :=
-  ∀ s c args why, P.Begin first s → c.Real → (m.flow P.spec first s c args).CanFail P.spec.tables why →
-    ∃ r ∈ rows, ∃ points, (m.trace P.spec first s c args).Reaches P.spec why points ∧
+  ∀ s c args why, P.Begin first m s → c.Real → (m.flow P.spec first s c args).CanFailIn (P.Between first) why →
+    ∃ r ∈ rows, ∃ points, (m.trace P.spec first s c args).ReachesIn (P.Between first) why points ∧
       ∃ pt ∈ points, r.Holds P.spec first c m args pt why
 
 theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : List Nat)
@@ -270,12 +452,15 @@ theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : L
     (never : ∀ i ∈ skip, ∀ r, (m.reverts P.spec)[i]? = some r → P.Never first m r) :
     P.Refuses first m (keep skip (m.reverts P.spec)) := by
   intro s c args why start real fails
-  have typed : Typed P.spec.tables s := by
+  have good : P.Between first s := by
     unfold Begin at start
     split at start
-    · exact start.typed zero
-    · exact start.2.1
-  obtain ⟨r,mem,points,reach,pt,at_,holds⟩ := Method.failure_listed real typed formed fails
+    · next yes => exact ⟨start.typed zero,fun no => absurd (yes.symm.trans no) nofun⟩
+    · exact ⟨start.2.1.1,fun _ => ⟨start.1,start.2.1⟩⟩
+  have fine : Fine P.spec first ⟨P.spec.declared,false⟩ (P.Between first) fun _ => True :=
+    ⟨fun h => h.1,fun h => .declared h.1,nofun⟩
+  obtain ⟨r,mem,points,reach,pt,at_,holds⟩ := Method.failure_known fine real (fun _ _ _ _ _ => trivial) good formed fails
+  have mem : r ∈ m.reverts P.spec := mem
   obtain ⟨i,lt,e⟩ := List.mem_iff_getElem.mp mem
   have here : (m.reverts P.spec)[i]? = some r := by rw [List.getElem?_eq_getElem lt,e]
   refine ⟨r,?_,points,reach,pt,at_,holds⟩

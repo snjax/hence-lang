@@ -1,0 +1,28 @@
+// VERIFIED
+// A call leaves one method open while the names are counted by another one, which is closed meanwhile.
+contract GuestList {
+  interface Guest { ring() }
+  endpoint Visitor using Guest
+
+  relation owner(address): address
+  state count, bumps: UInt
+
+  invariant bumps <= 1000
+
+  external claim(name: address) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    count += 1
+  }
+
+  external ring(visitor: Visitor) {
+    call visitor.ring() during (bump)
+  }
+
+  external bump() {
+    require bumps < 1000
+    bumps += 1
+  }
+
+  abi { view ownerOf = owner, claimed = count, bumpCount = bumps }
+}

@@ -358,28 +358,6 @@ theorem Low.stored (h : Stored p s) : Low (.stored p) s := by
 
 /- ## Open values -/
 
-mutual
-private theorem reads_eval (c : Ctx) (env : List Nat) : ∀ (e : Expr), (∀ T, e.reads T = true → s T = t T) →
-    e.eval s c env = e.eval t c env
-  | .lit _, _ | .var _, _ | .ctx _, _ => rfl
-  | .read T keys, h => by
-    simp only [Expr.reads,Bool.or_eq_true] at h
-    rw [Expr.eval,Expr.eval,readsAny_eval c env keys fun T' h' => h T' (.inr h'),h T (.inl (by simp))]
-  | .op _ x y, h => by
-    simp only [Expr.reads,Bool.or_eq_true] at h
-    rw [Expr.eval,Expr.eval,reads_eval c env x fun T h' => h T (.inl h'),reads_eval c env y fun T h' => h T (.inr h')]
-  | .ite x y z, h => by
-    simp only [Expr.reads,Bool.or_eq_true] at h
-    rw [Expr.eval,Expr.eval,reads_eval c env x fun T h' => h T (.inl (.inl h')),
-      reads_eval c env y fun T h' => h T (.inl (.inr h')),reads_eval c env z fun T h' => h T (.inr h')]
-private theorem readsAny_eval (c : Ctx) (env : List Nat) : ∀ (es : List Expr), (∀ T, readsAny T es = true → s T = t T) →
-    evalAll s c env es = evalAll t c env es
-  | [], _ => rfl
-  | e :: es, h => by
-    simp only [readsAny,Bool.or_eq_true] at h
-    rw [evalAll,evalAll,reads_eval c env e fun T h' => h T (.inl h'),readsAny_eval c env es fun T h' => h T (.inr h')]
-end
-
 /-- The open entry `k` takes whatever the smaller entries `g` leave of the sum. -/
 private theorem sum_refill {f g : List Nat → Nat} {n : Nat} {u : List (List Nat)} (k : List Nat)
     (cover : ∀ x, f x ≠ 0 → x ∈ u) (sum : ∀ ks : List (List Nat), ks.Nodup → u ⊆ ks → (ks.map f).sum = n)
