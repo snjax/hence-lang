@@ -136,7 +136,7 @@ def token(folder, verified, driver=core_suite.DRIVER):
     prices = token_references(abi)
     result = {}
     series = token_book.histories(init, runtime, abi, pinned, token_book.reference_tables(),
-                                  constructor_suffix=False, strict=False)
+                                  constructor_suffix=False, strict=None)
     for name, actor, history, costs, _, _ in series:
         with bench.chain.anvil() as rpc:
             bounds = exact_limits(rpc, actor, init + bytes.fromhex(bench.word(bench.SUPPLY)), runtime, history, gas)
