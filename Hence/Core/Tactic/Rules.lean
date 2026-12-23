@@ -540,6 +540,32 @@ theorem sub_part_small_top {m k a b : Nat} (word : 0 < m) (hb : b < k) (le : b �
   have := sub_part_small word hb le
   rwa [Nat.mod_eq_of_lt h] at this
 
+/-! Long division of a double word: the high word is reduced first. -/
+@[word_simp] theorem rest (x d : Nat) : x - x/d*d = x%d := by rw [Nat.mod_def,Nat.mul_comm]
+@[word_simp] theorem rest' (x d : Nat) : x - d*(x/d) = x%d := (Nat.mod_def x d).symm
+@[word_simp] theorem rest_high (x m d : Nat) : x/m - x/(m*d)*d = x/m%d := by rw [← Nat.div_div_eq_div_mul]; exact rest _ _
+@[word_simp] theorem rest_high' (x m d : Nat) : x/m - d*(x/(m*d)) = x/m%d := by rw [Nat.mul_comm d]; exact rest_high x m d
+
+private theorem long (x m d : Nat) : x = d*(m*(x/m/d)) + (m*(x/m%d) + x%m) := by
+  calc x = m*(x/m) + x%m := (Nat.div_add_mod x m).symm
+    _ = m*(d*(x/m/d) + x/m%d) + x%m := by rw [Nat.div_add_mod (x/m) d]
+    _ = _ := by rw [Nat.mul_add,Nat.mul_left_comm,Nat.add_assoc]
+
+@[word_simp] theorem long_div {x m d : Nat} (pos : 0 < m) : (m*(x/m%d) + x%m)/d = x/d%m := by
+  by_cases h : d = 0
+  · subst h; simp
+  have hd := Nat.pos_of_ne_zero h
+  conv => rhs; rw [long x m d]
+  rw [Nat.mul_add_div hd,Nat.mul_add_mod]
+  refine (Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul ?_)).symm
+  have a := Nat.mul_le_mul_left m (Nat.succ_le_of_lt (Nat.mod_lt (x/m) hd))
+  have b := Nat.mod_lt x pos
+  rw [Nat.mul_succ,Nat.mul_comm m d] at a
+  omega
+@[word_simp] theorem long_mod {x m d : Nat} : (m*(x/m%d) + x%m)%d = x%d := by
+  conv => rhs; rw [long x m d]
+  rw [Nat.mul_add_mod]
+
 theorem lt_flag {x : Nat} {p : Prop} [Decidable p] : (x < flag p) = (x = 0 ∧ p) := by
   unfold flag
   split <;> simp_all [Nat.lt_one_iff]
