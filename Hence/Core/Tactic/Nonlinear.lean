@@ -82,6 +82,23 @@ def root (n : Nat) : Nat := Id.run do
     if (r+2^i)*(r+2^i) ≤ n then r := r+2^i
   return r
 
+theorem zero_part {s k m r : Nat} (h : s = 0) (e : s = k*m + r) (pos : 0 < k) : m = 0 := by
+  rcases Nat.mul_eq_zero.mp (by omega : k*m = 0) with z | z
+  · omega
+  · exact z
+theorem zero_factor {a m : Nat} {Q : Prop} (rest : m = 0 → Q) (h : a*m = 0) : a = 0 ∨ Q :=
+  (Nat.mul_eq_zero.mp h).imp id rest
+theorem zero_multiple {k m r : Nat} (h : m = 0) (e : k = m*r) : k = 0 := by rw [e,h,Nat.zero_mul]
+
+/-- `m = 0 → x = 0 ∨ y = 0 ∨ ..` for a product `m` of the factors `x`, `y`, .. -/
+private def someFactor (as : Array Expr) : List Nat → Option (Expr × Expr)
+  | [] => none
+  | [i] => some (mkNatEq as[i]! (L 0),.lam `h (mkNatEq as[i]! (L 0)) (.bvar 0) .default)
+  | i :: l => do
+    let (q,pf) ← someFactor as l
+    let m := Mono.monomial as l
+    return (mkOr (mkNatEq as[i]! (L 0)) q,C ``zero_factor #[as[i]!,m,q,pf])
+
 /-- Cofactors of each atom in the monomials of a sum. -/
 private def cofactors (as : Array Expr) (p : Mono.P) : Array (Expr × Expr) := Id.run do
   let mut out := #[]
@@ -322,6 +339,30 @@ def consequences (level : Nat) : M (Array Expr) := do
       if let some (K,k) ← hi x then
         count := count+1
         out := out.push (C ``rearranged #[x,L K,a,b,k,h])
+  -- A sum is zero: then each of its products is, one of the factors, and what is a multiple of it.
+  let mut empty := 0
+  for f in ← useful do
+    let some (s,z) := eq? (← inferType f) | continue
+    unless lit? z == some 0 do continue
+    let (r,as) ← (Mono.reify s).run atoms
+    atoms := as
+    for (k,l) in r.norm do
+      if k = 0 || l.length < 2 || empty ≥ 12 then continue
+      let m := Mono.monomial atoms l
+      let rest := Mono.build atoms (r.norm.filter (·.2 != l))
+      let some e ← Mono.equal? s (mkNatAdd (mkNatMul (L k) m) rest) | continue
+      let zero := C ``zero_part #[s,L k,m,rest,f,e,C ``lit_lt #[L 0,L k,yes]]
+      let some (q,pf) := someFactor atoms l | continue
+      out := out.push (← mkExpectedTypeHint (mkApp pf zero).headBeta q)
+      empty := empty+1
+      for n in lists do
+        if empty ≥ 12 then break
+        let some c := without n l | continue
+        if c.isEmpty then continue
+        let (n,c) := (Mono.monomial atoms n,Mono.monomial atoms c)
+        let some e ← Mono.equal? n (mkNatMul m c) | continue
+        out := out.push (C ``zero_multiple #[n,m,c,zero,e])
+        empty := empty+1
   modify ({· with atoms := atoms})
   for m in monos.toArray do
     unless (bin? m ``HMul.hMul).isSome do continue
