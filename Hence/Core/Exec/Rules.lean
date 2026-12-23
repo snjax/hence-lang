@@ -113,21 +113,40 @@ theorem choice_none {k : Choice} {P : Nat → Prop} {next : Nat → Flow} (h : �
   simp only [Nat.mul_comm a,max_mul]
 @[core_flow] theorem min_le (b : Nat) (next : Nat → Flow) :
     choice .least (fun n => b ≤ n) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+/-- The quotient rounded up, in the form that needs no remainder. -/
+theorem ceil_pred {a b : Nat} (ha : a ≠ 0) (hb : b ≠ 0) :
+    Math.Rounding.ceil b a = 1 + (b - 1) / a := by
+  apply Nat.le_antisymm
+  · rw [Math.Rounding.ceil_le (by omega),Nat.add_mul,Nat.one_mul]
+    have e := Nat.div_add_mod (b-1) a
+    have r := Nat.mod_lt (b-1) (show 0 < a by omega)
+    rw [Nat.mul_comm] at e
+    omega
+  · have h := (Math.Rounding.ceil_le (n := b) (d := a) (k := Math.Rounding.ceil b a) (by omega)).mp
+      (Nat.le_refl _)
+    have pos : 0 < Math.Rounding.ceil b a := by
+      apply Nat.pos_of_ne_zero
+      intro z; rw [z] at h; omega
+    have : (b - 1) / a < Math.Rounding.ceil b a := by
+      rw [Nat.div_lt_iff_lt_mul (by omega)]; omega
+    omega
+
 @[core_flow] theorem min_mul (a b : Nat) (next : Nat → Flow) :
     choice .least (fun n => b ≤ n * a) next =
-      if a = 0 then (if b = 0 then next 0 else .fail .empty) else next (Hence.Core.Math.Rounding.ceil b a) := by
-  by_cases h : a = 0
-  · rw [ite_eq_left h]; subst h
-    by_cases e : b = 0
-    · rw [ite_eq_left e]
-      exact choice_eq ⟨by simp [e],fun _ _ => Nat.zero_le _⟩
-    · rw [ite_eq_right e]
+      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+  by_cases e : b = 0
+  · rw [ite_eq_left e]
+    exact choice_eq ⟨by simp [e],fun _ _ => Nat.zero_le _⟩
+  · rw [ite_eq_right e]
+    by_cases h : a = 0
+    · rw [ite_eq_left h]; subst h
       exact choice_none (fun n h => by have := h.1; simp at this; omega) (by decide)
-  · rw [ite_eq_right h]
-    exact choice_eq ⟨(Hence.Core.Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),fun m k => (Hence.Core.Math.Rounding.ceil_le (by omega)).mpr k⟩
+    · rw [ite_eq_right h,← ceil_pred h e]
+      exact choice_eq ⟨(Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),
+        fun m k => (Math.Rounding.ceil_le (by omega)).mpr k⟩
 @[core_flow] theorem min_mul' (a b : Nat) (next : Nat → Flow) :
     choice .least (fun n => b ≤ a * n) next =
-      if a = 0 then (if b = 0 then next 0 else .fail .empty) else next (Hence.Core.Math.Rounding.ceil b a) := by
+      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
   simp only [Nat.mul_comm a,min_mul]
 
 /-! ### Rules about every key -/
