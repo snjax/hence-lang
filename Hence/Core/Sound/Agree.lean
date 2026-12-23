@@ -17,7 +17,7 @@ variable [H : Hash] {P : Package} {asked : List Bytes} {me : Address} {j k entry
   {a b : Outcome} {f : Frame} {φ : Phase}
 
 /-- A static run changes no account. -/
-theorem Runs.still (run : Runs asked entry p a) (ro : p.env.readOnly = true) (ok : a.exit.success = true) :
+theorem Runs.still {ms : List Talk} (run : Runs asked entry p a ms) (ro : p.env.readOnly = true) (ok : a.exit.success = true) :
     a.pending.ledger = p.journal.ledger := by
   induction run with
   | @halt entry p e left act =>
@@ -26,7 +26,7 @@ theorem Runs.still (run : Runs asked entry p a) (ro : p.env.readOnly = true) (ok
   | next act _ _ ih =>
     have ⟨ro',same⟩ := still_next ro act
     exact (ih ro' ok).trans same
-  | @enter entry p t a b act child _ inner outer =>
+  | @enter entry p t a b _ _ act child _ inner outer =>
     have go := top_enter act
     have ⟨ro',same,after,paused,_⟩ := still_enter ro go
     refine (outer after ok).trans ?_
@@ -40,7 +40,7 @@ theorem Fair.of_run (go : step p = .enter t) (fit : Fit p) (sized : Sized p.jour
     (ran : Execution.run t.entry t.child = some b) (known : ∀ x ∈ hashed t.entry (start t.entry t.child), x ∈ asked)
     (rely : Rely me asked (P.rules asked me) f.gas) (routed : Routed me t.child) :
     Fair me (P.rules asked me) t b := by
-  have run := Runs.of_eval _ (Nat.lt_succ_self _) (run_eval ran) known
+  have ⟨_,run⟩ := Runs.of_eval _ (Nat.lt_succ_self _) (run_eval ran) known
   have sized' := enter_sized go sized
   have fin := run.ending (fit.enter go).start sized'
   refine ⟨fin.gas,fin.size,Nat.le_of_eq (supply_run ran),?_,?_,fun inv => rely cheap routed (fit.enter go) inv known ran,
