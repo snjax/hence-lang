@@ -28,6 +28,8 @@ structure Lowered where
   reads : List Read
   same : List (W × W)
   writes : List Row
+  /-- The tables of single words. -/
+  words : List String
   deriving Repr, DecidableEq
 
 def W.hashes : W → Bool
@@ -90,11 +92,18 @@ def Leaf.row : W × W → Except String Row
     | some (c,name) => .ok ⟨name,c.keys,v⟩
     | none => .error s!"pc {l.state.pc}: write outside the layout"
 
+/-- The tables that live in a slot of their own. -/
+def _root_.Hence.Core.Package.words : List String :=
+  P.places.filterMap fun (t,p) => match P.layout.entries[p.entry]? with
+    | some (.scalar slots) =>
+      if p.field < slots.length ∧ tableAt P ⟨p.entry,[],p.field⟩ = some t then some t else none
+    | _ => none
+
 def Leaf.lower : Except String Lowered := do
   let parts := (l.terms.flatMap W.parts).eraseDups
   let reads ← parts.mapM (l.read P)
   let writes ← l.state.writes.mapM (l.row P)
-  return ⟨reads.filterMap id,parts.filterMap (l.compare P),writes⟩
+  return ⟨reads.filterMap id,parts.filterMap (l.compare P),writes,P.words⟩
 end
 
 variable [H : Hash] {σ : Val} {P : Package} {l : Leaf} {s : Spec.State}
@@ -245,6 +254,7 @@ theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {ws : Writes} {r
 structure Lowered.Holds (L : Lowered) (σ : Val) (s : Spec.State) : Prop where
   reads : ∀ r ∈ L.reads, r.term.den σ = s r.table (r.keys.map (W.den σ))
   same : ∀ e ∈ L.same, e.1.den σ = e.2.den σ
+  small : ∀ t ∈ L.words, s t [] < modulus
 
 omit H in
 private theorem mapM_mem {α β : Type} {f : α → Except String β} {xs : List α} {ys : List β}
@@ -263,10 +273,34 @@ private theorem mapM_mem {α β : Type} {f : α → Except String β} {xs : List
     · obtain ⟨u,mu,hu⟩ := ih hs m
       exact ⟨u,List.mem_cons_of_mem _ mu,hu⟩
 
+theorem words_small (wf : P.layout.WellFormed) (h : l.Placed P σ s) {t : String} (m : t ∈ P.words) : s t [] < modulus := by
+  obtain ⟨⟨u,p⟩,_,e⟩ := List.mem_filterMap.mp m
+  dsimp only at e
+  split at e
+  · next slots at_ =>
+    split at e
+    · next ok =>
+      cases e
+      have cell := cells_at (σ := σ) ok.2 s
+      have valid : P.layout.Valid ⟨p.entry,[],p.field⟩ := ⟨_,at_,rfl,ok.1⟩
+      have here := h.stands.read valid (fun b hb => by
+        unfold Storage.Layout.preimage at hb
+        dsimp only at hb
+        rw [at_] at hb; cases hb)
+      have low := h.wf.store 0 _ (Storage.Layout.slot_lt wf valid)
+      change s t (([] : List W).map (W.den σ)) < _
+      rw [← cell]
+      exact here ▸ low
+    · cases e
+  · cases e
+
 theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
     (ok : l.lower P = .ok L) : L.Holds σ s ∧
       Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0))
         (P.cells (post σ L.writes s)) := by
+  have wf : P.layout.WellFormed := by
+    simp only [Package.sane,Bool.and_eq_true] at sane
+    exact sane.1.1
   unfold Leaf.lower at ok
   simp only [bind,Except.bind,pure,Except.pure] at ok
   split at ok
@@ -274,7 +308,7 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
   next reads hr =>
   split at ok <;> cases ok
   next rows hw =>
-  refine ⟨⟨fun r m => ?_,fun e m => ?_⟩,rows_stand sane h hw⟩
+  refine ⟨⟨fun r m => ?_,fun e m => ?_,fun t m => words_small wf h m⟩,rows_stand sane h hw⟩
   · simp only [List.mem_filterMap,id_eq,exists_eq_right] at m
     obtain ⟨t,_,ht⟩ := mapM_mem hr m
     unfold Leaf.read at ht
@@ -374,10 +408,9 @@ omit H in
 theorem Leaf.good_other (none : P.spec.receive = none) {w : Way}
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
-    (vc : (l.kind = .reverted ∧ l.data = []) ∨
-      ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → False) : l.Good P := by
+    (vc : l.kind = .reverted ∧ l.data = []) : l.Good P := by
   intro H σ s h
-  rcases vc with ⟨kind,data⟩ | bad
+  obtain ⟨kind,data⟩ := vc
   · have fails : P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data) = .fail .empty := by
       unfold Abi.input
       split
@@ -404,7 +437,10 @@ theorem Leaf.good_other (none : P.spec.receive = none) {w : Way}
     dsimp only
     rw [kind,data]
     exact ⟨.empty,fails,rfl⟩
-  · exact (bad σ h.wf h.path).elim
+
+omit H in
+theorem Leaf.good_void (void : l.Void) : l.Good P :=
+  fun σ _ h => (void σ h.wf h.path).elim
 
 end Exec
 end Hence.Core

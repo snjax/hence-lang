@@ -87,7 +87,7 @@ def false_rules(records, steps):
             assert rule in text
             file.write(text.replace(rule, wrong))
             file.flush()
-            refused = check([{**r, "spec": file.name, "files": [file.name]} for r in runs]).splitlines()[-1]
+            refused = check([{**r, "spec": file.name} for r in runs]).splitlines()[-1]
             try:
                 vault(steps, random.Random(1), file.name)
                 failures.append(f"the simulator accepts {wrong}")
@@ -104,8 +104,8 @@ def check(records):
     for r in records:
         if r["spec"] not in known:
             known.add(r["spec"])
-            lines.append({"spec": r["spec"], "files": r["files"]})
-        lines.append({k: v for k, v in r.items() if k != "files"})
+            lines.append({"spec": r["spec"], "file": r["spec"]})
+        lines.append(r)
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as file:
         file.write("\n".join(map(json.dumps, lines)))
         file.flush()

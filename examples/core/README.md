@@ -4,15 +4,19 @@
 |---|---|
 | `Exchange.hence` | One trade of a three-asset pool (milestone 3) |
 | `ThreePool.hence`, `CurveLP.hence` | The whole pool and its share token (milestone 4) |
-| `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory is read together with the exchange |
+| `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory imports the exchange |
+| `tokens/` | ERC-20 events and errors, and a token with a fixed supply, to be extended |
+| `migrated/` | Sources of the older engines, written by `scripts/core_migrate.py` |
 
-These files parse and pass the tests below. None of them is compiled or proved yet.
+These files parse and pass the tests below. None of them is compiled or proved yet. `FixedToken.hence`
+is valid only together with the constants that a token declares.
 
 ```
 lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts Hence.Core.Spec.Replay
 lake env lean --run scripts/core_spec.lean --reverts examples/core/Exchange.hence
 python3 tests/core/spec/compare_stable.py   # exact curve against the old integer arithmetic
 python3 tests/core/spec/test_pools.py       # random scenarios of all four contracts
+python3 tests/core/spec/test_migrate.py     # converted sources of the older engines
 python3 tests/core/spec/test_replay.py      # the runs of these scenarios against the Lean semantics
 ```
 
@@ -84,3 +88,16 @@ Other differences:
   the tokens taken by `addLiquidity`. In the random scenarios all prices were equal.
 * Large products do not make a method fail. The old contract failed on overflow.
 * The factory creates an exchange with a constructor. The old one deployed a proxy and called `setup`.
+
+## Sources of the older engines
+
+Of the 172 sources outside `core`, 87 are valid in Core as they are. `scripts/core_migrate.py` converts
+22 more, where only names change, for example `external pure` to `external view` and `formula` to
+`function`. It refuses the other 63 and says why:
+
+* `checked` methods fail when an intermediate result exceeds 256 bits. Core computes with exact
+  numbers, so the same formula would accept more inputs.
+* `storage` parameters, `via`, fields for a list of addresses and `deploy` have another form in Core,
+  which an author has to choose.
+* Deployments, fragments and the historical sources with old library contracts are not contracts of
+  their own. Curve and Uniswap are written for Core in this folder.
