@@ -71,13 +71,19 @@ def allWithin (ts : List String) : List Expr → Bool
   | e :: es => e.within ts && allWithin ts es
 end
 
+/-- The rule depends on these tables only. -/
+def Rule.within (ts : List String) : Rule → Bool
+  | .holds e | .every _ e => e.within ts
+  | .sum t e => ts.contains t && e.within ts
+  | .grows x y => x.within ts && y.within ts
+
 /-- Conditions on the lines, all of them computed. -/
 def Upgrade.orderly (u : Upgrade) (keep : List String) : Bool :=
   let olds := u.old.tables.map (·.name)
   let targets := (u.writes keep).map (·.1)
   decide targets.Nodup && targets.contains seat && olds.contains seat && decide (u.fields.map (·.1)).Nodup &&
     ((u.move keep).tables.all fun t => !targets.contains t.name || t.value == .uint) &&
-    ((u.fresh keep).all fun t => !olds.contains t) &&
+    ((u.fresh keep).all fun t => !olds.contains t) && (u.old.invariants.all fun i => i.rule.within olds) &&
     u.fields.all fun l => match l.2 with
       | .table t => olds.contains t && !targets.contains t
       | .value e => e.within olds && (e != .read (placeOf keep l) [] || !targets.contains (placeOf keep l))
@@ -104,6 +110,27 @@ theorem evalAll_within (same : ∀ t ∈ ts, s t = s' t) : ∀ es : List Expr, a
     simp only [allWithin,Bool.and_eq_true] at h
     rw [evalAll,evalAll,e.eval_within same h.1,evalAll_within same es h.2]
 end
+
+theorem Rule.holds_within (same : ∀ t ∈ ts, s t = s' t) {r : Rule} (inside : r.within ts = true) (h : r.Holds s) :
+    r.Holds s' := by
+  cases r with
+  | holds e =>
+    have := e.eval_within (c := nobody) (c' := nobody) (env := []) (env' := []) same inside
+    simpa only [Rule.Holds,Expr.True,this] using h
+  | every tys e =>
+    intro keys fit
+    have := e.eval_within (c := nobody) (c' := nobody) (env := keys) (env' := keys) same inside
+    have h := h keys fit
+    simpa only [Expr.True,this] using h
+  | sum t e =>
+    simp only [Rule.within,Bool.and_eq_true,List.contains_iff_mem] at inside
+    have := e.eval_within (c := nobody) (c' := nobody) (env := []) (env' := []) same inside.2
+    obtain ⟨n,total,all⟩ := h
+    refine ⟨n,this ▸ total,?_⟩
+    unfold Total at all ⊢
+    rw [← same t inside.1]
+    exact all
+  | grows => trivial
 
 /-- The updates of a list of writes. -/
 def settings (s : State) (ws : List (String × Expr)) : List Update :=
@@ -199,6 +226,7 @@ structure Upgrade.Orderly (u : Upgrade) (keep : List String) : Prop where
   names : (u.fields.map (·.1)).Nodup
   plain : ∀ t ∈ (u.move keep).tables, t.name ∈ (u.writes keep).map (·.1) → t.value = .uint
   apart : ∀ t ∈ u.fresh keep, t ∉ u.old.tables.map (·.name)
+  rules : ∀ i ∈ u.old.invariants, i.rule.within (u.old.tables.map (·.name)) = true
   tables : ∀ x t, (x,.table t) ∈ u.fields → t ∈ u.old.tables.map (·.name) ∧ t ∉ (u.writes keep).map (·.1)
   values : ∀ x e, (x,.value e) ∈ u.fields → e.within (u.old.tables.map (·.name)) = true ∧
     (e = .read (placeOf keep (x,.value e)) [] → placeOf keep (x,.value e) ∉ (u.writes keep).map (·.1))
@@ -206,8 +234,8 @@ structure Upgrade.Orderly (u : Upgrade) (keep : List String) : Prop where
 theorem Upgrade.orderly_sound {u : Upgrade} {keep : List String} (h : u.orderly keep = true) : u.Orderly keep := by
   simp only [Upgrade.orderly,Bool.and_eq_true,decide_eq_true_eq,List.contains_iff_mem,List.all_eq_true,Bool.or_eq_true,
     Bool.not_eq_true',beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,e⟩,f⟩,g⟩ := h
-  refine ⟨a,b,c,d,fun t m w => (e t m).resolve_left fun n => ?_,fun t m w => ?_,fun x t m => ?_,fun x v m => ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,e⟩,f⟩,r⟩,g⟩ := h
+  refine ⟨a,b,c,d,fun t m w => (e t m).resolve_left fun n => ?_,fun t m w => ?_,r,fun x t m => ?_,fun x v m => ?_⟩
   · exact absurd (List.contains_iff_mem.mpr w) (by rw [n]; decide)
   · exact absurd (List.contains_iff_mem.mpr w) (by rw [f t m]; decide)
   · have := g _ m
@@ -227,6 +255,16 @@ theorem writes_of {u : Upgrade} {keep : List String} {w : String × Expr} (m : w
     split at h
     · cases h
     · next ne => cases h; exact ⟨x,ml,rfl,ne⟩
+
+theorem lookup_mem {α : Type} {x : String} {c : α} {fs : List (String × α)} (h : fs.lookup x = some c) : (x,c) ∈ fs := by
+  induction fs with
+  | nil => cases h
+  | cons l fs ih =>
+    obtain ⟨y,d⟩ := l
+    rw [List.lookup_cons] at h
+    cases e : x == y with
+    | true => rw [e] at h; cases beq_iff_eq.mp e; cases h; exact List.mem_cons_self
+    | false => rw [e] at h; exact List.mem_cons_of_mem _ (ih h)
 
 /-- The state of the changed storage, where `s` stands for the storage before. The new places held anything. -/
 def Upgrade.moved (u : Upgrade) (keep : List String) (s : State) : State := s.update (settings s (u.writes keep))
@@ -248,16 +286,7 @@ theorem Upgrade.moved_state {u : Upgrade} {keep : List String} (O : u.Orderly ke
       | true => rw [e] at h; cases beq_iff_eq.mp e; cases h; exact ⟨c,rfl,rfl⟩
       | false => rw [e] at h; exact ih h
   obtain ⟨c,hc,rfl⟩ := find
-  have mem : (x,c) ∈ u.fields := by
-    generalize u.fields = fs at hc ⊢
-    induction fs with
-    | nil => cases hc
-    | cons l fs ih =>
-      obtain ⟨y,d⟩ := l
-      rw [List.lookup_cons] at hc
-      cases e : x == y with
-      | true => rw [e] at hc; cases beq_iff_eq.mp e; cases hc; exact List.mem_cons_self
-      | false => rw [e] at hc; exact List.mem_cons_of_mem _ (ih hc)
+  have mem : (x,c) ∈ u.fields := lookup_mem hc
   unfold Upgrade.state Upgrade.moved
   rw [hc]
   cases c with
@@ -274,6 +303,32 @@ theorem Upgrade.moved_state {u : Upgrade} {keep : List String} (O : u.Orderly ke
     · have w : (placeOf keep (x,.value e),e) ∈ u.writes keep :=
         List.mem_filterMap.mpr ⟨_,mem,ite_eq_right same⟩
       exact (update_mine O.once w s).symm
+
+/-- What the old tables become does not depend on anything else in the storage. -/
+theorem Upgrade.state_within {u : Upgrade} {keep : List String} (O : u.Orderly keep)
+    (same : ∀ t ∈ u.old.tables.map (·.name), s t = s' t) : u.state s = u.state s' := by
+  funext x ks
+  unfold Upgrade.state
+  cases h : u.fields.lookup x with
+  | none => rfl
+  | some c =>
+    have mem : (x,c) ∈ u.fields := lookup_mem h
+    cases c with
+    | table t => dsimp only; rw [same t (O.tables x t mem).1]
+    | value e =>
+      dsimp only
+      rw [e.eval_within (c := nobody) (c' := nobody) (env := []) (env' := []) same (O.values x e mem).1]
+
+/-- The changing method starts in a valid state, if the version before left one. -/
+theorem Upgrade.move_valid {u : Upgrade} {keep : List String} (O : u.Orderly keep)
+    (same : ∀ t ∈ u.old.tables.map (·.name), s t = s' t) (valid : Valid u.old s) : Valid (u.move keep) s' := by
+  refine ⟨fun t m ks => ?_,fun i m => ?_⟩
+  · rcases List.mem_append.mp m with m | m
+    · rw [← same t.name (List.mem_map_of_mem m)]; exact valid.1 t m ks
+    · obtain ⟨x,_,rfl⟩ := List.mem_map.mp m
+      rfl
+  · have m := (List.mem_filter.mp m).1
+    exact Rule.holds_within same (O.rules i m) (valid.2 i m)
 
 /-- One call of the method that changes the storage. It asks only that the version before has given up its place. -/
 theorem Upgrade.move_flow {u : Upgrade} {keep : List String} (O : u.Orderly keep) {s : State} {c : Ctx} {x : Nat}

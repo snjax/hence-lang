@@ -1,4 +1,4 @@
-import Hence.Core.Sound.Hosted
+import Hence.Core.Sound.Stages
 import Hence.Core.Sound.Prologue
 import Hence.Core.Exec.Package
 import Hence.Core.Spec.Host
