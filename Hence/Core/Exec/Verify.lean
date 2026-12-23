@@ -308,6 +308,55 @@ private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes)
       (← `(Package.checkInit_sound $(global (name ++ `checked))
         $(← each (names.map fun n => ⟨global n⟩))))
 
+/-- Reasons that a proof may exclude. The others come from outside the contract. -/
+private def implicit : Spec.Cause → Bool
+  | .arguments | .ether | .static | .reentry | .call .. | .send _ | .create _ => false
+  | _ => true
+
+/-- Proves which of the listed reasons cannot occur. A reason that resists stays
+in the list, so nothing is owed here. -/
+private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
+  let homes := s.P.places.filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
+  let revert := Expr.const ``Spec.Revert []
+  let mut skips : List (List Nat) := []
+  let mut lits : Array Expr := #[]
+  let mut proofs : Array Term := #[]
+  for ((first,m),i) in s.P.entries.zipIdx do
+    -- the methods come after the two ways without one
+    let method := s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
+    let E := if first then .app (.const ``Spec.creation []) s.spec else .const method []
+    let mut skip := []
+    let mut mine : Array Expr := #[]
+    let mut here : Array Term := #[]
+    for (r,j) in (m.reverts s.P.spec).zipIdx do
+      unless implicit r.cause do continue
+      let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
+      let row := name ++ Name.mkSimple s!"row_{i}_{j}"
+      let saved ← getEnv
+      let start ← IO.monoMsNow
+      try
+        let R ← define row revert (toExpr r)
+        budget <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
+          package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
+          method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
+          first := first, homes := homes} row
+        skip := skip ++ [j]
+        mine := mine.push R
+        here := here.push ⟨global never_⟩
+        trace[Hence.core] "{m.canonical}: line {r.line}, {r.cause.kind} never occurs, {(← IO.monoMsNow) - start} ms"
+      catch e =>
+        setEnv saved
+        trace[Hence.core] "{m.canonical}: line {r.line}, {r.cause.kind} stays, {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
+    skips := skips ++ [skip]
+    lits := lits.push (← mkListLit revert mine.toList)
+    proofs := proofs.push (← each here)
+  let rows ← define (name ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
+    (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
+  prove (name ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])
+    (.const ``Bool.true [])) (← `(by native_decide))
+  prove name (← mkAppM ``Package.Reasons #[s.package,toExpr skips])
+    (← `(Package.reasons $(global (name ++ `checked)) $(← each proofs)))
+
 /-- `core_runtime c for p` proves `c : p.Runtime`. Every path that stays open is
 reported with its method, program counter and assumptions. -/
 elab "core_runtime " name:ident " for " pkg:ident : command => liftTermElabM <| budget do
@@ -337,6 +386,7 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
       (← `(by native_decide))
     prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
       (← `(by native_decide))
+    s.explain (root ++ `reasons)
     prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
       (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
         Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
