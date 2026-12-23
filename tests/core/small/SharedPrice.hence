@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // The price formula of a market in three places. Its division over two words belongs in one function.
 contract SharedPrice {
   state a, b: UInt
