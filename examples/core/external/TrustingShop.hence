@@ -2,6 +2,7 @@ import "Shop.hence"
 
 // Whoever deploys the shop accepts one assumption: the price is never zero.
 contract TrustingShop extends Shop {
+  assumption PositivePrice of Feed { price() > 0 }
   endpoint Source using Feed assumed PositivePrice
   state feed: Source
 

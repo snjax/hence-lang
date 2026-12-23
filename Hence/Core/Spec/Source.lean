@@ -43,7 +43,7 @@ private def named : Decl → List String
 
 private def trustOf : Option (String × String) → Trust
   | none => .abi
-  | some ("assumed",x) => .assumed x
+  | some ("assumed",x) => .assumed x (.lit 1)
   | some (_,x) => .certified x
 
 /-- Names of types may be used before their declaration. -/
@@ -72,7 +72,7 @@ def types (rows : List (Nat × Decl)) : M Globals := do
         let (inputs,ins) ← g.signature h.params
         let (outputs,outs) ← g.signature ((h.outputs.getD []).map fun t => {type := some t})
         let (inputs,outputs) ← g.travels true s!"{name}.{h.name}" inputs outputs
-        return PeerMethod.mk ⟨h.name,inputs,outputs,h.view,h.payable⟩ ins outs
+        return {sig := ⟨h.name,inputs,outputs,h.view,h.payable⟩, inputs := ins, outputs := outs}
       interfaces := (name,ms) :: interfaces
   let link (p : Peer) : M (List PeerMethod × Trust) := do
     let some ms := interfaces.lookup p.interface | throw s!"unknown interface {p.interface}"
@@ -83,7 +83,7 @@ def types (rows : List (Nat × Decl)) : M Globals := do
     | .endpoint name p => linked := (name,← locate line (link p)) :: linked
     | .entity name _ (some p) _ => linked := (name,← locate line (link p)) :: linked
     | _ => pure ()
-  return {g with types := g.types.map fun (name,t) => (name,{t with peer := linked.lookup name})}
+  return {g with interfaces, types := g.types.map fun (name,t) => (name,{t with peer := linked.lookup name})}
 
 structure Built where
   g : Globals
@@ -163,6 +163,82 @@ private def conditions (g : Globals) (sc : Scope) : Nat → Term → M (List Exp
       conditions g (← sc.bind g k (value (.index set) (.lit i))) n p
     return rows.flatten
   | _, t => do return [← (← g.expr sc t).bool]
+
+/- ## Assumptions -/
+
+/-- Replaces the calls of `f(x, y)` in a condition by the name of the answer. All of them have to be the same. -/
+private def asks (methods : List String) (seen : Option (String × List String)) :
+    Nat → Term → M (Term × Option (String × List String))
+  | 0, _ => throw "expression is nested too deeply"
+  | n+1, t => do
+    let two (make : Term → Term → Term) (a b : Term) := do
+      let (a,seen) ← asks methods seen n a
+      let (b,seen) ← asks methods seen n b
+      return (make a b,seen)
+    match t with
+    | .app f args =>
+      if !methods.contains f then
+        let (args,seen) ← args.foldlM (init := ([],seen)) fun (done,seen) a => do
+          let (a,seen) ← asks methods seen n a
+          return (done ++ [a],seen)
+        return (.app f args,seen)
+      let names ← args.mapM fun | .name x => pure x | _ => throw s!"write names for the arguments of {f}"
+      if seen.any (· != (f,names)) then throw "one condition of an assumption speaks about one answer"
+      return (.name "the answer",some (f,names))
+    | .field t x => do let (t,seen) ← asks methods seen n t; return (.field t x,seen)
+    | .not t => do let (t,seen) ← asks methods seen n t; return (.not t,seen)
+    | .over how x set t => do let (t,seen) ← asks methods seen n t; return (.over how x set t,seen)
+    | .at a b => two .at a b
+    | .bin op a b => two (.bin op) a b
+    | .ite c a b => do
+      let (c,seen) ← asks methods seen n c
+      let (a,seen) ← asks methods seen n a
+      let (b,seen) ← asks methods seen n b
+      return (.ite c a b,seen)
+    | t => return (t,seen)
+
+/-- The laws of an assumption for each method that it mentions. -/
+private def laws (g : Globals) (name interface : String) (ts : List Term) : M (List (PeerMethod × Expr)) := do
+  let some methods := g.interfaces.lookup interface | throw s!"unknown interface {interface}"
+  let rows ← ts.flatMapM fun t => do
+    let (t,some (f,names)) ← asks (methods.map (·.sig.name)) none fuel t
+      | throw s!"a condition of an assumption speaks about an answer of {interface}"
+    let some m := methods.find? fun m => m.sig.name == f && m.inputs.length == names.length
+      | throw s!"{interface} has no method {f} with {names.length} arguments"
+    let [_] := m.outputs | throw s!"{f} does not return one value"
+    let (vs,sc) ← g.fresh {} (m.inputs ++ m.outputs)
+    let mut scope := sc
+    for (x,v) in (names ++ ["the answer"]).zip vs do scope ← scope.bind g x v
+    let es ← conditions g scope fuel t
+    unless es.all (·.about sc.depth) do throw "an assumption speaks only about the arguments and the answer of one call"
+    return es.map (m,·)
+  let mut out : List (PeerMethod × Expr) := []
+  for (m,e) in rows do
+    out := match out.find? (·.1.sig == m.sig) with
+      | none => out ++ [(m,e)]
+      | some _ => out.map fun (m',e') => (m',if m'.sig == m.sig then .and e' e else e')
+  for (m,law) in out do
+    if let .error args := example? m.sig law then
+      throw s!"no answer of {m.sig.name}({String.intercalate ", " (args.map toString)}) was found that obeys {name}"
+  return out
+
+/-- Attach the laws to the endpoints that assume them. -/
+def assume (rows : List (Nat × Decl)) (g : Globals) : M Globals := do
+  let known ← rows.filterMapM fun
+    | (line,.assumption name i ts) => locate line do return some (name,i,← laws g name i ts)
+    | _ => pure none
+  let mut g := g
+  for (line,d) in rows do
+    let (type,p) ← match d with
+      | .endpoint type p | .entity type _ (some p) _ => pure (type,p)
+      | _ => continue
+    let some ("assumed",name) := p.trust | continue
+    let some (_,_,laws) := known.find? fun (x,i,_) => x == name && i == p.interface
+      | throw s!"line {line}: there is no assumption {name} of {p.interface}"
+    let give (m : PeerMethod) := {m with law := (laws.find? (·.1.sig == m.sig)).elim (.lit 1) (·.2)}
+    g := {g with types := g.types.map fun (x,t) =>
+      (x,if x == type then {t with peer := t.peer.map fun (ms,trust) => (ms.map give,trust)} else t)}
+  return g
 
 def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   let closed (e : Expr) : M Expr :=
@@ -293,9 +369,11 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   unique "event" (rows.filterMap fun | (l,.event x _) => some (l,x) | _ => none)
   unique "error" (rows.filterMap fun | (l,.error x _) => some (l,x) | _ => none)
   unique "interface" (rows.filterMap fun | (l,.interface x _) => some (l,x) | _ => none)
+  unique "assumption" (rows.filterMap fun | (l,.assumption x ..) => some (l,x) | _ => none)
   let mut b : Built := {g := {← types rows with creations := ← creations all c.name}}
   -- Constants and state are visible in every definition, wherever they are declared.
   for (line,d) in rows do b ← locate line (declare b d)
+  b := {b with g := ← assume rows b.g}
   let invariants ← rows.flatMapM fun
     | (line,.invariant law) => locate line do return (← invariant b law).map (⟨line,·⟩)
     | _ => pure []

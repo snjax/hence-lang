@@ -102,6 +102,8 @@ inductive Decl where
   | const (x : String) (set : Option String) (value : Term)
   | enum (name : String) (members : List String)
   | interface (name : String) (methods : List Head)
+  /-- Conditions on single answers of the methods of an interface. -/
+  | assumption (name interface : String) (laws : List Term)
   | endpoint (name : String) (peer : Peer)
   | entity (name : String) (key : Param) (peer : Option Peer) (fields : List Param)
   | relation (name : String) (keys : List Type') (value : Option Type') (fields : List Param)
@@ -124,7 +126,7 @@ structure Contract where
   name : String
   base : Option (String × List String) := none
   decls : List (Nat × Decl)
-  /-- Interfaces declared outside of all contracts. -/
+  /-- Interfaces and assumptions declared outside of all contracts. -/
   shared : List (Nat × Decl) := []
   deriving Repr, Inhabited
 
@@ -627,6 +629,10 @@ def declaration : P Decl := do
   | "interface" =>
     let name ← ident
     return .interface name (← braces do let _ ← accept "external"; head true)
+  | "assumption" =>
+    let name ← ident
+    expect "of"
+    return .assumption name (← ident) (← braces expression)
   | "endpoint" =>
     let name ← ident
     expect "using"
@@ -704,7 +710,7 @@ private def topLevel : Nat → P (List (Nat × Decl) × List Contract)
   | 0 => error "too many contracts"
   | n+1 => do
     if (← get).isEmpty then return ([],[])
-    if ← sees "interface" then
+    if (← sees "interface") || (← sees "assumption") then
       let d := (← here,← declaration)
       let (ds,cs) ← topLevel n
       return (d :: ds,cs)

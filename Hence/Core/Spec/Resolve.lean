@@ -1,6 +1,7 @@
 import Hence.Core.Spec.Syntax
 import Hence.Core.Spec.Parse
 import Hence.Core.Spec.Check
+import Hence.Core.Spec.Assume
 
 /-!
 From the surface tree to a specification. Names get their declarations, finite
@@ -46,6 +47,8 @@ structure PeerMethod where
   sig : Signature
   inputs : List Shape
   outputs : List Shape
+  /-- What the endpoint is assumed to answer. -/
+  law : Expr := .lit 1
 
 structure NamedType where
   /-- How a member is represented. -/
@@ -63,6 +66,7 @@ structure TableInfo extends Shape where
 structure Globals where
   enums : List (String × List String) := []
   types : List (String × NamedType) := []
+  interfaces : List (String × List PeerMethod) := []
   consts : List (String × Val) := []
   tables : List (String × TableInfo) := []
   events : List (String × List Shape) := []
@@ -542,6 +546,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
         | some t => do (← g.expr sc t).nat
         | none => pure (.lit 0)
       let (vs,next) ← g.fresh sc p.outputs
+      let trust := match trust with | .assumed x _ => .assumed x p.law | t => t
       return (.step line (labels names vs) (.call (← target.one) p.sig es pay trust during),next,vs,true)
     | .create name args payment =>
       if m.view then throw "a view cannot create a contract"
