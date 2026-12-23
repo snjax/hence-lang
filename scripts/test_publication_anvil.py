@@ -1,17 +1,18 @@
 """Local Cancun integration checks for fresh proof packages. No public RPC."""
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bench"))
+import toolchain
 sys.path.insert(0, str(ROOT / "experiment/erc20"))
 import chain
 
 OBSERVER = """
-pragma solidity ^0.8.24;
+pragma solidity ^0.9.0;
 interface Pair {
     function left() external view returns (uint256);
     function right() external view returns (uint256);
@@ -85,6 +86,14 @@ contract Observer {
         outcomes = 4 + (seen ? 1 : 0) + (changed ? 2 : 0);
         return true;
     }
+    function checkSelf(address client) external {
+        (bool ok,) = client.call(abi.encodeWithSignature("refresh()"));
+        require(ok);
+        (ok,) = client.call(abi.encodeWithSignature("resync()"));
+        require(!ok);
+        (ok,) = client.call(abi.encodeWithSignature("refresh()"));
+        require(ok);
+    }
     function zeroTransfer(address token) external {
         (bool ok, bytes memory word) = token.call(abi.encodeWithSignature("transfer(address,uint256)", address(this), 0));
         require(ok && abi.decode(word, (bool)));
@@ -115,8 +124,17 @@ contract Observer {
 """
 
 
+def pin_tools():
+    if not __debug__:
+        raise SystemExit("Publication checks require Python assertions")
+    toolchain.activate(("solc", "anvil"))
+    for tool in ("solc", "anvil"):
+        if shutil.which(tool) != str(toolchain.BIN / tool):
+            raise RuntimeError(f"Pinned {tool} is not executable")
+
+
 def compile_observer():
-    solc = os.environ.get("SOLC") or shutil.which("solc") or Path.home()/".svm/0.8.36/solc-0.8.36"
+    solc = toolchain.BIN / "solc"
     cmd = [solc, "--evm-version", "cancun", "--combined-json", "bin", "-"]
     result = json.loads(subprocess.check_output(cmd, text=True, input=OBSERVER, stderr=subprocess.PIPE))
     return result["contracts"]["<stdin>:Observer"]["bin"]
@@ -135,11 +153,47 @@ def opcodes(raw):
         i += 1 + (op-95 if 96 <= op <= 127 else 0)
 
 
+def check_self_reads(rpc, receipt, account):
+    # Verify the actual nested frames. A revert in the dispatcher before the
+    # intended self-call, or a call to another address, must not pass this test.
+    assert receipt["status"] == "0x1" and not receipt["logs"]
+    trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+    expected = [("refresh", "source", True), ("resync", "stored", False), ("refresh", "source", True)]
+    for call, (action, getter, ok) in zip(trace["calls"], expected, strict=True):
+        assert call["type"] == "CALL" and call["to"] == account
+        assert call["input"] == rpc.keccak((action + "()").encode())[:10]
+        child, = call["calls"]
+        assert child["type"] == "STATICCALL" and child["from"] == child["to"] == account
+        assert child["input"] == rpc.keccak((getter + "()").encode())[:10]
+        assert not child.get("calls")
+        assert child.get("error") == call.get("error") == (None if ok else "execution reverted")
+        assert child.get("output", "0x") == (f"0x{int(account, 16):064x}" if ok else "0x")
+        assert call.get("output", "0x") == "0x"
+
+
+def check_self_writes(rpc, base, account, invoke, read):
+    assert read(account, "confirmation") == 0
+    for n in (1, 0, 2, 1):
+        receipt = rpc.send(base | invoke(account, "publish(uint256)", n))
+        trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
+        child, = trace["calls"]
+        assert child["type"] == "CALL" and child["from"] == child["to"] == account
+        assert child["input"] == rpc.keccak(b"confirmation()")[:10]
+        assert not child.get("calls") and not child.get("error")
+        # The nested getter sees the pending publication even on a rollback.
+        assert child["output"] == f"0x{n:064x}"
+        assert receipt["status"] == hex(int(n == 1)) and not receipt["logs"]
+        assert trace.get("error") == (None if n == 1 else "execution reverted")
+        assert read(account, "confirmation") == 1
+    print("Self-call saw the published word. False and malformed replies rolled it back.")
+
+
 def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None,
-             cache=None, pay=None, guard_cache=None):
+             cache=None, pay=None, guard_cache=None, self_cache=None, self_publish=None):
+    pin_tools()
     with chain.anvil() as rpc:
         alice = rpc.call("eth_accounts")[0]
-        base = {"from": alice, "gas": hex(2000000)}
+        base = {"from": alice, "gas": hex(3000000)}
 
         def deploy(code):
             receipt = rpc.send(base | {"data": "0x"+code})
@@ -164,6 +218,19 @@ def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None,
             assert rpc.call("eth_getCode", address, "latest") == "0x"+runtime
             return address, cost
 
+        def install_self(folder, lock):
+            # CREATE address for a small nonce, RLP([sender, nonce]).
+            nonce = int(rpc.call("eth_getTransactionCount", alice, "latest"), 16)
+            assert nonce < 128
+            encoded = b"\xd6\x94" + bytes.fromhex(alice[2:]) + bytes([nonce or 0x80])
+            predicted = "0x" + rpc.keccak(encoded)[-40:]
+            address, _ = install(folder, predicted, lock)
+            assert address == predicted
+            return address
+
+        if self_publish is not None:
+            check_self_writes(rpc, base, install_self(self_publish, False), invoke, read)
+
         catalog = json.loads((batch / "assumptions.json").read_text())
         peer = f"0x{1024:040x}"
         rpc.call("anvil_setCode", peer, "0x"+catalog["code"]["1024"])
@@ -178,6 +245,13 @@ def exercise(pair, publication, guarded, batch, token=None, guarded_pair=None,
         print("Closed peer recorded 5 then 11. Both rejection paths preserved both states.")
 
         observer, _ = deploy(compile_observer())
+        if self_cache is not None:
+            account = install_self(self_cache, True)
+            assert read(account, "stored") == 0
+            receipt = rpc.send(base | invoke(observer, "checkSelf(address)", int(account, 16)))
+            check_self_reads(rpc, receipt, account)
+            assert read(account, "stored") == int(account, 16)
+            print("Self-call observed source, rejected stored and reacquired the lock in one transaction.")
         if cache is not None:
             costs = []
             for folder in (guard_cache, cache):

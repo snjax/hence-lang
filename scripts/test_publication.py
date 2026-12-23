@@ -8,10 +8,14 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PEERS = ROOT / "examples/fixed/PublishBatch.peers.json"
+FIXTURES = {"SelfPublish", "SelfCache"}
 
 
 def hence(action, name, directory, engine=None, peers=None, reject=None, flags=()):
-    args = [sys.executable, "scripts/hence.py", action, f"examples/fixed/{name}.lean",
+    source = ROOT / ("tests" if name in FIXTURES else "examples/fixed") / f"{name}.lean"
+    if name in FIXTURES:
+        engine = engine or "fixed"
+    args = [sys.executable, "scripts/hence.py", action, source,
             directory, "--trust", "native", *flags]
     if engine:
         args.extend(("--engine", engine))
@@ -68,7 +72,7 @@ example : frameOK code = true := by native_decide
 example : frameOK (code.set {store} 2) = false := by native_decide
 end Hence.PublicationTest
 """
-    subprocess.run(["lake", "env", "lean", "--stdin"], check=True, input=check, text=True, cwd=ROOT)
+    subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], check=True, input=check, text=True, cwd=ROOT)
 
 
 def selective_mutations(directory):
@@ -87,12 +91,18 @@ example : validViews code [0,1] = false := by native_decide
 example : validViews (code.set {locked} 0x50) [1] = false := by native_decide
 end Hence.FixedRequest
 """
-    subprocess.run(["lake", "env", "lean", "--stdin"], check=True, input=check, text=True, cwd=ROOT)
+    subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], check=True, input=check, text=True, cwd=ROOT)
 
 
 def run(root, anvil):
+    if not __debug__:
+        raise SystemExit("Publication checks require Python assertions")
+    if anvil:
+        from test_publication_anvil import pin_tools
+        pin_tools()
     policy_flags(root)
-    for name in ("Settlement", "PublishPair", "PublishBatch", "BatchPay", "OracleCache", "SelectivePay"):
+    open_views = {"OracleCache": ["asset"], "SelectivePay": ["asset"], "SelfCache": ["source"]}
+    for name in ("Settlement", "PublishPair", "PublishBatch", "BatchPay", "SelfPublish", *open_views):
         directory = root / name
         peers = PEERS if name == "PublishBatch" else None
         hence("build", name, directory, peers=peers)
@@ -100,12 +110,11 @@ def run(root, anvil):
         hence("verify", name, directory, peers=peers, engine=engine)
         report = json.loads((directory / "assumptions.json").read_text())
         assert "Delivery ∧ PrefixDelivery" in (directory / "Request.lean").read_text()
-        assert report["stableLocalReads"] == {"OracleCache": ["asset"], "SelectivePay": ["asset"],
-                                               "PublishBatch": ["serviceAddress"]}.get(name, [])
-        assert report["guardedEntry"] == (name in ("BatchPay", "OracleCache", "SelectivePay"))
-        if name in ("OracleCache", "SelectivePay"):
+        assert report["stableLocalReads"] == {**open_views, "PublishBatch": ["serviceAddress"]}.get(name, [])
+        assert report["guardedEntry"] == (name == "BatchPay" or name in open_views)
+        if name in open_views:
             assert report["profile"] == "selective"
-            assert report["openWhileLocked"] == ["asset"]
+            assert report["openWhileLocked"] == open_views[name]
             assert report["totality"] == "Remote.Window.CheckedCalls"
             assert "Remote.Window.CheckedCalls" in (directory / "Expected.lean").read_text()
         elif name == "BatchPay":
@@ -122,12 +131,9 @@ def run(root, anvil):
     assert not report["guardedEntry"] and report["noReentry"]
     assert report["transient"] == "zero-writes-only"
     hence("verify", "Token", token, flags=("--guarded",), reject="--guarded rejects direct entry")
-    subprocess.run(["lake", "env", "lean", "tests/Reentry.lean"], cwd=ROOT, check=True)
+    subprocess.run(["lake", "env", "lean", "--trust=0", "tests/Reentry.lean"], cwd=ROOT, check=True)
     mutations(root / "Settlement")
     selective_mutations(root / "OracleCache")
-    path = root / "OracleCache" / "Expected.lean"
-    path.write_text(path.read_text().replace('["asset"]', '["stored"]'))
-    hence("verify", "OracleCache", path.parent, reject="Expected.lean differs")
     unsafe = json.loads(PEERS.read_text())
     unsafe["code"]["1024"] = "5f5f5f5f5f335af100"  # CALLER as the next destination
     bad = root / "dynamic.json"
@@ -142,8 +148,12 @@ def run(root, anvil):
         hence("build", "OracleCache", root / "guard-cache", engine="fixed", flags=("--guarded",))
         subprocess.run([sys.executable, "scripts/test_publication_anvil.py",
                         root / "PublishPair", root / "Settlement", root / "guard", root / "PublishBatch",
-                        token, root / "guard-pair", root / "OracleCache", root / "SelectivePay", root / "guard-cache"],
+                        token, root / "guard-pair", root / "OracleCache", root / "SelectivePay",
+                        root / "guard-cache", root / "SelfCache", root / "SelfPublish"],
                        cwd=ROOT, check=True)
+    path = root / "OracleCache" / "Expected.lean"
+    path.write_text(path.read_text().replace('["asset"]', '["stored"]'))
+    hence("verify", "OracleCache", path.parent, reject="Expected.lean differs")
     path = root / "Settlement" / "Expected.lean"
     path.write_text(path.read_text().replace("World.Execution.WriteSet.Confined pinnedRuntime [1]", "True"))
     hence("verify", "Settlement", path.parent, reject="Expected.lean differs")

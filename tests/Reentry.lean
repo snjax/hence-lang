@@ -18,6 +18,9 @@ private def peers (next : Bytes) := [(a,next),(b,leaf)]
 private def back : Bytes := [0x5f,0x5f,0x5f,0x5f,0x61,3,255,0x5a,0xfa,0]
 private def dynamicTarget : Bytes := [0x5f,0x5f,0x5f,0x5f,0x5f,0x33,0x5a,0xf1,0]
 
+-- A closed graph alone does not rule out a CALL to the owner's address.
+example : graph client [(a,client)] = true := by native_decide
+example : isolated a client [(a,client)] = false := by native_decide
 example : isolated pool client (peers (toPeer 0xfa 1)) = true := by native_decide
 example : graph client (peers (toPeer 0xf4 1)) = true := by native_decide
 example : graph (toPeer 0xf4 0) (peers leaf) = false := by native_decide

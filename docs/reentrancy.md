@@ -119,10 +119,16 @@ hence build examples/fixed/Settlement.lean .work/pub --engine fixed --trust nati
 hence verify examples/fixed/Settlement.lean .work/pub --trust native --engine fixed
 hence build examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json --engine fixed
 hence verify examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json --engine fixed
-python3 scripts/test_publication.py --anvil
+python3 -B bench/toolchain.py --only solc --only anvil
+python3 -B scripts/test_publication.py --anvil
 ```
 
-The last command uses local Anvil and solc. Omit `--anvil` to run only builds, verification and negative tests. Use an empty output directory for each `build`. Inspect `assumptions.json`, `Expected.lean`, `Request.lean` and `trust.json`. The `native` mode trusts native Lean computation. The [EVM model limits](trust.md) still apply. `Linked` assumes a valid initial representation, installed code, the owner's own code address and zero in the owner's transient slot 0 on entry. Unsupported execution can return `none`, which gives no evidence of safe rejection. Publication covers a local transition and its continuation. Fully guarded Fixed has a separate `Timed.TotalWithPeers` theorem for histories.
+The installer downloads the pinned Linux x86-64 versions of solc and Anvil. The test verifies both SHA-256 digests before building. Omit `--anvil` to run only builds, verification and negative tests. Use an empty output directory for each `build`. Inspect `assumptions.json`, `Expected.lean`, `Request.lean` and `trust.json`. The `native` mode trusts native Lean computation. The [EVM model limits](trust.md) still apply. `Linked` assumes a valid initial representation, installed code, the owner's own code address and zero in the owner's transient slot 0 on entry. Unsupported execution can return `none`, which gives no evidence of safe rejection. Publication covers a local transition and its continuation. Fully guarded Fixed has a separate `Timed.TotalWithPeers` theorem for histories.
+
+Two regression fixtures set their peer to their own predicted deployment address. The test checks the deployed runtime and the nested call trace on Anvil.
+
+- [SelfPublish](../tests/SelfPublish.lean) calls its own getter after publishing a word. Only a reply of 1 commits. The trace must show the pending value even when 0 or 2 causes rollback.
+- [SelfCache](../tests/SelfCache.lean) uses nested `STATICCALL`s under a lock. One transaction reads the immutable source, catches a blocked read of the mutable cache and reads the source again. The last call checks that the lock was released before the transaction ended.
 
 The [Cancun test](../scripts/test_publication_anvil.py) compares two builds of Settlement with the same callee returning `true`. The table shows byte lengths and `gasUsed` for individual transactions.
 
