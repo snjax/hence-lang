@@ -73,6 +73,14 @@ def under (e m : Expr) : M (Option Expr) := do
   let some (A,p) ← hi e | return none
   return if A < M then some (C ``lt_of_hi #[m,e,L A,p,yes]) else none
 
+/-- The high word of a product, once both factors are words. -/
+def highHalf (e : Expr) : M (Option Simp.Result) := do
+  let some (a,b) ← high? e | return none
+  let some p ← under a (L EVM.modulus) | return none
+  let some q ← under b (L EVM.modulus) | return none
+  let r := mkNatDiv (mkNatMul a b) (L EVM.modulus)
+  return some {expr := r, proof? := ← mkExpectedTypeHint (C ``word_high #[a,b,p,q]) (mkNatEq e r)}
+
 /-- `x%m = x'%m` where `x'` has no reduction modulo `m` in its sums and products. -/
 partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
   let refl (x : Expr) := mkEqRefl (mkNatMod x m)
@@ -120,6 +128,14 @@ private def total (es : Array Expr) : Expr :=
 /-- `(… + A%m*w)/m + A/m*w` is `(… + A*w)/m`: the parts of a number meet again. -/
 def recompose (e : Expr) : M (Option Simp.Result) := do
   let S := summands e
+  -- `m*(V/m) + V%m`
+  for i in [0:S.size] do
+    let some (V,m) := bin? S[i]! ``HMod.hMod | continue
+    if (lit? m).isNone then continue
+    let q := mkNatDiv V m
+    if let some j := S.findIdx? fun t => t == mkNatMul m q || t == mkNatMul q m then
+      let r := total (#[V] ++ (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1))
+      if let some p ← omega? [] (mkNatEq e r) then return ← done r p
   for i in [0:S.size] do
     let some (T,m) := bin? S[i]! ``HDiv.hDiv | continue
     if (lit? m).isNone then continue
@@ -209,10 +225,21 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some (y,b) := bin? x ``HSub.hSub then
       if let some (a,w) := bin? y ``HAdd.hAdd then
         if lit? w == some N then
+          if let some r ← highHalf e then return r
           let some lt ← under a m | return none
           if let some r ← highDifference a b m then return r
           if let some le ← proveLe b a then
             return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
+          -- The low word of a difference of longer numbers.
+          if let some (A,k) := bin? a ``HMod.hMod then
+            if k == m then
+              if let some (B,k) := bin? b ``HMod.hMod then
+                if k == m then
+                  if let some le ← proveLe B A then
+                    return ← done (mkNatMod (mkNatSub A B) m) (C ``low_sub #[m,A,B,C ``lit_lt #[L 0,m,yes],le])
+              if let some small ← under b m then
+                if let some le ← proveLe b A then
+                  return ← done (mkNatMod (mkNatSub A b) m) (C ``low_difference #[m,A,b,le,C ``Nat.le_of_lt #[b,m,small]])
           return none
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf

@@ -313,6 +313,17 @@ theorem two_div {n k : Nat} (h : k ≤ n) : 2^n/2^k = 2^(n-k) := Nat.pow_div h (
 theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
 theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]
 
+theorem low_difference {m a b : Nat} (le : b ≤ a) (small : b ≤ m) : (a%m+m-b)%m = (a-b)%m := by
+  rcases Nat.eq_zero_or_pos m with z | pos
+  · subst z; simp [Nat.le_zero.mp small]
+  · have d := Nat.div_add_mod a m
+    have l := Nat.mod_lt a pos
+    have e : a-b + m = (a%m+m-b) + m*(a/m) := by omega
+    rw [← Nat.add_mod_right (a-b) m,e,Nat.add_mul_mod_self_left]
+theorem or_drop {p q : Prop} (h : p → q = True) : (p ∨ q) = q :=
+  propext ⟨fun a => a.elim (fun x => h x ▸ trivial) id,.inr⟩
+theorem or_drop' {p q : Prop} (h : q → p = True) : (p ∨ q) = p :=
+  propext ⟨fun a => a.elim id (fun x => h x ▸ trivial),.inl⟩
 theorem and_under {p q r : Prop} (h : p → q = r) : (p ∧ q) = (p ∧ r) :=
   propext ⟨fun a => ⟨a.1,h a.1 ▸ a.2⟩,fun a => ⟨a.1,h a.1 ▸ a.2⟩⟩
 theorem and_under' {p q r : Prop} (h : q → p = r) : (p ∧ q) = (r ∧ q) :=

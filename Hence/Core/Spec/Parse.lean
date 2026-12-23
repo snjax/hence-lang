@@ -27,7 +27,6 @@ inductive Term where
 structure Type' where
   name : String
   size : Option String := none
-  wire : Option String := none
   ack : Bool := false
   deriving Repr, Inhabited
 
@@ -80,6 +79,17 @@ structure Peer where
   trust : Option (String × String) := none
   deriving Repr, Inhabited
 
+/-- A line of the `abi` section: the external signature of a method or an event.
+    `I.m` is a method of the interface `I`, and `constructor` is a method too. -/
+structure External where
+  line : Nat
+  event : Bool
+  name : String
+  /-- Every ABI type, and whether an event indexes the value. -/
+  inputs : List (Bool × String)
+  outputs : Option (List String)
+  deriving Repr, Inhabited
+
 inductive Law where
   | holds (test : Term)
   | every (x type : String) (test : Term)
@@ -99,6 +109,7 @@ inductive Decl where
   | curve (name : String) (params : List Param) (level : String) (lets : List (String × Term)) (equation : Term)
   | function (name : String) (params : List Param) (value : Term)
   | event (name : String) (inputs : List Param)
+  | abi (lines : List External)
   | error (name : String) (inputs : List Param)
   | creation (head : Head) (body : List Stmt)
   | transition (name : String) (params : List Param) (body : List Stmt)
@@ -195,7 +206,7 @@ def expect (s : String) : P Unit := do
 def reserved : List String :=
   ["let","require","if","then","else","return","emit","send","call","create","each","in","where",
    "external","view","payable","constructor","transition","function","curve","state","entity",
-   "relation","endpoint","interface","enum","const","event","error","invariant","receive","contract",
+   "relation","endpoint","interface","enum","const","event","error","invariant","receive","contract","abi",
    "during","true","false","zero","self","msg","block"]
 
 def ident : P String := do
@@ -338,13 +349,7 @@ def type' : P Type' := do
       expect "]"
       pure (some n)
     else pure none
-  let wire ← if ← accept "@" then
-      if ← accept "{" then
-        let parts ← items "}" plain
-        pure (some (String.intercalate "," parts))
-      else some <$> plain
-    else pure none
-  return ⟨name,size,wire,← accept "?"⟩
+  return ⟨name,size,← accept "?"⟩
 
 /-- `x: T`, `x`, and inside events also `T`, `indexed T` and `x: indexed T`. -/
 def param (typeOnly : Bool) : P Param := do
@@ -497,6 +502,25 @@ private def head (typeOnly : Bool) : P Head := do
   let payable ← accept "payable"
   return {name := ← ident, params := ← params typeOnly, outputs := ← outputs, view, payable}
 
+/-- `uint256`, `uint256[3]`, `(uint256,uint256)` or `bool?`. -/
+private def abiType : P String := do
+  if ← accept "(" then return s!"({String.intercalate "," (← items ")" plain)})"
+  let name ← plain
+  let size ← if ← accept "[" then do let n ← plain; expect "]"; pure s!"[{n}]" else pure ""
+  return name ++ size ++ (if ← accept "?" then "?" else "")
+
+private def external : P External := do
+  let line ← here
+  let event ← accept "event"
+  let name ← if ← accept "constructor" then pure "constructor" else ident
+  let name ← if ← accept "." then (fun m => s!"{name}.{m}") <$> ident else pure name
+  expect "("
+  let inputs ← items ")" do return (← accept "indexed",← abiType)
+  let outputs ← if ← accept ":" then
+      if ← accept "(" then some <$> items ")" abiType else some <$> List.singleton <$> abiType
+    else pure none
+  return ⟨line,event,name,inputs,outputs⟩
+
 /-- `item` repeated up to the closing brace. -/
 private def many {α} (item : P α) : Nat → P (List α)
   | 0 => error "too many declarations"
@@ -605,6 +629,7 @@ def declaration : P Decl := do
     return .function name ps (← expression)
   | "event" => return .event (← ident) (← params true)
   | "error" => return .error (← ident) (← params true)
+  | "abi" => return .abi (← braces external)
   | "constructor" =>
     let ps ← params
     let payable ← accept "payable"

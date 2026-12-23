@@ -1,0 +1,481 @@
+import Hence.Core.Sound.System
+
+/-! Our contracts in an open world.
+
+Only our contracts run on the exact machine. All other code is abstract: it is
+any finite sequence of steps, and no instruction of it is modelled. A step
+changes the world in any way that leaves our accounts alone, calls one of our
+contracts, or creates one. So CREATE2, precompiled contracts and instructions
+of later forks are covered whenever other people use them.
+
+What is assumed about other code is written in `Drift`, `Enters`, `Starts` and
+`Opens`, and nowhere else. -/
+namespace Hence.Core.Open
+open EVM (Bytes Hash modulus)
+open World hiding Bytes
+open World.Calls World.Execution Storage Sound
+
+/-! ### What others can do -/
+
+/-- Contracts of ours that exist, with their packages. -/
+abbrev Ours := List (Address × Child)
+
+/-- The world, and which accounts in it are ours. -/
+structure Chain where
+  state : State
+  ours : Ours := []
+
+/-- Other code did something, but called none of our contracts. They can only
+    have received ether, for example from a SELFDESTRUCT. In a static call not
+    even this is possible. -/
+structure Drift (static : Bool) (w : Chain) (k : State) : Prop where
+  kept : ∀ a C, (a,C) ∈ w.ours → ∃ v, account a k = (account a w.state).credit v ∧
+    (static = true → v = 0)
+  time : blockTime k = blockTime w.state
+  /-- Nobody makes ether within a transaction. -/
+  ether : supply k.ledger.balance ≤ supply w.state.ledger.balance
+
+/-- Other code calls one of our contracts, with any caller, input, value and
+    gas. `k` is the world after the payment. -/
+structure Enters (static : Bool) (w : Chain) (C : Child) (f : Frame) (k : State) : Prop where
+  ours : (f.owner,C) ∈ w.ours
+  code : f.codeAt = f.owner
+  static : static = true → f.readOnly = true ∧ f.value = 0
+  paid : ∀ a D, (a,D) ∈ w.ours →
+    account a k = (account a w.state).credit (if a = f.owner then f.value else 0)
+  time : blockTime k = blockTime w.state
+  ether : supply k.ledger.balance ≤ supply w.state.ledger.balance
+  /-- Value, gas and the length of the input are machine words, and less than
+      `2^256` wei exist. -/
+  sane : Sane k f
+
+/-- Anybody creates a contract from the initcode of a package, by a
+    transaction, CREATE or CREATE2. The gas limit of the order includes the price of a
+    creation transaction in all cases. -/
+structure Starts (cs : List Child) (static : Bool) (w : Chain) (C : Child) (o : Order) : Prop where
+  known : C ∈ cs
+  writes : static = false
+  drift : Drift static w o.world
+  lawful : o.Lawful
+  args : Spec.accepts C.package.spec.creation.inputs o.args = true
+
+/-- A new transaction begins, in the same or in a later block. Balances may
+    have changed in any way. -/
+structure Opens (cs : List Child) (w : Chain) (k : State) : Prop where
+  code : ∀ a C, (a,C) ∈ w.ours → k.ledger.code a = w.state.ledger.code a
+  storage : ∀ a C, (a,C) ∈ w.ours → k.ledger.state.current a = w.state.ledger.state.current a
+  transient : ∀ a C, (a,C) ∈ w.ours → k.ledger.state.transient a = w.state.ledger.state.transient a ∨
+    k.ledger.state.transient a = fun _ => 0
+  ether : supply k.ledger.balance < modulus
+  /-- Only for packages that declare `clock`. -/
+  ticks : ∀ C ∈ cs, C.package.Ticks (blockTime k)
+
+/-! ### What our contracts did -/
+
+/-- One run of our code from its first to its last instruction. -/
+structure Visit where
+  contract : Child
+  world : State
+  frame : Frame
+  /-- Its calls and creations, with the results. -/
+  talks : List Talk
+  /-- False if it left the modelled instructions. Then nothing is known about
+      the result. It never happens, see `Deed.Meets`. -/
+  exact : Bool
+  result : Outcome
+
+inductive Deed where
+  | visit (v : Visit)
+  /-- Others created a contract of ours, or tried to. -/
+  | birth (C : Child) (o : Order) (b : Option Birth)
+  /-- One of our contracts executed CREATE with the initcode of a package. -/
+  | child (C : Child) (args : List Nat) (value : Nat) (v : Talk)
+
+/-- What the frame logs for the instruction that leads from `p` to `q`. -/
+def note (p q : Process) : List Talk :=
+  open Classical in
+  if Creates p then [⟨p,.created q⟩] else
+  match beginCall p with
+  | .refused _ => [⟨p,.refused⟩]
+  | _ => []
+
+/-- Our code creates a contract from the initcode of a package. An address
+    without code never has transient storage in the real machine. -/
+structure Adopts (cs : List Child) (p q : Process) (C : Child) (args : List Nat) (value : Nat) : Prop where
+  known : C ∈ cs
+  creates : Creates p
+  makes : (Talk.mk p (.created q)).makes =
+    some (value,C.init ++ Abi.encode C.package.spec.creation.inputs args)
+  args : Spec.accepts C.package.spec.creation.inputs args = true
+  clean : Vacant (account (Talk.mk p (.created q)).fresh p.journal)
+  odd : ¬ (Talk.mk p (.created q)).Odd
+
+/-- The answer that the creator gets. -/
+def raised (p q : Process) : Spec.Reply :=
+  (Talk.mk p (.created q)).reply (.create "" [] [] 0)
+
+/-- Our code cannot go on: an instruction that is not modelled, or foreign code
+    that would run for our account. -/
+def Lost [Hash] (r : Ours) (p : Process) : Prop :=
+  LocalCreate.step p = .unsupported ∨ ∃ t C, LocalCreate.step p = .enter t ∧
+    (t.child.owner,C) ∈ r ∧ t.child.codeAt ≠ t.child.owner
+
+/-! ### Histories
+
+`asked` contains everything that our code hashes on the way. Every rule adds to
+the log. Nothing is ever removed from it, also if the caller reverts. -/
+
+open Classical in
+/-- The world after a call in `w`. A failed one has no effect. -/
+noncomputable def settle (w : Chain) (r : Ours) (a : Outcome) : Chain :=
+  if a.exit.success = true then ⟨a.pending,r⟩ else w
+
+/-- The world after a creation. -/
+def founded (o : Order) (C : Child) (r : Ours) : Option Birth → Chain
+  | some (.created k) => ⟨k,(o.me,C) :: r⟩
+  | _ => ⟨o.world,r⟩
+
+section
+variable [H : Hash] (cs : List Child) (asked : List Bytes)
+
+mutual
+
+/-- Our code runs from `p` to its end. `entry` is the world it was entered in. -/
+inductive Own : State → Ours → Process → List Deed → List Talk → Bool → Outcome → Ours → Prop
+  | halt {entry : State} {r : Ours} {p : Process} {e : Exit} {left : Nat} (act : LocalCreate.step p = .halt e left) :
+      Own entry r p [] [] true (close entry p e left) r
+  /-- Then anything can happen. -/
+  | lost {entry : State} {r s : Ours} {p : Process} (act : Lost r p) (a : Outcome) : Own entry r p [] [] false a s
+  | next {entry : State} {r s : Ours} {p q : Process} {l : List Deed} {vs : List Talk} {x : Bool} {a : Outcome}
+      (act : LocalCreate.step p = .next q) (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
+      (rest : Own entry r q l vs x a s) : Own entry r p l (note p q ++ vs) x a s
+  /-- The same for a creation of one of our contracts. -/
+  | adopt {entry : State} {r s : Ours} {p q : Process} {l : List Deed} {vs : List Talk} {x : Bool} {a : Outcome}
+      {C : Child} {args : List Nat} {value : Nat} (ours : Adopts cs p q C args value)
+      (act : LocalCreate.step p = .next q) (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
+      (rest : Own entry (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,C) :: r)
+        q l vs x a s) :
+      Own entry r p (.child C args value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s
+  | call {entry : State} {r r' s : Ours} {p : Process} {t : Call} {b a : Outcome} {l l' : List Deed} {vs : List Talk}
+      {x : Bool} (act : LocalCreate.step p = .enter t) (child : Called r t.entry t.child l b r')
+      (rest : Own entry (settle ⟨t.entry,r⟩ r' b).ours (resume t b) l' vs x a s) :
+      Own entry r p (l ++ l') (⟨p,.called t b⟩ :: vs) x a s
+
+/-- A call that one of our contracts makes, or a call of one of them. -/
+inductive Called : Ours → State → Frame → List Deed → Outcome → Ours → Prop
+  | ours {r s : Ours} {j : State} {f : Frame} {l : List Deed} {vs : List Talk} {x : Bool}
+      {a : Outcome} {C : Child} (mem : (f.owner,C) ∈ r) (code : f.codeAt = f.owner)
+      (run : Own j r (start j f) l vs x a s) :
+      Called r j f (l ++ [.visit ⟨C,j,f,vs,x,a⟩]) a s
+  /-- Other code answers what it likes. It cannot return more gas than it got. -/
+  | others {r : Ours} {j : State} {f : Frame} {l : List Deed} {w : Chain} {a : Outcome}
+      (out : ∀ C, (f.owner,C) ∉ r) (steps : Steps f.readOnly ⟨j,r⟩ l w)
+      (post : a.pending = if a.exit.success = true then w.state else j)
+      (gas : a.gasLeft ≤ f.gas) (size : (data a.exit).length < modulus) : Called r j f l a w.ours
+
+/-- Other code runs, within one transaction. -/
+inductive Steps : Bool → Chain → List Deed → Chain → Prop
+  | done {static : Bool} (w : Chain) : Steps static w [] w
+  | drift {static : Bool} {w v : Chain} {k : State} {l : List Deed} (step : Drift static w k)
+      (rest : Steps static ⟨k,w.ours⟩ l v) : Steps static w l v
+  | enter {static : Bool} {w v : Chain} {k : State} {C : Child} {f : Frame} {l l' : List Deed}
+      {a : Outcome} {s : Ours} (step : Enters static w C f k) (call : Called w.ours k f l a s)
+      (rest : Steps static (settle w s a) l' v) : Steps static w (l ++ l') v
+  | create {static : Bool} {w v : Chain} {C : Child} {o : Order} {l : List Deed}
+      (step : Starts cs static w C o)
+      (asks : ∀ b ∈ (birthGame o (C.package.initcode C.init o)).asked H, b ∈ asked)
+      (rest : Steps static (founded o C w.ours (birth o (C.package.initcode C.init o))) l v) :
+      Steps static w (.birth C o (birth o (C.package.initcode C.init o)) :: l) v
+  /-- A frame of other code reverted. Our contracts had seen its calls. -/
+  | undone {static : Bool} {w v u : Chain} {l l' : List Deed} (lost : Steps static w l u)
+      (rest : Steps static w l' v) : Steps static w (l ++ l') v
+
+end
+
+/-- Any number of transactions. -/
+inductive History : Chain → List Deed → Chain → Prop
+  | done (w : Chain) : History w [] w
+  | next {w v u : Chain} {k : State} {l l' : List Deed} (opens : Opens cs w k)
+      (steps : Steps cs asked false ⟨k,w.ours⟩ l v) (rest : History v l' u) : History w (l ++ l') u
+
+end
+
+/-! ### What is guaranteed -/
+
+/-- The states that the specification alone allows from the creation on. -/
+inductive Reached (P : Package) (me : Address) : Spec.State → Prop
+  | born {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (self : c.self = me.val)
+      (typed : Spec.accepts P.spec.creation.inputs args = true)
+      (flow : (P.spec.create c args).Permits [] (.success r)) : Reached P me r.state
+  | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
+      Reached P me t
+
+/-- The contract was in a phase it can be in, and did what the specification
+    says for this phase. -/
+structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) : Prop where
+  exact : v.exact = true
+  phase : ∃ φ, v.contract.package.At asked (account v.frame.owner v.world) φ ∧
+    ∀ s, φ = .idle s → Reached v.contract.package v.frame.owner s
+  acts : ∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
+    ∃ ψ, v.contract.package.Acts asked v.world v.frame φ v.talks v.result ψ ∧
+      v.contract.package.At asked (account v.frame.owner v.result.pending) ψ
+
+def Deed.Meets [Hash] (asked : List Bytes) : Deed → Prop
+  | .visit v => v.Meets asked
+  | .birth C o r => ∃ b, r = some b ∧ C.package.Begins C.init asked C.need o b ∧
+      (o.intrinsic (C.package.initcode C.init o) + C.need ≤ o.gas → C.package.Settles C.init asked o b)
+  | .child C args value v => C.package.Raised asked C.need args value v (v.reply (.create "" [] [] 0))
+
+/-- The specifications explain everything that happened, and the state in which
+    each contract is now. -/
+structure Explained [Hash] (asked : List Bytes) (log : List Deed) (w : Chain) : Prop where
+  deeds : ∀ d ∈ log, d.Meets asked
+  now : ∀ a C, (a,C) ∈ w.ours → ∃ s, Reached C.package a s ∧
+    C.package.At asked (account a w.state) (.idle s)
+
+/-! ### The adversary
+
+It is everybody except our contracts: deployers, users, miners and all other
+code. It sees the whole world, remembers everything and hashes when it wants.
+One query pays for one hash, no matter where it is computed. -/
+
+inductive Move (cs : List Child) (static : Bool) (w : Chain) where
+  | drift (k : State) (ok : Drift static w k)
+  | enter (C : Child) (f : Frame) (k : State) (ok : Enters static w C f k)
+  | create (C : Child) (o : Order) (ok : Starts cs static w C o)
+  /-- All moves up to the matching `leave` will be undone. -/
+  | attempt
+  | leave (exit : Exit) (left : Nat)
+
+/-- What it learns. It always sees the whole world as well. -/
+inductive News where
+  /-- A call by one of our contracts starts other code. -/
+  | called (f : Frame)
+  /-- What it did has gone into the log. -/
+  | done (d : Deed)
+  | undone
+
+end Hence.Core.Open
+
+/-- The result and the number of questions. -/
+def Hence.Core.Storage.Game.counted {α : Type u} : Storage.Game α → Storage.Game (α × Nat)
+  | .done a => .done (a,0)
+  | .ask p next => .ask p fun v => (next v).counted.bind fun (a,n) => .done (a,n+1)
+
+namespace Hence.Core.Open
+open EVM (Bytes Hash modulus)
+open World hiding Bytes
+open World.Calls World.Execution Storage Sound
+
+structure Adversary (cs : List Child) where
+  Memory : Type
+  first : Memory
+  /-- The world in which the next transaction starts, or the end. -/
+  opens : Memory → (w : Chain) → Game (Memory × Option {k : State // Opens cs w k})
+  next : Memory → (static : Bool) → (w : Chain) → Game (Memory × Move cs static w)
+  hears : Memory → News → Memory
+
+namespace Adversary
+variable {cs : List Child} (A : Adversary cs)
+
+/-- What has happened in one part of the game. -/
+structure Part where
+  memory : A.Memory
+  ours : Ours
+  log : List Deed := []
+  /-- The hashes that the adversary computed. -/
+  queries : Nat := 0
+
+/-- One frame of our code. -/
+structure Run extends A.Part where
+  talks : List Talk := []
+  exact : Bool := true
+  result : Outcome
+
+/-- Other code, until it leaves. -/
+structure Turn extends A.Part where
+  state : State
+  exit : Exit := .exception
+  left : Nat := 0
+
+variable {A}
+
+/-- `y` happened after something else. -/
+def Run.after (y : A.Run) (vs : List Talk) (log : List Deed) (queries : Nat := 0) : A.Run :=
+  {y with log := log ++ y.log, queries := queries + y.queries, talks := vs ++ y.talks}
+
+def Turn.after (y : A.Turn) (log : List Deed) (queries : Nat) : A.Turn :=
+  {y with log := log ++ y.log, queries := queries + y.queries}
+
+variable (A)
+
+/-- Our code has left the modelled instructions. -/
+def lost (m : A.Memory) (entry : State) (r : Ours) : A.Run :=
+  {memory := m, ours := r, exact := false, result := ⟨entry,.exception,0,[]⟩}
+
+open Classical in
+/-- Our code. The machine decides everything here, except the answers of other
+    code. The number bounds the instructions. One more than the gas is enough. -/
+noncomputable def own (others : A.Memory → Bool → Chain → Game A.Turn) :
+    Nat → A.Memory → State → Ours → Process → Game A.Run
+  | 0, m, entry, r, _ => .done (A.lost m entry r)
+  | n+1, m, entry, r, p => (moveCreate p).bind fun
+    | .unsupported => .done (A.lost m entry r)
+    | .halt e left => .done {memory := m, ours := r, result := close entry p e left}
+    | .next q =>
+      if h : ∃ x : Child × List Nat × Nat, Adopts cs p q x.1 x.2.1 x.2.2 then
+        let x := h.choose
+        (own others n m entry (if raised p q = .failed then r else
+          ((Talk.mk p (.created q)).fresh,x.1) :: r) q).bind fun y =>
+        .done (y.after (note p q) [.child x.1 x.2.1 x.2.2 ⟨p,.created q⟩])
+      else (own others n m entry r q).bind fun y => .done (y.after (note p q) [])
+    | .enter t =>
+      if h : ∃ C, (t.child.owner,C) ∈ r then
+        if t.child.codeAt ≠ t.child.owner then .done (A.lost m entry r) else
+        (own others n m t.entry r (start t.entry t.child)).bind fun b =>
+        (own others n b.memory entry (settle ⟨t.entry,r⟩ b.ours b.result).ours (resume t b.result)).bind fun y =>
+        .done (y.after [⟨p,.called t b.result⟩]
+          (b.log ++ [.visit ⟨h.choose,t.entry,t.child,b.talks,b.exact,b.result⟩]) b.queries)
+      else
+        (others (A.hears m (.called t.child)) t.child.readOnly ⟨t.entry,r⟩).bind fun b =>
+        let exit := if (data b.exit).length < modulus then b.exit else .exception
+        let a : Outcome := ⟨if exit.success = true then b.state else t.entry,exit,min b.left t.child.gas,[]⟩
+        (own others n b.memory entry (settle ⟨t.entry,r⟩ b.ours a).ours (resume t a)).bind fun y =>
+        .done (y.after [⟨p,.called t a⟩] b.log b.queries)
+
+/-- Other code. The number bounds the moves. When it is used up, the code
+    leaves. Every finite behaviour fits a large enough number. -/
+noncomputable def others : Nat → A.Memory → Bool → Chain → Game A.Turn
+  | 0, m, _, w => .done {memory := m, ours := w.ours, state := w.state}
+  | n+1, m, static, w => (A.next m static w).counted.bind fun ((m,move),q) => match move with
+    | .leave exit left => .done {memory := m, ours := w.ours, state := w.state, exit, left, queries := q}
+    | .drift k _ => (others n m static ⟨k,w.ours⟩).bind fun y => .done (y.after [] q)
+    | .enter C f k _ =>
+      (A.own (others n) (f.gas+1) m k w.ours (start k f)).bind fun b =>
+      let d := Deed.visit ⟨C,k,f,b.talks,b.exact,b.result⟩
+      (others n (A.hears b.memory (.done d)) static (settle w b.ours b.result)).bind fun y =>
+      .done (y.after (b.log ++ [d]) (q + b.queries))
+    | .create C o _ => (birthGame o (C.package.initcode C.init o)).bind fun b =>
+      (others n (A.hears m (.done (.birth C o b))) static (founded o C w.ours b)).bind fun y =>
+      .done (y.after [.birth C o b] q)
+    | .attempt => (others n m static w).bind fun b =>
+      (others n (A.hears b.memory .undone) static w).bind fun y => .done (y.after b.log (q + b.queries))
+
+/-- `turns` transactions. No code makes more than `moves` moves in one frame. -/
+noncomputable def play (moves : Nat) : Nat → A.Memory → Chain → Game A.Turn
+  | 0, m, w => .done {memory := m, ours := w.ours, state := w.state}
+  | n+1, m, w => (A.opens m w).counted.bind fun ((m,k),q) => match k with
+    | none => .done {memory := m, ours := w.ours, state := w.state, queries := q}
+    | some k => (A.others moves m false ⟨k,w.ours⟩).bind fun b =>
+      (play moves n b.memory ⟨b.state,b.ours⟩).bind fun y => .done (y.after b.log (q + b.queries))
+
+/-- At first none of our contracts exists. The first transaction starts in
+    any world. -/
+noncomputable def game (moves turns : Nat) : Game A.Turn := A.play moves turns A.first ⟨{ledger := {state := {}}},[]⟩
+
+end Adversary
+
+/-- The gas of the frames that a talk entered. A constructor is not a frame. -/
+def handed (v : Talk) : Nat :=
+  match v.result with
+  | .called .. => v.used
+  | _ => 0
+
+/-- The gas that our code burned, without the frames it called. The call itself
+    costs at least 100. The creator pays for a child. -/
+def Deed.gas : Deed → Nat
+  | .visit v => 100 + (v.frame.gas - v.result.gasLeft - (v.talks.map handed).sum)
+  | .birth _ o _ => o.gas
+  | .child .. => 0
+
+/-! ### Certificates -/
+
+/-- The path of one frame, given all answers. Who computed them does not matter. -/
+inductive Path [H : Hash] (asked : List Bytes) : Process → List Talk → Process → Prop
+  | here (p : Process) : Path asked p [] p
+  | next {p q r : Process} {vs : List Talk} (act : LocalCreate.step p = .next q)
+      (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) (rest : Path asked q vs r) :
+      Path asked p (note p q ++ vs) r
+  | call {p r : Process} {t : Call} {b : Outcome} {vs : List Talk} (act : LocalCreate.step p = .enter t)
+      (rest : Path asked (resume t b) vs r) : Path asked p (⟨p,.called t b⟩ :: vs) r
+
+/-- What our code may expect from a call, whoever is called. -/
+structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
+  gas : b.gasLeft ≤ t.child.gas
+  size : (data b.exit).length < modulus
+  ether : supply b.pending.ledger.balance ≤ supply t.entry.ledger.balance
+  keeps : R.Inv (account me t.entry) → R.Inv (account me b.pending) ∧
+    R.Rel (account me t.entry) (account me b.pending)
+  static : t.child.readOnly = true → account me b.pending = account me t.entry
+
+def Fairly (me : Address) (R : Rules) (vs : List Talk) : Prop :=
+  ∀ v ∈ vs, ∀ t b, v.result = .called t b → Fair me R t b
+
+/-- One entry of an own frame. -/
+structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
+    (φ : Phase) : Prop where
+  own : Sound.Own me f
+  native : precompile me = false
+  sane : Sane j f
+  tick : P.Ticks (blockTime j)
+  at_ : P.At asked (account me j) φ
+  safe : ¬ Collides H P.layout.fieldBits asked
+
+/-- The certificate of the runtime, proved from its bytes. It speaks about one
+    frame and mentions neither other code nor histories. -/
+structure Frames (P : Package) : Prop where
+  acts : ∀ [Hash] {asked me j f φ vs p e left}, Entry P asked me j f φ → Path asked (start j f) vs p →
+    Fairly me (P.rules asked me) vs → LocalCreate.step p = .halt e left →
+    ∃ ψ, P.Acts asked j f φ vs (close j p e left) ψ ∧ P.At asked (account me (close j p e left).pending) ψ
+  /-- Every call is made in a phase, and never runs other code for the account. -/
+  calls : ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
+    Fairly me (P.rules asked me) vs → LocalCreate.step p = .enter t →
+    Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ
+  /-- No instruction outside the machine is ever reached. -/
+  known : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
+    Fairly me (P.rules asked me) vs → LocalCreate.step p ≠ .unsupported
+  /-- Every call gets the gas that the frame itself does not need. -/
+  feeds : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
+    Fairly me (P.rules asked me) vs → Fed f.gas (P.claim f.data) vs
+
+/-- Everything that is computed for a family of contracts. A single contract is
+    a family of one. -/
+structure Certificate (cs : List Child) : Prop where
+  names : (cs.map (·.name)).Nodup
+  runtime : ∀ C ∈ cs, Frames C.package
+  creation : ∀ C ∈ cs, C.package.Constructor C.init C.need
+  isolated : ∀ C ∈ cs, C.package.Isolated C.init
+  affordable : ∀ C ∈ cs, C.package.Affordable C.init C.need
+  endowed : ∀ C ∈ cs, C.package.Endowed C.init C.need cs
+  wire : ∀ C ∈ cs, Abi.static C.package.spec = true
+  code : ∀ C ∈ cs, C.package.runtime ≠ []
+  /-- Whatever they create belongs to the family. -/
+  children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
+
+/-- The widest storage record of the family. -/
+def width (cs : List Child) : Nat := cs.foldr (fun C n => max C.package.layout.fieldBits n) 0
+
+/-- The meaning of a certificate. -/
+structure Guarantee (cs : List Child) : Prop where
+  affordable : ∀ C ∈ cs, C.package.Affordable C.init C.need
+  endowed : ∀ C ∈ cs, C.package.Endowed C.init C.need cs
+  wire : ∀ C ∈ cs, Abi.static C.package.spec = true
+  children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
+  /-- Every history is explained, if no two of the hashed inputs collide. -/
+  exact : ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Deed) (w : Chain),
+    History cs asked ⟨j,[]⟩ log w → ¬ Collides H (width cs) asked → Explained asked log w
+  /-- For a random hash, an adversary with `queries` hashes that makes our
+      contracts burn `gas` gas almost never sees anything else. -/
+  likely : ∀ (A : Adversary cs) (moves turns queries gas : Nat),
+    (∀ H, ((A.game moves turns).eval H).queries ≤ queries) →
+    (∀ H, (((A.game moves turns).eval H).log.map Deed.gas).sum ≤ gas) →
+    ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game moves turns).asked H, p ∈ domain) →
+    ∀ H, Pr domain H (fun K =>
+        let end_ := (A.game moves turns).eval K
+        ¬ @Explained K ((A.game moves turns).asked K) end_.log ⟨end_.state,end_.ours⟩) ≤
+      (((queries + gas/30) * (queries + gas/30 - 1) * 2^width cs : Nat) : Rat) / (2^256 : Nat)
+
+/-- To be proved. -/
+def Theorem : Prop := ∀ cs, Certificate cs → Guarantee cs
+
+end Hence.Core.Open

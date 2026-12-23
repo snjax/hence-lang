@@ -17,7 +17,7 @@ contract ThreePool {
   // Reserves are compared in units of 10^-18 dollars.
   const unit[Coin] = [1, 10^12, 10^12]
   const parts = 10^10
-  // The protocol accepts at most 10^12 dollars of each coin.
+  // The pool holds at most 10^12 dollars of each coin, uncollected fees included.
   const cap = 10^30
   const maxA = 10^6
   const maxFee = 5 * 10^9
@@ -26,7 +26,7 @@ contract ThreePool {
   state token: Token[Coin]
   state shares: Shares
   state reserve: UInt[Coin]
-  state accrued: uint256[Coin]
+  state accrued: UInt[Coin]
   state feeRate, adminShare: UInt
   state startA, endA, startTime, endTime: UInt
   state admin: address
@@ -39,16 +39,16 @@ contract ThreePool {
   invariant 0 < startA && startA < maxA && 0 < endA && endA < maxA
   invariant feeRate <= maxFee && adminShare <= parts
   invariant nextFee <= maxFee && nextAdminShare <= parts
-  invariant each k in Coin { reserve[k] * unit[k] <= cap }
+  invariant each k in Coin { (reserve[k] + accrued[k]) * unit[k] <= cap }
 
-  event TokenExchange(indexed address, Coin@int128, UInt, Coin@int128, UInt)
-  event AddLiquidity(indexed address, UInt[Coin], UInt[Coin], UInt, UInt)
-  event RemoveLiquidity(indexed address, UInt[Coin], UInt[Coin], UInt)
-  event RemoveLiquidityOne(indexed address, UInt, UInt)
-  event RemoveLiquidityImbalance(indexed address, UInt[Coin], UInt[Coin], UInt, UInt)
-  event CommitNewAdmin(indexed UInt, indexed address)
-  event NewAdmin(indexed address)
-  event CommitNewFee(indexed UInt, UInt, UInt)
+  event TokenExchange(address, Coin, UInt, Coin, UInt)
+  event AddLiquidity(address, UInt[Coin], UInt[Coin], UInt, UInt)
+  event RemoveLiquidity(address, UInt[Coin], UInt[Coin], UInt)
+  event RemoveLiquidityOne(address, UInt, UInt)
+  event RemoveLiquidityImbalance(address, UInt[Coin], UInt[Coin], UInt, UInt)
+  event CommitNewAdmin(UInt, address)
+  event NewAdmin(address)
+  event CommitNewFee(UInt, UInt, UInt)
   event NewFee(UInt, UInt)
   event RampA(UInt, UInt, UInt, UInt)
   event StopRampA(UInt, UInt)
@@ -99,7 +99,7 @@ contract ThreePool {
     let A = amplification()
     let x = reserve * unit
     each k in Coin { require x[k] > 0 }
-    require x[i] + amount * unit[i] <= cap
+    require (reserve[i] + accrued[i] + amount) * unit[i] <= cap
     let D = min ? { level(x, A) <= D }
     let y = min ? { level(with(with(x, i, x[i] + amount * unit[i]), j, y), A) >= D }
     let gross = excess(x[j], y)
@@ -107,12 +107,12 @@ contract ThreePool {
     return ((gross - charge) / unit[j], charge * adminShare / parts / unit[j])
   }
 
-  external view get_dy(i: Coin@int128, j: Coin@int128, dx: UInt) {
+  external view get_dy(i: Coin, j: Coin, dx: UInt) {
     let (paid, kept) = price(i, j, dx)
     return paid
   }
 
-  external exchange(i: Coin@int128, j: Coin@int128, dx: UInt, minimum: UInt) {
+  external exchange(i: Coin, j: Coin, dx: UInt, minimum: UInt) {
     require !killed
     let (paid, kept) = price(i, j, dx)
     require paid >= minimum else "Exchange resulted in fewer coins than expected"
@@ -131,7 +131,7 @@ contract ThreePool {
     let A = amplification()
     let supply = call shares.totalSupply()
     let x = reserve + amounts
-    each k in Coin { require x[k] > 0 && x[k] * unit[k] <= cap }
+    each k in Coin { require x[k] > 0 && (x[k] + accrued[k]) * unit[k] <= cap }
     let before = min ? { level(reserve * unit, A) <= before }
     let ideal = max ? { level(x * unit, A) >= ideal }
     let fees = each k in Coin {
@@ -210,12 +210,12 @@ contract ThreePool {
     return (paid, excess(x[i], y) / unit[i] - paid)
   }
 
-  external view calc_withdraw_one_coin(burned: UInt, i: Coin@int128) {
+  external view calc_withdraw_one_coin(burned: UInt, i: Coin) {
     let (paid, fee) = withdrawal(burned, i)
     return paid
   }
 
-  external remove_liquidity_one_coin(burned: UInt, i: Coin@int128, minimum: UInt) {
+  external remove_liquidity_one_coin(burned: UInt, i: Coin, minimum: UInt) {
     require !killed
     let (paid, fee) = withdrawal(burned, i)
     require paid >= minimum else "Not enough coins removed"
@@ -241,6 +241,7 @@ contract ThreePool {
   external view calc_token_amount(amounts: UInt[Coin], deposit: bool) {
     let supply = call shares.totalSupply()
     let x = if deposit then reserve + amounts else reserve - amounts
+    each k in Coin { require (x[k] + accrued[k]) * unit[k] <= cap }
     let before = max ? { level(reserve * unit, amplification()) >= before }
     let after = max ? { level(x * unit, amplification()) >= after }
     return distance(before, after) * supply / before
@@ -322,7 +323,6 @@ contract ThreePool {
 
   external donate_admin_fees() {
     require msg.sender == admin
-    each k in Coin { require (reserve[k] + accrued[k]) * unit[k] <= cap }
     reserve += accrued
     accrued = each k in Coin { 0 }
   }
@@ -352,4 +352,15 @@ contract ThreePool {
   external view future_fee() = nextFee
   external view future_admin_fee() = nextAdminShare
   external view future_owner() = nextOwner
+
+  // Where the signatures of 2020 differ from what the types give.
+  abi {
+    get_dy(int128, int128, uint256)
+    exchange(int128, int128, uint256, uint256)
+    calc_withdraw_one_coin(uint256, int128)
+    remove_liquidity_one_coin(uint256, int128, uint256)
+    event TokenExchange(indexed address, int128, uint256, int128, uint256)
+    event CommitNewAdmin(indexed uint256, indexed address)
+    event CommitNewFee(indexed uint256, uint256, uint256)
+  }
 }

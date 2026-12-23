@@ -67,9 +67,11 @@ Other differences:
 * An unbalanced withdrawal cannot burn the last share. In the old contract it could: the last share
   then paid for a few units, all other reserves belonged to nobody and the next depositor got them.
   The last holder uses `remove_liquidity`, which pays out everything.
-* The protocol accepts at most 10^12 dollars of each asset. This limit is part of the protocol, and
-  `--reverts` lists it with its line. The old contract had no explicit limit and failed when an
-  intermediate product overflowed.
+* The pool holds at most 10^12 dollars of each asset, uncollected admin fees included. This limit is
+  part of the protocol, and `--reverts` lists it with its line. The old contract had no explicit limit
+  and failed when an intermediate product overflowed. The admin fees therefore need no limit of their
+  own, and `donate_admin_fees` cannot fail. When the pool is full, uncollected fees take up room until
+  the admin withdraws or donates them. A quote for a deposit above the limit fails like the deposit.
 * Trades and unbalanced withdrawals need a positive balance of every asset. `remove_liquidity` does
   not depend on the limit, the fees, the curve or the stop switch. It fails only for a missing share
   balance, an unmet minimum or a failed transfer of one of the tokens. `test_pools.py` checks this on
@@ -81,6 +83,25 @@ Other differences:
 * No method can be entered during an outgoing call, views included.
 * The constructor checks the amplification and the fees.
 
+## What limits the numbers
+
+State is written as `UInt`, a number without an upper limit. A protocol needs a reason why each number
+stays small enough to be stored:
+
+| Number | Why it stays below 2^256 |
+|---|---|
+| Reserves and admin fees of the pool | The limit of 10^12 dollars for everything the pool holds |
+| Rates, amplification | Conditions of the protocol |
+| Times | Set by an argument, or at most 60 days after the current time |
+| Shares of `CurveLP` and Uniswap | Stated rule: ERC-20 reports a supply below 2^256. Nothing else limits them. The issuer of `CurveLP` can mint any number. In a Uniswap market with a token that lies about its balances, 226 rounds with 1 wei each bring the shares to 2^255 |
+| Number of markets in the factory | There are fewer than 2^160 tokens, and each has one market. The engine does not derive this yet, so the factory cannot be certified for now |
+
+## External signatures
+
+Methods and events use the types of the protocol. The `abi` section at the end of a contract gives the
+external signature where it differs from what the types give. Without it numbers and members of a finite
+set travel as `uint256`, and the first three addresses of an event are indexed.
+
 ## Where Uniswap differs from the 2018 contract
 
 * The price for an exact output is the least input that satisfies the equation. The old contract
@@ -91,9 +112,9 @@ Other differences:
 
 ## Sources of the older engines
 
-Of the 172 sources outside `core`, 87 are valid in Core as they are. `scripts/core_migrate.py` converts
-22 more, where only names change, for example `external pure` to `external view` and `formula` to
-`function`. It refuses the other 63 and says why:
+Of the 172 sources outside `core`, 85 are valid in Core as they are. `scripts/core_migrate.py` converts
+24 more, where only names change, for example `external pure` to `external view` and `formula` to
+`function`, or where an ABI type moves to the `abi` section. It refuses the other 63 and says why:
 
 * `checked` methods fail when an intermediate result exceeds 256 bits. Core computes with exact
   numbers, so the same formula would accept more inputs.

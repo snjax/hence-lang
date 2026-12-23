@@ -27,10 +27,13 @@ def slice_(steps, rng):
         for _ in range(40):
             i, j = rng.choice([(rng.randrange(3), rng.randrange(3)), tuple(rng.sample(range(3), 2))])
             x = [w.call(ALICE, pool, "balances", k) * UNIT[k] for k in range(3)]
-            n = rng.choice([0, 1, int(x[i] // UNIT[i] * rng.random() ** 3), CAP // UNIT[i]])
+            # The limit covers the reserve and the uncollected fees.
+            fees = w.call(ALICE, pool, "admin_balances", i) * UNIT[i]
+            room = (CAP - x[i] - fees) // UNIT[i]
+            n = rng.choice([0, 1, int(x[i] // UNIT[i] * rng.random() ** 3), room, room + 1, CAP // UNIT[i]])
             z = [x[k] + (n * UNIT[k] if k == i else 0) for k in range(3)]
             want = None
-            if i != j and z[i] <= CAP:
+            if i != j and z[i] + fees <= CAP:
                 d = least(lambda t: reached(x, a, t), sum(x))
                 y = least(lambda t: kept([t if k == j else z[k] for k in range(3)], a, d), x[j])
                 want = settle(max(x[j] - y, 0), rate, share, j)
@@ -164,8 +167,14 @@ def three_pool(steps, rng):
         except Revert:
             pass
         # Fill the pool up to its limit and stop it. Everybody can still leave.
-        x = read()[0]
-        w.call(ALICE, pool, "add_liquidity", *[CAP // u - v for u, v in zip(UNIT, x)], 0)
+        full = [CAP // u - v - w.call(ALICE, pool, "admin_balances", k) for k, (u, v) in enumerate(zip(UNIT, read()[0]))]
+        w.call(ALICE, pool, "add_liquidity", *full, 0)
+        for k in range(3):
+            try:
+                w.call(ALICE, pool, "add_liquidity", *[int(k == i) for i in range(3)], 0)
+                raise AssertionError("the pool holds more than its limit")
+            except Revert:
+                pass
         w.call(OWNER, pool, "donate_admin_fees")  # Undo the admin share of the deposit fee.
         assert [v * u for v, u in zip(read()[0], UNIT)] == [CAP] * 3
         w.call(OWNER, pool, "kill_me")
@@ -208,7 +217,7 @@ def leave(steps, rng):
             # Push one coin up to the limit so that another one runs out.
             i, j = rng.sample(range(3), 2)
             x = reserves()
-            room = CAP // UNIT[i] - x[i]
+            room = CAP // UNIT[i] - x[i] - w.call(ALICE, pool, "admin_balances", i)
             n = min(room, rng.choice([0, 1, 2, room, room, room // 2, x[i], 10**6]))
             w.call(rng.choice(users), pool, "exchange", i, j, n, 0)
             ends["trades"] += 1
