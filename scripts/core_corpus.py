@@ -4,7 +4,8 @@
 Each source is parsed, compiled by the stock backend and given to `core_runtime`.
 An example of an older engine that was converted for Core counts in its new form.
 Nothing here is specific to a contract. This is the measure of generality, not a
-release check: untrusted/core_suite.py decides about milestones.
+release check: untrusted/core_suite.py decides about milestones. The tactics run
+compiled if scripts/core_native.py has made a library of them.
 
 Usage: core_corpus.py [--whole] [--jobs N] [--seconds S] [--out DIR] [SOURCE ...]
 """
@@ -32,7 +33,7 @@ CORPUS = [ROOT/"examples/fixed/Token.hence", *sorted((ROOT/"examples/auto").glob
 def text(source, output, whole):
     """The Lean file of the package, as scripts/core.py writes it. Without `whole` it proves only
     the runtime code, which is faster: no constructor and no list of reasons."""
-    file = core.certificate(source, output.creation, output.runtime, output.hints, 2**24, False)
+    file = core.certificate(core.Part("", source, output.creation, output.runtime, output.hints), [], 2**24, False)
     if not whole:
         head, rest = file.split("\ncore_verified ")
         loops = " loops hints" if rest.split("\n")[0].endswith(" loops hints") else ""
@@ -53,11 +54,11 @@ def attempt(path, out, seconds, whole):
     file.write_text(text(core.joined(path), output, whole))
     start = time.monotonic()
     try:
-        # Lean runs below lake, so the limit has to end the whole group.
-        engine = [f"--load-dynlib={core.native()}"] if core.native() else []
-        run = subprocess.Popen(["lake", "env", "lean", *engine, str(file)], cwd=ROOT, stdout=subprocess.PIPE, text=True,
+        # Lean starts solvers, so the limit has to end the whole group.
+        native = [f"--load-dynlib={core.compiled}"] if core.compiled else []
+        run = subprocess.Popen(["lean", *native, str(file)], cwd=ROOT, stdout=subprocess.PIPE, text=True,
                                stderr=subprocess.STDOUT, start_new_session=True,
-                               env={**os.environ, "LEAN_NUM_THREADS": "2"})
+                               env={**core.environment(), "LEAN_NUM_THREADS": "2"})
         said, _ = run.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
         os.killpg(run.pid, signal.SIGKILL)
@@ -79,18 +80,21 @@ def main():
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--seconds", type=int, default=60, help="limit for one proof")
     ap.add_argument("--out", type=Path, help="keep the Lean files and logs here")
+    ap.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled")
     args = ap.parse_args()
+    core.tactics(args.tactics, "core_corpus")
+    if missing := core.unsolved():
+        raise SystemExit(f"core_corpus: {missing}")
     with tempfile.TemporaryDirectory() as tmp:
         out = (args.out or Path(tmp)).resolve()
         out.mkdir(parents=True, exist_ok=True)
         counts = {}
-        core.native()
         with ThreadPoolExecutor(args.jobs) as pool:
             rows = pool.map(lambda p: attempt(current(p), out, args.seconds, args.whole), args.sources)
             for path, (result, detail) in zip(args.sources, rows):
                 counts[result] = counts.get(result, 0) + 1
                 print(f"{path.stem:18} {result:9} {detail}", flush=True)
-        print(json.dumps({"total": len(args.sources), **counts}))
+        print(json.dumps({"total": len(args.sources), **counts, "tactics": "compiled" if core.compiled else "interpreted"}))
 
 
 if __name__ == "__main__":

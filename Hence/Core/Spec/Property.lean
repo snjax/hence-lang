@@ -71,8 +71,13 @@ private theorem covered {us : List Update} {s : State}
       exact fun u um e => m ⟨u,um,e⟩
     simp [this,debits]
 
+/-- No other solution is better at a place that asks for the least or the greatest value. -/
+def Firm (p : Core.Spec) (first : Bool) (us : List Update) (s t : State) : Prop :=
+  ∀ t', Solution p first us s t' → ∀ u ∈ us, u.Prefers t t' false
+
 theorem commit_change {s t : State} {us : List Update} (h : commit p first s us = .ok t) :
-    t = s ∧ first = false ∨ (us ≠ [] ∨ first = true) ∧ Covered us s ∧ Solution p first us s t := by
+    t = s ∧ first = false ∨
+      (us ≠ [] ∨ first = true) ∧ Covered us s ∧ Solution p first us s t ∧ Firm p first us s t := by
   by_cases e : us = [] ∧ first = false
   · rw [commit,ite_eq_left e] at h
     cases h; exact .inl ⟨rfl,e.2⟩
@@ -89,20 +94,27 @@ theorem commit_change {s t : State} {us : List Update} (h : commit p first s us 
   refine .inr ⟨some_,covered (Classical.not_not.mp all),?_⟩
   split at h
   · split at h
-    · next e => cases h; exact e.choose_spec.1
+    · next e => cases h; exact ⟨e.choose_spec.1,fun t' sol => (e.choose_spec.2 t' sol).1⟩
     · split at h <;> cases h
-  · dsimp only at h
+  · next known =>
+    dsimp only at h
     split at h
     · cases h
     · split at h
-      · next e => cases h; exact e
+      · next e =>
+        cases h
+        refine ⟨e,fun t' _ u hu => ?_⟩
+        have : solved (deltas us u.table u.keys) = false := by simpa using fun x => known (List.any_eq_true.mpr ⟨u,hu,x⟩)
+        have := (List.any_eq_false.mp this) u.delta (List.mem_map.mpr ⟨u,List.mem_filter.mpr ⟨hu,by simp⟩,rfl⟩)
+        unfold Update.Prefers
+        split <;> simp_all
       · cases h
 
 /-- What has to be shown for the updates of one commit. -/
 def Commits (p : Core.Spec) (cs : List Claim) (K : State → State → Prop) (first : Bool) (s : State)
     (us : List Update) : Prop :=
   (us ≠ [] ∨ first = true) → ∀ t, Covered us s → Changes us s t → Valid p t →
-    (first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t) → Claimed cs t ∧ K s t
+    (first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t) → Firm p first us s t → Claimed cs t ∧ K s t
 
 /-- An entry that changes nothing keeps everything. -/
 def Still (K : State → State → Prop) : Prop := ∀ s, K s s
@@ -115,8 +127,8 @@ theorem Commits.ok {s t : State} {us : List Update} (still : Still K) (good : Go
     (Valid p t ∧ Claimed cs t) ∧ K s t := by
   rcases commit_change ok with ⟨rfl,no⟩ | ⟨some_,cover,sol⟩
   · exact ⟨good.resolve_left (by simp [no]),still _⟩
-  · have := h some_ t cover sol.1 sol.2.1 sol.2.2
-    exact ⟨⟨sol.2.1,this.1⟩,this.2⟩
+  · have := h some_ t cover sol.1.1 sol.1.2.1 sol.1.2.2 sol.2
+    exact ⟨⟨sol.1.2.1,this.1⟩,this.2⟩
 
 theorem safe_finish {outs : List Slot} {vs : List Nat} (still : Still K) (good : Good p cs first f.state)
     (h : accepts outs vs = true → Commits p cs K first f.state f.updates) :
@@ -187,13 +199,18 @@ theorem safe_write {table : String} {keys : List Expr} {change : Change} {next :
   · next a b => exact h _ _ a b
   · trivial
 
-theorem safe_emit {event : String} {es : List Expr} {next : Frame → Flow}
-    (h : ∀ logs, Safe p cs K f.state (next {f with logs})) :
+theorem safe_emit {event : String} {es : List Expr} {next : Frame → Flow} {d}
+    (found : p.events.find? (·.name == event) = some d)
+    (h : ∀ vs logs, f.evalAll c es = some vs →
+      accepts (d.inputs.map Prod.fst) vs = true → Safe p cs K f.state (next {f with logs})) :
     Safe p cs K f.state ((Step.emit event es).run p first c f next) := by
   unfold Step.run; dsimp only
   split
-  · split
-    · exact h _
+  · next a b =>
+    split
+    · next fits =>
+      cases found.symm.trans b
+      exact h _ _ a fits
     · trivial
   · trivial
 
@@ -213,12 +230,12 @@ private theorem obeyed {a v : Nat} {sig : Signature} {args rs : List Nat} {trust
 
 theorem safe_call {target value : Expr} {sig : Signature} {es : List Expr} {trust : Trust}
     {next : Frame → Flow}
-    (h : ∀ a vs rs, f.eval c target = some a → f.evalAll c es = some vs → accepts sig.inputs vs = true →
-      accepts sig.outputs rs = true → trust.Obeyed vs rs → Safe p cs K f.state (next (f.bind rs))) :
+    (h : ∀ a vs v rs, f.eval c target = some a → f.evalAll c es = some vs → f.eval c value = some v →
+      accepts sig.inputs vs = true → v < 2^256 → accepts sig.outputs rs = true → trust.Obeyed vs rs → Safe p cs K f.state (next (f.bind rs))) :
     Safe p cs K f.state ((Step.call target sig es value trust []).run p first c f next) := by
   unfold Step.run; dsimp only
   split
-  · next a b _ =>
+  · next a b d =>
     split
     · trivial
     · next fits =>
@@ -229,7 +246,7 @@ theorem safe_call {target value : Expr} {sig : Signature} {es : List Expr} {trus
       | returned rs =>
         dsimp only
         split
-        · next out => exact h _ _ _ a b (Classical.not_not.mp fits).1 out (obeyed keeps)
+        · next out => exact h _ _ _ _ a b d (Classical.not_not.mp fits).1 (Classical.not_not.mp fits).2 out (obeyed keeps)
         · trivial
   · trivial
 
@@ -237,14 +254,17 @@ theorem safe_call {target value : Expr} {sig : Signature} {es : List Expr} {trus
 theorem safe_window {target value : Expr} {sig : Signature} {es : List Expr} {trust : Trust}
     {during : List String} {next : Frame → Flow} (some_ : during ≠ []) (still : Still K)
     (good : Good p cs first f.state) (now : Commits p cs K first f.state f.updates)
-    (h : ∀ vs rs t, accepts sig.outputs rs = true → trust.Obeyed vs rs → Valid p t → Claimed cs t →
+    (h : ∀ vs v rs t, f.evalAll c es = some vs → f.eval c value = some v → accepts sig.inputs vs = true →
+      v < 2^256 → accepts sig.outputs rs = true → trust.Obeyed vs rs → Valid p t → Claimed cs t →
       Safe p cs K t (next {f with state := t, updates := [], env := f.env ++ rs})) :
     Safe p cs K f.state ((Step.call target sig es value trust during).run p first c f next) := by
   unfold Step.run; dsimp only
   split
-  · split
+  · next a b =>
+    split
     · trivial
-    · split
+    · next fits =>
+      split
       · next e =>
         have := now.ok still good e
         refine ⟨this.1,this.2,fun t r valid keeps => ?_⟩
@@ -253,36 +273,42 @@ theorem safe_window {target value : Expr} {sig : Signature} {es : List Expr} {tr
         | returned rs =>
           dsimp only
           split
-          · next out => exact h _ _ t out (obeyed keeps) valid.1 valid.2
+          · next out => exact h _ _ _ t a b (Classical.not_not.mp fits).1 (Classical.not_not.mp fits).2 out (obeyed keeps) valid.1 valid.2
           · trivial
       · trivial
       · trivial
   · trivial
 
-theorem safe_send {target value : Expr} {next : Frame → Flow} (h : Safe p cs K f.state (next f)) :
+theorem safe_send {target value : Expr} {next : Frame → Flow}
+    (h : ∀ v, f.eval c value = some v → v < 2^256 → Safe p cs K f.state (next f)) :
     Safe p cs K f.state ((Step.send target value).run p first c f next) := by
   unfold Step.run; dsimp only
   split
-  · split
+  · next b =>
+    split
     · trivial
-    · intro t r _
+    · next fits =>
+      intro t r _
       cases r with
       | failed => trivial
-      | returned _ => exact h
+      | returned _ => exact h _ b (Nat.not_le.mp fits)
   · trivial
 
 theorem safe_create {name : String} {inputs : List Slot} {es : List Expr} {value : Expr} {next : Frame → Flow}
-    (h : ∀ a, a < 2^160 → Safe p cs K f.state (next (f.bind [a]))) :
+    (h : ∀ vs v a, f.evalAll c es = some vs → f.eval c value = some v → accepts inputs vs = true →
+      v < 2^256 → a ≠ 0 → a < 2^160 → Safe p cs K f.state (next (f.bind [a]))) :
     Safe p cs K f.state ((Step.create name inputs es value).run p first c f next) := by
   unfold Step.run; dsimp only
   split
-  · split
+  · next b d =>
+    split
     · trivial
-    · intro t r _
+    · next fits =>
+      intro t r _
       dsimp only
       split
       · split
-        · next small => exact h _ small
+        · next small => exact h _ _ _ b d (Classical.not_not.mp fits).1 (Classical.not_not.mp fits).2 small.1 small.2
         · trivial
       · trivial
   · trivial
@@ -431,6 +457,8 @@ theorem fits_all {slots : List Slot} {q : List Nat → Prop} (h : ∀ xs, Slotte
     | cons x xs =>
       simp only [List.length_cons,List.zip_cons_cons,List.all_cons,Bool.and_eq_true,beq_iff_eq,Nat.add_right_cancel_iff] at fit
       exact ⟨fit.2.1,ih xs (by simp [fit.1,fit.2.2])⟩
+theorem accepts_slotted {slots : List Slot} {xs : List Nat} (h : accepts slots xs = true) : Slotted (flat slots) xs :=
+  fits_all (q := Slotted (flat slots)) (fun _ h => h) xs h
 theorem fits_nil {q : List Nat → Prop} (h : q []) : ∀ xs, Slotted [] xs → q xs := by
   intro xs fit; cases xs <;> first | exact h | exact fit.elim
 theorem fits_cons {s : Slot} {ss : List Slot} {q : List Nat → Prop}
@@ -447,6 +475,88 @@ theorem picks_next {k : Choice} {q : Nat → Prop} {n : Nat} (h : k.Picks q n) :
   | least => exact ⟨h.1,fun x => by have := h.2 _ x; omega⟩
   | greatest => exact ⟨h.1,fun x => by have := h.2 _ x; omega⟩
 
+/-- What a value `v` would have to satisfy at one place of a commit. The rules in `rs` read the place. -/
+def Suits (first : Bool) (us : List Update) (s t : State) (T : String) (ks : List Nat) (ty : Ty) (rs : List Rule)
+    (v : Nat) : Prop :=
+  credits (deltas us T ks) ≤ v ∧ ty.has v = true ∧
+    ∀ r ∈ rs, r.Holds (t.puts [(T,ks,v)]) ∧ (first = true ∨ r.Keeps s (t.puts [(T,ks,v)]))
+
+private theorem firm_at {s t : State} {us : List Update} (firm : Firm p first us s t) (change : Changes us s t)
+    (valid : Valid p t) (keeps : first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t)
+    (T : String) (ks : List Nat) (k : Choice) (v : Nat) (here : ⟨T,ks,.solve k⟩ ∈ us) (rs : List Rule)
+    (all : ((p.invariants.map (·.rule)).filter fun r => r.reads T || r.sums? T) = rs) (ty : Ty)
+    (types : (p.tables.all fun x => x.name != T || decide (x.value = ty)) = true)
+    (better : ¬ (Update.mk T ks (.solve k)).Prefers t (t.puts [(T,ks,v)]) false) :
+    ¬ Suits first us s t T ks ty rs v := by
+  intro ⟨most,fit,rules⟩
+  subst all
+  let t' := t.puts [(T,ks,v)]
+  have other : ∀ T', T' ≠ T → t' T' = t T' := by
+    intro T' ne; funext ks'; simp [t',State.puts,ne]
+  have same (c env) (e : Expr) (no : e.reads T = false) : e.eval t' c env = e.eval t c env :=
+    reads_eval c env e fun T' h => other T' fun x => by simp [x ▸ h] at no
+  refine better (firm t' ⟨fun T' ks' => ?_,⟨fun x hx ks' => ?_,fun i hi => ?_⟩,?_⟩ _ here)
+  · by_cases e : T' = T ∧ ks' = ks
+    · obtain ⟨rfl,rfl⟩ := e
+      have : solved (deltas us T' ks') = true :=
+        List.any_eq_true.mpr ⟨.solve k,List.mem_map.mpr ⟨_,List.mem_filter.mpr ⟨here,by simp⟩,rfl⟩,rfl⟩
+      simpa [this,t',State.puts] using most
+    · have eq : t' T' ks' = t T' ks' := by simp only [t',State.puts,ite_eq_right e]
+      simpa only [eq] using change T' ks'
+  · have old := valid.1 x hx ks'
+    by_cases e : x.name = T ∧ ks' = ks
+    · have : x.value = ty := by simpa [e.1] using List.all_eq_true.mp types x hx
+      simpa [t',State.puts,e,this] using fit
+    · simpa only [t',State.puts,ite_eq_right e] using old
+  · cases reads : (i.rule.reads T || i.rule.sums? T) with
+    | true => exact (rules i.rule (List.mem_filter.mpr ⟨List.mem_map_of_mem hi,reads⟩)).1
+    | false =>
+      have old := valid.2 i hi
+      revert old reads
+      cases i.rule <;> simp only [Rule.reads,Rule.sums?,Rule.Holds,Expr.True,Bool.or_eq_false_iff] <;> intro no old
+      · rw [same _ _ _ no.1]; exact old
+      · intro keys fit; rw [same _ _ _ no.1]; exact old keys fit
+      · obtain ⟨n,a,b⟩ := old
+        refine ⟨n,(same _ _ _ no.1).trans a,?_⟩
+        unfold Total; rw [other _ (by simpa using no.2)]; exact b
+      · trivial
+  · by_cases start : first = true
+    · exact .inl start
+    refine .inr fun i hi => ?_
+    have keeps := keeps.resolve_left start
+    cases reads : (i.rule.reads T || i.rule.sums? T) with
+    | true =>
+      exact (rules i.rule (List.mem_filter.mpr ⟨List.mem_map_of_mem hi,reads⟩)).2.resolve_left start
+    | false =>
+      have old := keeps i hi
+      revert old reads
+      cases i.rule <;> simp only [Rule.reads,Rule.sums?,Rule.Keeps,Bool.or_eq_false_iff] <;> intro no old
+      · trivial
+      · trivial
+      · trivial
+      · rw [same _ _ _ no.1.1,same _ _ _ no.1.2]; exact old
+
+/-- The least value of a field, and the greatest one, have a neighbour that does not suit. -/
+theorem firm_next {s t : State} {us : List Update} (firm : Firm p first us s t) (change : Changes us s t)
+    (valid : Valid p t) (keeps : first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t)
+    (T : String) (ks : List Nat) (k : Choice) (here : ⟨T,ks,.solve k⟩ ∈ us) (rs : List Rule)
+    (all : ((p.invariants.map (·.rule)).filter fun r => r.reads T || r.sums? T) = rs) (ty : Ty)
+    (types : (p.tables.all fun x => x.name != T || decide (x.value = ty)) = true) :
+    match k with
+    | .only => True
+    | .least => Suits first us s t T ks ty rs (t T ks - 1) → t T ks = 0
+    | .greatest => ¬ Suits first us s t T ks ty rs (t T ks + 1) := by
+  have at_ := fun v => firm_at firm change valid keeps T ks k v here rs all ty types
+  cases k with
+  | only => trivial
+  | least =>
+    intro suits
+    refine Classical.byContradiction fun some_ => at_ _ (fun x => ?_) suits
+    simp only [Update.Prefers,Bool.false_eq_true,ite_false,State.puts,and_self,ite_true] at x; omega
+  | greatest =>
+    refine at_ _ fun x => ?_
+    simp only [Update.Prefers,Bool.false_eq_true,ite_false,State.puts,and_self,ite_true] at x; omega
+
 /-! ### All entries -/
 
 /-- The claim about one method. The engine proves it for each of them. -/
@@ -461,7 +571,7 @@ def Method.Starts (p : Core.Spec) (cs : List Claim) (m : Method) : Prop :=
     Spec.Safe p cs (fun _ _ => True) State.empty (m.body.run p true c {state := State.empty, env := args}
       (finish p true m.outputs) (finish p true m.outputs []))
 
-private theorem flow_safe {m : Method} {s : State} {args : List Nat}
+theorem flow_safe {m : Method} {s : State} {args : List Nat}
     (h : accepts m.inputs args = true → (c.value = 0 ∨ m.payable = true) →
       Safe p cs K s (m.body.run p first c {state := s, env := args}
         (finish p first m.outputs) (finish p first m.outputs []))) :

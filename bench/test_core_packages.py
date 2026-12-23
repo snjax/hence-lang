@@ -25,7 +25,7 @@ print(json.dumps(dict(schema="hence.core.report.v1", status="verified", theorem=
     sourceSha256=sha256(source.read_bytes()).hexdigest(), creationSha256=image("creation"),
     runtimeSha256=image("runtime"), blockGasLimit=2**24, constructor=entry("constructor", 1_000_000),
     methods=[entry("available()", 5_000), entry("allocate(uint256,uint256)", {gas})],
-    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[])))
+    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[], tactics="interpreted")))
 '''
 
 

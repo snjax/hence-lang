@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Lock
 import Hence.Core.Sound.Calls
+import Hence.Core.Sound.Says
 
 /-! What is to be shown about a path that calls other contracts. The calls that
 the code made must be the requests of the specification, in the same order, and
@@ -76,6 +77,26 @@ theorem Follows.append {f g h : Spec.Flow} {xs ys : List Heard} (a : Follows f x
   | nil => exact b
   | call shut sends _ ih => exact .call shut sends (ih b)
   | window some_ same sends _ ih => exact .window some_ same sends (ih b)
+
+/-- The specification leaves the same methods open during this call. -/
+def Heard.Under (x : Heard) : Option Spec.Window → Prop
+  | none => x.during = []
+  | some w => x.during ≠ [] ∧ w.methods = x.during
+
+/-- Along the flow, `says` is true of each answer, as the code sees them. -/
+def Sincere (says : Says) : Spec.Flow → List Heard → Prop
+  | .call q w k, x :: xs => x.Under w → x.Meets q → says q (x.reply q) ∧ Sincere says (k x.state (x.reply q)) xs
+  | _, _ => True
+
+theorem Sincere.nil {says : Says} (f : Spec.Flow) : Sincere says f [] := by cases f <;> trivial
+
+/-- What is known about the later answers, once the specification has come through the first ones. -/
+theorem Sincere.after {says : Says} {f g : Spec.Flow} {xs ys : List Heard} (to : Follows f xs g)
+    (h : Sincere says f (xs ++ ys)) : Sincere says g ys := by
+  induction to with
+  | nil => exact h
+  | call shut sends _ ih => exact ih (h shut sends).2
+  | window some_ same sends _ ih => exact ih (h ⟨some_,same⟩ sends).2
 
 /-- The calls of a leaf in order. -/
 def Leaf.calls (l : Leaf) : List Sent := l.state.sent.reverse
@@ -164,15 +185,28 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
         r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells r.state)
 
-/-- What is to be shown about a path of an entry that finds its way open. -/
+/-- What is known when a frame finds its way open. -/
+structure _root_.Hence.Core.Package.Free (P : Package) (doors : List Nat) (σ : Val) (s : Spec.State) : Prop where
+  opens : P.Opens doors σ
+  /-- A history that rests reaches only states within the limits. Nothing is claimed for an entry while
+  a call of the contract leaves methods open. -/
+  limits : (∀ g, P.guard = some g → σ.tstore 0 g = 0) → ∀ l ∈ P.limits, l.Holds s
+
+/-- A way that is open only while the contract rests. -/
+theorem _root_.Hence.Core.Package.Free.rests {P : Package} {doors : List Nat} {σ : Val} {s : Spec.State}
+    (free : P.Free doors σ s) (only : doors = [0]) : ∀ l ∈ P.limits, l.Holds s :=
+  free.limits fun g guard => List.eq_of_mem_singleton (only ▸ free.opens g guard)
+
+/-- What is to be shown about a path of an entry that finds its way open. It may use
+what the specifications of certified callees say about their answers. -/
 def Leaf.Fine (P : Package) (doors : List Nat) (l : Leaf) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Opens doors σ →
-    Past P σ (P.entered σ s) l.state.sent → l.Obeys P σ s
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free doors σ s →
+    Past P σ (P.entered σ s) l.state.sent → Sincere P.says (P.entered σ s) (l.heard σ) → l.Obeys P σ s
 
 /-- What is to be shown about a path that ends at the head of a loop or at a call
 that leaves methods open. A loop may not rely on what earlier calls left behind. -/
 def Leaf.Owes (P : Package) (doors : List Nat) (l : Leaf) (g : Owed) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Opens doors σ →
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free doors σ s →
     match g with
     | .window => Past P σ (P.entered σ s) l.state.sent.tail → l.Shows P σ (P.entered σ s)
     | g => g.holds σ
@@ -190,12 +224,13 @@ def Leaf.Settled (P : Package) (doors : List Nat) (l : Leaf) : Prop :=
 
 variable [H : Hash] {P : Package} {doors : List Nat} {l : Leaf} {σ : Val} {s : Spec.State}
 
-theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (alone : l.state.sent = [])
+theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (any : P.limits = []) (alone : l.state.sent = [])
     (first : l.state.epoch = 0) : l.Good P := by
   intro H σ s h
-  have := fine σ s h (fun g e => by rw [none_] at e; contradiction) (by rw [alone]; exact trivial)
+  have quiet : l.heard σ = [] := by unfold Leaf.heard Leaf.calls; rw [alone]; rfl
+  have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun _ l m => by rw [any] at m; cases m⟩ (by rw [alone]; exact trivial)
+    (by rw [quiet]; exact .nil _)
   have none_ : l.calls = [] := by unfold Leaf.calls; rw [alone]; rfl
-  have quiet : l.heard σ = [] := by unfold Leaf.heard; rw [none_]; rfl
   unfold Leaf.Obeys Package.entered at this
   rw [first] at this
   unfold Leaf.Fulfills

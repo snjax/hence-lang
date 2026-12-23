@@ -215,7 +215,7 @@ class Routine:
                 else:
                     queue.append(t[1])
             elif t[0] == "branch":
-                body += [("ref", self.label(t[2])), b"\x57"]
+                body += [("ref", self.label(t[2])), ("at", "branch", cfg.Inst("branch", None), self.label(b)), b"\x57"]
                 used.add(t[2])
                 if t[3] in placed:
                     body += [("ref", self.label(t[3])), b"\x56"]
@@ -243,7 +243,9 @@ class Routine:
         else:
             name = op
         code = bytes([OPS[name][0]])
-        return [("at", op, inst, stack), code] if op in ("call", "staticcall", "create") else [code]
+        if op in ("call", "staticcall", "create") or inst.attrs.get("transient"):
+            return [("at", op, inst, stack), code]
+        return [code]
 
 
 def spill(graph, spilled):
@@ -276,7 +278,8 @@ def spill(graph, spilled):
             insts += [cfg.Inst("mload", t, (spilled[x],), read=cell(x)) for x, t in temps.items()]
             insts += [store(p, temps.get(x, x)) for p, x in moves]
             term = "jump", term[1], tuple(temps.get(x, x) for p, x in zip(params, term[2]) if p not in spilled)
-        g.blocks[name] = replace(b, params=tuple(p for p in b.params if p not in spilled), insts=insts, term=term)
+        g.blocks[name] = replace(b, params=tuple(p for p in b.params if p not in spilled), insts=insts, term=term,
+                                 keeps=tuple(x for x in b.keeps if x not in spilled))
     return g
 
 
@@ -292,15 +295,21 @@ def touch(graph):
         return graph
     g = copy(graph)
     g.blocks = dict(graph.blocks)
-    for head in heads:
-        inside = g.natural(head)
-        top = max((i.write[1] for b in inside for i in g.blocks[b].insts if i.write), default=0)
+
+    def fill(ends, blocks):
+        top = max((i.write[1] for b in blocks for i in g.blocks[b].insts if i.write), default=0)
         size = grown(g)
-        for p in g.preds()[head]:
-            if p not in inside and size[p] < top:
+        for p in ends:
+            if size[p] < top:
                 at = (top+31)//32*32 - 32
                 b = g.blocks[p]
                 g.blocks[p] = replace(b, insts=[*b.insts, cfg.Inst("mstore", None, (at, 0), write=(at, at+32))])
+    for head in heads:
+        inside = g.natural(head)
+        fill([p for p in g.preds()[head] if p not in inside], inside)
+    # Paths that meet go on from one state, so the memory grows before they part.
+    for split, between, _ in g.shared().values():
+        fill([split], between)
     return g
 
 
@@ -322,7 +331,16 @@ def compile_body(program, places, method, names, options, prefix, base, guard_va
     nodes = opt.simplify(nodes, names)
     nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
-    return Routine(graph, prefix, options, base)
+    routine = Routine(graph, prefix, options, base)
+    from .hints import missing
+    while lost := missing(routine):
+        new = {b: tuple(sorted({*graph.blocks[b].keeps, *(x for x in xs if x not in graph.leaves)})) for b, xs in lost.items()}
+        if all(xs == graph.blocks[b].keeps for b, xs in new.items()):
+            break
+        for b, xs in new.items():
+            graph.blocks[b].keeps = xs
+        routine = Routine(graph, prefix, options, base)
+    return routine
 
 
 def invoked(nodes, out):

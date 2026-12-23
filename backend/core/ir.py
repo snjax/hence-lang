@@ -36,6 +36,10 @@ class Node:
     line: int = 0
 
 
+# The word that closes a contract during its calls. No name in a source has a dot in front.
+LOCK = ".lock"
+
+
 @dataclass
 class Family:
     name: str
@@ -114,6 +118,7 @@ class Program:
     receive: Method = None
     logical: bool = False       # fields carry the full names of specification tables
     library: dict = field(default_factory=dict)     # contract -> (creation code, its distance from the end of this one)
+    windows: dict = field(default_factory=dict)     # value of the lock -> methods that are open then
 
 
 def flatten(type, name):

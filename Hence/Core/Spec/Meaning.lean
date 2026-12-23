@@ -253,7 +253,8 @@ noncomputable def Step.run (p : Spec) (first : Bool) (c : Ctx) (f : Frame) (next
     | some vs, some v =>
       if ¬ (accepts inputs vs ∧ v < 2^256) then .fail .empty else
       .call (.create name inputs vs v) none fun _ r => match r with
-        | .returned [a] => if a < 2^160 then next (f.bind [a]) else .fail .empty
+        -- no contract has the address zero
+        | .returned [a] => if a ≠ 0 ∧ a < 2^160 then next (f.bind [a]) else .fail .empty
         | _ => .fail .empty
     | _, _ => .fail .empty
 

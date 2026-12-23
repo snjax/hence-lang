@@ -12,7 +12,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 
 ## Core engine
 
-**Pending.** The beta engine is in development and has verified only two small contracts so far. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
+**Pending.** The beta engine is in development, and three of its eleven [milestones](../BETA.md#milestones) pass. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
 
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |
@@ -20,7 +20,8 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 | The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs |
 | Keccak-256 behaves like a random function | Storage uses hashed slots for tables with several keys | See below |
 | Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
-| Z3 or cvc5 is right when it answers `unsat` | Some arithmetic goals are left to a solver | `unknown`, a timeout or an error proves nothing |
+| Z3 is right when it answers `unsat` | Linear conditions about numbers are left to it | `unknown`, a timeout or an error proves nothing |
+| Our translation gives Z3 the condition that Lean has to prove | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
 
 The compiler, its intermediate representation, the hints and any generated implementation are not trusted. A mistake there can only make a check fail.
 
@@ -31,14 +32,29 @@ Two different table entries could share a storage slot if their hashes collide. 
 * The execution model takes the hash of the `KECCAK256` opcode as a parameter. A theorem holds for **every** hash function under which the queried inputs do not collide. No axiom about Keccak is added.
 * A fixed bit in each hashed slot keeps the tables apart from ordinary fields. That separation holds for every hash function and needs no probability.
 * For a uniformly random hash function, the probability of a collision is at most `q · (q − 1) · 2^f / 2^256`. Here `q` bounds all hash queries made by anyone, including the attacker's own computation, and a table record has at most `2^f` fields. For `q = 2^64` and four fields that is below `2^−125`.
-* Lean proves this bound for creation and any later calls by an attacker who adapts to earlier results, as [`launch_sound`](../Hence/Core/Storage/Run.lean). A package still has to supply its own part: correct behavior for every hash function without a collision. No package does so yet.
+* Lean proves this bound for creation and any later calls by an attacker who adapts to earlier results, as [`launch_sound`](../Hence/Core/Storage/Run.lean). The theorem of a [verified package](../Hence/Core/Sound/Package.lean) supplies the other part, correct behavior for every hash function without a collision, and states both. The report shows the bound under `storage`.
 * The deployed chain uses Keccak-256, which is not a random function. Applying the bound to it is the **random oracle assumption**. It is a standard heuristic and not a theorem.
 
 Selectors, event topics and contract addresses use the concrete Keccak-256.
 
 ### Solvers and native evaluation
 
-[TASK.md](../TASK.md) allows both in the trusted base for the first release. In alpha.3 you opt in with `--trust`, as described under [trust modes](#trust-modes). For Core, the report of each package lists the axioms, native checks and solver queries its proof used. Replacing them with kernel proofs is planned after the release.
+[TASK.md](../TASK.md) allows both in the trusted base for the first release. In alpha.3 you opt in with `--trust`, as described under [trust modes](#trust-modes). Core uses both without an option, and the report of each package says what its proof rests on:
+
+| Field | What it lists |
+| --- | --- |
+| `axioms` | Axioms of Lean's logic. The [gate](../untrusted/core_suite.py) allows `propext`, `Classical.choice` and `Quot.sound` only |
+| `native` | Facts that Lean established by running code instead of reducing it in the kernel |
+| `solvers` | Conditions that Z3 decided. Empty if the proof needs no solver |
+| `tactics` | Whether Lean interpreted the search for the proof or ran it as machine code |
+
+**Z3.** The prover asks whether a condition has a counterexample. If Z3 answers `unsat`, the condition becomes an axiom of this certificate, and `solvers` names it. Lean checks neither the answer nor the query. So you believe Z3, and you believe that our [translation](../Hence/Core/Tactic/Solver.lean) states the same condition. The translation reads natural numbers with sums, differences that stop at zero, products and quotients with a constant, comparisons and logical connectives. It leaves out a premise that contains anything else and does not ask at all if the conclusion does. [Small examples](../tests/CoreSolver.lean) check each operation.
+
+`verify` asks Z3 again and accepts only answers from the same run. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). Two runs can find different proofs of the same theorem, so their lists can differ. Without Z3 the engine prints a warning and goes on with Lean's own `omega`. It then needs more time and can reject a correct package.
+
+**Machine code.** `scripts/core.py build` can run the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. This only shortens the search. `verify` interprets them, so its report does not depend on that compiler. Rely on the report of `verify`.
+
+Replacing solver answers and native checks with kernel proofs is planned after the release.
 
 ## Checking the theorem you requested
 

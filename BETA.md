@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Three of eleven Core milestones pass in development, `limits`, `token` and `property`, together with all their negative controls. Three contracts of other milestones also pass with their controls: [PriceFeed](examples/core/external/PriceFeed.hence), [OpenShop](examples/core/external/OpenShop.hence) and [Allocation](examples/auto/Allocation.hence). Both versions of [Savings](examples/core/upgrade/Savings.hence) verified earlier. Since then the proof search runs out of its budget in one method, and the package is rejected. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** Five of eleven Core milestones pass in development, `limits`, `token`, `external`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. Both versions of [Savings](examples/core/upgrade/Savings.hence) verify without the migration between them. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 
@@ -34,10 +34,10 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `slice` | [Exchange.hence](examples/core/Exchange.hence), one 3pool `exchange` with two verified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Pending |
 | `three-pool` | [ThreePool.hence](examples/core/ThreePool.hence) and its LP token [CurveLP.hence](examples/core/CurveLP.hence) | All methods, entirely in `.hence` | Pending |
 | `uniswap-v1` | Uniswap V1 [exchange](examples/core/uniswap/Exchange.hence) and [factory](examples/core/uniswap/Factory.hence) | All methods, entirely in `.hence` | Pending |
-| `external` | One [shop](examples/core/external/Shop.hence), three kinds of callee: known [by its ABI](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) and [verified](examples/core/external/BoundShop.hence) | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Pending |
+| `external` | One [shop](examples/core/external/Shop.hence), three kinds of callee: known [by its ABI](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) and [verified](examples/core/external/BoundShop.hence) | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Passes |
 | `libraries` | [Pot.hence](examples/core/Pot.hence), one source with two placements | Shared mathematics inline and in a separate contract, under the same theorem | Pending |
 | `upgrade` | [Savings.hence](examples/core/upgrade/Savings.hence), its [second version](examples/core/upgrade/SavingsV2.hence) and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Draft |
-| `reentrancy` | [Lender.hence](examples/core/Lender.hence), a flash loan that can only be repaid while it is open | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Pending |
+| `reentrancy` | [Lender.hence](examples/core/Lender.hence), a flash loan that can only be repaid while it is open, and [NestedOffer.hence](tests/core/small/NestedOffer.hence), where an entry allowed during a call makes a call itself | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Passes |
 | `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once from the source and hold for the bytecode of every package | Passes |
 | `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Pending |
 
@@ -54,6 +54,7 @@ The suite checks each case as follows. It builds the package, moves it to anothe
 * the source changes, or an opcode changes in both images
 * a claimed gas bound is lower than the storage accesses it must pay for, or the transaction gas limit leaves no room for a stated bound
 * the runtime ignores that an external call failed
+* the runtime tests no lock, takes or releases it at the wrong time, or leaves other methods open during a call
 * the runtime differs from the installed code, or the hints are missing
 * a verified callee is missing, always reverts or does not match its source
 * a contract that the case creates always reverts or hits an invalid opcode

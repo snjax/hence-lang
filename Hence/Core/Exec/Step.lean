@@ -193,6 +193,10 @@ def Code.kid (c : Code) (kids : List (String × EVM.Bytes)) (m : Mem) : Option (
     then some (name,at_,init.length) else none
   | _ => none
 
+/-- What is wrong when the code creates a contract that nobody verified. This is a fault of the code and
+not something that the engine cannot follow. -/
+def strangeChild : String := "a creation from initcode that is not one of a known contract"
+
 /-- CREATE of a contract whose initcode is a part of this one. Its constructor
 calls nobody, so the lock does not matter. -/
 def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) : Move :=
@@ -210,7 +214,7 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
             ret := some id, outer := id, vars := id+2, logs := [], fuel := none
             sent := ⟨id,false,.lit 0,value,(s.mem.slice i n).drop k,s.logs,[],some name⟩ :: s.sent
             path := .test (.bin .lt (.var id) (.lit (2^160))) true :: s.path}
-      | none => .stuck "a creation from initcode that is not one of a known contract"
+      | none => .stuck strangeChild
     | _, _ => .stuck "symbolic range of initcode"
   else .ask .readOnly
 
