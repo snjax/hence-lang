@@ -335,4 +335,30 @@ example (i : Nat) (r : Nat → Nat) (_ : i ≤ 1) (_ : r 0 ≤ 10^30) (_ : r 1 �
 #guard_msgs (error, substring := true) in
 example (i : Nat) (r : Nat → Nat) (_ : r 0 = 0) (_ : i ≤ 1) (_ : r i ≤ 1) : r i = 0 := by core_arith
 
+/-! ### Problems that `omega` does not finish -/
+
+open Lean Meta in
+/-- Whether `omega` would get the hypotheses of a statement. -/
+private def given (s : Expr) : MetaM Bool := forallTelescope s fun xs goal => do
+  let facts ← xs.toList.filterM fun x => do isProp (← inferType x)
+  easy facts goal
+
+open Lean Meta Elab Term in
+/-- info: [false, false, false, true, true] -/
+#guard_msgs in
+run_meta
+  -- the only power is `2^256`
+  let ask (s : TermElabM Expr) : MetaM Bool := (do given (← Core.transform (← instantiateMVars (← s)) (pre := fun e => do
+    if e.isAppOfArity ``HPow.hPow 6 then return .done (mkNatLit EVM.modulus) else return .continue))).run'
+  let answers ← [
+    -- an equation with a long modulus and a small factor
+    ask (do elabTermAndSynthesize (← `(∀ x q : Nat, 3*x = 2^256*q → x ≤ 5)) none),
+    -- the same in the case of a conditional and of a difference
+    ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → (if 3*x % 2^256 = 0 then 0 else y) ≤ 7 → x ≤ 5)) none),
+    ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → y - 3*x % 2^256 = 0 → 3*x % 2^256 ≤ y → 2^256 ≤ y+1 → x ≤ 5)) none),
+    -- no case has such an equation, or a contradiction rules it out
+    ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → y - x = 0 → y ≤ x)) none),
+    ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
+  logInfo m!"{answers}"
+
 end Hence.Core.Tactic.Tests

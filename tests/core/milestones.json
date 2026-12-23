@@ -273,11 +273,13 @@
           "Name every word of a loop's invariant at its head. The engine stops with \"no place for v49\" in getEthToTokenInputPrice (Exchange)"
         ],
         "core-checker": [
-          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)",
-          "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)"
+          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)"
         ],
         "core-create": [
           "Certify the factory together with the exchange that it creates. Small contracts that create others verify (tests/core/small/Maker)"
+        ],
+        "core-storage": [
+          "Report no \"undefined\" for self.balance - paid, since the balance already includes the ether of the call (Exchange). In tests/core/small/Till all paths verify without this, and only the report needs it. Decision of the lead, of core-spec and of core-upgrade: (1) Ctx.Real and Genuine get value <= balance, (2) Open.Entry and Package.Entry get the same for the frame, (3) Open.Frames.calls concludes it for every child frame of the own account, (4) Sound/History proves it for frames of foreign code from the transfer. Then the backend may leave out its test"
         ]
       },
       "cases": [
@@ -380,21 +382,13 @@
     {
       "id": "external",
       "title": "Callees known by ABI, by assumption and by bytecode",
-      "ready": false,
+      "ready": true,
       "shows": [
         "One caller verifies against a callee known only by its ABI, against one with stated behavior and against a verified package",
         "The certificate lists exactly the assumptions it uses, and a verified package adds none",
         "A callee that reverts, returns malformed data or burns the forwarded gas leaves the caller's state unchanged",
         "Control: removing a needed assumption or changing the bytes of the verified callee is rejected"
       ],
-      "missing": {
-        "core-spec": [
-          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop). One condition is open without it"
-        ],
-        "core-callee": [
-          "Name the contract itself when a gas limit is too low for it. BoundShop verifies, but this control is rejected for \"callee\""
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/external/PriceFeed.hence",
@@ -624,18 +618,13 @@
     {
       "id": "reentrancy",
       "title": "Permitted reentry and no visible intermediate state",
-      "ready": false,
+      "ready": true,
       "shows": [
         "A source names the entries that may run during one of its external calls, and the certificate covers every nested history",
         "Every other entry reverts with kind reentry, also when the call arrives through a third contract",
         "A view called during an external call never returns an intermediate state",
         "Control: an image without the lock, with an early release or with an unprotected view is rejected"
       ],
-      "missing": {
-        "core-reentry": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Left are \"no-solution\" of deposit, withdraw and borrow, and \"result-width\" of withdraw and borrow. Lender verifies, and the controls start after this check"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/Lender.hence",

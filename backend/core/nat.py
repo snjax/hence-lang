@@ -750,7 +750,15 @@ class Path:
             p = Path(self.gen, self)
             p.assume(c, side)
             arms.append((p, p.words(t, k)))
-        return self.join(flag, [p for p, _ in arms], [w for _, w in arms])
+        before = self.fork()
+        names = self.join(flag, [p for p, _ in arms], [w for _, w in arms])
+        from .meet import value_note
+        value_note(self, before, names, term("ite", c, x, y))
+        return names
+
+    def fork(self):
+        """What is known here, for a note about what comes next."""
+        return Path(self.gen, self)
 
     def join(self, flag, paths, values):
         """Merge two finished arms. Equal words need no parameter."""

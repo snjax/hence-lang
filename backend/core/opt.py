@@ -53,7 +53,7 @@ def inline(program, nodes, names, depth=0, shared=frozenset()):
 
 def pure(program, nodes):
     """Whether the nodes neither touch the chain nor fail."""
-    return all((n.op in PURE or n.op in ENV or n.op in ("if", "loop", "yield", "break", "continue", "return")
+    return all((n.op in PURE or n.op in ENV or n.op in ("note", "if", "loop", "yield", "break", "continue", "return")
                 or n.op == "invoke" and pure(program, program.functions[n.attrs["function"]].body))
                and all(pure(program, b) for b in n.blocks) for n in nodes)
 
@@ -388,7 +388,9 @@ def thread(nodes, names, merged, defs=None):
             i += 1
         else:
             merged.append(out[j].line)
-            out[i:j+1] = [merge(out[i], out[i+1:j], out[j], names, defs)]
+            # What stands in the middle becomes a result of the conditional, so the notes stay true behind it.
+            notes = [n for n in out[i+1:j] if n.op == "note"]
+            out[i:j+1] = [merge(out[i], [n for n in out[i+1:j] if n.op != "note"], out[j], names, defs), *notes]
     return out
 
 
@@ -413,7 +415,9 @@ def partner(nodes, i, defs):
             return j
         guard = m.op == "if" and not m.out and sorted(b[-1].op for b in m.blocks) == ["revert", "yield"]
         room -= 1 + (sum(map(len, m.blocks)) - 2 if guard else 0)
-        if room < 0 or not (guard or m.op in PURE or m.op in ENV or m.op in LOADS):
+        if m.op == "note":
+            room += 1
+        if room < 0 or not (guard or m.op == "note" or m.op in PURE or m.op in ENV or m.op in LOADS):
             return None
     return None
 
@@ -450,7 +454,8 @@ def clean(nodes):
 
         def scan(ns):
             for n in ns:
-                used.update(a for a in n.args if isinstance(a, str))
+                if n.op != "note":
+                    used.update(a for a in n.args if isinstance(a, str))
                 for b in n.blocks:
                     scan(b)
         scan(nodes)
@@ -471,7 +476,7 @@ def clean(nodes):
                         n = replace(n, out=tuple(n.out[k] for k in keep), blocks=tuple(
                             [*b[:-1], replace(b[-1], args=tuple(b[-1].args[k] for k in keep))] if b[-1].op == "yield"
                             else b for b in n.blocks))
-                    if not n.out and all(len(b) == 1 and b[0].op == "yield" for b in n.blocks):
+                    if not n.out and all(all(x.op in ("note", "yield") for x in b) for b in n.blocks):
                         changed = True
                         continue
                 out.append(n)
@@ -548,6 +553,14 @@ def lower(nodes, places, names, shared=False):
             room = op("sub", d, m)
             r = op("sub", op("add", m, l), op("mul", d, op("ge", l, room)))
             out += divide(n.out[0], hi, lo, d, r, names, line, shared)
+        elif n.op == "note":
+            slots = []
+            for w in n.attrs["loads"]:
+                p = places[w["family"]]
+                f = p.field(w["field"])
+                keys = w["keys"]
+                slots.append((p.slot(keys, w["field"]), f.shift, f.bits) if p.kind != "hashed" else None)
+            out.append(replace(n, attrs=n.attrs | {"slots": slots}))
         else:
             out.append(replace(n, blocks=tuple(lower(b, places, names, shared) for b in n.blocks)))
     return out
