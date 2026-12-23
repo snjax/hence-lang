@@ -57,7 +57,7 @@ theorem body_valid {first : Bool} (body : Body) : ∀ {f : Frame} {back : List N
     split at h
     · exact hb _ _ rfl h
     · contradiction
-  | step _ st rest ih =>
+  | step _ _ st rest ih =>
     intro f back next hb hn h
     rw [Body.run] at h
     exact step_done st (fun g e k => ih (fun vs g' e' => hb vs g' (e'.trans e))
@@ -73,7 +73,7 @@ theorem body_valid {first : Bool} (body : Body) : ∀ {f : Frame} {back : List N
     · contradiction
     · exact ino hb join h
     · exact iy hb join h
-  | inline _ _ args body rest ib ir =>
+  | inline _ _ _ args body rest ib ir =>
     intro f back next hb hn h
     rw [Body.run] at h
     have after : ∀ vs (g : Frame), g.state = f.state →

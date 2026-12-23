@@ -50,8 +50,8 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → 
     (Body.ret es).run p first c f back next =
       given (f.evalAll c es) (.fail .empty) (back · f) := by
   rw [Body.run]; cases f.evalAll c es <;> rfl
-@[core_flow] theorem run_step (n : Nat) (st : Step) (rest : Body) (back : List Nat → Frame → Flow) :
-    (Body.step n st rest).run p first c f back next =
+@[core_flow] theorem run_step (n : Nat) (names : List String) (st : Step) (rest : Body) (back : List Nat → Frame → Flow) :
+    (Body.step n names st rest).run p first c f back next =
       st.run p first c f fun g => rest.run p first c g back next := rfl
 @[core_flow] theorem run_branch (n : Nat) (t : Expr) (yes no rest : Body)
     (back : List Nat → Frame → Flow) :
@@ -62,9 +62,9 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → 
   rw [Body.run]; cases f.eval c t with
   | none => rfl
   | some v => cases v <;> rfl
-@[core_flow] theorem run_inline (n : Nat) (name : String) (args : List Expr) (body rest : Body)
+@[core_flow] theorem run_inline (n : Nat) (name : String) (names : List String) (args : List Expr) (body rest : Body)
     (back : List Nat → Frame → Flow) :
-    (Body.inline n name args body rest).run p first c f back next =
+    (Body.inline n name names args body rest).run p first c f back next =
       given (f.evalAll c args) (.fail .empty) fun vs => body.run p first c {f with env := vs}
         (fun vs g => rest.run p first c {g with env := f.env ++ vs} back next)
         (fun g => rest.run p first c {g with env := f.env ++ []} back next) := by
