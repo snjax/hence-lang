@@ -50,7 +50,7 @@ theorem run : package.Runtime where
       rcases List.mem_cons.mp m with rfl | m
       · decide
       rw [List.mem_singleton.mp m]; decide
-    refine ⟨fun l h => (shape l h).2.2.1,fun l h => (shape l h).2.2.2,fun l h => ?_⟩
+    refine ⟨fun l h => (shape l h).2.2.1,fun l h => .inr (shape l h).2.2.2,fun l h => ?_⟩
     obtain ⟨kind,data,_⟩ := shape l h
     intro _ σ s _
     unfold Leaf.Fulfills

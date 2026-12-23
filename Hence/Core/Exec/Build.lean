@@ -139,8 +139,9 @@ def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (ar
       r.state = post σ rows Spec.State.empty
 
 /-- `n` is the length of the initcode without arguments. -/
-def Founding (P : Package) (n : Nat) (l : Leaf) (L : Lowered) : Prop :=
-  ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
+def Founding (P : Package) (n : Nat) (l : Leaf) : Option Lowered → Prop
+  | none => l.Void
+  | some L => ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
     σ.frame.readOnly = false →
     (σ.buf .code).length = n + 32 * Abi.words P.spec.creation.inputs →
     Spec.accepts P.spec.creation.inputs (supplied P n σ) = true →
@@ -164,9 +165,9 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
   (match exec (Code.ofBytes init) fuel {} with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
-  part.all fun (l,L) => l.plain && decide (l.state.need ≤ need) &&
+  part.all fun (l,L?) => l.plain && decide (l.state.need ≤ need) &&
     decide (l.state.cost + EVM.Deployment.deposit P.runtime ≤ need) &&
-    (match l.lower P with | .ok K => decide (K = L) | .error _ => false) &&
+    (match L? with | some L => l.lowers P L | none => true) &&
     (l.kind != .returned || l.carries P init)
 
 namespace Exec
@@ -252,29 +253,29 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     simp only [Bool.and_eq_true,decide_eq_true_eq] at here
     obtain ⟨⟨⟨⟨plain,cap⟩,price⟩,low⟩,out⟩ := here
     refine ⟨plain,cap,price,fun {H} σ o h => ?_⟩
-    split at low
-    · next K lk =>
-      have := of_decide_eq_true low
-      subst this
-      have ⟨eqs,stand⟩ := lower_holds sane h.placed lk
-      have args := h.supplied fits
-      have ask := all _ my σ h.wf h.path eqs (by rw [h.frame]; rfl)
-        (by rw [h.code]; exact Package.initcode_length h.args) (by rw [args]; exact h.args)
-      rw [args] at ask
-      unfold Leaf.Founds at ask
-      unfold Leaf.Begins
-      dsimp only at ask ⊢
-      cases k : l.kind with
-      | fault => rw [k] at ask; exact ask
-      | reverted => rw [k] at ask; exact ask
-      | returned =>
-        rw [k] at ask
-        obtain ⟨r,flow,logs,state⟩ := ask
-        have data := h.returns (by simpa [k] using out)
-        refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
-        rw [state]
-        rwa [show σ.store 0 = fun _ => 0 from h.blank] at stand
-    · cases low
+    have cond := all _ my
+    match L, low, cond with
+    | none, _, void => exact (void σ h.wf h.path).elim
+    | some L, low, cond =>
+    have lk := Leaf.lowers_is low
+    have ⟨eqs,stand⟩ := lower_holds sane h.placed lk
+    have args := h.supplied fits
+    have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
+      (by rw [h.code]; exact Package.initcode_length h.args) (by rw [args]; exact h.args)
+    rw [args] at ask
+    unfold Leaf.Founds at ask
+    unfold Leaf.Begins
+    dsimp only at ask ⊢
+    cases k : l.kind with
+    | fault => rw [k] at ask; exact ask
+    | reverted => rw [k] at ask; exact ask
+    | returned =>
+      rw [k] at ask
+      obtain ⟨r,flow,logs,state⟩ := ask
+      have data := h.returns (by simpa [k] using out)
+      refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
+      rw [state]
+      rwa [show σ.store 0 = fun _ => 0 from h.blank] at stand
   · cases run
 
 end Hence.Core

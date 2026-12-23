@@ -121,6 +121,14 @@ theorem slice_word (x : Nat) : EVM.slice (write 32 x) 0 32 = write 32 x := by
   rwa [write_length] at this
 
 omit H in
+/-- Fewer than four bytes cannot spell a selector that ends in a nonzero byte. -/
+theorem selector_short (d : Bytes) : d.length < 4 → (read 32 d >>> 224) % 256 = 0 := by
+  intro h
+  rw [EVM.selector,EVM.read_split 3 1,List.drop_eq_nil_of_le (by omega)]
+  have : read 1 ([] : Bytes) = 0 := read_zeros 1 0
+  rw [this]; omega
+
+omit H in
 theorem shr_zero (x n : Nat) : x >>> n = 0 ↔ x < 2^n := by
   rw [Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff]
   have := Nat.two_pow_pos n
@@ -152,6 +160,8 @@ structure Known where
   inputs : List Spec.Slot
   /-- The constructor starts from empty tables. Nothing else is known there. -/
   first : Bool := false
+  /-- Tables of single words. -/
+  words : List String := []
   /-- Offset of the first argument in its buffer. -/
   start : Nat := 4
 
@@ -394,7 +404,7 @@ private def evalIn (g : MVarId) (e s : Expr) : TacticM (Expr × Expr) := g.withC
   let lhs ← mkAppM ``Spec.Expr.eval #[s,.const ``Spec.nobody [],← mkListLit (.const ``Nat []) [],e]
   let (r,proof) ← simpTerm lhs true lists
   let some v := r.app2? ``Option.some | throwError "the total of an invariant is not defined everywhere{indentExpr r}"
-  return (v.2,proof)
+  return (v.2,← mkExpectedTypeHint proof (← mkEq lhs r))
 
 /-- Introduces a proof as a fact. -/
 private def note (g : MVarId) (proof : Expr) (name : Name := `fact) : MetaM (FVarId × MVarId) :=
@@ -528,7 +538,7 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   let (h,g) ← note g proof `reach
   let some g ← simplify g h | return
   -- both states satisfy the invariants
-  let valid' ← g.withContext <| mkAppM ``And.left #[← mkAppM ``And.right #[.fvar sol]]
+  let valid' ← g.withContext do mkAppM ``And.left #[← mkAppM ``And.right #[.fvar sol]]
   let some (g,news) ← invariants k g valid' (.fvar other) xs | return
   let some (g,olds) ← invariants k g valid s xs | return
   let mut goal := g
@@ -542,8 +552,9 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
         mkForallFVars #[x] (← mkArrow no
           (← mkEq (mkApp2 (.fvar other) (toExpr T) x) (mkApp2 s (toExpr T) x)))
       let sm ← mkFreshExprSyntheticOpaqueMVar same
-      let (_,sg) ← sm.mvarId!.intros
-      for g in ← sg.apply (.fvar out) do discharge g
+      let (ys,sg) ← sm.mvarId!.introN 2
+      if let some sg ← simplify sg ys[1]! then
+        for g in ← sg.apply (.fvar out) do discharge g
       mkAppM ``Spec.Total.diff #[old,new,list,nodup,← instantiateMVars sm]
     let (h,g') ← note goal proof `moved
     let some g' ← simplify g' h [] #[.fvar out] | return
@@ -646,6 +657,12 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
     places := places.push (offset,a.name)
     offset := offset + 32*Abi.Wire.words a.wire
   let mut g := g
+  -- bytes past the end of the calldata are zero
+  for e in found do
+    if e.isAppOfArity ``EVM.read 2 then
+      if (e.getArg! 1).isAppOf ``List.drop || (e.getArg! 0).nat? != some 32 then continue
+      let (_,g') ← note g (← g.withContext <| mkAppM ``Exec.selector_short #[e.getArg! 1]) `short
+      g := g'
   let mut names : Array (Expr × Name) := #[]
   for e in found do
     let (proof?,name) ← g.withContext do
@@ -702,6 +719,13 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
     g := g'
   return g
 
+/-- The tables that an expression reads. -/
+private partial def tablesOf : Spec.Expr → List String
+  | .read t ks => t :: ks.flatMap tablesOf
+  | .op _ x y => tablesOf x ++ tablesOf y
+  | .ite c x y => tablesOf c ++ tablesOf x ++ tablesOf y
+  | _ => []
+
 /-- Splits what is known at the end of a path into facts about tables and
 words. The second result rewrites storage reads into table entries. -/
 private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array Expr := #[]) :
@@ -713,6 +737,18 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
     let some (h,g') ← simpFact g' h false base | return none
     let some g' ← scatter g' h | return none
     goal := g'
+  -- single words that the invariants mention
+  if !k.first then
+    let used := k.spec.invariants.flatMap fun i => match i.rule with
+      | .sum _ e => tablesOf e
+      | _ => []
+    for t in used.eraseDups do
+      if k.words.contains t then
+        let (_,g') ← note goal (← goal.withContext do
+          let mem ← mkDecideProof (← mkAppM ``Membership.mem
+            #[← mkAppM ``Exec.Lowered.words #[.const k.low []],toExpr t])
+          mkAppM ``Exec.Lowered.Holds.small #[.fvar eqs,toExpr t,mem]) `word
+        goal := g'
   let g := goal
   let reads ← g.withContext do
     let mut out := more
@@ -805,14 +841,10 @@ where
     let #[s,blank] := xs | throwError "blank"
     cases_ k g wf σ blank s
 
-/-- One path that no method selector reaches. It is refused without data, or it
-does not exist. -/
-def idle (leaf : Name) (g : MVarId) : TacticM Unit := do
-  if ← (try let gs ← script g `(tactic| exact .inl ⟨rfl,rfl⟩); return gs.isEmpty catch _ => return false) then
-    return
-  let [g] ← g.applyConst ``Or.inr | throwError "idle"
+/-- A path that no call takes. -/
+def void (leaf : Name) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 4 [`H,`σ,`wf,`path]
-  let #[_,σ,wf,path] := xs | throwError "idle"
+  let #[_,σ,wf,path] := xs | throwError "void"
   let some (path,g) ← simpFact g path false ([``Exec.Sym.holds,leaf,``Exec.Fact.holds] ++ facts_) | return
   let some g ← scatter g path | return
   arith (← nameAtoms [] 0 g wf σ)
