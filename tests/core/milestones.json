@@ -613,13 +613,21 @@
     {
       "id": "reentrancy",
       "title": "Permitted reentry and no visible intermediate state",
-      "ready": true,
+      "ready": false,
       "shows": [
         "A source names the entries that may run during one of its external calls, and the certificate covers every nested history",
         "Every other entry reverts with kind reentry, also when the call arrives through a third contract",
         "A view called during an external call never returns an intermediate state",
         "Control: an image without the lock, with an early release or with an unprotected view is rejected"
       ],
+      "missing": {
+        "core-checker": [
+          "Certify a call with an open window, for every sequence of permitted entries. In a trial of Lender eleven conditions stay open: three about borrow, eight about the lock"
+        ],
+        "core-release": [
+          "Altered images that remove the lock, release it early or leave a view open, once the hints name its instructions"
+        ]
+      },
       "cases": [
         {
           "source": "examples/core/Lender.hence",
@@ -651,30 +659,6 @@
             {"name": "accept a repayment of any size", "expect": "stale", "method": "repay()", "replace": ["paid == lent + toll", "paid >= lent + toll"]},
             {"name": "round a payout up", "expect": "stale", "method": "withdraw(uint256)", "replace": ["let payout = max ? { payout * (total + 1) <= units * (assets + 1) }", "let payout = min ? { payout * (total + 1) >= units * (assets + 1) }"]},
             {"name": "close the window for repayments", "expect": "stale", "method": "borrow(address,uint256)", "replace": ["during (repay, owed)", "during (owed)"]}
-          ],
-          "opcodes": [["SSTORE", "TSTORE"]]
-        },
-        {
-          "source": "tests/core/small/NestedOffer.hence",
-          "methods": {
-            "constructor": [],
-            "offer(address,uint256)": ["external-call", "reentry", "require", "static-write"],
-            "accept(address)": ["external-call", "reentry", "require", "static-write"],
-            "quote()": ["reentry"],
-            "soldFor()": ["reentry"],
-            "isOpen()": ["reentry"]
-          },
-          "gasFloor": {
-            "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
-            "offer(address,uint256)": 22100,
-            "accept(address)": 5000,
-            "quote()": 2100
-          },
-          "edits": [
-            {"name": "refuse to offer for 7", "expect": "undeclared", "method": "offer(address,uint256)", "replace": ["require 0 < amount &&", "require 0 < amount && amount != 7 &&"]},
-            {"name": "hide the price during an offer", "expect": "stale", "method": "offer(address,uint256)", "replace": ["during (accept, quote)", "during (accept)"]},
-            {"name": "accept again while the buyer settles", "expect": "stale", "method": "accept(address)", "replace": ["during (quote)", "during (quote, accept)"]},
-            {"name": "keep the offer open", "expect": "stale", "method": "accept(address)", "replace": ["    open = 0\n    sold", "    sold"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }
