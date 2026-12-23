@@ -241,11 +241,11 @@ def main():
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/IndexedAction.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolActions.lean", check=True)
     lake_build.build("Hence.ThreePool.MoveQuote", "Hence.ThreePool.ReadBudgets",
-                     "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.MoveShares",
+                     "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.MoveShares", "Hence.IR.Auto.Batch.MoveCoinTotal",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.Token.Image",
                      "Hence.CurveLP.Code", "Hence.CurveLP.Replay")
     for source in ("tests/StrictReads.lean", "tests/CoinTotal.lean", "tests/ReadSupply.lean",
-                   "tests/MoveTotal.lean", "tests/MoveShares.lean"):
+                   "tests/MoveTotal.lean", "tests/MoveShares.lean", "tests/MoveCoinTotal.lean"):
         lake_build.run(ROOT, "env", "lean", "--trust=0", source, check=True)
     with TemporaryDirectory(dir=work) as tmp:
         # Share the paid deployment fixture without modifying the Lake cache.
@@ -300,7 +300,7 @@ def main():
     if not args.linked:
         run(sys.executable, "-B", "scripts/test_fixed_predictions.py", "--parser-only")
     run(sys.executable, "-B", "scripts/proxy_admin.py", "--check")
-    for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
+    for script in ("test_lake_build.py", "test_explain_probe.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py", "test_ratio_property.py", "test_auto_share_ledger.py", "test_auto_loan_book.py", "test_auto_columns.py",
                    "test_auto_tuple.py", "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
