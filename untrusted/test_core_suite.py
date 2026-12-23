@@ -152,6 +152,8 @@ else:
         first = next(i for i, (a, b) in enumerate(zip(runtime, expected[1])) if a != b)
         # The code of a created contract follows the methods. Blame the last one for it.
         reject("condition", None if first < START else NAMES[min((first - START) // SIZE, len(NAMES) - 1)])
+    if (package / "abi.json").read_text() != "[]":
+        reject("bytes")
     if place is not None:
         if not (package / "library").exists():
             reject("callee")
@@ -282,7 +284,8 @@ class Gate(unittest.TestCase):
     def common(self, *methods):
         return ["runtime only stops", "runtime only reverts", "runtime only is invalid",
                 *(f"{m} {word}" for m in methods for word in ("reverts", "is invalid")),
-                "gas limit below a stated bound", "runtime differs from the installed code", "missing hints"]
+                "gas limit below a stated bound", "runtime differs from the installed code", "missing hints",
+                "abi.json lists another function"]
 
     def test_every_control_must_be_rejected(self):
         methods = "constructor", "spend(uint256)", "give(uint256)"
