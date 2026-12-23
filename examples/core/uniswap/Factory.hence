@@ -5,9 +5,9 @@ contract Factory {
   relation market(address): address
   relation asset(address): address
   relation listed(UInt): address
-  state count: uint256
+  state count: UInt
 
-  event NewExchange(indexed address, indexed address)
+  event NewExchange(address, address)
 
   external createExchange(token: address) {
     require token != zero && market(token) == zero

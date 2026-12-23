@@ -45,7 +45,7 @@ private def trustOf : Option (String × String) → Trust
 
 /-- Names of types may be used before their declaration. -/
 def types (rows : List (Nat × Decl)) : M Globals := do
-  let mut g : Globals := {}
+  let mut g : Globals := {abi := rows.flatMap fun | (_,.abi xs) => xs | _ => []}
   for (line,d) in rows do
     if let .enum name xs := d then
       if xs.isEmpty then throw s!"line {line}: {name} is empty"
@@ -68,6 +68,7 @@ def types (rows : List (Nat × Decl)) : M Globals := do
       let ms ← locate line do heads.mapM fun h => do
         let (inputs,ins) ← g.signature h.params
         let (outputs,outs) ← g.signature ((h.outputs.getD []).map fun t => {type := some t})
+        let (inputs,outputs) ← g.travels true s!"{name}.{h.name}" inputs outputs
         return PeerMethod.mk ⟨h.name,inputs,outputs,h.view,h.payable⟩ ins outs
       interfaces := (name,ms) :: interfaces
   let link (p : Peer) : M (List PeerMethod × Trust) := do
@@ -124,10 +125,20 @@ def declare (b : Built) : Decl → M Built
   | .function name ps t => pure {b with g := {b.g with functions := (name,ps,t) :: b.g.functions}}
   | .event name ps => do
     let (slots,shapes) ← b.g.signature ps
-    if (ps.filter (·.indexed)).length > 3 then throw "at most three indexed values"
-    if (slots.zip ps).any (fun (s,p) => p.indexed && (s.count.isSome || s.wire == .string)) then
+    let asked := b.g.outside true name slots.length
+    let slots ← match asked with
+      | some x => locate x.line (travels false (x.inputs.map (·.2)) slots)
+      | none => pure slots
+    -- Without a mark, the first three addresses are indexed.
+    let usual := slots.zipIdx.map fun (s,k) =>
+      s.abi == "address" && ((slots.take k).filter (·.abi == "address")).length < 3
+    let marks := match asked with
+      | some x => x.inputs.map (·.1)
+      | none => if ps.any (·.indexed) then ps.map (·.indexed) else usual
+    if (marks.filter id).length > 3 then throw "at most three indexed values"
+    if (slots.zip marks).any (fun (s,i) => i && (s.count.isSome || s.wire == .string)) then
       throw "an indexed value has to fit one word"
-    let rows := slots.zip (ps.map (·.indexed))
+    let rows := slots.zip marks
     return {b with events := b.events ++ [⟨name,rows⟩], g := {b.g with events := (name,shapes) :: b.g.events}}
   | .error name ps => do
     let (slots,shapes) ← b.g.signature ps
@@ -202,6 +213,12 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
     (domain : Option Term) (body : List Stmt) : M Method := locate line do
   let (ps,body) ← forwarded defs h.params body
   let (inputs,shapes) ← g.signature ps
+  -- A written text can travel as `bytes32`.
+  let words := role == .external && (g.outside false h.name ps.length).any (·.outputs == some ["bytes32"])
+  let body := if words then body.map fun
+      | .ret line (.term (.text s)) => .ret line (.term (.app "bytes32" [.text s]))
+      | s => s
+    else body
   if role == .external then
     for s in shapes do
       if let .named x := s.kind then
@@ -223,6 +240,7 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
         throw "the returned values do not match the declared types"
       rs.mapM (g.slot "")
   if role == .creation && !outputs.isEmpty then throw "a constructor returns nothing"
+  let (inputs,outputs) ← if role == .internal then pure (inputs,outputs) else g.travels false h.name inputs outputs
   return {name := h.name, inputs, outputs, view := h.view, payable := h.payable, body := code, line}
 
 /-- Constructors of the other contracts, for `create`. -/
@@ -231,7 +249,9 @@ private def creations (all : List Contract) (self : String) :
   (all.filter (·.name != self)).mapM fun c => do
     let rows ← inherit all 16 c
     let head := (rows.findSome? fun | (_,.creation h _) => some h | _ => none).getD {name := "constructor"}
-    let (slots,shapes) ← (← types rows).signature head.params
+    let g ← types rows
+    let (slots,shapes) ← g.signature head.params
+    let (slots,_) ← g.travels false "constructor" slots []
     let plain := shapes.map fun s => match s.kind with
       | .named _ => {s with kind := .address}
       | .index _ => {s with kind := .nat}
@@ -269,6 +289,15 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
       receive := some {← method b.g defs .external line {name := "receive", payable := true} none body with outputs := []}
     | _ => pure ()
   unique "method" (methods.map fun m => (m.line,m.canonical))
+  -- Every line of the `abi` section belongs to a declaration.
+  let key (event : Bool) (name : String) (count : Nat) := (if event then "event " else "") ++ s!"{name} with {count} values"
+  let known := (creation :: methods).map (fun m => key false m.name m.inputs.length) ++
+    b.events.map (fun e => key true e.name e.inputs.length) ++
+    rows.flatMap fun | (_,.interface x hs) => hs.map (fun h => key false s!"{x}.{h.name}" h.params.length) | _ => []
+  let lines := b.g.abi.map fun x => (x.line,key x.event x.name x.inputs.length)
+  unique "abi line" lines
+  for (line,x) in lines do
+    unless known.contains x do throw s!"line {line}: there is no {x}"
   return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive⟩
 
 end Resolve
