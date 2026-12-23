@@ -99,7 +99,7 @@ theorem build : package.Built init 617 where
       rw [none_]
       exact creates _
 
-theorem certificate : package.Certificate init 617 := ⟨run,build.constructor,by decide,by decide⟩
+theorem certificate : package.Certificate init 617 := ⟨run.frames rfl,build.constructor,by decide,by decide,by decide⟩
 
 theorem guarantee : package.Guarantee init 617 := certificate.guarantee
 
