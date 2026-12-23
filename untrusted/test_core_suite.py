@@ -563,6 +563,25 @@ class Gate(unittest.TestCase):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.patch(code, entry, core_suite.REVERT)
 
+    def test_images_with_a_wrong_lock(self):
+        # test the lock, take it for a window, put the old value back, release it
+        code = bytes.fromhex("5f5c80600757" "60025f5d" "805f5d" "5f5f5d00")
+        sites = [{"pc": 1, "op": "tload"}, {"pc": 9, "op": "tstore", "value": 2},
+                 {"pc": 12, "op": "tstore", "value": "entry"}, {"pc": 15, "op": "tstore", "value": 0}]
+        lock = {"slot": 0, "windows": [[2, ["a"]], [3, ["b"]]], "sites": sites}
+        images = core_suite.unlocked(code, lock)
+        self.assertEqual({k: v.hex() for k, v in images.items()}, {
+            "there is no lock": "5f5b80600757" "5b5b5b5b" "805f5d" "5b5b5b00",
+            "the entry at 1 ignores the lock": "5f5b80600757" "60025f5d" "805f5d" "5f5f5d00",
+            "the lock is released early at 9": "5f5c80600757" "60005f5d" "805f5d" "5f5f5d00",
+            "the lock at 9 leaves other methods open, 2 to 1": "5f5c80600757" "60015f5d" "805f5d" "5f5f5d00",
+            "the lock at 9 leaves other methods open, 2 to 3": "5f5c80600757" "60035f5d" "805f5d" "5f5f5d00",
+            "the lock of the outer call is released at 12": "5f5c80600757" "60025f5d" "5f5f5d" "5f5f5d00",
+            "the lock is not released at 15": "5f5c80600757" "60025f5d" "805f5d" "5b5b5b00"})
+        for site in ({"pc": 2, "op": "tload"}, {"pc": 9, "op": "tload"}, {"pc": 9, "op": "tstore", "value": 1}):
+            with self.assertRaises(core_suite.Failure):
+                core_suite.unlocked(code, lock | {"sites": [site]})
+
     def test_opcode_replacement_skips_data(self):
         self.assertEqual(core_suite.swap(bytes.fromhex("6055556155555555"), "SSTORE", "POP"),
                          bytes.fromhex("6055506155555050"))

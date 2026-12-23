@@ -1,0 +1,16 @@
+// VERIFIED
+// One call whose answer matters.
+contract Pay {
+  interface ERC20 { transfer(to: address, amount: UInt): bool }
+  endpoint Token using ERC20
+
+  state token: Token
+  state last: UInt
+
+  constructor(t: Token) { token = t }
+
+  external pay(to: address, amount: UInt) {
+    require call token.transfer(to, amount)
+    last = amount
+  }
+}

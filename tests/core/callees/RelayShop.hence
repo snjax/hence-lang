@@ -1,0 +1,14 @@
+import "../../../examples/core/external/Shop.hence"
+
+// Its callee has a certified callee of its own.
+contract RelayShop extends Shop {
+  endpoint Source using Feed certified Relay
+  state feed: Source
+
+  constructor(source: Source) { feed = source }
+
+  external payable buy(count: UInt) {
+    let price = call feed.price()
+    sell(count, price)
+  }
+}

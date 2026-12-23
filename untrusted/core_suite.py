@@ -373,6 +373,48 @@ def unchecked(code, call, fail):
     return None
 
 
+def unlocked(code, lock):
+    """Name images that treat the lock wrongly. LOCK is what the hints say about it.
+
+    A store of a known value V is PUSH1 V, or PUSH0 for zero, then the slot, then TSTORE. All images
+    keep the place of every instruction and the height of the stack."""
+    need(lock["slot"] == 0, "the lock is not in slot 0")
+    skipped, images = bytearray(code), {}
+
+    def put(name, at, new):
+        out = bytearray(code)
+        out[at:at + len(new)] = new
+        images[name] = bytes(out)
+
+    values = [1, *(v for v, _ in lock["windows"])]
+    for site in lock["sites"]:
+        pc = site["pc"]
+        need(code[pc - 1] == 0x5f and code[pc] == {"tload": 0x5c, "tstore": 0x5d}[site["op"]],
+             f"the hints name no access to the lock at {pc}")
+        if site["op"] == "tload":
+            # The zero that names the slot stays in place of the lock, so the entry seems open.
+            put(f"the entry at {pc} ignores the lock", pc, [JUMPDEST])
+            skipped[pc] = JUMPDEST
+            continue
+        value = site["value"]
+        if value == 0:
+            need(code[pc - 2] == 0x5f, f"the store at {pc} does not release the lock")
+            put(f"the lock is not released at {pc}", pc - 2, [JUMPDEST] * 3)
+            skipped[pc - 2:pc + 1] = [JUMPDEST] * 3
+        elif value == "entry":
+            # Only a copy of the old value can be replaced in place.
+            if 0x80 <= code[pc - 2] <= 0x8f:
+                put(f"the lock of the outer call is released at {pc}", pc - 2, [0x5f])
+        else:
+            need(code[pc - 3:pc - 1] == bytes([0x60, value]), f"the store at {pc} does not take the lock")
+            put(f"the lock is released early at {pc}", pc - 2, [0])
+            for other in values:
+                if other != value:
+                    put(f"the lock at {pc} leaves other methods open, {value} to {other}", pc - 2, [other])
+            skipped[pc - 3:pc + 1] = [JUMPDEST] * 4
+    return {"there is no lock": bytes(skipped), **images}
+
+
 def write_image(package, **images):
     """Store altered code and keep the hints consistent with it."""
     hints = json.loads((package / "hints.json").read_text())
@@ -593,6 +635,9 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
 
         for before, after in case["opcodes"]:
             image(f"{before} replaced by {after}", swap(runtime, before, after), reasons=BEHAVIOR | {"layout"})
+        for name, code in unlocked(runtime, hints["lock"]).items() if "lock" in hints else ():
+            # The checker follows no external call while the lock is open, and says so.
+            image(name, code, reasons={"condition", "unsupported"})
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
             image(f"runtime only {word}", whole(runtime, body))

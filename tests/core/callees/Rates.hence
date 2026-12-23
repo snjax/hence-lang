@@ -1,0 +1,20 @@
+// What other tokens are worth, in millionths and never above par.
+contract Rates {
+  const par = 10^6
+
+  state owner: address
+  entity Coin(token: address) { rate: UInt }
+
+  invariant each c: Coin, c.rate <= par
+
+  constructor() { owner = caller }
+
+  external set(token: address, rate: UInt) {
+    require caller == owner && rate <= par
+    Coin(token).rate = rate
+  }
+
+  external view worth(token: address, amount: UInt) {
+    return amount * Coin(token).rate / par
+  }
+}
