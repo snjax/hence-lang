@@ -265,16 +265,14 @@ theorem overhead_le (at_ : At ρ s p) : overhead p (h.message ρ) ≤ h.price :=
       · rw [ite_eq_right z]; omega
     split <;> omega
 
-/-- What the instruction does. -/
-theorem begins (at_ : At ρ s p) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
-    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack)
-    (rich : p.env.gas ≤ o.gas.den ρ) :
+/-- How the call starts. -/
+theorem dials (at_ : At ρ s p) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
+    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) (rich : p.env.gas ≤ o.gas.den ρ) :
     let m := h.message ρ
-    step p = if p.env.gas < overhead p m then .halt .exception 0 else
+    beginCall p = if p.env.gas < overhead p m then .exception else
       if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < m.transfer then
-        .next (finishCall (ticket p m) ⟨(ticket p m).suspended.journal,.refused,(ticket p m).child.gas,[]⟩)
-      else .enter (ticket p m) := by
-  have op' : opcode p = o.opcode := by unfold opcode; rw [here]; exact op
+        .refused (finishCall (ticket p m) ⟨(ticket p m).suspended.journal,.refused,(ticket p m).child.gas,[]⟩)
+      else .entered (ticket p m) := by
   have begin_ : beginCall p = invoke p (h.message ρ) := by
     unfold beginCall
     change (match parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack with
@@ -286,15 +284,27 @@ theorem begins (at_ : At ρ s p) (path : s.holds ρ) {b : UInt8} (op : b.toNat =
     · exact .inl (ite_eq_left e)
     · left; rw [num_den (ρ := ρ) e]; split <;> rfl
     · exact .inr (readOnly_of at_ path e)
-  dsimp only
-  rw [step_dial (by rw [op']; unfold Operands.opcode; cases o.static <;> simp),begin_,
-    invoke_eq rich (by unfold message; cases o.static <;> nofun) pays]
-  by_cases low : p.env.gas < overhead p (h.message ρ)
-  · rw [ite_eq_left low,ite_eq_left low]
-  rw [ite_eq_right low,ite_eq_right low]
-  by_cases no : p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < (h.message ρ).transfer
-  · rw [ite_eq_left no,ite_eq_left no]
-  · rw [ite_eq_right no,ite_eq_right no]
+  exact begin_.trans (invoke_eq rich (by unfold message; cases o.static <;> nofun) pays)
+
+theorem steps {b : UInt8} (op : b.toNat = o.opcode) (here : (image p)[p.cpu.pc]? = some b) :
+    step p = match beginCall p with
+    | .exception => .halt .exception 0
+    | .refused q => .next q
+    | .entered t => .enter t
+    | .unsupported => .unsupported := by
+  have op' : opcode p = o.opcode := by unfold opcode; rw [here]; exact op
+  exact step_dial (by rw [op']; unfold Operands.opcode; cases o.static <;> simp)
+
+/-- What the frame asks for. -/
+theorem asks (at_ : At ρ s p) {b : UInt8} (op : b.toNat = o.opcode)
+    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) :
+    parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .call (h.message ρ) ∧
+    EVM.slice (EVM.slice p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)) h.i h.n = h.sent.data.den ρ := by
+  constructor
+  · rw [here,at_.stack,st,Option.getD_some,h.parsed op]
+  · rw [h.memory_eq at_]
+    change _ = ((s.mem.slice 0 h.memory).slice h.i h.n).den ρ
+    rw [Mem.slice_den,Mem.slice_den,at_.mem]
 
 end Placed
 
