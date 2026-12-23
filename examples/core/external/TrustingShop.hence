@@ -1,0 +1,14 @@
+import "Shop.hence"
+
+// Whoever deploys the shop accepts one assumption: the price is never zero.
+contract TrustingShop extends Shop {
+  endpoint Source using Feed assumed PositivePrice
+  state feed: Source
+
+  constructor(source: Source) { feed = source }
+
+  external payable buy(count: UInt) {
+    let price = call feed.price()
+    sell(count, price)
+  }
+}

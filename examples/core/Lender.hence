@@ -1,0 +1,64 @@
+// Lends ether for the time of one call. While the client has the loan it can
+// only repay it and ask what it owes. Every other method, views included, is
+// closed, so nobody sees a loan as a loss.
+contract Lender {
+  interface Borrower { payable onLoan(amount: UInt) }
+  endpoint Client using Borrower
+
+  // The contract accepts at most 10^9 ether.
+  const limit = 10^27
+
+  entity Owner(account: address) { units: UInt }
+  state total, assets: UInt
+  state lent, toll: UInt
+
+  invariant sum(Owner.units) = total
+  invariant total <= assets && assets <= limit
+  invariant lent <= limit && toll <= lent
+  // The value of a unit never falls.
+  invariant nondecreasing((assets + 1) / (total + 1))
+
+  event Lent(address, UInt, UInt)
+
+  external payable deposit() {
+    require assets + msg.value <= limit
+    let me = Owner(msg.sender)
+    let minted = max ? { minted * (assets + 1) <= msg.value * (total + 1) }
+    me.units += minted
+    total = ?
+    assets += msg.value
+    return minted
+  }
+
+  external withdraw(units: UInt) {
+    let me = Owner(msg.sender)
+    let paid = max ? { paid * (total + 1) <= units * (assets + 1) }
+    me.units -= units
+    total = ?
+    assets -= paid
+    send(msg.sender, paid)
+    return paid
+  }
+
+  // The toll is a thousandth of the loan, rounded up.
+  external borrow(client: Client, amount: UInt) {
+    require 0 < amount && amount <= assets
+    lent = amount
+    toll = min ? { 1000 * toll >= amount }
+    call client.onLoan(amount) value amount during (repay, owed)
+    require lent == 0 else "The loan was not repaid"
+    emit Lent(client, amount, assets)
+  }
+
+  external payable repay() {
+    require 0 < lent && msg.value == lent + toll && assets + toll <= limit
+    assets += toll
+    lent = 0
+    toll = 0
+  }
+
+  external view owed() = if lent == 0 then 0 else lent + toll
+  external view totalAssets() = assets
+  external view totalUnits() = total
+  external view unitsOf(owner: Owner) = owner.units
+}

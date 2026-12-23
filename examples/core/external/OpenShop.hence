@@ -1,0 +1,15 @@
+import "Shop.hence"
+
+// Any contract may name the price, so the shop has to refuse zero itself.
+contract OpenShop extends Shop {
+  endpoint Source using Feed
+  state feed: Source
+
+  constructor(source: address) { feed = source }
+
+  external payable buy(count: UInt) {
+    let price = call feed.price()
+    require price > 0 else "no price"
+    sell(count, price)
+  }
+}
