@@ -19,6 +19,11 @@ register_option hence.core.only : String := {defValue := "", descr := "restrict 
 /-- For controls, which need only one reason to refuse a package. -/
 register_option hence.core.first : Bool := {defValue := false, descr := "stop at the first open condition"}
 
+register_option hence.core.progress : String := {
+  defValue := ""
+  descr := "a file that names the path being proved. Lean shows messages only when a command ends"
+}
+
 unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
 
 @[implemented_by evalUnsafe]
@@ -91,6 +96,11 @@ private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM U
   let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
+
+/-- Progress of a long run. -/
+private def say (line : String) : TermElabM Unit := do
+  let file := hence.core.progress.get (← getOptions)
+  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn line
 
 private def kindName : Exec.Kind → String
   | .returned => "success"
@@ -168,6 +178,7 @@ private def Session.open_ (name : Name) (ref : Syntax) (package : Name) : MetaM 
 the arguments found by a valuation. -/
 private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
     (call : Expr → Expr) : TermElabM Unit := do
+  say s!"cases of {method}"
   withLocalDecl `inst .instImplicit (.const ``EVM.Hash []) fun inst =>
   withLocalDeclD `σ (.const ``Exec.Val []) fun σ =>
   withLocalDeclD `s (.const ``Spec.State []) fun st => do
@@ -199,10 +210,11 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
     let entry := fun (e : Expr) => mkAppM ``Prod.mk #[leaf,e]
     names := names.push (tag "path")
-    unless filter.isEmpty || (at_.splitOn filter).length > 1 do
+    unless filter.isEmpty || (s!"{index}.{j} {at_}".splitOn filter).length > 1 do
       s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
       continue
     let start ← IO.monoMsNow
+    say s!"{index}.{j}/{leaves.length} {at_}"
     let mut debts : List (Debt × MessageData) := []
     let debt : Debt := {reason := "condition", method, path := s!"{kindName l.kind} {index}.{j}", pc := l.state.pc, goal := ""}
     if let some goal := bad l then
@@ -241,6 +253,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
       catch _ => setEnv saved
     for (d,m) in debts do s.owe d m
     trace[Hence.core] "{at_}: {(← IO.monoMsNow) - start} ms"
+    say s!"  {if debts.isEmpty then "proved" else "open"} after {(← IO.monoMsNow) - start} ms"
   let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],← mkAppM ``Option #[.const ``Exec.Lowered []]]) entries.toList
   return (list,names)
 
@@ -299,7 +312,7 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
         fun leaf low l => match w with
           | .method m => some <| path {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, guard := s.P.guard}
           | _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))

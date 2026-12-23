@@ -276,6 +276,7 @@ theorem ack_zero {q : Prop} [Decidable q] {w : Nat} : ((if q then 1 else w) = 0)
 
 section
 variable [H : Hash] (σ : Val)
+@[core_word] theorem tsel_value (e : Nat) (k : W) : (W.tsel e k).den σ = σ.tstore e (k.den σ) := by rw [W.den]
 @[core_word] theorem reply_size (i : Nat) : (W.size (.reply i)).den σ = (σ.reply i).length := by rw [W.den]; rfl
 @[core_word] theorem reply_value (i off : Nat) :
     (W.word (.reply i) off).den σ = read 32 ((σ.reply i).drop off) := by rw [W.den]; rfl
