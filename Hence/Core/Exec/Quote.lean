@@ -11,6 +11,14 @@ deriving instance Lean.ToExpr for Exec.Un
 deriving instance Lean.ToExpr for Exec.Bin
 deriving instance Lean.ToExpr for Exec.Buf
 deriving instance Lean.ToExpr for Exec.W
+deriving instance Lean.ToExpr for Exec.Rel
+deriving instance Lean.ToExpr for Exec.NumOp
+deriving instance Lean.ToExpr for Exec.Num
+deriving instance Lean.ToExpr for Exec.Law
+deriving instance Lean.ToExpr for Exec.Rank
+deriving instance Lean.ToExpr for Exec.Site
+deriving instance Lean.ToExpr for Exec.Cut
+deriving instance Lean.ToExpr for Exec.Owed
 deriving instance Lean.ToExpr for Exec.Fact
 deriving instance Lean.ToExpr for Exec.Src
 deriving instance Lean.ToExpr for Exec.Chunk

@@ -50,6 +50,7 @@ theorem rearranged {x K a b : Nat} (h : x ≤ K) (k : a ≤ b) : x*b + K*a ≤ x
   have := Nat.zero_le (d*e)
   omega
 
+theorem scaled_eq (c : Nat) {a b : Nat} (h : a = b) : a*c = b*c := congrArg (· * c) h
 theorem scaled (c : Nat) {a b : Nat} (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h
 theorem difference (c : Nat) {a b : Nat} (h : b ≤ a) : (a-b+b)*c = a*c := by
   rw [Nat.sub_add_cancel h]
@@ -97,7 +98,7 @@ def useful : M (Array Expr) := do
           !(types.zipIdx.any fun (t,j) => j != i && (t.find? (· == v)).isSome)
       | none => none
     let far := s.focus.any fun vs => (collectFVars {} types[i]!).fvarIds.any (!vs.contains ·)
-    if own.isNone && !far then out := out.push s.facts[i]
+    if own.isNone && !far && numeric types[i]! then out := out.push s.facts[i]
   return out
 
 /-- `m` without the factors of `l`, if it has them all. -/
@@ -235,6 +236,20 @@ def consequences (level : Nat) : M (Array Expr) := do
     for f in out[start:] do queue := queue ++ (products (← inferType f)).toArray
     if queue.isEmpty then break
     round := round+1
+  -- An equation between sums, times a cofactor of one of its unknowns. As two comparisons of
+  -- single unknowns, which the tables hold, it would lose the other terms.
+  let mut scaledUp := 0
+  for f in ← useful do
+    let some (a,b) := eq? (← inferType f) | continue
+    if (bin? a ``HAdd.hAdd).isNone && (bin? b ``HAdd.hAdd).isNone then continue
+    let own := linearAtoms b (linearAtoms a)
+    let mut done : ExprSet := {}
+    for (t,c) in pairs do
+      if scaledUp ≥ 12 then break
+      if own.contains t && !done.contains c && (lit? c).isNone then
+        done := done.insert c
+        scaledUp := scaledUp+1
+        out := out.push (C ``scaled_eq #[c,a,b,f])
   -- `x ≤ K` and `a ≤ b` together, where the products of `x` with all of `a` and `b` occur.
   let mut ordered : Array (Expr × Expr × Expr) := #[]
   for t in types do

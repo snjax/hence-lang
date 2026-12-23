@@ -181,7 +181,7 @@ The certificate lists every assumption it uses, with an example of an answer. Fr
 
 The engine does not certify contracts with assumed or certified endpoints yet.
 
-While a call is running, every entry to your contract reverts, views included. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
+While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
 
 `send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`.
 
@@ -234,7 +234,16 @@ property Backed of ShareLedger {
 }
 ```
 
-A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `scripts/core_property.py FILE.hence` proves it from the specification alone, without any bytecode. The proof covers every sequence of calls by any callers, including failed calls and calls that arrive while another one is waiting for an answer.
+A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `scripts/core_property.py FILE.hence` proves it from the specification alone, without any bytecode. The proof covers:
+
+* the state right after the constructor;
+* the state after every change that a method stores, whoever calls it, whatever other contracts answer, and in every state that the invariants and the property allow;
+* the state that a method stores before a call with `during`, and every entry that arrives during that call;
+* for `nondecreasing`, every single one of these changes, compared with the state just before it.
+
+The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel. Only the step from the text of the file to the specification runs as compiled code, and the parser is trusted.
+
+With `--package PACKAGE` the property is also stated for the bytecode of a package that `scripts/core.py build` made. The script verifies the package again and joins both results in one theorem: the claims hold for the state in the storage of the deployed contract, after its creation, before and after every transaction, and whenever a transaction to another contract calls it. The conditions are those of the certificate itself, including its bound on colliding hashes. The contract has to be the same in both, and it cannot have assumptions about other contracts yet. For a claim with `except` the theorem about the bytecode says nothing about single changes; the proof from the specification does.
 
 If the proof fails, the report names the method. If it finds numbers that break the claim, it prints them:
 
@@ -246,7 +255,7 @@ Reversed of ShareLedger: open
       issued 2 → 3, assets 1 → 2, Member.units[caller] 0 → 1
 ```
 
-The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
+After the first example the script tries no more proofs, so other methods can break the claim too. The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
 
 `nondecreasing(assets / issued) except (spoil)` leaves out the changes made by the method `spoil`. The report always prints the exceptions with the claim. It also lists the assumptions about other contracts that the proof needed.
 
