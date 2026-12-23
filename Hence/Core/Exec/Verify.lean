@@ -430,7 +430,7 @@ private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
       let start ← IO.monoMsNow
       try
         let R ← define row revert (toExpr r)
-        budget <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
+        budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
           package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
           method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
           first := first, homes := homes} row

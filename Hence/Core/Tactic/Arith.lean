@@ -465,6 +465,29 @@ private def Row.of (p : Expr) : Row :=
   else if let some (a,b) := eq? p then (Row.term {equation := true} a 1).term b (-1)
   else {mixed := linearAtoms p}
 
+/-- How many terms scale something by a number, or 0 if no such number is almost a word. From
+`3*x = 2^256*q` the solver `omega` makes a hundred equations, each twice as long as the one before,
+and looks at no limit meanwhile. -/
+def scalings (e : Expr) : Nat := Id.run do
+  let mut todo := [e]
+  let mut seen : ExprSet := {}
+  let mut (n,wide) := (0,false)
+  while !todo.isEmpty do
+    let e := todo.head!
+    todo := todo.tail!
+    if seen.contains e then continue
+    seen := seen.insert e
+    let ks := match bin? e ``HMod.hMod <|> bin? e ``HDiv.hDiv <|> bin? e ``HMul.hMul with
+      | some (a,b) => [a,b].filterMap lit?
+      | none => []
+    unless ks.isEmpty do n := n+1
+    if ks.any (2^64 ≤ ·) then wide := true
+    match e with
+    | .app f a => todo := f :: a :: todo
+    | .forallE _ d b _ => todo := d :: b :: todo
+    | _ => pure ()
+  return if wide then n else 0
+
 /-- Whether `omega` should be tried. Its time grows with the number of cases (differences,
 disjunctions, inequations), and it does not end in practice with two large moduli. -/
 def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
@@ -473,6 +496,7 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let links := types.filter fun p => let r := Row.of p; r.coeffs.size + r.mixed.size > 1
   if links.length > 6 then return false
+  if scalings ((goal :: types).foldl (fun e p => .app e p) (mkConst ``True)) > 1 then return false
   let mut seen : ExprSet := {}
   let mut n := 0
   let mut moduli : List Nat := []
