@@ -50,6 +50,12 @@ REJECTED = [
     ("interface I { ping(): bool } endpoint P using I assumed X", "there is no assumption X of I"),
     ("interface I { ping(): bool } interface J { ping(): bool } assumption X of J { ping() } endpoint P using I assumed X",
      "there is no assumption X of I"),
+    # Nothing is known about the code of the caller, so the choice is only an address.
+    ("interface I { ping(): bool } endpoint P using I certified X state p: P external f(n: UInt) { let q = if n > 5 then p else caller require call q.ping() }",
+     "expected an endpoint"),
+    ("interface I { ping(): bool } endpoint P using I certified X state p: P external f(n: UInt) { let q = if n > 5 then caller else p require call q.ping() }",
+     "expected an endpoint"),
+    ("external f(n: UInt) { let q = if n > 5 then caller else n }", "the two branches have different types"),
     ("assumption X of I { ping() }", "unknown interface I"),
     ("interface I { ping(): bool } assumption X of I { ping() } assumption X of I { !ping() }", "assumption X is declared twice"),
     ("external f(n: UInt) { require n == 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 }", "cannot be compared"),
@@ -100,6 +106,9 @@ SAME = [
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
     ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
      "contract C { state o: address state n: UInt external payable f() { require msg.sender == o && block.timestamp > 5 n = msg.value } }"),
+    # A choice between two texts has room for both.
+    ('contract C { external view f(a: bool) = if a then "yes" else "no, not at all" }',
+     'contract C { external view f(a: bool): String[14] = if a then "yes" else "no, not at all" }'),
     # Forty hexadecimal digits are an address, other lengths are a number.
     ("contract C { entity U(o: address) { x: UInt } const a = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 const n = 0x10 external f() { U(a).x = n } }",
      "contract C { entity U(o: address) { x: UInt } external f() { U(0x70997970c51812dc3a010c7d01b50e0d17dc79c8).x = 16 } }"),

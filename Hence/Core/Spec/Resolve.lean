@@ -176,6 +176,13 @@ def Globals.fits (g : Globals) (want have' : Kind) : Bool :=
     | .text m, .text n => n ≤ m
     | _, _ => false
 
+/-- The type of a value that is one of two. An endpoint and an address give an address, because
+    nothing is known about the code there. -/
+def Globals.either (g : Globals) (a b : Shape) : Option Shape := do
+  guard (a.set == b.set)
+  let kind ← [a.kind,b.kind,g.root a.kind].find? fun k => g.fits k a.kind && g.fits k b.kind
+  return {a with kind}
+
 /- ## Expressions -/
 
 /-- Closed arithmetic is computed at once, unless the result is huge. -/
@@ -311,8 +318,8 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
       let c ← (← g.term sc n c).bool
       let x ← g.term sc n x
       let y ← g.term sc n y
-      unless x.set == y.set && g.comparable x y do throw "the two branches have different types"
-      return {x with exprs := x.exprs.zipWith (.ite c) y.exprs}
+      let some shape := g.either x.toShape y.toShape | throw "the two branches have different types"
+      return ⟨shape,x.exprs.zipWith (.ite c) y.exprs⟩
     | .bin "&&" x y => return value .bool (.and (← (← g.term sc n x).bool) (← (← g.term sc n y).bool))
     | .bin "||" x y => return value .bool (.or (← (← g.term sc n x).bool) (← (← g.term sc n y).bool))
     | .bin op x y =>
