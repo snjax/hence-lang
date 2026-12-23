@@ -80,6 +80,7 @@ def nullary (s : Sym) : Nat → Option (W × Nat)
   | 0x38 => some (.size .code,2)
   | 0x3d => some (s.sizeOf,2)
   | 0x42 => some (.time,2)
+  | 0x47 => some (.bal s.outer,5)
   | 0x58 => if s.pc < modulus then some (.lit s.pc,2) else none
   | 0x59 => if 32*words s.mem.size < modulus then some (.lit (32*words s.mem.size),2) else none
   | 0x5f => some (.lit 0,2)

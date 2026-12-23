@@ -29,6 +29,9 @@ inductive W where
   | lit (n : Nat)
   | var (i : Nat)
   | caller | self | value | time
+  /-- The ether of the owner. Every call and creation begins a new epoch, so an
+  old value says nothing about it later. -/
+  | bal (epoch : Nat)
   | size (b : Buf)
   | word (b : Buf) (off : Nat)
   | un (op : Un) (a : W)
@@ -64,6 +67,8 @@ def Val.store (ρ : Val) (e : Nat) : Nat → Nat :=
 
 def Val.tstore (ρ : Val) (e : Nat) : Nat → Nat :=
   (ρ.world e).ledger.state.transient ρ.frame.owner
+
+def Val.balance (ρ : Val) (e : Nat) : Nat := (ρ.world e).ledger.balance ρ.frame.owner
 
 def Val.buf (ρ : Val) : Buf → EVM.Bytes
   | .data => ρ.frame.data
@@ -102,6 +107,7 @@ def W.den (ρ : Val) : W → Nat
   | .self => ρ.frame.owner.val
   | .value => ρ.frame.value
   | .time => ρ.base.ledger.state.timestamp.val
+  | .bal e => ρ.balance e
   | .size b => (ρ.buf b).length
   | .word b off => read 32 ((ρ.buf b).drop off)
   | .un op a => op.eval (a.den ρ)
@@ -126,6 +132,8 @@ structure Val.WF (ρ : Val) : Prop where
   var : ∀ i, ρ.var i < modulus
   store : ∀ e k, k < modulus → ρ.store e k < modulus
   tstore : ∀ e k, k < modulus → ρ.tstore e k < modulus
+  /-- Less than `2^256` wei exist. -/
+  rich : ∀ e, ρ.balance e < modulus
 
 omit H in
 theorem flag_lt (p : Prop) [Decidable p] : flag p < modulus := by
@@ -173,6 +181,7 @@ theorem W.den_lt {ρ : Val} (h : ρ.WF) (t : W) : t.den ρ < modulus := by
   | self => rw [den]; exact Nat.lt_trans ρ.frame.owner.isLt (by decide)
   | value => rw [den]; exact h.value
   | time => rw [den]; exact ρ.base.ledger.state.timestamp.isLt
+  | bal => rw [den]; exact h.rich _
   | size => rw [den]; exact h.size _
   | word => rw [den]; exact read_lt 32 _
   | un => rw [den]; exact Un.eval_lt _ _
@@ -234,7 +243,7 @@ def Buf.within (n : Nat) : Buf → Bool
   | _ => true
 
 def W.within (n : Nat) : W → Bool
-  | .var i => i < n
+  | .var i | .bal i => i < n
   | .size b | .word b _ => b.within n
   | .un _ a => a.within n
   | .bin _ a b => a.within n && b.within n
@@ -292,6 +301,7 @@ theorem Agree.both {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) (t : W) (ok : t.w
   | var i => exact ⟨h.var i (of_decide_eq_true ok),rfl⟩
   | caller | self | value => simp only [W.den,W.bytes,h.frame,and_self]
   | time => simp only [W.den,W.bytes,h.base,and_self]
+  | bal e => simp only [W.den,W.bytes,Val.balance,h.world e (of_decide_eq_true ok),h.frame,and_self]
   | size | word => simp only [W.den,W.bytes,h.buf ok,and_self]
   | un _ _ ih => simp only [W.den,W.bytes,(ih ok).1,and_self]
   | bin _ _ _ ha hb =>

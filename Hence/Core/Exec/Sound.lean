@@ -324,6 +324,8 @@ theorem nullary_sound (h : At ρ s p) {w : W} {g : Nat}
     cases s.ret <;> rfl
   · refine made (step_timestamp e) (by decide) ?_
     rw [h.links.time]; rfl
+  · refine made (step_selfbalance e) (by decide) ?_
+    rw [h.links.balance,h.owner]; rfl
   · split at op <;> cases op
     next small =>
     refine made (pure e (v := p.cpu.pc) fun code i f o _ _ hf => ?_) (by decide) ?_
