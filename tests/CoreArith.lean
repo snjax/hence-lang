@@ -244,6 +244,13 @@ example (x y z A p q u v : Nat) (hA : A < modulus) (r : (if A = 0 then 0 else if
 /-! A proof may get other terms in place of its numbers later, for example words of the calldata.
 The kernel must not start to compute with them. -/
 
+/-- A proposition without numbers, here `P`, must not turn sums into definitions. -/
+example (P : Nat → Nat → (Nat → Nat) → Prop) (s t : Nat → Nat) (o f a u v w : Nat) (_ : f < 2^256) (_ : a < 2^256)
+    (_ : u = s 0) (_ : u < 2^256) (_ : a ≤ u) (_ : f ≤ (u + 2^256 - a) % 2^256) (_ : v = s 1) (_ : v < 2^256)
+    (_ : w = s 2) (_ : w < 2^256) (_ : s 0 + s 1 + s 2 = 10000) (_ : ¬ 2^256 ≤ f) (_ : ¬ s 0 < a) (_ : a ≤ s 0)
+    (_ : ¬ s 0 - a < f) (_ : P o (a+f) t) (_ : t 1 = s 1 + a) (_ : t 0 = s 0 - (a+f))
+    (_ : s 0 - (a+f) + (s 1 + a) + t 2 = 10000) : t 2 = (w + f) % 2^256 := by core_arith
+
 /-! Loops for powers, their exits, and a search whose test has the unknown in the exponent. -/
 open Math in
 example (n : Nat) (_ : n ≤ 300) : Power.Capped 10 n (2^256-1) 1 10 n ∧ clog (n+1) ≤ 10 := by core_arith
