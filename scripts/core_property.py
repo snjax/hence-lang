@@ -88,6 +88,10 @@ def prove(path, package=None, limit=None):
     return reports
 
 
+def numbers(xs):
+    return ", ".join(map(str, xs))
+
+
 def show(report):
     yield f"{report['name']} of {report['contract']}: {report['status']}"
     for c in report["claims"]:
@@ -105,6 +109,11 @@ def show(report):
                                                for k, a, b in example["state"])
     for a in report["assumptions"]:
         yield f"  assumes {a['name']}: {a['condition']}"
+        if "witness" in a:
+            yield f"    can be met, for example by the answer {numbers(a['witness']['answer'])}"
+        elif "sample" in a:
+            yield (f"    was tried with sample arguments only: {numbers(a['sample']['arguments'])} "
+                   f"allows the answer {numbers(a['sample']['answer'])}")
     if "package" in report:
         yield f"  holds for the bytecode with the SHA-256 {report['package']['runtimeSha256']}"
 
