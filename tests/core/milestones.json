@@ -1,0 +1,59 @@
+{
+  "blockGasLimit": 30000000,
+  "milestones": [
+    {
+      "id": "limits",
+      "title": "Local contract with a two-address relation",
+      "ready": false,
+      "cases": [
+        {
+          "source": "examples/auto/Limits.hence",
+          "methods": {
+            "constructor": [],
+            "remaining(address,address)": [],
+            "grantedToMe(address)": [],
+            "authorize(uint256,address)": ["static-write"],
+            "revoke(address)": ["static-write"],
+            "redeem(address,uint256)": ["debit", "static-write"],
+            "draw(address,uint256)": ["debit", "static-write"]
+          },
+          "edits": [
+            {"name": "spend an unlimited quota", "expect": "stale", "replace": ["!= 2^256 - 1", "!= 2^256 - 2"]},
+            {"name": "reverse the quota owner", "expect": "stale", "replace": ["quota(me, delegate) = limit", "quota(delegate, me) = limit"]},
+            {"name": "keep the quota on revoke", "expect": "stale", "replace": ["quota(me, delegate) = 0", "quota(me, delegate) = 1"]}
+          ],
+          "opcodes": [["SSTORE", "POP"], ["OR", "XOR"]]
+        }
+      ]
+    },
+    {
+      "id": "token",
+      "title": "ERC-20 with a hashed allowance table",
+      "ready": false,
+      "cases": [
+        {
+          "source": "examples/fixed/Token.hence",
+          "methods": {
+            "constructor": [],
+            "totalSupply()": [],
+            "balanceOf(address)": [],
+            "allowance(address,address)": [],
+            "transfer(address,uint256)": ["debit", "static-write"],
+            "approve(address,uint256)": ["static-write"],
+            "transferFrom(address,address,uint256)": ["debit", "static-write"]
+          },
+          "edits": [
+            {"name": "charge the owner's own allowance", "expect": "stale", "replace": ["limit(owner, spender) -= amount", "limit(spender, owner) -= amount"]},
+            {"name": "approve in the wrong direction", "expect": "stale", "replace": ["limit(owner, spender) = amount", "limit(spender, owner) = amount"]},
+            {"name": "log the wrong recipient", "expect": "stale", "replace": ["emit Transfer(sender, to, amount)", "emit Transfer(to, sender, amount)"]},
+            {"name": "undetermined recipient balance", "expect": "refused", "replace": ["  invariant sum(Account.balance) = supply\n", ""]}
+          ],
+          "opcodes": [["SSTORE", "POP"], ["OR", "XOR"]]
+        }
+      ]
+    },
+    {"id": "slice", "title": "One 3pool exchange with two certified tokens and rollback", "ready": false, "cases": []},
+    {"id": "three-pool", "title": "Whole 3pool with its LP token", "ready": false, "cases": []},
+    {"id": "uniswap-v1", "title": "Uniswap V1 exchange and factory", "ready": false, "cases": []}
+  ]
+}
