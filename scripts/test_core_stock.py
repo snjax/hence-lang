@@ -416,6 +416,27 @@ def same_before(options):
     assert codes[0] == codes[1], f"RampedRoot: {len(codes[0])} bytes with the condition inside the choice, {len(codes[1])} before it"
 
 
+def one_formula(options):
+    """A formula in three places is compiled once, also if its costly part is only computed from its result."""
+    out = codegen.compile(stock.lower(export(ROOT/"tests/core/small/SharedPrice.hence"))[0], options)
+    divisions = len(out.hints["loops"])
+    assert divisions == 1, f"SharedPrice: the division of its price stands in {divisions} places"
+
+
+def unused_result(options):
+    """A result that nobody uses may be wider than any value of the code."""
+    source = """contract Unused {
+  transition ninth(a: UInt) { return a^9 }
+  external first(a: UInt) { let wide = ninth(a) return a }
+  external second(a: UInt) { let wide = ninth(a) return a }
+}
+"""
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"Unused.hence"
+        path.write_text(source)
+        codegen.compile(stock.lower(export(path))[0], options)
+
+
 def unplaced(hints):
     """Words in the annotations of loops that the checker cannot find: it would refuse the whole package."""
     cuts, out = {c["id"]: c for c in hints["cuts"]}, []
@@ -454,6 +475,8 @@ if __name__ == "__main__":
     done = 0
     if not a.files:
         same_before(options)
+        one_formula(options)
+        unused_result(options)
     done = 0
     with chain.anvil() as node:
         for f, spec in zip(files, specs):
