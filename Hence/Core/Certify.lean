@@ -86,6 +86,17 @@ elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)?
     let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf hints)
     discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
 
+/-- `core_laws spec` is the list of the assumptions about others that this specification states and
+uses. A package that takes it over has them as premises. -/
+elab "core_laws " spec:ident : term => do
+  let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const (← realizeGlobalConstNoOverloadWithInfo spec) [])
+  return toExpr (p.assumes.map (·.name)).eraseDups
+
+/-- The premises of a certificate, in the form of `Spec.assumesJson`. -/
+private def premises (P : Package) : List Json :=
+  (P.spec.assumes.filter fun a => P.laws.contains a.name).map fun a =>
+    Json.mkObj [("assumption",a.name),("method",a.method.canonical),("condition",a.print P.spec)]
+
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
   logErrorAt at_ m!"{(d.method.map (· ++ ", ")).getD ""}{d.reason}: {d.goal}"
@@ -200,6 +211,7 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
       if bare then entry "receive()" P.bare m.body rs
       else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
+    ("premises",.arr ((P :: others.map (·.2.package)).flatMap premises).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
