@@ -4,12 +4,7 @@
     {
       "id": "limits",
       "title": "Local contract with a two-address relation",
-      "ready": false,
-      "missing": {
-        "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each. All controls already pass"
-        ]
-      },
+      "ready": true,
       "cases": [
         {
           "source": "examples/auto/Limits.hence",
@@ -48,12 +43,7 @@
     {
       "id": "token",
       "title": "ERC-20 with a hashed allowance table",
-      "ready": false,
-      "missing": {
-        "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each. All controls already pass"
-        ]
-      },
+      "ready": true,
       "cases": [
         {
           "source": "examples/fixed/Token.hence",
@@ -202,7 +192,7 @@
           },
           "edits": [
             {"name": "refuse to transfer 7 shares", "expect": "undeclared", "method": "transfer(address,uint256)", "replace": ["external transfer(to: Provider, amount: UInt) {\n", "external transfer(to: Provider, amount: UInt) {\n    require amount != 7\n"]},
-            {"name": "let everybody mint", "expect": "stale", "method": "mint(address,uint256)", "replace": ["require msg.sender == issuer && to != zero && shares", "require to != zero && shares"]},
+            {"name": "let everybody mint", "expect": "stale", "method": "mint(address,uint256)", "replace": ["require caller == issuer && to != zero && shares", "require to != zero && shares"]},
             {"name": "spend the allowance of the pool", "expect": "stale", "method": "transferFrom(address,address,uint256)", "replace": ["if spender != issuer {", "if spender != zero {"]},
             {"name": "replace a used allowance", "expect": "stale", "method": "approve(address,uint256)", "replace": ["    if amount != 0 { require limit(owner, spender) == 0 }\n", ""]},
             {"name": "burn without lowering the supply", "expect": "refused", "replace": ["    shares -= amount\n", ""]}
@@ -278,7 +268,7 @@
             {"name": "round the level down", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["let D = min ? { level(x, A) <= D }", "let D = max ? { level(x, A) >= D }"]},
             {"name": "credit the admin fee in the wrong coin", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["accrued[j] += kept", "accrued[i] += kept"]},
             {"name": "double the fee of uneven deposits", "expect": "stale", "method": "add_liquidity(uint256[3],uint256)", "replace": ["feeRate * 3 / 8", "feeRate * 3 / 4"]},
-            {"name": "apply new fees without delay", "expect": "stale", "method": "apply_new_fee()", "replace": ["0 < feeDeadline && feeDeadline <= block.timestamp", "0 < feeDeadline"]}
+            {"name": "apply new fees without delay", "expect": "stale", "method": "apply_new_fee()", "replace": ["0 < feeDeadline && feeDeadline <= now", "0 < feeDeadline"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }
@@ -367,9 +357,9 @@
             {"name": "refuse to burn 7 shares", "expect": "undeclared", "method": "removeLiquidity(uint256,uint256,uint256,uint256)", "replace": ["    let eth = self.balance * amount / shares\n", "    let eth = self.balance * amount / shares\n    require amount != 7\n"]},
             {"name": "refuse to approve 7 shares", "expect": "undeclared", "method": "approve(address,uint256)", "replace": ["external approve(spender: Provider, amount: UInt) {\n", "external approve(spender: Provider, amount: UInt) {\n    require amount != 7\n"]},
             {"name": "charge no fee", "expect": "stale", "method": "ethToTokenSwapInput(uint256,uint256)", "replace": ["bought * (1000*x + 997*sold) <= 997 * sold * y", "bought * (x + sold) <= sold * y"]},
-            {"name": "round deposits in favour of the provider", "expect": "stale", "method": "addLiquidity(uint256,uint256,uint256)", "replace": ["let tokens = min ? { tokens * eth >= msg.value * reserve }", "let tokens = max ? { tokens * eth <= msg.value * reserve }"]},
-            {"name": "open a market with less ether", "expect": "stale", "method": "addLiquidity(uint256,uint256,uint256)", "replace": ["require msg.value >= 10^9", "require msg.value >= 10^8"]},
-            {"name": "keep the change", "expect": "stale", "method": "ethToTokenSwapOutput(uint256,uint256)", "replace": ["    if sold < msg.value { send(msg.sender, msg.value - sold) }\n", ""]}
+            {"name": "round deposits in favour of the provider", "expect": "stale", "method": "addLiquidity(uint256,uint256,uint256)", "replace": ["let tokens = min ? { tokens * eth >= paid * reserve }", "let tokens = max ? { tokens * eth <= paid * reserve }"]},
+            {"name": "open a market with less ether", "expect": "stale", "method": "addLiquidity(uint256,uint256,uint256)", "replace": ["require paid >= 10^9", "require paid >= 10^8"]},
+            {"name": "keep the change", "expect": "stale", "method": "ethToTokenSwapOutput(uint256,uint256)", "replace": ["    if sold < paid { send(caller, paid - sold) }\n", ""]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         },

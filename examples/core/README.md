@@ -9,15 +9,17 @@
 | `Pot.hence` | Two assets shared by their geometric mean, for the placement of shared mathematics |
 | `upgrade/` | A savings programme and its second version with other fields. The migration cannot be written yet |
 | `Lender.hence` | A flash loan of ether. While it is open, only `repay` and `owed` answer |
-| `tokens/` | ERC-20 events and errors, and a token with a fixed supply, to be extended |
+| `tokens/` | The interface of ERC-20, its events and errors, and a token with a fixed supply, to be extended |
 | `migrated/` | Sources of the older engines, written by `scripts/core_migrate.py` |
 
-These files parse and pass the tests below. None of them is proved yet. `tests/core/milestones.json` says
-what a certificate of each has to state and what is still missing for it. `FixedToken.hence`
-is valid only together with the constants that a token declares.
+These files parse and pass the tests below. The exchanges, the pool and the factory also compile, and
+`scripts/test_core_pool.py` compares their bytecode with the interpreter. None of these is proved yet.
+`tests/core/milestones.json` says what a certificate of each has to state and what is still missing for it.
+`ERC20.hence` holds only an interface for other files, and `FixedToken.hence` is valid only together
+with the constants that a token declares.
 
 ```
-lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts Hence.Core.Spec.Replay
+lake build Hence.Core.Spec.Export Hence.Core.Spec.Remaining
 lake env lean --run scripts/core_spec.lean --reverts examples/core/Exchange.hence
 python3 tests/core/spec/compare_stable.py   # exact curve against the old integer arithmetic
 python3 tests/core/spec/test_pools.py       # random scenarios of all four contracts
@@ -25,6 +27,11 @@ python3 tests/core/spec/test_migrate.py     # converted sources of the older eng
 python3 tests/core/spec/test_replay.py      # the runs of these scenarios against the Lean semantics
 python3 untrusted/core_cases.py             # recorded calls for every expected revert and every changed source
 ```
+
+`--reverts` lists every reason a call can fail. It leaves out reasons that a state with valid
+invariants excludes, if every number of the state fits into one word: a certified contract has only
+such states. The list is proved complete in `Hence/Core/Spec/Remaining.lean`. It is not minimal, so a
+condition in it may still be impossible.
 
 The tests use a Python interpreter of the exported specification and a hand port of the old
 arithmetic. The port is not derived from deployed bytecode. The interpreter is not derived from the
@@ -82,6 +89,9 @@ Other differences:
   not depend on the limit, the fees, the curve or the stop switch. It fails only for a missing share
   balance, an unmet minimum or a failed transfer of one of the tokens. `test_pools.py` checks this on
   full pools, on pools where one unit of an asset is left and with holders of a single unit of shares.
+* Uncollected fees never close the pool for a trade that fits. A trade lowers the holdings of the asset it
+  pays out by exactly the payout, because the admin share only moves from the reserve to `accrued`. So
+  whatever a trade paid out fits in again. `test_pools.py` trades back in full pools with the largest fees.
 * Admin fees are recorded in `accrued`. The old contract used the difference between its token balance
   and its reserves, so tokens sent to it by mistake became admin fees.
 * The received amount equals the requested amount. The old contract measured it for the third asset,
@@ -105,7 +115,7 @@ stays small enough to be stored:
 ## External signatures
 
 Methods and events use the types of the protocol. The `abi` section at the end of a contract gives the
-external signature where it differs from what the types give. Without it numbers and members of a finite
+external signature where it differs from what the types give, and the values that everybody can read. Without it numbers and members of a finite
 set travel as `uint256`, and the first three addresses of an event are indexed.
 
 ## Where Uniswap differs from the 2018 contract

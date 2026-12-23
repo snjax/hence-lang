@@ -1,0 +1,596 @@
+import Hence.Core.Exec.Sound
+import Hence.World.ExecutionCall
+
+/-! A symbolic call describes the real one, whatever the other contract answers.
+
+The answer is described by a valuation: a flag, the returned bytes and the
+world. The certificate has to hold for all of them. -/
+namespace Hence.Core.Exec
+open EVM World World.Execution
+open World.Calls hiding data
+
+set_option maxRecDepth 4000
+
+variable {c : Code} {s t : Sym} {cost : Nat}
+
+/-! ### Which instruction it was -/
+
+/-- The operands of a CALL or STATICCALL. -/
+structure Operands where
+  outside : Outside
+  static : Bool
+  gas : W
+  target : W
+  value : W
+  off : W
+  size : W
+  out : W
+  room : W
+  rest : List W
+
+namespace Operands
+def opcode (o : Operands) : Nat := if o.static then 0xfa else 0xf1
+def stack (o : Operands) : List W :=
+  if o.static then o.gas :: o.target :: o.off :: o.size :: o.out :: o.room :: o.rest
+  else o.gas :: o.target :: o.value :: o.off :: o.size :: o.out :: o.room :: o.rest
+def run (o : Operands) (s : Sym) : Move :=
+  symCall o.outside s o.static o.gas o.target o.value o.off o.size o.out o.room o.rest
+end Operands
+
+theorem symSpecial_call {n : Nat} {st : List W} (h : symSpecial c s n st = .call cost t) :
+    ∃ o : Operands, c.outside = some o.outside ∧ n = o.opcode ∧ st = o.stack ∧ o.run s = .call cost t := by
+  unfold symSpecial at h
+  split at h
+  all_goals first
+    | contradiction
+    | (split at h
+       · next o e => exact ⟨⟨o,false,_,_,_,_,_,_,_,_⟩,e,rfl,rfl,h⟩
+       · contradiction)
+    | (split at h
+       · next o e => exact ⟨⟨o,true,_,_,.lit 0,_,_,_,_,_⟩,e,rfl,rfl,h⟩
+       · contradiction)
+    | skip
+  all_goals
+    try unfold symCopy at h
+    try unfold symStore at h
+    try unfold symHalt at h
+    try unfold symJump at h
+    repeat' first
+      | contradiction
+      | split at h
+
+theorem symStep_call (h : symStep c s = .call cost t) :
+    ∃ (o : Operands) (b : UInt8), c.bytes[s.pc]? = some b ∧ c.outside = some o.outside ∧
+      b.toNat = o.opcode ∧ s.stack = o.stack ∧ o.run s = .call cost t := by
+  unfold symStep at h
+  split at h
+  · contradiction
+  next b at_ =>
+  dsimp only at h
+  split at h
+  · split at h <;> contradiction
+  split at h
+  · contradiction
+  split at h
+  · split at h <;> contradiction
+  split at h
+  · split at h <;> contradiction
+  split at h
+  · split at h <;> contradiction
+  split at h
+  · split at h
+    · unfold symLog at h
+      repeat' first
+        | contradiction
+        | split at h
+    · contradiction
+  · obtain ⟨o,a,b',c',d⟩ := symSpecial_call h
+    exact ⟨o,b,at_,a,b',c',d⟩
+
+/-- A call that the executor accepts, with everything it has checked. -/
+structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
+  i : Nat
+  n : Nat
+  out : Nat
+  words : Nat
+  off : o.off.num? = some i
+  size : o.size.num? = some n
+  output : o.out.num? = some out
+  room : o.room.num? = some (32*words)
+  fuel : ∃ x, s.fuel = some x ∧ o.gas = .var x
+  closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true
+  pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path
+
+namespace Placed
+variable {o : Operands} (h : Placed o s cost t)
+
+def memory : Nat := 32 * EVM.words (max s.mem.size (max (endOf h.i h.n) (endOf h.out (32*h.words))))
+
+def sent : Sent := ⟨s.vars,o.static,o.target,if o.static then .lit 0 else o.value,
+  (s.mem.slice 0 h.memory).slice h.i h.n,s.logs⟩
+
+def price : Nat := memCost h.memory - memCost s.mem.size + 2600 +
+  if o.static || o.value.num? = some 0 then 0 else 34000
+
+def after : Sym := {s.step (.var s.vars :: o.rest) with
+  mem := (s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)
+  ret := some s.vars, outer := s.vars, vars := s.vars+2, logs := [], fuel := none
+  sent := h.sent :: s.sent
+  path := .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path}
+end Placed
+
+theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
+    ∃ p : Placed o s cost t, cost = p.price ∧ t = p.after := by
+  unfold Operands.run symCall at h
+  split at h
+  · contradiction
+  next fuel =>
+  split at h
+  · contradiction
+  next closed =>
+  split at h
+  · contradiction
+  next pays =>
+  split at h
+  · next i n out m hi hn ho hm =>
+    split at h
+    · contradiction
+    next whole =>
+    obtain ⟨k,rfl⟩ : ∃ k, m = 32*k := ⟨m/32,by omega⟩
+    rw [Nat.mul_div_cancel_left k (by decide)] at h
+    simp only [Move.call.injEq] at h
+    obtain ⟨rfl,rfl⟩ := h
+    refine ⟨⟨i,n,out,k,hi,hn,ho,hm,?_,?_,?_⟩,rfl,rfl⟩
+    · cases e : s.fuel with
+      | none => rw [e] at fuel; exact absurd nofun fuel
+      | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
+    · cases x : o.outside.shut s
+      · exact .inr (by simpa [x] using closed)
+      · exact .inl rfl
+    · simp only [Bool.not_eq_true,Bool.not_eq_false',Bool.or_eq_true,decide_eq_true_eq,or_assoc] at pays
+      exact pays
+  · contradiction
+
+/-! ### The machine -/
+
+variable [H : Hash] {p : Process}
+
+omit H in
+theorem num_lt {w : W} {n : Nat} (h : w.num? = some n) : n < modulus := by
+  unfold W.num? at h
+  split at h <;> cases h
+  exact Nat.mod_lt _ (by decide)
+
+theorem step_dial (op : opcode p = 0xf1 ∨ opcode p = 0xfa) : step p = match beginCall p with
+    | .exception => .halt .exception 0
+    | .refused q => .next q
+    | .entered t => .enter t
+    | .unsupported => .unsupported := by
+  unfold opcode at op
+  rcases op with op | op <;>
+    (rw [Execution.step,EVM.Storage.step,EVM.step]
+     dsimp only
+     rw [op]
+     change extra p = _
+     rw [extra]
+     dsimp only
+     rw [op] <;> rfl)
+
+/-- The call that a message starts. All gas that the machine permits goes along. -/
+def ticket (p : Process) (m : Message) : Call :=
+  let budget := p.env.gas - overhead p m
+  let memory := EVM.slice p.cpu.memory 0 (m.memorySize p.cpu.memory)
+  ⟨{p with
+      cpu := ⟨p.cpu.pc+1,m.rest,memory⟩
+      env := {p.env with gas := budget - (budget - budget/64)}
+      journal := p.journal.touch m.target
+      returnData := []},m,
+    ⟨m.target,m.target,p.env.owner,m.transfer,EVM.slice memory m.inOffset m.inSize,
+      budget - budget/64 + stipend m,match m.kind with | .staticCall => true | _ => p.env.readOnly⟩⟩
+
+omit H in
+theorem invoke_eq {m : Message} (rich : p.env.gas ≤ m.requested) (kind : m.kind ≠ .delegateCall)
+    (pays : m.transfer = 0 ∨ p.env.readOnly = false) : invoke p m =
+      if p.env.gas < overhead p m then .exception else
+      if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < m.transfer then
+        .refused (finishCall (ticket p m) ⟨(ticket p m).suspended.journal,.refused,(ticket p m).child.gas,[]⟩)
+      else .entered (ticket p m) := by
+  unfold invoke
+  dsimp only
+  split
+  · rfl
+  have all : forwarded (p.env.gas - overhead p m) m.requested =
+      p.env.gas - overhead p m - (p.env.gas - overhead p m)/64 := by unfold forwarded; omega
+  rw [all]
+  obtain ⟨kd,target,requested,i,n,out,room,rest⟩ := m
+  cases kd with
+  | delegateCall => exact absurd rfl kind
+  | staticCall => rfl
+  | call v =>
+    have no : (p.env.readOnly && v != 0) = false := by
+      rcases pays with z | ro
+      · rw [show v = 0 from z]; simp
+      · rw [ro]; rfl
+    simp only [Frame.child,no]
+    rfl
+
+namespace Placed
+variable {o : Operands} {ρ : Val} (h : Placed o s cost t)
+
+def message (ρ : Val) : Message := ⟨if o.static then .staticCall else .call (o.value.den ρ),
+  o.target.address ρ,o.gas.den ρ,h.i,h.n,h.out,32*h.words,o.rest.map (W.den ρ)⟩
+
+theorem parsed {b : UInt8} (op : b.toNat = o.opcode) :
+    parse b (o.stack.map (W.den ρ)) = .call (h.message ρ) := by
+  have a := num_den (ρ := ρ) h.off
+  have c := num_den (ρ := ρ) h.size
+  have d := num_den (ρ := ρ) h.output
+  have e := num_den (ρ := ρ) h.room
+  unfold parse message
+  unfold Operands.opcode at op
+  unfold Operands.stack
+  rw [op]
+  cases x : o.static <;> simp only [Bool.false_eq_true,↓reduceIte,List.map_cons,a,c,d,e] <;> rfl
+
+theorem memory_eq (at_ : At ρ s p) : (h.message ρ).memorySize p.cpu.memory = h.memory := by
+  unfold Message.memorySize memory
+  rw [at_.mem,Mem.den_length]
+  rfl
+
+theorem transfer_eq : (h.message ρ).transfer = if o.static then 0 else o.value.den ρ := by
+  unfold message Message.transfer
+  cases o.static <;> rfl
+
+theorem overhead_le (at_ : At ρ s p) : overhead p (h.message ρ) ≤ h.price := by
+  unfold overhead price
+  rw [h.memory_eq at_,at_.mem,Mem.den_length,h.transfer_eq]
+  dsimp only
+  have free : (o.static || decide (o.value.num? = some 0)) = true →
+      (if o.static = true then 0 else o.value.den ρ) = 0 := by
+    intro e
+    rw [Bool.or_eq_true,decide_eq_true_eq] at e
+    rcases e with e | e
+    · rw [ite_eq_left e]
+    · rw [num_den (ρ := ρ) e]; split <;> rfl
+  by_cases e : (o.static || decide (o.value.num? = some 0)) = true
+  · rw [ite_eq_left (free e),ite_eq_left e]
+    split <;> omega
+  · rw [ite_eq_right e]
+    have cap : (if p.journal.ledger.alive (h.message ρ).target = true then 0 else 25000) ≤ 25000 := by
+      split <;> decide
+    have paid : (if (if o.static = true then 0 else o.value.den ρ) = 0 then 0 else
+        9000 + if p.journal.ledger.alive (h.message ρ).target = true then 0 else 25000) ≤ 34000 := by
+      by_cases z : (if o.static = true then 0 else o.value.den ρ) = 0
+      · rw [ite_eq_left z]; exact Nat.zero_le _
+      · rw [ite_eq_right z]; omega
+    split <;> omega
+
+/-- How the call starts. -/
+theorem dials (at_ : At ρ s p) (path : s.holds ρ) {b : UInt8} (op : b.toNat = o.opcode)
+    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) (rich : p.env.gas ≤ o.gas.den ρ) :
+    let m := h.message ρ
+    beginCall p = if p.env.gas < overhead p m then .exception else
+      if p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < m.transfer then
+        .refused (finishCall (ticket p m) ⟨(ticket p m).suspended.journal,.refused,(ticket p m).child.gas,[]⟩)
+      else .entered (ticket p m) := by
+  have begin_ : beginCall p = invoke p (h.message ρ) := by
+    unfold beginCall
+    change (match parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack with
+      | .unsupported => _ | .underflow => _ | .call m => _) = _
+    rw [here,at_.stack,st,Option.getD_some,h.parsed op]
+  have pays : (h.message ρ).transfer = 0 ∨ p.env.readOnly = false := by
+    rw [h.transfer_eq]
+    rcases h.pays with e | e | e
+    · exact .inl (ite_eq_left e)
+    · left; rw [num_den (ρ := ρ) e]; split <;> rfl
+    · exact .inr (readOnly_of at_ path e)
+  exact begin_.trans (invoke_eq rich (by unfold message; cases o.static <;> nofun) pays)
+
+theorem steps {b : UInt8} (op : b.toNat = o.opcode) (here : (image p)[p.cpu.pc]? = some b) :
+    step p = match beginCall p with
+    | .exception => .halt .exception 0
+    | .refused q => .next q
+    | .entered t => .enter t
+    | .unsupported => .unsupported := by
+  have op' : opcode p = o.opcode := by unfold opcode; rw [here]; exact op
+  exact step_dial (by rw [op']; unfold Operands.opcode; cases o.static <;> simp)
+
+/-- What the frame asks for. -/
+theorem asks (at_ : At ρ s p) {b : UInt8} (op : b.toNat = o.opcode)
+    (here : (image p)[p.cpu.pc]? = some b) (st : s.stack = o.stack) :
+    parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .call (h.message ρ) ∧
+    EVM.slice (EVM.slice p.cpu.memory 0 ((h.message ρ).memorySize p.cpu.memory)) h.i h.n = h.sent.data.den ρ := by
+  constructor
+  · rw [here,at_.stack,st,Option.getD_some,h.parsed op]
+  · rw [h.memory_eq at_]
+    change _ = ((s.mem.slice 0 h.memory).slice h.i h.n).den ρ
+    rw [Mem.slice_den,Mem.slice_den,at_.mem]
+
+end Placed
+
+/-! ### What comes back -/
+
+/-- The valuation after the answer number `id`. -/
+def Val.hears (ρ : Val) (id : Nat) (k : Journal) (ok size : Nat) (reply rest : EVM.Bytes) : Val := {ρ with
+  world := fun i => if i = id then k else ρ.world i
+  var := fun i => if i = id then ok else if i = id+1 then size else ρ.var i
+  reply := fun i => if i = id then reply else if i = id+1 then rest else ρ.reply i}
+
+section
+variable {ρ : Val} {id : Nat} {k : Journal} {ok size : Nat} {reply rest : EVM.Bytes}
+
+omit H in
+theorem Val.hears_agree (pos : 0 < id) : Agree id ρ (ρ.hears id k ok size reply rest) :=
+  ⟨pos,rfl,rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),
+    fun i lt => (ite_eq_right (Nat.ne_of_lt lt)).trans (ite_eq_right (show i ≠ id+1 by omega)),
+    fun i lt => (ite_eq_right (Nat.ne_of_lt lt)).trans (ite_eq_right (show i ≠ id+1 by omega))⟩
+
+omit H in
+theorem Val.WF.hears (wf : ρ.WF) (pos : 0 < id) (a : ok < modulus) (b : size < modulus)
+    (c : reply.length < modulus) (d : rest.length < modulus)
+    (store : ∀ x, x < modulus → k.ledger.state.current ρ.frame.owner x < modulus)
+    (brief : ∀ x, x < modulus → k.ledger.state.transient ρ.frame.owner x < modulus) :
+    (ρ.hears id k ok size reply rest).WF := by
+  have base : (ρ.hears id k ok size reply rest).base = ρ.base := (Val.hears_agree pos).base
+  refine ⟨wf.gas,wf.value,fun b => ?_,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_⟩
+  · cases b with
+    | data => exact wf.size .data
+    | code => unfold Val.buf; rw [base]; exact wf.size .code
+    | reply i =>
+      change (if i = id then reply else if i = id+1 then rest else ρ.reply i).length < _
+      split
+      · exact c
+      split
+      · exact d
+      · exact wf.size (.reply i)
+  · change (if i = id then ok else if i = id+1 then size else ρ.var i) < _
+    split
+    · exact a
+    split
+    · exact b
+    · exact wf.var i
+  · change (if e = id then k else ρ.world e).ledger.state.current ρ.frame.owner x < _
+    split
+    · exact store x lt
+    · exact wf.store e x lt
+  · change (if e = id then k else ρ.world e).ledger.state.transient ρ.frame.owner x < _
+    split
+    · exact brief x lt
+    · exact wf.tstore e x lt
+
+omit H in
+theorem put_get {m d : EVM.Bytes} {off : Nat} (fit : off + d.length ≤ m.length) (i : Nat) :
+    (put m off d)[i]? = if off ≤ i ∧ i < off + d.length then d[i-off]? else m[i]? := by
+  unfold put
+  split
+  · next e =>
+    rw [List.isEmpty_iff.mp e,ite_eq_right (by simp)]
+  · rw [List.getElem?_append,List.getElem?_append]
+    simp only [List.length_append,slice_length,slice_get,Nat.zero_add,List.getElem?_drop]
+    by_cases a : i < off
+    · rw [ite_eq_left (by omega),ite_eq_left a,ite_eq_left a,ite_eq_right (by omega),
+        List.getElem?_eq_getElem (by omega)]; rfl
+    by_cases b : i < off + d.length
+    · rw [ite_eq_left b,ite_eq_right a,ite_eq_left (by omega)]
+    · rw [ite_eq_right b,ite_eq_right (by omega),show off + d.length + (i - (off + d.length)) = i by omega]
+
+omit H in
+theorem put_length {m d : EVM.Bytes} {off : Nat} (fit : off + d.length ≤ m.length) :
+    (put m off d).length = m.length := by
+  unfold put
+  split
+  · rfl
+  · simp only [List.length_append,slice_length,List.length_drop]; omega
+
+omit H in
+/-- Writing back what is there changes nothing. -/
+theorem put_back {m d : EVM.Bytes} {off n : Nat} (fit : off + n ≤ m.length) (le : d.length ≤ n) :
+    put m off (slice (put m off d) off n) = put m off d := by
+  apply List.ext_getElem?
+  intro i
+  rw [put_get (by rw [slice_length]; exact fit),slice_length,slice_get]
+  have len := put_length (m := m) (d := d) (off := off) (by omega)
+  by_cases a : off ≤ i ∧ i < off + n
+  · rw [ite_eq_left a,ite_eq_left (by omega),show off + (i-off) = i by omega,
+      List.getElem?_eq_getElem (by omega)]; rfl
+  · rw [ite_eq_right a,put_get (by omega),ite_eq_right (by omega)]
+
+omit H in
+theorem slices (xs : EVM.Bytes) (w : Nat) :
+    (List.range w).flatMap (fun i => slice xs (32*i) 32) = slice xs 0 (32*w) := by
+  induction w with
+  | zero => simp [slice]
+  | succ w ih =>
+    rw [List.range_succ,List.flatMap_append,ih,List.flatMap_cons,List.flatMap_nil,List.append_nil]
+    apply List.ext_getElem?
+    intro i
+    rw [List.getElem?_append,slice_length,slice_get,slice_get,slice_get]
+    by_cases a : i < 32*w
+    · rw [ite_eq_left a,ite_eq_left a,ite_eq_left (by omega)]
+    · rw [ite_eq_right a,show 0+i = i by omega,show 32*w+(i-32*w) = i by omega]
+      by_cases b : i < 32*(w+1)
+      · rw [ite_eq_left b,ite_eq_left (by omega)]
+      · rw [ite_eq_right b,ite_eq_right (by omega)]
+
+omit H in
+private theorem flatMap_same {α β : Type} {l : List α} {f g : α → List β} (h : ∀ a ∈ l, f a = g a) :
+    l.flatMap f = l.flatMap g := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    rw [List.flatMap_cons,List.flatMap_cons,h a List.mem_cons_self,ih fun x m => h x (List.mem_cons_of_mem _ m)]
+
+omit H in
+theorem slice_read (xs : EVM.Bytes) (off : Nat) : write 32 (read 32 (xs.drop off)) = slice xs off 32 := by
+  rw [← read_slice,write_read _ _ (slice_length _ _ _)]
+
+/-- The output range after a call. -/
+theorem heard_den {σ : Val} {m d : EVM.Bytes} {off w : Nat} (fit : off + 32*w ≤ m.length) (small : 32*w < modulus)
+    (a : σ.reply id = d) (b : σ.reply (id+1) = slice (put m off (d.take (32*w))) off (32*w)) :
+    (heard id w).den σ = slice (put m off (d.take (32*w))) off (32*w) := by
+  generalize e : slice (put m off (d.take (32*w))) off (32*w) = raw at b ⊢
+  have len : raw.length = 32*w := by rw [← e,slice_length]
+  have whole := slices raw w
+  rw [← len,slice_all] at whole
+  rw [← whole]
+  unfold heard Mem.den
+  rw [List.flatMap_map]
+  refine flatMap_same fun i mem => ?_
+  have lt := List.mem_range.mp mem
+  have cond : (W.mkBin .lt (.size (.reply id)) (.lit (32*(i+1)))).den σ = flag (d.length < 32*(i+1)) := by
+    rw [W.mkBin_den,W.den,W.den,Nat.mod_eq_of_lt (by omega),show σ.buf (.reply id) = d from a]
+    rfl
+  have word : (W.ite (W.mkBin .lt (.size (.reply id)) (.lit (32*(i+1)))) (.word (.reply (id+1)) (32*i))
+      (.word (.reply id) (32*i))).den σ = read 32 (raw.drop (32*i)) := by
+    rw [W.den,cond,W.den,W.den,show σ.buf (.reply id) = d from a,show σ.buf (.reply (id+1)) = raw from b]
+    by_cases long : 32*(i+1) ≤ d.length
+    · rw [ite_eq_left ((flag_zero _).mpr (Nat.not_lt.mpr long)),← read_slice,← read_slice raw]
+      congr 1
+      apply List.ext_getElem?
+      intro j
+      rw [slice_get,slice_get]
+      split
+      · next near =>
+        rw [← e,slice_get,ite_eq_left (by omega),put_get (by rw [List.length_take]; omega),
+          List.length_take,ite_eq_left (by omega),List.getElem?_take,ite_eq_left (by omega),
+          show off + (32*i+j) - off = 32*i+j by omega]
+        rfl
+      · rfl
+    · exact ite_eq_right fun z => long (Nat.not_lt.mp ((flag_zero _).mp z))
+  change slice (write 32 (W.den σ _)) 0 32 = _
+  rw [word,slice_read]
+  have := slice_all (slice raw (32*i) 32)
+  rwa [slice_length] at this
+
+end
+
+/-! ### After the call -/
+
+/-- What the frame relies on: the other contract has not changed the account. -/
+structure Calm (me : Address) (j k : Journal) : Prop where
+  code : k.ledger.code me = j.ledger.code me
+  store : k.ledger.state.current me = j.ledger.state.current me
+  brief : k.ledger.state.transient me = j.ledger.state.transient me
+  time : k.ledger.state.timestamp = j.ledger.state.timestamp
+  depth : k.depth = j.depth
+  warm : ∀ x, j.warmSlot me x = true → k.warmSlot me x = true
+
+theorem over_lt {ρ : Val} (wf : ρ.WF) {f : Nat → Nat} (h : ∀ x, x < modulus → f x < modulus) (ws : Writes) :
+    ∀ x, x < modulus → ws.over ρ f x < modulus := by
+  induction ws with
+  | nil => exact h
+  | cons w ws ih =>
+    intro x lt
+    change (if x = w.1.den ρ then w.2.den ρ else _) < _
+    split
+    · exact W.den_lt wf _
+    · exact ih x lt
+
+namespace Placed
+variable {o : Operands} {ρ : Val} (h : Placed o s cost t)
+
+/-- The valuation after the answer `b`. -/
+def answer (ρ : Val) (q : Process) (ok : Bool) : Val :=
+  ρ.hears s.vars q.journal (if ok then 1 else 0) (q.journal.ledger.code (o.target.address ρ)).length q.returnData
+    (EVM.slice q.cpu.memory h.out (32*h.words))
+
+theorem words_lt : 32*h.words < modulus := num_lt h.room
+
+theorem fits (some_ : h.words ≠ 0) : h.out + 32*h.words ≤ h.memory := by
+  unfold memory
+  have : endOf h.out (32*h.words) = h.out + 32*h.words := ite_eq_right (by omega)
+  rw [this]
+  unfold EVM.words
+  omega
+
+theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) (st : s.stack = o.stack)
+    (scope : s.within s.vars = true) (own : ρ.frame.codeAt = ρ.frame.owner) {b : Outcome} {q : Process}
+    (done : q = finishCall (ticket p (h.message ρ)) b) (calm : Calm ρ.frame.owner p.journal q.journal)
+    (peer : q.journal.warm (o.target.address ρ) = true)
+    (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
+    (size : (World.Calls.data b.exit).length < modulus) :
+    Agree s.vars ρ (h.answer ρ q b.exit.success) ∧ (h.answer ρ q b.exit.success).WF ∧
+      h.after.holds (h.answer ρ q b.exit.success) ∧ At (h.answer ρ q b.exit.success) h.after q := by
+  generalize e : h.answer ρ q b.exit.success = σ
+  have agree : Agree s.vars ρ σ := e ▸ Val.hears_agree pos
+  have links := agree.links scope at_.links
+  have scope_ := scope
+  simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at scope_
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨stack,mem⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := scope_
+  rw [st] at stack
+  have target : o.target.within s.vars = true := by
+    refine List.all_eq_true.mp stack _ ?_
+    unfold Operands.stack; split <;> simp
+  have rest : o.rest.all (W.within s.vars) = true := by
+    refine List.all_eq_true.mpr fun w m => List.all_eq_true.mp stack _ ?_
+    unfold Operands.stack; split <;> simp [m]
+  have addr : o.target.address σ = o.target.address ρ := by unfold W.address; rw [agree.den target]
+  have ok : σ.var s.vars = if b.exit.success then 1 else 0 := by rw [← e]; exact ite_eq_left rfl
+  have code : σ.var (s.vars+1) = (q.journal.ledger.code (o.target.address ρ)).length := by
+    rw [← e]; exact (ite_eq_right (by omega)).trans (ite_eq_left rfl)
+  have reply : σ.reply s.vars = q.returnData := by rw [← e]; exact ite_eq_left rfl
+  have range : σ.reply (s.vars+1) = EVM.slice q.cpu.memory h.out (32*h.words) := by
+    rw [← e]; exact (ite_eq_right (by omega)).trans (ite_eq_left rfl)
+  have world : σ.world s.vars = q.journal := by rw [← e]; exact ite_eq_left rfl
+  have frame : σ.frame = ρ.frame := agree.frame
+  have data_ : q.returnData = World.Calls.data b.exit := by rw [done]; rfl
+  have whole : (EVM.slice p.cpu.memory 0 h.memory).length = h.memory := slice_length _ _ _
+  have memory_ : q.cpu.memory = EVM.put (EVM.slice p.cpu.memory 0 h.memory) h.out
+      (q.returnData.take (32*h.words)) := by
+    rw [data_,done,← h.memory_eq at_]; rfl
+  refine ⟨agree,?_,?_,?_⟩
+  · rw [← e]
+    refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
+      (by rw [slice_length]; exact h.words_lt) ?_ ?_
+    · rw [calm.store,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
+    · rw [calm.brief,at_.links.tstore]; exact over_lt wf (wf.tstore s.epoch) _
+  · intro f m
+    rcases List.mem_cons.mp m with rfl | m
+    · change Bin.eval .lt (W.den σ (.var s.vars)) (W.den σ (.lit 2)) ≠ 0
+      rw [W.den,W.den,ok]
+      split <;> decide
+    · exact agree.holds scope path f m
+  · refine ⟨?_,?_,?_,?_,?_,?_⟩
+    · rw [frame,done]
+      exact regas at_.env _
+    · rw [done]; exact congrArg (·+1) at_.pc
+    · rw [done]
+      change (if b.exit.success then 1 else 0) :: o.rest.map (W.den ρ) = W.den σ (.var s.vars) :: o.rest.map (W.den σ)
+      rw [W.den,ok,agree.words rest]
+    · change _ = ((s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)).den σ
+      rw [Mem.put_den,Mem.slice_den,agree.mem mem,← at_.mem]
+      by_cases none_ : h.words = 0
+      · rw [none_,memory_,none_]; rfl
+      · have fit := h.fits none_
+        rw [heard_den (m := EVM.slice p.cpu.memory 0 h.memory) (d := q.returnData) (off := h.out)
+            (by rw [whole]; exact fit) h.words_lt reply (by rw [range,memory_]),
+          put_back (by rw [whole]; exact fit) (by rw [List.length_take]; omega)]
+        exact memory_
+    · exact reply.symm
+    · constructor
+      · change _ = (σ.world s.vars).ledger.code; rw [world]
+      · rw [frame,own,calm.code,← own,at_.links.body,agree.base]
+      · rw [calm.time,links.time]
+      · rw [calm.depth,links.depth]
+      · change _ = (σ.world s.vars).ledger.balance; rw [world]
+      · change _ = (σ.world s.vars).ledger.nonce; rw [world]
+      · intro a _
+        change _ = (σ.world s.vars).ledger.state.current a ∧ _ = (σ.world s.vars).ledger.state.transient a
+        rw [world]; exact ⟨rfl,rfl⟩
+      · rw [frame,calm.store,← frame,links.store]; rfl
+      · rw [frame,calm.brief,← frame,links.tstore]; rfl
+      · change _ = (σ.world s.vars).ledger.state.logs ++ []
+        rw [world,List.append_nil]
+      · intro k m
+        rw [frame]
+        exact calm.warm _ (by rw [← frame]; exact links.warm k m)
+      · exact links.asks
+      · intro x m
+        cases m
+        change _ = true ∧ σ.var (s.vars+1) = (_ : List _).length
+        rw [show (h.sent).target = o.target from rfl,addr]
+        exact ⟨peer,code⟩
+
+end Placed
+
+end Hence.Core.Exec

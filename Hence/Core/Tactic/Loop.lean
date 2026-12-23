@@ -13,13 +13,14 @@ The exit needs no rule here: an optimum is recognized from `Top` and the test of
 namespace Hence.Core.Tactic
 open Lean Meta Math
 
-/-- Proves the goals in turn. -/
+/-- Proves the goals in turn. Facts from their contexts do not stay. -/
 def solveAll (gs : List MVarId) (splits : Nat) : M (Option Open) := do
   let s ← get
   for g in gs do
     set s
     unless ← g.isAssigned do
       if let some o ← solve g splits then return some o
+  set s
   return none
 
 private def raw? (test : Expr → Bool) : M (Option (Expr × Expr)) := return (← get).raw.find? fun (p,_) => test p
@@ -46,15 +47,15 @@ private def forms (g : MVarId) : MetaM Unit := do
     let _ := z
     g.assign (← mkAppM ``Iff.refl #[a])
 
-/-- Literal powers of two by which the slope is divided before the quotient. -/
+/-- Powers of two by which the slope is divided inside the divisor of the step. -/
 private def scales (e : Expr) : Array Nat := Id.run do
+  let quotients (e : Expr) := (heads (fun e => (bin? e ``HDiv.hDiv).isSome) e).toArray.filterMap (bin? · ``HDiv.hDiv)
   let mut out := #[]
-  for t in (heads (fun e => (bin? e ``HAdd.hAdd).isSome) e).toArray do
-    if let some (q,k) := bin? t ``HAdd.hAdd then
-      if lit? k == some 1 then
-        if let some (_,d) := bin? q ``HDiv.hDiv then
-          if let some n := lit? d then
-            if n = 2^n.log2 && n > 1 && !out.contains n.log2 then out := out.push n.log2
+  for (_,d) in quotients e do
+    if (lit? d).isSome then continue
+    for (_,k) in quotients d do
+      if let some n := lit? k then
+        if n = 2^n.log2 && n > 1 && !out.contains n.log2 then out := out.push n.log2
   return out
 
 /-- Splits the goal on `p`. Both cases have it among the facts. -/
@@ -69,6 +70,7 @@ private def byCases (g : MVarId) (p : Expr) (k : MVarId → M (Option Open)) : M
     set s
     let (h,g) ← side.mvarId!.intro1P
     let o ← g.withContext do
+      restrict (← instantiateMVars (← h.getType))
       let some g ← learn g (← h.getType) (.fvar h) | return none
       let some g ← refresh g | return none
       g.withContext (k g)
@@ -126,18 +128,22 @@ partial def newtonRound (g : MVarId) (r : Round) (splits : Nat) : M (Option Open
   out.assign r.out
   let rule := match r.scale with
     | none => mkConst ``Newton.round_exact'
-    | some s => mkApp (mkConst ``Newton.round_by) (mkNatLit s)
+    | some _ => mkConst ``Newton.round_by
   update step rule #[r.form,zero,r.out] splits
 where
   /-- Applies a rule for the update. Its first premises are already proved. -/
   update (step : MVarId) (rule : Expr) (known : Array Expr) (splits : Nat) : M (Option Open) := do
     let mut rest := []
-    for g in ← step.apply rule do
-      let t ← g.getType
+    let goals ← step.apply rule
+    for g in goals do
+      if (← g.getType).isConstOf ``Nat then g.assign (mkNatLit (r.scale.getD 0))
+    for g in goals do
+      if ← g.isAssigned then continue
+      let t ← instantiateMVars (← g.getType)
       let mut done := false
       for h in known do
         unless done do
-          if ← g.withContext (isDefEq t (← inferType h)) then
+          if ← g.withContext <| withReducible (isDefEq t (← inferType h)) then
             g.assign h
             done := true
       unless done do rest := rest ++ [g]
@@ -227,6 +233,8 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
       unless d.isImplementationDetail do
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run : M (Option Open) := do
+      let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
+      unless p.loose do modify ({· with problem := some p, models := p.models 6 200})
       let some g ← learnAll g hyps | return none
       let some g' ← settle g | return none
       if let some r ← loop? g' splits then return r

@@ -225,6 +225,11 @@ def rebuild(t, f):
         return ite(*(f(a) for a in t.args))
     if t.op == "read":
         return term("read", t.args[0], tuple(f(k) for k in t.args[1]), t.args[2])
+    if t.op == "pow":
+        a, n = (f(x) for x in t.args)
+        return term("pow", a, n) if value(n) is None else power(a, value(n)) if value(n) <= 512 else term("pow", a, n)
+    if t.op == "sat":
+        return term("sat", f(t.args[0]), t.args[1])
     return t
 
 
@@ -264,6 +269,9 @@ class Path:
             hi = self.gen.table_bound(a[0])
         elif op == "ctx":
             hi = a[1]
+        elif op == "sat":
+            (xl, xh) = b(a[0])
+            lo, hi = min(xl, value(a[1])+1), min(xh, value(a[1])+1)
         elif op == "pow":
             (xl, xh), (yl, yh) = b(a[0]), b(a[1])
             hi = xh**yh if xh.bit_length()*yh <= 4096 else INF
@@ -271,8 +279,11 @@ class Path:
         elif op in ("eq", "lt", "le"):
             hi = 1
             (xl, xh), (yl, yh) = b(a[0]), b(a[1])
-            if self.truths.get(t) is not None:
-                lo = hi = int(self.truths[t])
+            known = self.truths.get(t)
+            if known is None and op == "eq":
+                known = self.truths.get(term("eq", t.args[1], t.args[0]))
+            if known is not None:
+                lo = hi = int(known)
             elif op == "eq" and (xh < yl or yh < xl) or op == "lt" and xl >= yh or op == "le" and xl > yh:
                 hi = 0
             elif op == "eq" and xl == xh == yl == yh or op == "lt" and xh < yl or op == "le" and xh <= yl:
@@ -389,6 +400,10 @@ class Path:
             if not truth:
                 x, y, op = y, x, "le" if op == "lt" else "lt"
             self.below.setdefault(y, []).append(x)
+            if y.op == "sub" and self.leq(y.args[1], y.args[0]):
+                # The difference is exact, so the subtrahend can change sides.
+                for s in (add(x, y.args[1]), add(y.args[1], x)):
+                    self.below.setdefault(y.args[0], []).append(s)
             strict = int(op == "lt")
             if self.hi(y) < strict:
                 self.dead = True
@@ -536,7 +551,12 @@ class Path:
         if op == "ctx":
             return [self.gen.ambient(self, a[0])]
         if op == "pow":
+            for u in self.done:
+                if u.op == "sat" and u.args[0] is t and self.hi(t) <= value(u.args[1]):
+                    return self.words(u, k)
             return self.gen.exponential(self, a[0], a[1], k)
+        if op == "sat":
+            return self.gen.saturated(self, *a[0].args, value(a[1]), k)
         if op == "add":
             return self.sum(self.words(a[0], k), self.words(a[1], k))
         if op == "sub":
@@ -644,6 +664,11 @@ class Path:
         return [*x, *[0]*k][:k]
 
     def test(self, op, a, b):
+        # Of a power that may be huge only the part up to the other side matters.
+        if a.op == "pow" and self.width(a) > 4 >= self.width(b):
+            a = term("sat", a, lit(self.hi(b)))
+        elif b.op == "pow" and self.width(b) > 4 >= self.width(a):
+            b = term("sat", b, lit(self.hi(a)))
         k = max(self.width(a), self.width(b))
         x, y = self.words(a, k), self.words(b, k)
         if op == "eq":
@@ -708,6 +733,10 @@ class Path:
                 return self.op("and", self.truth(t), self.truth(x))
             if x is ONE and self.cheap(y) >= 0:
                 return self.op("or", self.truth(t), self.truth(y))
+            if y is ONE and self.cheap(x) >= 0:
+                return self.op("or", self.op("iszero", self.truth(t)), self.truth(x))
+            if x is ZERO and self.cheap(y) >= 0:
+                return self.op("and", self.op("iszero", self.truth(t)), self.truth(y))
         w = self.words(c)
         if boolean(c) or self.hi(c) <= 1:
             return w[0]
@@ -719,7 +748,7 @@ class Path:
     def demand(self, c, why=None):
         """Guard a condition and remember it."""
         c = self.simplify(c)
-        if value(c) == 1:
+        if value(c) == 1 or c.op == "le" and self.leq(*c.args):
             return
         self.guard(self.truth(c), why)
         self.assume(c)

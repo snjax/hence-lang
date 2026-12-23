@@ -40,15 +40,6 @@ where
     | _, _, some (a,_) => !constant a
     | _, _, _ => false
 
-/-- Subterms with a given head. -/
-partial def heads (test : Expr → Bool) (e : Expr) (acc : ExprSet := {}) : ExprSet := Id.run do
-  if e.hasLooseBVars then return acc
-  let acc := if test e then acc.insert e else acc
-  match e with
-  | .app f a => return heads test a (heads test f acc)
-  | .mdata _ a => return heads test a acc
-  | _ => return acc
-
 theorem quotient_low (a b : Nat) : a/b*b ≤ a := Nat.div_mul_le_self a b
 theorem quotient_high (a b : Nat) (pos : 0 < b) : a+1 ≤ a/b*b+b := div_above a b pos
 theorem scaled (c : Nat) {a b : Nat} (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h

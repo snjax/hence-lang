@@ -20,7 +20,8 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   modify fun s => {s with
     above := s.above.insert a (old.push (b,pf))
     below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
-    hi := {}, lo := {}}
+    hi := if s.keep then s.hi else {}
+    lo := if s.keep then s.lo else {}}
   if let some (x,y) := bin? a ``HAdd.hAdd then
     if (lit? x).isNone then order x b (C ``part_left #[x,y,b,pf]) (depth-1)
     if (lit? y).isNone then order y b (C ``part_right #[x,y,b,pf]) (depth-1)
@@ -92,6 +93,8 @@ def record (p pf : Expr) : M Unit := do
       if 0 < n then order a (L (n-1)) (C ``pred_hi #[a,b,L (n-1),pf,yes])
     else
       order (L 1) b (C ``lt_one #[a,b,pf])
+      if let some (B,q) ← hi b then
+        if 0 < B then order a (L (B-1)) (C ``lt_hi #[a,b,L B,L (B-1),pf,q,yes])
       order a b (C ``Nat.le_of_lt #[a,b,pf])
     match lit? a with
     | some n => order (L (n+1)) b pf
@@ -107,13 +110,6 @@ def record (p pf : Expr) : M Unit := do
 
 /-! ### Normal form -/
 
-private def highHalf (e : Expr) : M (Option Simp.Result) := do
-  let some (a,b) ← high? e | return none
-  let some p ← under a (L EVM.modulus) | return none
-  let some q ← under b (L EVM.modulus) | return none
-  let r := mkNatDiv (mkNatMul a b) (L EVM.modulus)
-  return some {expr := r, proof? := ← mkExpectedTypeHint (C ``word_high #[a,b,p,q]) (mkNatEq e r)}
-
 /-- Records an assumption for a part of a term. Only the parts of a conjunction are followed. -/
 private partial def assume (p pf : Expr) : M Unit := do
   match p with
@@ -121,12 +117,17 @@ private partial def assume (p pf : Expr) : M Unit := do
     assume a (mkApp3 (mkConst ``And.left) a b pf)
     assume b (mkApp3 (mkConst ``And.right) a b pf)
   | _ =>
+    restrict p
     modify fun s => {s.afterAssumption p with facts := s.facts.push pf, hi := {}, lo := {}}
     record p pf
 
 /-- A term that can lose something under an assumption. -/
 private def reducible (e : Expr) : Bool := !e.hasLooseBVars && (e.find? fun t =>
   (bin? t ``HMod.hMod).any (fun (_,m) => (lit? m).isSome) || (bin? t ``HSub.hSub).isSome).isSome
+
+/-- Two conditions about the same unknown. -/
+private def related (p q : Expr) : Bool :=
+  !p.hasLooseBVars && !q.hasLooseBVars && (let us := linearAtoms p; (linearAtoms q).any us.contains)
 
 private def negation (p : Expr) : Expr × Expr :=
   -- The negation of `p` in normal form, with a proof of `¬p → q` as a function of `¬p`.
@@ -175,6 +176,14 @@ private partial def conditional (ref : ST.Ref IO.RealWorld State) (e : Expr) : M
       let (n,to) := negation p
       if let some (q',pf) ← under' ref (mkNot p) n to q then
         return some (result (mkOr p q') (← mkAppM ``or_under #[pf]))
+    if related p q then
+      let (n,to) := negation p
+      if let some (q',pf) ← under' ref (mkNot p) n to q then
+        return some (result (mkOr p q') (← mkAppM ``or_under #[pf]))
+      if let some (q',pf) ← under' ref p p (.lam `h p (.bvar 0) .default) q then
+        if q'.isConstOf ``True then return some (result q (← mkAppM ``or_drop #[pf]))
+      if let some (p',pf) ← under' ref q q (.lam `h q (.bvar 0) .default) p then
+        if p'.isConstOf ``True then return some (result p (← mkAppM ``or_drop' #[pf]))
     return none
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
     unless t.isConstOf ``Nat do return none
@@ -194,6 +203,8 @@ private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) :
     let s ← ref.get
     let r ← try
         (assume n (to.beta #[h])) ref
+        -- An assumption without a model does not occur, and nothing is gained under it.
+        if !s.models.isEmpty && (← ref.get).models.isEmpty then pure {expr := q} else
         normalizeWith ref q
       finally
         -- What is open under the assumption is open without it.
@@ -209,9 +220,13 @@ def normalize (e : Expr) : M Simp.Result := fun ref => normalizeWith ref e
 
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
-  modify fun s => {s with above := {}, below := {}, hi := {}, lo := {}, truths := {}, defs := {}}
+  modify fun s => {s with
+    above := {}, below := {}, truths := {}, keep := true
+    defs := s.eqs.foldl (fun m (v,t,pf) => m.insert v (t,pf)) {}}
   for _ in [0:2] do
+    modify ({· with hi := {}, lo := {}})
     for f in (← get).facts do record (← inferType f) f
+  modify ({· with hi := {}, lo := {}, keep := false})
 
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
@@ -251,8 +266,16 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
   | _ =>
     let (h,g) ← (← g.assert `h p pf).intro1P
     g.withContext do
-      let mut seen := false
-      if let some (.fvar v,_) := eq? p then
+      let mut seen := true
+      if let some (.fvar v,t) := eq? p then
+        seen := false
+        let s ← get
+        unless s.defs.contains (.fvar v) || (t.find? fun e => e == .fvar v || s.defs.contains e).isSome do
+          for f in s.facts do
+            unless seen do seen := (← inferType f).containsFVar v
+          unless seen do
+            set {s with eqs := s.eqs.push (.fvar v,t,.fvar h), defs := s.defs.insert (.fvar v) (t,.fvar h)}
+            return some g
         for f in (← get).facts do
           unless seen do seen := (← inferType f).containsFVar v
       let old := seen
@@ -276,6 +299,14 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
   let facts := (← get).facts
   let mut g := g
   let mut changed := false
+  for i in [0:(← get).eqs.size] do
+    let (v,t,pf) := (← get).eqs[i]!
+    unless (heads (fun e => (bin? e ``HMod.hMod).isSome) t).isEmpty do
+      let r ← normalize t
+      if r.expr != t then
+        changed := true
+        let pf ← mkEqTrans pf (← r.getProof)
+        modify fun s => {s with eqs := s.eqs.set! i (v,r.expr,pf), defs := s.defs.insert v (r.expr,pf)}
   for f in facts do
     let p ← inferType f
     let defs := (← get).defs
@@ -356,6 +387,7 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     set s
     solve b splits
   | .app (.app (.const ``Iff _) _) _ =>
+    if ← falsified t then return some ⟨g,"false for some values"⟩
     if ← quickly (contradictionOf g 0) then return none
     let [a,b] ← g.apply (mkConst ``Iff.intro) | return some ⟨g,"iff"⟩
     let s ← get
@@ -367,10 +399,13 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     g.withContext do
       let p ← h.getType
       if ← isProp p then
+        restrict (← instantiateMVars p)
         let some g ← learn g p (.fvar h) | return none
         let some g ← settle g 1 | return none
         solve g splits
-      else solve g splits
+      else
+        extend (.fvar h)
+        solve g splits
   | .app (.const ``Not _) p =>
     let g ← g.replaceTargetDefEq (.forallE `h p (mkConst ``False) .default)
     solve g splits
@@ -393,6 +428,7 @@ partial def contradictionOf (g : MVarId) (level : Nat) : M Bool := g.withContext
   let m ← mkFreshExprMVar (some (Expr.forallE `h not (mkConst ``False) .default))
   g.assign (mkApp2 (mkConst ``Classical.byContradiction) t m)
   let (h,g1) ← m.mvarId!.intro1P
+  g1.withContext <| restrict not
   let some g2 ← g1.withContext <| learn g1 not (.fvar h) | return true
   g2.withContext do
     rebuild
@@ -438,6 +474,7 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
+  if ← falsified t then return some ⟨g,"false for some values"⟩
   if ← quickly (contradictionOf g 0) then return none
   if splits > 0 then
     let mut found := condition? t
@@ -454,6 +491,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
         set s
         let (h,g) ← side.mvarId!.intro1P
         let o ← g.withContext do
+          restrict (← instantiateMVars (← h.getType))
           let some g ← learn g (← h.getType) (.fvar h) | return none
           let some g ← refresh g | return none
           solve g (splits-1)

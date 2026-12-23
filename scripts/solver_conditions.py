@@ -228,7 +228,7 @@ CASES = {
         lambda w, n: compare("le", pool(w, n)[1], pool(w, n)[0]),
         "(3*A*(x+y+z) + n)*(27*(x*y*z)) ≤ n^4 + 3*A*n*(27*(x*y*z))"),
     "pool-balance": (
-        {**{v: (E12//2**20, E12) for v in "xy"}, "A": (1, 10**6), "D": (1, 3*E12)}, "least",
+        {**{v: (1, E12) for v in "xy"}, "A": (1, 10**6), "D": (1, 3*E12)}, "least",
         lambda w, n: compare("le", *level(w, w["D"], [w["x"], w["y"], n])),
         "D^4 + 3*A*D*(27*(x*y*n)) ≤ (3*A*(x+y+n) + D)*(27*(x*y*n))"),
     "geometric-mean": (

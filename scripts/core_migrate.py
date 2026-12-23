@@ -11,11 +11,13 @@ A form is converted only if it means the same in Core:
   implements      extends         the events and errors come from a file
   is FixedToken   extends         the four parameters become constants
   = uint8(x)      = x             the type moves to the `abi` section
-  UInt@T          UInt            and so does a type after @"""
+  UInt@T          UInt            and so does a type after @
+  x: T for a list of addresses    a relation, and `require` that an address is in the list"""
 import os, re, sys
 from pathlib import Path
 
 LIBRARY = "examples/core/tokens"
+MIGRATED = "examples/core/migrated"
 PARAMETERS = {"name": "label", "symbol": "ticker", "decimals": "places", "supply": "supply"}
 # What is not only a name. The first match is reported.
 REFUSED = [
@@ -24,7 +26,6 @@ REFUSED = [
     (r"\bvia\b(?!\s+u?int)", "`via` forwards to another package, Core states the interface and the call"),
     (r":\s*storage\b", "a `storage` parameter names a field, Core uses a field with an index"),
     (r"\bdeploy\b", "`deploy` creates and sets up in one step, Core uses a constructor"),
-    (r"\w\[\w+(,\s*\w+)+\]\s*:", "a field for a list of addresses has no counterpart"),
     (r"^\s*for\b", "it is a part of the old ThreePool and uses functions of its engine"),
     (r"\bexcept\b|\busing\s+\w+ABI\b|\busing\s+PoolOwner\b", "it uses an interface or a contract of the old library"),
 ]
@@ -50,6 +51,21 @@ def outside(text):
     return text
 
 
+def columns(text):
+    """`f[a, b]: T` in an entity U holds one value for `a` and one for `b`. Another address fails."""
+    for m in re.finditer(r"entity (\w+)\(.*?\) {.*?(\b(\w+)\[(\w+(?:, \w+)*)\]: (\w+)[,;]?\s*).*?}", text, re.S):
+        entity, field, name, listed, type_ = m.groups()
+        text = text.replace(m[0], m[0].replace(field, "") + f"\n  relation {name}({entity}, address): {type_}")
+
+        def update(u):
+            known = " || ".join(f"{u[3]} == {x}" for x in listed.split(", "))
+            return f"{u[1]}require {known}\n{u[1]}{name}({u[2]}, {u[3]}) {u[4]}"
+        text = re.sub(rf"^(\s*)(\w+)\.{name}\[([\w.]+)\] ([-+]?=)", update, text, flags=re.M)
+        # Outside of updates the old language only reads members of the list.
+        text = re.sub(rf"(\w+)\.{name}\[(\w+)\]", rf"{name}(\1, \2)", text)
+    return text
+
+
 def convert(text, folder):
     """The new source for this folder, or a reason why there is none."""
     code = re.sub(r"//.*", "", text)
@@ -60,7 +76,7 @@ def convert(text, folder):
     text = re.sub(r"\bexternal pure\b", "external view", text)
     text = re.sub(r"^(\s*)formula\b", r"\1function", text, flags=re.M)
     text = re.sub(r"\bNat\b", "UInt", text)
-    text = outside(text)
+    text = outside(columns(text))
     if re.search(r"\bimplements TokenABI\b", text):
         text = text.replace("implements TokenABI", "extends TokenABI")
         imports.append("TokenABI")
@@ -69,6 +85,17 @@ def convert(text, folder):
         text = re.sub(r"^(\s*)(\w+)( = )", lambda m: f"{m[1]}const {PARAMETERS[m[2]]}{m[3]}", text, flags=re.M)
         imports.append("FixedToken")
     return "".join(f'import "{os.path.relpath(LIBRARY, folder)}/{x}.hence"\n' for x in imports) + "\n" * bool(imports) + text, None
+
+
+def current(path):
+    """The converted source of an old example if there is one, else the path itself."""
+    root = Path(__file__).resolve().parents[1]
+    path = Path(path).resolve()
+    if path.is_relative_to(root / "examples"):
+        new = root / MIGRATED / path.relative_to(root / "examples")
+        if new.exists():
+            return new
+    return path
 
 
 def main(args):

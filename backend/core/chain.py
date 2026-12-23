@@ -63,7 +63,7 @@ def anvil():
         port = s.getsockname()[1]
     p = subprocess.Popen([ANVIL, "--silent", "--host", "127.0.0.1", "--port", str(port), "--hardfork", "cancun",
                           "--timestamp", str(START), "--threads", "2", "--base-fee", "0", "--gas-price", "0",
-                          "--accounts", "1", "--gas-limit", "100000000", "--disable-code-size-limit"], stdin=subprocess.DEVNULL, preexec_fn=lambda: os.nice(5))
+                          "--accounts", "1", "--gas-limit", "100000000"], stdin=subprocess.DEVNULL, preexec_fn=lambda: os.nice(5))
     try:
         for _ in range(400):
             try:
@@ -97,7 +97,8 @@ class Pair:
             self.world.at(s).nonce = int(node.rpc("eth_getTransactionCount", address(s), "latest"), 16)
 
     def send(self, sender, to, data, value=0, gas=10_000_000):
-        tx = {"from": address(sender), "data": "0x"+data.hex(), "value": hex(value), "gas": hex(gas)}
+        tx = {"from": address(sender), "data": "0x"+data.hex(), "value": hex(value), "gas": hex(gas),
+              "gasPrice": "0x0"}     # otherwise Anvil adds a tip
         if to is not None:
             tx["to"] = address(to)
         out = None
@@ -121,6 +122,8 @@ class Pair:
             assert code == output.runtime, "installed code differs"
             self.places[a] = output.places
             self.claims[a] = {int(m["selector"], 16): m["gas"] for m in output.hints["methods"]}, output.hints["idle"]
+            if output.hints.get("receive"):
+                self.claims[a][0][None] = output.hints["receive"]["gas"]
             self.storage(a)
         self.world.logs.clear()
         return a, r
@@ -134,7 +137,7 @@ class Pair:
     def limit(self, to, data):
         """The intrinsic price plus exactly the claimed gas, so a low claim runs out."""
         methods, idle = self.claims.get(to, ({}, None))
-        m = methods.get(int.from_bytes(data[:4], "big")) if len(data) >= 4 else None
+        m = methods.get(int.from_bytes(data[:4], "big") if len(data) >= 4 else 0 if data else None)
         claim = idle if m is None else None if m.get("calls") else m["max"]
         if claim is None:
             return 10_000_000
@@ -145,7 +148,7 @@ class Pair:
         """Run on both sides and compare status, output, logs and storage."""
         self.world.timestamp = self.clock()
         tx = {"from": address(sender), "to": address(to), "data": "0x"+data.hex(),
-              "value": hex(value), "gas": hex(self.limit(to, data))}
+              "value": hex(value), "gas": hex(self.limit(to, data)), "gasPrice": "0x0"}
         out, h = self.node.many([("eth_call", tx, "pending"), ("eth_sendTransaction", tx)])
         r = self.node.receipt(h)
         self.world.logs.clear()

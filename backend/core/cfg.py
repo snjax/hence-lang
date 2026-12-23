@@ -98,6 +98,10 @@ class Builder:
             return self.pure("or", t(a[0], True), t(a[1], True), line=line)
         if op == "and" and not want and all(self.flag(x) for x in a):
             return self.pure("or", t(a[0], False), t(a[1], False), line=line)
+        if op == "or" and not want and all(self.flag(x) for x in a):
+            both = t(a[0], False), t(a[1], False)
+            if all(self.flag(x) for x in both):
+                return self.pure("and", *both, line=line)
         if op == "eq" and not want:
             return self.pure("xor", *a, line=line)
         if want or op is None and flag not in self.defs:
@@ -156,6 +160,21 @@ class Builder:
                 self.defs[n.out[0]] = self.defs.get(r, ("copy", (r,)))
         elif op in ir.ENV:
             self.leaves[n.out[0]] = (op,)
+        elif op == "argsize":
+            if self.constructor:
+                self.leaves["codesize"] = "codesize",
+                self.add("sub", "codesize", ("args",), out=n.out[0], line=line)
+            else:
+                self.leaves["calldatasize"] = "calldatasize",
+                self.add("sub", "calldatasize", 4, out=n.out[0], line=line)
+        elif op == "argword":
+            if self.constructor:
+                # Arguments follow the code. One word at a time keeps every memory address a literal.
+                at = self.add("add", n.args[0], ("args",), out=True, line=line)
+                self.add("codecopy", 0, at, 32, write=(0, 32), line=line)
+                self.add("mload", 0, out=n.out[0], read=(0, 32), line=line)
+            else:
+                self.add("calldataload", self.pure("add", n.args[0], 4, line=line), out=n.out[0], line=line)
         elif op in ir.READ:
             self.add(op, *n.args, out=n.out[0], line=line)
         elif op == "hash":
@@ -194,7 +213,7 @@ class Builder:
         elif op in ("call", "staticcall"):
             self.call(n)
         elif op == "create":
-            raise IRError(f"line {line}: create needs linked initcode")
+            self.create(n)
         elif op == "invoke":
             # The callee owns low memory up to its frame. Results after the first come back there.
             frame = self.frames[n.attrs["function"]]
@@ -268,6 +287,22 @@ class Builder:
             self.add("returndatasize", out=rest[0], line=line)
             for i, r in enumerate(rest[1:]):
                 self.add("mload", 32*i, out=r, read=(32*i, 32*i+32), line=line)
+
+    def create(self, n):
+        """The creation code of the other contract is the tail of this one."""
+        name, line = n.attrs["name"], n.line
+        if self.constructor or name not in self.p.library:
+            raise IRError(f"line {line}: no creation code for {name}")
+        code, distance = self.p.library[name]
+        value, *args = n.args
+        self.leaves["codesize"] = "codesize",
+        self.scratch = max(self.scratch, len(code))
+        self.add("codecopy", 0, self.pure("sub", "codesize", distance), len(code), write=(0, len(code)), line=line)
+        for i, x in enumerate(args):
+            self.mstore(len(code)+32*i, x, line)
+        size = len(code)+32*len(args)
+        self.add("create", value, 0, size, out=n.out[0] if n.out else True, read=(0, size), line=line,
+                 attrs={"name": name, "logical": n})
 
     def revert(self, n):
         a = n.attrs
@@ -561,7 +596,7 @@ class Graph:
             changed = False
             for b in self.blocks.values():
                 keep = [i for i in b.insts if i.out in used or i.op in ("store", "mstore", "log", "call",
-                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy", "invoke", "perform")]
+                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy", "invoke", "perform", "codecopy")]
                 changed |= len(keep) != len(b.insts)
                 b.insts = keep
             for b in self.blocks.values():

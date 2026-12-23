@@ -92,14 +92,15 @@ omit H in
 theorem entry_rep [H : Hash] (r : Route) : Rep (entryVal asked j f) r.start (start j f) :=
   ⟨⟨rfl,rfl,rfl,rfl,rfl,⟨rfl,rfl,rfl,rfl,rfl,rfl,fun _ _ => ⟨rfl,rfl⟩,rfl,rfl,
     (List.append_nil _).symm,fun _ m => absurd m List.not_mem_nil,
-    fun _ m => absurd m List.not_mem_nil⟩⟩,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _⟩
+    fun _ m => absurd m List.not_mem_nil,fun _ m => by cases m⟩⟩,
+    Nat.le_refl _,Nat.le_refl _,Nat.le_refl _⟩
 
 omit H in
 theorem after_nil (g : Spec.Flow) : g.after [] = some g := by cases g <;> rfl
 
 /-- One entry through one route. -/
 theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
-    (size : P.runtime.length < modulus) {c : Code} (img : c.For P.runtime)
+    (size : P.runtime.length < modulus) {c : Code} (closed : c.outside = none) (img : c.For P.runtime)
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
@@ -113,7 +114,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
     unfold Execution.run; rw [ite_eq_right (by rw [native]; decide)]; rfl
   have image_ : Execution.image (start j f) = P.runtime := by
     change j.ledger.code f.codeAt = _; rw [phys.code,ready.code]
-  obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := exec_sound run_ wf route (Nat.succ_pos 0)
+  obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := exec_sound closed run_ wf route (Nat.succ_pos 0)
     (by rw [image_]; exact img) (entry_rep r) j hashes
   have frame : σ.frame = f := ag.frame
   have base : σ.base = j := ag.base
@@ -162,8 +163,8 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
       have oth := links.others
       have lg := links.logs
       have tm := links.time
-      rw [base] at code tm
-      rw [world] at bal non oth lg
+      rw [base] at tm
+      rw [world] at code bal non oth lg
       rw [frame] at oth
       refine ⟨_,r.state,open_.trans o,.done r ⟨_,after_nil _,flow⟩ (by rw [← data]; rfl)
         (lg.trans (by rw [logs])) ?_ ⟨code,bal,non,tm,oth,trans_⟩ seen,?_⟩

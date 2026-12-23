@@ -1,5 +1,4 @@
-import Lean
-import Hence.Core.Tactic.Word
+import Hence.Core.Tactic.Model
 
 /-!
 Bounds, removal of wraps and closing steps for conditions over words.
@@ -27,63 +26,59 @@ structure State where
   raw : Array (Expr × Expr) := #[]
   /-- Values of terms as they are written, before any normalization. -/
   known : ExprMap (Expr × Expr) := {}
+  /-- Concrete values that satisfy every fact, and the conditions for more of them. -/
+  problem : Option Refute.Problem := none
+  models : Array Refute.Env := #[]
+  /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
+  eqs : Array (Expr × Expr × Expr) := #[]
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
   truths : ExprMap (Bool × Expr) := {}
-  cyclic : Bool := false
+  /-- Terms whose bounds are being computed, with their depth. -/
+  active : ExprMap Nat := {}
+  /-- The outermost active term that the present computation came back to. -/
+  back : Nat := 1000000000
+  /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
+  keep : Bool := false
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
 
 abbrev M := StateRefT State MetaM
 
-def lit? (e : Expr) : Option Nat :=
-  match e with
-  | .lit (.natVal n) => some n
-  | .const ``EVM.modulus _ => some EVM.modulus
-  | .app (.app (.app (.const ``OfNat.ofNat _) _) (.lit (.natVal n))) _ => some n
-  | _ => none
-
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
 private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
 
-/-- Binary operation on `Nat`, by the name of its overloaded function. -/
-def bin? (e : Expr) (f : Name) : Option (Expr × Expr) :=
-  match e with
-  | .app (.app (.app (.app (.app (.app (.const g _) t) _) _) _) a) b =>
-    if g == f && t.isConstOf ``Nat then some (a,b) else none
-  | _ => none
+/-- Starts the computation for a term. -/
+private def enter (tag : Expr) : M (Nat × Nat) := do
+  let s ← get
+  let d := s.active.size
+  set {s with active := s.active.insert tag d, back := 1000000000}
+  return (d,s.back)
 
-def rel? (e : Expr) (f : Name) : Option (Expr × Expr) :=
-  match e with
-  | .app (.app (.app (.app (.const g _) t) _) a) b =>
-    if g == f && t.isConstOf ``Nat then some (a,b) else none
-  | _ => none
-
-def eq? (e : Expr) : Option (Expr × Expr) :=
-  match e with
-  | .app (.app (.app (.const ``Eq _) t) a) b => if t.isConstOf ``Nat then some (a,b) else none
-  | _ => none
+/-- Ends it. The result is final unless it depends on a term further out that is not done. -/
+private def leave (tag : Expr) (d outer : Nat) : M Bool := do
+  let s ← get
+  let done := d ≤ s.back
+  set {s with active := s.active.erase tag, back := if done then outer else min outer s.back}
+  return done
 
 mutual
 /-- Least known literal `n` with a proof of `e ≤ n`. -/
 partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
   if let some n := lit? e then return some (n,C ``hi_lit #[e,L n,yes])
-  if let some r := (← get).hi[e]? then
-    if r.isNone then modify ({· with cyclic := true})
-    return r
-  modify fun s => {s with hi := s.hi.insert e none}
-  let outer := (← get).cyclic
-  modify ({· with cyclic := false})
+  if let some r := (← get).hi[e]? then return r
+  let tag := mkApp (mkConst `hi) e
+  if let some d := (← get).active[tag]? then
+    modify fun s => {s with back := min s.back d}
+    return none
+  let (d,outer) ← enter tag
   let mut best ← hiShape e
   for (t,pf) in (← get).above.getD e #[] do
     if let some (n,p) ← hi t then
       if best.all (n < ·.1) then best := some (n,C ``hi_trans #[e,t,L n,pf,p])
-  let cyclic := (← get).cyclic
-  modify fun s => {s with
-    hi := if cyclic || best.isNone then s.hi.erase e else s.hi.insert e best
-    cyclic := cyclic || outer}
+  if ← leave tag d outer then modify fun s => {s with hi := s.hi.insert e best}
   return best
 
 partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
@@ -171,13 +166,16 @@ partial def lo (e : Expr) : M (Nat × Expr) := do
   if let some n := lit? e then return (n,C ``lo_lit #[e,L n,yes])
   if let some r := (← get).lo[e]? then return r
   let zero := (0,C ``lo_zero #[e])
-  modify fun s => {s with lo := s.lo.insert e zero}
+  let tag := mkApp (mkConst `lo) e
+  if let some d := (← get).active[tag]? then
+    modify fun s => {s with back := min s.back d}
+    return zero
+  let (d,outer) ← enter tag
   let mut best ← loShape e zero
   for (t,pf) in (← get).below.getD e #[] do
     let (n,p) ← lo t
     if best.1 < n then best := (n,C ``Nat.le_trans #[L n,t,e,p,pf])
-  -- A zero may only mean that the term is being computed.
-  modify fun s => {s with lo := if best.1 = 0 then s.lo.erase e else s.lo.insert e best}
+  if ← leave tag d outer then modify fun s => {s with lo := s.lo.insert e best}
   return best
 
 partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
@@ -377,37 +375,45 @@ its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
 
+
+
+
+
+
+
+
+
 /-- Terms that a linear solver treats as unknowns. -/
-partial def unknowns (e : Expr) (acc : ExprSet := {}) : ExprSet :=
+partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
   if (lit? e).isSome then acc else
   let through := [``HAdd.hAdd,``HSub.hSub].findSome? (bin? e)
   let scaled := match bin? e ``HMul.hMul with
     | some (a,b) => if (lit? a).isSome || (lit? b).isSome then some (a,b) else none
     | none => none
   match through <|> scaled with
-  | some (a,b) => unknowns b (unknowns a acc)
+  | some (a,b) => linearAtoms b (linearAtoms a acc)
   | none =>
     let part := [``HDiv.hDiv,``HMod.hMod].findSome? fun f => (bin? e f).bind fun (a,b) =>
       if (lit? b).isSome then some a else none
     match part with
-    | some a => unknowns a acc
+    | some a => linearAtoms a acc
     | none =>
       match e with
-      | .app (.app (.const ``EVM.flag _) p) _ => unknowns p acc
-      | .app (.app (.app (.app (.app (.const ``ite _) _) c) _) a) b => unknowns b (unknowns a (unknowns c acc))
+      | .app (.app (.const ``EVM.flag _) p) _ => linearAtoms p acc
+      | .app (.app (.app (.app (.app (.const ``ite _) _) c) _) a) b => linearAtoms b (linearAtoms a (linearAtoms c acc))
       | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b | .app (.app (.const ``Iff _) a) b =>
-        unknowns b (unknowns a acc)
-      | .app (.const ``Not _) a => unknowns a acc
-      | .forallE _ a b _ => unknowns b (unknowns a acc)
+        linearAtoms b (linearAtoms a acc)
+      | .app (.const ``Not _) a => linearAtoms a acc
+      | .forallE _ a b _ => linearAtoms b (linearAtoms a acc)
       | _ =>
         match rel? e ``LE.le <|> rel? e ``LT.lt <|> eq? e with
-        | some (a,b) => unknowns b (unknowns a acc)
+        | some (a,b) => linearAtoms b (linearAtoms a acc)
         | none => acc.insert e
 
-/-- The facts that share unknowns with the goal, directly or through other facts. -/
+/-- The facts that share linearAtoms with the goal, directly or through other facts. -/
 def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do
-  let mut rest ← facts.mapM fun f => do return (f,unknowns (← instantiateMVars (← inferType f)))
-  let mut have_ := unknowns goal
+  let mut rest ← facts.mapM fun f => do return (f,linearAtoms (← instantiateMVars (← inferType f)))
+  let mut have_ := linearAtoms goal
   let mut out := #[]
   let mut more := true
   while more do
@@ -426,16 +432,51 @@ def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do
 def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do
   omega? (← connected ((← get).facts ++ extra) goal).toList goal
 
+/-- Some values satisfy all facts and not this condition, so it has no proof. -/
+def falsified (e : Expr) (look := false) : M Bool := do
+  let s ← get
+  let some p := s.problem | return false
+  let some c ← p.compile e | return false
+  if s.models.any (!c.run ·) then return true
+  unless look do return false
+  let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000
+  modify fun s => {s with models := s.models ++ found}
+  return !found.isEmpty
+
+/-- The models of a problem with a new unknown. -/
+def extend (x : Expr) : M Unit := do
+  if let some p := (← get).problem then
+    let p := p.extend x
+    modify fun s => {s with problem := some p, models := p.models 3 30 3000}
+
+/-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
+need no such step. -/
+def restrict (e : Expr) : M Unit := do
+  let s ← get
+  let some p := s.problem | return
+  match ← p.compile e with
+  | none => modify fun s => {s with problem := none, models := #[]}
+  | some c =>
+    let p := p.add c
+    let left := s.models.filter c.run
+    let left := if left.isEmpty then p.models 1 30 2000 else left
+    modify fun s => {s with problem := some p, models := left}
+
 /-- `a ≤ b`, by the cheap rules first. -/
 def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
   let goal := mkNatLE a b
   if let some r := (← get).asked[goal]? then return r
+  -- Remainders by different numbers are not comparable.
+  if let (some (_,m),some (_,n)) := (bin? a ``HMod.hMod,bin? b ``HMod.hMod) then
+    if (lit? m).isSome && (lit? n).isSome && lit? m != lit? n then return none
+  if ← falsified goal then return none
   let r ← match ← linear goal with
     | some p => pure (some p)
     | none =>
       let more ← saturate goal
       if more.isEmpty then pure none else linear goal more
+  if r.isNone then discard <| falsified goal true
   modify fun s => {s with asked := s.asked.insert goal r}
   return r
 
@@ -447,10 +488,10 @@ def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
     | _ => none
   {s with asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
 
-/-- Answers for a part of a term under an assumption: open questions about other unknowns stay. -/
+/-- Answers for a part of a term under an assumption: open questions about other linearAtoms stay. -/
 def State.afterAssumption (s : State) (p : Expr) : State :=
-  let us := unknowns p
-  {s with asked := s.asked.filter fun q r => r.isSome || !(unknowns q).any us.contains}
+  let us := linearAtoms p
+  {s with asked := s.asked.filter fun q r => r.isSome || !(linearAtoms q).any us.contains}
 
 /-- Answers without some fact: what was open stays open. -/
 def State.withoutProofs (s : State) : State := {s with asked := s.asked.filter fun _ r => r.isNone}

@@ -145,6 +145,13 @@ theorem carry_left {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < a) 
 theorem carry_right {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < b) = (a+b)/m := by
   rw [← carry_bit (by omega) (by omega)]
   unfold flag; simp only [test_add' ha hb]
+/-- The same carry when the sum is already a polynomial `S = A+B`. -/
+theorem carry_low {m S A B : Nat} (pos : 0 < m) (h : S = A+B) : flag (S%m < B%m) = (A%m + B%m)/m := by
+  have := carry_right (Nat.mod_lt A pos) (Nat.mod_lt B pos)
+  rwa [← Nat.add_mod,← h] at this
+theorem carry_word {m S A B : Nat} (hb : B < m) (h : S = A+B) : flag (S%m < B) = (A%m + B)/m := by
+  have := carry_low (Nat.zero_lt_of_lt hb) h
+  rwa [Nat.mod_eq_of_lt hb] at this
 /-- A borrow. -/
 theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(m-1)-p)/m := by
   rw [← carry_bit (by omega) (by omega)]
@@ -154,6 +161,12 @@ theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(
 theorem bit_or {x y : Nat} (h : x+y ≤ 1) : x ||| y = x+y := by
   have : (x = 0 ∧ y = 0) ∨ (x = 0 ∧ y = 1) ∨ (x = 1 ∧ y = 0) := by omega
   rcases this with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rfl
+
+/-- A quotient takes back the high parts `r` of the numbers whose low parts are in its dividend. -/
+theorem join {m T r A : Nat} (F : Nat → Nat) (pos : 0 < m) (h : T + m*r = F (A%m + m*(A/m))) :
+    T/m + r = F A/m := by
+  rw [Nat.mod_add_div] at h
+  rw [← h,Nat.add_mul_div_left _ _ pos]
 
 /-- A number times a cofactor by its parts. -/
 theorem parts (a m c : Nat) : a*c = m*(a/m*c) + a%m*c := by
@@ -313,6 +326,17 @@ theorem two_div {n k : Nat} (h : k ≤ n) : 2^n/2^k = 2^(n-k) := Nat.pow_div h (
 theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
 theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]
 
+theorem low_difference {m a b : Nat} (le : b ≤ a) (small : b ≤ m) : (a%m+m-b)%m = (a-b)%m := by
+  rcases Nat.eq_zero_or_pos m with z | pos
+  · subst z; simp [Nat.le_zero.mp small]
+  · have d := Nat.div_add_mod a m
+    have l := Nat.mod_lt a pos
+    have e : a-b + m = (a%m+m-b) + m*(a/m) := by omega
+    rw [← Nat.add_mod_right (a-b) m,e,Nat.add_mul_mod_self_left]
+theorem or_drop {p q : Prop} (h : p → q = True) : (p ∨ q) = q :=
+  propext ⟨fun a => a.elim (fun x => h x ▸ trivial) id,.inr⟩
+theorem or_drop' {p q : Prop} (h : q → p = True) : (p ∨ q) = p :=
+  propext ⟨fun a => a.elim id (fun x => h x ▸ trivial),.inl⟩
 theorem and_under {p q r : Prop} (h : p → q = r) : (p ∧ q) = (p ∧ r) :=
   propext ⟨fun a => ⟨a.1,h a.1 ▸ a.2⟩,fun a => ⟨a.1,h a.1 ▸ a.2⟩⟩
 theorem and_under' {p q r : Prop} (h : q → p = r) : (p ∧ q) = (r ∧ q) :=
@@ -328,6 +352,8 @@ theorem ite_under' {c : Prop} [Decidable c] {a b b' : Nat} (h : ¬c → b = b') 
 
 /-! ### Facts for the table of bounds -/
 
+theorem lt_hi {a b B P : Nat} (h : a < b) (q : b ≤ B) (e : Nat.beq B (P+1) = true) : a ≤ P := by
+  have := Nat.eq_of_beq_eq_true e; omega
 theorem pred_hi {a n m : Nat} (h : a < n) (e : Nat.ble n (m+1) = true) : a ≤ m :=
   Nat.le_of_lt_succ (Nat.lt_of_lt_of_le h (Nat.le_of_ble_eq_true e))
 theorem lt_one {a b : Nat} (h : a < b) : 1 ≤ b := Nat.lt_of_le_of_lt (Nat.zero_le a) h
@@ -382,5 +408,35 @@ attribute [word_simp] Math.Convex.Below Math.Convex.gap Math.Convex.slope Math.P
 @[word_simp] theorem xor_select' (p : Prop) [Decidable p] (u v : Nat) :
     v ^^^ (flag p * (v ^^^ u)) = if p then u else v := by
   rw [Nat.xor_comm v u]; exact xor_select p u v
+
+/-! ### Shifts of a number in limbs -/
+
+/-- A shift across a limb boundary: `m = p*2^s`. -/
+theorem funnel {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
+    D%m/p ||| D/m*2^s = D/p := by
+  have h := Nat.eq_of_beq_eq_true h
+  subst h
+  have lt : D%(p*2^s)/p < 2^s := by
+    rw [Nat.div_lt_iff_lt_mul pos,Nat.mul_comm (2^s)]
+    exact Nat.mod_lt _ (Nat.mul_pos pos (Nat.two_pow_pos s))
+  rw [Nat.or_comm,Nat.mul_comm (D/_),← Nat.two_pow_add_eq_or_of_lt lt]
+  have e := Nat.div_add_mod D (p*2^s)
+  rw [Nat.mul_assoc] at e
+  calc _ = (p*(2^s*(D/(p*2^s))) + D%(p*2^s))/p := (Nat.mul_add_div pos _ _).symm
+    _ = D/p := by rw [e]
+theorem funnel_low {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
+    D%m/p ||| D/m*2^s%m = D/p%m := by
+  have e := Nat.eq_of_beq_eq_true h
+  have f := funnel (D%(m*p)) pos h
+  rw [Nat.mod_mul_right_mod,Nat.mod_mul_right_div_self,Nat.mul_comm m p,Nat.mod_mul_right_div_self] at f
+  rw [← f]
+  congr 1
+  subst e
+  exact Nat.mul_mod_mul_right _ _ _
+
+theorem funnel' {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
+    D%m/p ||| 2^s*(D/m) = D/p := by rw [Nat.mul_comm (2^s)]; exact funnel D pos h
+theorem funnel_low' {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
+    D%m/p ||| 2^s*(D/m)%m = D/p%m := by rw [Nat.mul_comm (2^s)]; exact funnel_low D pos h
 
 end Hence.Core.Tactic

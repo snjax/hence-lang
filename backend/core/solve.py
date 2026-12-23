@@ -322,14 +322,21 @@ def outside(p, P, M):
 
 
 class Sample:
-    """Random values of the leaves that satisfy the known facts, to judge candidate starts."""
+    """Random values of the leaves that satisfy the known facts, to judge candidate starts.
+
+    With an odd seed all are equally far below their greatest values, whatever their units are.
+    That is the usual state of a table.
+    """
     def __init__(self, p, terms, seed):
         self.p, self.r, self.known = p, random.Random(seed), {}
+        self.typical, below = seed % 2 == 1, self.r.randint(0, 40)
         for t in terms:
             for u in subterms(t).values():
                 if u.op in ("word", "read", "ctx") and u not in self.known:
                     lo, hi = p.lo(u), p.hi(u)
                     bits = self.r.randint(lo.bit_length(), hi.bit_length())
+                    if self.typical:
+                        bits = max(lo.bit_length(), hi.bit_length()-below)
                     self.known[u] = min(hi, max(lo, self.r.getrandbits(bits) if bits else 0))
 
     def eval(self, t):
@@ -359,14 +366,15 @@ def candidate(p, P, M, top):
                if value(u) is None and u.op not in ("eq", "lt", "le") and p.width(u) <= (top.bit_length()+255)//256}
     options = sorted(options, key=lambda u: u.id)
     scores = {u: 0.0 for u in options}
-    good = 0
+    good = typical = 0
     for seed in range(400):
-        if good == 24 or not options:
+        if good >= 24 and typical >= 8 or not options:
             break
         s = Sample(p, [*P, *M], seed)
         if not s.fits():
             continue
         good += 1
+        typical += s.typical
         ps, ms = [s.eval(a) for a in P], [s.eval(a) for a in M]
         below = lambda z: sum(a*z**i for i, a in enumerate(ps)) <= sum(a*z**i for i, a in enumerate(ms))
         if not below(0):
@@ -382,13 +390,13 @@ def candidate(p, P, M, top):
         for u in options:
             x = s.eval(u)
             if x >= hi:
-                scores[u] += math.log2(x)-math.log2(hi)
+                scores[u] += (math.log2(x)-math.log2(hi))*s.typical
                 keep.append(u)
         options = keep
-    if good < 8 or not options:
+    if typical < 4 or not options:
         return None
     best = min(options, key=lambda u: (scores[u], u.id))
-    return best if scores[best]/good < 3 else None
+    return best if scores[best]/typical < 3 else None
 
 
 def newton(gen, p, P, M, ceiling=None):
@@ -405,23 +413,40 @@ def newton(gen, p, P, M, ceiling=None):
         E = p.hi(ceiling).bit_length()
     else:
         E, ceiling = outside(p, P, M), None
-    guess = None if ceiling is not None else candidate(p, P, M, 1 << E)
-    return shared(gen, p, P, M, E, ceiling, guess and p.simplify(guess), p.leq(at(M, 1), at(P, 1)))
+    guess = None
+    if ceiling is None and max(p.width(t) for t in (*P, *M)) <= 3:      # else the check costs too much code
+        guess = gen.guess() or candidate(p, P, M, 1 << E)
+    if guess is not None:
+        guess = p.simplify(guess)
+        if p.width(guess) > (E+256)//256:
+            guess = None
+    return shared(gen, p, P, M, E, ceiling, guess, p.leq(at(M, 1), at(P, 1)))
 
 
 def merge_shapes(uses):
-    """Serve shapes with equally many words by one function that assumes only what holds for all of them."""
+    """Serve similar shapes by one function that assumes only what holds for all of them.
+
+    They need equally many words. A shape without a guess joins one with a guess and passes zero.
+    """
     words = lambda f: ("words", (f[1]+255)//256) if isinstance(f, tuple) else f
+    pattern = lambda facts: tuple(map(words, facts))
+    guesses = {}
+    for a, b, facts, E, violates, guess, monotone in uses:
+        if guess:
+            guesses[a, b, pattern(facts[:-1]), E, monotone] = facts[-1]
     groups = {}
     for key in uses:
-        a, b, facts, *rest = key
-        groups.setdefault((a, b, tuple(map(words, facts)), *rest), []).append(key)
+        a, b, facts, E, violates, guess, monotone = key
+        twin = guesses.get((a, b, pattern(facts), E, monotone))
+        if not violates and not guess and twin:
+            facts, guess = (*facts, (0, twin[1])), True
+        groups.setdefault((a, b, pattern(facts), E, violates, guess, monotone), []).append((key, facts))
     out = {}
-    for keys in groups.values():
+    for (a, b, _, *rest), keys in groups.items():
         facts = tuple((min(f[0] for f in fs), max(f[1] for f in fs)) if isinstance(fs[0], tuple) else fs[0]
-                      for fs in zip(*(k[2] for k in keys)))
-        for k in keys:
-            out[k] = *k[:2], facts, *k[3:]
+                      for fs in zip(*(facts for _, facts in keys)))
+        for k, _ in keys:
+            out[k] = a, b, facts, *rest
     return out
 
 
@@ -429,44 +454,48 @@ def shared(gen, p, P, M, E, ceiling, guess, monotone):
     """Call a function for this shape. It depends on the sizes of the operands, not on what they mean."""
     E = min((E+7)//8*8, max(E, 255)) if E < 256 else (E+7)//8*8
     start = ceiling if ceiling is not None else guess
-    known, args, names, facts = [], [], [], []
-    for t in [*P, *M, *([start] if start is not None else [])]:
-        if value(t) is not None:
-            known.append(t)
-            facts.append(value(t))
-            continue
-        lo, hi = p.lo(t).bit_length(), p.hi(t).bit_length()
-        hi = hi if hi % 256 == 0 else min((hi+7)//8*8, (hi+255)//256*256)
-        lo = 1 << (lo-1)//8*8 if lo else 0
-        xs = tuple(f"a{len(names)+i}" for i in range((hi+255)//256))
-        names += xs
-        args += p.words(t, len(xs))
-        known.append(word(xs, (1 << hi)-1))
-        facts.append((lo, hi))
-    key = len(P), len(M), tuple(facts), E, ceiling is not None, guess is not None, monotone
-    size = (E+256)//256
+    operands = [*P, *M, *([start] if start is not None else [])]
+
+    def fact(t):
+        if value(t) is not None and t is not start:
+            return value(t)
+        lo, hi = p.lo(t).bit_length(), max(1, p.hi(t).bit_length())
+        return 1 << (lo-1)//8*8 if lo else 0, hi if hi % 256 == 0 else min((hi+7)//8*8, (hi+255)//256*256)
+    key = len(P), len(M), tuple(map(fact, operands)), E, ceiling is not None, guess is not None, monotone
     gen.uses[key] = gen.uses.get(key, 0)+1
     if gen.once:
-        key = gen.once[0].get(key, key)
-        facts = key[2]
-    if gen.once and gen.once[1].get(key) == 1:
-        return search(gen, p, P, M, E, start, ceiling is not None, monotone)
+        merged, count = gen.once
+        key = merged.get(key, key)
+        if count.get(key) == 1:
+            return search(gen, p, P, M, E, start, ceiling is not None, monotone)
+        if key[5] and start is None:
+            operands.append(ZERO)
+    facts, size = key[2], (E+256)//256
+    width = lambda f: (f[1]+255)//256
     if key not in gen.solvers:
-        q = Path(gen)
-        q.line = p.line
         # Only the facts of the shape hold here, not those of the call that came first.
-        known = [word(t.args[0], (1 << f[1])-1) if isinstance(f, tuple) else t for t, f in zip(known, facts)]
-        for t, f in zip(known, facts):
-            if isinstance(f, tuple):
-                q.floor(t, f[0])
-        P, M, rest = known[:len(P)], known[len(P):len(P)+len(M)], known[len(P)+len(M):]
-        root = search(gen, q, P, M, E, *(rest or [None]), ceiling is not None, monotone)
+        q, names, known = Path(gen), [], []
+        q.line = p.line
+        for f in facts:
+            if not isinstance(f, tuple):
+                known.append(lit(f))
+                continue
+            xs = tuple(f"a{len(names)+i}" for i in range(width(f)))
+            names += xs
+            known.append(word(xs, (1 << f[1])-1))
+            q.floor(known[-1], f[0])
+        inner = known[:len(P)], known[len(P):len(P)+len(M)]
+        root = search(gen, q, *inner, E, *(known[len(P)+len(M):] or [None]), key[4], monotone)
         q.emit("return", *q.words(root, size))
         # Parameters need names of their own, since functions may be expanded in place.
         gen.solvers[key] = gen.function("solve", names, size, q.out)
+    args = [x for t, f in zip(operands, facts) if isinstance(f, tuple) for x in p.words(t, width(f))]
     outs = tuple(gen.fresh() for _ in range(size))
     p.emit("invoke", *args, out=outs, function=gen.solvers[key])
     return word(outs, 1 << E)
+
+
+NEAR = 4        # a guess may exceed the solution by this many bits
 
 
 def search(gen, p, P, M, E, given, violates, monotone):
@@ -477,20 +506,23 @@ def search(gen, p, P, M, E, given, violates, monotone):
     size = p.width(word(("?",), top))
     ceiling, guess = (given, None) if violates else (None, given)
     if ceiling is not None:
-        start, wide = p.words(ceiling, size), True
+        start, factor = p.words(ceiling, size), 1 << (E+1)
     else:
-        wide = guess is not None
-        if wide:
+        factor = 2 if guess is None else 2 << NEAR
+        if guess is not None:
             # The guess is used only where it violates the constraint.
             x = p.simplify(guess)
-            fine = compare("le", horner(P, x), horner(M, x))
+            # It must be close too, which keeps the number of steps small.
+            near = p.simplify(div(x, lit(1 << NEAR)))
+            holds = lambda z: compare("le", horner(P, z), horner(M, z))
+            useless = ite(holds(x), ONE, ite(holds(near), ZERO, ONE))
             if p.hi(x) > top:
-                fine = ite(compare("lt", lit(top), x), ONE, fine)
-            start = p.words(either(gen, p, fine, lambda q: octave(gen, q, P, M, E),
+                useless = ite(compare("lt", lit(top), x), ONE, useless)
+            start = p.words(either(gen, p, useless, lambda q: octave(gen, q, P, M, E),
                                    lambda q: word(q.words(x, size), top)), size)
         else:
             start = p.words(octave(gen, p, P, M, E), size)
-    return descend(gen, p, P, M, slopes, start, E, 1 << (E+1) if wide else 2, monotone)
+    return descend(gen, p, P, M, slopes, start, E, factor, monotone)
 
 
 def octave(gen, p, P, M, E):
@@ -612,6 +644,8 @@ def direction(t, n):
         if t.args[2] is ZERO and ds <= {d}:
             return d
         raise Shape("the test is not monotone")
+    if t.op == "pow" and (value(t.args[0]) or 0) > 0:
+        return direction(t.args[1], n)
     if t.op in ("read", "eq", "mod", "pow"):
         raise Shape("the test is not monotone")
     a, b = (direction(x, n) for x in t.args)
@@ -931,7 +965,15 @@ def complete(gen, p, st):
             changes[id(mine[0])] = ms       # the change of the unknown place
         else:
             constraints.append(([], None, ms))
-    values = settle(gen, p, [u for u in unknown if id(u) not in changes], symbols, constraints)
+    # A place that a sum decides still has to satisfy the other rules.
+    known = {}
+    for u in unknown:
+        if id(u) in changes and any(c is not None and contains(c, symbols[id(u)]) for _, c, _ in constraints):
+            pos, neg = difference(changes[id(u)])
+            if any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
+                raise IRError(f"{line}: a rule limits a balancing value that other updates may change")
+            known[symbols[id(u)]] = sub(add(gen.current(p, st, u.table, u.keys), pos), neg)
+    values = settle(gen, p, [u for u in unknown if id(u) not in changes], symbols, constraints, known)
     out = []
     for u in st.updates:
         if u.kind != "solve":
@@ -940,6 +982,9 @@ def complete(gen, p, st):
             pos, neg = (p.simplify(replace_all(x, values)) for x in difference(changes[id(u)]))
             if neg is ZERO:
                 out.append(Update(u.table, u.keys, "add", pos))
+            elif pos is ZERO:
+                # A debit, so other updates may hit the same place.
+                out.append(Update(u.table, u.keys, "sub", neg))
             elif any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
                 raise IRError(f"{line}: the balancing amount may be negative at a place with other updates")
             else:
@@ -979,7 +1024,7 @@ def replace_all(t, values):
     return t
 
 
-def settle(gen, p, unknown, symbols, constraints):
+def settle(gen, p, unknown, symbols, constraints, known):
     """Solve for the unknown places one after another."""
     values, left = {}, {symbols[id(u)]: u for u in unknown}
     later = []
@@ -1015,6 +1060,8 @@ def settle(gen, p, unknown, symbols, constraints):
                     return i, n, difference(rest)
         return None
 
+    for n, x in known.items():
+        constraints = replace_in(constraints, n, x)
     while left:
         found = isolate(True) or isolate(False)
         if found:

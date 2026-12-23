@@ -10,8 +10,11 @@ data, followed by the commands of Hence/Core/Certify.lean. The last command
 prints the statement of the theorem, and a package counts as verified only if
 the source and the bytes in this statement are those of the package.
 
+A source can import other files. The package then holds all of them in one
+source.hence. The theorem is about this text, and line numbers refer to it.
+
 Exit code 0 means verified, 3 means rejected and anything else is an error. The
-engine has to be compiled before: lake build Hence.Core.Certify
+engine has to be compiled before: lake build Hence.Core.Certify Hence.Core.Spec.Import
 """
 import argparse
 from hashlib import sha256
@@ -19,7 +22,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -29,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
+MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 BLOCK = 2**24
 # If several conditions are open, the first of these names the reason.
@@ -63,14 +66,25 @@ def lean(*args):
     return out, err, run.returncode
 
 
-def specification(path):
-    """The parsed source as JSON for the compiler."""
-    out, err, code = lean("--run", ROOT / "scripts/core_spec.lean", path)
+def specification(path, *options):
+    """What scripts/core_spec.lean prints about a source."""
+    out, err, code = lean("--run", ROOT / "scripts/core_spec.lean", *options, path)
     if code == 0:
-        return json.loads(out)
+        return out
     message = err.strip().removeprefix(f"{path}: ")
-    line = re.match(r"line (\d+): ", message)
-    raise Rejected("source", message, line=int(line[1]) if line else None)
+    line = re.search(r"\bline (\d+): ", message)
+    if not line:
+        # Every refusal names a line. Anything else is a broken installation or a missing file.
+        raise RuntimeError(f"scripts/core_spec.lean failed: {message or out.strip() or f'exit code {code}'}")
+    raise Rejected("source", message, line=int(line[1]))
+
+
+def joined(path):
+    """The source together with everything it imports."""
+    text = path.read_text()
+    if re.search(r"^import\b", text, re.M):
+        return specification(path.resolve(), "--source").removesuffix("\n")
+    return text
 
 
 def quote(text):
@@ -243,7 +257,7 @@ def read(package):
 
 
 def verify(source, package, limit, callees=(), first=False):
-    text = source.read_bytes()
+    text = joined(source).encode()
     creation, runtime, hints = read(package)
     if (package / "source.hence").read_bytes() != text:
         raise Rejected("source", "the package was built from a different source")
@@ -272,7 +286,7 @@ def build(source, package, limit, callees=(), first=False):
     from backend.core import codegen, ir, stock
     if package.exists():
         raise FileExistsError(f"{package} exists")
-    spec = specification(source.resolve())
+    spec = json.loads(specification(source.resolve()))
     try:
         program, _ = stock.lower(spec)
         out = codegen.compile(program, codegen.Options(packing=False))
@@ -282,7 +296,7 @@ def build(source, package, limit, callees=(), first=False):
     with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
         folder = Path(tmp) / "package"
         folder.mkdir()
-        shutil.copyfile(source, folder / "source.hence")
+        (folder / "source.hence").write_bytes(joined(source).encode())
         (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
         (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
         (folder / "abi.json").write_text(json.dumps(abi(spec), indent=1) + "\n")
@@ -302,8 +316,8 @@ def main():
     parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[], metavar=("SOURCE", "PACKAGE"))
     parser.add_argument("--first", action="store_true", help="stop at the first open condition")
     args = parser.parse_args()
-    if not (LIBRARY / (ENGINE.replace(".", "/") + ".olean")).is_file():
-        raise SystemExit(f"core: compile the engine first: lake build {ENGINE}")
+    if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
+        raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
     try:
         report = (build if args.action == "build" else verify)(
             args.source, args.package, args.block_gas_limit, args.callee, args.first)

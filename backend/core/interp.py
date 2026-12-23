@@ -152,7 +152,7 @@ class World:
         args = words(data[4:4+32*len(types)])
         if len(data) < 4+32*len(types) or not all(ir.valid_word(t, x) for (t, _), x in zip(types, args)):
             raise Halt(False)
-        Frame(self, p, m, sender, to, value, static, args).run()
+        Frame(self, p, m, sender, to, value, static, args, data[4:]).run()
 
     def deploy(self, sender, program, args=(), value=0):
         """Returns (address or 0, revert data)."""
@@ -173,7 +173,7 @@ class World:
                 raise Halt(False)
             if len(args) < len(m.words()) or not all(ir.valid_word(t, v) for (t, _), v in zip(m.words(), args)):
                 raise Halt(False)
-            Frame(self, program, m, sender, a, value, False, list(args)).run()
+            Frame(self, program, m, sender, a, value, False, list(args), encode(*args)).run()
         ok, data = self.guarded(run)
         if not ok:
             self.restore(saved)
@@ -188,7 +188,8 @@ class Signal(Exception):
 
 
 class Frame:
-    def __init__(self, world, program, method, sender, me, value, static, args):
+    def __init__(self, world, program, method, sender, me, value, static, args, data=b""):
+        self.data = data        # all encoded arguments
         self.w, self.p, self.m = world, program, method
         self.sender, self.me, self.value, self.static = sender, me, value, static
         self.env = {n: x for (_, n), x in zip(method.words(), args)}
@@ -229,6 +230,8 @@ class Frame:
             case "timestamp": return [w.timestamp]
             case "selfbalance": return [account.balance]
             case "balance": return [w.at(a[0] % 2**160).balance]
+            case "argsize": return [len(self.data)]
+            case "argword": return [int.from_bytes(self.data[a[0]:a[0]+32].ljust(32, b"\0"), "big")]
             case "extcodesize": return [int(w.at(a[0] % 2**160).program is not None)]
             case "sload" | "tload":
                 table = account.storage if op == "sload" else account.transient

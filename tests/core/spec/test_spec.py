@@ -15,6 +15,7 @@ UNSUPPORTED = {
     "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
     "examples/auto/WideBid.hence", "examples/auto/curves/ExactOut.hence",
     "examples/core/tokens/FixedToken.hence",  # Lacks the constants that a token declares.
+    "examples/core/tokens/ERC20.hence",  # An interface without a contract.
 }
 # Files of one protocol, the main one first, and the expected report of --check without the folder.
 PROTOCOLS = [
@@ -41,6 +42,17 @@ PROTOCOLS = [
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
     ("state x: UInt external f() { x = 1 x = y }", "unknown name y"),
+    ("state x: UInt invariant x <= now", "cannot depend on the caller"),
+    ("state x: UInt external f() { now = 1 }", "only state can be assigned"),
+    ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
+    ("state x: UInt external f() { pay 1 }", "expected of"),
+    ("abi { view n }", "unknown name n"),
+    ("external f(n: UInt) { require n == 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 }", "cannot be compared"),
+    ("external f(n: UInt) { require caller == 0x70997970c51812dc3a010c7d01b50e0d17dc79 }", "cannot be compared"),
+    ("const rate = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 external f(n: UInt) = n * rate", "needs numbers"),
+    ("interface I { ping(): bool? }", "expected"),
+    ("event E() abi { view E }", "unknown name E"),
+    ("state n: UInt external n() = 1 abi { view n }", "method n() is declared twice"),
     ("state x: UInt external view f() { x = 1 return x }", "a view cannot change anything"),
     ("state x: UInt external f(x: UInt) { }", "x is already defined"),
     ("state x: address external f() { x += 1 }", "expected"),
@@ -73,15 +85,62 @@ REJECTED = [
     ("entity U(o: address) { n: UInt } transition g(u: U) { u.n = 1 } external f(a: address) { g(a) }",
      "expected U, found address"),
 ]
+# Two ways to write the same specification.
+TOKEN = "interface T { transfer(to: address, n: UInt): bool transferFrom(o: address, to: address, n: UInt): bool } "
+HOLDER = "endpoint E using T state t: E state n: UInt "
+SAME = [
+    ("contract C { enum E { a, b } state x: UInt[E] invariant each k in E { x[k] <= 5 } }",
+     "contract C { enum E { a, b } state x: UInt[E] invariant x[a] <= 5 invariant x[b] <= 5 }"),
+    # Interfaces outside of the contracts belong to all of them.
+    (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
+    ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
+     "contract C { state o: address state n: UInt external payable f() { require msg.sender == o && block.timestamp > 5 n = msg.value } }"),
+    # Forty hexadecimal digits are an address, other lengths are a number.
+    ("contract C { entity U(o: address) { x: UInt } const a = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 const n = 0x10 external f() { U(a).x = n } }",
+     "contract C { entity U(o: address) { x: UInt } external f() { U(0x70997970c51812dc3a010c7d01b50e0d17dc79c8).x = 16 } }"),
+    # The three words stay free for other names, which come first.
+    ("contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }",
+     "contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }"),
+    ("contract C { state now: UInt external f() { now = 3 } external g() = now }",
+     "contract C { state now: UInt external f() { now = 3 } external view g() = now }"),
+    ("contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { receive 2 * x of t pay x of t receive x of t from a pay x of t to a } }",
+     "contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { require call t.transferFrom(msg.sender, self, 2 * x) "
+     "require call t.transfer(msg.sender, x) require call t.transferFrom(a, self, x) require call t.transfer(a, x) } }"),
+    ("contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }",
+     "contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }"),
+    # `to` and `from` stay names of parameters.
+    ("contract C { " + TOKEN + HOLDER + "entity U(o: address) { x: UInt } external f(to: U, from: U, x: UInt) { pay x of t to.x += x receive x of t from.x -= x pay x of t to from } }",
+     "contract C { " + TOKEN + HOLDER + "entity U(o: address) { x: UInt } external f(to: U, from: U, x: UInt) { require call t.transfer(caller, x) to.x += x "
+     "require call t.transferFrom(caller, self, x) from.x -= x require call t.transfer(from, x) } }"),
+    # Public values. The keys of a table become parameters.
+    ("contract C { enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } relation r(U, UInt): UInt state n: UInt state z: UInt[E] "
+     "function two() = 2 * n abi { view n, size = n, z, x = U.x, y = U.y, r, twice = two(), one = 1, first = z[a] } }",
+     "contract C { enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } relation r(U, UInt): UInt state n: UInt state z: UInt[E] "
+     "function two() = 2 * n external view n() = n external view size() = n external view z(_1: E) = z[_1] external view x(_1: U) = _1.x "
+     "external view y(_1: U, _2: E) = _1.y[_2] external view r(_1: U, _2: UInt) = r(_1, _2) external view twice() = 2 * n "
+     "external view one() = 1 external view first() = z[a] }"),
+    ("contract C { relation r(address): UInt abi { view r r(address): uint8 } }",
+     "contract C { relation r(address): UInt external view r(_1: address) = r(_1) abi { r(address): uint8 } }"),
+    # A method without any effect is a view.
+    ("contract C { state n: UInt external f(a: UInt) { require a > n return a } }",
+     "contract C { state n: UInt external view f(a: UInt) { require a > n return a } }"),
+]
+# These methods are no views: one writes, one emits, one takes ether, one calls a method that may write.
+CHANGING = ("contract C { " + TOKEN + HOLDER + "event L(UInt) external a() { n = 1 } external b() { emit L(1) } "
+            "external payable c() { } external d() { require call t.transfer(self, 1) } }")
 PEER = ("interface I { ping(): bool } endpoint P using I entity U(o: address) { x: UInt } "
         "external view look() { return 1 } ")
 # A body, conditions that the list must contain and conditions that it must not contain.
 # Completeness is a theorem (Hence/Core/Spec/Explained.lean), this fixes what is left out.
+BANK = ("entity U(a: address) { x: UInt y: UInt z: uint8 w: UInt } state n0: UInt state n1: UInt "
+        "invariant sum(U.x) = n0 invariant sum(U.y) = n1 ")
 EXPLAINED = [
     ("transition area(a: UInt, b: UInt) { if a == 0 { return 1 } return a * b } "
      "external view f(a: UInt, b: UInt) { let n = area(a, b) return n }", ["n does not fit uint256 in result"], []),
     ("external view f(a: UInt, b: UInt) { require b <= a return a - b }", ["a < b"], ["undefined"]),
     ("external view f(a: UInt, b: UInt) { return if b < a then a - b else 0 }", [], ["undefined"]),
+    ("const owner = 0x00997970c51812dc3a010c7d01b50e0d17dc79c8 external f() { require caller == owner }",
+     ["msg.sender != 0x00997970c51812dc3a010c7d01b50e0d17dc79c8"], []),
     ("external view f(a: UInt, b: UInt) { return a - b }", ["a < b, so the difference is undefined"], []),
     ("external view f(a: UInt, b: UInt) { require b > 0 return a / b + a / 2 }", [], ["undefined"]),
     ("external view f(a: UInt, b: UInt) { return a / b }", ["b == 0, so the quotient is undefined"], []),
@@ -89,6 +148,25 @@ EXPLAINED = [
      [], ["undefined"]),
     (PEER + "external f(p: P, a: address, b: UInt) { let u = U(a) require b <= u.x require call p.ping() during (look) "
      "u.x -= u.x - b }", ["U(u).x < b, so the difference is undefined"], []),
+    # Entries of a valid state fit one word, and invariants bound them further.
+    ("state x: UInt external view f() = x external view g() = 2 * x", ["2 * x does not fit"], [": x does not fit"]),
+    ("state x: UInt invariant x <= 10 external view g() = 2^250 * x", [], ["does not fit"]),
+    ("state x: UInt invariant x <= 100 external view g() = 2^250 * x", ["2^250 * x does not fit"], []),
+    ("enum E { a, b } state r: UInt[E] invariant r[a] + 2 * r[b] <= 60 external view g() = r[a] * 2^250 external view h() = r[b] * 2^251",
+     ["r[1] * 2^251 does not fit"], ["r[0] * 2^250 does not fit"]),
+    ("enum E { a, b } state r: UInt[E] invariant each k in E { r[k] <= 7 } external view g(k: E) = r[k] * 2^253", [], ["does not fit"]),
+    ("entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) = n invariant n <= 7 external view g(u: U) = u.x * 2^253",
+     [], ["does not fit"]),
+    ("external view f(a: UInt, b: UInt) { require a + b <= 2^256 - 1 return b }", [], ["b does not fit"]),
+    # The recipient takes the debit, unless another rule has a say.
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["U(u).x at entry does not cover"], ["satisfies the invariants"]),
+    (BANK + "invariant each u: U, u.x <= 9 external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(v: U, n: UInt) { n0 = n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x += n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.y -= n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.z = n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? u.w += n }", [], ["satisfies the invariants"]),
+    (BANK.replace("x: UInt", "x: uint8") + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["no value of U(v).x"], []),
 ]
 
 
@@ -122,6 +200,7 @@ ABI = [
     ("event Sold(uint256)", "there is no event Sold with 1 values"),
     ("name(): uint8", "string cannot travel as uint8"),
     ("name(): bool?", "string cannot travel as bool?"),
+    ("Pool.pay(address, bool?): bool", "uint256 cannot travel as bool?"),
     ("places(): address", "uint256 cannot travel as address"),
     ("places(): uint7", "uint256 cannot travel as uint7"),
     ("trade(int128, uint256[3], address)", "uint256[2] cannot travel as uint256[3]"),
@@ -177,19 +256,22 @@ def main():
             golden.write_text(json.dumps(got, indent=1) + "\n")
         elif json.loads(golden.read_text()) != got:
             failures.append(f"{golden.name} differs")
-    # A condition for every member of a finite set is the same as one written condition for each.
-    pair = ["invariant each k in E { x[k] <= 5 }", "invariant x[a] <= 5 invariant x[b] <= 5"]
     # Every `hence` block of the language page that is a complete file has to parse.
     page = ROOT / "docs/core-language.md"
-    blocks = re.findall(r"```hence\n(contract .*?)```", page.read_text(), re.S) if page.exists() else []
+    blocks = re.findall(r"```hence\n((?:contract|interface) .*?)```", page.read_text(), re.S) if page.exists() else []
     with tempfile.TemporaryDirectory() as tmp:
-        forms = []
-        for k, law in enumerate(pair):
-            path = Path(tmp) / f"form{k}.hence"
-            path.write_text("contract C { enum E { a, b } state x: UInt[E] " + law + " }")
-            forms.append(run(path).stdout)
-        if not forms[0] or forms[0] != forms[1]:
-            failures.append("the short form of an invariant means something else")
+        for k, forms in enumerate(SAME):
+            got = []
+            for text in forms:
+                path = Path(tmp) / f"same{k}.hence"
+                path.write_text(text)
+                got.append(run(path))
+            if got[0].returncode or got[0].stdout != got[1].stdout:
+                failures.append(f"{forms[0]}\n    means something else than\n    {forms[1]}\n    {got[0].stderr}{got[1].stderr}")
+        path = Path(tmp) / "changing.hence"
+        path.write_text(CHANGING)
+        if any(m["view"] for m in json.loads(run(path).stdout)["methods"]):
+            failures.append("a method that changes something is a view")
         for k, block in enumerate(blocks):
             path = Path(tmp) / f"block{k}.hence"
             path.write_text(block)
@@ -225,7 +307,7 @@ def main():
                 failures.append(f"conditions of {body}\n    expected: {present}, not {absent}\n    got: {got}")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 

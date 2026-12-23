@@ -20,8 +20,7 @@ contract Factory {
     return pool
   }
 
-  external view getExchange(token: address) = market(token)
-  external view getToken(exchange: address) = asset(exchange)
-  external view getTokenWithId(id: UInt) = listed(id)
-  external view tokenCount() = count
+  abi {
+    view getExchange = market, getToken = asset, getTokenWithId = listed, tokenCount = count
+  }
 }
