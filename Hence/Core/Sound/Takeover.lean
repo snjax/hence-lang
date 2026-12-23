@@ -62,7 +62,7 @@ theorem upgrade_called {P : Package} {g : Spec.Upgradeable} {n cost steps at_ : 
 theorem handed_input {p : Core.Spec} {m : Spec.Method} {sig : String} {data : Bytes} (only : p.methods = [m])
     (name : m.canonical = sig) (inputs : m.inputs = [{name := "next", ty := .address, wire := .address}])
     (chosen : Selects data sig) (long : 36 ≤ data.length) :
-    Selects (handed data) sig ∧ Abi.input p (handed data) = .method sig [nextWord data] := by
+    Selects (handed data) sig ∧ Abi.input p (handed data) = .method sig [nextWord data] ∧ Abi.target p (handed data) = some m := by
   have size : (handed data).length = 36 := Exec.slice_length ..
   have cut : handed data = data.take 36 := Exec.slice_front long
   have four : EVM.read 4 (handed data) = EVM.read 4 data := Exec.read_slice data 0 4 |> fun h => by
@@ -76,6 +76,7 @@ theorem handed_input {p : Core.Spec} {m : Spec.Method} {sig : String} {data : By
   have target : Abi.target p (handed data) = some m := by
     unfold Abi.target
     rw [ite_eq_right sel.1,only,List.find?_cons_of_pos (by simpa [name] using sel.2)]
+  refine ⟨?_,target⟩
   unfold Abi.input
   rw [ite_eq_right (by rintro e; rw [e] at size; cases size),target]
   dsimp only
