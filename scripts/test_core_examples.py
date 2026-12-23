@@ -9,7 +9,7 @@ the cost of the transaction. A call also gets what the called contracts used, si
 cover them. Those run the same code as in the search of Lean (Hence/Core/Exec/Tries.lean), written here
 once more. A contract with a second version is created as the first one, called and upgraded, also with
 the promised gas. Without arguments: contracts with calls back, loans, tables, times, children, strings
-and an upgrade.
+and an upgrade, and three whose callee has to answer with the caller or with the contract itself.
 """
 import json
 from pathlib import Path
@@ -25,7 +25,7 @@ from core_small import MARKS, build
 
 SOURCES = [ROOT / f"{x}.hence" for x in (
     "tests/core/small/NestedOffer", "tests/core/small/Season", "tests/core/small/Shapes", "tests/core/small/Pause",
-    "tests/core/small/DeskVisits", "examples/core/Lender", "tests/core/small/Titles", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
+    "tests/core/small/DeskVisits", "tests/core/small/NotSelf", "tests/core/small/Asker", "examples/core/CurveLP", "examples/core/Lender", "tests/core/small/Titles", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
 # Where Lean puts the contract. Here the sender and its nonce decide about that.
 PLACE = 0xc0de00000000000000000001
 MOST = 2**24
@@ -130,13 +130,9 @@ def replay(node, report, creation, second=None):
                 if moves:
                     install(call["arguments"], second[0])
                 if call["others"]:
-                    # Lean gives this code to all addresses that the call or the storage names.
-                    back = call["others"]["callsBack"]
-                    code = partner(call["others"]["answer"], back and (inputs(back, back["method"], me, methods), back["pays"]))
-                    slots = node.many([("eth_getStorageAt", chain.address(me), hex(i), "latest") for i in range(32)])
-                    near = {int(w, 16) >> 8 * k & 2**160 - 1 for w in slots for k in range(13)}
-                    near |= {n for y in (made, call, *x["after"]) for n in (*y["arguments"], y["sender"])}
-                    others = [a for a in near if 2**16 <= a < 2**160 and a != me]
+                    back, answer = call["others"]["callsBack"], call["others"]["answer"]
+                    code = partner(me if answer == PLACE else answer, back and (inputs(back, back["method"], me, methods), back["pays"]))
+                    others = call["others"]["at"]
                     install(others, code)
                 bound = 21000 + calldata(data) + (upgrade["gas"] if moves else methods[name]["gas"])
                 before = node.rpc("evm_snapshot")
