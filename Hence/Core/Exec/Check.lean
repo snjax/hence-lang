@@ -41,7 +41,9 @@ def Condition (P : Package) (w : Way) (l : Leaf) : Option Lowered → Prop
       l.state.holds σ → L.Holds σ s → P.Free σ → g.holds σ
   | none => match w with
   | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → P.Free σ → l.Asks P m L.writes σ s
+      l.state.holds σ → L.Holds σ s → P.Free σ → l.Asks P m (least m) L.writes σ s
+  | .receive m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
+      l.state.holds σ → L.Holds σ s → P.Free σ → l.Asks P m 0 L.writes σ s
   | _ => l.kind = .reverted ∧ l.data = []
 
 end Exec
@@ -49,7 +51,7 @@ end Exec
 open Exec in
 /-- Everything about the paths that is computed, for the code as `c` sees it. -/
 def Package.covers (P : Package) (c : Code) (fuel : Nat) (parts : List Part) : Bool :=
-  P.sane && P.spec.receive.isNone && decide (parts.length = (ways P.spec).length) &&
+  P.sane && P.spec.receive.all (fun m => m.inputs.isEmpty && m.outputs.isEmpty) && decide (parts.length = (ways P.spec).length) &&
   ((ways P.spec).zip parts).all fun (w,part) => w.holds P c fuel part
 
 open Exec in
@@ -59,8 +61,8 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
     ∀ w ∈ ways P.spec, ∃ part ∈ parts, exec c fuel (w.route P.spec).start = .ok (part.map (·.1)) ∧
       (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
       ∀ l ∈ part.map (·.1), l.held P.guard = true ∨ l.Proved P := by
-  simp only [covers,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true] at ok
-  obtain ⟨⟨⟨sane,quiet⟩,len⟩,each⟩ := ok
+  simp only [covers,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at ok
+  obtain ⟨⟨⟨sane,bare⟩,len⟩,each⟩ := ok
   intro w mem
   obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
   have pair : ((ways P.spec)[i],parts[i]'(len ▸ lt)) ∈ (ways P.spec).zip parts := by
@@ -106,17 +108,27 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
           cases w : (ways P.spec)[i] with
           | brief =>
             rw [w] at cond route
-            exact l.fine_other quiet (w := .brief) (.inr rfl) route cond
+            exact l.fine_other (w := .brief) (.inr rfl) route cond
           | unknown =>
             rw [w] at cond route
-            exact l.fine_other quiet (w := .unknown) (.inl rfl) route cond
+            exact l.fine_other (w := .unknown) (.inl rfl) route cond
           | method m =>
             rw [w] at cond route mem
             have mm : m ∈ P.spec.methods := by
-              simp only [ways,List.mem_cons,List.mem_map,reduceCtorEq,false_or] at mem
+              simp only [ways,List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false,
+                or_false] at mem
               obtain ⟨x,hx,e⟩ := mem
               cases e; exact hx
             intro H; exact l.fine_method sane mm (Leaf.lowers_is low) route cond
+          | receive m =>
+            rw [w] at cond route mem
+            have mm : P.spec.receive = some m := by
+              simp only [ways,List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false] at mem
+              obtain ⟨x,hx,e⟩ := mem
+              cases e; exact Option.mem_toList.mp hx
+            rw [mm] at bare
+            simp only [Option.all_some,Bool.and_eq_true,List.isEmpty_iff] at bare
+            intro H; exact l.fine_receive sane mm bare.1 bare.2 (Leaf.lowers_is low) route cond
   · cases run
 
 open Exec in

@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Term
 import Hence.Core.Math.Cut
+import Hence.Core.Math.Power
 
 /-! What a loop keeps. A cut point names the words that change in a loop, an
 invariant and a measure. All of it is data that anybody may supply: a wrong
@@ -37,6 +38,10 @@ inductive Law where
   | octave (below : List Num) (slope const top lo hi : Num)
   /-- A bisection for the end of the solutions of a test. -/
   | halving (test : Law) (top lo hi : Num)
+  /-- `x` is a part of `base^exponent` and `left` counts the factors that are missing. -/
+  | power (base exponent x left : Num)
+  /-- Repeated squaring for `base^exponent`, where every number stops at `cap+1`. -/
+  | capped (base exponent cap x y left : Num)
   deriving DecidableEq, Repr, Hashable
 
 /-- The rounds that remain, or more. -/
@@ -84,6 +89,8 @@ def Law.holds (v : List Nat) (n : Nat) : Law → Prop
   | .top p m c x => Top (curve v p m c).Below (x.den v 0)
   | .octave p m c e lo hi => Octave.Inv (curve v p m c).Below (e.den v 0) (lo.den v 0) (hi.den v 0)
   | .halving t h lo hi => Halving.Inv (fun z => t.holds v z) (h.den v 0) (lo.den v 0) (hi.den v 0)
+  | .power b n x l => Power.Inv (b.den v 0) (n.den v 0) (x.den v 0) (l.den v 0)
+  | .capped b n c x y l => Power.Capped (b.den v 0) (n.den v 0) (c.den v 0) (x.den v 0) (y.den v 0) (l.den v 0)
 
 def Rank.den (v : List Nat) : Rank → Nat
   | .num a => a.den v 0

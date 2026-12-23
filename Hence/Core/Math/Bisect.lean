@@ -14,6 +14,8 @@ theorem clog_le {w n : Nat} : clog w ≤ n ↔ w ≤ 2^n := by
   · rw [Nat.succ_le_iff,Nat.log2_lt (by omega)]
     omega
 
+theorem clog_of (w n : Nat) (h : w ≤ 2^n) : clog w ≤ n := clog_le.mpr h
+
 namespace Bisect
 variable {P : Nat → Prop} [DecidablePred P]
 

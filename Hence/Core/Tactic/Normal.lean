@@ -521,6 +521,13 @@ def step (e : Expr) : M (Option Simp.Result) := do
         let n := C ``Nat.ne_of_lt #[x,y,p]
         let n ← if x == a then pure n else mkAppM ``Ne.symm #[n]
         return ← done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e n)
+    -- Numbers stand on the right, where the other rules look for them.
+    if (lit? a).isSome && (lit? b).isNone then
+      return ← done (mkNatEq b a) (mkApp3 (mkConst ``eq_comm [1]) (mkConst ``Nat) a b |> fun p =>
+        mkApp3 (mkConst ``propext) e (mkNatEq b a) p)
+    if lit? b == some 0 then
+      if let some (x,y) := bin? a ``HMul.hMul then
+        return ← done (mkOr (mkNatEq x b) (mkNatEq y b)) (C ``product_zero #[x,y])
     -- The low word of a difference is zero.
     if lit? b == some 0 then
       if let some (d,m) := bin? a ``HMod.hMod then

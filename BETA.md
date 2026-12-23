@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Two of eleven Core milestones pass in development, `limits` and `token`, together with all their negative controls. The engine also verifies [Allocation](examples/auto/Allocation.hence) and [ShareLedger](examples/auto/ShareLedger.hence), but still lists reverts for them that the invariants exclude. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** Two of eleven Core milestones pass in development, `limits` and `token`, together with all their negative controls. The engine also verifies [PriceFeed](examples/core/external/PriceFeed.hence), [Allocation](examples/auto/Allocation.hence), [ShareLedger](examples/auto/ShareLedger.hence) and both versions of [Savings](examples/core/upgrade/Savings.hence). For the last four contracts its report still lists reverts that the invariants exclude. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 

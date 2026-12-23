@@ -89,10 +89,10 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
   cases acts with
   | short low =>
     have limit := cert.affordable.block
-    have idle := cert.affordable.idle
-    have claim : P.claim frame.data = P.idle := rfl
+    have bare := cert.affordable.bare
+    have claim : P.claim frame.data = P.bare := rfl
     rw [claim] at low
-    change 2^32 < P.idle + 0 at low
+    change 2^32 < P.bare + 0 at low
     change P.block ≤ 2^32 at limit
     omega
   | static ro => cases ro
