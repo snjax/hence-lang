@@ -73,12 +73,12 @@ theorem way_selects {sig : String} (known : ∃ m ∈ P.spec.methods, m.canonica
 /-- Where a call of the checked code ends, if it succeeds. -/
 theorem arrives_sound {sig : String} {at_ cost steps : Nat} (ok : arrives P sig at_ cost steps = true)
     (size : P.runtime.length < modulus) (ready : P.Ready asked me j s) (phys : Physical me f)
-    (ether : supply j.ledger.balance < modulus) (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked) {d : Bytes} {left : Nat}
+    (funds : f.value ≤ j.ledger.balance me) (ether : supply j.ledger.balance < modulus) (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked) {d : Bytes} {left : Nat}
     (go : Steps (start j f) q) (stop : step q = .halt (.returned d) left) :
     if Selects f.data sig then q.cpu.pc = at_ ∧ q.cpu.stack.length ≤ 1000 ∧ f.gas ≤ left + cost else q.cpu.pc ≠ at_ := by
   simp only [arrives,Bool.and_eq_true,List.any_eq_true,List.all_eq_true,beq_iff_eq,Bool.or_eq_true,bne_iff_ne] at ok
   obtain ⟨⟨known,apart_⟩,each⟩ := ok
-  have wf := Exec.entry_wf (f := f) ready phys ether size
+  have wf := Exec.entry_wf (f := f) ready phys funds ether size
   obtain ⟨w,mem,facts,_⟩ := Exec.ways_cover P (Exec.entryVal asked j f)
   have sel := way_selects known apart_ mem facts
   have here := each w mem

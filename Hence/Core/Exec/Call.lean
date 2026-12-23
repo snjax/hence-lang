@@ -356,7 +356,7 @@ theorem Val.WF.hears (wf : ρ.WF) (pos : 0 < id) (a : ok < modulus) (b : size < 
     (rich : k.ledger.balance ρ.frame.owner < modulus) :
     (ρ.hears id k ok size reply rest u).WF := by
   have base : (ρ.hears id k ok size reply rest u).base = ρ.base := (Val.hears_agree pos).base
-  refine ⟨wf.gas,wf.value,fun b => ?_,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_,fun e => ?_⟩
+  refine ⟨wf.gas,wf.value,by rw [base]; exact wf.funds,fun b => ?_,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_,fun e => ?_⟩
   · cases b with
     | data => exact wf.size .data
     | code => unfold Val.buf; rw [base]; exact wf.size .code

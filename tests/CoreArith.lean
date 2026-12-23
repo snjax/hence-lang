@@ -624,6 +624,16 @@ example (i : Nat) (r : Nat → Nat) (_ : i ≤ 1) (_ : r 0 ≤ 10^30) (_ : r 1 �
 #guard_msgs (error, substring := true) in
 example (i : Nat) (r : Nat → Nat) (_ : r 0 = 0) (_ : i ≤ 1) (_ : r i ≤ 1) : r i = 0 := by core_arith
 
+/-! ### Large offsets -/
+
+example (t d : Nat) (_ : t < 2^64) (_ : d ≤ 5184000) : (t + 5184000 - d) % 2^256 + d = t + 5184000 := by core_arith
+example (t s : Nat) (_ : t + 86400 ≤ s + 5184000) : t ≤ s + 5097600 := by core_arith
+example (t s : Nat) (_ : t + 5184000 ≤ s + 86400) (_ : s < 6000000) : t < 902400 := by core_arith
+example (s : Nat) (_ : 5184000 < s + 86400) : 5097600 < s := by core_arith
+/-- error: core_arith: the condition is false for t = -/
+#guard_msgs (error, substring := true) in
+example (t : Nat) (_ : t < 2^256) : t + 5184000 < 2^256 := by core_arith
+
 /-! ### Problems that `omega` does not finish -/
 
 open Lean Meta in
@@ -649,6 +659,18 @@ run_meta
     ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → y - x = 0 → y ≤ x)) none),
     ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
   logInfo m!"{answers}"
+
+/-! ### A long division that is over -/
+
+-- The low word and the high word of the divisor come from one sum in two orders.
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*997) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
+
+-- They come from two sums.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*996) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
 
 /-! ### A cap less a number -/
 

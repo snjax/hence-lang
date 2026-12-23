@@ -141,10 +141,10 @@ theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need
     B.Guarantee init need := by
   refine Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_
   · intro H asked me safe native
-    refine ⟨fun own sane known ran at_ => cert.checked.frames safe own sane known ran at_,
-      fun {j f s} own sane known at_ none_ => ?_⟩
+    refine ⟨fun own sane funds known ran at_ => cert.checked.frames safe own sane funds known ran at_,
+      fun {j f s} own sane funds known at_ none_ => ?_⟩
     cases s with
-    | first s => exact (cert.checked.waits own native sane known safe at_ none_).2
+    | first s => exact (cert.checked.waits own native sane funds known safe at_ none_).2
     | left x c => trivial
   · intro H asked me j s time at_
     have ⟨code,at_⟩ := at_whole at_
@@ -159,11 +159,11 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
   have h := cert.checked
   refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,h.sound,h.was,cert.wire',cert.prices,cert.stays⟩
   · intro H asked me safe native
-    refine ⟨fun own sane known ran at_ => h.frames safe own sane known ran at_,fun {j f s} own sane known at_ none_ => ?_⟩
+    refine ⟨fun own sane funds known ran at_ => h.frames safe own sane funds known ran at_,fun {j f s} own sane funds known at_ none_ => ?_⟩
     cases s with
-    | first s => exact (h.waits own native sane known safe at_ none_).2
+    | first s => exact (h.waits own native sane funds known safe at_ none_).2
     | second x s =>
-      obtain ⟨_,ran⟩ := h.replies own native sane known safe at_
+      obtain ⟨_,ran⟩ := h.replies own native sane funds known safe at_
       rw [none_] at ran; cases ran
     | astray x c => trivial
   · intro H asked me j s time at_

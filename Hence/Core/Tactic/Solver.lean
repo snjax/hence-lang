@@ -127,8 +127,18 @@ private structure Session where
 
 initialize session : IO.Ref Session ← IO.mkRef {}
 
+/-- The Python that runs the solver. -/
+private def python : BaseIO String := return (← IO.getEnv "HENCE_SOLVER_PYTHON").getD "python3"
+
+/-- Adds to the report of an open goal that a solver was needed and did not start. Nothing else would
+tell this from a goal that no rule closes. -/
+def noting (report : MessageData) : BaseIO MessageData := do
+  unless (← session.get).absent do return report
+  return m!"{report}\nZ3 was needed and did not start with `{← python} scripts/solver_server.py`, so this goal may still \
+    have a proof. HENCE_SOLVER_PYTHON names the Python that has Z3 (requirements-solvers.txt)."
+
 private def start : IO (Option Server) := do
-  let cmd := (← IO.getEnv "HENCE_SOLVER_PYTHON").getD "python3"
+  let cmd ← python
   let s ← IO.Process.spawn {cmd, args := #["scripts/solver_server.py"], stdin := .piped, stdout := .piped, stderr := .null}
   s.stdin.putStrLn "(assert true)"; s.stdin.flush
   return if (← s.stdout.getLine) == "sat\n" then some s else none

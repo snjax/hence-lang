@@ -1,0 +1,10 @@
+// VERIFIED
+// The divisor can need two words, so the code divides by estimates in a loop.
+contract Share {
+  external part(amount: UInt, weight: UInt, own: UInt, rest: UInt) {
+    require own + rest > 0
+    let share = amount * weight / (own + rest)
+    require share < 2^256
+    return share
+  }
+}

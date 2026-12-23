@@ -624,26 +624,42 @@ def Problem.change (p : Problem) (ρ : Env) (place v : Nat) : Option Env := Id.r
       ρ := ρ'
   return if p.goal.run ρ then none else some ρ
 
+private def isFree (p : Problem) (i : Nat) : Bool := match p.sources[i]? with | some .free => true | _ => false
+
+/-- The choice with one unknown as large as the facts allow. -/
+private def raise (p : Problem) (ρ : Env) (i : Nat) : Option Env := Id.run do
+  -- The conditions between free unknowns are cheap. The others need the consequences of the value.
+  let own := p.tests.flatten.filter fun c => c.uses.contains i && c.uses.all (isFree p)
+  let fits := fun v => let ρ := ρ.set! i v; if own.all (·.run ρ) then valid p ρ else none
+  let mut best := none
+  -- the greatest length that fits, by halving
+  let mut lo := ρ[i]!.log2
+  let mut hi := 257
+  while hi-lo > 1 do
+    let k := (lo+hi)/2
+    match (fits (2^k)).orElse fun _ => fits (2^k-1) with
+    | some ρ' => best := some ρ'; lo := k
+    | none => hi := k
+  return best
+
+/-- A choice that satisfies the facts and not `c`, from the given ones, by raising the unknowns of `c`.
+A bound may hold for one of them only until another is raised, such as the factors of a product and the
+number that divides it, so every unknown has a second turn. -/
+def Problem.escape (p : Problem) (c : Code Bool) (ρs : Array Env) : Option Env := Id.run do
+  let free := p.order.filter fun i => isFree p i && c.uses.contains i
+  for ρ in ρs do
+    let mut ρ := ρ
+    for i in free ++ free do
+      if let some ρ' := raise p ρ i then
+        if !c.run ρ' then return some ρ'
+        ρ := ρ'
+  return none
+
 /-- Variants of the given choices with one unknown as large as the facts allow, and variants with all
 of them raised in turn. They show which values can leave a word. -/
 def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 12) : Array Env := Id.run do
-  let tests := p.tests.flatten
-  let free := p.order.filter fun i => match p.sources[i]! with | .free => true | _ => false
-  let isFree (i : Nat) : Bool := match p.sources[i]? with | some .free => true | _ => false
-  let raise (ρ : Env) (i : Nat) : Option Env := Id.run do
-    -- The conditions between free unknowns are cheap. The others need the consequences of the value.
-    let own := tests.filter fun c => c.uses.contains i && c.uses.all isFree
-    let fits := fun v => let ρ := ρ.set! i v; if own.all (·.run ρ) then valid p ρ else none
-    let mut best := none
-    -- the greatest length that fits, by halving
-    let mut lo := ρ[i]!.log2
-    let mut hi := 257
-    while hi-lo > 1 do
-      let k := (lo+hi)/2
-      match (fits (2^k)).orElse fun _ => fits (2^k-1) with
-      | some ρ' => best := some ρ'; lo := k
-      | none => hi := k
-    return best
+  let free := p.order.filter (isFree p)
+  let raise := raise p
   let mut out := ρs
   for ρ in ρs do
     let ρ' := free.foldl (fun ρ i => (raise ρ i).getD ρ) ρ
