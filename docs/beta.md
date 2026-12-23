@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. In development three of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, and a share ledger with properties that are proved from its source. Each run also rejected every faulty package, more than 30 for each contract. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. In development four of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, a share ledger with properties that are proved from its source, and a flash loan that allows one method during its call. Each run also rejected every faulty package, more than 30 for each contract. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What you can do now
 
