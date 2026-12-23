@@ -20,13 +20,23 @@ The last line of stdout is a JSON object. A verified package reports
    "axioms": [...], "native": [...], "solvers": [...]}
 
 where ENTRY is {"signature": S, "gas": N, "reverts": [{"kind": K,
-"condition": TEXT, "line": N or null}, ...]}. A rejection reports
+"condition": TEXT, "line": N or null}, ...]}. "reverts" omits a condition that
+the proof shows to be impossible. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
-   "open": [{"method", "line", "path", "goal", "assumptions"}, ...]}
+   "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
 
-KINDS and REASONS below list the values of K and R. This program is not
-trusted. A mistake here can hide a missing test but cannot create a proof.
+KINDS and REASONS below list the values of K and R. "method" is null when the
+failing path ends before it selects a method.
+
+A control must be rejected for its behavior and not for a stale hash. Altered
+images therefore keep their length, and the suite updates the sizes and hashes
+under "runtime" and "creation" in hints.json (design/CoreHints.md). From each
+row of "methods" it reads "signature", "entry" and "gas". "gas.max" is the
+bound the certificate states. The checker proves it or rejects with "gas".
+
+This program is not trusted. A mistake here can hide a missing test but cannot
+create a proof.
 """
 import argparse
 from hashlib import sha256
@@ -48,9 +58,15 @@ COMMON = {"abi", "gas"}
 REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "unrepresentable", "unsupported"}
 # The checker must reach the altered part. A parser error proves nothing about it.
 FOUND = REASONS - {"source", "unsupported"}
+# The checker followed the altered behavior and names what it could not prove.
+BEHAVIOR = {"condition", "gas"}
 AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 OPCODES = {"ADD": 0x01, "SUB": 0x03, "LT": 0x10, "GT": 0x11, "OR": 0x17, "XOR": 0x18,
-           "POP": 0x50, "SSTORE": 0x55}
+           "POP": 0x50, "SSTORE": 0x55, "TSTORE": 0x5d}
+JUMPDEST = 0x5b
+INVALID = b"\xfe"
+REVERT = bytes.fromhex("5f5ffd")  # PUSH0 PUSH0 REVERT
+STOP = b"\x00"
 TIMEOUT = 3 * 3600
 
 
@@ -72,6 +88,7 @@ def load(path=MANIFEST):
     for row in data["milestones"]:
         need(type(row["ready"]) is bool, f"{row['id']}: ready must be true or false")
         need(row["cases"] or not row["ready"], f"{row['id']}: a ready milestone needs a case")
+        need(not (row["ready"] and row.get("missing")), f"{row['id']}: the suite lacks {row.get('missing')}")
         for case in row["cases"]:
             source = (ROOT / case["source"]).read_text()
             need(set(case["methods"]) >= {"constructor"}, f"{case['source']}: list the constructor")
@@ -79,9 +96,15 @@ def load(path=MANIFEST):
                 need(set(kinds) <= KINDS - COMMON, f"{case['source']}: unknown revert kind for {name}")
             limits = case.get("gasBelow", {})
             need(limits.keys() - {"comment"} <= case["methods"].keys(), f"{case['source']}: gas target for an unknown method")
-            need(any(e["expect"] == "stale" for e in case["edits"]), f"{case['source']}: no stale control")
+            floors = case["gasFloor"]
+            need(floors.keys() - {"comment"} and floors.keys() - {"comment"} <= case["methods"].keys() - {"constructor"},
+                 f"{case['source']}: state the least gas of some methods")
+            for expect in ("stale", "undeclared"):
+                need(any(e["expect"] == expect for e in case["edits"]), f"{case['source']}: no {expect} control")
             for item in case["edits"]:
-                need(item["expect"] in ("stale", "refused"), f"{item['name']}: unknown expectation")
+                need(item["expect"] in ("stale", "undeclared", "refused"), f"{item['name']}: unknown expectation")
+                need(item["expect"] != "undeclared" or item["method"] in case["methods"],
+                     f"{item['name']}: name the method that gets another revert")
                 edited(source, item)
             for before, after in case["opcodes"]:
                 need({before, after} <= OPCODES.keys() and before != after, f"unknown opcode in {case['source']}")
@@ -120,12 +143,15 @@ def accept(driver, *args):
     return data
 
 
-def reject(driver, name, *args, reasons=FOUND):
+def reject(driver, name, *args, reasons=FOUND, methods=None):
+    """Require a rejection. With METHODS, require an open condition in one of them."""
     data = invoke(driver, *args)
     need(data["status"] == "rejected", f"negative control '{name}' was accepted")
     need(data["reason"] in reasons, f"'{name}' was rejected for {data['reason']} before its fault was checked")
+    if methods is not None:
+        shown = {row["method"] for row in data["open"] if row["goal"]}
+        need(shown & set(methods), f"'{name}' was rejected without an open condition in the altered code")
     print(f"Rejected '{name}' ({data['reason']})", flush=True)
-    return data
 
 
 def read_hex(path):
@@ -136,14 +162,58 @@ def write_hex(path, data):
     path.write_text("0x" + data.hex() + "\n")
 
 
+def instructions(code):
+    """Yield the position of every opcode, skipping PUSH arguments."""
+    pc = 0
+    while pc < len(code):
+        yield pc
+        pc += code[pc] - 0x5e if 0x60 <= code[pc] <= 0x7f else 1
+
+
 def swap(code, before, after):
     """Replace one opcode everywhere, leaving PUSH arguments alone."""
-    out, pc = bytearray(code), 0
-    while pc < len(code):
+    out = bytearray(code)
+    for pc in instructions(code):
         if code[pc] == OPCODES[before]:
             out[pc] = OPCODES[after]
-        pc += code[pc] - 0x5e if 0x60 <= code[pc] <= 0x7f else 1
     return bytes(out)
+
+
+def whole(code, body):
+    """An image of the same length that only runs BODY."""
+    return body + INVALID * (len(code) - len(body))
+
+
+def patch(code, entry, body):
+    """Run BODY at ENTRY. Every other block keeps its place and its jump targets."""
+    starts = list(instructions(code))
+    need(entry in starts, f"entry {entry} is not an instruction")
+    if code[entry] == JUMPDEST:
+        body = bytes([JUMPDEST]) + body
+    stop = next((pc for pc in [*starts, len(code)] if pc >= entry + len(body)), None)
+    need(stop is not None and all(code[pc] != JUMPDEST for pc in starts if entry < pc < stop),
+         f"the block at {entry} is too short to replace")
+    return code[:entry] + body + INVALID * (stop - entry - len(body)) + code[stop:]
+
+
+def write_image(package, **images):
+    """Store altered code and keep the hints consistent with it."""
+    hints = json.loads((package / "hints.json").read_text())
+    for name, code in images.items():
+        write_hex(package / f"{name}.hex", code)
+        hints[name] |= {"size": len(code), "sha256": sha256(code).hexdigest()}
+    (package / "hints.json").write_text(json.dumps(hints))
+
+
+def lower_gas(package, signature, bound):
+    """Claim BOUND for one method in the hints, whatever its segments add up to."""
+    hints = json.loads((package / "hints.json").read_text())
+    gas, = (row["gas"] for row in hints["methods"] if row["signature"] == signature)
+    need(gas["max"] > bound, f"the hints already claim {gas['max']} gas for {signature}")
+    gas["max"] = bound
+    for part in gas["segments"]:
+        part["gas"] = min(part["gas"], 1)
+    (package / "hints.json").write_text(json.dumps(hints))
 
 
 def check_report(report, package, case, limit):
@@ -170,6 +240,8 @@ def check_report(report, package, case, limit):
         need(all(r["condition"] for r in row["reverts"]), f"{name} has a revert without a condition")
         target = case.get("gasBelow", {}).get(name, limit + 1)
         need(row["gas"] < target, f"{name} needs {row['gas']} gas, the target is below {target}")
+        floor = case["gasFloor"].get(name, 0)
+        need(row["gas"] >= floor, f"{name} claims {row['gas']} gas, storage alone costs {floor}")
         # An extra kind is an undeclared revert. A missing kind is an incomplete explanation.
         need(kinds - COMMON == set(case["methods"][name]),
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
@@ -190,40 +262,70 @@ def run_case(case, limit, driver=DRIVER):
              "build and verify reports differ")
         check_report(report, package, case, limit)
 
-        def altered(name):
-            folder = root / name
-            shutil.copytree(package, folder)
-            return folder
+        creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
+        need(creation.count(runtime) == 1, "creation code does not contain the runtime exactly once")
+        methods = {row["signature"]: row for row in json.loads((package / "hints.json").read_text())["methods"]}
+        need(methods.keys() == case["methods"].keys() - {"constructor"}, "hints list different methods")
+
+        # A failing path may end before it selects a method.
+        known = (None, *case["methods"])
+
+        def altered(folder):
+            return shutil.copytree(package, root / folder)
 
         for i, item in enumerate(case["edits"]):
             changed = root / f"edit{i}.hence"
             changed.write_text(edited(source.read_text(), item))
-            if item["expect"] == "stale":
-                # Replace the enclosed copy too, so only the bytes disagree with the source.
-                folder = altered(f"stale{i}")
-                (folder / "source.hence").write_bytes(changed.read_bytes())
-                reject(driver, item["name"], "verify", changed, folder, *option)
+            folder = root / f"edit{i}"
+            if item["expect"] == "refused":
+                reject(driver, item["name"], "build", changed, folder, *option, reasons=REASONS - {"unsupported"})
+                need(not folder.exists(), f"'{item['name']}' left a package behind")
+            elif item["expect"] == "undeclared":
+                # A correct package with correct hints for a contract that reverts more often.
+                accept(driver, "build", changed, folder, *option)
+                need(read_hex(folder / "runtime.hex") != runtime, f"'{item['name']}' did not change the code")
+                shutil.copy(source, folder / "source.hence")
+                reject(driver, item["name"], "verify", source, folder, *option,
+                       reasons={"condition"}, methods=[item["method"]])
             else:
-                reject(driver, item["name"], "build", changed, root / f"refused{i}", *option,
-                       reasons=REASONS - {"unsupported"})
-                need(not (root / f"refused{i}").exists(), f"'{item['name']}' left a package behind")
-        creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
-        need(creation.count(runtime) == 1, "creation code does not contain the runtime exactly once")
+                # Replace the enclosed copy too, so only the bytes disagree with the source.
+                altered(folder)
+                shutil.copy(changed, folder / "source.hence")
+                reject(driver, item["name"], "verify", changed, folder, *option, reasons=BEHAVIOR, methods=known)
+
+        def image(name, new, reasons=BEHAVIOR, methods=known, old=runtime):
+            """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
+            need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
+            folder = altered(name.replace(" ", "-"))
+            write_image(folder, creation=creation.replace(old, new),
+                        runtime=new if old is runtime else runtime)
+            reject(driver, name, "verify", source, folder, *option, reasons=reasons, methods=methods)
+
         for before, after in case["opcodes"]:
-            image = swap(runtime, before, after)
-            need(image != runtime, f"runtime contains no {before}")
-            folder = altered(f"{before}-{after}")
-            write_hex(folder / "runtime.hex", image)
-            write_hex(folder / "creation.hex", creation.replace(runtime, image))
-            reject(driver, f"{before} replaced by {after}", "verify", source, folder, *option)
+            image(f"{before} replaced by {after}", swap(runtime, before, after), reasons=BEHAVIOR | {"layout"})
+        image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
+        for word, body in ("reverts", REVERT), ("is invalid", INVALID):
+            image(f"runtime only {word}", whole(runtime, body))
+            image(f"constructor {word}", patch(creation, 0, body), methods=["constructor"], old=creation)
+            for name, row in methods.items():
+                image(f"{name} {word}", patch(runtime, row["entry"], body), methods=[name])
+        for name in case["gasFloor"].keys() - {"comment"}:
+            folder = altered(f"gas-{name}")
+            lower_gas(folder, name, case["gasFloor"][name] - 1)
+            reject(driver, f"{name} claims too little gas", "verify", source, folder, *option,
+                   reasons={"gas"}, methods=[name])
+        rows = {"constructor": report["constructor"]["gas"], **{r["signature"]: r["gas"] for r in report["methods"]}}
+        most = max(rows.values())
+        reject(driver, "block gas limit below a stated bound", "verify", source, package,
+               "--block-gas-limit", most - 1, reasons={"gas"}, methods=[k for k, v in rows.items() if v == most])
+
         folder = altered("runtime-only")
-        write_hex(folder / "runtime.hex", runtime + b"\x00")
-        reject(driver, "runtime differs from the installed code", "verify", source, folder, *option)
+        write_image(folder, runtime=runtime + STOP)
+        reject(driver, "runtime differs from the installed code", "verify", source, folder, *option,
+               reasons={"bytes", "condition"})
         folder = altered("no-hints")
         (folder / "hints.json").write_text("{}\n")
         reject(driver, "missing hints", "verify", source, folder, *option)
-        # A limit below the cost of any transaction must fail on gas alone.
-        reject(driver, "block gas limit of 1", "verify", source, package, "--block-gas-limit", 1, reasons={"gas"})
 
 
 def run(data, *, ready_only=False, driver=DRIVER):

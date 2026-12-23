@@ -17,12 +17,23 @@
             "redeem(address,uint256)": ["debit", "static-write"],
             "draw(address,uint256)": ["debit", "static-write"]
           },
+          "gasFloor": {
+            "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
+            "remaining(address,address)": 2100,
+            "grantedToMe(address)": 2100,
+            "authorize(uint256,address)": 22100,
+            "revoke(address)": 5000,
+            "redeem(address,uint256)": 5000,
+            "draw(address,uint256)": 5000
+          },
           "edits": [
+            {"name": "refuse to draw 7 units", "expect": "undeclared", "method": "draw(address,uint256)", "replace": ["external draw(grantor: Member, amount: UInt) {", "external draw(grantor: Member, amount: UInt) {\n    require amount != 7"]},
+            {"name": "refuse a limit of 7", "expect": "undeclared", "method": "authorize(uint256,address)", "replace": ["external authorize(limit: UInt, delegate: Member) {", "external authorize(limit: UInt, delegate: Member) {\n    require limit != 7"]},
             {"name": "spend an unlimited quota", "expect": "stale", "replace": ["!= 2^256 - 1", "!= 2^256 - 2"]},
             {"name": "reverse the quota owner", "expect": "stale", "replace": ["quota(me, delegate) = limit", "quota(delegate, me) = limit"]},
             {"name": "keep the quota on revoke", "expect": "stale", "replace": ["quota(me, delegate) = 0", "quota(me, delegate) = 1"]}
           ],
-          "opcodes": [["SSTORE", "POP"], ["OR", "XOR"]]
+          "opcodes": [["SSTORE", "TSTORE"], ["OR", "XOR"]]
         }
       ]
     },
@@ -48,13 +59,23 @@
             "approve(address,uint256)": 73803,
             "transferFrom(address,address,uint256)": 80341
           },
+          "gasFloor": {
+            "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
+            "balanceOf(address)": 2100,
+            "allowance(address,address)": 2100,
+            "transfer(address,uint256)": 27100,
+            "approve(address,uint256)": 22100,
+            "transferFrom(address,address,uint256)": 32100
+          },
           "edits": [
+            {"name": "refuse to transfer 7 units", "expect": "undeclared", "method": "transfer(address,uint256)", "replace": ["external transfer(to: Account, amount: UInt) {", "external transfer(to: Account, amount: UInt) {\n    require amount != 7"]},
+            {"name": "refuse the largest approval", "expect": "undeclared", "method": "approve(address,uint256)", "replace": ["external approve(spender: Account, amount: UInt) {", "external approve(spender: Account, amount: UInt) {\n    require amount != 2^256 - 1"]},
             {"name": "charge the owner's own allowance", "expect": "stale", "replace": ["limit(owner, spender) -= amount", "limit(spender, owner) -= amount"]},
             {"name": "approve in the wrong direction", "expect": "stale", "replace": ["limit(owner, spender) = amount", "limit(spender, owner) = amount"]},
             {"name": "log the wrong recipient", "expect": "stale", "replace": ["emit Transfer(sender, to, amount)", "emit Transfer(to, sender, amount)"]},
             {"name": "undetermined recipient balance", "expect": "refused", "replace": ["  invariant sum(Account.balance) = supply\n", ""]}
           ],
-          "opcodes": [["SSTORE", "POP"], ["OR", "XOR"]]
+          "opcodes": [["SSTORE", "TSTORE"], ["OR", "XOR"]]
         }
       ]
     },
