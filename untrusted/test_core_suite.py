@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import beta_ci
 import core_cases
+import core_small
 import core_suite
 
 # Compiles a source to one block per method and accepts exactly those bytes.
@@ -151,6 +152,8 @@ else:
         first = next(i for i, (a, b) in enumerate(zip(runtime, expected[1])) if a != b)
         # The code of a created contract follows the methods. Blame the last one for it.
         reject("condition", None if first < START else NAMES[min((first - START) // SIZE, len(NAMES) - 1)])
+    if (package / "abi.json").read_text() != "[]":
+        reject("bytes")
     if place is not None:
         if not (package / "library").exists():
             reject("callee")
@@ -281,7 +284,8 @@ class Gate(unittest.TestCase):
     def common(self, *methods):
         return ["runtime only stops", "runtime only reverts", "runtime only is invalid",
                 *(f"{m} {word}" for m in methods for word in ("reverts", "is invalid")),
-                "gas limit below a stated bound", "runtime differs from the installed code", "missing hints"]
+                "gas limit below a stated bound", "runtime differs from the installed code", "missing hints",
+                "abi.json lists another function"]
 
     def test_every_control_must_be_rejected(self):
         methods = "constructor", "spend(uint256)", "give(uint256)"
@@ -443,6 +447,17 @@ class Gate(unittest.TestCase):
         with self.assertRaisesRegex(core_suite.Failure, "gate stays closed"):
             self.run_suite()
         self.run_suite(ready_only=True)
+
+    def test_small_sources_are_marked(self):
+        self.assertEqual(set(core_small.sources().values()), {True, False})
+        with TemporaryDirectory() as tmp, patch.object(core_small, "ROOT", Path(tmp)):
+            small = Path(tmp, "tests/core/small")
+            small.mkdir(parents=True)
+            (small / "A.hence").write_text("// VERIFIED\ncontract A {}\n")
+            (small / "B.hence").write_text("contract B {}\n")
+            # The run must not start with A and stop at B.
+            with self.assertRaisesRegex(SystemExit, "B.hence: the first line has to be"):
+                core_small.sources()
 
     def test_manifest(self):
         path = self.root / "milestones.json"

@@ -137,7 +137,7 @@ theorem isolated_sound {c : Code} {n : Nat} {ρ : Val} {s : Sym} {p : Process} (
     · rename_i cost guard t
       rw [act] at sound
       obtain ⟨paid,floor,cpu,k,go,pos',le,leg,at'⟩ := sound
-      obtain ⟨σ,ag,wf',path',pos'',_,_,_,same⟩ :=
+      obtain ⟨σ,ag,wf',path',pos'',_,_,_,same,_⟩ :=
         tidy_step (s := s.charge cost guard t) wf path pos
       intro entry m room
       cases m with

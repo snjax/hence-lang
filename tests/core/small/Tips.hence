@@ -1,3 +1,4 @@
+// VERIFIED
 // Takes ether with and without a method, and counts it.
 contract Tips {
   entity Giver(who: address) { sum: UInt }

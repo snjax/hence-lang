@@ -261,6 +261,14 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
             out["calls"].append({"pc": pc, "kind": op, "line": inst.line,
                                  "signature": inst.attrs.get("signature"), "results": list(n.out) if n else []}
                                 | ({"creates": inst.attrs["name"]} if op == "create" else {}))
+    lock = places.get("lock")
+    if lock and lock.transient:
+        # The instructions of the lock. A store follows the pushes of its value and of the slot.
+        sites = [{"pc": pc, "op": "tload", "line": inst.line} if op == "load" else
+                 {"pc": pc, "op": "tstore", "line": inst.line,
+                  "value": inst.args[-1] if isinstance(inst.args[-1], int) else "entry"}
+                 for pc, op, inst, _ in spots if op in ("load", "store") and inst.attrs["family"].split("+")[0] == "lock"]
+        out["lock"] = {"slot": lock.base, "windows": [[v, names] for v, names in program.windows.items()], "sites": sites}
     if program.library:
         out["library"] = {name: digest(code) | {"offset": len(runtime)-distance, "size": len(code)}
                           for name, (code, distance) in program.library.items()}

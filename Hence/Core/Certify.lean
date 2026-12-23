@@ -16,13 +16,16 @@ structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Na
   guarantee : P.Guarantee init need
   reasons : P.Reasons skip
 
-/-- The same for a contract that calls others or has loops. Its guarantee speaks about every history
-in which foreign code runs before, between and during the calls of the contract. -/
+/-- The same for a contract that calls or creates others or has loops. Its guarantee speaks about
+every history in which foreign code runs before, between and during the calls of the contract.
+`others` are the sources and the packages of the contracts that the guarantee covers as well, for
+example those that this one creates. -/
 structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
-    (skip : List (List Nat)) : Prop where
+    (skip : List (List Nat)) (others : List (String × Child)) : Prop where
   source : Spec.parse source = .ok P.spec
-  guarantee : Open.Guarantee (P.alone init need)
+  guarantee : Open.Guarantee (P.alone init need ++ others.map Prod.snd)
   reasons : P.Reasons skip
+  members : ∀ x ∈ others, Spec.parse x.1 = .ok x.2.package.spec
 
 /-- The reasons to revert that a verified package leaves, for the constructor
 and every method. Nobody can call a contract statically or a second time before
@@ -88,9 +91,9 @@ private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logErrorAt at_ m!"{(d.method.map (· ++ ", ")).getD ""}{d.reason}: {d.goal}"
 
 /-- What has to hold before a proof can start, and the prices of all entries. -/
-private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) : CommandElabM Bool := do
+private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (contract : Option String := none) : CommandElabM Bool := do
   let fault := fun (reason goal : String) => do
-    owe at_ {reason, method := none, path := "", pc := 0, goal}
+    owe at_ {reason, method := none, path := "", pc := 0, goal, contract}
     return false
   unless Abi.static P.spec do
     return ← fault "unsupported" "arguments and answers of other contracts have static types, an array has no texts, and no two methods share a selector"
@@ -100,19 +103,42 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) :
   let rows := rows ++ P.spec.receive.toList.map fun _ => ("receive()",P.bare,21000)
   let rows := (rows.toArray.qsort (·.2.1 > ·.2.1)).filter fun (_,gas,price) => P.block < gas + price
   for (m,gas,price) in rows do
-    owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}"}
+    owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}", contract}
   return rows.isEmpty
 
+/-- `core_member m : source spec package init` proves what a family needs to know about one of its
+contracts. Conditions that stay open name this contract. -/
+elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)? : command => do
+  let P ← liftTermElabM (package (← resolve pkg))
+  let code ← liftTermElabM (bytes (← resolve init))
+  let need := Exec.startGas P.runtime code fuel
+  unless ← sound name P code need P.spec.name do return
+  let part := mkIdent (name.getId ++ `proof)
+  elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?))
+  unless (← getEnv).contains ((← getCurrNamespace) ++ part.getId ++ `holds) do return
+  elabCommand (← `(theorem $name : Member $source $(mkIdent (part.getId ++ `child)) :=
+    ⟨$(mkIdent (spec.getId ++ `parsed)),$(mkIdent (part.getId ++ `holds))⟩))
+
 /-- `core_verified c : source spec package init` proves the statement about a
-package, `spec` being the result of `core_spec` for `source`. -/
-elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)? : command => do
+package, `spec` being the result of `core_spec` for `source`. `with a b` names the other contracts
+of its family, each proved by `core_member`. -/
+elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)?
+    others:(membersWith)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
   unless ← sound name P code need do return
   let part := mkIdent (name.getId ++ `guarantee)
   let full := (← getCurrNamespace) ++ name.getId
-  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?))
+  let members ← match others with
+    | none => pure #[]
+    | some x => match x with
+      | `(membersWith| with $xs*) => pure xs
+      | _ => throwUnsupportedSyntax
+  -- a member that is still open has reported why
+  for m in members do
+    if (← liftTermElabM <| observing? (realizeGlobalConstNoOverloadWithInfo m)).isNone then return
+  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$others:membersWith]?))
   unless (← getEnv).contains (full ++ `guarantee) do return
   let reasons := full ++ `guarantee ++ `reasons
   let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
@@ -120,9 +146,13 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
   let parsed := mkIdent (spec.getId ++ `parsed)
   let some main := (← getEnv).find? (full ++ `guarantee) | throwErrorAt name "the guarantee is missing"
-  let says := mkIdent (if main.type.isAppOf ``Open.Guarantee then ``VerifiedOpen else ``Verified)
-  elabCommand (← `(theorem $name : $says $source $pkg $init $(quote need) $(quote skip) :=
-    ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
+  if main.type.isAppOf ``Open.Guarantee then
+    let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
+    elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
+        $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),$each⟩))
+  else
+    elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
+      ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
 
 private def hexOf (bs : EVM.Bytes) : String :=
@@ -134,9 +164,16 @@ read off the type of `c`, so the driver can compare it with the files. -/
 elab "core_report " name:ident : command => liftTermElabM do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
-  let (says,#[sourceE,pkgE,initE,needE,skipE]) := info.type.getAppFnArgs
-    | throwError "{root} does not state that a package is verified"
-  unless [``Verified,``VerifiedOpen].contains says do throwError "{root} does not state that a package is verified"
+  let (says,args) := info.type.getAppFnArgs
+  let (sourceE,pkgE,initE,needE,skipE,othersE) ← match says,args with
+    | ``Verified,#[a,b,c,d,e] => pure (a,b,c,d,e,none)
+    | ``VerifiedOpen,#[a,b,c,d,e,f] => pure (a,b,c,d,e,some f)
+    | _,_ => throwError "{root} does not state that a package is verified"
+  let others ← match othersE with
+    | none => pure []
+    | some e =>
+      let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
+      evalAs (List (String × Child)) (← mkAppM ``List #[pair]) e
   let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
   let P ← package pkg
   let need ← evalAs Nat (.const ``Nat []) needE
@@ -154,6 +191,7 @@ elab "core_report " name:ident : command => liftTermElabM do
           ("line",if line = 0 then .null else toJson line)]).toArray)]
   let first :: rows := P.remaining skip | throwError "no entries"
   let q := "(hashes + gas/30)"
+  let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
     ("histories",if says == ``VerifiedOpen then "foreign code at any point" else "transactions"),("source",source),
@@ -162,7 +200,9 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
       if bare then entry "receive()" P.bare m.body rs
       else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
-    ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{P.layout.fieldBits} / 2^256")]),
+    ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
+    ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
+      ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",P.clock.map toJson |>.getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
