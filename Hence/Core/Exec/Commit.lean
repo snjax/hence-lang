@@ -262,7 +262,7 @@ theorem typed_puts {tables : List Table} {ps : List (String × List Nat × Nat)}
     · next h => exact new q List.mem_cons_self t mem h.1
     · exact ih fun x m => new x (List.mem_cons_of_mem _ m)
 
-theorem typed_empty {tables : List Table} (zero : ∀ t ∈ tables, t.value.has 0 = true) :
+theorem typed_zero {tables : List Table} (zero : ∀ t ∈ tables, t.value.has 0 = true) :
     Typed tables State.empty := fun t m _ => zero t m
 
 /-- Nothing changes, although the code may write old values again. -/

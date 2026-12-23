@@ -121,6 +121,8 @@ class Pair:
             assert code == output.runtime, "installed code differs"
             self.places[a] = output.places
             self.claims[a] = {int(m["selector"], 16): m["gas"] for m in output.hints["methods"]}, output.hints["idle"]
+            if output.hints.get("receive"):
+                self.claims[a][0][None] = output.hints["receive"]["gas"]
             self.storage(a)
         self.world.logs.clear()
         return a, r
@@ -134,7 +136,7 @@ class Pair:
     def limit(self, to, data):
         """The intrinsic price plus exactly the claimed gas, so a low claim runs out."""
         methods, idle = self.claims.get(to, ({}, None))
-        m = methods.get(int.from_bytes(data[:4], "big")) if len(data) >= 4 else None
+        m = methods.get(int.from_bytes(data[:4], "big") if len(data) >= 4 else 0 if data else None)
         claim = idle if m is None else None if m.get("calls") else m["max"]
         if claim is None:
             return 10_000_000

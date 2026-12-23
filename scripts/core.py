@@ -14,7 +14,7 @@ A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
 Exit code 0 means verified, 3 means rejected and anything else is an error. The
-engine has to be compiled before: lake build Hence.Core.Certify
+engine has to be compiled before: lake build Hence.Core.Certify Hence.Core.Spec.Import
 """
 import argparse
 from hashlib import sha256
@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
+MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 BLOCK = 2**24
 # If several conditions are open, the first of these names the reason.
@@ -72,7 +73,10 @@ def specification(path, *options):
         return out
     message = err.strip().removeprefix(f"{path}: ")
     line = re.search(r"\bline (\d+): ", message)
-    raise Rejected("source", message, line=int(line[1]) if line else None)
+    if not line:
+        # Every refusal names a line. Anything else is a broken installation or a missing file.
+        raise RuntimeError(f"scripts/core_spec.lean failed: {message or out.strip() or f'exit code {code}'}")
+    raise Rejected("source", message, line=int(line[1]))
 
 
 def joined(path):
@@ -312,8 +316,8 @@ def main():
     parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[], metavar=("SOURCE", "PACKAGE"))
     parser.add_argument("--first", action="store_true", help="stop at the first open condition")
     args = parser.parse_args()
-    if not (LIBRARY / (ENGINE.replace(".", "/") + ".olean")).is_file():
-        raise SystemExit(f"core: compile the engine first: lake build {ENGINE}")
+    if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
+        raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
     try:
         report = (build if args.action == "build" else verify)(
             args.source, args.package, args.block_gas_limit, args.callee, args.first)

@@ -4,7 +4,7 @@
     {
       "id": "limits",
       "title": "Local contract with a two-address relation",
-      "ready": false,
+      "ready": true,
       "cases": [
         {
           "source": "examples/auto/Limits.hence",
@@ -40,7 +40,7 @@
     {
       "id": "token",
       "title": "ERC-20 with a hashed allowance table",
-      "ready": false,
+      "ready": true,
       "cases": [
         {
           "source": "examples/fixed/Token.hence",

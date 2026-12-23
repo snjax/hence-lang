@@ -271,8 +271,11 @@ class Path:
         elif op in ("eq", "lt", "le"):
             hi = 1
             (xl, xh), (yl, yh) = b(a[0]), b(a[1])
-            if self.truths.get(t) is not None:
-                lo = hi = int(self.truths[t])
+            known = self.truths.get(t)
+            if known is None and op == "eq":
+                known = self.truths.get(term("eq", t.args[1], t.args[0]))
+            if known is not None:
+                lo = hi = int(known)
             elif op == "eq" and (xh < yl or yh < xl) or op == "lt" and xl >= yh or op == "le" and xl > yh:
                 hi = 0
             elif op == "eq" and xl == xh == yl == yh or op == "lt" and xh < yl or op == "le" and xh <= yl:

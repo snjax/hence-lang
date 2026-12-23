@@ -35,11 +35,15 @@ def results (outs : List Spec.Slot) (data : Bytes) : Option (List Nat) :=
   else some (values (Spec.flat outs)
     ((List.range (words outs)).map fun i => EVM.read 32 (data.drop (32*i))))
 
-/-- What the caller makes of the end of a call. Like in Solidity a method call
-    to an address without code has failed, although the machine reports success. -/
+/-- What the caller makes of the end of a call. `code` is the code of the target
+    after the call. Like in Solidity a method call to an address without code
+    has failed, although the machine reports success. Only an answer with the
+    results that the method declares proves that somebody is there, for example
+    a precompiled contract. -/
 def reply (code : Bytes) : Spec.Request → Exit → Spec.Reply
   | .call _ _ sig _ _, .returned data =>
-    if code = [] then .failed else ((results sig.outputs data).map .returned).getD .failed
+    if code = [] ∧ (data = [] ∨ sig.outputs = []) then .failed
+    else ((results sig.outputs data).map .returned).getD .failed
   | .send .., .returned _ => .returned []
   | _, _ => .failed
 
@@ -88,7 +92,7 @@ def given (v : Talk) : Nat :=
 
 def reply (v : Talk) (q : Spec.Request) : Spec.Reply :=
   match v.result, q with
-  | .called t b, _ => Abi.reply (t.entry.ledger.code t.child.codeAt) q b.exit
+  | .called t b, _ => Abi.reply (b.pending.ledger.code t.child.codeAt) q b.exit
   | .created p, .create .. =>
     match p.cpu.stack with
     | [] | 0 :: _ => .failed

@@ -25,6 +25,8 @@ def Move.Sound (ρ : Val) (p : Process) : Move → Prop
   | .gas => step p = advance p 2 0
       ⟨p.cpu.pc+1,(p.env.gas-2) :: p.cpu.stack,p.cpu.memory⟩ p.journal
   | .stop cost k data => Halts ρ p cost k data
+  -- see `Exec.Call`
+  | .call .. => True
   | .stuck _ => True
 
 variable {ρ : Val} {s : Sym} {p : Process} {c : Code}
@@ -41,8 +43,8 @@ theorem At.readOnly (h : At ρ s p) : p.env.readOnly = ρ.frame.readOnly := by r
 
 theorem At.image (h : At ρ s p) : image p = ρ.buf .code := by
   have e : p.env.codeAt = ρ.frame.codeAt := by rw [h.env]
-  rw [Execution.image,h.links.code,e]
-  rfl
+  rw [Execution.image,e]
+  exact h.links.body
 
 omit H in
 theorem regas {e f : World.Frame} (h : e = {f with gas := e.gas}) (g : Nat) :
@@ -69,11 +71,12 @@ theorem goes_pure (h : At ρ s p) {g : Nat} {b : EVM.Frame} {t : Sym}
 
 theorem Links.same {t : Sym} {j : Journal} (h : Links ρ s j) (a : t.writes = s.writes)
     (b : t.twrites = s.twrites) (d : t.warm = s.warm) (e : t.logs = s.logs)
-    (f : t.epoch = s.epoch) (g : t.outer = s.outer) (k : t.asks = s.asks := by rfl) :
-    Links ρ t j := by
-  obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12⟩ := h
-  exact ⟨h1,h2,h3,h4,by rw [g]; exact h5,by rw [g]; exact h6,by rw [g]; exact h7,
-    by rw [a,f]; exact h8,by rw [b,f]; exact h9,by rw [e,g]; exact h10,by rw [d]; exact h11,by rw [k]; exact h12⟩
+    (f : t.epoch = s.epoch) (g : t.outer = s.outer) (k : t.asks = s.asks := by rfl)
+    (l : t.sent = s.sent := by rfl) : Links ρ t j := by
+  obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12,h13⟩ := h
+  exact ⟨by rw [g]; exact h1,h2,h3,h4,by rw [g]; exact h5,by rw [g]; exact h6,by rw [g]; exact h7,
+    by rw [a,f]; exact h8,by rw [b,f]; exact h9,by rw [e,g]; exact h10,by rw [d]; exact h11,by rw [k]; exact h12,
+    by rw [l]; exact h13⟩
 
 theorem At.step_ (h : At ρ s p) {g : Nat} {stack : List W} {mem : Mem} {m : EVM.Bytes}
     {vals : List Nat} (act : EVM.step (Execution.image p) (Pure.input p.env) p.cpu =
@@ -252,6 +255,19 @@ theorem step_calldatacopy {dst off k : Nat} {r : List Nat} (op : opcode p = 0x37
 
 end Concrete
 
+theorem step_extcodesize {a : Nat} {r : List Nat} (op : opcode p = 0x3b) (st : p.cpu.stack = a :: r) :
+    step p = advance p (if p.journal.warm (Fin.ofNat _ a) then 100 else 2600) 0
+      ⟨p.cpu.pc+1,(p.journal.ledger.code (Fin.ofNat _ a)).length :: r,p.cpu.memory⟩
+      (p.journal.touch (Fin.ofNat _ a)) := by
+  unfold opcode at op
+  rw [Execution.step,EVM.Storage.step,EVM.step]
+  dsimp only
+  rw [op]
+  change extra p = _
+  rw [extra]
+  dsimp only
+  rw [op,st] <;> rfl
+
 /-! ### Symbolic instructions -/
 
 theorem At.op (h : At ρ s p) (img : c.For (Execution.image p)) {b : UInt8}
@@ -328,12 +344,12 @@ theorem Links.patch {t : Sym} {j : Journal} (h : Links ρ s j) (u : Storage.Stat
     (logs : u.logs = (ρ.world t.outer).ledger.state.logs ++ t.logs.reverse.map (SLog.den ρ))
     (warm : ∀ k ∈ t.warm, u.warm (k.den ρ) = true)
     (tw : t.twrites = s.twrites) (ep : t.epoch = s.epoch) (out : t.outer = s.outer)
-    (ask : t.asks = s.asks := by rfl) :
+    (ask : t.asks = s.asks := by rfl) (sent : t.sent = s.sent := by rfl) :
     Links ρ t (Execution.patch j ρ.frame.owner u) := by
   constructor
-  · exact h.code
+  · rw [out]; exact h.code
+  · exact h.body
   · exact h.time
-  · exact h.original
   · exact h.depth
   · rw [out]; exact h.balance
   · rw [out]; exact h.nonce
@@ -349,6 +365,7 @@ theorem Links.patch {t : Sym} {j : Journal} (h : Links ρ s j) (u : Storage.Stat
   · intro k mem
     exact (congrFun (ite_eq_left rfl) _).trans (warm k mem)
   · rw [ask]; exact h.asks
+  · rw [sent]; exact h.peer
 
 omit H in
 theorem sload_le {warm b : Bool} (h : b = true → warm = true) :
@@ -550,8 +567,8 @@ theorem tstore_sound (h : At ρ s p) (path : s.holds ρ) (op : opcode p = 0x5d) 
   have own := h.owner
   constructor
   · exact l.code
+  · exact l.body
   · exact l.time
-  · exact l.original
   · exact l.depth
   · exact l.balance
   · exact l.nonce
@@ -570,6 +587,32 @@ theorem tstore_sound (h : At ρ s p) (path : s.holds ρ) (op : opcode p = 0x5d) 
   · exact l.logs
   · exact l.warm
   · exact l.asks
+  · exact l.peer
+
+/-- The length of the code that answered last. -/
+theorem size_sound (h : At ρ s p) (op : opcode p = 0x3b) {a : W} {r : List W} (st : s.stack = a :: r)
+    {x : Sent} (last : x ∈ s.sent.head?) (same : x.target = a) :
+    Goes ρ p 100 0 (s.step (.var (x.id+1) :: r)) := by
+  have stk : p.cpu.stack = a.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
+  have l := h.links
+  obtain ⟨warm,size⟩ := l.peer x last
+  rw [same] at warm size
+  have act := step_extcodesize op stk
+  rw [show p.journal.warm (Fin.ofNat _ (a.den ρ)) = true from warm,ite_eq_left rfl] at act
+  refine ⟨100,0,_,_,act,by decide,Nat.le_refl _,Nat.le_refl _,
+    regas h.env _,congrArg (·+1) h.pc,?_,h.mem,h.ret,
+    ⟨l.code,l.body,l.time,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,l.logs,l.warm,l.asks,fun y m => ?_⟩⟩
+  · change _ :: _ = _ :: _
+    rw [W.den,size]; rfl
+  · obtain ⟨warm,size⟩ := l.peer y m
+    exact ⟨(Bool.or_eq_true ..).mpr (.inr warm),size⟩
+
+theorem call_trivial (o : Outside) (static : Bool) (g a v i n out m : W) (r : List W) :
+    (symCall o s static g a v i n out m r).Sound ρ p := by
+  unfold symCall
+  repeat' first
+    | trivial
+    | split
 
 theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     (ask : ∀ b, Storage.question p = some b → b ∈ ρ.asked)
@@ -610,8 +653,8 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
           congrArg (·+1) h.pc,?_,?_,h.ret,?_⟩
         rotate_left 2
         · have l := h.links
-          refine ⟨l.code,l.time,l.original,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,
-            l.logs,l.warm,?_⟩
+          refine ⟨l.code,l.body,l.time,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,
+            l.logs,l.warm,?_,l.peer⟩
           intro a mem
           rcases List.mem_cons.mp mem with rfl | m
           · refine ask _ ?_
@@ -639,6 +682,13 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
   · -- CODECOPY
     refine copy_sound h h.image st fun st => step_pure ?_
     unfold EVM.step; dsimp only; rw [op',st] <;> rfl
+  · -- EXTCODESIZE
+    split
+    · next x xs e =>
+      split
+      · next same => exact size_sound h op st (by rw [e]; rfl) same
+      · trivial
+    · trivial
   · refine h.step_ (mem := s.mem) (vals := List.map _ _) ?_ (by decide) rfl h.mem (Nat.le_refl _)
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · -- MLOAD
@@ -726,6 +776,12 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     · next m => exact step_tstore_static op stk (readOnly_of h path m)
     split
     · next m => exact tstore_sound h path op st m
+    · trivial
+  · split
+    · exact call_trivial ..
+    · trivial
+  · split
+    · exact call_trivial ..
     · trivial
   · refine halt_sound h (rev := false) (by decide) (fun _ => rfl) ?_
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
