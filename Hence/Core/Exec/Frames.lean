@@ -298,11 +298,12 @@ end Exec
 /-- The runtime as the executor sees it. -/
 def Package.code (P : Package) : Exec.Code := (Exec.Code.ofWhole P.runtime).facing ⟨P.guard,P.windows,P.children⟩
 
-/-- What a package certificate supplies for a runtime that calls others. -/
-structure Package.Checked (P : Package) : Prop where
+/-- What a package certificate supplies for a runtime that calls others, if every method gets only
+arguments that it may expect. -/
+structure Package.CheckedFor (P : Package) (N : Exec.Needs) : Prop where
   /-- The heads of loops are chosen freely. -/
   explored : ∀ w ∈ Exec.ways P.spec, ∃ cuts n ls,
-    Exec.exec (P.code.cutting cuts) n (w.route P.spec).start = .ok ls ∧
+    Exec.exec (P.code.cutting cuts) n (Exec.Route.start (w.given N ++ w.route P.spec)) = .ok ls ∧
     (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Settled P (w.doors P)
   /-- The constructors of the contracts that it creates can run under CREATE. -/
   kids : ∀ x ∈ P.children, Exec.Quiet x.2
@@ -310,11 +311,14 @@ structure Package.Checked (P : Package) : Prop where
   limited : P.spec.Limited P.limits
   housed : ∀ l ∈ P.limits, P.houses l = true
 
+/-- A contract has to be right for all arguments. -/
+abbrev Package.Checked (P : Package) : Prop := P.CheckedFor []
+
 namespace Exec
 open EVM World World.Execution
 open World.Calls hiding data
 open Sound (Own Routed account blockTime Creates)
-variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {me : Address} {φ : Phase} {j : State} {f : World.Frame}
+variable [H : Hash] {P : Package} {N : Needs} {asked : List EVM.Bytes} {me : Address} {φ : Phase} {j : State} {f : World.Frame}
   {vs : List Talk} {p : Process}
 
 omit H in
@@ -341,7 +345,7 @@ theorem lock_eq {σ : Val} (frame : σ.frame = f) (base : σ.base = j) (own : f.
 
 /-- An entry either finds its way open and does what the specification says of
 its tables, or it fails without a reason. -/
-theorem entry_doors (cert : P.Checked) {w : Way} (e : Open.Entry P asked me j f φ) {σ : Val} (frame : σ.frame = f) (base : σ.base = j)
+theorem entry_doors (cert : P.CheckedFor N) {w : Way} (e : Open.Entry P asked me j f φ) {σ : Val} (frame : σ.frame = f) (base : σ.base = j)
     (target : Abi.target P.spec f.data = w.method?) :
     (φ ≠ .busy none ∧ ∃ s, P.Free (w.doors P) σ s ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = P.entered σ s ∧
       Storage.Represents P.layout asked (σ.store 0) (P.cells s) ∧ Spec.Valid P.spec s) ∨
@@ -387,7 +391,7 @@ theorem assumes (e : Open.Entry P asked me j f φ) {σ : Val} {l : Leaf} {s : Sp
   ⟨⟨wf,holds,asks,by rw [same]; exact e.safe,by rw [same]; exact stands,by rw [base]; exact e.tick⟩,valid⟩
 
 /-- In every phase, a path that found its way closed owes nothing. -/
-theorem owes (cert : P.Checked) {w : Way} (e : Open.Entry P asked me j f φ) (target : Abi.target P.spec f.data = w.method?)
+theorem owes (cert : P.CheckedFor N) {w : Way} (e : Open.Entry P asked me j f φ) (target : Abi.target P.spec f.data = w.method?)
     {ls : List Leaf} (settled : ∀ l ∈ ls, l.Settled P (w.doors P)) :
     Pays ls (entryVal asked j f) ∧
       Shown P (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ls (entryVal asked j f) := by
@@ -429,17 +433,17 @@ structure Reaches (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Ph
       Threads me j vs (logged σ new ++ own) k) ∧ ∀ l ∈ all, l.Settled P (w.doors P)
   fed : Fed f.gas (P.claim f.data) vs
 
-theorem reaches (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
+theorem reaches (cert : P.CheckedFor N) (needs : N.Hold P.spec f.data) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
     (fair : Open.Fairly me (P.rules asked me) vs) : Reaches P asked me φ j f vs p := by
   obtain ⟨w,mem,facts,claim,target⟩ := ways_cover P (entryVal asked j f)
   obtain ⟨cuts,n,ls,ok,bound,settled⟩ := cert.explored w mem
-  have start_ := entry_rep (asked := asked) (j := j) (f := f) (w.route P.spec)
+  have start_ := entry_rep (asked := asked) (j := j) (f := f) (w.given N ++ w.route P.spec)
   have set : Setting P asked me φ (P.code.cutting cuts) (entryVal asked j f) :=
     ⟨⟨e.own.1,e.own.2,e.at_,e.tick⟩,rfl,((Code.ofWhole_self _).facing _).cutting _,rfl,cert.kids⟩
   obtain ⟨pays,shown⟩ := owes cert e target settled
-  have stage : Stage (P.code.cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (w.route P.spec).start (start j f)
+  have stage : Stage (P.code.cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (Route.start (w.given N ++ w.route P.spec)) (start j f)
       false [] :=
-    ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,facts,Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
+    ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,fun x m => (List.mem_append.mp m).elim (Needs.given needs target x) (facts x),Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
       Nat.succ_pos 0,.inl rfl,e.sized,e.sane.ether,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays⟩
   obtain ⟨⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,past,threads⟩,fed⟩ := follow path stage set shown trivial fair
   obtain ⟨m,τ,u,hot,hs,ag',told,same,none_,stage⟩ := stage.land
@@ -453,7 +457,7 @@ theorem reaches (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Op
   exact threads
 
 /-- Where a frame ends, a leaf says what it did. -/
-theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
+theorem ends (cert : P.CheckedFor N) (needs : N.Hold P.spec f.data) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
     (fair : Open.Fairly me (P.rules asked me) vs) {x : Exit} {left : Nat} (act : LocalCreate.step p = .halt x left) :
     (x = .exception ∧ f.gas < P.claim f.data + (vs.map Talk.used).sum) ∨
     ∃ (w : Way) (σ : Val) (l : Leaf), Abi.target P.spec f.data = w.method? ∧ σ.frame = f ∧ σ.base = j ∧ σ.asked = asked ∧
@@ -465,7 +469,7 @@ theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
       (σ.world l.state.outer).ledger.state.timestamp = j.ledger.state.timestamp ∧
       l.locked P (w.doors P) = true ∧ (l.held P (w.doors P) = true ∨ l.Fine P (w.doors P)) := by
   obtain ⟨⟨w,c,σ,t,ls,hot,hs,new,target,frame,base,set,stage,none_,sent,tells,shown,past,threads,good⟩,_⟩ :=
-    reaches cert e path fair
+    reaches cert needs e path fair
   have low (h : σ.frame.gas < P.claim f.data + (vs.map Talk.used).sum) (s : LocalCreate.step p = .halt .exception 0) :
       x = .exception ∧ f.gas < P.claim f.data + (vs.map Talk.used).sum := by
     rw [s] at act
@@ -495,12 +499,12 @@ theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
       rw [ends_] at this
       exact this.resolve_left fun v => v σ stage.wf holds
 
-theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
+theorem acts (cert : P.CheckedFor N) (needs : N.Hold P.spec f.data) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
     (fair : Open.Fairly me (P.rules asked me) vs)
     (honest : P.Honest asked me P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs) {x : Exit} {left : Nat} (act : LocalCreate.step p = .halt x left) :
     ∃ ψ, P.Acts asked j f φ vs (close j p x left) ψ ∧ P.At asked (account me (close j p x left).pending) ψ := by
   have undone (no : x.success = false) : (close j p x left).pending = j := by unfold close; rw [no]; rfl
-  rcases ends cert e path fair act with ⟨rfl,low⟩ |
+  rcases ends cert needs e path fair act with ⟨rfl,low⟩ |
     ⟨w,σ,l,target,frame,base,asks,wf,holds,at_,kept,rfl,tells,past,threads,time,locked,good⟩
   · exact ⟨φ,.short low rfl (undone rfl),e.at_⟩
   have now : blockTime σ.base = blockTime j := by rw [base]
@@ -599,9 +603,10 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
 omit H in
 /-- The certificate of a contract, with all its calls. -/
 theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frames P := by
-  refine ⟨fun e path fair honest act => acts cert e path fair honest act,?_,?_,fun e path fair => (reaches cert e path fair).fed⟩
+  have needs (data : EVM.Bytes) := Needs.none P.spec data
+  refine ⟨fun e path fair honest act => acts cert (needs _) e path fair honest act,?_,?_,fun e path fair => (reaches cert (needs _) e path fair).fed⟩
   · intro _ asked me j f φ vs p t e path fair act
-    obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert e path fair
+    obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert (needs _) e path fair
     have go := Sound.top_enter act
     cases stage.turn set.toScene set.known set.kids (set.image stage.at_) (by rw [question_enter go]; nofun) set.asks
         shown past none_ with
@@ -621,7 +626,7 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
       · exact ⟨_,entry_at.mpr x,fun _ h => h⟩
       · exact ⟨_,entry_at.mpr x,nofun⟩
   · intro _ asked me j f φ vs p e path fair bad
-    obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert e path fair
+    obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert (needs _) e path fair
     have img := set.image stage.at_
     have known (h : step p ≠ .unsupported) : False := by
       rw [Sound.step_known h] at bad; exact h bad

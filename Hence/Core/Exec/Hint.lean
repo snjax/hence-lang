@@ -214,4 +214,17 @@ def cuts (text : String) : Except String (List Cut) := do
     | .error e => throw s!"{id}: {e}"
   return loops ++ values
 
+/-- What the methods of a library may expect of their arguments. Here `arg i` is the argument `i`. -/
+def needs (text : String) : Except String (List (String × Law)) := do
+  let j ← Json.parse text
+  (list j "requires").mapM fun m => do
+    let words ← m.getObjValAs? Nat "words"
+    let sites := (Array.range words).map fun i => Site.word (.word .data (4+32*i))
+    let main : M Law := (list m "law").foldlM (init := .yes) fun own i => do
+      let l ← law i
+      return if own = .yes then l else .and own l
+    let (l,env) ← main.run {known := [], sites}
+    if env.sites.size ≠ words then throw "a library knows only its arguments"
+    return (← m.getObjValAs? String "signature",l)
+
 end Hence.Core.Exec.Hint

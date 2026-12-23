@@ -57,6 +57,7 @@ SUITES = {
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_text.py"),
         (*PY, "scripts/test_core_callees.py"),
+        (*PY, "scripts/test_core_placement.py"),
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_balance.py"),
         (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
