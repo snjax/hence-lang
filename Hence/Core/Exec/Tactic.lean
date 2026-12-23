@@ -1802,13 +1802,15 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
     let (g,sizes) ← try settled g law rank catch _ => pure (g,[])
     for g in sizes do
       unless ← withReducible g.assumptionCore do arith g
+    -- `opaque_` assigns the goal, so the second attempt needs the state before it
+    let saved ← saveState
     if let some short ← opaque_ g then
-      let saved ← saveState
       let half := (← readThe Core.Context).maxHeartbeats / 2
       let run := withTheReader Core.Context ({· with maxHeartbeats := half}) <| withCurrHeartbeats do
         arith short; return true
       if ← tryCatchRuntimeEx run fun e => do
           if e.isInterrupt then throw e
+          say m!"    with opaque coefficients: {e.toMessageData}"
           return false
         then return
       saved.restore
