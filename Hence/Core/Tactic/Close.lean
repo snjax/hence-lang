@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Normal
+import Hence.Core.Tactic.Inverse
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -172,6 +172,7 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
       base.pre e
     post := fun e => do
       if let some r ← step e ref then return .visit r
+      if let some r ← exactQuotient e ref then return .visit r
       match ← base.post e with
       | .done r => if r.expr != e then return .done r
       | .visit r => if r.expr != e then return .visit r
@@ -707,15 +708,10 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some (a,b) := rel? t ``LT.lt then
     if let some p ← known? (mkNatAdd a (L 1)) b then g.assign (← mkExpectedTypeHint p t); return none
   if let some (t',h) ← aligned t then
-    -- A fact can have a form that is not the normal one, and then the goal turns back into what it was.
-    -- The number of strange differences falls with every step that is taken, so this ends.
-    let r ← normalize t'
-    if (← strange r.expr) < (← strange t) then
-      let g' ← mkFreshExprSyntheticOpaqueMVar r.expr
-      g.assign (← mkEqMPR (← mkEqTrans h (← r.getProof)) g')
-      -- `solve` takes other goals apart, but it would normalize a comparison once more.
-      let whole := (rel? r.expr ``LE.le <|> rel? r.expr ``LT.lt <|> eq? r.expr).isSome || r.expr.isAppOfArity ``Or 2
-      return ← if whole then close g'.mvarId! r.expr splits else solve g'.mvarId! splits
+    let g' ← mkFreshExprSyntheticOpaqueMVar t'
+    g.assign (← mkEqMPR h g')
+    -- The normal form of the goal could undo this, and then it would never end.
+    return ← close g'.mvarId! t' splits
   if let some r ← expanded t then g.assign r; return none
   if let some r ← byFactor t then g.assign r; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩

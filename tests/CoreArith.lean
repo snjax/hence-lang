@@ -198,8 +198,57 @@ example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
 -- a common factor of both sides
 example (x y t a : Nat) (inv : t^2 ≤ x*y) : a^2*(t*t) ≤ (x*a)*(y*a) := by core_arith
 
+/-! Comparisons of factors that follow only from several facts together. -/
+
+-- a payout at a price with virtual shares does not lower the price: here `v < n` is impossible
+example (n v a b : Nat) (h : n*(a+1) ≤ v*(b+1)) (l : b ≤ a) : b+n ≤ a+v := by core_arith
+example (n v a b c : Nat) (h : n*(a+c) ≤ v*(b+c)) (l : b ≤ a) (p : 0 < c) : b+n ≤ a+v := by core_arith
+-- a parameter that moves from one value to another between two times: the elapsed part is below the whole
+example (s e now start stop : Nat) (b : s < 10^6) (c : e < 10^6) (h : now < stop) (p : start ≤ now) (l : s ≤ e) :
+  s + (e-s)*(now-start)/(stop-start) < 10^6 := by core_arith
+example (s e now start stop : Nat) (a : 0 < e) (b : s < 10^6) (h : now < stop) (p : start ≤ now) (l : e < s) :
+  0 < s - (s-e)*(now-start)/(stop-start) := by core_arith
+
+/-! Exact division by a constant, which multiplies by the inverse of its odd part. -/
+
+-- 1000 = 125 * 2^3. The rest of a double word is put together from those of its two words.
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- the low word borrows from the high one
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000 - 1000) (two : 1000 ≤ n/modulus*936%1000 + n%modulus%1000)
+    (lt : n%modulus < r) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * ((n/modulus-1)*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- an odd divisor: the high word does not occur
+example (n r : Nat) (hr : r = n/modulus%3 + n%modulus%3) (one : r < 3) (h : n/3 < modulus) :
+  77194726158210796949047323339125271902179989777093709359638389338608753093291 * ((n-r)%modulus) % modulus = n/3 := by core_arith
+-- no remainder at all
+example (x : Nat) (h : 7000*x < modulus) : 77812283967476483324639701925838274077397429695310459034515496453317623118037 * (7000*x%modulus/8) % modulus = 7*x := by core_arith
+
 /-! False conditions. -/
 
+-- the assets can exceed the shares by one
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n v a b : Nat) (h : n*(a+1) ≤ v*(b+1)) (l : b ≤ a+1) : b+n ≤ a+v := by core_arith
+-- the time may be after the end
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (s e now start stop : Nat) (a : 0 < s) (b : s < 10^6) (c : e < 10^6) (p : start ≤ now) (l : s ≤ e) :
+  s + (e-s)*(now-start)/(stop-start) < 10^6 := by core_arith
+-- exact division: a wrong unit of the high word
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (n r : Nat) (hr : r = n/modulus*937%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- exact division: the inverse of 127
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  108498099364099427207912970204991031768024631300875804099964192889304428560255 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- exact division: the remainder is not taken away
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n : Nat) (h : n/3 < modulus) : 77194726158210796949047323339125271902179989777093709359638389338608753093291 * (n%modulus) % modulus = n/3 := by core_arith
 -- missing check
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -343,6 +392,9 @@ elab "recheck" n:ident : command => liftTermElabM do
 
 theorem heavy_xor (x y : Nat) (h : y < 2^250) :
     (((x+(2^256-1))%2^256/4 ^^^ y) + (y ||| (x+(2^256-1))%2^256/4))/2 < 2^256 := by core_arith
+-- a word below 2^238 and one shifted by 238 bits, whose top is cut off, have no bit in common
+example (x y : Nat) (h : x < 2^256) : (2^238*(y+1) % 2^256 ||| x/2^18) = 2^238*(y+1) % 2^256 + x/2^18 := by core_arith
+example (x y : Nat) (h : x < 2^256) : (x/2^18 ||| (y+1)*2^238 % 2^256) = x/2^18 + (y+1)*2^238 % 2^256 := by core_arith
 theorem heavy_octave (x y v : Nat)
     (i : Math.Octave.Inv (⟨[0,0,1],0,(x+(2^256-1))%2^256/4⟩ : Convex).Below 105 v ((y+(2^256-1))%2^256/4)) :
     v < (y+(2^256-1))%2^256/4 := by core_arith

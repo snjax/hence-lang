@@ -39,13 +39,14 @@ The last line of stdout is a JSON object. A verified package reports
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
                "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
-               "trust": TEXT, "example": as below} or null,
+               "trust": TEXT, "example": as below, with "sender": A} or null,
    "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N} or null,
    "methods": [ENTRY, ...],
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
+   "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
    "premises": [{"assumption": NAME, "method": S, "condition": TEXT}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
@@ -66,7 +67,8 @@ too, and the theorem then covers both, from the creation of the first one on.
 "gas" bounds the whole upgrade. "except" lists the views whose answer changes,
 "removed" the methods that the new version does not have, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
-"example" is a creation of the first version.
+"example" is a creation of the first version and an upgrade by "sender" that succeeds.
+"deployment" then says what has to hold about the account with the new code.
 
 "histories" says that other code may run before, between and during the calls, and
 that this code is not limited to instructions which the model of the EVM knows.
@@ -323,9 +325,9 @@ def confirm(driver, said, source, package, *options, what="reports"):
     return report
 
 
-def reject(driver, name, *args, reasons=FOUND, methods=None, step=None, goal=""):
-    """Require a rejection. With METHODS, require an open condition in one of them, and GOAL in its text.
-    With STEP, a rejection of an unsupported step must name this one."""
+def reject(driver, name, *args, reasons=FOUND, methods=None, goal="", step=None):
+    """Require a rejection. With METHODS, require an open condition in one of them, and GOAL in its
+    text. With STEP, a rejection of an unsupported step must name this one."""
     data = invoke(driver, *args)
     need(data["status"] == "rejected", f"negative control '{name}' was accepted")
     need(data["reason"] in reasons, f"'{name}' was rejected for {data['reason']} before its fault was checked")
@@ -607,15 +609,24 @@ def check_package(report, package, source, limit, premises=(), others=()):
     return found
 
 
-def check_report(report, package, case, limit, others=()):
-    found = check_package(report, package, ROOT / case["source"], limit, case.get("premises", ()), others)
-    need(found.keys() == case["methods"].keys(), "report lists different methods")
-    need(report.get("clock") == case.get("clock"), f"theorem limits block times to {report.get('clock')} bits, expected {case.get('clock')}")
+def check_versions(report, case):
+    """What the report says about upgrades. Nothing that the theorem needs or leaves out may be hidden."""
     for key in "upgradeable", "upgrade":
         said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example")}
         need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["trust", "gas", "example"])),
              f"the report about '{key}' is incomplete")
-        need(said == case.get(key, {}), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
+        if key == "upgrade" and report.get(key):
+            need(report[key]["example"].get("sender"), "no upgrade is known to succeed, so the theorem may say nothing about the second version")
+            need(any(row["contract"] == said["from"] and row["condition"] for row in report.get("deployment", [])),
+                 "the report does not say what the theorem needs of the account with the new code")
+        need(said == case.get(key, {}) and bool(report.get(key)) == bool(said), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
+
+
+def check_report(report, package, case, limit, others=()):
+    found = check_package(report, package, ROOT / case["source"], limit, case.get("premises", ()), others)
+    need(found.keys() == case["methods"].keys(), "report lists different methods")
+    need(report.get("clock") == case.get("clock"), f"theorem limits block times to {report.get('clock')} bits, expected {case.get('clock')}")
+    check_versions(report, case)
     for name, row in found.items():
         kinds = {r["kind"] for r in row["reverts"]}
         target = case.get("gasBelow", {}).get(name, limit + 1)
@@ -745,13 +756,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
             else:
                 controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
-        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, step=None, goal=""):
+        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None):
             """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
                         runtime=new if old is runtime else runtime)
-            rejects(name, "verify", source, folder, reasons=reasons, methods=methods, step=step, goal=goal)
+            rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step)
 
         # The creation code of other contracts at the end is not code of this one.
         others_code = [read_hex(path / "creation.hex") for name, _, path in others if name in case.get("creates", {})]
