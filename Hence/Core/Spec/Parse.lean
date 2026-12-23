@@ -107,6 +107,7 @@ inductive Decl where
   deriving Repr, Inhabited
 
 structure Contract where
+  line : Nat
   name : String
   base : Option (String × List String) := none
   decls : List (Nat × Decl)
@@ -623,6 +624,8 @@ def declaration : P Decl := do
   | _ => error s!"unknown declaration {word}"
 
 def contract : P Contract := do
+  if ← sees "import" then error "imports come first"
+  let line ← here
   expect "contract"
   let name ← ident
   let base ← if ← accept "extends" then
@@ -630,7 +633,7 @@ def contract : P Contract := do
       let without ← if ← accept "except" then do expect "("; items ")" ident else pure []
       pure (some (b,without))
     else pure none
-  return ⟨name,base,← braces do return (← here, ← declaration)⟩
+  return ⟨line,name,base,← braces do return (← here, ← declaration)⟩
 
 private def contracts : Nat → P (List Contract)
   | 0 => error "too many contracts"

@@ -56,7 +56,7 @@ def slice_(steps, rng):
                 assert tokens[mine] == 0 and tokens[other] == hidden
                 tokens[mine], tokens[other] = hidden, 0
     print("exchange:", dict(ends))
-    assert min(ends[k] for k in ("succeeds", "refused", "second transfer fails")) > 0
+    return ends
 
 
 def historical(x, supply, a, rate, share, name, args):
@@ -260,7 +260,7 @@ def leave(steps, rng):
 def uniswap(steps, rng):
     base = "examples/core/uniswap/"
     market = load(base + "Exchange.hence")
-    factory, coin = load(base + "Exchange.hence", base + "Factory.hence"), load("examples/fixed/Token.hence")
+    factory, coin = load(base + "Factory.hence"), load("examples/fixed/Token.hence")
     ends, gaps = Counter(), {}
     for _ in range(max(1, steps // 40)):
         w = World()
@@ -323,7 +323,8 @@ def uniswap(steps, rng):
 if __name__ == "__main__":
     steps = int(sys.argv[1]) if len(sys.argv) > 1 else 800
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
-    slice_(steps, rng)
+    ends = slice_(steps, rng)
+    assert min(ends[k] for k in ("succeeds", "refused", "second transfer fails")) > 0, "a case never happened"
     three_pool(steps, rng)
     leave(steps, rng)
     uniswap(steps, rng)

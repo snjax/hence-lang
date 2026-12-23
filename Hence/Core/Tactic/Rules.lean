@@ -309,6 +309,23 @@ theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :
     have : i-(s+b)+(s+b) = i := by omega
     simp [*]
 
+theorem two_div {n k : Nat} (h : k ≤ n) : 2^n/2^k = 2^(n-k) := Nat.pow_div h (by decide)
+theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
+theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]
+
+theorem and_under {p q r : Prop} (h : p → q = r) : (p ∧ q) = (p ∧ r) :=
+  propext ⟨fun a => ⟨a.1,h a.1 ▸ a.2⟩,fun a => ⟨a.1,h a.1 ▸ a.2⟩⟩
+theorem and_under' {p q r : Prop} (h : q → p = r) : (p ∧ q) = (r ∧ q) :=
+  propext ⟨fun a => ⟨h a.2 ▸ a.1,a.2⟩,fun a => ⟨h a.2 ▸ a.1,a.2⟩⟩
+theorem or_under {p q r : Prop} (h : ¬p → q = r) : (p ∨ q) = (p ∨ r) := by
+  by_cases c : p
+  · simp [c]
+  · rw [h c]
+theorem ite_under {c : Prop} [Decidable c] {a a' b : Nat} (h : c → a = a') :
+    (if c then a else b) = if c then a' else b := by split <;> simp_all
+theorem ite_under' {c : Prop} [Decidable c] {a b b' : Nat} (h : ¬c → b = b') :
+    (if c then a else b) = if c then a else b' := by split <;> simp_all
+
 /-! ### Facts for the table of bounds -/
 
 theorem pred_hi {a n m : Nat} (h : a < n) (e : Nat.ble n (m+1) = true) : a ≤ m :=
@@ -357,5 +374,13 @@ theorem quotient_hi {a b c n k m : Nat} (h : a/b ≤ c) (hi : c ≤ n) (hb : b �
 
 theorem max_part {P : Nat → Prop} {x : Nat} (h : Math.IsMax P x) : P x ∧ ∀ y, P y → y ≤ x := h
 theorem min_part {P : Nat → Prop} {x : Nat} (h : Math.IsMin P x) : P x ∧ ∀ y, P y → x ≤ y := h
+
+attribute [word_simp] Math.Convex.Below Math.Convex.gap Math.Convex.slope Math.Poly.eval Math.Poly.deriv
+  Math.Convex.order Math.Octave.point List.getD_cons_zero List.getD_cons_succ List.getD_nil
+
+/-- A choice whose arms are written in the other order. -/
+@[word_simp] theorem xor_select' (p : Prop) [Decidable p] (u v : Nat) :
+    v ^^^ (flag p * (v ^^^ u)) = if p then u else v := by
+  rw [Nat.xor_comm v u]; exact xor_select p u v
 
 end Hence.Core.Tactic

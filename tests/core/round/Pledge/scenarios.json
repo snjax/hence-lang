@@ -1,0 +1,43 @@
+{
+  "accounts": ["bank", "alice", "bob"],
+  "tokens": {"gold": {"alice": 100, "bob": 10}, "coin": {"bank": 10000, "bob": 5000}},
+  "contracts": {"feed": [["price(address)", ["gold"], [30]]]},
+  "deploy": {"sender": "bank", "args": ["gold", "coin", "feed"]},
+  "histories": {
+    "the price falls": [
+      {"sender": "bank", "call": "fund(uint256)", "args": [5000], "return": [], "events": [["Funded", "bank", 5000]],
+       "views": [["available()", [], [5000]]]},
+      {"sender": "alice", "call": "pledge(uint256)", "args": [100], "return": [], "events": [["Pledged", "alice", 100]]},
+      {"sender": "alice", "call": "borrow(uint256)", "args": [1980], "return": [2000],
+       "events": [["Borrowed", "alice", 1980, 2000]],
+       "views": [["debtOf(address)", ["alice"], [2000]], ["available()", [], [3020]]],
+       "tokens": {"coin": {"alice": 1980, "this": 3020}}},
+      {"sender": "alice", "call": "borrow(uint256)", "args": [1], "error": ["NotCovered"]},
+      {"sender": "alice", "call": "release(uint256)", "args": [1], "error": ["NotCovered"]},
+      {"sender": "alice", "call": "release(uint256)", "args": [101], "error": []},
+      {"sender": "bob", "call": "seize(address)", "args": ["alice"], "error": ["StillCovered"]},
+      {"set": {"feed": [["price(address)", ["gold"], [29]]]},
+       "sender": "bob", "call": "seize(address)", "args": ["alice"], "return": [],
+       "events": [["Seized", "alice", "bob", 2000, 100]],
+       "views": [["debtOf(address)", ["alice"], [0]], ["pledgedOf(address)", ["alice"], [0]], ["available()", [], [5020]]],
+       "tokens": {"coin": {"bob": 3000, "this": 5020}, "gold": {"bob": 110, "this": 0}}}
+    ],
+    "repay until closing": [
+      {"sender": "bank", "call": "fund(uint256)", "args": [5000], "return": [], "events": [["Funded", "bank", 5000]]},
+      {"sender": "alice", "call": "pledge(uint256)", "args": [10], "return": [], "events": [["Pledged", "alice", 10]]},
+      {"sender": "alice", "call": "borrow(uint256)", "args": [100], "return": [101],
+       "events": [["Borrowed", "alice", 100, 101]]},
+      {"sender": "alice", "call": "repay(uint256)", "args": [101], "error": []},
+      {"sender": "alice", "call": "repay(uint256)", "args": [100], "return": [], "events": [["Repaid", "alice", 100]],
+       "views": [["debtOf(address)", ["alice"], [1]], ["available()", [], [5000]]]},
+      {"sender": "alice", "call": "release(uint256)", "args": [9], "return": [], "events": [["Released", "alice", 9]],
+       "tokens": {"gold": {"alice": 99, "this": 1}}},
+      {"time": 2591999, "sender": "alice", "call": "borrow(uint256)", "args": [1], "return": [2],
+       "events": [["Borrowed", "alice", 1, 2]]},
+      {"time": 1, "sender": "alice", "call": "borrow(uint256)", "args": [1], "error": ["Closed", 2002592000]},
+      {"sender": "bob", "call": "repay(uint256)", "args": [1], "error": []},
+      {"set": {"feed": []}, "sender": "bob", "call": "seize(address)", "args": ["alice"], "error": [],
+       "views": [["debtOf(address)", ["alice"], [3]], ["available()", [], [4999]]]}
+    ]
+  }
+}

@@ -12,9 +12,12 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
+# One job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
+CORE = {f"core-{row['id']}": row["ready"]
+        for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
-# Every push runs these. A release candidate runs all suites.
-PUSH = ("core-library", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+# Every push runs these and the ready Core milestones. A release candidate runs all suites.
+PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
 def stable(name, *cases):
@@ -24,13 +27,33 @@ def stable(name, *cases):
 
 # Each suite is one CI job and must pass from an empty Lake cache.
 SUITES = {
-    # Fails until every Core milestone is ready and passes.
-    "core": [(*PY, "untrusted/core_suite.py")],
+    **{name: [(*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
+    "core-gas": [
+        (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
+        (*PY, "bench/toolchain.py"),
+        (*PY, "bench/core_packages.py", "--build"),
+    ],
     # Finished parts of the Core engine that do not need its driver.
     "core-library": [
+        ANVIL,
         (*PY, "scripts/test_core_library.py"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreMath.lean"),
         (*PY, "scripts/test_core_math.py"),
+        (*PY, "bench/toolchain.py"),
+        (*PY, "untrusted/test_core_round.py", "--anvil"),
+        (*PY, "bench/test_core_packages.py"),
+    ],
+    # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
+    "core-backend": [
+        ANVIL,
+        ("lake", "build", "Hence.Core.Spec.Export", "Hence.Core.Spec.Reverts", "Hence.Core.Spec.Replay"),
+        (*PY, "tests/core/spec/test_spec.py"),
+        (*PY, "tests/core/spec/test_pools.py"),
+        (*PY, "tests/core/spec/test_replay.py"),
+        (*PY, "scripts/test_core_token.py"),
+        (*PY, "scripts/test_core_stock.py"),
+        (*PY, "scripts/test_core_random.py"),
+        (*PY, "scripts/test_core_pool.py"),
     ],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),

@@ -1,4 +1,6 @@
-// One market for every token. Read together with Exchange.hence.
+// One market for every token.
+import "Exchange.hence"
+
 contract Factory {
   relation market(address): address
   relation asset(address): address

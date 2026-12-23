@@ -62,12 +62,12 @@ private def Reason.json : Reason → Json
   | .text m => tag "text" [m]
   | .error name args => tag "error" [name,list Expr.json args]
 
-private def Trust.json : Trust → Json
+def Trust.json : Trust → Json
   | .abi => tag "abi" []
   | .assumed x => tag "assumed" [x]
   | .certified x => tag "certified" [x]
 
-private def Signature.json (s : Signature) : Json := .mkObj
+def Signature.json (s : Signature) : Json := .mkObj
   [("name",s.name),("signature",s.canonical),("inputs",list Slot.json s.inputs),
    ("outputs",list Slot.json s.outputs),("view",s.view),("payable",s.payable)]
 
@@ -125,10 +125,13 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
    ("receive",match p.receive with | some m => m.json | none => .null)]
 
-/-- For `hence explain`. The list can contain conditions that never occur. -/
-def Spec.revertsJson (p : Spec) : Lean.Json :=
-  let row : String × String × Nat → Lean.Json := fun (kind,condition,line) => .mkObj
-    [("kind",kind),("condition",condition),("line",if line == 0 then .null else Spec.nat line)]
+/-- For `hence explain`. The list can contain conditions that never occur. `place`
+    gives a line of the source. A file is named if it is not the main one. -/
+def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n => (none,n)) : Lean.Json :=
+  let row : String × String × Nat → Lean.Json := fun (kind,condition,line) =>
+    let (file,line) := if line == 0 then (none,0) else place line
+    .mkObj ([("kind",.str kind),("condition",.str condition),("line",if line == 0 then .null else Spec.nat line)] ++
+      (file.map fun f => ("file",Lean.Json.str f)).toList)
   Spec.list (fun (name,rs) => .mkObj [("signature",.str name),("reverts",Spec.list row
     ((rs.map fun r => (r.cause.kind,r.condition p,r.line)).eraseDups ++
       [("gas","less gas than the proved bound",0)]))]) p.reverts

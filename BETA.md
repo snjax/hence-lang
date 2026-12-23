@@ -31,7 +31,7 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | --- | --- | --- | --- |
 | `limits` | [Limits.hence](examples/auto/Limits.hence) | A local contract goes through the whole engine | Pending |
 | `token` | [Token.hence](examples/fixed/Token.hence), unchanged | Hashed allowances without a separation premise, no extra revert and lower gas than the indexed build | Pending |
-| `slice` | One 3pool `exchange` with two verified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Pending |
+| `slice` | [Exchange.hence](examples/core/Exchange.hence), one 3pool `exchange` with two verified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Pending |
 | `three-pool` | 3pool and its LP token | All methods, entirely in `.hence` | Pending |
 | `uniswap-v1` | Uniswap V1 exchange and factory | All methods, entirely in `.hence` | Pending |
 | `external` | One caller, three kinds of callee | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Draft |
@@ -39,19 +39,22 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `upgrade` | Two versions and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Draft |
 | `reentrancy` | A contract that permits a named reentry | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Draft |
 | `property` | One property, two implementations | The property is proved once and applies to both packages | Draft |
-| `gas` | The contracts above | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Draft |
+| `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Draft |
 
 A draft milestone still needs a specification and an owner. Its acceptance criteria, negative controls and missing test support are in the [milestone file](tests/core/milestones.json). The last six come from the [release criteria](TASK.md#release-criteria). Today the legacy profiles cover parts of them for specific examples: [library placement](scripts/test_placement.py), [migrations](scripts/test_bounded_upgrade.py), [published state](scripts/test_publication.py), [flash loans](scripts/test_land_flash.py), [properties](untrusted/property_pairs.py) and the `gas` suite.
 
 "Entirely in `.hence`" excludes Lean definitions of the protocol's mathematics. The historical ThreePool profile still has some, so its package does not satisfy the milestone.
 
-The suite checks each case as follows. It builds the package, moves it to another directory and verifies it again. Both reports must match, name the hashes of the actual files, list no premises, stay within the block gas limit and give exactly the expected kinds of revert. It then requires a rejection of each of these changes:
+The suite checks each case as follows. It builds the package, moves it to another directory and verifies it again. Both reports must match, name the hashes of the actual files, bind the exact bytes of every callee, list only the premises that the case expects, stay within the block gas limit and give exactly the expected kinds of revert. It then requires a rejection of each of these changes:
 
 * the whole runtime, one method or the constructor always reverts, hits an invalid opcode or, for the runtime, stops at once
 * the package comes from a source that also refuses one input value
 * the source changes, or an opcode changes in both images
-* a claimed gas bound is lower than the storage accesses it must pay for, or the block limit is lower than a stated bound
+* a claimed gas bound is lower than the storage accesses it must pay for, or the transaction gas limit leaves no room for a stated bound
+* the runtime ignores that an external call failed
 * the runtime differs from the installed code, or the hints are missing
+* a verified callee is missing, always reverts or does not match its source
+* a contract that the case creates always reverts or hits an invalid opcode
 
 An altered image keeps correct hashes in its hints, and the rejection must name an open condition in the altered method. A crash, an unsupported construct or a stale hash does not count as a rejection.
 
@@ -65,8 +68,9 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 | Suites | What they check |
 | --- | --- |
-| `core` | Every Core milestone and its negative controls. Fails while any milestone is pending |
-| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs |
+| `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. `core-gas` also [measures the token and Allocation](bench/core_packages.py) with exactly their certified gas |
+| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
+| `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
 | `stable-baseline`, `stable-view`, `stable-fees`, `stable-curve` | Proof, replay and execution of eight Stable variants, two per job |
@@ -76,7 +80,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
 
-A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the finished Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
+A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
 
 ```sh
 python3 -B untrusted/beta_ci.py summary

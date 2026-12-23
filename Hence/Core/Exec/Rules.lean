@@ -29,6 +29,9 @@ noncomputable def settle (vs : List Nat) (logs : List Log) : Commit → Flow
 
 variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → Flow}
 
+@[core_flow] theorem values_nil (ws : List Nat) : Abi.values [] ws = [] := by
+  unfold Abi.values; rfl
+
 @[core_flow] theorem pick_none {α : Type} (n z m : α) : pick none n z m = n := rfl
 @[core_flow] theorem pick_some {α : Type} (v : Nat) (n z m : α) :
     pick (some v) n z m = if v = 0 then z else m := by cases v <;> rfl
@@ -194,34 +197,6 @@ theorem update_post [Hash] {rows : List Row} {s : State} {us : List Update}
 section
 variable [H : Hash] (σ : Val) (a b : W)
 
-@[core_word] theorem lt_true : (W.bin .lt a b).den σ ≠ 0 ↔ a.den σ < b.den σ :=
-  (not_congr (flag_zero _)).trans Classical.not_not
-@[core_word] theorem lt_false : (W.bin .lt a b).den σ = 0 ↔ b.den σ ≤ a.den σ :=
-  (flag_zero _).trans Nat.not_lt
-@[core_word] theorem gt_true : (W.bin .gt a b).den σ ≠ 0 ↔ b.den σ < a.den σ :=
-  (not_congr (flag_zero _)).trans Classical.not_not
-@[core_word] theorem gt_false : (W.bin .gt a b).den σ = 0 ↔ a.den σ ≤ b.den σ :=
-  (flag_zero _).trans Nat.not_lt
-@[core_word] theorem eq_true : (W.bin .eq a b).den σ ≠ 0 ↔ a.den σ = b.den σ :=
-  (not_congr (flag_zero _)).trans Classical.not_not
-@[core_word] theorem eq_false : (W.bin .eq a b).den σ = 0 ↔ ¬ a.den σ = b.den σ := flag_zero _
-@[core_word] theorem iszero_true : (W.un .iszero a).den σ ≠ 0 ↔ a.den σ = 0 :=
-  (not_congr (flag_zero _)).trans Classical.not_not
-@[core_word] theorem iszero_false : (W.un .iszero a).den σ = 0 ↔ a.den σ ≠ 0 := flag_zero _
-@[core_word] theorem or_false : (W.bin .or a b).den σ = 0 ↔ a.den σ = 0 ∧ b.den σ = 0 := by
-  rw [W.den]; exact Nat.or_eq_zero_iff
-@[core_word] theorem or_true : (W.bin .or a b).den σ ≠ 0 ↔ a.den σ ≠ 0 ∨ b.den σ ≠ 0 := by
-  rw [ne_eq,or_false]; exact Decidable.not_and_iff_not_or_not
-@[core_word] theorem shr_false (n : Nat) (h : n < 256) :
-    (W.bin .shr (.lit n) a).den σ = 0 ↔ a.den σ < 2^n := by
-  rw [W.den,Bin.eval,W.den,Nat.mod_eq_of_lt (Nat.lt_trans h (by decide)),Nat.shiftRight_eq_div_pow,
-    Nat.div_eq_zero_iff]
-  have := Nat.two_pow_pos n
-  omega
-@[core_word] theorem shr_true (n : Nat) (h : n < 256) :
-    (W.bin .shr (.lit n) a).den σ ≠ 0 ↔ 2^n ≤ a.den σ := by
-  rw [ne_eq,shr_false σ a n h,Nat.not_lt]
-
 omit H in
 theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p ↔ q) (x y : α) :
     (if p then x else y) = if q then x else y := by
@@ -242,6 +217,21 @@ theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p �
     (W.bin .sub a b).den σ = (a.den σ + modulus - b.den σ) % modulus := rfl
 @[core_word] theorem mul_value : (W.bin .mul a b).den σ = (a.den σ * b.den σ) % modulus := rfl
 @[core_word] theorem div_value : (W.bin .div a b).den σ = a.den σ / b.den σ := rfl
+@[core_word] theorem mod_value :
+    (W.bin .mod a b).den σ = if b.den σ = 0 then 0 else a.den σ % b.den σ := rfl
+@[core_word] theorem and_value : (W.bin .and a b).den σ = a.den σ &&& b.den σ := rfl
+@[core_word] theorem or_value : (W.bin .or a b).den σ = a.den σ ||| b.den σ := rfl
+@[core_word] theorem xor_value : (W.bin .xor a b).den σ = a.den σ ^^^ b.den σ := rfl
+@[core_word] theorem shr_value : (W.bin .shr a b).den σ = b.den σ >>> a.den σ := rfl
+@[core_word] theorem shl_value : (W.bin .shl a b).den σ =
+    if a.den σ < 256 then (b.den σ <<< a.den σ) % modulus else 0 := rfl
+@[core_word] theorem not_value : (W.un .not a).den σ = modulus - 1 - a.den σ := rfl
+@[core_word] theorem mulmod_value (c : W) : (W.mulmod a b c).den σ =
+    if c.den σ = 0 then 0 else (a.den σ * b.den σ) % c.den σ := by rw [W.den]
+omit H in
+/-- A numeral, so that literals compute. -/
+@[core_word] theorem modulus_value : modulus =
+    115792089237316195423570985008687907853269984665640564039457584007913129639936 := by decide
 @[core_word] theorem ite_value (c : W) :
     (W.ite c a b).den σ = if c.den σ = 0 then b.den σ else a.den σ := by rw [W.den]
 @[core_word] theorem lit_value (n : Nat) : (W.lit n).den σ = n % modulus := by rw [W.den]
@@ -251,6 +241,9 @@ theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p �
 @[core_word] theorem value_value : W.value.den σ = σ.frame.value := by rw [W.den]
 @[core_word] theorem time_value : W.time.den σ = σ.base.ledger.state.timestamp.val := by rw [W.den]
 @[core_word] theorem size_value : (W.size .data).den σ = σ.frame.data.length := by rw [W.den]; rfl
+@[core_word] theorem code_size : (W.size .code).den σ = (σ.buf .code).length := by rw [W.den]
+@[core_word] theorem code_value (off : Nat) :
+    (W.word .code off).den σ = read 32 ((σ.buf .code).drop off) := by rw [W.den]
 @[core_word] theorem arg_value (off : Nat) :
     (W.word .data off).den σ = read 32 (σ.frame.data.drop off) := by rw [W.den]; rfl
 

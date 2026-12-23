@@ -1,0 +1,3 @@
+contract Delta {
+  external view quote(x: UInt, y: UInt) = y - (x / y)
+}

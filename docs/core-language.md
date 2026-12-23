@@ -46,7 +46,7 @@ contract Escrow {
 }
 ```
 
-A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. Comments start with `//`.
+Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
 
 ## Values
 
@@ -61,12 +61,14 @@ A file can hold several contracts. The last one is the contract being built. It 
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. `UInt@{uint256, uint256}` uses two words, the high one first, and `x: Side@int128` uses another ABI type.
 * If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants. For a field of type `uint256`, a change above the limit reverts.
+* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`.
+* `msg.sender`, `self` (this contract), `zero` (the zero address) and `block.timestamp` can be used in every method.
 * `const`, `function` and `enum` give names to values and formulas. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
 
 ## State
 
 * `state a, b: UInt` declares fields. All state is zero before the constructor runs.
-* `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(msg.sender)` names one.
+* `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(msg.sender)` names one. An address `a` is not a record, so write `Buyer(a).deposit`. A record can be used as an address without conversion.
 * `relation limit(Buyer, Buyer): UInt` stores a value for each pair. More keys are allowed, and `{ ... }` declares several fields.
 
 An `invariant` holds after the constructor and after every successful call:
@@ -76,13 +78,14 @@ An `invariant` holds after the constructor and after every successful call:
 | `invariant a + b <= 100` | A condition on the fields |
 | `invariant sum(Buyer.deposit) = held` | The total over all accounts |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
+| `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
 | `invariant nondecreasing(assets / shares)` | The exact fraction never falls |
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
 ## Methods
 
-All changes in a method happen at the same time, at the end. **Every expression reads the state from before the call**, even after an assignment. A failure undoes everything.
+All changes in a method happen at the same time, at the end. **Every expression reads the state from before the call**, even after an assignment. The only exception is a call with `during`, described [below](#calls-to-other-contracts). A failure undoes everything.
 
 | Statement | Meaning |
 | --- | --- |
@@ -91,9 +94,10 @@ All changes in a method happen at the same time, at the end. **Every expression 
 | `x = v`, `x += v`, `x -= v` | Change a field. Several credits and debits of one field add up. All debits together must be covered by the old value. An assignment excludes any other change of that field |
 | `if c { ... } else { ... }` | Choose a branch |
 | `each k in Side { ... }` | Repeat for every member of a finite set |
-| `emit Paid(a, n)`, `return v` | Log an event, return a value |
+| `let xs = each k in Side { ... return e }` | Compute one value for each member |
+| `emit Paid(a, n)`, `return v` | Log an event, return a value. `return (a, b)` returns several |
 
-`external name(...)` can change state and `external view name(...)` cannot. A short form is `external view total() = a + b`. `external payable name(...)` accepts ether, read as `msg.value`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method. `transition name(...)` is a part shared by several methods.
+`external name(...)` can change state and `external view name(...)` cannot. A short form is `external view total() = a + b`. `external payable name(...)` accepts ether, read as `msg.value`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method. `transition name(...)` is a part shared by several methods. Declare it before the methods that use it.
 
 ## Unknown values
 
@@ -115,20 +119,20 @@ contract Quotes {
 }
 ```
 
-* `let n = max ? { ... }` is the greatest number that satisfies the condition, and `min ?` the least. Here `side(10)` is 4. If there is no such number, as for a zero price, the call reverts.
+* `let n = max ? { ... }` is the greatest number that satisfies the condition, and `min ?` the least. Here `side(10)` is 4. If there is no such number, as for a zero price, the call reverts. State the condition without a rounded division where you can, such as `n * price <= budget` instead of `n <= budget / price`. The compiler solves this form directly.
 * `field = ?` is the only value that the invariants allow. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
 ## Calls to other contracts
 
-`call asset.transfer(to, n)` calls a method of an `interface`, and `value n` after it sends ether along. Mark methods that change nothing with `view`. The call reverts if the other contract reverts or returns malformed data. `require call` also needs the result `true`. With the return type `bool?`, empty return data counts as `true`, as for some older tokens.
+`call asset.transfer(to, n)` calls a method of an `interface`, and `value n` after it sends ether along. Mark methods that change nothing with `view`. The call reverts if the other contract reverts or returns malformed data, or if the address has no code. The compiler does not check for missing code yet. `require call` also needs the result `true`. With the return type `bool?`, empty return data counts as `true`, as for some older tokens.
 
 An `endpoint` says what is known about the other contract:
 
 * `endpoint Asset using ERC20`: only the ABI. The contract may do anything, including calling back.
 * `endpoint Asset using ERC20 assumed Name` and `certified Name`: a stated behavior or a verified package. The rules for these two forms are not final.
 
-While a call is running, every entry to your contract reverts, views included. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them.
+While a call is running, every entry to your contract reverts, views included. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
 
 `send(to, n)` pays ether. `self.balance` is the balance at entry, including `msg.value`.
 

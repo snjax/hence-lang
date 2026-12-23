@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 
@@ -16,18 +17,33 @@ import core_suite
 # Compiles a source to one block per method and accepts exactly those bytes.
 # FAULT selects one defect. ACCEPT = n accepts the input that should be the nth rejection.
 ENGINE = '''
+import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
 import sys
 
 FAULT, ACCEPT, STORE, METHODS = {fault!r}, {accept!r}, Path({store!r}), {methods!r}
-action, source, package, _, limit = sys.argv[1:]
-source, package, limit = Path(source).read_text(), Path(package), int(limit)
-NAMES = [name for name in METHODS if name != "constructor"]
+parser = argparse.ArgumentParser()
+parser.add_argument("action", choices=["build", "verify"])
+parser.add_argument("source", type=Path)
+parser.add_argument("package", type=Path)
+parser.add_argument("--block-gas-limit", type=int, required=True)
+parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[])
+parser.add_argument("--first", action="store_true")
+args = parser.parse_args()
+source, package, limit = args.source.read_text(), args.package, args.block_gas_limit
 GAS = 40_000_000 if FAULT == "expensive" else 50_000
-START, SIZE = 4, 16  # length of the dispatcher and of one method
+START, SIZE = 4, 20  # length of the dispatcher and of one method
 digest = lambda data: sha256(data).hexdigest()
+
+def values(source, key):
+    return [x.removeprefix(key + " ") for x in source.splitlines() if x.startswith(key + " ")]
+
+name, = values(source, "contract")
+KINDS = METHODS[name]
+NAMES = [m for m in KINDS if m != "constructor"]
+blind = False
 
 def finish(code, **data):
     if FAULT == "contradiction" and code == 3:
@@ -36,44 +52,68 @@ def finish(code, **data):
     raise SystemExit(code)
 
 def reject(reason, method=None):
-    count = int(STORE.read_text()) + 1 if STORE.exists() else 1
-    STORE.write_text(str(count))
+    global blind
+    if ACCEPT is not None and not blind:
+        count = int(STORE.read_text()) + 1 if STORE.exists() else 1
+        STORE.write_text(str(count))
+        blind = count == ACCEPT
+    if blind:
+        return
     if FAULT == "crash":
         raise SystemExit(1)
     if FAULT in ("unsupported", "hints"):
         reason = FAULT
     if FAULT == "wrong-method" and method in NAMES:
         method = NAMES[NAMES.index(method) - 1]
-    if count != ACCEPT:
-        finish(3, status="rejected", reason=reason,
-               open=[] if FAULT == "silent" else [dict(method=method, goal="implied by the source", line=1)])
+    finish(3, status="rejected", reason=reason,
+           open=[] if FAULT == "silent" else [dict(method=method, goal="implied by the source", line=1)])
 
-def compile(source):
-    """JUMPDEST, PUSH9 with a hash of the method's source line, then PUSH0 SLOAD OR SSTORE STOP."""
+def read(package):
+    return [bytes.fromhex((package / f).read_text().strip()[2:]) for f in ("creation.hex", "runtime.hex")]
+
+def compile(source, created):
+    """JUMPDEST, PUSH9 with a hash of the method's source line, PUSH0 SLOAD OR, a call or padding, SSTORE STOP."""
     runtime = bytes.fromhex("5f355000")
-    for name in NAMES:
-        line, = (x for x in source.splitlines() if x.startswith(name.split("(")[0] + ":"))
-        if FAULT == "drops-require":
-            line = line.replace("require n != 7, ", "")
-        runtime += bytes.fromhex("5b68") + sha256(line.encode()).digest()[:9] + bytes.fromhex("5f54175500")
+    for method, kinds in METHODS[values(source, "contract")[0]].items():
+        if method != "constructor":
+            line, = (x for x in source.splitlines() if x.startswith(method.split("(")[0] + ":"))
+            if FAULT == "drops-require":
+                line = line.replace("require n != 7, ", "")
+            runtime += bytes.fromhex("5b68") + sha256(line.encode()).digest()[:9] + bytes.fromhex(
+                "5f5417" + ("f1600057" if "external-call" in kinds else "5b5b5b5b") + "5500")
+    runtime += b"".join(created)
     return bytes.fromhex("6001600255") + runtime, runtime
 
+# Rebuild every callee from its source. The last one in the list may need the ones before it.
+known, bound = {{}}, []
+for path, folder in args.callee:
+    text = path.read_text()
+    contract, = values(text, "contract")
+    known[contract] = compile(text, [known[c][0] for c in values(text, "creates")])
+    images = read(folder)
+    bound.append(dict(contract=contract, sourceSha256=digest(text.encode()),
+                      creationSha256=digest(images[0]), runtimeSha256=digest(images[1])))
+    if tuple(images) != known[contract]:
+        reject("callee")
+missing = {{*values(source, "calls"), *values(source, "creates")}} - known.keys()
+if missing:
+    reject("callee")
 if "invariant" not in source:
     reject("condition")
-creation, runtime = compile(source)
-if action == "build":
+creation, runtime = compile(source, [known[c][0] for c in values(source, "creates") if c in known])
+if args.action == "build":
     package.mkdir()
     (package / "source.hence").write_text(source)
     (package / "creation.hex").write_text("0x" + creation.hex())
     (package / "runtime.hex").write_text("0x" + runtime.hex())
     (package / "abi.json").write_text("[]")
     image = lambda code: dict(size=len(code), sha256=digest(code))
-    (package / "hints.json").write_text(json.dumps(dict(runtime=image(runtime), creation=image(creation), methods=[
-        dict(signature=name, entry=START + SIZE * i, gas=dict(max=GAS, segments=[dict(gas=GAS)]))
-        for i, name in enumerate(NAMES)])))
+    calls = [dict(pc=START + SIZE * i + 14) for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
+    (package / "hints.json").write_text(json.dumps(dict(runtime=image(runtime), creation=image(creation), fail=0, calls=calls, methods=[
+        dict(signature=m, entry=START + SIZE * i, gas=dict(max=GAS, calls=0, paths=1)) for i, m in enumerate(NAMES)])))
 else:
     expected = creation, runtime
-    creation, runtime = (bytes.fromhex((package / f).read_text().strip()[2:]) for f in ("creation.hex", "runtime.hex"))
+    creation, runtime = read(package)
     hints = json.loads((package / "hints.json").read_text())
     if not hints:
         reject("hints")
@@ -83,30 +123,41 @@ else:
         reject("bytes")
     elif creation[:5] != expected[0][:5]:
         reject("condition", "constructor")
-    elif runtime != expected[1]:
+    elif runtime != expected[1] and not missing:
         first = next(i for i, (a, b) in enumerate(zip(runtime, expected[1])) if a != b)
-        reject("condition", None if first < START else NAMES[(first - START) // SIZE])
+        # The code of a created contract follows the methods. Blame the last one for it.
+        reject("condition", None if first < START else NAMES[min((first - START) // SIZE, len(NAMES) - 1)])
     for row in hints.get("methods", ()):
         if row["gas"]["max"] < GAS:
             reject("gas", row["signature"])
-if limit < GAS and FAULT != "expensive":
+if limit < GAS + 53_000 and FAULT != "expensive":
     reject("gas", NAMES[0])
-rows = [dict(signature=name, gas=GAS, reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]])
-        for name, kinds in METHODS.items()]
+rows = [dict(signature=m, gas=GAS, calls=0 if FAULT == "uncounted" else kinds.count("external-call"),
+             reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]])
+        for m, kinds in KINDS.items()]
 if FAULT == "extra-revert":
     rows[1]["reverts"].append(dict(kind="require", condition="registry is full", line=None))
-if FAULT == "moved" and action == "verify":
+if FAULT == "moved" and args.action == "verify":
     rows[1]["gas"] += 1
 if FAULT == "cheap":
     rows[1]["gas"] = 100
+premises = [dict(zip(("endpoint", "assumption"), x.split(": "))) for x in values(source, "assumes")]
+if FAULT == "premise":
+    premises.append(dict(endpoint="LP", assumption="separate keys"))
+if FAULT == "hidden-premise":
+    premises = premises[1:]
+if FAULT == "unbound":
+    bound = bound[1:]
 finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.verified",
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, constructor=rows[0], methods=rows[1:],
-       storage=dict(queries="q", bound="q^2 / 2^161"),
-       premises=["LP.Separate keys"] if FAULT == "premise" else [],
+       storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises,
        axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=[])
 '''
-SOURCE = "invariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
+SOURCE = "contract Sample\ninvariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
+COIN = "contract Coin\ninvariant sum = supply\nmove: balance -= amount\n"
+SHOP = "contract Shop\ncalls Coin\ncreates Sample\nassumes Oracle: price > 0\ninvariant open\nsell: pay\nopen: create\n"
+STALE = dict(name="other", expect="stale", replace=["invariant", "new invariant"])
 
 
 class Gate(unittest.TestCase):
@@ -115,7 +166,8 @@ class Gate(unittest.TestCase):
         self.enterContext(patch.object(core_suite, "ROOT", self.root))
         self.log = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         (self.root / ".work").mkdir()
-        (self.root / "Sample.hence").write_text(SOURCE)
+        for name, text in dict(Sample=SOURCE, Coin=COIN, Shop=SHOP).items():
+            (self.root / f"{name}.hence").write_text(text)
         self.case = dict(source="Sample.hence",
                          methods={"constructor": [], "spend(uint256)": ["debit"], "give(uint256)": []},
                          gasFloor={"comment": "storage", "spend(uint256)": 5000, "give(uint256)": 5000},
@@ -130,28 +182,111 @@ class Gate(unittest.TestCase):
     def engine(self, fault=None, accept=None):
         path, store = self.root / "engine.py", self.root / "store"
         store.unlink(missing_ok=True)
-        path.write_text(ENGINE.format(fault=fault, accept=accept, store=str(store), methods=self.case["methods"]))
+        methods = {Path(c["source"]).stem: c["methods"] for m in self.data["milestones"] for c in m["cases"]}
+        path.write_text(ENGINE.format(fault=fault, accept=accept, store=str(store), methods=methods))
         return sys.executable, "-B", str(path)
 
+    def add_shop(self):
+        """A contract that calls one verified contract, creates another and trusts a third."""
+        coin = dict(source="Coin.hence", methods={"constructor": [], "move(uint256)": ["debit"]},
+                    gasFloor={"move(uint256)": 5000}, opcodes=[],
+                    edits=[dict(name="credit", expect="stale", replace=["-=", "+="])])
+        shop = dict(source="Shop.hence", callees={"Coin": "Coin.hence", "Sample": "Sample.hence"},
+                    creates={"Sample": "open()"}, premises=[dict(endpoint="Oracle", assumption="price > 0")],
+                    methods={"constructor": [], "sell(uint256)": ["external-call"], "open()": []},
+                    gasFloor={"sell(uint256)": 5000}, opcodes=[],
+                    edits=[dict(name="give away", expect="stale", replace=["pay", "free"])])
+        self.data["milestones"].append(dict(id="shop", title="Shop", ready=True, cases=[coin, shop]))
+        return shop
+
+    def run_suite(self, fault=None, accept=None, **kwargs):
+        # One job keeps the order of the controls, which ACCEPT counts.
+        core_suite.run(self.data, driver=self.engine(fault, accept), **{"jobs": 1, **kwargs})
+
+    def rejected(self):
+        return re.findall(r"^Rejected '(.*)' \(", self.log.getvalue(), re.M)
+
     def test_honest_engine(self):
-        core_suite.run(self.data, driver=self.engine())
+        self.run_suite()
         self.assertEqual(list((self.root / ".work").iterdir()), [])
 
-    def test_every_control_must_be_rejected(self):
+    def every_control(self, expected, **kwargs):
         """Wrongly accept each control in turn."""
-        core_suite.run(self.data, driver=self.engine())
-        names = re.findall(r"^Rejected '(.*)' \(", self.log.getvalue(), re.M)
-        methods = "constructor", "spend(uint256)", "give(uint256)"
-        self.assertEqual(sorted(names), sorted([
-            "credit", "refuse 7", "no invariant", "SSTORE replaced by TSTORE", "OR replaced by XOR",
-            "runtime only stops", "runtime only reverts", "runtime only is invalid",
-            *(f"{m} {word}" for m in methods for word in ("reverts", "is invalid")),
-            *(f"{m} claims too little gas" for m in methods[1:]),
-            "block gas limit below a stated bound", "runtime differs from the installed code", "missing hints"]))
+        self.run_suite(accept=0, **kwargs)
+        names = self.rejected()
+        self.assertEqual(sorted(names), sorted(expected))
         for i, name in enumerate(names, 1):
             with self.subTest(name), self.assertRaises(core_suite.Failure) as failure:
-                core_suite.run(self.data, driver=self.engine(accept=i))
+                self.run_suite(accept=i, **kwargs)
             self.assertEqual(str(failure.exception), f"negative control '{name}' was accepted")
+
+    def common(self, *methods):
+        return ["runtime only stops", "runtime only reverts", "runtime only is invalid",
+                *(f"{m} {word}" for m in methods for word in ("reverts", "is invalid")),
+                "gas limit below a stated bound", "runtime differs from the installed code", "missing hints"]
+
+    def test_every_control_must_be_rejected(self):
+        methods = "constructor", "spend(uint256)", "give(uint256)"
+        self.every_control([
+            *self.common(*methods), "credit", "refuse 7", "no invariant", "SSTORE replaced by TSTORE",
+            "OR replaced by XOR", *(f"{m} claims too little gas" for m in methods[1:])])
+
+    def test_every_callee_control_must_be_rejected(self):
+        self.add_shop()
+        self.data["milestones"][-1]["cases"].reverse()
+        # Leave out the controls of Coin, a case of its own.
+        with patch.object(core_suite, "run_case", side_effect=lambda case, *args, run=core_suite.run_case:
+                          case["source"] == "Shop.hence" and run(case, *args)):
+            self.every_control([
+                *self.common("constructor", "sell(uint256)", "open()"), "give away", "sell(uint256) claims too little gas",
+                "failed call 1 is ignored",
+                *(f"created Sample {word}" for word in ("reverts", "is invalid")),
+                *(f"callee {name} {fault}" for name in ("Coin", "Sample")
+                  for fault in ("is missing", "reverts", "differs from its source"))], only="shop")
+
+    def test_parallel_controls(self):
+        self.add_shop()
+        self.run_suite()
+        names = self.rejected()
+        self.log.seek(0)
+        self.log.truncate()
+        self.run_suite(jobs=4)
+        self.assertCountEqual(self.rejected(), names)
+        # The failure of one control must stop the gate, also between others that pass.
+        with self.assertRaisesRegex(core_suite.Failure, "without an open condition"):
+            self.run_suite("wrong-method", jobs=4)
+
+        started = []
+
+        def task(n):
+            started.append(n)
+            if n == 1:
+                raise core_suite.Failure("second")
+            time.sleep(0.01)
+
+        with self.assertRaisesRegex(core_suite.Failure, "second"):
+            core_suite.parallel([lambda n=n: task(n) for n in range(200)], 1)
+        self.assertLess(len(started), 200)
+
+    def test_one_milestone(self):
+        self.add_shop()
+        self.data["milestones"][0]["ready"] = False
+        self.run_suite(only="shop")
+        self.assertNotIn("refuse 7", self.rejected())
+        for name, message in (("sample", "gate stays closed"), ("absent", "unknown milestone")):
+            with self.assertRaisesRegex(core_suite.Failure, message):
+                self.run_suite(only=name)
+
+    def test_callees_and_premises(self):
+        shop = self.add_shop()
+        for fault, message in {"premise": "has the premises", "hidden-premise": "has the premises",
+                               "unbound": "binds different callees", "no-calls": "no check of an external call",
+                               "uncounted": "does not count its calls"}.items():
+            with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
+                self.run_suite(fault, only="shop")
+        shop["creates"] = {"Coin": "open()"}
+        with self.assertRaisesRegex(core_suite.Failure, "creation code of Coin"):
+            self.run_suite(only="shop")
 
     def test_faulty_engines(self):
         for fault, message in {
@@ -159,18 +294,18 @@ class Gate(unittest.TestCase):
             "unsupported": "before its fault was checked", "hints": "before its fault was checked",
             "silent": "without an open condition", "wrong-method": "without an open condition",
             "drops-require": "did not change the code", "expensive": "no gas bound", "cheap": "storage alone costs",
-            "extra-revert": "reverts for", "moved": "reports differ", "premise": "open premises",
+            "extra-revert": "reverts for", "moved": "reports differ", "premise": "has the premises",
             "axiom": "unexpected axioms",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
-                core_suite.run(self.data, driver=self.engine(fault))
+                self.run_suite(fault)
 
     def test_gas_target(self):
         self.case["gasBelow"] = {"comment": "baseline", "spend(uint256)": 50_001}
-        core_suite.run(self.data, driver=self.engine())
+        self.run_suite()
         self.case["gasBelow"]["spend(uint256)"] = 50_000
         with self.assertRaisesRegex(core_suite.Failure, "the target is below 50000"):
-            core_suite.run(self.data, driver=self.engine())
+            self.run_suite()
 
     def test_missing_engine(self):
         with self.assertRaisesRegex(core_suite.Failure, "ended with an error"):
@@ -179,8 +314,8 @@ class Gate(unittest.TestCase):
     def test_pending_milestone_blocks_release(self):
         self.data["milestones"].append(dict(id="later", title="Later", ready=False, cases=[]))
         with self.assertRaisesRegex(core_suite.Failure, "gate stays closed"):
-            core_suite.run(self.data, driver=self.engine())
-        core_suite.run(self.data, ready_only=True, driver=self.engine())
+            self.run_suite()
+        self.run_suite(ready_only=True)
 
     def test_manifest(self):
         path = self.root / "milestones.json"
@@ -204,6 +339,10 @@ class Gate(unittest.TestCase):
                        lambda m, c: c["edits"][1].update(method="absent()"),
                        lambda m, c: c["edits"][0].update(replace=["absent", "other"]),
                        lambda m, c: c["edits"][0].update(replace=["amount", "amount"]),
+                       lambda m, c: m["cases"].append(c), lambda m, c: c.update(callees={"Coin": "Coin.hence"}),
+                       lambda m, c: c.update(callees={"Sample": "Sample.hence"}),
+                       lambda m, c: c.update(creates={"Coin": "give(uint256)"}),
+                       lambda m, c: c.update(premises=[{"endpoint": "Oracle"}]),
                        lambda m, c: c.update(opcodes=[["OR", "OR"]])):
             with self.assertRaises(core_suite.Failure):
                 check(change)
@@ -232,8 +371,12 @@ class Repository(unittest.TestCase):
                           "upgrade", "reentrancy", "property", "gas"])
         self.assertEqual(data["blockGasLimit"], 2**24)
 
-    def test_release_runs_the_strict_mode(self):
-        self.assertEqual(beta_ci.SUITES["core"], [(*beta_ci.PY, "untrusted/core_suite.py")])
+    def test_a_release_runs_every_milestone(self):
+        jobs = {name: commands[:1] for name, commands in beta_ci.SUITES.items() if name in beta_ci.CORE}
+        self.assertEqual(jobs, {f"core-{row['id']}": [(*beta_ci.PY, "untrusted/core_suite.py", "--milestone", row["id"])]
+                                for row in core_suite.load()["milestones"]})
+        ready = {name for name, done in beta_ci.CORE.items() if done}
+        self.assertEqual(ready, beta_ci.CORE.keys() & set(beta_ci.jobs(False)["checks"]))
 
 
 if __name__ == "__main__":

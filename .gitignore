@@ -3,6 +3,7 @@
 *.olean*
 *.ilean
 *.ir
+!/tests/core/*.ir
 *.trace
 __pycache__/
 /dist/

@@ -2,8 +2,8 @@ import Hence.Core.Spec.Syntax
 
 /-!
 What the resolver guarantees about its result: every variable is bound, every
-list of values has the length of its declaration, and a block that hands over
-values does so on every path. `Spec.parse` tests it again, so theorems about
+list of values has the length of its declaration, a block that hands over
+values does so on every path, and a view changes nothing. `Spec.parse` tests it again, so theorems about
 parsed sources do not depend on the resolver.
 -/
 namespace Hence.Core.Spec
@@ -73,9 +73,21 @@ def Body.formed (p : Spec) (n r : Nat) : Body → Bool
   | .inline _ _ _ args body rest => scopedAll n args && body.formed p args.length body.width &&
       (body.width == 0 || !body.falls) && rest.formed p (n + body.width) r
 
+/-- Nothing in the block can change a state, a log or a balance. -/
+def Step.quiet : Step → Bool
+  | .bind _ | .choose .. | .require .. => true
+  | .call _ sig _ value _ during => sig.view && value == .lit 0 && during.isEmpty
+  | .write .. | .emit .. | .send .. | .create .. => false
+
+def Body.quiet : Body → Bool
+  | .stop | .ret _ => true
+  | .step _ _ s rest => s.quiet && rest.quiet
+  | .branch _ _ yes no rest => yes.quiet && no.quiet && rest.quiet
+  | .inline _ _ _ _ body rest => body.quiet && rest.quiet
+
 def Method.formed (p : Spec) (m : Method) : Bool :=
   m.body.formed p (flat m.inputs).length (flat m.outputs).length &&
-    ((flat m.outputs).length == 0 || !m.body.falls)
+    ((flat m.outputs).length == 0 || !m.body.falls) && (!m.view || m.body.quiet)
 
 end Spec
 

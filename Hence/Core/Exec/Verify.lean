@@ -1,0 +1,321 @@
+import Hence.Core.Exec.Tactic
+
+/-! Commands of a generated certificate. Everything computed here is only a
+proposal: the resulting theorem mentions the approved source, the candidate
+bytes and the layout, and nothing else has to be believed. -/
+namespace Hence.Core.Verify
+open Lean Meta Elab Command Term
+
+initialize registerTraceClass `Hence.core
+
+/-- Only paths whose label contains this text are tried. For debugging: a run
+with a filter never ends in a certificate. -/
+register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
+
+/-- For controls, which need only one reason to refuse a package. -/
+register_option hence.core.first : Bool := {defValue := false, descr := "stop at the first open condition"}
+
+unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
+
+@[implemented_by evalUnsafe]
+opaque evalAs (α : Type) (type value : Expr) : MetaM α
+
+/-- Adds a declaration that the kernel has accepted. By default Lean checks
+declarations later and turns a rejected theorem into an axiom of the same
+statement, which would leave a certificate that proves nothing. -/
+private def admit (decl : Declaration) (compile := false) : MetaM Unit := do
+  let env ← getEnv
+  try
+    withOptions (Elab.async.set · false) <| if compile then addAndCompile decl else addDecl decl
+  catch e => setEnv env; throw e
+
+private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
+  let type ← instantiateMVars type
+  let value ← instantiateMVars value
+  if type.hasMVar || value.hasMVar then throwError "the proof of {name} has holes"
+  if value.hasSyntheticSorry || value.hasSorry then throwError "open"
+  admit (.thmDecl {name, levelParams := [], type, value})
+
+def define (name : Name) (type value : Expr) : MetaM Expr := do
+  admit (compile := true) (.defnDecl {
+    name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
+  enableRealizationsForConst name
+  return .const name []
+
+def parses (source : String) (p : Core.Spec) : Bool :=
+  match Spec.parse source with
+  | .ok q => decide (q = p)
+  | .error _ => false
+
+theorem parses_ok {source : String} {p : Core.Spec} (h : parses source p = true) :
+    Spec.parse source = .ok p := by
+  unfold parses at h
+  split at h
+  · next e => rw [e,of_decide_eq_true h]
+  · cases h
+
+/-- `core_spec p := source` parses an approved source and states that it did. -/
+elab "core_spec " name:ident " := " source:ident : command => do
+  let full := (← getCurrNamespace) ++ name.getId
+  liftTermElabM do
+    let src ← realizeGlobalConstNoOverloadWithInfo source
+    let text ← evalAs String (.const ``String []) (.const src [])
+    match Spec.parse text with
+    | .error e => throwErrorAt source "the specification does not parse: {e}"
+    | .ok p => discard <| define full (.const ``Core.Spec []) (toExpr p)
+  let parsed := mkIdent (name.getId ++ `parsed)
+  elabCommand (← `(theorem $parsed : Spec.parse $source = .ok $name :=
+    Verify.parses_ok (by native_decide)))
+
+private def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := do
+  let value ← withSynthesize <| elabTermEnsuringType tac type
+  theorem_ name type value
+
+/-- Assumptions of a certificate: the logic, and evaluations by compiled code
+that are part of the same certificate. -/
+def audit (root : Name) : MetaM Unit := do
+  let some (.thmInfo _) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
+  for a in ← collectAxioms root do
+    if [``propext,``Classical.choice,``Quot.sound].contains a then continue
+    -- names like `x._native.native_decide.ax_1`, whose statement was evaluated
+    if a.components.contains `_native && a.components.contains `native_decide then continue
+    throwError "{root} assumes {a}"
+
+/-- Proves a statement by one run of the prover. -/
+private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
+  let goal ← mkFreshExprSyntheticOpaqueMVar type
+  let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
+  unless rest.isEmpty do throwError "open"
+  theorem_ name type goal
+
+private def kindName : Exec.Kind → String
+  | .returned => "success"
+  | .reverted => "revert"
+  | .fault => "exception"
+
+/-- Something that the certificate still owes. -/
+structure Debt where
+  /-- `condition`, `gas`, `layout` or `unsupported`. -/
+  reason : String
+  method : Option String
+  path : String
+  pc : Nat
+  goal : String
+  assumptions : List String := []
+
+def Debt.json (d : Debt) : Json := Json.mkObj [("reason",d.reason),
+  ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
+  ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
+
+/-- One certificate in the making. -/
+private structure Session where
+  root : Name
+  /-- Where problems are shown. -/
+  ref : Syntax
+  package : Expr
+  spec : Expr
+  P : Package
+  debts : IO.Ref (Array Debt)
+
+private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
+  s.debts.modify (·.push d)
+  logErrorAt s.ref report
+  logInfoAt s.ref m!"hence-open {d.json.compress}"
+  if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
+
+private def Session.open_ (name : Name) (ref : Syntax) (package : Name) : MetaM Session := do
+  let E := Expr.const package []
+  let P ← evalAs Package (.const ``Package []) E
+  let spec ← mkAppM ``Package.spec #[E]
+  -- the parts of a specification that conditions mention
+  for (n,proj,lit) in [(`events,Expr.const ``Spec.events [],toExpr P.spec.events),
+      (`errors,Expr.const ``Spec.errors [],toExpr P.spec.errors),
+      (`tables,Expr.const ``Spec.tables [],toExpr P.spec.tables),
+      (`invariants,Expr.const ``Spec.invariants [],toExpr P.spec.invariants),
+      (`creation,Expr.const ``Spec.creation [],toExpr P.spec.creation)] do
+    theorem_ (name ++ n) (← mkEq (mkApp proj spec) lit) (← mkEqRefl lit)
+    let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
+    addSimpTheorem ext (name ++ n) true false .local 1000
+  return {root := name, ref, package := E, spec, P, debts := ← IO.mkRef #[]}
+
+/-- A theorem `flow = …` with the cases of a method written out. `call` gives
+the arguments found by a valuation. -/
+private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
+    (call : Expr → Expr) : TermElabM Unit := do
+  withLocalDecl `inst .instImplicit (.const ``EVM.Hash []) fun inst =>
+  withLocalDeclD `σ (.const ``Exec.Val []) fun σ =>
+  withLocalDeclD `s (.const ``Spec.State []) fun st => do
+    let c ← mkAppM ``ctx #[← mkAppM ``Exec.Val.base #[σ],← mkAppM ``Exec.Val.frame #[σ]]
+    let lhs := mkAppN (.const ``Spec.Method.flow []) #[s.spec,toExpr first,m,st,c,call σ]
+    let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
+    let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
+    let id := mkIdent (`_root_ ++ method)
+    let (left,_) ← Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
+    unless left.isEmpty do throwError "{method}: the specification has no normal form"
+    let normal ← instantiateMVars rhs
+    theorem_ name (← mkForallFVars #[inst,σ,st] (← mkEq lhs normal))
+      (← mkLambdaFVars #[inst,σ,st] (← instantiateMVars goal))
+
+/-- Proves the conditions of the paths of one entry. Returns the paths and the
+names of the proofs. -/
+private def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
+    (leaves : List Exec.Leaf) (claim : Nat) (extra : Nat)
+    (goal : Name → Name → Exec.Leaf → TermElabM (Expr × (MVarId → Tactic.TacticM Unit))) :
+    TermElabM (Expr × Array Name) := do
+  let filter := hence.core.only.get (← getOptions)
+  let mut entries : Array Expr := #[]
+  let mut names : Array Name := #[]
+  for (l,j) in leaves.zipIdx do
+    let at_ := s!"{label}, {kindName l.kind} at pc {l.state.pc}"
+    let debt : Debt := {reason := "condition", method, path := s!"{kindName l.kind} {index}.{j}", pc := l.state.pc, goal := ""}
+    unless l.plain do
+      -- the specification of a contract without calls mentions neither
+      s.owe {debt with goal := "the path makes no call and writes no transient storage"}
+        m!"{at_}: calls and transient storage are not supported yet"
+    let need := max l.state.need (l.state.cost + extra)
+    unless need ≤ claim do
+      s.owe {debt with reason := "gas", goal := s!"{need} ≤ {claim}"}
+        m!"{at_}: needs {need} gas, but {claim} is claimed"
+    match l.lower s.P with
+    | .error e => s.owe {debt with reason := "layout", goal := e} m!"{at_}: {e}"
+    | .ok low =>
+      let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
+      let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
+      let tables ← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low)
+      entries := entries.push (← mkAppM ``Prod.mk #[leaf,tables])
+      names := names.push (tag "path")
+      unless filter.isEmpty || (at_.splitOn filter).length > 1 do
+        s.debts.modify (·.push {debt with goal := "skipped"})
+        continue
+      let start ← IO.monoMsNow
+      let saved ← getEnv
+      try
+        let (type,run) ← goal (tag "leaf") (tag "tables") l
+        solve (tag "path") type run
+      catch e =>
+        setEnv saved
+        let text ← e.toMessageData.toString
+        s.owe {debt with goal := text} m!"{at_}: open condition{indentD e.toMessageData}"
+      trace[Hence.core] "{at_}: {(← IO.monoMsNow) - start} ms"
+  let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Lowered []]) entries.toList
+  return (list,names)
+
+/-- `∀ x ∈ list, …` from one proof per element. -/
+private def each (ns : Array Term) : TermElabM Term := do
+  let done ← `(fun _ h => nomatch h)
+  ns.foldrM (init := done) fun n rest => `(List.forall_mem_cons.mpr ⟨$n,$rest⟩)
+
+private def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
+
+def fuel : Nat := 1000000
+
+private def Session.settle (s : Session) : MetaM Unit := do
+  let n := (← s.debts.get).size
+  if n > 0 then throwErrorAt s.ref "{n} open conditions"
+
+/-- Proves `P.Runtime`. -/
+private def Session.runtime (s : Session) (name : Name) : TermElabM Unit := do
+  let ways := (Exec.ways s.P.spec).zipIdx
+  let mut parts : Array Expr := .replicate ways.length default
+  let mut proofs : Array Term := .replicate ways.length default
+  -- Methods first. Other calldata can run into a faulty method, which should be named.
+  for (w,i) in ways.drop 2 ++ ways.take 2 do
+    let method := s.root ++ (`method).appendIndexAfter i
+    let flow := s.root ++ (`flow).appendIndexAfter i
+    let ((label,sig,way) : String × Option String × Expr) ← match w with
+      | .brief => pure ("calldata without a selector",none,.const ``Exec.Way.brief [])
+      | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
+      | .method m => do
+        let E ← define method (.const ``Spec.Method []) (toExpr m)
+        s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
+        pure (m.canonical,some m.canonical,mkApp (.const ``Exec.Way.method []) E)
+    match Exec.exec (Exec.Code.ofBytes s.P.runtime) fuel (w.route s.P.spec).start with
+    | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
+    | .ok leaves =>
+      let (part,names) ← s.paths i label sig leaves (w.claim s.P) 0 fun leaf low l => do
+        let type := mkAppN (.const ``Exec.Condition []) #[s.package,way,.const leaf [],.const low []]
+        return (type,match w with
+          | .method m => path {
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              flow := flow, kind := l.kind, inputs := m.inputs}
+          | _ => idle leaf)
+      parts := parts.set! i part
+      proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
+  s.settle
+  let table ← define (name ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
+    (← mkListLit (.const ``Exec.Part []) parts.toList)
+  prove (name ++ `checked) (← mkEq (← mkAppM ``Package.check #[s.package,mkNatLit fuel,table])
+    (.const ``Bool.true [])) (← `(by native_decide))
+  prove name (mkApp (.const ``Package.Runtime []) s.package)
+    (← `(Package.check_sound $(global (name ++ `checked)) $(← each proofs)))
+
+/-- Proves `P.Built init need`. -/
+private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
+    TermElabM Unit := do
+  let method := s.root ++ `constructor
+  let flow := s.root ++ `constructor_flow
+  discard <| define method (.const ``Spec.Method []) (toExpr s.P.spec.creation)
+  s.cases flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
+  match Exec.exec (Exec.Code.ofBytes code) fuel {} with
+  | .error e =>
+    s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
+    s.settle
+  | .ok leaves =>
+    let deposit := EVM.Deployment.deposit s.P.runtime
+    let (part,names) ← s.paths 1000 "constructor" (some "constructor") leaves need deposit
+      fun leaf low l => do
+        if l.kind == .returned && !l.carries s.P code then
+          throwError "the constructor does not return the runtime"
+        let type := mkAppN (.const ``Exec.Founding []) #[s.package,mkNatLit code.length,.const leaf [],.const low []]
+        return (type,founding {
+          package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+          flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
+          start := code.length})
+    s.settle
+    let part ← define (name ++ `part) (.const ``Exec.Part []) part
+    prove (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
+      mkNatLit code.length,mkNatLit need,mkNatLit fuel,part]) (.const ``Bool.true [])) (← `(by native_decide))
+    prove name (← mkAppM ``Package.Built #[s.package,.const init [],mkNatLit need])
+      (← `(Package.checkInit_sound $(global (name ++ `checked))
+        $(← each (names.map fun n => ⟨global n⟩))))
+
+/-- `core_runtime c for p` proves `c : p.Runtime`. Every path that stays open is
+reported with its method, program counter and assumptions. -/
+elab "core_runtime " name:ident " for " pkg:ident : command => liftTermElabM do
+  let root := (← getCurrNamespace) ++ name.getId
+  let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg)
+  s.runtime root
+  audit root
+
+/-- `core_certificate c for p from init within need` proves the final guarantee
+`c : p.Guarantee init need` of a package without external calls. -/
+elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " within " need:num : command =>
+  liftTermElabM do
+    let root := (← getCurrNamespace) ++ name.getId
+    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg)
+    let init ← realizeGlobalConstNoOverloadWithInfo init
+    let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
+    let need := need.getNat
+    unless decide (s.P.Affordable code need) do
+      s.owe {reason := "gas", method := none, path := "", pc := 0, goal := "the claims fit a transaction"}
+        m!"a claimed gas bound does not fit the limit of {s.P.block}"
+    -- both halves report before one of them stops
+    try s.creation (root ++ `built) init code need catch e =>
+      if hence.core.first.get (← getOptions) then throw e else logException e
+    s.runtime (root ++ `runtime)
+    s.settle
+    prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
+      (← `(by native_decide))
+    prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
+      (← `(by native_decide))
+    prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
+      (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
+        Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
+        $(global (root ++ `wire)),by native_decide⟩))
+    audit root
+
+/-- `core_audit c` fails when `c` rests on anything that was not proved. -/
+elab "core_audit " name:ident : command => liftTermElabM do
+  audit (← realizeGlobalConstNoOverloadWithInfo name)
+
+end Hence.Core.Verify
