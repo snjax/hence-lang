@@ -59,7 +59,29 @@ def check (state : Run) (name : String) (args : List Nat) (success : Bool)
         throw <| IO.userError s!"child attribution for {label}"
     | _ => unless o.exit == .exception && o.gasLeft == 0 do throw <| IO.userError label
 
+-- A proof for each reader must produce a forecast before it checks the
+-- actual paid receipt. This test deliberately has no forecast premise.
+open JournalReplay.Participants in
+example {rate : DSL.Fixed.Header → Nat} {k : State} {target}
+    (cert : Budgets rate owner k remoteRows (owner.val ∈ who) target)
+    {d} (row : d ∈ pick methods remoteRows) {i}
+    (accepted : NextResolved.envelope owner k d i 0) :
+    ∃ r, target i = some r ∧ ReadForecast.ReceiptsAt ThreePool.storage rate k i r := by
+  obtain ⟨r,hit⟩ := cert.total (by decide) d row i accepted
+  exact ⟨r,hit,cert.replay i r hit⟩
+
+def rolesMatch : IO Unit := do
+  let some txs := ProjectReplay.materialize images creates | throw <| IO.userError "creates"
+  let trace := ProjectReplay.withFunds [(user,10^9),(stranger,10^9)] txs
+  let check := ThreePool.MoveFrames.separated images.tail trace
+  unless check lp books do throw <| IO.userError "lost constructor bindings"
+  -- All three assets have identical bytecode. Distinct addresses alone
+  -- would also accept these wrong role assignments.
+  if check lp books.reverse || check lp books.tail || check stranger books ||
+      check lp (books ++ books) then throw <| IO.userError "accepted the wrong peer roles"
+
 def test : IO Unit := do
+  rolesMatch
   let some (_,k) := deployed | throw <| IO.userError "deploy"
   let .done pool := DSL.ThreePool.init.init ⟨user.val,owner.val,1700000000⟩ args
     | throw <| IO.userError "model"

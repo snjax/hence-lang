@@ -244,6 +244,8 @@ def main():
                      "Hence.ThreePool.MoveBudgets",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.Token.Image",
                      "Hence.CurveLP.Code", "Hence.CurveLP.Replay")
+    for source in ("tests/StrictReads.lean", "tests/CoinTotal.lean", "tests/ReadSupply.lean"):
+        lake_build.run(ROOT, "env", "lean", "--trust=0", source, check=True)
     with TemporaryDirectory(dir=work) as tmp:
         # Share the paid deployment fixture without modifying the Lake cache.
         fixture = Path(tmp) / "tests/ThreePoolForecast.olean"
