@@ -1,0 +1,26 @@
+// VERIFIED
+// The contract's own address is one number, whether an argument or an answer is compared with it.
+contract NotSelf {
+  interface Registry { view place(item: address): address }
+  endpoint Book using Registry
+  state book: Book
+  state kept: UInt
+
+  constructor(b: address) {
+    require b != zero
+    book = b
+  }
+
+  external other(to: address, n: UInt) {
+    require to != self && to != caller
+    kept = n
+    return n
+  }
+
+  external listed(item: address, n: UInt) {
+    let found = call book.place(item)
+    require found == self
+    kept = n
+    return n
+  }
+}
