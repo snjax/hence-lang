@@ -60,6 +60,8 @@ def main():
     if (good != "ok 5005 4000 7 0 4001 3000 1999 1998 1 2" or
             changed != good.replace("5005", "5004") or any(not s.startswith("error ") for s in bad)):
         raise ValueError(f"Unexpected preflight result: {good}, {changed}, {bad}")
+    # source_plans builds the parser only. This test also imports the bytecode proof.
+    flash.fixed.run(flash.ROOT, "build", "Hence.Flash.Tail")
     flash.fixed.run(flash.ROOT, "env", "lean", "tests/FlashSource.lean")
     kernel(raw, changes[:4] + [edited])
     print("The kernel distinguished the read policy, callback, both methods and scenario changes.")

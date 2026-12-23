@@ -12,8 +12,20 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
-INSTALLED = {"protocols", "holdouts", "properties"}
+INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
+# Every push runs these. A release candidate runs all suites.
+PUSH = ("compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+
+
+def stable(name, *cases):
+    """Prove, replay and execute some of the eight Stable variants in their own cache."""
+    return [ANVIL, (*PY, "scripts/beta_pools.py", "--full", "--out", f".work/beta-full/{name}", "--only", *cases)]
+
+
+# Each suite is one CI job and must pass from an empty Lake cache.
 SUITES = {
+    # Fails until every Core milestone is ready and passes.
+    "core": [(*PY, "untrusted/core_suite.py")],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),
         (*PY, "scripts/check_alpha_closure.py"),
@@ -47,9 +59,9 @@ SUITES = {
         (*PY, "scripts/test_static_deployment.py", "--anvil", "--linked"),
         (*PY, "scripts/test_static_deployment.py", "--anvil", "--readers"),
         (*PY, "scripts/test_static_deployment.py", "--anvil", "--funded"),
-        (*PY, "scripts/test_partial_arithmetic.py", "--anvil"),
-        (*PY, "scripts/test_source_book.py"),
-        (*PY, "scripts/test_book_history.py", "--linked"),
+    ],
+    "cancun-market": [
+        ANVIL,
         (*PY, "scripts/test_factory_start.py"),
         (*PY, "scripts/test_factory_series.py"),
         (*PY, "scripts/test_market_factory_history.py"),
@@ -57,6 +69,12 @@ SUITES = {
         (*PY, "scripts/test_market_input_limit.py", "--anvil"),
         # Replay one specialized package with both sale guards changed.
         (*PY, "scripts/test_market_sale_limit.py", "--anvil", "--model"),
+    ],
+    "cancun-programs": [
+        ANVIL,
+        (*PY, "scripts/test_partial_arithmetic.py", "--anvil"),
+        (*PY, "scripts/test_source_book.py"),
+        (*PY, "scripts/test_book_history.py", "--linked"),
         (*PY, "scripts/test_affine_chain.py", "--linked", "--gas"),
         (*PY, "scripts/test_auto_share_ledger.py", "--linked", "--gas"),
         (*PY, "scripts/test_placement.py", "--wide", "--anvil"),
@@ -67,13 +85,17 @@ SUITES = {
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
     "protocols": [("npm", "test", "--", "--protocols")],
-    "holdouts": [ANVIL, ("bash", "npm/holdouts.sh"), ("bash", "npm/holdouts.sh", "--third")],
+    "holdouts": [ANVIL, ("bash", "npm/holdouts.sh")],
+    "holdouts-third": [ANVIL, ("bash", "npm/holdouts.sh", "--third")],
     # Independent evidence for every pair, sharing the installed engine's Lake cache.
     "properties": [
         (*PY, "untrusted/property_pairs.py", "--only", case)
         for case in ("supply", "vault", "stable")
     ],
-    "stable": [ANVIL, (*PY, "scripts/beta_pools.py", "--full", "--out", ".work/beta-full")],
+    "stable-baseline": stable("baseline", "baseline", "local"),
+    "stable-view": stable("view", "view", "entity"),
+    "stable-fees": stable("fees", "fee", "admin"),
+    "stable-curve": stable("curve", "curve", "combined"),
     "gas": [
         (*PY, "website/gas.py", "--qualify"),
         (*PY, "bench/test_beta_performance.py"),
@@ -201,11 +223,23 @@ def reconcile(paths, current):
     return dict(source=current, archive=archive, report_sha256=reports)
 
 
+def jobs(candidate):
+    """Matrices for the workflow. The archive has its own job, which the installed checks wait for."""
+    checks = [s for s in SUITES if s not in INSTALLED and s != "archive"] if candidate else PUSH
+    return dict(checks=list(checks), installed=[s for s in SUITES if s in INSTALLED] if candidate else [])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=[*SUITES, "summary"])
+    parser.add_argument("suite", choices=[*SUITES, "summary", "jobs"])
     parser.add_argument("reports", type=Path, nargs="*", help="explicit suite JSON files for summary")
+    parser.add_argument("--candidate", action="store_true", help="with jobs, list every suite of a release candidate")
     args = parser.parse_args()
+    if args.candidate and args.suite != "jobs":
+        parser.error("only jobs accepts --candidate")
+    if args.suite == "jobs":
+        print("\n".join(f"{name}={json.dumps(suites)}" for name, suites in jobs(args.candidate).items()))
+        return
     if not __debug__:
         parser.error("test assertions must be enabled")
     os.environ.setdefault("LEAN_NUM_THREADS", "3")

@@ -1,8 +1,8 @@
 """Replay one economic claim against two different packages through the installed CLI.
 
 After npm run bundle, run python3 -B untrusted/property_pairs.py for the three
-pairs in BETA.md, step 4. To reuse a package from the Stable edit matrix, run
-python3 -B untrusted/property_pairs.py --only stable --baseline .work/beta-full/baseline/package
+pairs in design/legacy-evidence.md, step 4. To reuse a package from the Stable edit matrix, run
+python3 -B untrusted/property_pairs.py --only stable --baseline .work/beta-full/baseline/baseline/package
 Each profile also accepts --alternate PATH. The verifier replays both private
 copies against the same read-only model certificate. It checks an edited model
 separately and rejects the original package against the edited specification.

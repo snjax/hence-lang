@@ -109,6 +109,8 @@ Repeat with a fresh output path and `--trust cvc5` to compare the reports. See [
 
 ## Troubleshooting
 
+See [Troubleshooting](troubleshooting.md) for complete messages and their fixes.
+
 - **Missing Lake**. Install Elan and make sure `lake` is on your PATH. The packaged CLI selects Lean 4.35.0 even inside a different Lean project.
 - **Disk usage**. The default engine cache is `~/.cache/hence/`. Set `XDG_CACHE_HOME` to an absolute directory to relocate it. Each engine revision has a separate directory. You can remove unused versions while Hence is stopped.
 - **Output exists**. Use a new path for `build`. Give `verify` the matching path and flags.
