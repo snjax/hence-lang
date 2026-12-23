@@ -157,7 +157,7 @@ theorem Frames.runs {P : Package} (cert : Frames P) [H : Hash] {asked : List Byt
     (Nat.le_refl _) ran known⟩
 
 /-- `Package.Frames.acts`. -/
-theorem Frames.old_acts {P : Package} (cert : Frames P) (alone : P.peers = []) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
+theorem Frames.old_acts {P : Package} (cert : Frames P) (alone : P.Unaided) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
     {f : Frame} {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j)
     (ran : LocalCreate.run j f = some a) :
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ := by

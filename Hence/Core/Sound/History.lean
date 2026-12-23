@@ -1070,8 +1070,18 @@ theorem History.plain (past : History cs asked w l v) (G : Group) : Chronicle (.
   | next opens steps _ ih => exact .next opens trivial steps ih
 
 omit H in
-/-- The group together with all contracts that need no callees. -/
-def Group.wide (G : Group) : Group := fun a C => G a C ∨ C.package.peers = []
+/-- A contract that needs nobody asks for nothing. -/
+theorem _root_.Hence.Core.Package.bound_alone {P : Package} (none_ : P.Unaided) {G : Group} {r : Ours} (q : Spec.Request)
+    (x : Spec.Reply) : P.bound G r q x := by
+  unfold Package.bound
+  split
+  · intro p look; rw [none_.1] at look; cases look
+  · intro h; rw [none_.2] at h; cases h
+  · trivial
+
+omit H in
+/-- The group together with all contracts that need nobody. -/
+def Group.wide (G : Group) : Group := fun a C => G a C ∨ C.package.Unaided
 
 theorem Closed.wide {G : Group} (h : Closed asked l G) : Closed asked l G.wide := by
   intro v m g φ at_
@@ -1083,12 +1093,10 @@ theorem Closed.wide {G : Group} (h : Closed asked l G) : Closed asked l G.wide :
       obtain ⟨a,D,same,mem,inside,name⟩ := says p look
       exact ⟨a,D,same,mem,.inl inside,name⟩
     · exact id
-  · refine .always fun q r => ?_
-    unfold Package.bound
-    split
-    · intro p look; rw [free] at look; cases look
-    · trivial
+    · exact id
+  · exact .always fun q r => Package.bound_alone free q r
 
+omit H in
 theorem Certificate.loose {cs : List Child} (cert : Certificate cs) {K : Lore} (same : K.cs = cs) {G : Group}
     (group : K.In = G.wide) : Loose K := by
   intro a C m out
@@ -1108,9 +1116,9 @@ theorem Certificate.exact (cert : Certificate cs) {j : State}
   | birth | child => trivial
 
 /-- Two contracts are enough for a claim: `a` was created from the package `C`, and its callee `f` from
-    the package `F`, which needs no callee itself. Nothing is asked about any other contract of the
+    the package `F`, which needs nobody itself. Nothing is asked about any other contract of the
     history. Another one from the package `C` may have a callee that lies. -/
-theorem Explained.pair (h : Explained asked l w) {a f : Address} {C F : Child} (free : F.package.peers = [])
+theorem Explained.pair (h : Explained asked l w) {a f : Address} {C F : Child} (free : F.package.Unaided)
     (bound : ∀ v, .visit v ∈ l → v.frame.owner = a → v.contract = C →
       v.Bound asked fun x D => x = a ∧ D = C ∨ x = f ∧ D = F) :
     (∀ v, .visit v ∈ l → v.frame.owner = a → v.contract = C → v.Meets asked) ∧
@@ -1119,12 +1127,7 @@ theorem Explained.pair (h : Explained asked l w) {a f : Address} {C F : Child} (
     intro v m g
     rcases g with ⟨x,y⟩ | ⟨_,y⟩
     · exact bound v m x y
-    · intro φ _
-      refine .always fun q r => ?_
-      unfold Package.bound
-      split
-      · intro p look; rw [y,free] at look; cases look
-      · trivial
+    · exact fun φ _ => .always fun q r => Package.bound_alone (y ▸ free) q r
   exact ⟨fun v m x y => h.visits _ closed v m (.inl ⟨x,y⟩),fun m => h.now _ closed a C m (.inl ⟨rfl,rfl⟩)⟩
 
 /-- Every visit to a contract of a closed group finds it at rest or in a call that is in the log. In
