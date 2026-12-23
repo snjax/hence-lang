@@ -5,19 +5,24 @@ import Hence.Core.Exec.Frames
 namespace Hence.Core
 open Exec
 
-/-- What a path must not do with the lock. A path without a table is taken by nobody,
-or barred. -/
-def Exec.Leaf.guarded (P : Package) (doors : List Nat) (l : Leaf) (table : Bool) : Bool :=
-  if table then match l.owed with
-    | none => l.locked P doors
-    | some _ => l.free P doors
-  else !l.held P doors || l.owed.isNone && l.locked P doors
+/-- The path treats the lock well. -/
+def Exec.Leaf.minds (P : Package) (doors : List Nat) (l : Leaf) : Bool :=
+  match l.owed with
+  | none => l.locked P doors
+  | some _ => l.free P doors
+
+/-- Every path that somebody takes treats the lock well. While the contract is locked,
+nobody reaches a loop or a call. -/
+def Exec.Leaf.guarded (P : Package) (doors : List Nat) (l : Leaf) : Basis → Bool
+  | .closed => l.owed.isNone && l.locked P doors
+  | .void => true
+  | .table _ => l.minds P doors
 
 /-- The code is explored with its lock and its loops, and every path treats the
 lock well. Whatever it creates can be built under CREATE. -/
 def Package.checkCalls (P : Package) (cuts : List Cut) (fuel : Nat) (parts : List Part) : Bool :=
   P.covers (P.code.cutting cuts) fuel parts &&
-  (((ways P.spec).zip parts).all fun (w,part) => part.all fun (l,L?) => L?.isNone || l.guarded P (w.doors P) true) &&
+  (((ways P.spec).zip parts).all fun (w,part) => part.all fun (l,b) => l.guarded P (w.doors P) b) &&
   P.children.all fun x => isolated (Code.ofBytes x.2) fuel {}
 
 theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {parts : List Part}
@@ -28,22 +33,20 @@ theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {p
   refine ⟨fun w mem => ?_,fun x m => Quiet.of_check (kids x m)⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
   refine ⟨cuts,fuel,_,run,bound,fun l m => ?_⟩
-  obtain ⟨⟨l,L?⟩,mx,rfl⟩ := List.mem_map.mp m
+  obtain ⟨⟨l,b⟩,mx,rfl⟩ := List.mem_map.mp m
   have fine := fine _ mx
   have lock := locks _ my _ mx
   unfold Leaf.guarded at lock
   unfold Leaf.Settled
   dsimp only at fine lock ⊢
-  cases L? with
-  | none =>
-    rcases fine with held | void
-    · simp only [Leaf.barred,Bool.and_eq_true,Option.isNone_iff_eq_none] at held
-      obtain ⟨⟨⟨held,_⟩,owed⟩,lock⟩ := held
-      rw [owed]
-      exact .inr ⟨lock,.inl held⟩
-    · exact .inl void
-  | some L =>
-    rw [Option.isNone_some,Bool.false_or,ite_eq_left rfl] at lock
+  cases b with
+  | closed =>
+    simp only [Bool.and_eq_true,Option.isNone_iff_eq_none] at lock
+    rw [lock.1]
+    exact .inr ⟨lock.2,.inl fine⟩
+  | void => exact .inl fine
+  | table L =>
+    unfold Leaf.minds at lock
     unfold Leaf.Proved at fine
     refine .inr ?_
     split

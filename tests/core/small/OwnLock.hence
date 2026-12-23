@@ -1,0 +1,20 @@
+// VERIFIED
+// Its own tables are called lock, like the word with which the compiler closes it.
+contract OwnLock {
+  interface Hook { poke() }
+  endpoint Friend using Hook
+
+  state lock: UInt
+  entity Key(account: address) { lock: UInt }
+
+  invariant lock <= 2^64
+
+  external take(friend: Friend) {
+    require lock < 2^64
+    lock += 1
+    Key(caller).lock = 5
+    call friend.poke()
+  }
+
+  abi { view count = lock, mine = Key.lock }
+}

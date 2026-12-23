@@ -102,11 +102,16 @@ inductive Site where
   | stack (i : Nat)
   | memory (off : Nat)
   | word (w : W)
+  /-- What stood there at the branch where the paths parted. -/
+  | oldStack (i : Nat)
+  | oldMemory (off : Nat)
   deriving DecidableEq, Repr, Hashable
 
 /-- The head of a loop. `vars` are the only places that a round changes, `args`
 the words that the invariant speaks about, `bound` limits the returns to the
-head and `price` the gas of one of them. -/
+head and `price` the gas of one of them. A place where paths meet is a head
+without rounds. `split` is the branch where they part, if they shall go on as
+one, and `arms` the gas that they use up to the head. -/
 structure Cut where
   pc : Nat
   vars : List Site
@@ -115,7 +120,12 @@ structure Cut where
   rank : Rank
   bound : Nat
   price : Nat
+  split : Option Nat := none
+  arms : Nat := 0
   deriving DecidableEq, Repr, Hashable
+
+/-- Without a branch before it, a place where paths meet is a place like any other. -/
+def Cut.passed (c : Cut) : Bool := c.bound = 0 && c.split.isSome
 
 /-- What a path owes that ends at the head of a loop. -/
 inductive Owed where
