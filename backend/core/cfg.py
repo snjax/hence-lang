@@ -508,9 +508,12 @@ class Graph:
         for head in order:
             if self.blocks[head].loop is None:
                 continue
-            meet = head
-            while len(came[meet]) == 1 and self.blocks[came[meet][0]].term[0] == "jump" and not self.blocks[came[meet][0]].insts:
-                meet = came[meet][0]
+            meet = head         # or a block before it that computes nothing
+            while len(came[meet]) == 1:
+                b = self.blocks[came[meet][0]]
+                if b.term[0] != "jump" or any(i.op != "mstore" for i in b.insts):
+                    break
+                meet = b.id
             if len(came[meet]) < 2:
                 continue
             split, between, todo = above[meet], {meet} - {head}, list(came[meet])
