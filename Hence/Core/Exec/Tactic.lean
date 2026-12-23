@@ -326,46 +326,6 @@ partial def scatter (g : MVarId) (h : FVarId) : MetaM (Option (MVarId)) := g.wit
     if d.fvarId != h && !d.isImplementationDetail && d.type == t then return some (← g.tryClear h)
   return some g
 
-private def facts (g : MVarId) : MetaM (List Expr) := g.withContext do
-  let mut fs := #[]
-  for d in ← getLCtx do
-    unless d.isImplementationDetail do
-      if ← isProp d.type then fs := fs.push d.toExpr
-  return fs.toList
-
-/-- Linear arithmetic over the local facts. The goal stays open on failure. -/
-def linear (g : MVarId) : MetaM Bool := do
-  let s ← saveState
-  try
-    let g ← g.falseOrByContra
-    match g with
-    | none => return true
-    | some g => Omega.omega (← facts g) g; return true
-  catch _ => s.restore; return false
-
-/-- Closes a goal whose assumptions contradict each other linearly. -/
-def dead? (g : MVarId) : MetaM Bool := do
-  let s ← saveState
-  try
-    let g ← g.exfalso
-    Omega.omega (← facts g) g; return true
-  catch _ => s.restore; return false
-
-/-- Drops what arithmetic cannot use. Terms of the machine must not become atoms:
-the kernel would unfold them to compare two sums. -/
-def tidy (g : MVarId) : MetaM MVarId := do
-  let mut g := g
-  let ctx := (← g.getDecl).lctx
-  for d in ctx.decls.toArray.reverse do
-    let some d := d | continue
-    if d.isImplementationDetail then continue
-    let t ← g.withContext <| instantiateMVars d.type
-    let heads := [``Exec.Val.WF,``Spec.Valid,``Exec.Lowered.Holds,``Spec.Total,``Spec.State.Blank]
-    if t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
-        heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome then
-      g ← g.tryClear d.fvarId
-  return g
-
 /-- The unknowns of a term: variables and entries of tables. -/
 private partial def unknowns (e : Expr) (out : Array Expr := #[]) : Array Expr :=
   match e with
@@ -400,6 +360,54 @@ private partial def leaves (weight : FVarId → Nat) (e : Expr) : Nat :=
   | .lam _ _ b _ | .mdata _ b | .proj _ _ b => leaves weight b
   | .lit _ | .bvar _ => 1
   | _ => 0
+
+/-- Facts for linear arithmetic. A wide computation says nothing linear, and its
+divisions and remainders would only slow the search down. -/
+private def facts (g : MVarId) : MetaM (List Expr) := g.withContext do
+  let all ← factsOf
+  let names := namesOf all
+  let mut weights : Std.HashMap FVarId Nat := {}
+  for d in ← getLCtx do
+    if let some (_,t,_) := names.find? (·.1 == d.toExpr) then
+      weights := weights.insert d.fvarId (leaves (weights.getD · 1) t)
+  let small := all.filter fun (_,t) => leaves (weights.getD · 1) t ≤ 40
+  return (small.map fun (h,_) => Expr.fvar h).toList
+
+/-- A search that can run out of its budget without ending the proof. -/
+private def cheaply (x : MetaM Bool) : MetaM Bool := do
+  let s ← saveState
+  let effort := (← readThe Core.Context).maxHeartbeats
+  let run := withTheReader Core.Context ({· with maxHeartbeats := effort/16}) <| withCurrHeartbeats x
+  if ← tryCatchRuntimeEx run fun e => do if e.isInterrupt then throw e else return false then return true
+  s.restore
+  return false
+
+/-- Linear arithmetic over the local facts. The goal stays open on failure. -/
+def linear (g : MVarId) : MetaM Bool := cheaply do
+  let some g ← g.falseOrByContra | return true
+  Omega.omega (← facts g) g
+  return true
+
+/-- Closes a goal whose assumptions contradict each other linearly. -/
+def dead? (g : MVarId) : MetaM Bool := cheaply do
+  let g ← g.exfalso
+  Omega.omega (← facts g) g
+  return true
+
+/-- Drops what arithmetic cannot use. Terms of the machine must not become atoms:
+the kernel would unfold them to compare two sums. -/
+def tidy (g : MVarId) : MetaM MVarId := do
+  let mut g := g
+  let ctx := (← g.getDecl).lctx
+  for d in ctx.decls.toArray.reverse do
+    let some d := d | continue
+    if d.isImplementationDetail then continue
+    let t ← g.withContext <| instantiateMVars d.type
+    let heads := [``Exec.Val.WF,``Spec.Valid,``Exec.Lowered.Holds,``Spec.Total,``Spec.State.Blank]
+    if t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
+        heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome then
+      g ← g.tryClear d.fvarId
+  return g
 
 /-- Keeps the facts of at most `limit` leaves that are connected with the goal.
 A path carries wide computations, and most goals need none of them. The second
@@ -453,18 +461,30 @@ private def search (g : MVarId) : TacticM Unit := do
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
-  -- light facts first, with a part of the effort
+  -- light facts first, every selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
-  let mut before := 0
-  for limit in [40,200] do
-    let saved ← saveState
-    let (small,dropped) ← light g limit
-    if dropped < 4 || dropped = before then saved.restore; continue
-    before := dropped
-    let run := withTheReader Core.Context ({· with maxHeartbeats := effort/4}) <| withCurrHeartbeats do
-      return (← Core.Tactic.attempt small) matches .proved
-    if ← tryCatchRuntimeEx run fun e => do if e.isInterrupt then throw e else return false then return
-    saved.restore
+  let mut tried : Array Nat := #[]
+  for (part,limits) in [(24,[some 40,some 200,none]),(4,[some 40,some 200])] do
+    let mut before := 0
+    for limit in limits do
+      let saved ← saveState
+      let mut small := g
+      if let some limit := limit then
+        let (g',dropped) ← light g limit
+        if dropped < 4 || dropped = before || tried.contains limit then saved.restore; continue
+        before := dropped
+        small := g'
+      let run := withTheReader Core.Context ({· with maxHeartbeats := effort/part}) <| withCurrHeartbeats do
+        return (← Core.Tactic.attempt small) matches .proved
+      let out ← IO.mkRef false
+      let done ← tryCatchRuntimeEx run fun e => do
+        if e.isInterrupt then throw e
+        out.set e.isRuntime
+        return false
+      if done then return
+      saved.restore
+      -- a complete search finds nothing new the second time
+      unless ← out.get do tried := tried ++ limit.toArray
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
