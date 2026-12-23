@@ -192,32 +192,61 @@ theorem createGame_eval (H : Hash) (c : Bytes) (r : Creation.Request) :
   · rfl
   · rw [Game.eval_bind,follow_eval]; rfl
 
-/-- Everything hashed on chain by a series of transactions. -/
-def hashedSeries [H : Hash] : List Invocation → State → List Bytes
+/-- How a chosen move of the adversary becomes a call: the world it starts in
+    and its frame. -/
+abbrev Turn (ι : Type u) := ι → State → State × Frame
+
+/-- The calls of `World.Execution.series`. -/
+def Invocation.turn : Turn Invocation := fun i j => (i.enter j,i.frame)
+
+variable {ι : Type u}
+
+/-- Every call starts from the world its predecessor left. -/
+def runs [H : Hash] (turn : Turn ι) : List ι → State → Option (List Outcome × State)
+  | [], j => some ([],j)
+  | i :: rest, j => match run (turn i j).1 (turn i j).2 with
+    | none => none
+    | some a => (runs turn rest a.pending).map fun s => (a::s.1,s.2)
+
+theorem runs_series [H : Hash] (calls : List Invocation) (j : State) :
+    runs Invocation.turn calls j = series calls j := by
+  induction calls generalizing j with
+  | nil => rfl
+  | cons i rest ih =>
+    rw [runs,series]
+    change (match run (i.enter j) i.frame with | none => _ | some a => _) = _
+    cases run (i.enter j) i.frame with
+    | none => rfl
+    | some a =>
+      simp only [ih]
+      cases tail : series rest a.pending <;> simp [tail]
+
+/-- Everything hashed on chain by a list of calls. -/
+def hashedRuns [H : Hash] (turn : Turn ι) : List ι → State → List Bytes
   | [], _ => []
-  | i :: rest, j => (runGame (i.enter j) i.frame).asked H ++
-    match run (i.enter j) i.frame with
+  | i :: rest, j => (runGame (turn i j).1 (turn i j).2).asked H ++
+    match run (turn i j).1 (turn i j).2 with
     | none => []
-    | some a => hashedSeries rest a.pending
+    | some a => hashedRuns turn rest a.pending
 
 /-- The adversary sees the whole state and all receipts, hashes at will and
-    picks the next call, or stops. -/
-abbrev Player := State → List Outcome → Game (Option Invocation)
+    picks the next move, or stops. -/
+abbrev Player (ι : Type u) := State → List Outcome → Game (Option ι)
 
-/-- At most `n` calls. The result lists the calls made and what they did. -/
-def play (A : Player) : Nat → List Outcome → State →
-    Game (List Invocation × Option (List Outcome × State))
+/-- At most `n` moves. The result lists the moves made and what they did. -/
+def play (turn : Turn ι) (A : Player ι) : Nat → List Outcome → State →
+    Game (List ι × Option (List Outcome × State))
   | 0, _, j => .done ([],some ([],j))
   | n+1, past, j => (A j past).bind fun
     | none => .done ([],some ([],j))
-    | some i => (runGame (i.enter j) i.frame).bind fun
+    | some i => (runGame (turn i j).1 (turn i j).2).bind fun
       | none => .done ([i],none)
-      | some a => (play A n (a::past) a.pending).bind fun r =>
+      | some a => (play turn A n (a::past) a.pending).bind fun r =>
         .done (i::r.1,r.2.map fun s => (a::s.1,s.2))
 
-/-- The game runs the real series of the calls it chose. -/
-theorem play_eval (H : Hash) (A : Player) (n : Nat) (past : List Outcome) (j : State) :
-    ((play A n past j).eval H).2 = series (H := H) ((play A n past j).eval H).1 j := by
+/-- The game runs the real calls it chose. -/
+theorem play_eval (H : Hash) (turn : Turn ι) (A : Player ι) (n : Nat) (past : List Outcome) (j : State) :
+    ((play turn A n past j).eval H).2 = runs (H := H) turn ((play turn A n past j).eval H).1 j := by
   induction n generalizing past j with
   | zero => rfl
   | succ n ih =>
@@ -226,15 +255,13 @@ theorem play_eval (H : Hash) (A : Player) (n : Nat) (past : List Outcome) (j : S
     | none => rfl
     | some i =>
       simp only [Game.eval_bind,runGame_eval]
-      cases ran : run (H := H) (i.enter j) i.frame with
-      | none => simp [Game.eval,series,ran]
-      | some a =>
-        simp only [Game.eval_bind,Game.eval,series,ran,ih]
-        cases tail : series (H := H) ((play A n (a::past) a.pending).eval H).1 a.pending <;>
-          simp [tail]
+      cases ran : run (H := H) (turn i j).1 (turn i j).2 with
+      | none => simp [Game.eval,runs,ran]
+      | some a => simp [Game.eval_bind,Game.eval,runs,ran,ih]
 
-theorem play_asked (H : Hash) (A : Player) (n : Nat) (past : List Outcome) (j : State) :
-    ∀ b ∈ hashedSeries (H := H) ((play A n past j).eval H).1 j, b ∈ (play A n past j).asked H := by
+theorem play_asked (H : Hash) (turn : Turn ι) (A : Player ι) (n : Nat) (past : List Outcome) (j : State) :
+    ∀ b ∈ hashedRuns (H := H) turn ((play turn A n past j).eval H).1 j,
+      b ∈ (play turn A n past j).asked H := by
   induction n generalizing past j with
   | zero => intro b hb; cases hb
   | succ n ih =>
@@ -243,59 +270,64 @@ theorem play_asked (H : Hash) (A : Player) (n : Nat) (past : List Outcome) (j : 
     | none => intro b hb; cases hb
     | some i =>
       simp only [Game.eval_bind,Game.asked_bind,runGame_eval]
-      cases ran : run (H := H) (i.enter j) i.frame with
+      cases ran : run (H := H) (turn i j).1 (turn i j).2 with
       | none =>
         intro b hb
-        simp only [Game.eval,hashedSeries,ran,List.append_nil] at hb
+        simp only [Game.eval,hashedRuns,ran,List.append_nil] at hb
         exact List.mem_append_right _ (List.mem_append_left _ hb)
       | some a =>
         intro b hb
-        simp only [Game.eval_bind,Game.eval,hashedSeries,ran,List.mem_append] at hb
+        simp only [Game.eval_bind,Game.eval,hashedRuns,ran,List.mem_append] at hb
         simp only [Game.asked_bind,List.mem_append]
         exact .inr (hb.imp id fun h => .inl (ih _ _ b h))
 
-/-- The composition used by a package. `launch` is anything that happens
-    first, such as offline hashing and the creation, and `enter` is the world it
-    leaves. `conforms` is the deterministic theorem of the package about every
-    hash and every series of calls. Then an adaptive adversary with at most `q`
-    hashes in total, on chain and off, breaks the specification with
-    probability at most `q(q-1)·2^f / 2^256`. -/
-theorem launch_sound {β : Type u} (L : Layout) (launch : Game β) (enter : β → State)
-    (Good : Hash → β → List Invocation → Option (List Outcome × State) → Prop)
+/-- `launch` is anything that happens first, such as offline hashing and the
+    creation, and `enter` is the world it leaves. `conforms` is a deterministic
+    theorem about every hash and every list of moves. Then an adaptive
+    adversary with at most `q` hashes in total, on chain and off, breaks the
+    specification with probability at most `q(q-1)·2^f / 2^256`. -/
+theorem launch_sound {β : Type v} (L : Layout) (turn : Turn ι) (launch : Game β) (enter : β → State)
+    (Good : Hash → β → List ι → Option (List Outcome × State) → Prop)
     (conforms : ∀ (H : Hash) calls,
-      ¬ Collides H L.fieldBits (launch.asked H ++ hashedSeries (H := H) calls (enter (launch.eval H))) →
-      Good H (launch.eval H) calls (series (H := H) calls (enter (launch.eval H))))
-    (A : β → Player) (n q : Nat)
-    (budget : ∀ H, ((launch.bind fun b => play (A b) n [] (enter b)).asked H).length ≤ q)
+      ¬ Collides H L.fieldBits (launch.asked H ++ hashedRuns (H := H) turn calls (enter (launch.eval H))) →
+      Good H (launch.eval H) calls (runs (H := H) turn calls (enter (launch.eval H))))
+    (A : β → Player ι) (n q : Nat)
+    (budget : ∀ H, ((launch.bind fun b => play turn (A b) n [] (enter b)).asked H).length ≤ q)
     {domain : List Bytes} (nodup : domain.Nodup)
-    (cover : ∀ H, ∀ p ∈ (launch.bind fun b => play (A b) n [] (enter b)).asked H, p ∈ domain)
+    (cover : ∀ H, ∀ p ∈ (launch.bind fun b => play turn (A b) n [] (enter b)).asked H, p ∈ domain)
     (H : Hash) :
     Pr domain H (fun K =>
       let b := launch.eval K
-      let r := (play (A b) n [] (enter b)).eval K
+      let r := (play turn (A b) n [] (enter b)).eval K
       ¬ Good K b r.1 r.2) ≤
       ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) := by
-  refine storage_sound L (launch.bind fun b => play (A b) n [] (enter b)) q budget
-    (fun K => Good K (launch.eval K) ((play (A (launch.eval K)) n [] (enter (launch.eval K))).eval K).1
-      ((play (A (launch.eval K)) n [] (enter (launch.eval K))).eval K).2) ?_ nodup cover H
+  refine storage_sound L (launch.bind fun b => play turn (A b) n [] (enter b)) q budget
+    (fun K => Good K (launch.eval K)
+      ((play turn (A (launch.eval K)) n [] (enter (launch.eval K))).eval K).1
+      ((play turn (A (launch.eval K)) n [] (enter (launch.eval K))).eval K).2) ?_ nodup cover H
   intro K safe
   rw [Game.asked_bind] at safe
   rw [play_eval]
   exact conforms K _ fun bad => safe (bad.mono fun p hp => by
     rcases List.mem_append.mp hp with h | h
     · exact List.mem_append_left _ h
-    · exact List.mem_append_right _ (play_asked K _ n [] _ p h))
+    · exact List.mem_append_right _ (play_asked K turn _ n [] _ p h))
 
-/-- The same from a fixed world. -/
+/-- The same for `World.Execution.series` from a fixed world. -/
 theorem history_sound (L : Layout) (j : State)
     (Good : Hash → List Invocation → Option (List Outcome × State) → Prop)
-    (conforms : ∀ (H : Hash) calls, ¬ Collides H L.fieldBits (hashedSeries (H := H) calls j) →
+    (conforms : ∀ (H : Hash) calls,
+      ¬ Collides H L.fieldBits (hashedRuns (H := H) Invocation.turn calls j) →
       Good H calls (series (H := H) calls j))
-    (A : Player) (n q : Nat) (budget : ∀ H, ((play A n [] j).asked H).length ≤ q)
+    (A : Player Invocation) (n q : Nat)
+    (budget : ∀ H, ((play Invocation.turn A n [] j).asked H).length ≤ q)
     {domain : List Bytes} (nodup : domain.Nodup)
-    (cover : ∀ H, ∀ p ∈ (play A n [] j).asked H, p ∈ domain) (H : Hash) :
-    Pr domain H (fun K => ¬ Good K ((play A n [] j).eval K).1 ((play A n [] j).eval K).2) ≤
+    (cover : ∀ H, ∀ p ∈ (play Invocation.turn A n [] j).asked H, p ∈ domain) (H : Hash) :
+    Pr domain H (fun K => ¬ Good K ((play Invocation.turn A n [] j).eval K).1
+        ((play Invocation.turn A n [] j).eval K).2) ≤
       ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) :=
-  launch_sound L (.done j) id (fun K _ => Good K) conforms (fun _ => A) n q budget nodup cover H
+  launch_sound L Invocation.turn (.done j) id (fun K _ => Good K)
+    (fun K calls safe => by rw [runs_series]; exact conforms K calls safe)
+    (fun _ => A) n q budget nodup cover H
 
 end Hence.Core.Storage

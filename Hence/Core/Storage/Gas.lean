@@ -121,42 +121,43 @@ theorem createGame_count (c : Bytes) (r : Creation.Request) :
     rw [Game.asked_bind,Game.asked,List.append_nil]
     omega
 
+variable {ι : Type u}
+
 /-- The hashes the adversary makes itself while it plays. -/
-def Player.hashes (A : Player) : Nat → List Outcome → State → Nat
+def offline (turn : Turn ι) (A : Player ι) : Nat → List Outcome → State → Nat
   | 0, _, _ => 0
   | n+1, past, j => ((A j past).asked H).length +
     match (A j past).eval H with
     | none => 0
-    | some i => match run (i.enter j) i.frame with
+    | some i => match run (turn i j).1 (turn i j).2 with
       | none => 0
-      | some a => A.hashes n (a::past) a.pending
+      | some a => offline turn A n (a::past) a.pending
 
-/-- The gas of the calls, with 30 for entering each. A real transaction pays
-    21000 before its frame starts, so its gas limit covers this. -/
-def spent : List Invocation → Nat
-  | [] => 0
-  | i :: rest => i.frame.gas + 30 + spent rest
-
-theorem play_count (A : Player) (n : Nat) (past : List Outcome) (j : State) :
-    30 * ((play A n past j).asked H).length ≤
-      30 * A.hashes n past j + spent ((play A n past j).eval H).1 := by
+/-- Thirty gas buy at most one hash. Entering a call is charged 30 as well. A
+    real transaction pays 21000 before its frame starts, so its gas limit
+    covers this. -/
+theorem play_count (turn : Turn ι) (gas : ι → Nat) (same : ∀ i j, (turn i j).2.gas + 30 ≤ gas i)
+    (A : Player ι) (n : Nat) (past : List Outcome) (j : State) :
+    30 * ((play turn A n past j).asked H).length ≤
+      30 * offline turn A n past j + (((play turn A n past j).eval H).1.map gas).sum := by
   induction n generalizing past j with
   | zero => exact Nat.zero_le _
   | succ n ih =>
-    rw [play,Game.eval_bind,Game.asked_bind,Player.hashes,List.length_append]
+    rw [play,Game.eval_bind,Game.asked_bind,offline,List.length_append]
     cases (A j past).eval H with
     | none => simp only [Game.asked,List.length_nil]; omega
     | some i =>
-      have here := runGame_count (H := H) (i.enter j) i.frame
+      have here := runGame_count (H := H) (turn i j).1 (turn i j).2
+      have cost := same i j
       simp only [Game.eval_bind,Game.asked_bind,runGame_eval,List.length_append]
-      cases run (i.enter j) i.frame with
+      cases run (turn i j).1 (turn i j).2 with
       | none =>
-        simp only [Game.asked,Game.eval,List.length_nil,spent]
+        simp only [Game.asked,Game.eval,List.length_nil,List.map_cons,List.sum_cons]
         omega
       | some a =>
         have rest := ih (a::past) a.pending
-        simp only [Game.eval_bind,Game.asked_bind,Game.eval,Game.asked,spent,List.length_append,
-          List.length_nil]
+        simp only [Game.eval_bind,Game.asked_bind,Game.eval,Game.asked,List.length_append,
+          List.length_nil,List.map_cons,List.sum_cons]
         omega
 
 end Hence.Core.Storage
