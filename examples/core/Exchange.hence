@@ -1,11 +1,9 @@
 // One trade in a pool of three dollar tokens.
+import "tokens/ERC20.hence"
+
 contract Exchange {
   enum Coin { dai, usdc, usdt }
 
-  interface ERC20 {
-    transfer(to: address, amount: UInt): bool
-    transferFrom(from: address, to: address, amount: UInt): bool
-  }
   endpoint Token using ERC20 certified Token
 
   // Reserves are compared in units of 10^-18 dollars.
@@ -46,7 +44,7 @@ contract Exchange {
   external fund(amounts: UInt[Coin]) {
     each k in Coin {
       require amounts[k] > 0 && (reserve[k] + accrued[k] + amounts[k]) * unit[k] <= cap
-      require call token[k].transferFrom(msg.sender, self, amounts[k])
+      receive amounts[k] of token[k]
       reserve[k] += amounts[k]
     }
   }
@@ -69,20 +67,18 @@ contract Exchange {
     let admin = charge * adminShare / parts / unit[j]
     require paid >= minimum else "Exchange resulted in fewer coins than expected"
 
-    require call token[i].transferFrom(msg.sender, self, amount)
-    require call token[j].transfer(msg.sender, paid)
+    receive amount of token[i]
+    pay paid of token[j]
     reserve[i] += amount
     reserve[j] -= paid + admin
     accrued[j] += admin
-    emit Exchanged(msg.sender, i, amount, j, paid)
+    emit Exchanged(caller, i, amount, j, paid)
     return paid
   }
 
-  external view balances(i: Coin) = reserve[i]
-  external view admin_balances(i: Coin) = accrued[i]
-
-  // Where the signatures of 2020 differ from what the types give.
   abi {
+    view balances = reserve, admin_balances = accrued
+    // Where the signatures of 2020 differ from what the types give.
     exchange(int128, int128, uint256, uint256)
     event Exchanged(indexed address, int128, uint256, int128, uint256)
   }

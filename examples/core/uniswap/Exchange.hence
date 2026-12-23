@@ -1,3 +1,5 @@
+import "../tokens/ERC20.hence"
+
 // Shares of one market.
 contract LiquidityToken {
   entity Provider(owner: address) { units: UInt }
@@ -11,13 +13,6 @@ contract LiquidityToken {
   event Transfer(address, address, UInt)
   event Approval(address, address, UInt)
 
-  external view name() = "Uniswap V1"
-  external view symbol() = "UNI-V1"
-  external view decimals() = 18
-  external view totalSupply() = shares
-  external view balanceOf(owner: Provider) = owner.units
-  external view allowance(owner: Provider, spender: Provider) = limit(owner, spender)
-
   transition move(src: Provider, dst: Provider, amount: UInt) {
     src.units -= amount
     dst.units += amount
@@ -25,21 +20,23 @@ contract LiquidityToken {
     return true
   }
 
-  external transfer(to: Provider, amount: UInt) = move(Provider(msg.sender), to, amount)
+  external transfer(to: Provider, amount: UInt) = move(Provider(caller), to, amount)
 
   external approve(spender: Provider, amount: UInt) {
-    let owner = Provider(msg.sender)
+    let owner = Provider(caller)
     limit(owner, spender) = amount
     emit Approval(owner, spender, amount)
     return true
   }
 
   external transferFrom(owner: Provider, to: Provider, amount: UInt) {
-    limit(owner, Provider(msg.sender)) -= amount
+    limit(owner, Provider(caller)) -= amount
     return move(owner, to, amount)
   }
 
   abi {
+    view name = "Uniswap V1", symbol = "UNI-V1", decimals = 18
+    view totalSupply = shares, balanceOf = Provider.units, allowance = limit
     name(): bytes32
     symbol(): bytes32
   }
@@ -47,11 +44,6 @@ contract LiquidityToken {
 
 // A market between ether and one token. Its reserves are the balances it owns.
 contract Exchange extends LiquidityToken {
-  interface ERC20 {
-    view balanceOf(owner: address): UInt
-    transfer(to: address, amount: UInt): bool
-    transferFrom(from: address, to: address, amount: UInt): bool
-  }
   interface Registry { view getExchange(token: address): address }
   interface Market {
     view getEthToTokenOutputPrice(bought: UInt): UInt
@@ -73,11 +65,8 @@ contract Exchange extends LiquidityToken {
   constructor(asset: address) {
     require asset != zero
     token = asset
-    factory = msg.sender
+    factory = caller
   }
-
-  external view tokenAddress() = token
-  external view factoryAddress() = factory
 
   // The product of the reserves x and y does not fall when 0.3% of `sold` is
   // left out: (x + 0.997 sold) (y - bought) >= x y.
@@ -97,19 +86,19 @@ contract Exchange extends LiquidityToken {
 
   // ---- Prices
 
-  external view getEthToTokenInputPrice(sold: UInt) {
+  external getEthToTokenInputPrice(sold: UInt) {
     let reserve = call token.balanceOf(self)
     return receives(self.balance, reserve, sold)
   }
-  external view getEthToTokenOutputPrice(bought: UInt) {
+  external getEthToTokenOutputPrice(bought: UInt) {
     let reserve = call token.balanceOf(self)
     return costs(self.balance, reserve, bought)
   }
-  external view getTokenToEthInputPrice(sold: UInt) {
+  external getTokenToEthInputPrice(sold: UInt) {
     let reserve = call token.balanceOf(self)
     return receives(reserve, self.balance, sold)
   }
-  external view getTokenToEthOutputPrice(bought: UInt) {
+  external getTokenToEthOutputPrice(bought: UInt) {
     let reserve = call token.balanceOf(self)
     return costs(reserve, self.balance, bought)
   }
@@ -117,65 +106,65 @@ contract Exchange extends LiquidityToken {
   // ---- Liquidity
 
   external payable addLiquidity(minLiquidity: UInt, maxTokens: UInt, deadline: UInt) {
-    require deadline > block.timestamp && maxTokens > 0 && msg.value > 0
-    let user = Provider(msg.sender)
+    require deadline > now && maxTokens > 0 && paid > 0
+    let user = Provider(caller)
     if shares > 0 {
       require minLiquidity > 0
-      let eth = self.balance - msg.value
+      let eth = self.balance - paid
       let reserve = call token.balanceOf(self)
-      let tokens = min ? { tokens * eth >= msg.value * reserve }
-      let minted = msg.value * shares / eth
+      let tokens = min ? { tokens * eth >= paid * reserve }
+      let minted = paid * shares / eth
       require tokens <= maxTokens && minted >= minLiquidity && shares + minted <= most
-      require call token.transferFrom(msg.sender, self, tokens)
+      receive tokens of token
       user.units += minted
       shares += minted
-      emit AddLiquidity(msg.sender, msg.value, tokens)
-      emit Transfer(zero, msg.sender, minted)
+      emit AddLiquidity(caller, paid, tokens)
+      emit Transfer(zero, caller, minted)
       return minted
     } else {
-      require msg.value >= 10^9
+      require paid >= 10^9
       let registered = call factory.getExchange(token)
       require registered == self
-      require call token.transferFrom(msg.sender, self, maxTokens)
+      receive maxTokens of token
       user.units += self.balance
       shares += self.balance
-      emit AddLiquidity(msg.sender, msg.value, maxTokens)
-      emit Transfer(zero, msg.sender, self.balance)
+      emit AddLiquidity(caller, paid, maxTokens)
+      emit Transfer(zero, caller, self.balance)
       return self.balance
     }
   }
 
   external removeLiquidity(amount: UInt, minEth: UInt, minTokens: UInt, deadline: UInt) {
-    require amount > 0 && deadline > block.timestamp && minEth > 0 && minTokens > 0
+    require amount > 0 && deadline > now && minEth > 0 && minTokens > 0
     let reserve = call token.balanceOf(self)
     let eth = self.balance * amount / shares
     let tokens = reserve * amount / shares
     require eth >= minEth && tokens >= minTokens
-    Provider(msg.sender).units -= amount
+    Provider(caller).units -= amount
     shares -= amount
-    send(msg.sender, eth)
-    require call token.transfer(msg.sender, tokens)
-    emit RemoveLiquidity(msg.sender, eth, tokens)
-    emit Transfer(msg.sender, zero, amount)
+    send(caller, eth)
+    pay tokens of token
+    emit RemoveLiquidity(caller, eth, tokens)
+    emit Transfer(caller, zero, amount)
     return (eth, tokens)
   }
 
   // ---- Ether to token
 
   transition ethInput(minTokens: UInt, deadline: UInt, recipient: address) {
-    require deadline >= block.timestamp && minTokens > 0
+    require deadline >= now && minTokens > 0
     let reserve = call token.balanceOf(self)
-    let tokens = receives(self.balance - msg.value, reserve, msg.value)
+    let tokens = receives(self.balance - paid, reserve, paid)
     require tokens >= minTokens
-    require call token.transfer(recipient, tokens)
-    emit TokenPurchase(msg.sender, msg.value, tokens)
+    pay tokens of token to recipient
+    emit TokenPurchase(caller, paid, tokens)
     return tokens
   }
 
-  receive() { ethInput(1, block.timestamp, msg.sender) }
+  receive() { ethInput(1, now, caller) }
 
   external payable ethToTokenSwapInput(minTokens: UInt, deadline: UInt) =
-    ethInput(minTokens, deadline, msg.sender)
+    ethInput(minTokens, deadline, caller)
 
   external payable ethToTokenTransferInput(minTokens: UInt, deadline: UInt, recipient: address) {
     require recipient != self && recipient != zero
@@ -183,18 +172,18 @@ contract Exchange extends LiquidityToken {
   }
 
   transition ethOutput(bought: UInt, deadline: UInt, recipient: address) {
-    require deadline >= block.timestamp && msg.value > 0
+    require deadline >= now && paid > 0
     let reserve = call token.balanceOf(self)
-    let sold = costs(self.balance - msg.value, reserve, bought)
-    require sold <= msg.value
-    if sold < msg.value { send(msg.sender, msg.value - sold) }
-    require call token.transfer(recipient, bought)
-    emit TokenPurchase(msg.sender, sold, bought)
+    let sold = costs(self.balance - paid, reserve, bought)
+    require sold <= paid
+    if sold < paid { send(caller, paid - sold) }
+    pay bought of token to recipient
+    emit TokenPurchase(caller, sold, bought)
     return sold
   }
 
   external payable ethToTokenSwapOutput(bought: UInt, deadline: UInt) =
-    ethOutput(bought, deadline, msg.sender)
+    ethOutput(bought, deadline, caller)
 
   external payable ethToTokenTransferOutput(bought: UInt, deadline: UInt, recipient: address) {
     require recipient != self && recipient != zero
@@ -204,18 +193,18 @@ contract Exchange extends LiquidityToken {
   // ---- Token to ether
 
   transition tokenInput(sold: UInt, minEth: UInt, deadline: UInt, recipient: address) {
-    require deadline >= block.timestamp && minEth > 0
+    require deadline >= now && minEth > 0
     let reserve = call token.balanceOf(self)
     let eth = receives(reserve, self.balance, sold)
     require eth >= minEth
     send(recipient, eth)
-    require call token.transferFrom(msg.sender, self, sold)
-    emit EthPurchase(msg.sender, sold, eth)
+    receive sold of token
+    emit EthPurchase(caller, sold, eth)
     return eth
   }
 
   external tokenToEthSwapInput(sold: UInt, minEth: UInt, deadline: UInt) =
-    tokenInput(sold, minEth, deadline, msg.sender)
+    tokenInput(sold, minEth, deadline, caller)
 
   external tokenToEthTransferInput(sold: UInt, minEth: UInt, deadline: UInt, recipient: address) {
     require recipient != self && recipient != zero
@@ -223,18 +212,18 @@ contract Exchange extends LiquidityToken {
   }
 
   transition tokenOutput(bought: UInt, maxTokens: UInt, deadline: UInt, recipient: address) {
-    require deadline >= block.timestamp
+    require deadline >= now
     let reserve = call token.balanceOf(self)
     let sold = costs(reserve, self.balance, bought)
     require sold <= maxTokens
     send(recipient, bought)
-    require call token.transferFrom(msg.sender, self, sold)
-    emit EthPurchase(msg.sender, sold, bought)
+    receive sold of token
+    emit EthPurchase(caller, sold, bought)
     return sold
   }
 
   external tokenToEthSwapOutput(bought: UInt, maxTokens: UInt, deadline: UInt) =
-    tokenOutput(bought, maxTokens, deadline, msg.sender)
+    tokenOutput(bought, maxTokens, deadline, caller)
 
   external tokenToEthTransferOutput(bought: UInt, maxTokens: UInt, deadline: UInt, recipient: address) {
     require recipient != self && recipient != zero
@@ -244,33 +233,33 @@ contract Exchange extends LiquidityToken {
   // ---- Token to another token, through the ether of both markets
 
   transition routeInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, recipient: address, peer: Peer) {
-    require deadline >= block.timestamp && minTokens > 0 && minEth > 0
+    require deadline >= now && minTokens > 0 && minEth > 0
     require peer != self && peer != zero && recipient != self
     let reserve = call token.balanceOf(self)
     let eth = receives(reserve, self.balance, sold)
     require eth >= minEth
-    require call token.transferFrom(msg.sender, self, sold)
+    receive sold of token
     let tokens = call peer.ethToTokenTransferInput(minTokens, deadline, recipient) value eth
-    emit EthPurchase(msg.sender, sold, eth)
+    emit EthPurchase(caller, sold, eth)
     return tokens
   }
 
   transition routeOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, recipient: address, peer: Peer) {
-    require deadline >= block.timestamp && maxEth > 0
+    require deadline >= now && maxEth > 0
     require peer != self && peer != zero && recipient != self
     let eth = call peer.getEthToTokenOutputPrice(bought)
     let reserve = call token.balanceOf(self)
     let sold = costs(reserve, self.balance, eth)
     require sold <= maxTokens && eth <= maxEth
-    require call token.transferFrom(msg.sender, self, sold)
+    receive sold of token
     call peer.ethToTokenTransferOutput(bought, deadline, recipient) value eth
-    emit EthPurchase(msg.sender, sold, eth)
+    emit EthPurchase(caller, sold, eth)
     return sold
   }
 
   external tokenToTokenSwapInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, asset: address) {
     let peer = call factory.getExchange(asset)
-    return routeInput(sold, minTokens, minEth, deadline, msg.sender, peer)
+    return routeInput(sold, minTokens, minEth, deadline, caller, peer)
   }
   external tokenToTokenTransferInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, recipient: address, asset: address) {
     let peer = call factory.getExchange(asset)
@@ -278,7 +267,7 @@ contract Exchange extends LiquidityToken {
   }
   external tokenToTokenSwapOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, asset: address) {
     let peer = call factory.getExchange(asset)
-    return routeOutput(bought, maxTokens, maxEth, deadline, msg.sender, peer)
+    return routeOutput(bought, maxTokens, maxEth, deadline, caller, peer)
   }
   external tokenToTokenTransferOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, recipient: address, asset: address) {
     let peer = call factory.getExchange(asset)
@@ -286,16 +275,17 @@ contract Exchange extends LiquidityToken {
   }
 
   external tokenToExchangeSwapInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, peer: address) =
-    routeInput(sold, minTokens, minEth, deadline, msg.sender, peer)
+    routeInput(sold, minTokens, minEth, deadline, caller, peer)
   external tokenToExchangeTransferInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, recipient: address, peer: address) =
     routeInput(sold, minTokens, minEth, deadline, recipient, peer)
   external tokenToExchangeSwapOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, peer: address) =
-    routeOutput(bought, maxTokens, maxEth, deadline, msg.sender, peer)
+    routeOutput(bought, maxTokens, maxEth, deadline, caller, peer)
   external tokenToExchangeTransferOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, recipient: address, peer: address) =
     routeOutput(bought, maxTokens, maxEth, deadline, recipient, peer)
 
-  // Where the signatures of 2018 differ from what the types give.
   abi {
+    view tokenAddress = token, factoryAddress = factory
+    // Where the signatures of 2018 differ from what the types give.
     event TokenPurchase(indexed address, indexed uint256, indexed uint256)
     event EthPurchase(indexed address, indexed uint256, indexed uint256)
     event AddLiquidity(indexed address, indexed uint256, indexed uint256)
