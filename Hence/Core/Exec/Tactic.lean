@@ -1789,7 +1789,7 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
 for that stays as it is. -/
 private def condensed (g : MVarId) : TacticM (Option MVarId) := do
   let saved ← saveState
-  let skip := fun t => foreign t || t.isAppOf ``Package.Free
+  let skip := fun t => foreign t || t.isAppOf ``Package.Opens
   tryCatchRuntimeEx (withCurrHeartbeats <| Core.Tactic.condense g skip) fun e => do
     if e.isInterrupt then throw e
     if hence.core.steps.get (← getOptions) then say m!"    not condensed: {e.toMessageData}"
