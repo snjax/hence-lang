@@ -62,7 +62,7 @@ Put each field of an `entity` on its own line if there are several. A file can h
 | --- | --- |
 | `UInt` | Any natural number. Arithmetic is exact and never wraps |
 | `uint8` … `uint256` | Numbers below the limit. Use them where the limit is part of the protocol |
-| `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes |
+| `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number |
 | `enum Side { buy, sell }` | A finite set |
 | `UInt[Side]` | One value for each member of a finite set |
 

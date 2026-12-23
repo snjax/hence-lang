@@ -106,7 +106,6 @@ def declare (b : Built) : Decl → M Built
   | .const x set t => do
     if (b.g.consts.lookup x).isSome then throw s!"{x} is declared twice"
     let v ← b.g.expr {} t
-    -- Forty hexadecimal digits are an address.
     let v ← match set with
       | some s => b.g.cast ⟨v.kind,some s⟩ v
       | none => pure v

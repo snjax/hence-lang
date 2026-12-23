@@ -7,6 +7,8 @@ namespace Hence.Core.Spec.Surface
 
 inductive Term where
   | num (n : Nat)
+  /-- `0x` and forty hexadecimal digits. -/
+  | address (n : Nat)
   | text (s : String)
   | name (x : String)
   | field (t : Term) (x : String)
@@ -308,7 +310,7 @@ def atom : Nat → P Term
       if x.toList.head?.any Char.isDigit then
         let some k := number x | error s!"bad number {x}"
         skip
-        return .num k
+        return if x.startsWith "0x" && x.length == 42 then .address k else .num k
       let over ← sees "in" 2
       if ["each","sum","product"].contains x && over then
         skip
