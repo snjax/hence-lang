@@ -467,6 +467,15 @@ class Path:
             if lo == hi:
                 memo[t.id] = lit(lo)
                 return memo[t.id]
+            x, y = t.args
+            if t.op != "eq" and self.below:
+                # A comparison that earlier conditions decide
+                if t.op == "le" and self.leq(x, y):
+                    memo[t.id] = ONE
+                    return ONE
+                if t.op == "lt" and self.leq(y, x):
+                    memo[t.id] = ZERO
+                    return ZERO
         memo[t.id] = t
         r = rebuild(t, lambda x: self.simplify(x, memo=memo))
         memo[t.id] = r
