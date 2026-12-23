@@ -533,10 +533,11 @@ DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it call
               "of this package. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
 
-LASTING = ("The theorem covers the time after the upgrade only as long as the account that it installs keeps the code of this package. "
-           "That code cannot remove or replace itself. So under the rules of Cancun it stays, if the account was created with the creation "
-           "code of this package or in an earlier transaction than the upgrade. Otherwise its creator may be able to delete it and put other "
-           "code there. The certificate cannot see this, so check the transaction that created that account.")
+LASTING = ("Deploy the new version yourself with the creation code of this package, or check before the upgrade that its account has had this "
+           "code since an earlier transaction. Other creation code can install the same bytes, delete the account at the end of the "
+           "transaction and put other code there later, and then its creator controls the contract. The certificate cannot see this. The "
+           "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
+           "or replace itself, so under the rules of Cancun it stays in the two cases above.")
 
 
 def verify(source, package, limit, callees=(), first=False):
