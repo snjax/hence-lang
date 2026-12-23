@@ -29,6 +29,9 @@ noncomputable def settle (vs : List Nat) (logs : List Log) : Commit → Flow
 
 variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → Flow}
 
+@[core_flow] theorem values_nil (ws : List Nat) : Abi.values [] ws = [] := by
+  unfold Abi.values; rfl
+
 @[core_flow] theorem pick_none {α : Type} (n z m : α) : pick none n z m = n := rfl
 @[core_flow] theorem pick_some {α : Type} (v : Nat) (n z m : α) :
     pick (some v) n z m = if v = 0 then z else m := by cases v <;> rfl
@@ -238,6 +241,9 @@ omit H in
 @[core_word] theorem value_value : W.value.den σ = σ.frame.value := by rw [W.den]
 @[core_word] theorem time_value : W.time.den σ = σ.base.ledger.state.timestamp.val := by rw [W.den]
 @[core_word] theorem size_value : (W.size .data).den σ = σ.frame.data.length := by rw [W.den]; rfl
+@[core_word] theorem code_size : (W.size .code).den σ = (σ.buf .code).length := by rw [W.den]
+@[core_word] theorem code_value (off : Nat) :
+    (W.word .code off).den σ = read 32 ((σ.buf .code).drop off) := by rw [W.den]
 @[core_word] theorem arg_value (off : Nat) :
     (W.word .data off).den σ = read 32 (σ.frame.data.drop off) := by rw [W.den]; rfl
 

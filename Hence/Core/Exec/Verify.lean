@@ -90,111 +90,220 @@ private def kindName : Exec.Kind → String
   | .reverted => "revert"
   | .fault => "exception"
 
+/-- Something that the certificate still owes. -/
+structure Debt where
+  /-- `condition`, `gas`, `layout` or `unsupported`. -/
+  reason : String
+  method : Option String
+  path : String
+  pc : Nat
+  goal : String
+  assumptions : List String := []
+
+def Debt.json (d : Debt) : Json := Json.mkObj [("reason",d.reason),
+  ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
+  ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
+
+/-- One certificate in the making. -/
+private structure Session where
+  root : Name
+  /-- Where problems are shown. -/
+  ref : Syntax
+  package : Expr
+  spec : Expr
+  P : Package
+  debts : IO.Ref (Array Debt)
+
+private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
+  s.debts.modify (·.push d)
+  logErrorAt s.ref report
+  logInfoAt s.ref m!"hence-open {d.json.compress}"
+
+private def Session.open_ (name : Name) (ref : Syntax) (package : Name) : MetaM Session := do
+  let E := Expr.const package []
+  let P ← evalAs Package (.const ``Package []) E
+  let spec ← mkAppM ``Package.spec #[E]
+  -- the parts of a specification that conditions mention
+  for (n,proj,lit) in [(`events,Expr.const ``Spec.events [],toExpr P.spec.events),
+      (`errors,Expr.const ``Spec.errors [],toExpr P.spec.errors),
+      (`tables,Expr.const ``Spec.tables [],toExpr P.spec.tables),
+      (`invariants,Expr.const ``Spec.invariants [],toExpr P.spec.invariants),
+      (`creation,Expr.const ``Spec.creation [],toExpr P.spec.creation)] do
+    theorem_ (name ++ n) (← mkEq (mkApp proj spec) lit) (← mkEqRefl lit)
+    let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
+    addSimpTheorem ext (name ++ n) true false .local 1000
+  return {root := name, ref, package := E, spec, P, debts := ← IO.mkRef #[]}
+
+/-- A theorem `flow = …` with the cases of a method written out. `call` gives
+the arguments found by a valuation. -/
+private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
+    (call : Expr → Expr) : TermElabM Unit := do
+  withLocalDecl `inst .instImplicit (.const ``EVM.Hash []) fun inst =>
+  withLocalDeclD `σ (.const ``Exec.Val []) fun σ =>
+  withLocalDeclD `s (.const ``Spec.State []) fun st => do
+    let c ← mkAppM ``ctx #[← mkAppM ``Exec.Val.base #[σ],← mkAppM ``Exec.Val.frame #[σ]]
+    let lhs := mkAppN (.const ``Spec.Method.flow []) #[s.spec,toExpr first,m,st,c,call σ]
+    let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
+    let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
+    let id := mkIdent (`_root_ ++ method)
+    let (left,_) ← Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
+    unless left.isEmpty do throwError "{method}: the specification has no normal form"
+    let normal ← instantiateMVars rhs
+    theorem_ name (← mkForallFVars #[inst,σ,st] (← mkEq lhs normal))
+      (← mkLambdaFVars #[inst,σ,st] (← instantiateMVars goal))
+
+/-- Proves the conditions of the paths of one entry. Returns the paths and the
+names of the proofs. -/
+private def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
+    (leaves : List Exec.Leaf) (claim : Nat) (extra : Nat)
+    (goal : Name → Name → Exec.Leaf → TermElabM (Expr × (MVarId → Tactic.TacticM Unit))) :
+    TermElabM (Expr × Array Name) := do
+  let filter := hence.core.only.get (← getOptions)
+  let mut entries : Array Expr := #[]
+  let mut names : Array Name := #[]
+  for (l,j) in leaves.zipIdx do
+    let at_ := s!"{label}, {kindName l.kind} at pc {l.state.pc}"
+    let debt : Debt := {reason := "condition", method, path := s!"{kindName l.kind} {index}.{j}", pc := l.state.pc, goal := ""}
+    unless l.plain do
+      s.owe {debt with reason := "unsupported", goal := "the path calls or uses transient storage"}
+        m!"{at_}: calls and transient storage are not supported yet"
+    let need := max l.state.need (l.state.cost + extra)
+    unless need ≤ claim do
+      s.owe {debt with reason := "gas", goal := s!"{need} ≤ {claim}"}
+        m!"{at_}: needs {need} gas, but {claim} is claimed"
+    match l.lower s.P with
+    | .error e => s.owe {debt with reason := "layout", goal := e} m!"{at_}: {e}"
+    | .ok low =>
+      let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
+      let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
+      let tables ← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low)
+      entries := entries.push (← mkAppM ``Prod.mk #[leaf,tables])
+      names := names.push (tag "path")
+      unless filter.isEmpty || (at_.splitOn filter).length > 1 do
+        s.debts.modify (·.push {debt with goal := "skipped"})
+        continue
+      let start ← IO.monoMsNow
+      let saved ← getEnv
+      try
+        let (type,run) ← goal (tag "leaf") (tag "tables") l
+        solve (tag "path") type run
+      catch e =>
+        setEnv saved
+        let text ← e.toMessageData.toString
+        s.owe {debt with goal := text} m!"{at_}: open condition{indentD e.toMessageData}"
+      trace[Hence.core] "{at_}: {(← IO.monoMsNow) - start} ms"
+  let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Lowered []]) entries.toList
+  return (list,names)
+
+/-- `∀ x ∈ list, …` from one proof per element. -/
+private def each (ns : Array Term) : TermElabM Term := do
+  let done ← `(fun _ h => nomatch h)
+  ns.foldrM (init := done) fun n rest => `(List.forall_mem_cons.mpr ⟨$n,$rest⟩)
+
+private def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
+
+private def fuel : Nat := 1000000
+
+private def Session.settle (s : Session) : MetaM Unit := do
+  let n := (← s.debts.get).size
+  if n > 0 then throwErrorAt s.ref "{n} open conditions"
+
+/-- Proves `P.Runtime`. -/
+private def Session.runtime (s : Session) (name : Name) : TermElabM Unit := do
+  let mut parts : Array Expr := #[]
+  let mut proofs : Array Term := #[]
+  for (w,i) in (Exec.ways s.P.spec).zipIdx do
+    let method := s.root ++ (`method).appendIndexAfter i
+    let flow := s.root ++ (`flow).appendIndexAfter i
+    let ((label,sig,way) : String × Option String × Expr) ← match w with
+      | .brief => pure ("calldata without a selector",none,.const ``Exec.Way.brief [])
+      | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
+      | .method m => do
+        let E ← define method (.const ``Spec.Method []) (toExpr m)
+        s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
+        pure (m.canonical,some m.canonical,mkApp (.const ``Exec.Way.method []) E)
+    match Exec.exec (Exec.Code.ofBytes s.P.runtime) fuel (w.route s.P.spec).start with
+    | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
+    | .ok leaves =>
+      let (part,names) ← s.paths i label sig leaves (w.claim s.P) 0 fun leaf low l => do
+        let type := mkAppN (.const ``Exec.Condition []) #[s.package,way,.const leaf [],.const low []]
+        return (type,match w with
+          | .method m => path {
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              flow := flow, kind := l.kind, inputs := m.inputs}
+          | _ => idle leaf)
+      parts := parts.push part
+      proofs := proofs.push (← each (names.map fun n => ⟨global n⟩))
+  s.settle
+  let table ← define (name ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
+    (← mkListLit (.const ``Exec.Part []) parts.toList)
+  prove (name ++ `checked) (← mkEq (← mkAppM ``Package.check #[s.package,mkNatLit fuel,table])
+    (.const ``Bool.true [])) (← `(by native_decide))
+  prove name (mkApp (.const ``Package.Runtime []) s.package)
+    (← `(Package.check_sound $(global (name ++ `checked)) $(← each proofs)))
+
+/-- Proves `P.Built init need`. -/
+private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
+    TermElabM Unit := do
+  let method := s.root ++ `constructor
+  let flow := s.root ++ `constructor_flow
+  discard <| define method (.const ``Spec.Method []) (toExpr s.P.spec.creation)
+  s.cases flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
+  match Exec.exec (Exec.Code.ofBytes code) fuel {} with
+  | .error e =>
+    s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
+    s.settle
+  | .ok leaves =>
+    let deposit := EVM.Deployment.deposit s.P.runtime
+    let (part,names) ← s.paths 1000 "constructor" (some "constructor") leaves need deposit
+      fun leaf low l => do
+        if l.kind == .returned && !l.carries s.P code then
+          throwError "the constructor does not return the runtime"
+        let type := mkAppN (.const ``Exec.Founding []) #[s.package,mkNatLit code.length,.const leaf [],.const low []]
+        return (type,founding {
+          package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+          flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
+          start := code.length})
+    s.settle
+    let part ← define (name ++ `part) (.const ``Exec.Part []) part
+    prove (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
+      mkNatLit code.length,mkNatLit need,mkNatLit fuel,part]) (.const ``Bool.true [])) (← `(by native_decide))
+    prove name (← mkAppM ``Package.Built #[s.package,.const init [],mkNatLit need])
+      (← `(Package.checkInit_sound $(global (name ++ `checked))
+        $(← each (names.map fun n => ⟨global n⟩))))
+
 /-- `core_runtime c for p` proves `c : p.Runtime`. Every path that stays open is
 reported with its method, program counter and assumptions. -/
-elab "core_runtime " name:ident " for " pkg:ident : command => do
+elab "core_runtime " name:ident " for " pkg:ident : command => liftTermElabM do
   let root := (← getCurrNamespace) ++ name.getId
-  let fuel := 1000000
+  let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg)
+  s.runtime root
+  audit root
+
+/-- `core_certificate c for p from init within need` proves the final guarantee
+`c : p.Guarantee init need` of a package without external calls. -/
+elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " within " need:num : command =>
   liftTermElabM do
-    let pkgName ← realizeGlobalConstNoOverloadWithInfo pkg
-    let pkgE := Expr.const pkgName []
-    let P ← evalAs Package (.const ``Package []) pkgE
-    let id := fun (n : Name) => mkIdent (`_root_ ++ n)
-    let events := root ++ `events
-    let errors := root ++ `errors
-    let specE ← mkAppM ``Package.spec #[pkgE]
-    for (n,proj,lit) in [(events,``Spec.events,toExpr P.spec.events),
-        (errors,``Spec.errors,toExpr P.spec.errors),
-        (root ++ `tables,``Spec.tables,toExpr P.spec.tables),
-        (root ++ `invariants,``Spec.invariants,toExpr P.spec.invariants)] do
-      let type ← mkEq (← mkAppM proj #[specE]) lit
-      let value ← mkEqRefl lit
-      theorem_ n type value
-      let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
-      addSimpTheorem ext n true false .local 1000
-    let mut open_ := 0
-    let mut parts : Array Expr := #[]
-    let mut proofs : Array (Array Name) := #[]
-    for (w,i) in (Exec.ways P.spec).zipIdx do
-      let ((label,wayE,flow) : String × Expr × Name) ← match w with
-        | .brief => pure ("calldata without a selector",.const ``Exec.Way.brief [],Name.anonymous)
-        | .unknown => pure ("unknown selector",.const ``Exec.Way.unknown [],Name.anonymous)
-        | .method m =>
-          let mn := root ++ (`method).appendIndexAfter i
-          let mE ← define mn (.const ``Spec.Method []) (toExpr m)
-          let fn := root ++ (`flow).appendIndexAfter i
-          let hashT := Expr.const ``EVM.Hash []
-          withLocalDecl `inst .instImplicit hashT fun inst =>
-          withLocalDeclD `σ (.const ``Exec.Val []) fun σ =>
-          withLocalDeclD `s (.const ``Spec.State []) fun s => do
-            let frame ← mkAppM ``Exec.Val.frame #[σ]
-            let base ← mkAppM ``Exec.Val.base #[σ]
-            let lhs := mkAppN (.const ``Spec.Method.flow []) #[specE,toExpr false,mE,s,
-              ← mkAppM ``ctx #[base,frame],mkApp2 (.const ``Exec.called []) mE σ]
-            let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
-            let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
-            let mnI := id mn
-            let (left,_) ← Elab.runTactic goal.mvarId!
-              (← `(tactic| (core_normal $mnI:ident; try exact rfl)))
-            unless left.isEmpty do throwError "{m.name}: the specification has no normal form"
-            let xs := #[inst,σ,s]
-            let normal ← instantiateMVars rhs
-            let type ← instantiateMVars (← mkForallFVars xs (← mkEq lhs normal))
-            let value ← instantiateMVars (← mkLambdaFVars xs goal)
-            theorem_ fn type value
-          pure (m.canonical,mkApp (.const ``Exec.Way.method []) mE,fn)
-      match Exec.exec (Exec.Code.ofBytes P.runtime) fuel (w.route P.spec).start with
-      | .error e =>
-        open_ := open_+1
-        logErrorAt name m!"{label}: the code cannot be followed, {e}"
-      | .ok leaves =>
-        let mut entries : Array Expr := #[]
-        let mut names : Array Name := #[]
-        for (l,j) in leaves.zipIdx do
-          let at_ := s!"{label}, {kindName l.kind} at pc {l.state.pc}"
-          unless l.state.need ≤ w.claim P do
-            open_ := open_+1
-            logErrorAt name m!"{at_}: needs {l.state.need} gas, but {w.claim P} is claimed"
-          match l.lower P with
-          | .error e =>
-            open_ := open_+1
-            logErrorAt name m!"{at_}: {e}"
-          | .ok low =>
-            let tag := fun (s : String) => root ++ Name.mkSimple s!"{s}_{i}_{j}"
-            let lE ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
-            let LE ← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low)
-            entries := entries.push (← mkAppM ``Prod.mk #[lE,LE])
-            let type := mkAppN (.const ``Exec.Condition []) #[pkgE,wayE,lE,LE]
-            names := names.push (tag "path")
-            unless ((hence.core.only.get (← getOptions)).isEmpty ||
-                (at_.splitOn (hence.core.only.get (← getOptions))).length > 1) do
-              open_ := open_+1
-              continue
-            let t0 ← IO.monoMsNow
-            try match w with
-              | .method m =>
-                let k : Verify.Known := {
-                  package := pkgE, spec := P.spec, leaf := tag "leaf", low := tag "tables",
-                  method := root ++ (`method).appendIndexAfter i, flow, kind := l.kind, inputs := m.inputs}
-                solve (tag "path") type (path k)
-              | _ => solve (tag "path") type (idle (tag "leaf"))
-            catch e =>
-              open_ := open_+1
-              logErrorAt name m!"{at_}: open condition{indentD e.toMessageData}"
-            trace[Hence.core] "{at_}: {(← IO.monoMsNow) - t0} ms"
-        parts := parts.push (← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Lowered []]) entries.toList)
-        proofs := proofs.push names
-    if open_ > 0 then throwErrorAt name "{open_} open conditions"
-    let partsE ← define (root ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
-      (← mkListLit (.const ``Exec.Part []) parts.toList)
-    let done ← `(fun _ h => nomatch h)
-    let each ← proofs.mapM fun ns => ns.foldrM (init := done) fun n rest =>
-      `(List.forall_mem_cons.mpr ⟨$(id n),$rest⟩)
-    let all ← each.foldrM (init := done) fun p rest => `(List.forall_mem_cons.mpr ⟨$p,$rest⟩)
-    let checked ← mkEq (← mkAppM ``Package.check #[pkgE,mkNatLit fuel,partsE]) (.const ``Bool.true [])
-    prove (root ++ `checked) checked (← `(by native_decide))
-    prove root (mkApp (.const ``Package.Runtime []) pkgE)
-      (← `(Package.check_sound $(id (root ++ `checked)) $all))
+    let root := (← getCurrNamespace) ++ name.getId
+    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg)
+    let init ← realizeGlobalConstNoOverloadWithInfo init
+    let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
+    let need := need.getNat
+    unless decide (s.P.Affordable code need) do
+      s.owe {reason := "gas", method := none, path := "", pc := 0, goal := "the claims fit a transaction"}
+        m!"a claimed gas bound does not fit the limit of {s.P.block}"
+    -- both halves report before one of them stops
+    try s.creation (root ++ `built) init code need catch e => logException e
+    s.runtime (root ++ `runtime)
+    s.settle
+    prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
+      (← `(by native_decide))
+    prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
+      (← `(by native_decide))
+    prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
+      (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
+        Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
+        $(global (root ++ `wire))⟩))
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/
