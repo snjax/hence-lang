@@ -23,7 +23,7 @@ inductive Buf where
   | data | code | reply (call : Nat)
   deriving DecidableEq, Repr, Hashable
 
-/-- `nil` and `cons` only occur below `hash`, where they list the words of the
+/-- `nil` and `cons` only occur within `hash`, where they list the words of the
 preimage. Keeping them here leaves one plain inductive type. -/
 inductive W where
   | lit (n : Nat)
@@ -44,13 +44,21 @@ inductive W where
   | cons (head tail : W)
   deriving DecidableEq, Repr, Hashable, Inhabited
 
+/-- One counter numbers variables, replies and epochs. `world 0` is the journal
+of the entered frame and `world i` the journal when call `i` returned. -/
 structure Val where
   frame : World.Frame
-  base : Journal
+  world : Nat → Journal
   var : Nat → Nat
-  store : Nat → Nat → Nat
-  tstore : Nat → Nat → Nat
   reply : Nat → EVM.Bytes
+
+abbrev Val.base (ρ : Val) : Journal := ρ.world 0
+
+def Val.store (ρ : Val) (e : Nat) : Nat → Nat :=
+  (ρ.world e).ledger.state.current ρ.frame.owner
+
+def Val.tstore (ρ : Val) (e : Nat) : Nat → Nat :=
+  (ρ.world e).ledger.state.transient ρ.frame.owner
 
 def Val.buf (ρ : Val) : Buf → EVM.Bytes
   | .data => ρ.frame.data
@@ -212,7 +220,7 @@ theorem W.mkIte_den (ρ : Val) (c a b : W) :
 
 /-! ### Intervals
 
-Only used to separate storage keys and to drop redundant masks. Losing
+Only used to separate storage keys. Losing
 precision is safe. -/
 
 def W.lo : W → Nat
@@ -227,5 +235,82 @@ theorem W.lo_le (ρ : Val) (t : W) : t.lo ≤ t.den ρ := by
     rw [den]
     exact Nat.max_le.mpr ⟨Nat.le_trans ha Nat.left_le_or,Nat.le_trans hb Nat.right_le_or⟩
   | case3 => exact Nat.zero_le _
+
+/-! ### Scope
+
+An extended valuation may only choose values the state does not mention yet.
+The executor checks this at each new name instead of relying on an invariant. -/
+
+def Buf.within (n : Nat) : Buf → Bool
+  | .reply i => i < n
+  | _ => true
+
+def W.within (n : Nat) : W → Bool
+  | .var i => i < n
+  | .size b | .word b _ => b.within n
+  | .un _ a => a.within n
+  | .bin _ a b => a.within n && b.within n
+  | .mulmod a b m => a.within n && b.within n && m.within n
+  | .ite c a b => c.within n && a.within n && b.within n
+  | .sel e k | .tsel e k => e < n && k.within n
+  | .hash a => a.within n
+  | .cons a b => a.within n && b.within n
+  | _ => true
+
+structure Agree (n : Nat) (ρ σ : Val) : Prop where
+  pos : 0 < n
+  frame : σ.frame = ρ.frame
+  world : ∀ i, i < n → σ.world i = ρ.world i
+  var : ∀ i, i < n → σ.var i = ρ.var i
+  reply : ∀ i, i < n → σ.reply i = ρ.reply i
+
+omit H in
+theorem Agree.refl {n : Nat} (pos : 0 < n) (ρ : Val) : Agree n ρ ρ :=
+  ⟨pos,rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩
+
+omit H in
+theorem Agree.trans {n m : Nat} {ρ σ τ : Val} (h : Agree n ρ σ) (k : Agree m σ τ)
+    (le : n ≤ m) : Agree n ρ τ :=
+  ⟨h.pos,k.frame.trans h.frame,
+   fun i lt => (k.world i (Nat.lt_of_lt_of_le lt le)).trans (h.world i lt),
+   fun i lt => (k.var i (Nat.lt_of_lt_of_le lt le)).trans (h.var i lt),
+   fun i lt => (k.reply i (Nat.lt_of_lt_of_le lt le)).trans (h.reply i lt)⟩
+
+omit H in
+theorem Agree.base {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) : σ.base = ρ.base := h.world 0 h.pos
+
+omit H in
+theorem Agree.buf {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) {b : Buf} (ok : b.within n = true) :
+    σ.buf b = ρ.buf b := by
+  cases b with
+  | data => simp only [Val.buf,h.frame]
+  | code => simp only [Val.buf,h.frame,h.base]
+  | reply i => exact h.reply i (of_decide_eq_true ok)
+
+theorem Agree.both {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) (t : W) (ok : t.within n = true) :
+    t.den σ = t.den ρ ∧ t.bytes σ = t.bytes ρ := by
+  induction t with
+  | lit | nil => exact ⟨rfl,rfl⟩
+  | var i => exact ⟨h.var i (of_decide_eq_true ok),rfl⟩
+  | caller | self | value => simp only [W.den,W.bytes,h.frame,and_self]
+  | time => simp only [W.den,W.bytes,h.base,and_self]
+  | size | word => simp only [W.den,W.bytes,h.buf ok,and_self]
+  | un _ _ ih => simp only [W.den,W.bytes,(ih ok).1,and_self]
+  | bin _ _ _ ha hb =>
+    simp only [W.within,Bool.and_eq_true] at ok
+    simp only [W.den,W.bytes,(ha ok.1).1,(hb ok.2).1,and_self]
+  | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm =>
+    simp only [W.within,Bool.and_eq_true] at ok
+    simp only [W.den,W.bytes,(ha ok.1.1).1,(hb ok.1.2).1,(hm ok.2).1,and_self]
+  | sel e _ ih | tsel e _ ih =>
+    simp only [W.within,Bool.and_eq_true,decide_eq_true_eq] at ok
+    simp only [W.den,W.bytes,Val.store,Val.tstore,h.world e ok.1,h.frame,(ih ok.2).1,and_self]
+  | hash _ ih => simp only [W.den,W.bytes,(ih ok).2,and_self]
+  | cons _ _ ha hb =>
+    simp only [W.within,Bool.and_eq_true] at ok
+    simp only [W.den,W.bytes,(ha ok.1).1,(hb ok.2).2,and_self]
+
+theorem Agree.den {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) {t : W} (ok : t.within n = true) :
+    t.den σ = t.den ρ := (h.both t ok).1
 
 end Hence.Core.Exec
