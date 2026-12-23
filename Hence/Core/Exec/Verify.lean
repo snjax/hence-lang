@@ -660,14 +660,23 @@ private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
 
 syntax loopsFrom := " loops " ident
 
-/-- The loops of a package, read from the text of a hint file. -/
-def loopsOf (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
+/-- The loops of the code, read from the text of a hint file. A cut that no jump can reach would leave
+its loop to be followed round by round, which does not end. -/
+def loopsOf (code : EVM.Bytes) (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
   let some x := x | return []
   let `(loopsFrom| loops $text:ident) := x | throwUnsupportedSyntax
   let text ← evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])
   match Exec.Hint.cuts text with
-  | .ok cs => return cs
+  | .ok cs =>
+    if let some c := cs.find? fun c => (code[c.pc]?).all (·.toNat != 0x5b) then
+      throwErrorAt x "the loop annotations cannot be read: there is no jump destination at pc {c.pc}"
+    return cs
   | .error e => throwErrorAt x "the loop annotations cannot be read: {e}"
+
+private def session (root : Name) (ref pkg : Ident) (hints : Option (TSyntax ``loopsFrom)) : MetaM Session := do
+  let package ← realizeGlobalConstNoOverloadWithInfo pkg
+  let P ← evalAs Package (.const ``Package []) (.const package [])
+  Session.open_ root ref package (← loopsOf P.runtime hints)
 
 /-- `core_runtime c for p` proves `c : p.Runtime`, or `c : p.Checked` if the
 contract calls others. Every path that stays open is
@@ -675,7 +684,7 @@ reported with its method, program counter and assumptions. -/
 elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let root := (← getCurrNamespace) ++ name.getId
-  let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
+  let s ← session root name pkg hints
   s.runtime root s.calls
   audit root
 
@@ -739,7 +748,7 @@ contracts. The result is a fact about `m.child`. -/
 elab "core_member " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
     let root := (← getCurrNamespace) ++ name.getId
-    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
+    let s ← session root name pkg hints
     let s := {s with contract := some s.P.spec.name}
     let init ← realizeGlobalConstNoOverloadWithInfo init
     let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
@@ -759,7 +768,7 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
     others:(membersWith)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
     let root := (← getCurrNamespace) ++ name.getId
-    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
+    let s ← session root name pkg hints
     let init ← realizeGlobalConstNoOverloadWithInfo init
     let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
     let need := need.getNat

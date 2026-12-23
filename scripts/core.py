@@ -278,13 +278,51 @@ def expensive(main, limit):
             for name, fee, gas in rows if gas is not None and fee + gas > limit]
 
 
+def endless(part):
+    """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
+    The engine would follow such a loop round by round and give no answer."""
+    code = part.runtime
+    known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
+    heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    after, pc, target = {}, 0, None
+    while pc < len(code):
+        op, size = code[pc], max(0, code[pc] - 0x5f) if code[pc] <= 0x7f else 0
+        there = [] if op in (0x00, 0x56, 0xf3, 0xfd, 0xfe, 0xff) else [pc + 1 + size]
+        if op in (0x56, 0x57) and target is not None:
+            there.append(target)
+        after[pc] = [x for x in there if x not in heads]
+        target = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
+        pc += 1 + size
+    done, open_ = set(), set()
+    for start in after:
+        path = [(start, iter(after[start]))] if start not in done else []
+        open_.update(pc for pc, _ in path)
+        while path:
+            pc, rest = path[-1]
+            for x in rest:
+                if x in open_:
+                    return x
+                if x in after and x not in done:
+                    open_.add(x)
+                    path.append((x, iter(after[x])))
+                    break
+            else:
+                path.pop()
+                open_.discard(pc)
+                done.add(pc)
+    return None
+
+
 def check(main, others, limit, first, clock=None):
     """Run the certificate. Returns what its theorem says or raises Rejected."""
     try:
         text = certificate(main, others, limit, first, clock)
         high = expensive(main, limit) if others else []
+        loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
+    if loops:
+        raise Rejected("hints", f"the loop at pc {loops[0][1]} of {loops[0][0]} has no annotation")
     if high:
         rejected = Rejected("gas", "")
         rejected.open = high
@@ -308,6 +346,9 @@ def check(main, others, limit, first, clock=None):
     refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
     if refusal:
         raise Rejected("source", refusal)
+    unread = next((x for x in failures if x.startswith("the loop annotations cannot be read: ")), None)
+    if unread:
+        raise Rejected("hints", unread)
     if code or failures or report is None:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report

@@ -87,7 +87,7 @@ elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)?
   liftTermElabM do
     let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const spec [])
     let code ← bytes runtime
-    let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf hints)
+    let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf code hints)
     discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
 
 /-- `core_laws spec` is the list of the assumptions about others that this specification states and
