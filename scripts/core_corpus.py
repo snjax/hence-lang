@@ -82,9 +82,8 @@ def main():
     ap.add_argument("--out", type=Path, help="keep the Lean files and logs here")
     ap.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled")
     args = ap.parse_args()
+    core.core_solvers.find()
     core.tactics(args.tactics, "core_corpus")
-    if missing := core.unsolved():
-        raise SystemExit(f"core_corpus: {missing}")
     with tempfile.TemporaryDirectory() as tmp:
         out = (args.out or Path(tmp)).resolve()
         out.mkdir(parents=True, exist_ok=True)

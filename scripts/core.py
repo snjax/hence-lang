@@ -40,6 +40,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import core_native
+import core_solvers
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -73,7 +74,7 @@ def environment():
     """What Lean and the solver that it starts see."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
-    env.setdefault("HENCE_SOLVER_PYTHON", sys.executable)
+    env["HENCE_SOLVER_PYTHON"] = core_solvers.find()
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
     return env
@@ -86,24 +87,6 @@ def built(program, *modules):
         # 3 is the answer of Lake that something has to be compiled.
         why = "" if run.returncode == 3 else f"\n{(run.stderr or run.stdout).strip()[-1000:]}"
         raise SystemExit(f"{program}: compile the engine first: lake build {' '.join(modules)}{why}")
-
-
-def unsolved():
-    """Why Lean cannot ask Z3, or None. Lean goes on with `omega` alone, and says so only if a goal stays open."""
-    env = environment()
-    try:
-        run = subprocess.run([env["HENCE_SOLVER_PYTHON"], "scripts/solver_server.py"], cwd=ROOT, env=env, text=True,
-                             input="(assert true)\n", capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        reason = str(exc)
-    else:
-        if run.stdout == "sat\n":
-            return None
-        reason = (run.stderr.strip().splitlines() or [f"exit code {run.returncode}"])[-1]
-    return (f"Z3 does not answer: {reason}\n"
-            "Without it proofs take much longer, and a correct package can be rejected.\n"
-            f"Install it with {env['HENCE_SOLVER_PYTHON']} -m pip install -r {ROOT / 'requirements-solvers.txt'}\n"
-            "or let HENCE_SOLVER_PYTHON name a Python that has it.")
 
 
 # The library with the compiled tactics. Without one Lean interprets them.
@@ -743,16 +726,14 @@ def main():
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
+    core_solvers.find()
     built("core", *MODULES)
     tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"))
-    if missing := unsolved():
-        print(f"core: warning: {missing}", file=sys.stderr, flush=True)
     try:
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example) if args.action == "build" else verify(*shared)
     except Rejected as exc:
         print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
-                          **({"warning": missing} if missing else {}),
                           "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]},
                          ensure_ascii=False))
         return 3

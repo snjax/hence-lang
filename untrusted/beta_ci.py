@@ -9,6 +9,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import core_solvers
+
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
@@ -340,6 +343,9 @@ def main():
             expected = validate(out / "archive.json", checkout())
     except (OSError, ValueError) as error:
         parser.error(str(error))
+    if args.suite.startswith(("core-", "spec-")):
+        # Also for the files that Lean reads without a Python program in between.
+        core_solvers.find()
     run(args.suite, SUITES[args.suite], out, archive, expected)
 
 

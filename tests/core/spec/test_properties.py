@@ -13,6 +13,9 @@ import tempfile
 from simulate import World, load
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+import core_solvers
+
 # Cases at the same time, and seconds for each command. Nothing outlives this script.
 WORKERS, LIMIT = 4, 600
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
@@ -314,6 +317,7 @@ def check(case):
 
 
 def main():
+    core_solvers.find()
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
         (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (empty,), (shares,), (listed,)]
     with ThreadPoolExecutor(WORKERS) as pool:

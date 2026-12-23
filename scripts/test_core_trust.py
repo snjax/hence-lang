@@ -48,7 +48,6 @@ class Trust(unittest.TestCase):
         return reports, [m["data"] for m in said if m["severity"] == "error"], err
 
     def test_forged_answer(self):
-        self.assertIsNone(core.unsolved())
         for name in "_z3.q1_1", "Hence.Core._z3.q1_1", "verified._z3.q12345_67890", "x._native.native_decide.ax_1":
             with self.subTest(name):
                 reports, errors, err = self.lean(self.text.replace("end Certificate\n", FORGED.format(name=name)))
