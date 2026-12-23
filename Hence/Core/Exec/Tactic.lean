@@ -2130,7 +2130,9 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
           return false
         then return
       saved.restore
-    withCurrHeartbeats <| arith g
+    -- There is no other attempt after this one, and a round of a solver needs more than most paths.
+    let effort := (← readThe Core.Context).maxHeartbeats
+    withTheReader Core.Context ({· with maxHeartbeats := 3*effort}) <| withCurrHeartbeats <| arith g
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do

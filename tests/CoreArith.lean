@@ -541,4 +541,43 @@ example (x y dx dy w : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : dx < 2^256)
     (_ : dx ≤ (2^256+10^30-x)%2^256) (_ : w = (dy+y)%2^256*((dx+x)%2^256)%2^256) :
     Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
 
+/-! ### A goal that turns back into itself -/
+
+-- The fact has the difference in an order that is not the normal one. Written like the fact, the goal
+-- turned back into what it was, over and over until the limit.
+set_option maxHeartbeats 100000 in
+example (x y f m : Nat) (_ : ¬ x = 0) (_ : x ≤ 10^20) (_ : f ≤ 100) (_ : y < 1000*x)
+    (_ : m ≤ ((if x*1000 ≤ y then 0 else x*1000-y) - (f*if x*1000 ≤ y then 0 else x*1000-y)/100)/7) :
+    m ≤ (1000*x-y-(1000*x-y)*f/100)/7 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y f m : Nat) (_ : ¬ x = 0) (_ : x ≤ 10^20) (_ : f ≤ 100) (_ : y < 1000*x)
+    (_ : m ≤ ((if x*1000 ≤ y then 0 else x*1000-y) - (f*if x*1000 ≤ y then 0 else x*1000-y)/100)/7) :
+    m < (1000*x-y-(1000*x-y)*f/100)/7 := by core_arith
+-- The payout of a constant-product trade: the code with its selections and words against exact numbers.
+set_option maxHeartbeats 200000 in
+set_option exponentiation.threshold 4096 in
+example (j amount minimum r0 r1 r2 a1 fee w7 w8 w9 w11 w12 w13 w16 w18 w19 w22 w23 w24 v5 v4 v3 v2 v1 v0 : Nat)
+    (hj : j ≤ 2) (n0 : ¬ j = 0) (n1 : ¬ j = 1) (ha : amount < 2^256)
+    (p0 : ¬ 0 = r0) (p1 : ¬ 0 = r1) (p2 : ¬ 0 = r2) (hf : fee ≤ 10^10)
+    (c1 : (r1 + a1) * 10^12 ≤ 10^30) (c2 : r2 * 10^12 ≤ 10^30)
+    (cap : ¬ 10^30 < (r1 + a1 + amount) * 10^12)
+    (h7 : w7 = 10^12 * r2 % 2^256) (h8 : w8 = 10^12 * r1 % 2^256)
+    (h9 : w9 = (w7 ^^^ w8) % 2^256)
+    (h11 : w11 = ((w7 ^^^ w8) * if 1 = j then 1 else 0) % 2^256)
+    (h12 : w12 = (if j = 0 then 1 else 0) * (w7 ^^^ w11 ^^^ r0) % 2^256)
+    (h19 : w19 = (1000000000001 * if j = 0 then 1 else 0) % 2^256)
+    (h13 : w13 = (w7 ^^^ w9) * (w7 ^^^ w11 ^^^ w12) % 2^256)
+    (h16 : w16 = amount * 10^12 % 2^256)
+    (h18 : w18 = w13 / (((w7 ^^^ w9) + w16) % 2^256)) (lt : w18 < w7 ^^^ w11 ^^^ w12)
+    (h22 : w22 = ((w7 ^^^ w11 ^^^ w12) + 2^256 - w18) % 2^256 * fee % 2^256) (h23 : w23 = w22 / 10^10)
+    (h24 : w24 = (((w7 ^^^ w11 ^^^ w12) + 2^256 - w18) % 2^256 + 2^256 - w23) % 2^256 / (10^12 ^^^ w19))
+    (e5 : v5 = r1 * 10^12) (e4 : v4 = r2 * 10^12) (e3 : v3 = v4 * v5 / (v5 + amount * 10^12))
+    (e2 : v2 = if (if ¬j = 0 then if ¬j = 1 then if v3 < v4 then 1 else 0 else if v3 < v5 then 1 else 0
+        else if v3 < r0 then 1 else 0) = 0 then 0
+      else if ¬j = 0 then if ¬j = 1 then v4 - v3 else v5 - v3 else r0 - v3)
+    (e1 : v1 = v2 * fee / 10^10) (le : v1 ≤ v2)
+    (e0 : v0 = (v2 - v1) / if ¬j = 0 then 10^12 else 1) (ok : ¬ v0 < minimum) : ¬ w24 < minimum := by
+  core_arith
+
 end Hence.Core.Tactic.Tests
