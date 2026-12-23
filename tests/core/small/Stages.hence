@@ -1,0 +1,22 @@
+// VERIFIED
+contract Stages {
+  enum Lane { a, b, c }
+  state load: UInt[Lane]
+  invariant each k in Lane { load[k] <= 10^6 }
+  transition move(from: Lane, to: Lane, amount: UInt) {
+    require from != to
+    require amount <= load[from]
+    let x = each k in Lane { if k == from then load[k] - amount else load[k] }
+    let y = each k in Lane { if k == to then x[k] + amount else x[k] }
+    each k in Lane { require y[k] <= 10^6 }
+    let low = if y[0] < y[1] then y[0] else y[1]
+    let least = if y[2] < low then y[2] else low
+    return least
+  }
+  external shift(from: Lane, to: Lane, amount: UInt) {
+    let least = move(from, to, amount)
+    load[from] -= amount
+    load[to] += amount
+    return least
+  }
+}

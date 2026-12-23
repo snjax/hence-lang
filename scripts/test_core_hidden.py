@@ -48,7 +48,7 @@ def renumber(code, values):
     return bytes(out)
 
 
-def writes(at, back, slot):
+def writes(slot, at, back):
     """What the detour at AT does before it jumps to BACK. A slot of 9 bytes belongs to no field."""
     write = push(1) + push(slot) + SSTORE
     leave = push(back) + JUMP
@@ -61,8 +61,14 @@ def writes(at, back, slot):
             "a write in one second": test + push(there, 2) + JUMPI + leave + JUMPDEST + write + leave}
 
 
-def detours(package, slot):
-    """The method whose jump changes, and its altered images."""
+def longer(creation, runtime, new):
+    """An image with a runtime that has grown at its end: the constructor copies more bytes, and its arguments begin later."""
+    first, more = creation[:creation.index(runtime)], len(new) - len(runtime)
+    return dict(runtime=new, creation=renumber(first, {k: k + more for k in (len(runtime), len(creation))}) + new)
+
+
+def detours(package, bodies):
+    """The method whose jump changes, and its altered images. BODIES gets the place of the detour and the way back."""
     creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
     views = {f["name"] for f in json.loads((package / "abi.json").read_text()) if f.get("stateMutability") in ("view", "pure")}
     at = len(runtime)
@@ -71,11 +77,9 @@ def detours(package, slot):
         for pc, width, n in pushes(runtime):
             if n == row["entry"] and runtime[pc + 1 + width] in JUMPS and at < 256**width and row["signature"].split("(")[0] not in views:
                 images = {}
-                for name, body in writes(at, n, slot).items():
+                for name, body in bodies(at, n).items():
                     new = runtime[:pc + 1] + at.to_bytes(width) + runtime[pc + 1 + width:] + JUMPDEST + body
-                    # The constructor copies more bytes, and its arguments begin later.
-                    first, more = creation[:creation.index(runtime)], len(new) - at
-                    images[name] = dict(runtime=new, creation=renumber(first, {k: k + more for k in (at, len(creation))}) + new)
+                    images[name] = longer(creation, runtime, new)
                 return row["signature"], images
     raise SystemExit(f"{package.name}: no jump to a method that writes can lead behind the code")
 
@@ -107,7 +111,7 @@ def main():
             source = ROOT / path
             good = Path(tmp) / source.stem
             accept(DRIVER, "build", source, good)
-            method, images = detours(good, slot)
+            method, images = detours(good, partial(writes, slot))
             tasks = []
             for i, (name, new) in enumerate(images.items()):
                 folder = altered(good, Path(tmp) / f"{source.stem}{i}", method, new)

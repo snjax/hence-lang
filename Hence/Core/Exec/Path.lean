@@ -116,7 +116,9 @@ theorem symStep_sha3 {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
   | off :: n :: r =>
     rw [show symSpecial c s 0x20 (off :: n :: r) = match off.num?, n.num? with
       | some o, some k =>
-        match Mem.toArgs (min (k/32) mostWords) (s.mem.slice o k) with
+        if dearest < 30+6*words k+grow s o k then .stuck tooDear else
+        if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
+        match Mem.toArgs (k/32) (s.mem.slice o k) with
         | some args =>
           .go (30+6*words k+grow s o k) 0
             {s.step (.hash args :: r) with mem := s.mem.extend o k, asks := args :: s.asks}
@@ -124,6 +126,10 @@ theorem symStep_sha3 {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
       | _, _ => .stuck "symbolic hash range" from rfl]
     split
     · next o k ho hk =>
+      split
+      · exact .inl ⟨_,rfl⟩
+      split
+      · exact .inl ⟨_,rfl⟩
       split
       · next args _ => exact .inr ⟨off,n,r,o,k,args,_,rfl,ho,hk,rfl,rfl⟩
       · exact .inl ⟨_,rfl⟩
@@ -1180,7 +1186,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       · have width : cpu.stack.length ≤ 1024 := by
           have e := congrArg List.length at'.stack
           rw [List.length_map] at e
-          exact e ▸ wide
+          exact e ▸ wide.1
         rw [advance,ite_eq_right (by omega)] at go
         have go : step p = .next (next p paid cpu k) := go
         have at' : At ρ (s.charge cost guard t) (next p paid cpu k) :=
@@ -1255,6 +1261,7 @@ theorem Stage.hashes (img : c.For (image p)) {b : EVM.Bytes} (q : Storage.questi
       have ⟨loops,equal⟩ := h.loops.agree ag
       have cap := equal ▸ reach run sub wf' path' pos' h.bound (loops.more mono) (h.pays.agree ag)
       have need_ : (s.charge (30+6*words w+grow s o w) 0 t).tidy.need = max s.need (s.cost+max _ 0) := need_
+      have wide := wide.1
       rw [top,List.length_cons] at wide
       simp only [List.length_cons,List.length_map] at low
       omega

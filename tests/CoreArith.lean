@@ -870,3 +870,9 @@ example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < 
     (hu : u = if p*r = 0 then 0 else 1 + (p*r-1)/e) : u < modulus := by core_arith
 
 end Hence.Core.Tactic.Tests
+
+/-! ### Several reasons to refuse, collected in one word -/
+
+example (w a b c v : Nat) (_ : v < 2^256) (_ : a < 2^256) (_ : b < 2^256) (_ : c < 2^256) (_ : w = 0)
+    (_ : w = ((if 10^10 < c then 1 else 0) ||| (b >>> 160 ||| (v ||| 0)) ||| if 10^6 ≤ a then 1 else 0)) :
+    v = 0 ∧ b < 2^160 ∧ a < 10^6 := by refine ⟨?_,?_,?_⟩ <;> core_arith

@@ -133,6 +133,9 @@ def callPrice (m : Spec.Method) : Nat := 21000 + 16 * (4 + Abi.size m.inputs)
     a number that makes every bound pass. -/
 def ceiling : Nat := 2^32
 
+/-- So code that the executor refuses as too expensive could not run in any block. -/
+example : ceiling = Exec.dearest := rfl
+
 /-- Every operation fits a block. Without this a contract could be certified
     that nobody can ever use. -/
 structure Affordable (need : Nat) : Prop where

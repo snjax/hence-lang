@@ -158,8 +158,8 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
       if s.within s.vars ∧ t.within t.vars then walk c n false hs (s.pay cost t)
       else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
-      if t.stack.length ≤ 1024 then walk c n false hs (s.charge cost guard t).tidy
-      else .error s!"pc {s.pc}: stack limit"
+      if t.stack.length ≤ 1024 ∧ cost ≤ dearest then walk c n false hs (s.charge cost guard t).tidy
+      else .error s!"pc {s.pc}: {if dearest < cost then tooDear else "stack limit"}"
 
 def exec (c : Code) (n : Nat) (s : Sym) : Except String (List Leaf) := walk c n false [] s
 
@@ -638,7 +638,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
       · have width : cpu.stack.length ≤ 1024 := by
           have e := congrArg List.length at'.stack
           rw [List.length_map] at e
-          exact e ▸ wide
+          exact e ▸ wide.1
         rw [advance,ite_eq_right (by omega)] at act
         have act : step p = .next (next p paid cpu k) := act
         have at' : At ρ (s.charge cost guard t) (next p paid cpu k) :=

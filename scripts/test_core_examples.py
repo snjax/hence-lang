@@ -7,7 +7,9 @@ A reader takes two things from a report without looking at the theorem: that the
 and that the gas bound of a method is enough. So a client has to agree. The creation gets its bound and
 the cost of the transaction. A call also gets what the called contracts used, since the bound does not
 cover them. Those run the same code as in the search of Lean (Hence/Core/Exec/Tries.lean), written here
-once more. Without arguments: contracts with calls back, loans, tables, times, children and strings.
+once more. A contract with a second version is created as the first one, called and upgraded, also with
+the promised gas. Without arguments: contracts with calls back, loans, tables, times, children, strings
+and an upgrade.
 """
 import json
 from pathlib import Path
@@ -18,11 +20,12 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "untrusted")]
 from backend.core import chain
+from core_mutants import encoded
 from core_small import MARKS, build
 
 SOURCES = [ROOT / f"{x}.hence" for x in (
     "tests/core/small/NestedOffer", "tests/core/small/Season", "tests/core/small/Shapes", "tests/core/small/Pause",
-    "tests/core/small/DeskVisits", "examples/core/Lender", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
+    "tests/core/small/DeskVisits", "examples/core/Lender", "tests/core/small/Titles", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
 # Where Lean puts the contract. Here the sender and its nonce decide about that.
 PLACE = 0xc0de00000000000000000001
 MOST = 2**24
@@ -78,44 +81,64 @@ class Chain:
         return sum(int(x["gasUsed"], 16) for x in top.get("calls", ()) if x["type"] != "CREATE")
 
 
-def replay(node, report, creation):
-    """Every example of a report on a new chain. How many calls ran, and what went wrong."""
-    client, methods, wrong, ran = Chain(node), {m["signature"]: m for m in report["methods"]}, [], 0
+def declared(package):
+    """The methods of a package with their selectors, inputs and gas bounds, and the constructor."""
+    hints, abi = (json.loads((package / f"{name}.json").read_text()) for name in ("hints", "abi"))
+    entries = {f["name"]: f["inputs"] for f in abi if f["type"] == "function"}
+    first = next((f["inputs"] for f in abi if f["type"] == "constructor"), [])
+    # The method that replaces the code is not in the ABI of every version.
+    unknown = [{"type": "address"}]
+    return {m["signature"]: dict(selector=m["selector"], gas=m["gas"]["max"], inputs=entries.get(m["name"], unknown))
+            for m in hints["methods"]} | {"constructor": dict(selector="0x", inputs=first)}
 
-    def inputs(x, name, me):
+
+def replay(node, report, creation, second=None):
+    """Every example of a report on a new chain. How many calls ran, and what went wrong. CREATION and its methods are
+    those of the first version if there is a SECOND one, a pair of its runtime code and its methods."""
+    client, wrong, ran = Chain(node), [], 0
+    creation, first = creation
+    upgrade = report["upgrade"]
+
+    def inputs(x, name, me, methods):
         selector = bytes.fromhex(methods[name]["selector"][2:]) if name != "receive()" else b""
-        return selector + words(me if n == PLACE else n for n in x["arguments"])
+        return selector + encoded(methods[name]["inputs"] if name != "receive()" else [], [me if n == PLACE else n for n in x["arguments"]])
 
     def install(places, code):
         if places:
             node.many([("anvil_setCode", chain.address(a), "0x" + code.hex()) for a in places])
 
-    for goal, row in methods.items():
-        x = row["example"]
+    for row in report["methods"]:
+        goal, x = row["signature"], row["example"]
         if x is None:
             continue
         start = node.rpc("evm_snapshot")
-        made = x["creation"] or report["example"]
-        init = creation + words(made["arguments"])
+        methods = first
+        made = x["creation"] or (upgrade["example"] | {"sender": upgrade["example"]["creator"]} if upgrade else report["example"])
+        init = creation + inputs(made, "constructor", None, methods)
         base = 53000 + calldata(init) + 2 * ((len(init) + 31) // 32)
-        receipt = client.send(made["sender"], None, init, made["value"], made["time"], max(floor(init), base + report["constructor"]["gas"]))
+        # The bound for the first version is in its own report.
+        gas = MOST if upgrade else max(floor(init), base + report["constructor"]["gas"])
+        receipt = client.send(made["sender"], None, init, made["value"], made["time"], gas)
         if receipt is None:
             wrong.append(f"{goal}: the creation fails with its bound of {report['constructor']['gas']}")
         else:
             me = int(receipt["contractAddress"], 16)
             for name, call in [(y["method"], y) for y in x["after"]] + [(goal, x)] * (not x["inside"]):
                 ran += 1
-                data, others = inputs(call, name, me), []
+                data, others = inputs(call, name, me, methods), []
+                moves = upgrade and methods is first and name == upgrade["method"]
+                if moves:
+                    install(call["arguments"], second[0])
                 if call["others"]:
                     # Lean gives this code to all addresses that the call or the storage names.
                     back = call["others"]["callsBack"]
-                    code = partner(call["others"]["answer"], back and (inputs(back, back["method"], me), back["pays"]))
+                    code = partner(call["others"]["answer"], back and (inputs(back, back["method"], me, methods), back["pays"]))
                     slots = node.many([("eth_getStorageAt", chain.address(me), hex(i), "latest") for i in range(32)])
                     near = {int(w, 16) >> 8 * k & 2**160 - 1 for w in slots for k in range(13)}
                     near |= {n for y in (made, call, *x["after"]) for n in (*y["arguments"], y["sender"])}
                     others = [a for a in near if 2**16 <= a < 2**160 and a != me]
                     install(others, code)
-                bound = 21000 + calldata(data) + methods[name]["gas"]
+                bound = 21000 + calldata(data) + (upgrade["gas"] if moves else methods[name]["gas"])
                 before = node.rpc("evm_snapshot")
                 receipt = client.send(call["sender"], me, data, call["value"], call["time"], MOST)
                 if receipt is None:
@@ -129,6 +152,8 @@ def replay(node, report, creation):
                     wrong.append(f"{goal}: {name} fails with the promised gas {most}")
                     break
                 install(others, b"")
+                if moves:
+                    methods = second[1]
         node.rpc("evm_revert", start)
     return ran, wrong
 
@@ -142,12 +167,21 @@ def main():
             linked, report = build(source, Path(tmp), 600, mark[3].split() if mark and mark[3] else ())
             if report["status"] != "verified":
                 raise SystemExit(f"{source.stem} is rejected: {report['reason']}")
-            creation = bytes.fromhex((linked[source] / "creation.hex").read_text().strip().removeprefix("0x"))
-            selectors = {m["signature"]: m["selector"] for m in json.loads((linked[source] / "hints.json").read_text())["methods"]}
-        for m in report["methods"]:
-            m["selector"] = selectors.get(m["signature"])
+            image = lambda path, name: bytes.fromhex((linked[path] / f"{name}.hex").read_text().strip().removeprefix("0x"))
+            for m in report["methods"]:
+                # The report states the bounds. The hints only propose them.
+                if m["signature"] != "receive()" and declared(linked[source])[m["signature"]]["gas"] != m["gas"]:
+                    raise SystemExit(f"{source.stem}: the report has another bound for {m['signature']} than the hints")
+            old = next((path for path in linked if report["upgrade"] and path.stem == report["upgrade"]["from"]), source)
+            creation = image(old, "creation"), declared(linked[old])
+            second = (image(source, "runtime"), declared(linked[source])) if report["upgrade"] else None
+            for m in report["methods"] if second else ():
+                if m["signature"] in second[1]:
+                    second[1][m["signature"]]["gas"] = m["gasAfterUpgrade"]
+            for methods in (creation[1], *(second or ())[1:]):
+                methods["receive()"] = next((m for m in report["methods"] if m["signature"] == "receive()"), None)
         with chain.anvil() as node:
-            ran, wrong = replay(node, report, creation)
+            ran, wrong = replay(node, report, creation, second)
         total, bad = total + ran, bad + len(wrong)
         print(f"{source.stem}: {ran} calls", *wrong, sep="\n  ", flush=True)
         if not ran:

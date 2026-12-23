@@ -15,13 +15,15 @@ Status: **plan**. Nothing here is implemented in [scripts/hence.py](../scripts/h
 
 `build` and `verify` also accept `--callee SOURCE PACKAGE` for every contract that the source calls as `certified` or creates. Each of these packages is verified against its source.
 
-`--block-gas-limit N` sets the gas limit of one transaction, 16,777,216 by default. There is no option to skip the gas bound. Options of other profiles are errors, not ignored.
+`--block-gas-limit N` sets the gas limit of one transaction, 16,777,216 by default. There is no option to skip the gas bound. `--clock N` lets the certificate assume block times below 2^N seconds, with `N` from 32 on. Both are part of the claim. `verify` proves the claim for the values that it is given and does not read them from the package, so whoever relies on a package chooses them.
+
+`build --example JSON` names a creation that succeeds, for a constructor whose arguments the search does not find. `--tactics compiled` lets `verify` use the [compiled tactics](../scripts/core_native.py), which adds a C compiler to the trusted parts. The report records it. Options of other profiles are errors, not ignored.
 
 `hence` keeps exit code 1 for errors and passes on code 3 when the checker rejects a package, so a script can tell a failed proof from a broken installation.
 
 ## Where the code goes
 
-1. Add `core` to `ENGINES`, and `--block-gas-limit` and `--callee` to `build` and `verify`.
+1. Add `core` to `ENGINES`, `--block-gas-limit`, `--clock`, `--callee` and `--tactics` to `build` and `verify`, and `--runs`, `--library` and `--example` to `build`.
 2. In `main`, reject every option Core does not define. One allowlist is enough, because the list of legacy options is closed.
 3. In `perform`, dispatch to `core.py` before `discover`. The source is already copied to a private file at that point, so parsing and proving read the same bytes.
 4. Render the revert table in one function used by both `explain` and `build`.

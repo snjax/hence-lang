@@ -1,0 +1,101 @@
+# Hence 0.1.0-beta.1, draft notes
+
+**Draft of 23 December 2026. There is no beta release.** The owner decides whether and when this is published. The numbers come from the development branch and have to be measured again on the candidate.
+
+The beta has one engine, called Core. You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
+
+## What is certified
+
+The certificate of a package covers any number of transactions, with code of others before, between and during the calls. It says:
+
+* A call that succeeds returns, stores and logs what the specification says.
+* A call reverts only for a reason in the specification, and the report lists these reasons for each method.
+* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called contracts use comes on top. A call after an upgrade needs more, and the report states that number as well.
+* Two table entries share a storage slot only if two hashes collide. The report states a bound for the probability.
+* An entry that the source does not allow during an external call reverts, views included.
+
+[The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
+
+These contracts pass together with all their faulty variants, at least 19 for each:
+
+| Contract | What it shows |
+| --- | --- |
+| [Limits](examples/auto/Limits.hence), [Token](examples/fixed/Token.hence) | Allowances for any number of spenders |
+| [PriceFeed](examples/core/external/PriceFeed.hence) and three shops | A called contract that is known [by its interface](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) or [by its certificate](examples/core/external/BoundShop.hence) |
+| [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
+| [Lender](examples/core/Lender.hence), [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call |
+| [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
+
+How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
+
+## What you have to trust
+
+| Part | Why |
+| --- | --- |
+| Your specification | A wrong formula gives a correct proof of the wrong thing |
+| Lean 4.35.0, with its native evaluation | Large finite checks run as compiled code. The report lists them under `native` |
+| Z3 5.5.0, our translation of conditions for it, and the program that puts its answers together | Lean believes an `unsat` without checking it. The report lists these conditions under `solvers` |
+| The model of the EVM | It describes Cancun. It does not describe other forks or errors in a client |
+| Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
+
+The compiler, its hints and the C compiler for faster builds are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. `verify` checks a package without them, unless you ask for `--tactics compiled`.
+
+There was no independent audit.
+
+## Limits
+
+* **Large protocols are not finished.** The LP token of 3pool and one 3pool exchange for three coins verify. The whole pool and the Uniswap V1 market do not yet.
+* **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It never leaves out one that can occur.
+* **Libraries.** The compiler can move mathematics to a second contract, but such a package does not verify yet.
+* **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded.
+* **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
+* **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
+* **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
+* **Creations.** The certificate covers creations with exactly the creation code of the package and correctly encoded arguments.
+* **Command.** `hence build` does not know the new engine yet. Use `python3 scripts/core.py`.
+
+## Gas
+
+Measured with all packages verified, against the cheapest result of solc, Solar and Lithe. That is Solar in every row.
+
+| History | Core | Best reference | Difference |
+| --- | ---: | ---: | ---: |
+| Allocation, calls | 490,788 | 451,526 | **+39,262** |
+| Allocation, deployment | 95,158 | 93,442 | **+1,716** |
+| Token, calls of the [strict history](bench/core_packages.py) | 1,449,044 | 1,415,066 | **+33,978** |
+| Token, usual calls | 1,472,404 | 1,472,584 | −180 |
+| Token, deployment | 197,685 | 192,005 | **+5,680** |
+
+Core loses the calls of Allocation because it stores a field that the invariant determines. Most of its loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
+
+The market of Uniswap V1 and 3pool are not in this table, because they are not verified. Their packages cost clearly more than the references so far.
+
+## Changes since alpha.3
+
+| Topic | Alpha.3 | Beta |
+| --- | --- | --- |
+| Engine | About twenty profiles, chosen by the source or by `--engine` | One. The profiles stay in the repository as regressions |
+| Token allowances | A limited number of spenders, or an assumption about storage keys | Any number, with a proved bound for collisions |
+| Code of others | Chosen callers and callees | Any code at any point |
+| Gas | On request | A proved bound in every package |
+| Reasons to revert | A list of guards for some profiles | In every report, with source lines |
+| Square roots, curves and other unknowns | A solver in the source, with a limit and a tolerance | An equation. The compiler proves that its search finds the solution |
+| Solvers | Only with `--trust` | Z3 is always used |
+| Block times | Per profile | Every block time, or below 2^N seconds with `--clock N` |
+
+Packages from alpha.3 do not verify with the beta. Rebuild them from the source. [Moving to the beta](docs/beta.md) says what changes in a source, and the storage layouts differ, so do not replace the code behind an alpha contract.
+
+## Try it
+
+In a checkout, with Lean installed through Elan:
+
+```sh
+python3 -m venv .work/solvers && .work/solvers/bin/pip install -r requirements-solvers.txt
+python3 -B scripts/core_native.py
+python3 -B scripts/core.py build examples/auto/Limits.hence out/Limits
+python3 -B scripts/core.py verify examples/auto/Limits.hence out/Limits
+```
+
+The second command compiles the engine. The last one is what the recipient of a package runs.
+
+To repeat the full check, run `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers.

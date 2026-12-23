@@ -1,0 +1,30 @@
+// VERIFIED
+// The next version refuses three things that this one accepts.
+contract Purse {
+  upgradeable by keeper
+
+  state keeper: address
+  state total: UInt
+  invariant total <= 10^30
+
+  constructor() { keeper = caller }
+
+  receive() {
+    require total + paid <= 10^30
+    total += paid
+  }
+
+  external payable put() {
+    require total + paid <= 10^30
+    total += paid
+  }
+
+  external payable give(n: UInt) {
+    require total + n <= 10^30
+    total += n
+  }
+
+  external view half() = total / 2
+
+  abi { setCode(address) = upgrade }
+}

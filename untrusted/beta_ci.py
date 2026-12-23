@@ -9,6 +9,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import core_solvers
+
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
@@ -58,6 +61,8 @@ SUITES = {
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_hidden.py"),
         (*PY, "scripts/test_core_clock.py"),
+        (*PY, "scripts/test_core_lengths.py"),
+        (*PY, "scripts/test_core_takeover.py"),
         (*PY, "scripts/test_core_solver.py"),
         (*PY, "scripts/test_core_hints.py"),
         (*PY, "scripts/test_core_text.py"),
@@ -163,7 +168,7 @@ SUITES = {
         (*PY, "bench/toolchain.py", "--only", "solc"),
         (*PY, "scripts/test_publication.py", "--anvil"),
     ],
-    "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
+    "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed"), ("npm", "test", "--", "--core")],
     "protocols": [("npm", "test", "--", "--protocols")],
     "holdouts": [ANVIL, ("bash", "npm/holdouts.sh")],
     "holdouts-third": [ANVIL, ("bash", "npm/holdouts.sh", "--third")],
@@ -343,6 +348,9 @@ def main():
             expected = validate(out / "archive.json", checkout())
     except (OSError, ValueError) as error:
         parser.error(str(error))
+    if args.suite.startswith(("core-", "spec-")):
+        # Also for the files that Lean reads without a Python program in between.
+        core_solvers.find()
     run(args.suite, SUITES[args.suite], out, archive, expected)
 
 
