@@ -136,4 +136,4 @@ While a call is running, every entry to your contract reverts, views included. T
 
 A call reverts only for a reason that the source implies: a false `require`, a debit that is not covered, an expression without a value, an unknown without a solution, a result that does not fit its type, malformed calldata, unexpected ether, a change inside a static call, a denied reentry or a failed external call. It also reverts when the caller provides too little gas. `hence explain` will list the conditions of every method.
 
-Every method also needs a proved gas bound below the block limit, 30,000,000 by default. No statement runs over all accounts, so the cost of a call cannot grow with their number.
+Every method also needs a proved gas bound below the transaction limit, 16,777,216 by default. No statement runs over all accounts, so the cost of a call cannot grow with their number.

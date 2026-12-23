@@ -163,6 +163,18 @@ def three_pool(steps, rng):
             raise AssertionError("anyone can stop the pool")
         except Revert:
             pass
+        # Fill the pool up to its limit and stop it. Everybody can still leave.
+        x = read()[0]
+        w.call(ALICE, pool, "add_liquidity", *[CAP // u - v for u, v in zip(UNIT, x)], 0)
+        w.call(OWNER, pool, "donate_admin_fees")  # Undo the admin share of the deposit fee.
+        assert [v * u for v, u in zip(read()[0], UNIT)] == [CAP] * 3
+        w.call(OWNER, pool, "kill_me")
+        held = w.call(ALICE, shares, "balanceOf", ALICE)
+        w.call(ALICE, shares, "transfer", BOB, rng.randrange(held))
+        for user, everything in ((ALICE, False), (BOB, False), (ALICE, True), (BOB, True)):
+            held = w.call(ALICE, shares, "balanceOf", user)
+            w.call(user, pool, "remove_liquidity", held if everything else rng.randrange(held + 1), 0, 0, 0)
+        assert read() == ([0, 0, 0], 0), "somebody could not leave"
     print("three pool")
     for key, n in sorted(ends.items()):
         print("  " + ", ".join(k for k in key if k) + f": {n}")

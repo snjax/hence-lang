@@ -1,0 +1,157 @@
+"""One storage layout scheme: scalars, direct address banks and flat hashes.
+
+Bit 161 is clear in every direct slot and set in every hashed slot, so the
+regions are disjoint for any hash function. Offsets of record fields are
+combined by XOR, which cannot carry into that bit.
+"""
+from dataclasses import dataclass
+
+from .evm import hash_words
+from .ir import IRError, scalar_bits
+
+FORCED = 1 << 161
+WINDOW = 32         # field offsets stay below this
+
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+    offset: int     # word offset within a hashed record, or bank index within a direct one
+    shift: int
+    bits: int
+
+
+@dataclass(frozen=True)
+class Place:
+    name: str
+    kind: str       # scalar, direct or hashed
+    base: int       # slot, bank base or tag
+    keys: tuple
+    fields: tuple
+    transient: bool = False
+    stride: int = 1 << 162  # distance between the banks of a direct record
+    joined: bool = False    # the tag occupies the 12 bytes above a first key of 160 bits
+
+    def field(self, name):
+        return next(f for f in self.fields if f.name == name)
+
+    def slot(self, keys, field):
+        """Concrete slot of a field, for tests and explanations."""
+        f = self.field(field)
+        if self.kind == "scalar":
+            return self.base + f.offset
+        if self.kind == "direct":
+            return self.base + self.stride*f.offset + keys[0]
+        return (FORCED | hash_words(*self.preimage(keys))) ^ f.offset
+
+    def preimage(self, keys):
+        if self.joined:
+            return (self.base << 160 | keys[0], *keys[1:])
+        return (self.base, *keys)
+
+    def json(self):
+        d = {"name": self.name, "class": self.kind, "fields": [f.__dict__ for f in self.fields]}
+        if self.kind == "scalar":
+            return d | {"slot": self.base}
+        if self.kind == "direct":
+            return d | {"base": hex(self.base), "stride": hex(self.stride), "keyBits": scalar_bits(self.keys[0])}
+        return d | {"tag": self.base, "keys": list(self.keys), "tagBytes": 12 if self.joined else 32,
+                    "widths": [20 if self.joined and i == 0 else 32 for i in range(len(self.keys))]}
+
+
+STRIDE = 1 << 162   # consecutive banks keep bit 161 clear
+
+
+SMALL = 16          # key bits of a bank that lives among the scalars
+
+
+def narrow(type):
+    return scalar_bits(type) <= 160 and not type.startswith(("int", "bytes"))
+
+
+def pack(fields, enabled):
+    """Assign (offset, shift). First fit in declaration order."""
+    out, used = [], []
+    for name, bits in fields:
+        at = next((i for i, u in enumerate(used) if enabled and u+bits <= 256), None)
+        if at is None:
+            at = len(used)
+            used.append(0)
+        out.append(Field(name, at, used[at], bits))
+        used[at] += bits
+    # A field that has a word for itself owns all of it.
+    alone = [sum(f.offset == i for f in out) == 1 for i in range(len(used))]
+    out = [Field(f.name, f.offset, 0, 256) if alone[f.offset] else f for f in out]
+    if len(used) > WINDOW:
+        raise IRError("record has too many fields")
+    return tuple(out), len(used)
+
+
+def allocate(families, weights=None, packing=True):
+    """Choose a class for every family. Heavier families get cheaper places."""
+    weights = weights or {}
+    places = {}
+    for transient in (False, True):
+        group = [f for f in families if f.transient == transient]
+        group.sort(key=lambda f: -weights.get(f.name, 0))
+        single = [f for f in group if len(f.keys) == 1 and narrow(f.keys[0])]
+        small = [f for f in single if scalar_bits(f.keys[0]) <= SMALL]
+        direct = [f for f in single if f not in small]
+        bank = 0
+        for f in direct:
+            fields, words = pack(f.fields, packing)
+            places[f.name] = Place(f.name, "direct", bank*STRIDE, f.keys, fields, transient)
+            bank += words
+        # Scalars sit just above the first bank when it starts at zero.
+        slot = 1 << 160 if direct else 0
+        for f in group:
+            if not f.keys:
+                fields, words = pack(f.fields, packing)
+                places[f.name] = Place(f.name, "scalar", slot, (), fields, transient)
+                slot += words
+        # An enumeration key adds to a short bank among the scalars.
+        for f in small:
+            fields, words = pack(f.fields, packing)
+            size = 1 << scalar_bits(f.keys[0])
+            slot = (slot+size-1)//size*size     # a key is combined with its bank by OR
+            places[f.name] = Place(f.name, "direct", slot, f.keys, fields, transient, size)
+            slot += size*words
+        tag = 0
+        hashed = [f for f in group if f.name not in places]
+        # The tag width is one choice for all hashed families.
+        joined = all(narrow(f.keys[0]) for f in hashed)
+        for f in hashed:
+            fields, _ = pack(f.fields, packing)
+            places[f.name] = Place(f.name, "hashed", tag, f.keys, fields, transient, joined=joined)
+            tag += 1
+    check(places.values())
+    return places
+
+
+def check(places):
+    """The decidable well-formedness condition of the layout."""
+    for transient in (False, True):
+        group = [p for p in places if p.transient == transient]
+        spans, tags = [], set()
+        for p in group:
+            for f in p.fields:
+                if f.shift+f.bits > 256 or f.offset >= WINDOW:
+                    raise IRError(f"field {p.name}.{f.name} does not fit")
+            offsets = {f.offset for f in p.fields}
+            if p.kind == "hashed":
+                if p.base in tags:
+                    raise IRError(f"duplicate tag {p.base}")
+                tags.add(p.base)
+            else:
+                size = 1 if p.kind == "scalar" else 1 << scalar_bits(p.keys[0])
+                step = 1 if p.kind == "scalar" else p.stride
+                spans += [(p.base+step*o, p.base+step*o+size) for o in offsets]
+                if any((p.base+step*o) % size for o in offsets):
+                    raise IRError(f"the bank of {p.name} is not aligned")
+        spans.sort()
+        for (a, b), (c, _) in zip(spans, spans[1:]):
+            if c < b:
+                raise IRError("direct storage intervals overlap")
+        for a, b in spans:
+            if (a >> 161) & 1 or a >> 161 != (b-1) >> 161 or b > 1 << 256:
+                raise IRError("a direct slot sets the forced bit")

@@ -1,0 +1,209 @@
+"""Worst-case gas of the final bytes, by a symbolic walk over all paths.
+
+Prices follow the checker: a slot is warm only after an access with the same
+symbolic key on this path, and every SSTORE costs 20,000 more than its access.
+Loops need a bound on the number of iterations. Memory expansion is charged
+once, for the largest size on any path.
+"""
+from dataclasses import dataclass, field
+
+from .evm import MAX, NAMES, OPS
+from .interp import arithmetic
+
+UNKNOWN = None
+STEPS = 400_000
+CALLS = ("call", "staticcall", "create")
+
+
+class Unbounded(Exception):
+    pass
+
+
+@dataclass
+class Cost:
+    """`gas` to the end of the call, or minus infinity when no path ends."""
+    gas: float = float("-inf")
+    calls: int = 0
+    back: dict = field(default_factory=dict)    # loop head -> (gas, calls) of the worst way back
+    size: int = 0
+
+    def join(self, other):
+        back = dict(self.back)
+        for h, v in other.back.items():
+            back[h] = max(back.get(h, v), v)
+        worst = max((self.gas, self.calls), (other.gas, other.calls))
+        return Cost(*worst, back, max(self.size, other.size))
+
+    def after(self, gas, calls=0, size=0):
+        return Cost(self.gas+gas, self.calls+calls, {h: (g+gas, c+calls) for h, (g, c) in self.back.items()},
+                    max(self.size, size))
+
+
+def memory(size):
+    words = (size+31)//32
+    return 3*words + words*words//512
+
+
+class Walk:
+    def __init__(self, code, loops, top=0):
+        """loops: head pc -> (bound, stack positions that vary). top: end of all arrays."""
+        self.top = top
+        self.code, self.loops, self.fresh, self.steps = code, loops, 0, 0
+        self.dests, pc = set(), 0
+        while pc < len(code):
+            if code[pc] == 0x5b:
+                self.dests.add(pc)
+            pc += 1 + (code[pc]-0x5f if 0x60 <= code[pc] <= 0x7f else 0)
+        self.paths = 0
+
+    def unknown(self):
+        self.fresh += 1
+        return "?", self.fresh
+
+    def run(self, selector):
+        self.selector, self.steps, self.paths = selector, 0, 0
+        cost = self.walk(0, [], frozenset(), (), 0)
+        return cost.after(memory(cost.size))
+
+    def walk(self, pc, stack, warm, heads, size):
+        gas = calls = 0
+        stack = list(stack)
+        while True:
+            self.steps += 1
+            if self.steps > STEPS:
+                raise Unbounded("too many paths")
+            op = self.code[pc] if pc < len(self.code) else 0
+            name = NAMES.get(op)
+            if pc in self.loops and (not heads or heads[-1] != (pc, "entered")):
+                if (pc, "open") in heads:
+                    return Cost(back={pc: (gas, calls)}, size=size)
+                bound, varies = self.loops[pc]
+                if not isinstance(bound, int):
+                    raise Unbounded(f"loop at {pc} has no numeric bound")
+                for i in varies:
+                    stack[i] = self.unknown()
+                inner = self.walk(pc, stack, warm, (*heads, (pc, "open"), (pc, "entered")), size)
+                g, c = inner.back.pop(pc, (0, 0))
+                return inner.after(gas + bound*g, calls + bound*c)
+            if heads and heads[-1] == (pc, "entered"):
+                heads = heads[:-1]
+            if name is None or name in ("stop", "return", "revert"):
+                if name in ("return", "revert"):
+                    size = max(size, self.extent(stack[0], stack[1]))
+                self.paths += 1
+                return Cost(gas, calls, {}, size)
+            if name.startswith("push"):
+                n = op-0x5f
+                stack.insert(0, int.from_bytes(self.code[pc+1:pc+1+n], "big"))
+                gas += 3 if n else 2
+                pc += 1+n
+                continue
+            if name.startswith("dup"):
+                stack.insert(0, stack[op-0x80])
+                gas += 3
+            elif name.startswith("swap"):
+                k = op-0x8f
+                stack[0], stack[k] = stack[k], stack[0]
+                gas += 3
+            elif name == "jump":
+                gas += 8
+                pc = stack.pop(0)
+                if pc not in self.dests:
+                    raise Unbounded(f"jump to {pc}")
+                continue
+            elif name == "jumpi":
+                gas += 10
+                to, cond = stack.pop(0), stack.pop(0)
+                if isinstance(cond, int):
+                    pc = to if cond else pc+1
+                    continue
+                yes = self.walk(to, stack, warm, heads, size)
+                no = self.walk(pc+1, stack, warm, heads, size)
+                return yes.join(no).after(gas, calls)
+            else:
+                _, needs, gives, price = OPS[name]
+                a, stack = stack[:needs], stack[needs:]
+                gas += price
+                result = None
+                if name in ("sload", "sstore", "balance", "extcodesize"):
+                    key = (name[1:] in ("load", "store"), a[0])
+                    if key in warm:
+                        gas -= price - (100 if name != "sstore" else 20000)
+                    warm |= {key}
+                elif name == "mload" or name == "mstore":
+                    size = max(size, self.extent(a[0], 32))
+                elif name == "keccak":
+                    size = max(size, self.extent(a[0], a[1]))
+                    gas += 6*((a[1]+31)//32)
+                elif name.startswith("log"):
+                    size = max(size, self.extent(a[0], a[1]))
+                    gas += 8*a[1]
+                elif name in ("calldatacopy", "codecopy", "returndatacopy", "mcopy"):
+                    size = max(size, self.extent(a[0], a[2]))
+                    gas += 3*((a[2]+31)//32)
+                elif name in CALLS:
+                    calls += 1
+                    if name == "create":
+                        size = max(size, self.extent(a[1], a[2]))
+                        gas += 2*((a[2]+31)//32)
+                    else:
+                        i, n, o, m = a[-4:]
+                        size = max(size, self.extent(i, n), self.extent(o, m))
+                        gas += 34000 if name == "call" and a[2] != 0 else 0
+                if gives:
+                    result = self.value(name, a)
+                    stack.insert(0, result)
+            pc += 1
+
+    def extent(self, off, n):
+        if n == 0:
+            return 0
+        if not isinstance(off, int):        # an element of a fixed array
+            if not self.top:
+                raise Unbounded("memory access at an unknown address")
+            return self.top
+        if not isinstance(n, int):
+            raise Unbounded("memory access of unknown size")
+        return off+n
+
+    def value(self, name, a):
+        if name == "calldataload" and a[0] == 0:
+            return ("word0",)
+        if name == "shr" and a == [224, ("word0",)]:
+            return self.selector
+        # Memory is not tracked, so equal ranges do not mean equal hashes.
+        if name in ("sload", "tload", "gas", "returndatasize", "mload", "keccak", *CALLS):
+            return self.unknown()
+        if a and all(isinstance(x, int) for x in a) and name not in ("calldataload", "balance", "extcodesize"):
+            return arithmetic(name, a)
+        return (name, *a) if self.small(a) else self.unknown()
+
+    @staticmethod
+    def small(a):
+        def count(t, n=0):
+            for x in t:
+                n = count(x, n+1) if isinstance(x, tuple) else n+1
+                if n > 60:
+                    return n
+            return n
+        return count(a) <= 60
+
+
+def claims(runtime, program, loops, tops):
+    """Bounds per method signature and for all other inputs."""
+    w = Walk(runtime, loops)
+    out = {}
+    for m in program.methods:
+        w.top = tops.get(m.name, 0)
+        try:
+            c = w.run(m.selector)
+            out[m.signature] = {"max": int(c.gas), "calls": c.calls, "paths": w.paths}
+        except Unbounded as e:
+            out[m.signature] = {"max": None, "why": str(e)}
+    # Any other selector takes the route of a neighbour in the comparison order.
+    known = {m.selector for m in program.methods}
+    probes = {0, 2**32-1} | {(s+d) % 2**32 for s in known for d in (-1, 1)}
+    idle = max(int(w.run(s).gas) for s in probes-known)
+    if program.receive:
+        idle = None
+    return out, idle

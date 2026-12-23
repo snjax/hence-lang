@@ -1,0 +1,374 @@
+import Hence.Core.Exec.Sound
+
+/-! The executor walks every path of the literal code and returns its leaves.
+`exec_sound` is the only link to the machine: every real execution, at every
+gas budget and for every hash, is described by one of the leaves. -/
+namespace Hence.Core.Exec
+open EVM World World.Execution
+
+structure Leaf where
+  state : Sym
+  kind : Kind
+  data : Mem
+  deriving Repr, DecidableEq
+
+/-- Results that later code tends to use several times get a name. This keeps
+terms small and gives the arithmetic goals one atom per nonlinear operation. -/
+def W.heavy : W → Bool
+  | .bin .mul .. | .bin .div .. | .bin .mod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
+  | _ => false
+
+/-- A computed value that the path condition fixes, such as a known selector. -/
+def W.resolve (path : List Fact) (t : W) : W :=
+  match t with
+  | .bin .. | .un .. => let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | _ => t
+
+def Sym.settle (s : Sym) : Sym :=
+  match s.stack with
+  | t :: r => {s with stack := t.resolve s.path :: r}
+  | [] => s
+
+def Sym.label (s : Sym) : Sym :=
+  match s.stack with
+  | t :: r =>
+    if t.heavy && s.within s.vars then
+      {s with stack := .var s.vars :: r, path := .name s.vars t :: s.path, vars := s.vars+1}
+    else s
+  | [] => s
+
+def Sym.tidy (s : Sym) : Sym := s.settle.label
+
+def Sym.charge (s : Sym) (cost guard : Nat) (t : Sym) : Sym :=
+  {t with
+    path := s.path, vars := s.vars
+    cost := s.cost+cost, need := max s.need (s.cost+max cost guard)}
+
+def Sym.assume (s : Sym) (f : Fact) : Sym := {s with path := f :: (f.parts ++ s.path)}
+
+/-- A gas reading is an arbitrary word. -/
+def Sym.reading (s : Sym) : Sym :=
+  {s.step (.var s.vars :: s.stack) with
+    vars := s.vars+1, cost := s.cost+2, need := max s.need (s.cost+2)}
+
+def exec (c : Code) : Nat → Sym → Except String (List Leaf)
+  | 0, s => .error s!"pc {s.pc}: step limit"
+  | n+1, s =>
+    match symStep c s with
+    | .stuck why => .error s!"pc {s.pc}: {why}"
+    | .stop cost k data =>
+      .ok [⟨{s with cost := s.cost+cost, need := max s.need (s.cost+cost)},k,data⟩]
+    | .ask q =>
+      match exec c n (s.assume (q.fact true)), exec c n (s.assume (q.fact false)) with
+      | .ok a, .ok b => .ok (a ++ b)
+      | .error e, _ | _, .error e => .error e
+    | .gas =>
+      if s.stack.length < 1024 ∧ s.within s.vars then exec c n s.reading
+      else .error s!"pc {s.pc}: stack limit"
+    | .go cost guard t =>
+      if t.stack.length ≤ 1024 then exec c n (s.charge cost guard t).tidy
+      else .error s!"pc {s.pc}: stack limit"
+
+variable [H : Hash] {ρ : Val} {s t : Sym} {p q : Process} {c : Code} {ls : List Leaf}
+
+/-- Physical bounds that hold for every entered frame. -/
+def Val.with (ρ : Val) (n v : Nat) : Val := {ρ with var := fun i => if i = n then v else ρ.var i}
+
+omit H in
+theorem Val.with_agree (ρ : Val) {n : Nat} (pos : 0 < n) (v : Nat) : Agree n ρ (ρ.with n v) :=
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),fun _ _ => rfl⟩
+
+omit H in
+theorem Val.WF.with {ρ : Val} (h : ρ.WF) {n v : Nat} (small : v < modulus) : (ρ.with n v).WF := by
+  refine ⟨h.gas,h.value,fun b => ?_,fun i => ?_,h.store,h.tstore⟩
+  · have := h.size b
+    cases b <;> exact this
+  · change (if i = n then v else ρ.var i) < modulus
+    split
+    · exact small
+    · exact h.var i
+
+/-- What an execution from `p` did, described by a leaf. `j` is the checkpoint
+of the frame, which every failure restores. -/
+inductive Leaf.Ends (σ : Val) (j : Journal) (p : Process) (l : Leaf) : Prop where
+  | short (out : eval j p = some ⟨j,.exception,0,p.observations⟩)
+      (low : σ.frame.gas < l.state.need)
+  | fault (q : Process) (at_ : At σ l.state q) (kind : l.kind = .fault) (out : eval j p = some ⟨j,.exception,0,p.observations⟩)
+  | done (q : Process) (left : Nat) (at_ : At σ l.state q) (seen : q.observations = p.observations)
+      (kind : l.kind ≠ .fault) (out : eval j p = some (close j q (l.kind.exit (l.data.den σ)) left))
+      (paid : σ.frame.gas ≤ left + l.state.cost)
+
+def Covers (ρ : Val) (vars : Nat) (j : Journal) (p : Process) (ls : List Leaf) : Prop :=
+  ∃ σ, Agree vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ l.Ends σ j p
+
+theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
+    (t.resolve s.path).den ρ = t.den ρ := by
+  have r := t.range_has wf path 8
+  have small := W.den_lt wf t
+  unfold resolve
+  split <;> try rfl
+  all_goals
+    dsimp only
+    split
+    · next e =>
+      have : (W.range s.path 8 _).1 = _ := Nat.le_antisymm r.1 (e ▸ r.2)
+      rw [this,W.den,Nat.mod_eq_of_lt small]
+    · rfl
+
+theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by
+  unfold Sym.settle
+  split
+  · next t r st =>
+    refine ⟨h.env,h.pc,?_,h.mem,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+    rw [h.stack,st]
+    exact congrArg (· :: _) (W.resolve_den wf path t).symm
+  · exact h
+
+omit H in
+theorem Sym.settle_same (s : Sym) : s.settle.path = s.path ∧ s.settle.vars = s.vars ∧
+    s.settle.cost = s.cost ∧ s.settle.need = s.need := by
+  unfold settle; split <;> exact ⟨rfl,rfl,rfl,rfl⟩
+
+theorem assume_holds (wf : ρ.WF) (path : s.holds ρ) {f : Fact} (h : f.holds ρ) :
+    (s.assume f).holds ρ := by
+  intro g mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact h
+  rcases List.mem_append.mp mem with mem | mem
+  · exact Fact.parts_holds wf h g mem
+  · exact path g mem
+
+/-- A named value is chosen by extending the valuation. -/
+theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.label.holds σ ∧ 0 < s.label.vars ∧
+      s.vars ≤ s.label.vars ∧ s.label.cost = s.cost ∧ s.label.need = s.need ∧
+      ∀ p, At ρ s p → At σ s.label p := by
+  unfold Sym.label
+  split
+  next t r st =>
+    split
+    · next ok =>
+      simp only [Bool.and_eq_true] at ok
+      have agree := ρ.with_agree pos (t.den ρ)
+      have scope := ok.2
+      have top : t.within s.vars = true := by
+        have all := ok.2
+        simp only [Sym.within,Bool.and_eq_true] at all
+        exact List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1 t (by rw [st]; exact List.mem_cons_self)
+      have var : (ρ.with s.vars (t.den ρ)).var s.vars = t.den ρ := ite_eq_left rfl
+      refine ⟨ρ.with s.vars (t.den ρ),agree,wf.with (W.den_lt wf t),?_,Nat.succ_pos _,
+        Nat.le_succ _,rfl,rfl,fun p h => ?_⟩
+      · intro f mem
+        rcases List.mem_cons.mp mem with rfl | m
+        · exact var.trans (agree.den top).symm
+        · exact agree.holds scope path f m
+      · have h := agree.at_ scope h
+        refine ⟨h.env,h.pc,?_,h.mem,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+        rw [h.stack,st]
+        change _ :: _ = _ :: _
+        rw [agree.den top]
+        exact congrArg (· :: _) var.symm
+    · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h⟩
+  · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h⟩
+
+theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.tidy.holds σ ∧ 0 < s.tidy.vars ∧
+      s.vars ≤ s.tidy.vars ∧ s.tidy.cost = s.cost ∧ s.tidy.need = s.need ∧
+      ∀ p, At ρ s p → At σ s.tidy p := by
+  obtain ⟨a,b,c,d⟩ := s.settle_same
+  have := label_step (s := s.settle) wf (by unfold Sym.holds; rw [a]; exact path) (by rw [b]; exact pos)
+  rw [b,c,d] at this
+  obtain ⟨σ,ag,wf',hold,pos',le,cost,need,at_⟩ := this
+  exact ⟨σ,ag,wf',hold,pos',le,cost,need,fun p h => at_ p (h.settle wf path)⟩
+
+theorem At.keep (h : At ρ s p) (pc : t.pc = s.pc) (stack : t.stack = s.stack)
+    (mem : t.mem = s.mem) (ret : t.ret = s.ret) (a : t.writes = s.writes)
+    (b : t.twrites = s.twrites) (d : t.warm = s.warm) (e : t.logs = s.logs)
+    (f : t.epoch = s.epoch) (g : t.outer = s.outer) (k : t.asks = s.asks := by rfl) : At ρ t p :=
+  ⟨h.env,by rw [pc]; exact h.pc,by rw [stack]; exact h.stack,by rw [mem]; exact h.mem,
+    by simp only [Sym.returned,ret]; exact h.ret,h.links.same a b d e f g k⟩
+
+theorem Leaf.Ends.back {σ : Val} {j : Journal} {l : Leaf} (same : eval j p = eval j q)
+    (seen : q.observations = p.observations) (h : l.Ends σ j q) : l.Ends σ j p := by
+  cases h with
+  | short out low => exact .short (same.trans (by rw [out,seen])) low
+  | fault r at_ kind out => exact .fault r at_ kind (same.trans (by rw [out,seen]))
+  | done r left at_ s kind out paid =>
+    exact .done r left at_ (s.trans seen) kind (same.trans out) paid
+
+/-- Purely symbolic: some leaf below a reachable state is itself reachable and
+its price dominates the price so far. This turns an early exhaustion into a
+bound on the gas at entry. -/
+theorem exec_leaf {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
+    (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ s.need ≤ l.state.need := by
+  induction n generalizing s ls ρ with
+  | zero => contradiction
+  | succ n ih =>
+    rw [exec] at run
+    split at run
+    · contradiction
+    · cases run
+      exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,Nat.le_max_left _ _⟩
+    · next q act =>
+      split at run <;> cases run
+      next a b ha hb =>
+      rcases q.total ρ with h | h
+      · obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := ih ha wf (s := s.assume (q.fact true))
+          (assume_holds wf path h) pos
+        exact ⟨σ,ag,wf,l,List.mem_append_left _ mem,ok,le⟩
+      · obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := ih hb wf (s := s.assume (q.fact false))
+          (assume_holds wf path h) pos
+        exact ⟨σ,ag,wf,l,List.mem_append_right _ mem,ok,le⟩
+    · split at run <;> try contradiction
+      next ok =>
+      have agree := ρ.with_agree pos 0
+      obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := ih run (wf.with (n := s.vars) (v := 0) (by decide))
+        (have h := agree.holds ok.2 path; h) (Nat.succ_pos s.vars)
+      exact ⟨σ,agree.trans ag (Nat.le_succ s.vars),wf,l,mem,ok,
+        Nat.le_trans (Nat.le_max_left _ _) le⟩
+    · next cost guard t act =>
+      split at run
+      · obtain ⟨σ,ag,wf',path',pos',le,_,need,_⟩ := tidy_step (s := s.charge cost guard t) wf
+          path pos
+        obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' pos'
+        rw [need] at le'
+        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,Nat.le_trans (Nat.le_max_left _ _) le'⟩
+      · contradiction
+
+set_option maxHeartbeats 800000 in
+theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
+    (pos : 0 < s.vars) (img : c.For (Execution.image p)) (h : Rep ρ s p) (j : Journal)
+    (asked : ∀ b ∈ Storage.hashed j p, b ∈ ρ.asked) :
+    Covers ρ s.vars j p ls := by
+  induction n generalizing s ls ρ p with
+  | zero => contradiction
+  | succ n ih =>
+    have sound := step_sound h.toAt wf path (fun b e => asked b (Storage.hashed_here e)) img
+    have h' := h
+    rw [exec] at run
+    split at run <;> rename_i act <;> rw [act] at sound
+    · contradiction
+    · -- halt
+      rename_i cost k data
+      cases run
+      have gas := h.gas
+      refine ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,?_⟩
+      by_cases ne : k = .fault
+      · subst ne
+        exact .fault p (h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl (halt sound j)
+      have ⟨paid,le,stop⟩ : ∃ d, d ≤ cost ∧ step p = if p.env.gas < d then .halt .exception 0
+          else .halt (k.exit (data.den ρ)) (p.env.gas-d) := by
+        cases k
+        · exact sound
+        · exact sound
+        · exact absurd rfl ne
+      split at stop
+      · refine .short (halt stop j) ?_
+        change _ < max s.need (s.cost+cost)
+        omega
+      · refine .done p _ (h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl ne (halt stop j) ?_
+        change _ ≤ _ + (s.cost+cost)
+        omega
+    · rename_i q
+      split at run <;> cases run
+      next a b ha hb =>
+      rcases q.total ρ with f | f
+      · obtain ⟨σ,ag,wf,l,mem,ok,done⟩ := ih ha wf (s := s.assume (q.fact true))
+          (assume_holds wf path f) pos img
+          ⟨h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,h.gas,h.most,h.need⟩ asked
+        exact ⟨σ,ag,wf,l,List.mem_append_left _ mem,ok,done⟩
+      · obtain ⟨σ,ag,wf,l,mem,ok,done⟩ := ih hb wf (s := s.assume (q.fact false))
+          (assume_holds wf path f) pos img
+          ⟨h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,h.gas,h.most,h.need⟩ asked
+        exact ⟨σ,ag,wf,l,List.mem_append_right _ mem,ok,done⟩
+    · -- GAS
+      split at run <;> try contradiction
+      next ok =>
+      have sound : step p = advance p 2 0
+        ⟨p.cpu.pc+1,(p.env.gas-2) :: p.cpu.stack,p.cpu.memory⟩ p.journal := sound
+      have size : p.cpu.stack.length = s.stack.length := by rw [h.stack,List.length_map]
+      have gas := h.gas
+      have most := h.most
+      by_cases low : p.env.gas < 2
+      · rw [advance,ite_eq_left (.inl low)] at sound
+        have agree := ρ.with_agree pos 0
+        obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := exec_leaf run (wf.with (n := s.vars) (v := 0) (by decide))
+          (have h := agree.holds ok.2 path; h) (Nat.succ_pos s.vars)
+        refine ⟨σ,agree.trans ag (Nat.le_succ s.vars),wf,l,mem,ok,.short (halt sound j) ?_⟩
+        rw [ag.frame]
+        have le : max s.need (s.cost+2) ≤ l.state.need := le
+        change ρ.frame.gas < _
+        omega
+      · have small : p.env.gas-2 < modulus :=
+          Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.lt_of_le_of_lt h.most wf.gas)
+        rw [advance,ite_eq_right (by simp only [List.length_cons,size]; omega)] at sound
+        have sound : step p = .next (next p 2
+          ⟨p.cpu.pc+1,(p.env.gas-2) :: p.cpu.stack,p.cpu.memory⟩ p.journal) := sound
+        have agree := ρ.with_agree pos (p.env.gas-2)
+        have at' := agree.at_ ok.2 h.toAt
+        have rep : Rep (ρ.with s.vars (p.env.gas-2)) s.reading
+            (next p 2 ⟨p.cpu.pc+1,(p.env.gas-2) :: p.cpu.stack,p.cpu.memory⟩ p.journal) := by
+          refine ⟨⟨regas at'.env _,congrArg (·+1) h.pc,?_,at'.mem,at'.ret,
+            at'.links.same rfl rfl rfl rfl rfl rfl⟩,?_,?_,?_⟩
+          · change _ :: p.cpu.stack = _ :: _
+            rw [at'.stack]
+            exact congrArg (· :: _) (ite_eq_left rfl).symm
+          · change ρ.frame.gas ≤ p.env.gas-2 + (s.cost+2)
+            omega
+          · change p.env.gas-2 ≤ ρ.frame.gas
+            omega
+          · change s.cost+2 ≤ max s.need (s.cost+2)
+            omega
+        obtain ⟨σ,ag,wf,l,mem,ok,done⟩ := ih run (wf.with small)
+          (have h := agree.holds ok.2 path; h) (Nat.succ_pos s.vars) (by exact img) rep
+          (fun b m => asked b (Storage.hashed_next sound (by change p.env.gas-2 < p.env.gas; omega) b m))
+        have same := eval_next sound j
+        have le : s.vars ≤ s.reading.vars := Nat.le_succ s.vars
+        refine ⟨σ,agree.trans ag le,wf,l,mem,ok,Leaf.Ends.back same ?_ done⟩
+        rfl
+    · -- an ordinary instruction
+      rename_i cost guard t
+      split at run <;> try contradiction
+      next wide =>
+      obtain ⟨paid,floor,cpu,k,act,pos',le,leg,at'⟩ := sound
+      obtain ⟨σ,ag,wf',path',pos'',mono,cost_,need_,same⟩ :=
+        tidy_step (s := s.charge cost guard t) wf path pos
+      have gas := h.gas
+      have most := h.most
+      generalize (s.charge cost guard t).tidy = u at run path' pos'' mono cost_ need_ same
+      have cost_ : u.cost = s.cost+cost := cost_
+      have need_ : u.need = max s.need (s.cost+max cost guard) := need_
+      by_cases low : p.env.gas < paid ∨ p.env.gas < floor
+      · rw [advance,ite_eq_left (by omega)] at act
+        obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := exec_leaf run wf' path' pos''
+        refine ⟨τ,ag.trans ag' mono,wf'',l,mem,ok,.short (halt act j) ?_⟩
+        rw [ag'.frame,ag.frame]
+        rw [need_] at le'
+        omega
+      · have width : cpu.stack.length ≤ 1024 := by
+          have e := congrArg List.length at'.stack
+          rw [List.length_map] at e
+          exact e ▸ wide
+        rw [advance,ite_eq_right (by omega)] at act
+        have act : step p = .next (next p paid cpu k) := act
+        have at' : At ρ (s.charge cost guard t) (next p paid cpu k) :=
+          at'.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        have rep : Rep σ u (next p paid cpu k) := by
+          refine ⟨same _ at',?_,?_,?_⟩
+          · rw [ag.frame,cost_]
+            change ρ.frame.gas ≤ p.env.gas-paid + (s.cost+cost)
+            omega
+          · rw [ag.frame]
+            change p.env.gas-paid ≤ ρ.frame.gas
+            omega
+          · omega
+        have img' : c.For (Execution.image (next p paid cpu k)) := by
+          rw [at'.image,← h.image]; exact img
+        obtain ⟨τ,ag',wf'',l,mem,ok,done⟩ := ih run wf' path' pos'' img' rep
+          (fun b m => by
+            rw [ag.asked]
+            exact asked b (Storage.hashed_next act (by change p.env.gas-paid < p.env.gas; omega) b m))
+        exact ⟨τ,ag.trans ag' mono,wf'',l,mem,ok,done.back (eval_next act j) rfl⟩
+
+end Hence.Core.Exec

@@ -23,11 +23,20 @@ def inherit (all : List Contract) : Nat → Contract → M (List (Nat × Decl))
         unless rows.any (named x ·.2) do throw s!"{name} has no {x}"
       return rows.filter (fun (_,d) => !without.any (named · d)) ++ c.decls
 
-private def unique (what : String) (xs : List String) : M Unit := do
+private def unique (what : String) (xs : List (Nat × String)) : M Unit := do
   let mut seen : List String := []
-  for x in xs do
-    if seen.contains x then throw s!"{what} {x} is declared twice"
+  for (line,x) in xs do
+    if seen.contains x then throw s!"line {line}: {what} {x} is declared twice"
     seen := x :: seen
+
+/-- Everything that an expression can call by name. -/
+private def named : Decl → List String
+  | .const x _ _ | .curve x .. | .function x _ _ | .transition x _ _ | .endpoint x _ => [x]
+  | .enum x members => x :: members
+  | .state xs _ => xs
+  | .entity x _ _ fields => x :: fields.map (s!"{x}.{·.name}")
+  | .relation x _ _ fields => x :: fields.map (s!"{x}.{·.name}")
+  | _ => []
 
 private def trustOf : Option (String × String) → Trust
   | none => .abi
@@ -40,7 +49,6 @@ def types (rows : List (Nat × Decl)) : M Globals := do
   for (line,d) in rows do
     if let .enum name xs := d then
       if xs.isEmpty then throw s!"line {line}: {name} is empty"
-      let _ ← locate line (unique "member" xs)
       g := {g with
         enums := (name,xs) :: g.enums
         consts := xs.zipIdx.map (fun (x,k) => (x,value (.index name) (.lit k))) ++ g.consts}
@@ -135,16 +143,24 @@ private def callerFree : Nat → Expr → Bool
     | .op _ x y => callerFree n x && callerFree n y
     | .ite c x y => callerFree n c && callerFree n x && callerFree n y
 
-def invariant (b : Built) : Law → M Spec.Rule := fun law => do
+/-- `each k in S { p }` is one condition for every member of `S`. -/
+private def conditions (g : Globals) (sc : Scope) : Nat → Term → M (List Expr)
+  | n+1, .over "each" k set p => do
+    let rows ← (List.range (← g.size set)).mapM fun i => do
+      conditions g (← sc.bind g k (value (.index set) (.lit i))) n p
+    return rows.flatten
+  | _, t => do return [← (← g.expr sc t).bool]
+
+def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   let closed (e : Expr) : M Expr :=
     if callerFree fuel e then pure e else throw "an invariant cannot depend on the caller or the time"
   match law with
-  | .holds t => return .holds (← closed (← (← b.g.expr {} t).bool))
+  | .holds t => do return (← (← conditions b.g {} fuel t).mapM closed).map .holds
   | .every x type t =>
     let some named := b.g.types.lookup type | throw s!"unknown entity {type}"
     unless named.isEntity do throw s!"{type} is not an entity"
     let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
-    return .every [named.key.ty] (← closed (← (← b.g.expr sc t).bool))
+    return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.ty])
   | .sum t total =>
     let name := match t with
       | .name x => x
@@ -152,8 +168,8 @@ def invariant (b : Built) : Law → M Spec.Rule := fun law => do
       | _ => ""
     let some row := b.tables.find? (·.name == name) | throw "expected a table or Entity.field inside sum"
     unless row.value == .uint || (row.value matches .word _) do throw "only numbers have a sum"
-    return .sum name (← closed (← (← b.g.expr {} total).nat))
-  | .grows x y => return .grows (← closed (← (← b.g.expr {} x).nat)) (← closed (← (← b.g.expr {} y).nat))
+    return [.sum name (← closed (← (← b.g.expr {} total).nat))]
+  | .grows x y => return [.grows (← closed (← (← b.g.expr {} x).nat)) (← closed (← (← b.g.expr {} y).nat))]
 
 private def slotOf (g : Globals) (s : Shape) : M Slot := do
   let (ty,wire) ← match s.kind with
@@ -223,16 +239,16 @@ private def creations (all : List Contract) (self : String) :
 
 def contract (all : List Contract) (c : Contract) : M Spec := do
   let rows ← inherit all 16 c
+  unique "name" (rows.flatMap fun (l,d) => (named d).map (l,·))
+  unique "event" (rows.filterMap fun | (l,.event x _) => some (l,x) | _ => none)
+  unique "error" (rows.filterMap fun | (l,.error x _) => some (l,x) | _ => none)
+  unique "interface" (rows.filterMap fun | (l,.interface x _) => some (l,x) | _ => none)
   let mut b : Built := {g := {← types rows with creations := ← creations all c.name}}
   -- Constants and state are visible in every definition, wherever they are declared.
   for (line,d) in rows do b ← locate line (declare b d)
-  unique "type" (b.g.types.map Prod.fst ++ b.g.enums.map Prod.fst)
-  unique "name" (b.g.tables.map Prod.fst ++ b.g.consts.map Prod.fst)
-  unique "event" (b.events.map (·.name))
-  unique "error" (b.errors.map (·.name))
-  let invariants ← rows.filterMapM fun
-    | (line,.invariant law) => locate line do return some ⟨line,← invariant b law⟩
-    | _ => pure none
+  let invariants ← rows.flatMapM fun
+    | (line,.invariant law) => locate line do return (← invariant b law).map (⟨line,·⟩)
+    | _ => pure []
   let mut defs : List Transition := []
   let mut methods := []
   let mut creation : Method := {name := "constructor", body := .stop}
@@ -240,8 +256,6 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   for (line,d) in rows do
     match d with
     | .transition name ps body =>
-      if defs.any (·.name == name) || (b.g.functions.lookup name).isSome || (b.g.tables.lookup name).isSome then
-        throw s!"line {line}: {name} is declared twice"
       -- Check it even if nobody uses it.
       let _ ← method b.g defs .internal line {name, params := ps} none body
       defs := ⟨name,ps,body⟩ :: defs
@@ -253,7 +267,7 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
       if receive.isSome then throw s!"line {line}: second receive"
       receive := some {← method b.g defs .external line {name := "receive", payable := true} none body with outputs := []}
     | _ => pure ()
-  unique "method" (methods.map (·.canonical))
+  unique "method" (methods.map fun m => (m.line,m.canonical))
   return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive⟩
 
 end Resolve
@@ -261,8 +275,8 @@ end Resolve
 /-- Read a source file. The last contract is the subject. -/
 def parse (source : String) : Except String Spec := do
   let all ← Surface.parse source
-  Resolve.unique "contract" (all.map (·.name))
-  let some c := all.getLast? | throw "expected a contract"
+  let some c := all.getLast? | throw "line 1: expected a contract"
+  Resolve.unique "contract" (all.map fun c => (((c.decls.head?).map (·.1)).getD 1,c.name))
   Resolve.contract all c
 
 end Hence.Core.Spec

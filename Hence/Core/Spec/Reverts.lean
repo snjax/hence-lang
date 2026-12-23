@@ -261,8 +261,19 @@ private def Expr.negation : Expr → Expr
   | .ite x (.lit 0) (.lit 1) => x
   | x => .not x
 
+def Cause.kind : Cause → String
+  | .arguments | .ether => "abi"
+  | .static => "static-write"
+  | .reentry => "reentry"
+  | .require _ => "require"
+  | .undefined .. => "undefined"
+  | .unsolvable .. | .unbalanced .. => "no-solution"
+  | .large .. | .outside .. => "result-width"
+  | .call .. | .send _ | .create _ => "external-call"
+  | .uncovered .. => "debit"
+
 /-- When the call reverts, as a sentence without a full stop. -/
-def Revert.print (p : Spec) (r : Revert) : String :=
+def Revert.condition (p : Spec) (r : Revert) : String :=
   let e := Expr.print p r.known 1
   let place (t : String) (keys : List Expr) := e (.read t keys)
   let text := match r.cause with
@@ -286,8 +297,10 @@ def Revert.print (p : Spec) (r : Revert) : String :=
     | .empty => ""
     | .text m => s!" [\"{m}\"]"
     | .error x es => s!" [{x}({String.intercalate ", " (es.map e)})]"
-  (if r.line == 0 then "" else s!"line {r.line}: ") ++ text ++
-    (if path.isEmpty then "" else s!" when {String.intercalate " and " path}") ++ data
+  text ++ (if path.isEmpty then "" else s!" when {String.intercalate " and " path}") ++ data
+
+def Revert.print (p : Spec) (r : Revert) : String :=
+  (if r.line == 0 then "" else s!"line {r.line}: ") ++ r.condition p
 
 /-- All revert conditions of one method. The first ones do not depend on its body. -/
 def Method.reverts (p : Spec) (m : Method) : List Revert :=
@@ -304,10 +317,14 @@ def Method.reverts (p : Spec) (m : Method) : List Revert :=
 
 end Spec
 
+/-- The constructor, every method and `receive()`, in this order. -/
+def Spec.reverts (p : Spec) : List (String × List Spec.Revert) :=
+  -- Nobody can call a contract statically or a second time before it exists.
+  ("constructor",(p.creation.reverts p).filter fun r => !(r.cause matches .static | .reentry)) ::
+    p.methods.map (fun m => (m.canonical,m.reverts p)) ++
+    (p.receive.toList.map fun m => ("receive()",m.reverts p))
+
 def Spec.explain (p : Spec) : List String :=
-  let one (title : String) (rs : List Spec.Revert) := s!"{title} reverts if" :: rs.map ("  " ++ ·.print p)
-  one "constructor" (p.creation.reverts p |>.filter fun r => !(r.cause matches .static | .reentry)) ++
-    p.methods.flatMap (fun m => one m.canonical (m.reverts p)) ++
-    (match p.receive with | some m => one "receive()" (m.reverts p) | none => [])
+  p.reverts.flatMap fun (title,rs) => s!"{title} reverts if" :: (rs.map ("  " ++ ·.print p)).eraseDups
 
 end Hence.Core

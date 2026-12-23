@@ -1,0 +1,98 @@
+import Hence.Core.Exec.Abi
+import Hence.Core.Storage.Represent
+import Hence.World.Series
+
+/-! What a Core certificate says about one entry into the contract. -/
+namespace Hence.Core
+open EVM World World.Execution
+
+/-- Where one table lives: a storage family and a field of its records. -/
+structure Place where
+  entry : Nat
+  field : Nat := 0
+  deriving DecidableEq, Repr
+
+/-- The approved specification, the candidate bytes and the compiler's choice
+of a storage layout and gas bounds. -/
+structure Package where
+  spec : Core.Spec
+  runtime : EVM.Bytes
+  layout : Storage.Layout
+  places : List (String × Place)
+  /-- Gas bound of each method, by canonical signature. It also covers calls
+  with this selector whose arguments do not decode. -/
+  gas : List (String × Nat)
+  /-- Gas bound of every other input. -/
+  idle : Nat
+  /-- The gas one transaction may use (EIP-7825). Every bound has to fit it, see
+      `Affordable`. -/
+  block : Nat := 16777216
+
+namespace Package
+variable (P : Package)
+
+/-- The word a logical state prescribes for a storage cell. -/
+def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
+  match P.places.find? (fun p => p.2.entry = c.entry ∧ p.2.field = c.field) with
+  | some (t,_) => s t c.keys
+  | none => 0
+
+/-- `asked` lists every preimage hashed in the whole history. -/
+def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) : Prop :=
+  Storage.Represents P.layout asked (j.ledger.state.current a) (P.cells s)
+
+def claim (data : EVM.Bytes) : Nat :=
+  match Abi.target P.spec data with
+  | some m => (P.gas.lookup m.canonical).getD 0
+  | none => P.idle
+
+end Package
+
+/-- The facts of a call that a specification can mention. -/
+def ctx (j : State) (f : World.Frame) : Spec.Ctx where
+  sender := f.sender.val
+  self := f.owner.val
+  value := f.value
+  balance := j.ledger.balance f.owner
+  time := j.ledger.state.timestamp.val
+
+/-- A successful entry touches nothing but the storage and logs of the owner. -/
+structure Kept (a : Address) (j k : State) : Prop where
+  code : k.ledger.code = j.ledger.code
+  balance : k.ledger.balance = j.ledger.balance
+  nonce : k.ledger.nonce = j.ledger.nonce
+  time : k.ledger.state.timestamp = j.ledger.state.timestamp
+  others : ∀ b, b ≠ a → k.ledger.state.current b = j.ledger.state.current b ∧
+    k.ledger.state.transient b = j.ledger.state.transient b
+  transient : k.ledger.state.transient a = j.ledger.state.transient a
+
+def writes (p : Core.Spec) : Spec.Input → Bool
+  | .method sig _ => (p.methods.find? (·.canonical == sig)).any (!·.view)
+  | .plain => p.receive.isSome
+  | .invalid => false
+
+/-- The only outcomes of an entry in the state `s`, and the state after it.
+There is no other way to fail than those listed here. -/
+inductive Package.Meets (P : Package) [Hash] (asked : List EVM.Bytes) (j : State) (f : World.Frame)
+    (s : Spec.State) (o : Outcome) : Spec.State → Prop where
+  /-- Too little gas for this method. Above the bound this is impossible. -/
+  | short (low : f.gas < P.claim f.data)
+      (out : o = ⟨j,.exception,0,[]⟩) : Meets P asked j f s o s
+  /-- A method that is not declared as a view was called statically. -/
+  | static (ro : f.readOnly = true) (writes : writes P.spec (Abi.input P.spec f.data) = true)
+      (out : o = ⟨j,.exception,0,[]⟩) : Meets P asked j f s o s
+  /-- The specification fails, for this reason. -/
+  | failed (why : Spec.Failure)
+      (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why))
+      (exit : o.exit = .reverted (Abi.failure P.spec why)) (back : o.pending = j)
+      (seen : o.observed = []) : Meets P asked j f s o s
+  | done (r : Spec.Outcome)
+      (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.success r))
+      (exit : o.exit = .returned
+        (Abi.encode (Abi.outputs P.spec (Abi.input P.spec f.data)) r.values))
+      (logs : o.pending.ledger.state.logs =
+        j.ledger.state.logs ++ r.logs.map (Abi.log P.spec f.owner.val))
+      (stands : P.Stands asked f.owner o.pending r.state) (kept : Kept f.owner j o.pending)
+      (seen : o.observed = []) : Meets P asked j f s o r.state
+
+end Hence.Core

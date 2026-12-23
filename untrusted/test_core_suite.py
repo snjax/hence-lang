@@ -174,7 +174,7 @@ class Gate(unittest.TestCase):
                                      replace=["give: ", "give: require n != 7, "]),
                                 dict(name="no invariant", expect="refused", replace=["invariant total", "total"])],
                          opcodes=[["SSTORE", "TSTORE"], ["OR", "XOR"]])
-        self.data = dict(blockGasLimit=30_000_000,
+        self.data = dict(blockGasLimit=2**24,
                          milestones=[dict(id="sample", title="Sample", ready=True, cases=[self.case])])
 
     def engine(self, fault=None, accept=None):
@@ -365,7 +365,7 @@ class Repository(unittest.TestCase):
         self.assertEqual([row["id"] for row in data["milestones"]],
                          ["limits", "token", "slice", "three-pool", "uniswap-v1", "external", "libraries",
                           "upgrade", "reentrancy", "property", "gas"])
-        self.assertEqual(data["blockGasLimit"], 30_000_000)
+        self.assertEqual(data["blockGasLimit"], 2**24)
 
     def test_a_release_runs_every_milestone(self):
         jobs = {name: commands[:1] for name, commands in beta_ci.SUITES.items() if name in beta_ci.CORE}

@@ -2,7 +2,7 @@
 """Regression test of the Core specification parser and its JSON export.
 Run after `lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts`.
 With --update the golden files are rewritten."""
-import json, subprocess, sys, tempfile
+import json, re, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -37,6 +37,14 @@ REJECTED = [
     ("external f(a: UInt) { require a < 1 < 2 }", "cannot be chained"),
     ("guard transient", "closed to reentry by default"),
     ("state x: UInt external f() { invariant x > 1 x = 2 }", "selects no unknown field"),
+    ("function f(a) = a function f(b) = b", "line 1: name f is declared twice"),
+    ("state x: UInt function x() = 1", "name x is declared twice"),
+    ("event E(UInt) event E(address)", "event E is declared twice"),
+    ("enum E { a } state x: UInt[E] invariant each k in E { x[k] + msg.value > 0 }", "cannot depend on the caller"),
+    ("external f() {", "line 1: "),
+    ("state x: UInt external f() { g() } transition g() { x = 1 }", "declared before it is used"),
+    ("entity U(o: address) { n: UInt } transition g(u: U) { u.n = 1 } external f(a: address) { g(a) }",
+     "expected U, found address"),
 ]
 
 
@@ -66,7 +74,25 @@ def main():
             golden.write_text(json.dumps(got, indent=1) + "\n")
         elif json.loads(golden.read_text()) != got:
             failures.append(f"{golden.name} differs")
+    # A condition for every member of a finite set is the same as one written condition for each.
+    pair = ["invariant each k in E { x[k] <= 5 }", "invariant x[a] <= 5 invariant x[b] <= 5"]
+    # Every `hence` block of the language page that is a complete file has to parse.
+    page = ROOT / "docs/core-language.md"
+    blocks = re.findall(r"```hence\n(contract .*?)```", page.read_text(), re.S) if page.exists() else []
     with tempfile.TemporaryDirectory() as tmp:
+        forms = []
+        for k, law in enumerate(pair):
+            path = Path(tmp) / f"form{k}.hence"
+            path.write_text("contract C { enum E { a, b } state x: UInt[E] " + law + " }")
+            forms.append(run(path).stdout)
+        if not forms[0] or forms[0] != forms[1]:
+            failures.append("the short form of an invariant means something else")
+        for k, block in enumerate(blocks):
+            path = Path(tmp) / f"block{k}.hence"
+            path.write_text(block)
+            answer = run("--check", path)
+            if answer.returncode:
+                failures.append(f"{page.name}, block {k + 1}: {answer.stdout}")
         paths = []
         for k, (body, _) in enumerate(REJECTED):
             paths.append(Path(tmp) / f"{k}.hence")
@@ -79,7 +105,7 @@ def main():
                 failures.append(f"{body}\n    expected: {message}\n    got: {row}")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files) + len(JOINED)} sources, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(failures)} failures")
+    print(f"{len(files) + len(JOINED)} sources, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 
