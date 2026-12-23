@@ -16,83 +16,104 @@ open EVM Spec
 
 /-! ### Normal shapes of a condition -/
 
-/-- The code returned. -/
-def Ended (P : Package) (outs : List Slot) (self : Nat) (data : Bytes) (logs : List Storage.Log)
+/-- The flow returns what the code did. -/
+def Returns (P : Package) (outs : List Slot) (self : Nat) (data : Bytes) (logs : List Storage.Log)
     (t : State) (f : Flow) : Prop :=
   ∃ r, f = .done r ∧ data = Abi.encode outs r.values ∧ logs = r.logs.map (Abi.log P.spec self) ∧
     r.state = t
 
-/-- The code reverted. Further calls do not matter if every answer leads to the
-same failure. -/
-def Failed (P : Package) (data : Bytes) (f : Flow) : Prop :=
+/-- The flow fails for the reason of the code. Further calls do not matter if every
+answer leads to the same failure. -/
+def Reverts (P : Package) (data : Bytes) (f : Flow) : Prop :=
   ∃ why, f.Fails why ∧ data = Abi.failure P.spec why
 
+/-- The code returned. The flow `w` stands where a fact about an answer would be false, see
+`heeding`. Nothing is to be shown there, and `w` is arbitrary. -/
+def Ended (w : Flow) (P : Package) (outs : List Slot) (self : Nat) (data : Bytes) (logs : List Storage.Log)
+    (t : State) (f : Flow) : Prop := f = w ∨ Returns P outs self data logs t f
+
+/-- The code reverted. -/
+def Failed (w : Flow) (P : Package) (data : Bytes) (f : Flow) : Prop := f = w ∨ Reverts P data f
+
 /-- A call fails if it fails with every number that the specification can pick. -/
-theorem Failed.greatest {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
-    (none_ : Failed P data (.fail .empty)) (all : ∀ n, Math.IsMax Q n → Failed P data (next n)) :
-    Failed P data (Spec.choice .greatest Q next) := by
+theorem Failed.greatest {w : Flow} {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
+    (none_ : Failed w P data (.fail .empty)) (all : ∀ n, Math.IsMax Q n → Failed w P data (next n)) :
+    Failed w P data (Spec.choice .greatest Q next) := by
   by_cases h : ∃ n, Math.IsMax Q n
   · obtain ⟨n,h⟩ := h
     rw [Spec.choice_max h]; exact all n h
   · rw [Spec.choice_none (k := .greatest) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_
-theorem Failed.least {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
-    (none_ : Failed P data (.fail .empty)) (all : ∀ n, Math.IsMin Q n → Failed P data (next n)) :
-    Failed P data (Spec.choice .least Q next) := by
+theorem Failed.least {w : Flow} {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
+    (none_ : Failed w P data (.fail .empty)) (all : ∀ n, Math.IsMin Q n → Failed w P data (next n)) :
+    Failed w P data (Spec.choice .least Q next) := by
   by_cases h : ∃ n, Math.IsMin Q n
   · obtain ⟨n,h⟩ := h
     rw [Spec.choice_min h]; exact all n h
   · rw [Spec.choice_none (k := .least) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_
 
 section
-variable {P : Package} {outs : List Slot} {self : Nat} {data : Bytes} {logs : List Storage.Log}
+variable {w : Flow} {P : Package} {outs : List Slot} {self : Nat} {data : Bytes} {logs : List Storage.Log}
   {t : State}
 
-theorem Ended.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Ended P outs self data logs t a)
-    (no : ¬ q → Ended P outs self data logs t b) :
-    Ended P outs self data logs t (if q then a else b) := by
+theorem Ended.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Ended w P outs self data logs t a)
+    (no : ¬ q → Ended w P outs self data logs t b) :
+    Ended w P outs self data logs t (if q then a else b) := by
   split
   · exact yes ‹_›
   · exact no ‹_›
 
-theorem Failed.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Failed P data a)
-    (no : ¬ q → Failed P data b) : Failed P data (if q then a else b) := by
+theorem Failed.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Failed w P data a)
+    (no : ¬ q → Failed w P data b) : Failed w P data (if q then a else b) := by
   split
   · exact yes ‹_›
   · exact no ‹_›
 
-theorem Ended.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Ended P outs self data logs t (k x)) :
-    Ended P outs self data logs t (Spec.named v k) := all v rfl
-theorem Failed.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Failed P data (k x)) :
-    Failed P data (Spec.named v k) := all v rfl
+theorem Ended.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Ended w P outs self data logs t (k x)) :
+    Ended w P outs self data logs t (Spec.named v k) := all v rfl
+theorem Failed.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Failed w P data (k x)) :
+    Failed w P data (Spec.named v k) := all v rfl
 
 theorem Ended.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .ok t)
     (values : data = Abi.encode outs vs) (events : logs = ls.map (Abi.log P.spec self)) :
-    Ended P outs self data logs t (settle vs ls c) :=
-  ⟨⟨t,vs,ls⟩,by rw [state]; rfl,values,events,rfl⟩
+    Ended w P outs self data logs t (settle vs ls c) :=
+  .inr ⟨⟨t,vs,ls⟩,by rw [state]; rfl,values,events,rfl⟩
 
 theorem Failed.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .fail)
-    (empty : data = []) : Failed P data (settle vs ls c) := ⟨.empty,by rw [state]; exact .now,empty⟩
+    (empty : data = []) : Failed w P data (settle vs ls c) :=
+  .inr ⟨.empty,by rw [state]; exact .now,empty⟩
 
 theorem Failed.fail {why : Failure} (same : data = Abi.failure P.spec why) :
-    Failed P data (.fail why) := ⟨why,.now,same⟩
+    Failed w P data (.fail why) := .inr ⟨why,.now,same⟩
 
 open Classical in
 /-- Both sides made the same call. -/
 theorem Ended.agreed {a b : World.Kind × Nat × Bytes} {f g : Flow} (same : a = b)
-    (rest : Ended P outs self data logs t f) : Ended P outs self data logs t (if Agreed a b then f else g) := by
+    (rest : Ended w P outs self data logs t f) : Ended w P outs self data logs t (if Agreed a b then f else g) := by
   rw [ite_eq_left (show Agreed a b from same)]; exact rest
 
 open Classical in
 theorem Failed.agreed {a b : World.Kind × Nat × Bytes} {f g : Flow} (same : a = b)
-    (rest : Failed P data f) : Failed P data (if Agreed a b then f else g) := by
+    (rest : Failed w P data f) : Failed w P data (if Agreed a b then f else g) := by
   rw [ite_eq_left (show Agreed a b from same)]; exact rest
+
+/-- A fact about an answer. -/
+theorem Ended.heeding {fact : Prop} {f : Flow} (rest : fact → Ended w P outs self data logs t f) :
+    Ended w P outs self data logs t (heeding fact f w) := by
+  unfold Exec.heeding; split
+  · exact rest ‹_›
+  · exact .inl rfl
+theorem Failed.heeding {fact : Prop} {f : Flow} (rest : fact → Failed w P data f) :
+    Failed w P data (heeding fact f w) := by
+  unfold Exec.heeding; split
+  · exact rest ‹_›
+  · exact .inl rfl
 
 /-- The flow fails with this reason, whatever is answered to the calls ahead. -/
 def Fated (why : Failure) (f : Flow) : Prop := f.Fails why
 
-theorem Failed.later {q : Request} {w : Option Window} {k : State → Reply → Flow} (why : Failure)
+theorem Failed.later {q : Request} {o : Option Window} {k : State → Reply → Flow} (why : Failure)
     (same : data = Abi.failure P.spec why) (all : ∀ s r, Fated why (k s r)) :
-    Failed P data (.call q w k) := ⟨why,.later all,same⟩
+    Failed w P data (.call q o k) := .inr ⟨why,.later all,same⟩
 
 section
 variable {why : Failure}
@@ -129,21 +150,22 @@ theorem post_puts (rows : List Row) (s : State) :
     rw [ih]
 
 theorem asks_fault (kind : l.kind = .fault) (long : ¬ tooShort low σ) (ro : σ.frame.readOnly = true)
-    (view : m.view = false) : l.Asks P m low rows σ s := by
-  unfold Leaf.Asks; rw [kind]; exact ⟨long,ro,view⟩
+    (view : m.view = false) : l.Heeds P m low σ s → l.Asks P m low rows σ s := by
+  intro _; unfold Leaf.Asks; rw [kind]; exact ⟨long,ro,view⟩
 
 theorem asks_reverted {data : Bytes} {cs : List Heard} (kind : l.kind = .reverted) (is : l.data.den σ = data)
     (hs : l.heard σ = cs)
     (short : tooShort low σ → data = [])
-    (fails : ¬ tooShort low σ → Failed P data
-      (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
-    l.Asks P m low rows σ s := by
+    (fails : ¬ tooShort low σ → ∀ w, Failed w P data
+      (play P w s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
+    l.Heeds P m low σ s → l.Asks P m low rows σ s := by
+  intro told
   subst is hs
   unfold Leaf.Asks; rw [kind]
   by_cases h : tooShort low σ
   · exact .inl ⟨h,short h⟩
-  · obtain ⟨why,f,same⟩ := fails h
-    obtain ⟨n,g,to,f⟩ := play_fails f
+  · obtain ⟨why,f,same⟩ := play_spared (told h) (fails h)
+    obtain ⟨n,g,to,f⟩ := play_fails (told h) f
     exact .inr ⟨h,why,n,g,to,f,same⟩
 
 theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
@@ -152,33 +174,34 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
     (long : ¬ tooShort low σ)
-    (agree : Ended P m.outputs σ.frame.owner.val data logs (s.puts ps)
-      (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
-    l.Asks P m low rows σ s := by
+    (agree : ∀ w, Ended w P m.outputs σ.frame.owner.val data logs (s.puts ps)
+      (play P w s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
+    l.Heeds P m low σ s → l.Asks P m low rows σ s := by
+  intro told
   subst is hs ls rs
   unfold Leaf.Asks; rw [kind]
-  obtain ⟨r,flow,data,logs,state⟩ := agree
-  exact ⟨long,r,play_done flow,data,logs,state.trans (post_puts rows s)⟩
+  obtain ⟨r,flow,data,logs,state⟩ := play_spared (told long) agree
+  exact ⟨long,r,play_done (told long) flow,data,logs,state.trans (post_puts rows s)⟩
 
 theorem founds_reverted {data : Bytes} {args : List Nat} (kind : l.kind = .reverted)
     (is : l.data.den σ = data)
-    (fails : ∀ s : State, s.Blank →
-      Failed P data (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) args)) :
+    (fails : ∀ (w : Flow) (s : State), s.Blank →
+      Failed w P data (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) args)) :
     l.Founds P rows σ args := by
   subst is
   unfold Leaf.Founds; rw [kind]
-  exact fails _ fun _ _ => rfl
+  exact flow_spared fun w => fails w _ fun _ _ => rfl
 
 theorem founds_returned {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
     {args : List Nat} (kind : l.kind = .returned)
     (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
-    (agree : ∀ s : State, s.Blank → Ended P [] σ.frame.owner.val [] logs (s.puts ps)
+    (agree : ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (s.puts ps)
       (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) args)) :
     l.Founds P rows σ args := by
   subst ls rs
   unfold Leaf.Founds; rw [kind]
-  obtain ⟨r,flow,_,logs,state⟩ := agree _ fun _ _ => rfl
+  obtain ⟨r,flow,_,logs,state⟩ := flow_spared fun w => agree w _ fun _ _ => rfl
   exact ⟨r,flow,logs,state.trans (post_puts rows _)⟩
 
 omit H in
@@ -218,6 +241,8 @@ open Lean Meta Elab Tactic
 structure Known where
   package : Expr
   spec : Core.Spec
+  /-- The term that stands for `spec`, unless it is the specification of the package. -/
+  theory : Option Expr := none
   leaf : Name
   low : Name
   method : Name
@@ -234,6 +259,13 @@ structure Known where
   words : List String := []
   /-- Offset of the first argument in its buffer. -/
   start : Nat := 4
+  /-- Turns what a certified callee guarantees about an answer into facts about numbers, in one or
+  more cases. -/
+  learn : MVarId → FVarId → TacticM (List MVarId) := fun g h => return [← g.clear h]
+
+def Known.source (k : Known) : MetaM Expr := match k.theory with
+  | some e => return e
+  | none => mkAppM ``Package.spec #[k.package]
 
 /-- One goal through a tactic script. -/
 def script (g : MVarId) (t : TacticM (TSyntax `tactic)) : TacticM (List MVarId) := do
@@ -351,7 +383,7 @@ partial def scatter (g : MVarId) (h : FVarId) (name : Name := `h) : MetaM (Optio
   return some g
 
 /-- Introduces a proof as a fact. -/
-private def note (g : MVarId) (proof : Expr) (name : Name := `fact) : MetaM (FVarId × MVarId) :=
+def note (g : MVarId) (proof : Expr) (name : Name := `fact) : MetaM (FVarId × MVarId) :=
   g.withContext do
     let (h,g) ← (← g.assert name (← instantiateMVars (← inferType proof)) proof).intro1
     return (h,g)
@@ -758,7 +790,7 @@ partial def same (g : MVarId) : TacticM Unit := g.withContext do
 
 /-! ### Following the specification -/
 
-private def listLit? (e : Expr) : MetaM (Option (List Expr)) := do
+def listLit? (e : Expr) : MetaM (Option (List Expr)) := do
   let some (_,xs) := (← instantiateMVars e).listLit? | return none
   return xs
 
@@ -812,15 +844,15 @@ private def simplify (g : MVarId) (h : FVarId) (more : List Name := []) (proofs 
   let some (h,g) ← simpFact g h true (lists ++ more) ((← keyFacts g (some h)) ++ proofs) | return none
   scatter g h
 
-/-- Facts about the table entries in the goal and the context. -/
-private def entries (k : Known) (g : MVarId) (valid : Expr) : MetaM (Option MVarId) := do
+/-- Facts about the entries of the tables of one state in the goal and the context. -/
+def entries (k : Known) (g : MVarId) (valid : Expr) : MetaM (Option MVarId) := do
   if k.first then return some g
   let found ← g.withContext do
+    let s := (← instantiateMVars (← inferType valid)).appArg!
     let hits ← IO.mkRef (#[] : Array Expr)
     let visit := fun (e : Expr) => e.forEach fun e => do
-      if !e.hasLooseBVars && e.isApp && e.getAppNumArgs == 2 && e.getAppFn.isFVar then
-        if (← inferType e.getAppFn).isConstOf ``Spec.State then
-          unless (← hits.get).contains e do hits.modify (·.push e)
+      if !e.hasLooseBVars && e.isApp && e.getAppNumArgs == 2 && e.getAppFn == s then
+        unless (← hits.get).contains e do hits.modify (·.push e)
     visit (← instantiateMVars (← g.getType))
     for d in ← getLCtx do
       unless d.isImplementationDetail do visit (← instantiateMVars d.type)
@@ -833,7 +865,7 @@ private def entries (k : Known) (g : MVarId) (valid : Expr) : MetaM (Option MVar
     if ty.bound.isNone then continue
     let (proof,type) ← g.withContext do
       let less ← mkAppM ``LT.lt #[mkNatLit i,← mkAppM ``List.length
-        #[← mkAppM ``Core.Spec.tables #[← mkAppM ``Package.spec #[k.package]]]]
+        #[← mkAppM ``Core.Spec.tables #[← k.source]]]
       return (← mkAppM ``Exec.entry_has #[valid,mkNatLit i,← mkDecideProof less,e.getArg! 1],
         ← mkEq (← mkAppM ``Spec.Ty.has #[toExpr ty,e]) (.const ``Bool.true []))
     let (h,g') ← (← g.assert `entry type proof).intro1
@@ -857,7 +889,7 @@ private def isBlank (h : Expr) : MetaM Bool := return (← inferType h).isAppOf 
 
 /-- What the invariants say about the state `s` at the touched places. The list
 has the fact `Total s T v` of every sum. -/
-private def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
+def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
     TacticM (Option (MVarId × List (Option Expr))) := do
   let mut g := g
   let mut totals := []
@@ -872,7 +904,7 @@ private def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Ex
       continue
     let mem ← g.withContext do
       let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Membership.mem
-        #[← mkAppM ``Core.Spec.invariants #[← mkAppM ``Package.spec #[k.package]],toExpr i])
+        #[← mkAppM ``Core.Spec.invariants #[← k.source],toExpr i])
       unless (← simpGoal goal.mvarId! true []).isNone do throwError "an invariant is not found"
       instantiateMVars goal
     match i.rule with
@@ -1245,6 +1277,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       | throwError "agreed"
     for g in ← compute asks (k.method :: wire) do same g
     follow k rest valid s seen
+  else if f.isAppOfArity ``Exec.heeding 3 then
+    let [g] ← g.applyConst (if ended then ``Exec.Ended.heeding else ``Exec.Failed.heeding) | throwError "heeding"
+    let (h,g) ← g.intro `told
+    for g in ← k.learn g h do follow k g valid s seen
   else if f.isAppOf ``ite then
     for g in ← g.applyConst (if ended then ``Exec.Ended.ite else if fated then ``Exec.Fated.ite else ``Exec.Failed.ite) do
       let (h,g) ← g.intro1
@@ -1523,11 +1559,12 @@ private def normal (k : Known) (reads : Array Expr) (g : MVarId) : MetaM Unit :=
 private def answers (g : MVarId) : MetaM MVarId := g.withContext do
   let goal ← instantiateMVars (← g.getType)
   let f := goal.appArg!
-  unless f.isAppOfArity ``Exec.play 3 do return g
-  let (e,proof) ← if (f.getArg! 1).isAppOf ``List.nil then
-      pure (f.appArg!,← mkAppOptM ``Exec.play_nil #[f.getArg! 0,f.getArg! 2])
+  unless f.isAppOfArity ``Exec.play 5 do return g
+  let (e,proof) ← if (f.getArg! 3).isAppOf ``List.nil then
+      pure (f.appArg!,← mkAppOptM ``Exec.play_nil #[f.getArg! 0,f.getArg! 1,f.getArg! 2,f.getArg! 4])
     else simpTerm f true ([``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_choice,``Exec.play_send,
-      ``Exec.play_create,``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.born_failed,
+      ``Exec.play_create,``Exec.play_call,``Exec.play_ack,
+      ``Exec.says_abi,``Exec.heeding_true,``Exec.nth_returned,``Exec.returned_failed,``Exec.born_failed,
       ``Exec.born_returned,``Exec.ack_zero,
       ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
       ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire)
@@ -1535,7 +1572,7 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
 
 /-- The places of the state `s` that the facts and the goal mention, and those
 that the method is about to change. -/
-private def mentioned (g : MVarId) (s : FVarId) : MetaM (Array (Expr × List Expr)) := g.withContext do
+def mentioned (g : MVarId) (s : FVarId) : MetaM (Array (Expr × List Expr)) := g.withContext do
   let hits ← IO.mkRef (#[] : Array (Expr × List Expr))
   let place := fun (table keys : Expr) => do
     if let some ks ← listLit? keys then
@@ -1643,9 +1680,6 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM U
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
-  -- without certified callees nothing is known about the answers
-  let (told,g) ← g.intro `told
-  let g ← g.clear told
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
   let more ← match k.guard with
     | none => pure #[]
@@ -1677,6 +1711,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
         arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ)
     let (h,fails) ← fails.intro `long
     let some (_,fails) ← simpFact fails h true short | return
+    let (_,fails) ← fails.intro `other
     cases_ k fails wf σ valid s
   | .returned =>
     let (kind :: is :: hs :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_returned | throwError "returned"
@@ -1684,6 +1719,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     for g in [is,hs,ls,rs] do stage "normal" <| normal k reads g
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
     stage "long" <| long size
+    let (_,agree) ← agree.intro `other
     cases_ k agree wf σ valid s
 
 /-- The words that the constraint of a solver is made of. No round changes them. -/
@@ -1836,8 +1872,8 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
     start agree wf σ
 where
   start (g : MVarId) (wf σ : FVarId) : TacticM Unit := do
-    let (xs,g) ← g.introN 2 [`s,`blank]
-    let #[s,blank] := xs | throwError "blank"
+    let (xs,g) ← g.introN 3 [`other,`s,`blank]
+    let #[_,s,blank] := xs | throwError "blank"
     cases_ k g wf σ blank s
 
 /-- A path that no call takes. -/

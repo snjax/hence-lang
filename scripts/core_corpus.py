@@ -32,7 +32,7 @@ CORPUS = [ROOT/"examples/fixed/Token.hence", *sorted((ROOT/"examples/auto").glob
 def text(source, output, whole):
     """The Lean file of the package, as scripts/core.py writes it. Without `whole` it proves only
     the runtime code, which is faster: no constructor and no list of reasons."""
-    file = core.certificate(source, output.creation, output.runtime, output.hints, 2**24, False)
+    file = core.certificate(core.Part("", source, output.creation, output.runtime, output.hints), [], 2**24, False)
     if not whole:
         head, rest = file.split("\ncore_verified ")
         loops = " loops hints" if rest.split("\n")[0].endswith(" loops hints") else ""
