@@ -3,7 +3,8 @@ Usage: python3 -B tests/core/spec/test_claims.py [--part K/N] [--jobs J] [--keep
 
 The property engine should prove a rule that follows from the others and refute
 one that does not. `claims.json` has the expected result of each rule: `proved`,
-`refuted` or `open`. A worse result fails, a better one is only printed.
+`refuted` or `open`. A worse result fails, a better one is only printed. The same
+result on another line is printed too.
 --write stores the results. Parts can run on different machines: give each of them
 --keep, collect the files in one directory, and compare or store everything with --read.
 
@@ -183,9 +184,12 @@ def read(sources, folder, seconds):
     """The specifications of the sources that parse. Other tests need sources that do not."""
     said, text = lean(folder, "sources", "sources.lean", "".join(f'read "{s}"\n' for s in sources), seconds)
     said = [x for x in said if x.startswith(("spec ", "refused "))]
-    if len(said) != len(sources):
+    # --read can take a part of the sources from an earlier run over more of them.
+    asked = sources if seconds else re.findall(r'^read "(.+)"$', (Path(folder) / "sources.lean").read_text(), re.M)
+    if len(said) != len(asked) or not {*sources} <= {*asked}:
         sys.exit(f"the sources were not read: {text[-500:]}")
-    return {s: json.loads(x[5:]) for s, x in zip(sources, said) if x.startswith("spec ")}
+    found = dict(zip(asked, said))
+    return {s: json.loads(found[s][5:]) for s in sources if found[s].startswith("spec ")}
 
 
 def gaps(stored, specs):
@@ -216,7 +220,7 @@ def main():
     if not stored and not args.write:
         sys.exit(f"{args.store} is missing or empty, so there is nothing to compare with. --write stores the results")
     sources = args.sources or sorted(str(f.relative_to(ROOT)) for d in ("examples", "tests") for f in (ROOT / d).rglob("*.hence"))
-    worse, better, counts, rows = [], [], Counter(), {}
+    worse, better, moved, counts, rows = [], [], [], Counter(), {}
     with tempfile.TemporaryDirectory(prefix="hence-claims-") as tmp, ThreadPoolExecutor(args.jobs) as pool:
         folder, seconds = args.read or args.keep or tmp, 0 if args.read else args.seconds
         Path(folder).mkdir(parents=True, exist_ok=True)
@@ -244,11 +248,14 @@ def main():
             if result in ("wrong", "fault"):
                 worse.append(f"{s}: line {row}")
             elif not args.write and row != expected:
-                (better if expected and rank(row) > rank(expected) else worse).append(f"{s}: line {expected or 'without a stored result'} became {row}")
+                # The line is there for the reader. A comment above a rule moves it and changes no result.
+                same = expected and expected.split(" ", 1)[1] == result
+                (moved if same else better if expected and rank(row) > rank(expected) else worse).append(
+                    f"{s}: line {expected or 'without a stored result'} became {row}")
     if args.write:
         others = {s: x for s, x in stored.items() if args.sources and s not in sources}
         args.store.write_text(json.dumps(dict(sorted({**others, **rows}.items())), indent=1) + "\n")
-    for title, found in ("better, please store it with --write", better), ("WORSE", worse):
+    for title, found in ("moved, please store it with --write", moved), ("better, please store it with --write", better), ("WORSE", worse):
         for x in found:
             print(f"{title}: {x}")
     print(f"{len(sources)} sources, {sum(counts.values())} rules: {dict(counts)}, {len(worse)} worse, {len(better)} better")
