@@ -1,13 +1,15 @@
 """Fast offline checks of the Flash linker and all eight submitted files.
 
-Pass --full to also replay the generated package and check altered claims.
+Pass --full to replay the FullFlash.hence package and check altered claims.
+Pass --anvil to exercise the linked images on a local Cancun EVM.
 """
 import argparse
 import json
-import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import lake_build
 import land_flash as linker
 
 
@@ -59,15 +61,15 @@ def suite():
     print("Flash CREATE fixture, word limits, source generation and 8 changed files checked.")
 
 
-def exercise(folder, proof):
+def exercise(folder, proof, source):
     def check(source, expected=None):
-        proc = subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], input=source,
-                              text=True, capture_output=True, cwd=folder)
+        proc = lake_build.run(folder, "env", "lean", "--trust=0", "--stdin", input=source,
+                              text=True, capture_output=True, dependency=linker.ROOT)
         errors = [line for line in proc.stdout.splitlines() if "error:" in line]
         if expected is None:
             good = proc.returncode == 0 and not errors
         else:
-            good = proc.returncode != 0 and any(expected in line for line in errors)
+            good = proc.returncode != 0 and any(expected in line.casefold() for line in errors)
         if not good:
             raise ValueError("Unexpected result from Lean\n" + proc.stdout + proc.stderr)
 
@@ -75,28 +77,41 @@ def exercise(folder, proof):
     for case in [(0, 100, 5, [1, 0, linker.allowance.MAX]),
                  (linker.allowance.MAX, 100, 5, [100, 100, 0]), (1, 0, 0, [])]:
         check(linker.artifacts(p, case)["LandedFlash.lean"])
-    wrong = [(hex(linker.POOL), hex(linker.POOL + 1), "type mismatch"),
+    # Mutate the delivered deployment and declaration, bypassing preflight.
+    sites = f"{hex(linker.POOL)} {hex(linker.TOKEN)} {hex(linker.CLIENT)}"
+    wrong = [(sites, sites.replace(hex(linker.POOL), hex(linker.POOL + 1)), "type mismatch"),
+             (str(list(source)), str(list(source.replace(b"callback flash.repay", b"external repay"))), "decide"),
              ("(true, ⟨4004, 3, 2001, 4⟩)", "(false, ⟨4004, 3, 2001, 4⟩)", "decide"),
              ("123455", "123454", "decide")]
     for before, after, expected in wrong:
-        if before not in proof:
+        if before == after or proof.count(before) != 1:
             raise ValueError("Changed test fixture")
         check(proof.replace(before, after, 1), expected)
-    print("Kernel checked zero, unlimited and empty histories and rejected three altered claims.")
+    print("Kernel checked zero, unlimited and empty histories and rejected changed callback, "
+          "address, receipt and deployment gas.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true", help="also exercise the Lean kernel")
+    parser.add_argument("--anvil", action="store_true", help="exercise callback policy on a local Cancun EVM")
     args = parser.parse_args()
     suite()
+    if not args.full and not args.anvil:
+        return
+    case, source = linker.request(linker.ROOT / "examples/flash/FullFlash.hence")
     if args.full:
-        case = linker.allowance.inputs(linker.ROOT / "examples/flash/allowance.json")
         work = linker.ROOT / ".work"
         work.mkdir(exist_ok=True)
         with TemporaryDirectory(dir=work) as tmp:
-            files = linker.checked(Path(tmp), case)
-            exercise(Path(tmp), files["LandedFlash.lean"])
+            files = linker.checked(Path(tmp), case, source=source)
+            exercise(Path(tmp), files["LandedFlash.lean"], source)
+    else:
+        files = linker.artifacts(linker.Profile(), case, source)
+    if args.anvil:
+        sys.path.insert(0, str(linker.ROOT / "bench"))
+        import flash_window
+        flash_window.check(case, files)
 
 
 if __name__ == "__main__":

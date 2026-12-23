@@ -58,6 +58,15 @@ python3 scripts/land_flash.py examples/flash/FullFlash.hence --out .work/FlashCh
 
 The [test](../scripts/test_flash_source.py) checks the source and rejects altered declarations. The full certificate connects the source, phase, creation bytes and runtime bytes. This alpha supports the payment handler and fee formula shown here. A different loan protocol needs a new conformance proof.
 
+To replay the source certificate and exercise the same images on a private Cancun chain, run the following commands from the repository root on Linux x86-64.
+
+```sh
+python3 bench/toolchain.py --only anvil
+python3 scripts/test_land_flash.py --full --anvil
+```
+
+The [callback test](../bench/flash_window.py) deploys the three contracts with `CREATE` and replays the declared history. It then installs separate test clients that try a nested loan, both forms of fee read, a static payment and a payment through an intermediary. A caller reads the fees immediately after each loan in the **same transaction**. This tests whether the lock clears on success and on rollback, before the EVM resets transient storage. Omitting `--full` runs the EVM checks without replaying the certificate.
+
 ## What the proof covers
 
 * **Entry.** [PolicySpec](../Hence/Flash/Policy.lean) checks the phase table for arbitrary calldata, sender, static flag, gas and lock word. Forbidden entries revert with empty data, preserve the journal and make no calls. The check needs only the borrower's ABI.
