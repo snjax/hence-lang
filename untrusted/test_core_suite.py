@@ -449,7 +449,9 @@ class Gate(unittest.TestCase):
         self.run_suite(ready_only=True)
 
     def test_small_sources_are_marked(self):
-        self.assertEqual(set(core_small.sources().values()), {True, False})
+        marks = core_small.sources().values()
+        self.assertLessEqual({mark for mark, _ in marks}, {"VERIFIED", "OPEN", "REFUSED"})
+        self.assertTrue(all((mark == "REFUSED") == (reason is not None) for mark, reason in marks))
         with TemporaryDirectory() as tmp, patch.object(core_small, "ROOT", Path(tmp)):
             small = Path(tmp, "tests/core/small")
             small.mkdir(parents=True)
@@ -458,6 +460,24 @@ class Gate(unittest.TestCase):
             # The run must not start with A and stop at B.
             with self.assertRaisesRegex(SystemExit, "B.hence: the first line has to be"):
                 core_small.sources()
+
+    def test_small_sources_do_what_their_marks_say(self):
+        # The verdict of the engine, and whether a source with this mark may have it.
+        verified, wrong, other = (True, None, ""), (False, "condition", ""), (False, "layout", "")
+        cases = ("VERIFIED", verified, True), ("VERIFIED", wrong, False), ("REFUSED condition", wrong, True), \
+                ("REFUSED condition", verified, False), ("REFUSED condition", other, False), \
+                ("REFUSED condition", (False, None, "no answer"), False)
+        for mark, verdict, good in cases:
+            with self.subTest(mark=mark, verdict=verdict), TemporaryDirectory() as tmp, \
+                    patch.object(core_small, "ROOT", Path(tmp)), patch.object(sys, "argv", ["core_small.py"]), \
+                    patch.object(core_small, "attempt", lambda source, seconds: verdict), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                small = Path(tmp, "tests/core/small")
+                small.mkdir(parents=True)
+                (small / "A.hence").write_text(f"// {mark}\ncontract A {{}}\n")
+                with self.assertRaises(SystemExit) as end:
+                    core_small.main()
+                self.assertEqual(end.exception.code == 0, good)
 
     def test_manifest(self):
         path = self.root / "milestones.json"

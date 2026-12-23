@@ -1,0 +1,16 @@
+// REFUSED condition
+// A released name can be claimed and counted again, so the count can leave its word.
+contract Release {
+  relation owner(address): address
+  state count: UInt
+  external claim(name: address) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    count += 1
+  }
+  external release(name: address) {
+    require owner(name) == caller
+    owner(name) = zero
+  }
+  abi { view ownerOf = owner, claimed = count }
+}
