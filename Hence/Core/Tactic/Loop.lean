@@ -378,10 +378,13 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
     if keep then some (p,h) else none
   return if out.size + 8 ≤ hyps.size then some out else none
 
-/-- Proves the goal from the local context, or returns what stays open. -/
-partial def prove (g : MVarId) (splits : Nat := 3) (join := true) : MetaM (Option Open) :=
+/-- Proves the goal from the local context, or returns what stays open. Unless `again`, it does not ask
+what the path could not decide. -/
+partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true) : MetaM (Option Open) :=
   withOptions (exponentiation.threshold.set · 4096) do
-  if let some r ← Verify.stage "divisionRound" <| divisionRound g (prove · splits ·) then return r
+  let {goals,atoms} ← Undecided.known
+  let undecided := if again then {} else goals
+  if let some r ← Verify.stage "divisionRound" <| divisionRound g (prove · splits again ·) then return r
   let g ← if join then Verify.stage "joinWords" <| joinWords g else pure g
   g.withContext do
     let mut hyps := #[]
@@ -408,11 +411,11 @@ partial def prove (g : MVarId) (splits : Nat := 3) (join := true) : MetaM (Optio
     let goal ← instantiateMVars (← g.getType)
     if aboutLoop goal then
       if ← part 2 (do
-        let bounds (m : MVarId) (near : Array (Expr × Expr)) := part 8 ((run m near 6).run' {})
+        let bounds (m : MVarId) (near : Array (Expr × Expr)) := part 8 ((run m near 6).run' {undecided,atoms})
         let some (g',own) ← summary g hyps bounds | return some ⟨g,"nothing to leave out"⟩
-        (run g' own splits).run' {}) then return none
+        (run g' own splits).run' {undecided,atoms}) then return none
     if let some own := slice hyps goal then
-      if ← part 2 ((run g own splits).run' {}) then return none
-    (run g hyps splits).run' {}
+      if ← part 2 ((run g own splits).run' {undecided,atoms}) then return none
+    (run g hyps splits).run' {undecided,atoms}
 
 end Hence.Core.Tactic

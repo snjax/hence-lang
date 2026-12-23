@@ -71,9 +71,29 @@ Put each field of an `entity` on its own line if there are several. A file can h
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
 * If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts.
-* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`.
+* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
-* `const`, `function` and `enum` give names to values and formulas. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
+* `const`, `function` and `enum` give names to values and formulas. The value of a function is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
+
+### Order of operators
+
+Parentheses always decide. Without them, the operator that stands higher in this table takes its operands first:
+
+| Operators | Several of them in a row |
+| --- | --- |
+| `x[i]`, `x.field`, `f(x)` | From the left |
+| `!` | `!a.b` is `!(a.b)`, and `!p == q` is `(!p) == q` |
+| `^` | From the right: `a ^ b ^ c` is `a ^ (b ^ c)` |
+| `*`, `/`, `%` | From the left: `a / b * c` is `(a / b) * c`, so it rounds before it multiplies |
+| `+`, `-` | From the left: `a - b + c` is `(a - b) + c` |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | An error: write `a < b && b < c` for `a < b < c`, and `(a < b) == p` with parentheses |
+| `&&` | From the left |
+| `\|\|` | From the left |
+| `if c then a else b` | Everything after `else` belongs to it: `if c then a else b + 1` adds 1 only in the second case |
+
+An `if` can also stand after an operator, as in `n + if c then a else b`. Its last part again reaches as far as it can, up to the closing parenthesis, comma or brace, or up to `then` or `else`. No number is negative, so `-a` is an error.
+
+Line breaks and spaces have no meaning, also for the order.
 
 ## State
 
@@ -89,7 +109,7 @@ An `invariant` holds after the constructor and after every successful call:
 | `invariant sum(Buyer.deposit) = held` | The total over all accounts |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
-| `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
+| `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
@@ -191,7 +211,7 @@ An answer counts as proved only as far as the specification of the callee goes. 
 
 While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, so they have to satisfy the invariants at that point, and `repay` works with them. After such a call, expressions read the state that it left. An allowed method can make calls of its own. While several calls are open, the latest one decides which methods may be entered.
 
-`send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`.
+`send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`. So `self.balance - paid`, the balance before the call, always has a value.
 
 ## ABI
 
@@ -269,7 +289,7 @@ After the first example the script tries no more proofs, so other methods can br
 
 ## Upgrades
 
-The engine reads these declarations and checks their form, but proves nothing about them yet. A contract that contains one gets no certificate, and no property of it can be proved. `lake env lean --run scripts/core_spec.lean --version FILE.hence` prints what an upgrade means.
+A contract can let one address replace its code. The next version states how the old storage becomes the new one, and one certificate then covers both versions and the step between them.
 
 `upgradeable by manager` in the first version `Savings` says that the address in its field `manager` may replace the code. The second version says what every state of the first one becomes. `old.x` is the field `x` of the first version:
 
@@ -288,17 +308,44 @@ contract SavingsV2 {
 }
 ```
 
-Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost.
+Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. A field that starts with `0` gets a place of its own. The certificate proves that the first version never writes there, so every entry is still zero when the upgrade comes. This holds under the same condition on hash collisions as the rest of the certificate, and that condition includes the hashes of the new field. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost, and the methods that the new version no longer has.
 
 An upgrade is correct if three things hold for every state that the old invariants allow:
 
 - every line has a value, so nothing is divided by zero and no subtraction falls below zero;
 - the new state satisfies the new invariants;
-- every view that both versions have gives the same answer before and after.
+- every view that both versions have gives the same answer before and after, or fails both times.
 
 `upgrade from Savings except (bonus)` allows the answer of `bonus` to change.
 
-The manager calls `upgradeTo(address)` with the address of the new code. The `abi` section can give this method another name:
+The engine proves this from the two sources, without looking at the bytecode. If a line is wrong, the build names the line, the invariant or the view that fails.
+
+Build the versions one after the other. The second build needs the package of the first one:
+
+```sh
+python3 -B scripts/core.py build Savings.hence out/v1
+python3 -B scripts/core.py build SavingsV2.hence out/v2 --callee Savings.hence out/v1
+```
+
+To upgrade, deploy the second package like any other contract. The manager then calls `upgradeTo(address)` on the first contract with the address of the new one. The contract keeps its address, its ether and its storage. The call converts the storage in the same transaction, and it fails as a whole if anything goes wrong. The constructor of the second version runs only for its own deployment and has no part in the upgrade.
+
+The certificate of the second version covers every history that starts with the creation of the first one, with any code of others before, between and after the calls. It says that:
+
+- the first version follows its source until the upgrade, and the second one follows its source afterwards;
+- only the manager can upgrade, and only once;
+- the gas bound in the report is enough for the whole upgrade.
+
+As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`.
+
+**Deploy the second version yourself with the creation code of its package, or check before the upgrade that its account has had this code since an earlier transaction.** Other creation code can install the same bytes and use `SELFDESTRUCT`. If the upgrade is in the same transaction, the account disappears at its end. The upgraded contract then does nothing, and whoever created the account can put other code at its address and take the contract over. A [test](../scripts/test_core_upgrade.py) shows this on Anvil. The method that upgrades cannot see how the account was created.
+
+In the two safe cases the account keeps its code under the rules of Cancun. The certificate shows that this code cannot remove or replace itself.
+
+The report also shows an example under `upgrade`: arguments with which the first version can be created, and the account that can then upgrade it. This upgrade was run on the model of the EVM.
+
+The manager can also name an address with other code. The method checks only that this code records itself as the next version. So whoever may upgrade can install any code and is trusted with the whole contract. The report of the first version says this too, and its certificate claims nothing about the contract after such a step. A property that is proved for `Savings` holds as long as `Savings` runs.
+
+Every contract with `upgradeable by` has the method `upgradeTo(address)`. The `abi` section can give it another name:
 
 ```hence
 abi {
@@ -306,7 +353,15 @@ abi {
 }
 ```
 
-If the new version does not say `upgradeable by` itself, this upgrade is the last one.
+A version without `upgradeable by` is the last one. It still has the method, because the upgrade itself runs its code, but every later call of it fails.
+
+The following is refused for now:
+
+- a second version that can be replaced again, so there are at most two versions;
+- a new field whose first key is longer than an address, such as `uint256`, if the first version stores its hashed fields under addresses or shorter keys;
+- a version that calls other contracts or needs a loop, in either place;
+- a record that keeps some of its fields for each account and drops others;
+- `--library` for a version that replaces another one.
 
 ## When a call reverts
 

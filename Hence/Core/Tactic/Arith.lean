@@ -1,3 +1,4 @@
+import Hence.Core.Tactic.Undecided
 import Hence.Core.Tactic.Model
 import Hence.Core.Tactic.Solver
 
@@ -42,6 +43,8 @@ structure State where
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
   code : FVarIdMap (Expr × Expr) := {}
+  /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
+  pending : FVarIdSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -56,8 +59,14 @@ structure State where
   focus : Option FVarIdSet := none
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
+  /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
+  decisions : Nat := 16
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
+  /-- Comparisons that this attempt passes over, since the path could not decide them. -/
+  undecided : Std.HashSet Expr := {}
+  /-- Comparisons without an answer so far, also those asked without one of the facts. -/
+  failed : Std.HashSet Expr := {}
 
 abbrev M := StateRefT State MetaM
 
@@ -271,6 +280,10 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
   if let some (x,y) := bin? a ``HSub.hSub then
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.sub_le #[x,y],p])
+    if let some (u,v) := bin? b ``HSub.hSub then
+      if let some p ← quickLe x u (depth-1) then
+        if let some q ← quickLe v y (depth-1) then
+          return some (C ``sub_both #[x,u,y,v,p,q])
   if let some (x,y) := bin? a ``HMul.hMul then
     if let some (u,v) := bin? b ``HMul.hMul then
       if let some p ← quickLe x u (depth-1) then
@@ -792,6 +805,13 @@ def falsified (e : Expr) (look := false) : M Bool := do
   let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
   modify fun s => {s with models := s.models ++ found}
   return !found.isEmpty
+
+/-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it
+and values that do not show at once that neither does. -/
+def decided? (p : Expr) : M (Option (Expr × Expr)) := do
+  for q in [p,mkNot p] do
+    unless ← falsified q do if let some h ← linear q then return some (q,h)
+  return none
 
 /-- A new unknown. The models stay: nothing is known about it yet. -/
 def extend (x : Expr) : M Unit := do

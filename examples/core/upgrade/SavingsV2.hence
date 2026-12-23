@@ -1,6 +1,15 @@
+import "Savings.hence"
+
 // Second version. The bonus is finer, members can pass points on, and the
 // manager can be replaced. The fields have other names and another order.
 contract SavingsV2 {
+  upgrade from Savings {
+    Member.points = old.Member.points
+    supply = old.total
+    basisPoints = 100 * old.percent
+    admin = old.manager
+    successor = zero
+  }
   state basisPoints: UInt
   state successor: address
   state admin: address

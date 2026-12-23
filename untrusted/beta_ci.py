@@ -55,8 +55,12 @@ SUITES = {
         (*PY, "untrusted/core_small.py"),
         (*PY, "scripts/test_core_native.py"),
         (*PY, "scripts/test_core_trust.py"),
+        (*PY, "scripts/test_core_solver.py"),
+        (*PY, "scripts/test_core_hints.py"),
         (*PY, "scripts/test_core_text.py"),
+        (*PY, "scripts/test_core_joins.py"),
         (*PY, "scripts/test_core_callees.py"),
+        (*PY, "scripts/test_core_placement.py"),
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_balance.py"),
         (*PY, "scripts/test_core_division.py"),
@@ -71,18 +75,20 @@ SUITES = {
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300", *MIGRATED),
     ],
-    "spec-properties": [ENGINE, (*PY, "tests/core/spec/test_claims.py", "--stored"), (*PY, "tests/core/spec/test_properties.py")],
+    "spec-properties": [
+        ENGINE,
+        (*PY, "tests/core/spec/test_properties.py"),
+        (*PY, "tests/core/spec/test_claims.py", "--stored"),
+    ],
     # Every invariant of the examples as a property. This takes long, so a push does not run it.
     "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
-    "spec-upgrades": [
-        ("lake", "build", "Hence.Core.Spec.Import", "Hence.Core.Spec.Export"),
-        (*PY, "tests/core/spec/test_upgrades.py"),
-    ],
+    "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [
         ANVIL,
         ("lake", "build", "Hence.Core.Spec.Export", "Hence.Core.Spec.Import", "Hence.Core.Spec.Reverts", "Hence.Core.Spec.Replay"),
         (*PY, "tests/core/spec/test_spec.py"),
+        (*PY, "tests/core/spec/test_grammar.py"),
         (*PY, "tests/core/spec/test_pools.py"),
         (*PY, "tests/core/spec/test_replay.py"),
         (*PY, "tests/core/spec/test_migrate.py"),
@@ -92,6 +98,7 @@ SUITES = {
         (*PY, "scripts/test_core_random.py"),
         (*PY, "scripts/test_core_pool.py"),
         (*PY, "scripts/test_core_runs.py"),
+        (*PY, "scripts/test_core_upgrade.py"),
     ],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),

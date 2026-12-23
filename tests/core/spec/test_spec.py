@@ -5,6 +5,8 @@ With --update the golden files are rewritten."""
 import json, re, subprocess, sys, tempfile
 from pathlib import Path
 
+import test_grammar
+
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
 GOLDEN = {"Token": "examples/fixed/Token.hence", "Limits": "examples/auto/Limits.hence"}
@@ -41,6 +43,23 @@ PROTOCOLS = [
 ]
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
+    # These words can follow a complete statement, so `receive 5 of t from (x)` would have two readings.
+    ("state n: UInt transition from(x: UInt) { n = x }", "from cannot name a transition"),
+    ("state n: UInt transition to(x: UInt) { n = x }", "to cannot name a transition"),
+    ("state n: UInt transition value(x: UInt) { n = x }", "value cannot name a transition"),
+    # Only the division outside is exact.
+    ("state a, b, c: UInt invariant nondecreasing(a / b * c)", "a division inside of it rounds"),
+    ("state a, b, c: UInt invariant nondecreasing(a / b / c)", "a division inside of it rounds"),
+    ("state a, b, c: UInt invariant nondecreasing((a + b / 2) / c)", "a division inside of it rounds"),
+    ("state a, b, c: UInt invariant nondecreasing(a / (b / c))", "a division inside of it rounds"),
+    ("state a, b: UInt function price() = a / b invariant nondecreasing(price())", "a division inside of it rounds"),
+    ("state a, b: UInt function price() = a / b function twice() = 2 * price() invariant nondecreasing(twice() / b)",
+     "a division inside of it rounds"),
+    ("state a, b: UInt function sum(x: UInt) = x + 1 invariant sum(a) == b", "sum has its own meaning"),
+    ("relation nondecreasing(address): UInt", "nondecreasing has its own meaning"),
+    ("relation r(address): UInt state n: UInt invariant sum(r) = == n", "expected an expression"),
+    ("state a, b, c: UInt invariant a < b < c", "comparisons cannot be chained"),
+    ("state a, b: UInt invariant -a <= b", "expected an expression"),
     ("state x: UInt external f() { x = 1 x = y }", "unknown name y"),
     ("state x: UInt invariant x <= now", "cannot depend on the caller"),
     ("state x: UInt external f() { now = 1 }", "only state can be assigned"),
@@ -102,6 +121,7 @@ REJECTED = [
 # Two ways to write the same specification.
 TOKEN = "interface T { transfer(to: address, n: UInt): bool transferFrom(o: address, to: address, n: UInt): bool } "
 HOLDER = "endpoint E using T state t: E state n: UInt "
+PAYING = "external f(o: address) {{ receive 5 of t {} pay 5 of t {} }}"
 SAME = [
     ("contract C { enum E { a, b } state x: UInt[E] invariant each k in E { x[k] <= 5 } }",
      "contract C { enum E { a, b } state x: UInt[E] invariant x[a] <= 5 invariant x[b] <= 5 }"),
@@ -109,6 +129,17 @@ SAME = [
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
     ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
      "contract C { state o: address state n: UInt external payable f() { require msg.sender == o && block.timestamp > 5 n = msg.value } }"),
+    # Parentheses change nothing if one name stands in them.
+    (TOKEN + "contract C { " + HOLDER + PAYING.format("from (o)", "to (o)") + " }", TOKEN + "contract C { " + HOLDER + PAYING.format("from o", "to o") + " }"),
+    # A field can have the name of a word that follows a call.
+    ("interface I { go() } contract C { endpoint P using I state p: P state value: UInt external f() { call p.go() value = 3 } }",
+     "interface I { go() } contract C { endpoint P using I state p: P state value: UInt external f() { call p.go() (value) = 3 } }"),
+    # A negation binds tighter than every operator, wherever it stands.
+    *(("contract C { state a, b, c: bool state n: UInt invariant " + short + " }",
+       "contract C { state a, b, c: bool state n: UInt invariant " + full + " }") for short, full in [
+        ("!a || b", "(!a) || b"), ("!a && b || c", "((!a) && b) || c"), ("a || !b && c", "a || ((!b) && c)"),
+        ("a && !b == c", "a && ((!b) == c)"), ("!!a || b", "(!(!a)) || b"), ("!(a || b) && c", "(!(a || b)) && c"),
+        ("n + 1 == 2 && !b || c", "((n + 1 == 2) && (!b)) || c"), ("(if a then !b else !c) || a", "(if a then (!b) else (!c)) || a")]),
     # A choice between two texts has room for both.
     ('contract C { external view f(a: bool) = if a then "yes" else "no, not at all" }',
      'contract C { external view f(a: bool): String[14] = if a then "yes" else "no, not at all" }'),
@@ -388,9 +419,11 @@ def main():
             got = run("--reverts", path).stdout
             if not got or any(x not in got for x in present) or any(x in got for x in absent):
                 failures.append(f"conditions of {body}\n    expected: {present}, not {absent}\n    got: {got}")
+    count, _, claims, wrong = test_grammar.check()
+    failures += wrong
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {count} random expressions, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 

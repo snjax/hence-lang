@@ -71,7 +71,7 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
   have safe : ¬ Collides Hash.keccak P.layout.fieldBits [] := fun ⟨_,m,_⟩ => absurd m List.not_mem_nil
   have input : Abi.input P.spec frame.data = .plain := rfl
   have entry : P.Entry [] me (world P.runtime) frame (.idle .empty) :=
-    ⟨⟨rfl,rfl⟩,native,sane _,fun _ _ => Nat.two_pow_pos _,
+    ⟨⟨rfl,rfl⟩,Nat.zero_le _,native,sane _,fun _ _ => Nat.two_pow_pos _,
       ⟨show (if me = me then P.runtime else []) = _ from ite_eq_left rfl,fun _ _ => Nat.two_pow_pos 256,fun _ _ => Nat.two_pow_pos 256,
         by unfold Package.lock; split <;> rfl,
         by

@@ -83,6 +83,7 @@ class Method:
     mutability: str = "nonpayable"
     body: list = field(default_factory=list)
     line: int = 0
+    handover: bool = False      # the next version finishes a successful call, see upgrade.py
 
     @property
     def signature(self):
@@ -104,6 +105,7 @@ class Function:
     body: list
     line: int = 0
     shared: bool = False    # compiled once and called, not expanded
+    states: dict | None = None      # what it computes and for which arguments, see `solve.stated`
 
 
 @dataclass
@@ -116,6 +118,8 @@ class Program:
     methods: list = field(default_factory=list)
     constructor: Method = None
     receive: Method = None
+    version: int = 0            # not zero if the code can be replaced, see upgrade.py
+    follows: dict = None        # for a second version the method that changes the storage, see upgrade.py
     logical: bool = False       # fields carry the full names of specification tables
     library: dict = field(default_factory=dict)     # contract -> (creation code, its distance from the end of this one)
     windows: dict = field(default_factory=dict)     # value of the lock -> methods that are open then
@@ -685,15 +689,16 @@ def to_json(p):
 
     def method(m):
         return m and {"name": m.name, "params": [list(x) for x in m.params], "returns": list(m.returns),
-                      "mutability": m.mutability, "line": m.line, "body": [node(x) for x in m.body]}
-    return {"format": "hence-core-ir/1", "name": p.name, "logical": p.logical,
+                      "mutability": m.mutability, "line": m.line, "body": [node(x) for x in m.body]} | (
+                          {"handover": True} if m.handover else {})
+    return {"format": "hence-core-ir/1", "name": p.name, "logical": p.logical, **({"version": p.version} if p.version else {}),
             "families": [{"name": f.name, "keys": list(f.keys), "fields": [list(x) for x in f.fields],
                           "transient": f.transient} for f in p.families.values()],
             "events": [{"name": e.name, "types": list(e.types), "indexed": list(e.indexed)}
                        for e in p.events.values()],
             "errors": {k: list(v) for k, v in p.errors.items()},
             "functions": [{"name": f.name, "params": list(f.params), "results": f.results, "line": f.line,
-                           "shared": f.shared,
+                           "shared": f.shared, **({"states": f.states} if f.states else {}),
                            "body": [node(x) for x in f.body]} for f in p.functions.values()],
             "methods": [method(m) for m in p.methods],
             "constructor": method(p.constructor), "receive": method(p.receive)}
@@ -722,7 +727,7 @@ def from_json(d):
     p.errors = {k: tuple(v) for k, v in d["errors"].items()}
     p.functions = {f["name"]: Function(f["name"], tuple(f["params"]), f["results"],
                                        [node(x) for x in f["body"]], f.get("line", 0),
-                                       f.get("shared", False)) for f in d["functions"]}
+                                       f.get("shared", False), f.get("states")) for f in d["functions"]}
     p.methods = [method(m) for m in d["methods"]]
     p.constructor, p.receive = method(d.get("constructor")), method(d.get("receive"))
     validate(p)

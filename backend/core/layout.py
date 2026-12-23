@@ -4,10 +4,11 @@ Bit 161 is clear in every direct slot and set in every hashed slot, so the
 regions are disjoint for any hash function. Offsets of record fields are
 combined by XOR, which cannot carry into that bit.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .evm import hash_words
 from .ir import IRError, scalar_bits
+from .upgrade import NAME, SEAT
 
 FORCED = 1 << 161
 WINDOW = 32         # field offsets stay below this
@@ -92,7 +93,7 @@ def allocate(families, weights=None, packing=True):
     weights = weights or {}
     places = {}
     for transient in (False, True):
-        group = [f for f in families if f.transient == transient]
+        group = [f for f in families if f.transient == transient and f.name != NAME]
         group.sort(key=lambda f: -weights.get(f.name, 0))
         single = [f for f in group if len(f.keys) == 1 and narrow(f.keys[0])]
         small = [f for f in single if scalar_bits(f.keys[0]) <= SMALL]
@@ -124,6 +125,10 @@ def allocate(families, weights=None, packing=True):
             fields, _ = pack(f.fields, packing)
             places[f.name] = Place(f.name, "hashed", tag, f.keys, fields, transient, joined=joined)
             tag += 1
+    # Every version of a contract has to find this word, so it never depends on the rest.
+    for f in families:
+        if f.name == NAME:
+            places[f.name] = Place(f.name, "scalar", SEAT, (), pack(f.fields, False)[0])
     check(places.values())
     return places
 

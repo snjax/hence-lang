@@ -134,12 +134,12 @@ def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (ar
 
 /-- `n` is the length of the initcode without arguments. -/
 def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
-  | .closed => False
+  | .closed | .barred _ => False
   | .void => l.Void
   | .table L => ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
     σ.frame.readOnly = false →
     (σ.buf .code).length = n + 32 * Abi.words P.spec.creation.inputs →
-    Spec.accepts P.spec.creation.inputs (supplied P n σ) = true →
+    Spec.accepts P.spec.creation.inputs (supplied P n σ) = true → P.Ticks σ.base.ledger.state.timestamp.val →
     l.Founds P L.writes σ (supplied P n σ)
 
 /-- The leaf returns the runtime, which stands inside the initcode. -/
@@ -162,7 +162,7 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
     | .error _ => false) &&
   part.all fun (l,b) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&
     decide (l.state.cost + EVM.Deployment.deposit P.runtime ≤ need) &&
-    (match b with | .table L => l.lowers P L | .closed | .void => true) &&
+    (match b with | .table L => l.lowers P L | .closed | .void | .barred _ => true) &&
     (l.kind != .returned || l.carries P init)
 
 namespace Exec
@@ -258,14 +258,14 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     refine ⟨plain,cap,price,fun {H} σ o h => ?_⟩
     have cond := all _ my
     match L, low, cond with
-    | .closed, _, no => exact no.elim
+    | .closed, _, no | .barred _, _, no => exact no.elim
     | .void, _, void => exact (void σ h.wf h.path).elim
     | .table L, low, cond =>
     have lk := Leaf.lowers_is low
     have ⟨eqs,_,stand⟩ := lower_holds sane h.placed (fun e m => by rw [none_] at m; contradiction) lk
     have args := h.supplied wire fits
     have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
-      (by rw [h.code]; exact Package.initcode_length wire h.args) (by rw [args]; exact h.args)
+      (by rw [h.code]; exact Package.initcode_length wire h.args) (by rw [args]; exact h.args) h.tick
     rw [args] at ask
     unfold Leaf.Founds at ask
     unfold Leaf.Begins

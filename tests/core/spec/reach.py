@@ -6,6 +6,7 @@ the assumptions of the source. The
 search draws such calls at random, with a preference for limits, equal numbers
 and the constants of the source. It never proves that something is impossible.
 """
+import itertools
 from random import Random
 
 from simulate import Revert, Run, Stuck, World, accepts, bound, wire
@@ -114,7 +115,11 @@ class Entry(Run):
     def commit(self, first):
         """The interpreter finds an unknown from a sum. Find it from a linear equation as well.
         If its only candidate breaks an invariant, the call fails (`commit` in Meaning.lean),
-        where the interpreter reports a broken specification."""
+        where the interpreter reports a broken specification. Who names the next version hands
+        the call over to it, and that code can refuse."""
+        for table, _, _, x in self.updates:
+            if table == "$version":
+                self.outside({"op": "send", "target": x % 2**160, "value": 0}, lambda n: n)
         unknown = any(how == "solve" for _, _, how, _ in self.updates)
         rules = [i["rule"] for i in self.c.spec["invariants"]]
         for i, (table, keys, how, _) in enumerate(self.updates):
@@ -363,6 +368,37 @@ def play(spec, method, call, reply=None, guest=None):
         end = "stuck", str(e)
     del call["answers"][len(run.asked):]
     return end, run.asked
+
+
+def converted(old, new, call):
+    """The state after the version NEW has replaced OLD in the state of this call. Both are versions as
+    `core_spec.lean --version` prints them."""
+    world, contract = World(), type("Contract", (), {})()
+    contract.spec, contract.state, contract.running = {**old["spec"], "upgradeable": old["upgradeable"]}, dict(call["state"]), False
+    contract.types = {t["name"]: t["value"] for t in old["spec"]["tables"]}
+    world.at[ME] = contract
+    sender = Run(world, contract, 0, ME, 0).eval(old["upgradeable"]["who"], [])
+    world.upgrade(sender, ME, {**new["spec"], "upgrade": new["upgrade"]})
+    return world.at[ME].state
+
+
+def upgraded(old, new, call):
+    """What goes wrong if the version NEW replaces OLD in the state of this call, or None."""
+    try:
+        after = converted(old, new, call)
+    except Stuck as e:
+        return str(e)
+    known = {k for _, keys in call["state"] for k in keys} | {0, 1}
+    later = {m["signature"]: m for m in new["spec"]["methods"] if m["view"] and m["signature"] not in new["upgrade"]["except"]}
+    for m in old["spec"]["methods"]:
+        if m["view"] and m["signature"] in later:
+            tops = [min(bound(s["type"]) or WORD, wire(s) or WORD) for s in m["inputs"] for _ in range(s.get("count", 1))]
+            for args in itertools.islice(itertools.product(*(sorted(n for n in known if n < top) for top in tops)), 500):
+                ends = [play(spec, method, {**call, "state": state, "args": list(args), "answers": []})[0]
+                        for spec, method, state in ((old["spec"], m, call["state"]), (new["spec"], later[m["signature"]], after))]
+                if ends[0][0] != ends[1][0] or ends[0][0] == "done" and ends[0][2] != ends[1][2]:
+                    return f"{m['signature']} changes for {list(args)}"
+    return None
 
 
 def allowed(spec, name, call, clock=None):

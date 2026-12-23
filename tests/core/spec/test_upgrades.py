@@ -1,9 +1,12 @@
-"""Declarations of upgrades: what they do to states that calls can reach, and which sources are refused.
-Nothing proves an upgrade yet. The simulator tries the declared function on examples only."""
+"""Declarations of upgrades: what they do to states that calls can reach, what the prover says about them,
+which sources are refused, and which correct ones the compiler does not support yet. The simulator does not know the prover and tries the declared function on examples."""
 import copy, json, random, subprocess, sys, tempfile
 from pathlib import Path
 
 from simulate import ROOT, Revert, Stuck, World, load_version
+
+sys.path[:0] = str(ROOT / "scripts"), str(ROOT)
+from core import joined, quote, specification
 
 FOLDER = ROOT / "examples/core/upgrade"
 LINES = {"Member.points": "old.Member.points", "supply": "old.total", "basisPoints": "100 * old.percent",
@@ -22,13 +25,14 @@ PHASES = """contract Old {
 
 
 def first(change=lambda s: s):
-    return change((FOLDER / "Savings.hence").read_text()).replace("{", "{\n  upgradeable by manager", 1)
+    return change((FOLDER / "Savings.hence").read_text())
 
 
 def second(lines=LINES, head="upgrade from Savings", change=lambda s: s):
+    before, _, rest = change((FOLDER / "SavingsV2.hence").read_text()).replace("Savings.hence", "First.hence").partition(
+        "  upgrade from Savings {\n")
     rows = "".join(f"    {x} = {t}\n" for x, t in lines.items())
-    return 'import "First.hence"\n' + change((FOLDER / "SavingsV2.hence").read_text()).replace(
-        "contract SavingsV2 {", f"contract SavingsV2 {{\n  {head} {{\n{rows}  }}", 1)
+    return f"{before}  {head} {{\n{rows}  }}\n{rest.partition('  }' + chr(10))[2]}"
 
 
 def without(x):
@@ -48,18 +52,19 @@ contract New {{
 
 
 FINE = lambda s: s.replace("bonus() = basisPoints / 100", "bonus() = basisPoints")
-# Second version, and what goes wrong. None: nothing does.
+SAME, HOLDS, VALUE = "gives the same answer", "an invariant of the new version holds", "gives basisPoints a value"
+# Second version, what goes wrong in an example, and what the prover cannot prove. None: nothing.
 MEANT = [
-    (second(), None),
-    (second(head="upgrade from Savings except (bonus)", change=FINE), None),
-    (second(change=FINE), "bonus() changes"),
-    (second({**LINES, "basisPoints": "1000 * old.percent"}), "breaks"),
-    (second({**LINES, "basisPoints": "10 * old.percent"}), "bonus() changes"),
-    (second({**LINES, "supply": "old.percent", "basisPoints": "old.total"}), "breaks"),
-    (second({**LINES, "Member.points": "0"}), "breaks the sum"),
-    (second({**LINES, "admin": "zero"}), "owner() changes"),
-    (second({**LINES, "basisPoints": "100 * old.percent / old.percent"}), "undefined div"),
-    (second({**LINES, "basisPoints": "100 * old.percent - 1"}), "undefined sub"),
+    (second(), None, None),
+    (second(head="upgrade from Savings except (bonus)", change=FINE), None, None),
+    (second(change=FINE), "bonus() changes", "bonus() " + SAME),
+    (second({**LINES, "basisPoints": "1000 * old.percent"}), "breaks", HOLDS),
+    (second({**LINES, "basisPoints": "10 * old.percent"}), "bonus() changes", "bonus() " + SAME),
+    (second({**LINES, "supply": "old.percent", "basisPoints": "old.total"}), "breaks", HOLDS),
+    (second({**LINES, "Member.points": "0"}), "breaks the sum", HOLDS),
+    (second({**LINES, "admin": "zero"}), "owner() changes", "owner() " + SAME),
+    (second({**LINES, "basisPoints": "100 * old.percent / old.percent"}), "undefined div", VALUE),
+    (second({**LINES, "basisPoints": "100 * old.percent - 1"}), "undefined sub", VALUE),
 ]
 # First version, second version, and a part of the message. The second one may be wrong or the first.
 REJECTED = [
@@ -84,7 +89,7 @@ REJECTED = [
     (first(), second(head="upgrade from Savings except (grant)"), "grant is not a view of both versions"),
     (first(), second(head="upgrade from Purse"), "unknown contract Purse"),
     (first(), second(head="upgrade from SavingsV2"), "SavingsV2 cannot be its own old version"),
-    ((FOLDER / "Savings.hence").read_text(), second(), "Savings does not say who may upgrade it"),
+    (first().replace("  upgradeable by manager\n", ""), second(), "Savings does not say who may upgrade it"),
     (first(lambda s: s.replace("state total", "upgradeable by zero state total")), None, "second upgradeable"),
     (first().replace("upgradeable by manager", "upgradeable by msg.sender"), None, "who may upgrade cannot depend on the caller"),
     (first().replace("upgradeable by manager", "upgradeable by total"), None, "expected address"),
@@ -97,7 +102,62 @@ REJECTED = [
     (PHASES, phases("Open"), "Phase has to begin with the members it has in Old"),
     (PHASES, phases(coins="A, B, C"), "held has another type in Old than held has here"),
 ]
-UNCERTIFIED = "contracts with upgrades cannot be certified yet"
+
+BOOK = """contract Book {
+  upgradeable by keeper
+  interface Feed { view price(): UInt }
+  endpoint Source using Feed
+  state keeper: address
+  state feed: Source
+  state seen: UInt
+  entity Account(owner: address) {
+    gold: UInt
+    silver: UInt
+  }
+  relation agreed(address, address): UInt
+  constructor() { keeper = caller }
+  external agree(to: address, n: UInt) { agreed(caller, to) = n }
+  external put(g: UInt, s: UInt) {
+    Account(caller).gold = g
+    Account(caller).silver = s
+  }
+}
+"""
+
+
+def next_book(line, *fields, head="upgrade from Book", body=""):
+    return ('import "First.hence"\ncontract NextBook {\n  interface Feed { view price(): UInt }\n  endpoint Source using Feed\n'
+            f"  {head} {{\n    {line}\n  }}\n" + "".join(f"  {x}\n" for x in fields) + body + "}\n")
+
+
+# First version, second version, and a part of the reason. These sources are correct. The first one is supported.
+UNSUPPORTED = [
+    (BOOK, next_book("Account.gold = old.Account.gold\n    Account.silver = old.Account.silver\n    holder = 0",
+                     "entity Account(owner: address) {\n    gold: UInt\n    silver: UInt\n  }", "relation holder(address): address"),
+     "supported"),
+    (BOOK, next_book("owner = old.keeper", "state owner: address", head="upgradeable by owner upgrade from Book"),
+     "there are at most two versions"),
+    (BOOK, next_book("Account.gold = old.Account.gold", "entity Account(owner: address) { gold: UInt }"),
+     "dropping Account.silver yet while other fields of the same entries stay"),
+    (BOOK, next_book("holder = 0", "relation holder(uint256): address"), "uint256 is longer"),
+    (BOOK, next_book("feed = old.feed\n    seen = old.seen", "state feed: Source", "state seen: UInt",
+                     body="  external ask() { seen = call feed.price() }\n"), "calls others or needs a loop"),
+    (BOOK.replace("  constructor", "  external ask() { seen = call feed.price() }\n  constructor"), None, "calls others or needs a loop"),
+]
+
+
+def reason(one, two):
+    """Why the compiler does not support a source."""
+    from backend.core import codegen, ir, upgrade
+    try:
+        was = None
+        if two:
+            program, places = upgrade.lower(json.loads(specification(one, "--version")), None)
+            was = json.loads(json.dumps(codegen.compile(program, codegen.Options(packing=False), places=places, library={}).hints))
+        upgrade.lower(json.loads(specification(two or one, "--version")), was)
+    except ir.IRError as exc:
+        return str(exc)
+    return "supported"
 
 
 def run(*args):
@@ -139,6 +199,24 @@ def wrong(old, new, seed):
     return None
 
 
+def proofs(files):
+    """What the prover leaves open for each second version."""
+    out = []
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "Upgrades.lean"
+        path.write_text("import Hence.Core.Exec.Succeed\nnamespace Hence.Core\n" + "".join(
+            f"def source{k} : String := {quote(joined(file))}\ncore_version v{k} := source{k}\ncore_upgrade sound{k} := v{k}\n"
+            for k, file in enumerate(files)) + "end Hence.Core\n")
+        found = subprocess.run(["lake", "env", "lean", "--json", str(path)], cwd=ROOT, capture_output=True, text=True)
+    rows = [json.loads(x) for x in found.stdout.splitlines()]
+    for k in range(len(files)):
+        # Three lines for each file, behind the first two.
+        mine = [r for r in rows if (r["pos"]["line"] - 3) // 3 == k]
+        proved = any(r["data"] == "hence-upgrade proved" for r in mine)
+        out.append(None if proved else [r["data"] for r in mine if r["severity"] == "error"] or [found.stderr])
+    return out
+
+
 def main():
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -150,7 +228,7 @@ def main():
             return folder / ("Second.hence" if two else "First.hence")
         old_file = pair("old", first(), None)
         old = load_version(old_file)
-        for k, (text, expected) in enumerate(MEANT):
+        for k, (text, expected, _) in enumerate(MEANT):
             new = load_version(pair(f"meant{k}", first(), text))
             got = [x for x in (wrong(old, new, seed) for seed in range(12)) if x]
             # Which fault comes first depends on the history.
@@ -181,16 +259,19 @@ def main():
         for (_, two, expected), file, row in zip(REJECTED, files, rows, strict=True):
             if row.get("ok", True) or expected not in row["message"]:
                 failures.append(f"{file.parent.name}\n    expected: {expected}\n    got: {row.get('message', 'accepted')}")
-        # No certificate can be silent about an upgrade.
-        claim = Path(tmp) / "old" / "Claim.hence"
-        claim.write_text('import "First.hence"\nproperty P of Savings { percent <= 100 }\n')
-        for args in (("--check", old_file), ("--check", Path(tmp) / "good" / "Second.hence"), ("--properties", claim)):
-            got = run(*args)
-            if got.returncode != 1 or UNCERTIFIED not in got.stdout + got.stderr:
-                failures.append(f"{args}: {got.stdout + got.stderr}")
+        for k, (one, two, expected) in enumerate(UNSUPPORTED):
+            file = pair(f"unsupported{k}", one, two)
+            got = reason(file.with_name("First.hence"), file if two else None)
+            if expected not in got or (expected == "supported") != (got == "supported"):
+                failures.append(f"{file.parent.name}\n    expected: {expected}\n    got: {got}")
+        told = proofs([Path(tmp) / f"meant{k}" / "Second.hence" for k in range(len(MEANT))])
+        for k, ((_, _, expected), got) in enumerate(zip(MEANT, told, strict=True)):
+            if (got is not None) if expected is None else (got is None or not any(expected in x for x in got)):
+                failures.append(f"proof {k}\n    expected: {expected}\n    got: {got}")
     for x in failures:
         print("FAIL", x)
-    print(f"{len(MEANT)} upgrades on reachable states, {len(REJECTED)} rejected sources, {len(failures)} failures")
+    print(f"{len(MEANT)} upgrades on reachable states, {len(REJECTED)} rejected sources, "
+          f"{len(UNSUPPORTED)-1} unsupported ones, {len(failures)} failures")
     return bool(failures)
 
 

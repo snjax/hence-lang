@@ -10,6 +10,9 @@ data, followed by the commands of Hence/Core/Certify.lean. The last command
 prints the statement of the theorem, and a package counts as verified only if
 the source and the bytes in this statement are those of the package.
 
+A source with `upgrade from X` needs X and its package as --callee. Then one
+theorem covers both versions and the step from the first to the second.
+
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
@@ -40,6 +43,7 @@ import core_native
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from backend.core import upgrade
 LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
 MODULES = ENGINE, "Hence.Core.Spec.Import"
@@ -76,7 +80,7 @@ def environment():
 
 
 def unsolved():
-    """Why Lean cannot ask Z3, or None. Lean itself says nothing: it goes on with `omega` alone."""
+    """Why Lean cannot ask Z3, or None. Lean goes on with `omega` alone, and says so only if a goal stays open."""
     env = environment()
     try:
         run = subprocess.run([env["HENCE_SOLVER_PYTHON"], "scripts/solver_server.py"], cwd=ROOT, env=env, text=True,
@@ -196,6 +200,8 @@ class Part:
     hints: dict
     children: list = field(default_factory=list)
     peers: list = field(default_factory=list)
+    version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
+    replaces: str = ""          # the name of the version before
 
     def said(self):
         return self.source, self.creation.hex(), self.runtime.hex()
@@ -205,22 +211,35 @@ def approved(source):
     return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
 
 
-def data(part, limit, initcode, specs):
-    """The definitions of one contract and the names of its loops. Everything specific to the package
-    is data. `initcode` and `specs` say by name what the others of the family are."""
-    creation, runtime, hints = part.creation, part.runtime, part.hints
+def storage(hints):
+    """Where the tables of a specification stand."""
     layout = hints["layout"]
+    return {"layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
+                      f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
+            "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
+                           for t, p in hints["places"].items())}
+
+
+def record(fields):
+    return "{\n  " + ",\n  ".join(f"{k} := {v}" for k, v in fields.items()) + "}"
+
+
+def data(part, limit, clock, initcode, specs, other={}):
+    """The definitions of one contract and the names of its loops. Everything specific to the package
+    is data. `initcode` and `specs` say by name what the others of the family are. `other` replaces fields."""
+    creation, runtime, hints = part.creation, part.runtime, part.hints
     fields = {
-        "spec": "spec", "runtime": "runtime",
-        "layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
-                  f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
-        "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
-                       for t, p in hints["places"].items()),
+        "spec": "spec", "runtime": "runtime", **storage(hints),
         "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
-        "idle": "idle", "block": str(limit), "laws": "core_laws spec", "limits": "limits"}
+        "idle": "idle", "block": str(limit), "clock": f"some {clock}" if clock else "none",
+              "laws": "core_laws spec", "limits": "limits"} | other
+    limits = "core_limits limits for spec\n"
+    if part.version or part.replaces:
+        # Only the certificates of other contracts speak about whole histories inside of a call.
+        fields["limits"], limits = "[]", ""
     # A wrong slot only makes the proof fail.
-    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not (part.version or part.replaces) else None)
     if lock is not None:
         fields["guard"] = f"some {number(lock['slot'])}"
         if lock["windows"]:
@@ -229,32 +248,95 @@ def data(part, limit, initcode, specs):
         fields["children"] = rows(f"({quote(name)}, hex \"{initcode[name].hex()}\")" for name in part.children)
     if part.peers:
         fields["peers"] = rows(f"({quote(name)}, {specs[name]})" for name in part.peers)
-    package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     text, loops = annotations(hints)
+    real = ""
+    if part.version:
+        # The checker follows the code with both hand-overs masked. A theorem speaks about the real bytes.
+        real, runtime = f'def code : EVM.Bytes := hex "{runtime.hex()}"\n', upgrade.mask(runtime)
     return f"""def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
-core_limits limits for spec
-{text}core_idle idle for spec runtime{loops}
+{real}{limits}{text}core_idle idle for spec runtime{loops}
 
-def package : Package := {{
-  {package}}}
+def package : Package := {record(fields)}
 """, loops
 
 
-def certificate(main, others, limit, first, alone=False):
+def succession(main, old, limit, first):
+    """The Lean file for a version with `upgrade from` and the version that it replaces."""
+    move = main.hints["move"]
+    price = next(m["gas"]["max"] for m in main.hints["methods"] if m["signature"] == move["method"])
+    mover = {"spec": "move", "runtime": "runtime", **storage(move), "gas": rows([f"({quote(move['method'])}, {number(price)})"]),
+             "idle": "0", "block": str(limit)}
+    # The new tables with keys have places from the start. The proof shows that they are empty.
+    layout, places = old.hints["layout"], dict(old.hints["places"])
+    entries = list(layout["entries"])
+    for name in move["blank"]:
+        places[name] = move["places"][name] | {"entry": len(entries)}
+        entries.append(move["layout"]["entries"][move["places"][name]["entry"]])
+    wide = {"spec": "_root_.Certificate.move.old", **storage({"layout": layout | {"entries": entries}, "places": places})}
+    texts = [f"{approved(part.source)}core_version version := source\n" for part in (old, main)]
+    return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+namespace Before
+{texts[0]}end Before
+
+{texts[1]}{data(main, limit, None, {}, {})[0]}core_move move := version
+
+def mover : Package := {record(mover)}
+
+namespace Before
+{data(old, limit, None, {}, {}, wide)[0]}end Before
+
+core_succession verified : source version package creation move mover from
+  Before.source Before.version Before.package Before.code Before.creation
+core_report verified
+end Certificate
+"""
+
+
+def library(part, limit):
+    """What the bytes of a library prove, as part of a Lean file. The library tests no bounds of its arguments. It is
+    right for those that its hints name, and every contract that asks it has to show them."""
+    text, loops = data(part, limit, None, {}, {})
+    return f"""{approved(part.source)}
+{text}
+def bounds : String := {quote(json.dumps(dict(requires=part.hints["requires"])))}
+core_library proof for package requires bounds{loops}
+theorem verified : Library source package proof.needs := ⟨spec.parsed,proof,proof.computes⟩
+"""
+
+
+def certificate(main, others, limit, first, clock=None, alone=False):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
     specifications come first, since any contract may rely on any other. With `alone` the file has no
     theorem about the family and only proves what `main` contributes to it."""
+    if main.replaces:
+        return succession(main, others[0], limit, first)
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
     specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
     initcode = {part.name: part.creation for part in (main, *others)}
     texts = [f"namespace {spaces[part.name]}\n{approved(part.source)}end {spaces[part.name]}\n\n" for part in others]
     texts.append(approved(main.source) + "\n")
     for part in () if alone else others:
-        text, loops = data(part, limit, initcode, specs)
+        text, loops = data(part, limit, clock, initcode, specs)
         texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
                      f"end {spaces[part.name]}\n\n")
-    text, loops = data(main, limit, initcode, specs)
+    text, loops = data(main, limit, clock, initcode, specs)
+    if main.version:
+        return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+{"".join(texts)}core_version version := source
+{text}
+core_replaceable verified : source version package code creation
+core_report verified
+end Certificate
+"""
     names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
     goal = (f"core_member member : source spec package creation{loops}" if alone else
             f"core_verified verified : source spec package creation{loops}{names}\ncore_report verified")
@@ -280,18 +362,56 @@ def expensive(main, limit):
             for name, fee, gas in rows if gas is not None and fee + gas > limit]
 
 
-def check(main, others, limit, first, alone=False):
+def endless(part):
+    """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
+    The engine would follow such a loop round by round and give no answer."""
+    code = part.runtime
+    known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
+    heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    after, pc, target = {}, 0, None
+    while pc < len(code):
+        op, size = code[pc], max(0, code[pc] - 0x5f) if code[pc] <= 0x7f else 0
+        there = [] if op in (0x00, 0x56, 0xf3, 0xfd, 0xfe, 0xff) else [pc + 1 + size]
+        if op in (0x56, 0x57) and target is not None:
+            there.append(target)
+        after[pc] = [x for x in there if x not in heads]
+        target = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
+        pc += 1 + size
+    done, open_ = set(), set()
+    for start in after:
+        path = [(start, iter(after[start]))] if start not in done else []
+        open_.update(pc for pc, _ in path)
+        while path:
+            pc, rest = path[-1]
+            for x in rest:
+                if x in open_:
+                    return x
+                if x in after and x not in done:
+                    open_.add(x)
+                    path.append((x, iter(after[x])))
+                    break
+            else:
+                path.pop()
+                open_.discard(pc)
+                done.add(pc)
+    return None
+
+
+def check(main, others, limit, first, clock=None, alone=False):
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
     for a fault of `main` and returns nothing."""
-    if first and others and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
+    if first and others and not main.replaces and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
         # The family is proved together, the others first, and that can take much longer than `main`.
         # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
-        check(main, others, limit, first, alone=True)
+        check(main, others, limit, first, clock, alone=True)
     try:
-        text = certificate(main, others, limit, first, alone)
+        text = certificate(main, others, limit, first, clock, alone)
         high = expensive(main, limit) if others else []
+        loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
+    if loops:
+        raise Rejected("hints", f"the loop at pc {loops[0][1]} of {loops[0][0]} has no annotation")
     if high:
         rejected = Rejected("gas", "")
         rejected.open = high
@@ -312,10 +432,12 @@ def check(main, others, limit, first, alone=False):
             failures.append(data)
     if found:
         raise opened([r | {"contract": None} for r in found] if alone else found, main.hints)
-    for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
-        refusal = next((x for x in failures if x.startswith(start)), None)
-        if refusal:
-            raise Rejected(reason, refusal)
+    refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
+    if refusal:
+        raise Rejected("source", refusal)
+    unread = next((x for x in failures if x.startswith("the loop annotations cannot be read: ")), None)
+    if unread:
+        raise Rejected("hints", unread)
     if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
@@ -332,6 +454,8 @@ def opened(found, hints):
     fail = hints.get("fail")
 
     def line(row):
+        if row.get("line"):
+            return row["line"]
         if row["method"] == "constructor" or row["pc"] in (0, fail):
             return None
         return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
@@ -437,8 +561,12 @@ def member(source, package):
     # Wallets read this file, and the theorem does not mention it.
     if (package / "abi.json").read_bytes() != interface(source).encode():
         raise Rejected("bytes", "abi.json is not the interface of the source")
-    spec = json.loads(specification(source.resolve()))
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec))
+    version = json.loads(specification(source.resolve(), "--version"))
+    spec, number = version["host"], version["number"] if version["upgradeable"] else 0
+    if number and len(runtime) < upgrade.BEGIN:
+        raise Rejected("bytes", "the code is shorter than its prologue")
+    replaces = version["upgrade"]["from"] if version["upgrade"] else ""
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces)
 
 
 EMPTY = ("no arguments were found with which the contract can be created. If there are none, the theorem says nothing.\n"
@@ -447,8 +575,14 @@ DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it call
               "of this package. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
 
+LASTING = ("Deploy the new version yourself with the creation code of this package, or check before the upgrade that its account has had this "
+           "code since an earlier transaction. Other creation code can install the same bytes, delete the account at the end of the "
+           "transaction and put other code there later, and then its creator controls the contract. The certificate cannot see this. The "
+           "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
+           "or replace itself, so under the rules of Cancun it stays in the two cases above.")
 
-def verify(source, package, limit, callees=(), first=False):
+
+def verify(source, package, limit, callees=(), first=False, clock=None):
     main = member(source, package)
     # One theorem covers the whole family, so all of its packages are proved together.
     family = {main.name: main}
@@ -465,32 +599,53 @@ def verify(source, package, limit, callees=(), first=False):
             for name in names:
                 if name not in family:
                     raise Rejected("callee", f"{part.name} {what} {name}, so its package is needed")
+        if part.replaces and part is not main:
+            raise Rejected("callee", f"{part.name} replaces another version, and only the contract itself can do that")
+    if main.replaces and main.replaces not in family:
+        raise Rejected("callee", f"{main.name} replaces {main.replaces}, so its package is needed")
     others = list(family.values())[1:]
-    found = check(main, others, limit, first)
+    if main.replaces and (len(others) != 1 or not others[0].version):
+        raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
+    if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
+        raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
+    if clock and (main.replaces or any(part.version for part in family.values())):
+        raise Rejected("unsupported", "the theorem about upgrades has no limit for the block time yet, so it cannot be used with --clock")
+    found = check(main, others, limit, first, clock)
     # The theorem has to be about these files, whatever the generated text looked like.
-    said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"]
+    said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]
     also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
-    if said != (*main.said(), limit) or also != [part.said() for part in others]:
+    if said != (*main.said(), limit, clock) or also != [part.said() for part in others]:
         raise RuntimeError("the theorem is about a different package")
     bound = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
                   runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
     deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))
                   for part in family.values() for name in part.peers]
+    if main.replaces:
+        deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
-            "blockGasLimit": limit, "constructor": found["constructor"], "example": found["example"], "methods": found["methods"],
+            "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
+            "example": found["example"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
 
-def build(source, package, limit, callees=(), first=False, runs=None, address=None):
-    from backend.core import codegen, ir, placement, stock
+def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None):
+    from backend.core import codegen, ir, placement
     if package.exists():
         raise FileExistsError(f"{package} exists")
-    spec = json.loads(specification(source.resolve()))
+    version = json.loads(specification(source.resolve(), "--version"))
+    spec = version["host"]
     try:
-        program, _ = stock.lower(spec)
+        was = None
+        if version["upgrade"]:
+            old = version["upgrade"]["from"]
+            folder = next((f for path, f in callees if json.loads(specification(path.resolve()))["name"] == old), None)
+            if folder is None:
+                raise Rejected("callee", f"{spec['name']} replaces {old}, so its package is needed")
+            was = json.loads((folder / "hints.json").read_text())
+        program, places = upgrade.lower(version, was)
         options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
@@ -499,9 +654,11 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
         if address is None:
-            out, second = codegen.compile(program, options, library=library), None
+            out, second, text = codegen.compile(program, options, places=places, library=library), None, None
+        elif places:
+            raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
         else:
-            out, second = placement.compile(program, address, options, library)
+            out, second, text = placement.compile(program, address, options, library)
     except ir.IRError as exc:
         raise Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc)) from exc
     package.parent.mkdir(parents=True, exist_ok=True)
@@ -516,10 +673,11 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
         (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
         if second:
             (folder / "library").mkdir()
+            (folder / "library/source.hence").write_text(text)
             (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
             (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
             (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
-        report = verify(source, folder, limit, callees, first)
+        report = verify(source, folder, limit, callees, first, clock)
         folder.rename(package)
     return report
 
@@ -530,6 +688,7 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("package", type=Path)
     parser.add_argument("--block-gas-limit", type=int, default=BLOCK, metavar="N", help="default: %(default)s")
+    parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, which the theorem then states")
     parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[], metavar=("SOURCE", "PACKAGE"))
     parser.add_argument("--first", action="store_true", help="stop at the first open condition")
     parser.add_argument("--runs", type=int, metavar="N",
@@ -543,13 +702,15 @@ def main():
         parser.error("--library is an address for build")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
+    if args.clock is not None and args.clock < 1:
+        parser.error("--clock is a positive number of bits")
     if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
         raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
     tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"))
     if missing := unsolved():
         print(f"core: warning: {missing}", file=sys.stderr, flush=True)
     try:
-        shared = args.source, args.package, args.block_gas_limit, args.callee, args.first
+        shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library) if args.action == "build" else verify(*shared)
     except Rejected as exc:
         print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,

@@ -292,7 +292,8 @@ def term (level : Nat) : Nat → P Term
       let x ← term 1 n
       expect "else"
       return .ite c x (← term 1 n)
-    let x ← if ← accept "!" then return .not (← term 7 n) else postfix' (← atom n) n
+    -- A negation is an operand like any other, so an operator may follow it.
+    let x ← if ← accept "!" then .not <$> term 7 n else postfix' (← atom n) n
     operators level x n
 
 def operators (level : Nat) (x : Term) : Nat → P Term
@@ -392,6 +393,17 @@ def params (typeOnly := false) : P (List Param) := do
 
 /- ### Statements -/
 
+/-- A word that is also free as a name. It is one if an index, a field, a change or a mark of `more` follows. -/
+private def acceptWord (word : String) (more : List String := []) : P Bool := do
+  if (← sees word) && !(← (["[",".","=","+=","-="] ++ more).anyM (sees · 1)) then
+    skip
+    return true
+  return false
+
+/-- `value`, `from` and `to` can follow a complete statement. No transition has such a name, because
+    `value(x)` would be both the end of a call and a statement of its own. -/
+private def continuing : List String := ["value","from","to"]
+
 private def choice : P (Option String) := do
   if ← accept "?" then return some "only"
   for how in ["min","max"] do
@@ -409,14 +421,14 @@ def source : P Source := do
     return .choose how none
   if ← accept "call" then
     let t ← place
-    let value ← if (← sees "value") then do skip; some <$> expression else pure none
+    let value ← if ← acceptWord "value" then some <$> expression else pure none
     let during ← if ← accept "during" then do expect "("; items ")" ident else pure []
     return .call t value during
   if ← accept "create" then
     let name ← ident
     expect "("
     let args ← items ")" expression
-    let value ← if (← sees "value") then do skip; some <$> expression else pure none
+    let value ← if ← acceptWord "value" then some <$> expression else pure none
     return .create name args value
   return .term (← expression)
 
@@ -434,13 +446,6 @@ private def orElse {α} (first second : P α) : P α := fun ts =>
   match first ts with
   | .ok r => .ok r
   | .error _ => second ts
-
-/-- A word that is also free as a name. It is one if an index, a field, arguments or a change follow. -/
-private def acceptWord (word : String) : P Bool := do
-  if (← sees word) && !(← ["(","[",".","=","+=","-="].anyM (sees · 1)) then
-    skip
-    return true
-  return false
 
 /-- `receive n of token from x` and `pay n of token to x` stand for the ERC-20 transfer and the
     demand that it succeeds. Without `x` it is the caller. -/
@@ -493,7 +498,7 @@ def statement : Nat → P Stmt
       return .each line i set (← block n)
     if ← accept "invariant" then return .want line (← expression)
     if ← accept "receive" then return ← payment line true
-    if ← acceptWord "pay" then return ← payment line false
+    if ← acceptWord "pay" ["("] then return ← payment line false
     if ← accept "return" then return .ret line (← source)
     if (← sees "call") || (← sees "create") then return .perform line (← source)
     let place ← place
@@ -601,7 +606,7 @@ private def law : P Law := do
     skip; skip
     let t ← place
     expect ")"
-    unless (← accept "=") || (← accept "==") do error "expected ="
+    unless ← accept "==" do expect "="
     return .sum t (← expression)
   if (← sees "nondecreasing") && (← sees "(" 1) then
     skip; skip
@@ -712,7 +717,10 @@ def declaration : P Decl := do
     let ps ← params
     let payable ← accept "payable"
     return .creation {name := "constructor", params := ps, payable} (← body)
-  | "transition" => return .transition (← ident) (← params) (← body)
+  | "transition" =>
+    let x ← ident
+    if continuing.contains x then error s!"{x} cannot name a transition, it belongs to calls and payments"
+    return .transition x (← params) (← body)
   | "external" =>
     let h ← head false
     let domain ← if ← accept "where" then some <$> expression else pure none

@@ -481,6 +481,8 @@ def Past (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) : 
 structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
     (φ : Phase) : Prop where
   own : Sound.Own me f
+  /-- The account has what the frame was paid. -/
+  funds : f.value ≤ j.ledger.balance me
   native : precompile me = false
   sane : Sane j f
   sized : Sized j
@@ -504,7 +506,7 @@ structure Frames (P : Package) : Prop where
       `acts` allows that, but whoever enters during the call sees this state. -/
   calls : ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → LocalCreate.step p = .enter t →
-    Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s
+    Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s
   /-- No instruction outside the machine is ever reached. -/
   known : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → LocalCreate.step p ≠ .unsupported

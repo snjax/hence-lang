@@ -159,9 +159,9 @@ theorem on_one {q : Prop} [Decidable q] {v : Nat} : ((if q then v else 0) = 1) �
 theorem unpaid {q : Prop} {payable : Bool} (h : q ∨ payable = true) (no : payable = false) : q :=
   h.resolve_right (by simp [no])
 
-/-- The numbers of a call fit their words. -/
+/-- The numbers of a call fit their words, and the contract has what the caller paid. -/
 theorem real_facts (real : c.Real) : c.sender < 2^160 ∧ c.self < 2^160 ∧ c.value < 2^256 ∧
-    c.balance < 2^256 ∧ c.time < 2^256 := ⟨real.1,real.2,real.3,real.4,real.5⟩
+    c.balance < 2^256 ∧ c.time < 2^256 ∧ c.value ≤ c.balance := ⟨real.1,real.2,real.3,real.4,real.5,real.6⟩
 
 /- Each rule gives names to the values that a step computes. -/
 
@@ -371,6 +371,10 @@ theorem Changes.still {us : List Update} {s t : State} {T : String} {xs : List (
   have := h T k
   rw [none] at this
   exact this
+
+/-- A rule about a state alone is like a claim after a commit that changes nothing. -/
+theorem rests {r : Rule} (h : ∀ s, Covered [] s → Changes [] s s → Valid p s → r.Holds s) : ∀ s, Valid p s → r.Holds s :=
+  fun s valid => h s (fun _ _ => Nat.zero_le _) (fun _ _ => rfl) valid
 
 /-! ### Claims one by one -/
 

@@ -168,6 +168,18 @@ theorem carry_low {m S A B : Nat} (pos : 0 < m) (h : S = A+B) : flag (S%m < B%m)
 theorem carry_word {m S A B : Nat} (hb : B < m) (h : S = A+B) : flag (S%m < B) = (A%m + B)/m := by
   have := carry_low (Nat.zero_lt_of_lt hb) h
   rwa [Nat.mod_eq_of_lt hb] at this
+/-- The high part of a number `R` in limbs times `c`, by the parts of `R`. -/
+theorem product_high {m N B c R : Nat} (pos : 0 < m) (hN : N = c*R) (hB : B = c*(R/m)) :
+    N/m = c*(R%m)/m + B := by
+  subst hN hB
+  have e : c*R = c*(R%m) + m*(c*(R/m)) := by
+    rw [Nat.mul_left_comm m,← Nat.mul_add,Nat.mod_add_div]
+  rw [e,Nat.add_mul_div_left _ _ pos]
+/-- The high part of a sum `A+R` in limbs, by the parts of `R`. -/
+theorem sum_high {m N R A : Nat} (pos : 0 < m) (h : N = A+R) : N/m = (A + R%m)/m + R/m := by
+  subst h
+  have e : A+R = A + R%m + m*(R/m) := by rw [Nat.add_assoc,Nat.mod_add_div]
+  rw [e,Nat.add_mul_div_left _ _ pos]
 /-- A borrow. -/
 theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(m-1)-p)/m := by
   rw [← carry_bit (by omega) (by omega)]
@@ -269,6 +281,7 @@ theorem mod_add {m a b c d : Nat} (h : a%m = c%m) (g : b%m = d%m) : (a+b)%m = (c
   rw [Nat.add_mod,h,g,← Nat.add_mod]
 theorem mod_mul {m a b c d : Nat} (h : a%m = c%m) (g : b%m = d%m) : (a*b)%m = (c*d)%m := by
   rw [Nat.mul_mod,h,g,← Nat.mul_mod]
+theorem mod_lit {m k r : Nat} (h : Nat.beq (k%m) (r%m) = true) : k%m = r%m := Nat.eq_of_beq_eq_true h
 theorem mod_drop {m a b : Nat} (h : a%m = b%m) : (a%m)%m = b%m := by rw [Nat.mod_mod,h]
 
 /-- A choice between two words without a jump. -/
@@ -298,6 +311,12 @@ theorem mod_drop {m a b : Nat} (h : a%m = b%m) : (a%m)%m = b%m := by rw [Nat.mod
 
 theorem or_apart {x y : Nat} (n : Nat) (h : x < 2^n) : x ||| y*2^n = x + y*2^n := by
   rw [Nat.or_comm,Nat.mul_comm,← Nat.two_pow_add_eq_or_of_lt h,Nat.add_comm]
+/-- The same if the upper part is cut off at `2^k`. -/
+theorem or_shifted {x y s k : Nat} (h : s ≤ k) (lt : x < 2^s) : x ||| 2^s*y%2^k = x + 2^s*y%2^k := by
+  obtain ⟨t,rfl⟩ := Nat.exists_eq_add_of_le h
+  rw [Nat.pow_add,Nat.mul_mod_mul_left,Nat.or_comm,← Nat.two_pow_add_eq_or_of_lt lt,Nat.add_comm]
+theorem or_shifted' {x y s k : Nat} (h : s ≤ k) (lt : x < 2^s) : x ||| y*2^s%2^k = x + y*2^s%2^k := by
+  rw [Nat.mul_comm y]; exact or_shifted h lt
 theorem or_apart' {x y : Nat} (n : Nat) (h : x < 2^n) : y*2^n ||| x = x + y*2^n := by
   rw [Nat.or_comm]; exact or_apart n h
 
@@ -475,6 +494,13 @@ attribute [word_simp] Math.Convex.Below Math.Convex.gap Math.Convex.slope Math.P
 @[word_simp] theorem xor_select' (p : Prop) [Decidable p] (u v : Nat) :
     v ^^^ (flag p * (v ^^^ u)) = if p then u else v := by
   rw [Nat.xor_comm v u]; exact xor_select p u v
+/-- The same two with the choice on the left. -/
+@[word_simp] theorem select_xor (p : Prop) [Decidable p] (u v : Nat) :
+    (flag p * (u ^^^ v)) ^^^ v = if p then u else v := by
+  rw [Nat.xor_comm]; exact xor_select p u v
+@[word_simp] theorem select_xor' (p : Prop) [Decidable p] (u v : Nat) :
+    (flag p * (v ^^^ u)) ^^^ v = if p then u else v := by
+  rw [Nat.xor_comm]; exact xor_select' p u v
 
 /-! ### Shifts of a number in limbs -/
 

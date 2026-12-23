@@ -1,0 +1,20 @@
+// OPEN
+// The tables of Desk share 32 bytes between their number and the first key, so a longer first key has no room.
+import "Desk.hence"
+
+contract DeskOwners {
+  upgrade from Desk {
+    seen = old.seen
+    owner = 0
+  }
+
+  state seen: UInt
+  relation owner(uint256): address
+
+  external take(item: uint256) {
+    require owner(item) == zero
+    owner(item) = caller
+  }
+
+  abi { view count = seen, ownerOf = owner }
+}

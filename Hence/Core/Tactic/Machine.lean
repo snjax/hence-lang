@@ -16,6 +16,7 @@ open Lean Meta
 def sequences : List Name := [``Math.Exact.high,``Math.Exact.high',``Math.Exact.quotient,``Math.Exact.remainder,``Math.Exact.remainder']
 
 theorem swap_add {x a b m : Nat} (h : x = (a+b)%m) : x = (b+a)%m := by rw [Nat.add_comm]; exact h
+theorem times_one {v x m : Nat} (h : v = x % m) : v = x*1 % m := by rw [Nat.mul_one]; exact h
 theorem swap_mul {x a b m : Nat} (h : x = a*b%m) : x = b*a%m := by rw [Nat.mul_comm]; exact h
 theorem swap_and {x a b : Nat} (h : x = a &&& b) : x = b &&& a := by rw [Nat.and_comm]; exact h
 theorem swap_or {x a b : Nat} (h : x = a ||| b) : x = b ||| a := by rw [Nat.or_comm]; exact h
@@ -34,6 +35,13 @@ private def swapped (e : Expr) : Option (Expr × Name) := do
   if (bin? e ``HOr.hOr).isSome then return (turn e,``swap_or)
   if (bin? e ``HXor.hXor).isSome then return (turn e,``swap_xor)
   none
+
+/-- A remainder as that of a product with 1. When a factor is chosen among constants and is 1, no product
+is left of the operation. -/
+private def single (e : Expr) : Option (Expr × Name) := do
+  let (x,m) ← bin? e ``HMod.hMod
+  guard (bin? x ``HMul.hMul).isNone
+  return (mkNatMod (mkNatMul x (mkNatLit 1)) m,``times_one)
 
 /-- The value of a term without variables. -/
 private partial def ground? (e : Expr) : Option Nat := do
@@ -106,11 +114,11 @@ partial def follow (code : Code) (fuel : IO.Ref Nat) : List (MVarId × Expr × E
       h.assign pf
       if let some r ← follow code fuel rest used then return some r
     s.restore
-    let some (e',rule) := swapped e | return none
-    if ← unify p e' then
-      h.assign (← mkAppM rule #[pf])
-      if let some r ← follow code fuel rest used then return some r
-    s.restore
+    for (e',rule) in (swapped e).toList ++ (single e).toList do
+      if ← unify p e' then
+        h.assign (← mkAppM rule #[pf])
+        if let some r ← follow code fuel rest used then return some r
+      s.restore
     return none
 
 /-- One sequence with the result `e`. -/
@@ -173,7 +181,17 @@ def accept (f : Found) : M Bool := do
     modify fun s => {s with known := s.known.insert f.term (f.value,pf)}
   return ok
 
-/-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. -/
+/-- Whether two unknown numbers are multiplied. A choice between two values, which the code writes as a
+product with a condition, does not count. -/
+def product (e : Expr) : Bool :=
+  let chosen (e : Expr) := e.isAppOf ``EVM.flag || e.isAppOf ``ite
+  (e.find? fun e => match bin? e ``HMul.hMul with
+    | some (a,b) => a.hasFVar && b.hasFVar && !chosen a && !chosen b
+    | none => false).isSome
+
+/-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. What
+the tests without a product need comes before everything else: they bound the inputs, and an operation
+that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
   let mut defs : FVarIdMap (Array FVarId × (Expr × Expr)) := {}
   for (p,h) in hyps do
@@ -186,6 +204,12 @@ partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.ru
     for u in uses do acc := visit u acc
     return (acc.1,acc.2.push d)
   let mut acc := ({},#[])
+  for (p,_) in hyps do
+    if (eq? p).any (·.1.isFVar) || (rel? p ``LT.lt).any (·.1.isFVar) || product p then continue
+    let mut behind := ({},#[])
+    for v in (collectFVars {} p).fvarIds do behind := visit v behind
+    unless behind.2.any fun (d,_) => product d do
+      for v in (collectFVars {} p).fvarIds do acc := visit v acc
   for (p,_) in hyps do
     if let some (.fvar v,_) := eq? p then acc := visit v acc
   let own := acc.2.foldl (fun m (_,h) => m.insert h) ({} : ExprSet)
@@ -206,7 +230,7 @@ partial def isWord (words : FVarIdSet) (e : Expr) : Bool := Id.run do
   return false
 
 /-- Learns the hypotheses: every operation after those it uses, and every other fact as soon as its
-variables are defined. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
+variables are defined, with those that have several cases last. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
 def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := do
   let operation (p : Expr) := match eq? p with
     | some (.fvar _,e) => (lit? e).isNone && !e.isFVar
@@ -218,7 +242,10 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
     if operation p then
       if let some (.fvar v,_) := eq? p then place := place.insert v slots.size
       slots := slots.push #[(p,h)]
-  for (p,h) in hyps do
+  -- A fact with several cases comes after the plain ones at its place, which may decide the cases.
+  let cases (p : Expr) := p.isAppOfArity ``Or 2 || (p.not?).any (·.isAppOfArity ``And 2) || p.isArrow
+  let (split,plain) := hyps.partition fun (p,_) => cases p
+  for (p,h) in plain ++ split do
     unless operation p do
       let last := (collectFVars {} p).fvarIds.foldl (fun m v => max m ((place.get? v).getD 0)) 0
       slots := slots.modify last (·.push (p,h))
@@ -281,7 +308,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
     for f in fs do
       if ready then ready := (← get).known.contains f.term || (← g.withContext (accept f))
     if ready then
-      let some g' ← learn g p h | return none
+      let some g' ← Verify.stageOf (g.withContext do return m!"learn {← Verify.brief p}") <| learn g p h | return none
       g := g'
     else waiting := waiting.push (p,h,fs)
   for (p,h,fs) in waiting do
@@ -290,6 +317,9 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
     let some g' ← learn g p h | return none
     g := g'
   for f in last do discard <| g.withContext (accept f)
+  let known := (← get).known
+  let open_ := (found.flatten ++ last).filter fun f => !known.contains f.term
+  modify fun s => {s with pending := open_.foldl (fun m f => f.used.foldl (·.insert ·) m) {}}
   return some g
 where
   mkSides (f : Found) : MetaM Expr := do
