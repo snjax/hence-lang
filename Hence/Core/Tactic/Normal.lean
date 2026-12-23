@@ -132,7 +132,12 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
   for i in [0:S.size] do
     let some (V,m) := bin? S[i]! ``HMod.hMod | continue
     if (lit? m).isNone then continue
-    let q := mkNatDiv V m
+    -- The normal form of `W/k/m` is `W/(k*m)`.
+    let q := match bin? V ``HDiv.hDiv, lit? m with
+      | some (W,k), some M => match lit? k with
+        | some K => mkNatDiv W (L (K*M))
+        | none => mkNatDiv V m
+      | _, _ => mkNatDiv V m
     if let some j := S.findIdx? fun t => t == mkNatMul m q || t == mkNatMul q m then
       let r := total (#[V] ++ (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1))
       if let some p ← omega? [] (mkNatEq e r) then return ← done r p
@@ -302,6 +307,26 @@ def step (e : Expr) : M (Option Simp.Result) := do
       if (← bit a) && (← bit b) then
         if let some h ← proveLe (mkNatAdd a b) (L 1) then
           return ← done (mkNatAdd a b) (C ``bit_or #[a,b,h])
+    for (x,y,flip) in [(a,b,false),(b,a,true)] do
+      -- `D%m/p ||| D/m*2^s`, or the low word of the second part.
+      let some (l,p) := bin? x ``HDiv.hDiv | continue
+      let some (D,m) := bin? l ``HMod.hMod | continue
+      let (some P,some M) := (lit? p,lit? m) | continue
+      let (z,low) := match bin? y ``HMod.hMod with
+        | some (z,k) => if k == m then (z,true) else (y,false)
+        | none => (y,false)
+      let some (h,q) := bin? z ``HMul.hMul | continue
+      let left := (lit? h).isSome
+      let (h,q) := if left then (q,h) else (h,q)
+      let some s := (lit? q).bind two | continue
+      unless h == mkNatDiv D m && 0 < P && P*2^s = M do continue
+      let r := if low then mkNatMod (mkNatDiv D p) m else mkNatDiv D p
+      let pf := C (match low, left with
+        | true, true => ``funnel_low' | true, false => ``funnel_low
+        | false, true => ``funnel' | false, false => ``funnel) #[m,p,L s,D,C ``lit_lt #[L 0,p,yes],yes]
+      let pf ← if flip then mkEqTrans (C ``Nat.or_comm #[a,b]) (← mkExpectedTypeHint pf (mkNatEq (← mkAppM ``HOr.hOr #[b,a]) r))
+        else pure pf
+      return ← done r (← mkExpectedTypeHint pf (mkNatEq e r))
     for (n,x,y) in [(``or_field,a,b),(``or_field',b,a)] do
       if let some (z,k) := bin? y ``HMul.hMul then
         if let some s := (lit? k).bind two then

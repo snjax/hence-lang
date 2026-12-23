@@ -409,4 +409,34 @@ attribute [word_simp] Math.Convex.Below Math.Convex.gap Math.Convex.slope Math.P
     v ^^^ (flag p * (v ^^^ u)) = if p then u else v := by
   rw [Nat.xor_comm v u]; exact xor_select p u v
 
+/-! ### Shifts of a number in limbs -/
+
+/-- A shift across a limb boundary: `m = p*2^s`. -/
+theorem funnel {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
+    D%m/p ||| D/m*2^s = D/p := by
+  have h := Nat.eq_of_beq_eq_true h
+  subst h
+  have lt : D%(p*2^s)/p < 2^s := by
+    rw [Nat.div_lt_iff_lt_mul pos,Nat.mul_comm (2^s)]
+    exact Nat.mod_lt _ (Nat.mul_pos pos (Nat.two_pow_pos s))
+  rw [Nat.or_comm,Nat.mul_comm (D/_),← Nat.two_pow_add_eq_or_of_lt lt]
+  have e := Nat.div_add_mod D (p*2^s)
+  rw [Nat.mul_assoc] at e
+  calc _ = (p*(2^s*(D/(p*2^s))) + D%(p*2^s))/p := (Nat.mul_add_div pos _ _).symm
+    _ = D/p := by rw [e]
+theorem funnel_low {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
+    D%m/p ||| D/m*2^s%m = D/p%m := by
+  have e := Nat.eq_of_beq_eq_true h
+  have f := funnel (D%(m*p)) pos h
+  rw [Nat.mod_mul_right_mod,Nat.mod_mul_right_div_self,Nat.mul_comm m p,Nat.mod_mul_right_div_self] at f
+  rw [← f]
+  congr 1
+  subst e
+  exact Nat.mul_mod_mul_right _ _ _
+
+theorem funnel' {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
+    D%m/p ||| 2^s*(D/m) = D/p := by rw [Nat.mul_comm (2^s)]; exact funnel D pos h
+theorem funnel_low' {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
+    D%m/p ||| 2^s*(D/m)%m = D/p%m := by rw [Nat.mul_comm (2^s)]; exact funnel_low D pos h
+
 end Hence.Core.Tactic
