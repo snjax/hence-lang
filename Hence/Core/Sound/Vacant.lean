@@ -231,6 +231,7 @@ structure Point (asked : List Bytes) (entry : State) (n : Nat) (p x q : Process)
   step : LocalCreate.step x = .next q
   fit : Fit x
   stays : Stays p x
+  time : blockTime x.journal = blockTime p.journal
   vacant : ∀ me, (∀ me, Vacant (account me p.journal)) → Vacant (account me x.journal)
   asks : ∀ b ∈ (moveCreate x).asked H, b ∈ asked
   rest : ∃ m, later = talks m q ∧ (∀ b ∈ (followCreate entry m q).asked H, b ∈ asked) ∧
@@ -276,7 +277,7 @@ theorem talks_point {asked : List Bytes} {n : Nat} {before later : List Talk} {x
         have one := top_stays act
         have h := ih (one.plain plain) (top_fit fit act) tail e
         obtain ⟨m,l,a,d⟩ := h.rest
-        exact ⟨h.creates,h.step,h.fit,one.trans h.stays,
+        exact ⟨h.creates,h.step,h.fit,one.trans h.stays,h.time.trans (top_time act),
           fun me v => h.vacant me fun me => vacant_next plain (v me) act,h.asks,
           m,l,a,fun o e => d o (by rw [LocalCreate.drive,act] at e; exact e)⟩
       split at split_
@@ -285,7 +286,7 @@ theorem talks_point {asked : List Bytes} {n : Nat} {before later : List Talk} {x
         | nil =>
           obtain ⟨e,l⟩ := List.cons.inj split_
           cases e
-          exact ⟨c,act,fit,⟨rfl,rfl⟩,fun me v => v me,fun b m => known b (List.mem_append_left _ m),
+          exact ⟨c,act,fit,⟨rfl,rfl⟩,rfl,fun me v => v me,fun b m => known b (List.mem_append_left _ m),
             n,l.symm,tail,fun o e => by rw [LocalCreate.drive,act] at e; exact e⟩
         | cons y ys => exact go (List.cons.inj split_).2
       split at split_
@@ -308,7 +309,7 @@ theorem talks_point {asked : List Bytes} {n : Nat} {before later : List Talk} {x
           (List.cons.inj split_).2
         obtain ⟨m,l,a,d⟩ := h.rest
         have ⟨_,_,mine⟩ := facts _ List.mem_cons_self t b rfl
-        exact ⟨h.creates,h.step,h.fit,one.trans h.stays,
+        exact ⟨h.creates,h.step,h.fit,one.trans h.stays,h.time.trans (resume_time go (ran_time ran)),
           fun me v => h.vacant me fun me => vacant_call plain (v me) go fit ran mine,h.asks,
           m,l,a,fun o e => d o (by
             rw [LocalCreate.drive,act] at e

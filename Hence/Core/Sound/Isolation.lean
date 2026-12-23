@@ -12,13 +12,18 @@ open EVM (Bytes Hash)
 open World hiding Bytes
 open World.Calls World.Execution Storage
 
-/-- What the world keeps for one address, apart from access lists. -/
+/-- The time of the current block. -/
+def blockTime (j : State) : Nat := j.ledger.state.timestamp.val
+
+/-- What the world keeps for one address, apart from access lists. The block
+    time is the same for all of them. -/
 structure Account where
   code : Bytes
   storage : Nat → Nat
   transient : Nat → Nat
   balance : Nat
   nonce : Nat
+  time : Nat
 
 def account (me : Address) (j : State) : Account where
   code := j.ledger.code me
@@ -26,6 +31,7 @@ def account (me : Address) (j : State) : Account where
   transient := j.ledger.state.transient me
   balance := j.ledger.balance me
   nonce := j.ledger.nonce me
+  time := blockTime j
 
 def Account.credit (s : Account) (value : Nat) : Account := {s with balance := s.balance + value}
 
@@ -81,7 +87,7 @@ private theorem extra_quiet (foreign : p.env.owner ≠ me) : Quiet me p (extra p
     | exact refused_quiet (by assumption)
     | skip
   apply advance_quiet
-  simp only [account,writeTransient,Account.mk.injEq,true_and,and_true]
+  simp only [account,blockTime,writeTransient,Account.mk.injEq,true_and,and_true]
   funext k
   exact ite_eq_right (fun h => foreign h.1.symm)
 
@@ -91,7 +97,7 @@ private theorem step_quiet (foreign : p.env.owner ≠ me) : Quiet me p (step p) 
   unfold step
   split
   · apply advance_quiet
-    simp only [account,patch,Account.mk.injEq,true_and,and_true]
+    simp only [account,blockTime,patch,Account.mk.injEq,true_and,and_true]
     exact ite_eq_right (Ne.symm foreign)
   · split <;> trivial
   · trivial
@@ -123,14 +129,14 @@ theorem foreign_enter (foreign : p.env.owner ≠ me) (h : step p = .enter t) :
     rw [←same]
     by_cases pays : t.msg.transfer = 0 ∨ t.suspended.env.owner = t.msg.target
     · refine ⟨0,?_⟩
-      simp only [account,Ticket.entry,Ledger.transfer,ite_eq_left pays]; rfl
+      simp only [account,blockTime,Ticket.entry,Ledger.transfer,ite_eq_left pays]; rfl
     · by_cases to : me = t.msg.target
       · refine ⟨t.msg.transfer,?_⟩
-        simp only [account,Ticket.entry,Ledger.transfer,ite_eq_right pays,Account.credit,
+        simp only [account,blockTime,Ticket.entry,Ledger.transfer,ite_eq_right pays,Account.credit,
           ite_eq_right (Ne.symm src),ite_eq_left to]
         rw [←to]
       · refine ⟨0,?_⟩
-        simp only [account,Ticket.entry,Ledger.transfer,ite_eq_right pays,Account.credit,
+        simp only [account,blockTime,Ticket.entry,Ledger.transfer,ite_eq_right pays,Account.credit,
           ite_eq_right (Ne.symm src),ite_eq_right to]
         rfl
 

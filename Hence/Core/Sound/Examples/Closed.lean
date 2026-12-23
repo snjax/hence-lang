@@ -156,7 +156,7 @@ theorem lawful : order.Lawful where
 
 /-- A certified creation succeeds here. -/
 theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate code need)
-    (same : P.spec = spec) (block : P.block = 16777216)
+    (same : P.spec = spec) (block : P.block = 16777216) (any : P.clock = none)
     (quiet : (birthGame order code).asked Hash.keccak = []) :
     ∃ j, birth order code = some (.created j) := by
   have args : Spec.accepts P.spec.creation.inputs order.args = true := by rw [same]; decide
@@ -165,6 +165,7 @@ theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate
     rw [same]
     exact List.append_nil _
   obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful args
+    (fun _ e => nomatch any.symm.trans e)
     (by rw [whole,quiet]; exact fun _ m => m) (fun ⟨_,m,_⟩ => absurd m List.not_mem_nil)
   have ends := begins.decided (cert.affordable.enough args rfl (by rw [block]; decide))
   unfold Package.Settles at ends
@@ -176,14 +177,14 @@ theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate
 
 /-- PUSH0 PUSH0 REVERT as initcode. -/
 theorem no_revert (need : Nat) : ¬ package.Certificate [0x5f,0x5f,0xfd] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl
   have : birth order [0x5f,0x5f,0xfd] = some (.failed []) := rfl
   rw [this] at h
   cases h
 
 /-- INVALID as initcode. -/
 theorem no_invalid (need : Nat) : ¬ package.Certificate [0xfe] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl
   have : birth order [0xfe] = some .exhausted := rfl
   rw [this] at h
   cases h

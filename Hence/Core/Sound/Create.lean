@@ -104,13 +104,13 @@ theorem finish_next {k : State} {addr : Address} {value : Nat} {out : EVM.Storag
 omit H in
 private theorem account_attempt {owner addr : Address} (foreign : owner ≠ me) (k : State) :
     account me (LocalCreate.attempt k owner addr) = account me k := by
-  simp only [account,LocalCreate.attempt,Journal.touch,ite_eq_right (Ne.symm foreign)]
+  simp only [account,blockTime,LocalCreate.attempt,Journal.touch,ite_eq_right (Ne.symm foreign)]
 
 omit H in
 private theorem account_install {owner addr : Address} (foreign : owner ≠ me) (other : addr ≠ me)
     (k : State) (value : Nat) (code : Bytes) (post : EVM.Storage.State) :
     account me (LocalCreate.install k owner addr value code post) = account me k := by
-  simp only [account,LocalCreate.install,ite_eq_right (Ne.symm other)]
+  simp only [account,blockTime,LocalCreate.install,ite_eq_right (Ne.symm other)]
   unfold Ledger.transfer
   split
   · rfl
@@ -205,6 +205,91 @@ theorem top_foreign (foreign : p.env.owner ≠ me) (solid : p.journal.ledger.cod
       exact ⟨s.account foreign solid,s.owner⟩
     · contradiction
   · rw [step_plain c] at h; exact foreign_next foreign h
+
+/-! ### The block time -/
+
+omit H in
+/-- The account of the frame itself does not matter, so look at another one. -/
+private theorem other_than (a : Address) : ∃ b : Address, a ≠ b := by
+  by_cases h : a = 0
+  · exact ⟨1,by rw [h]; decide⟩
+  · exact ⟨0,h⟩
+
+theorem next_time (h : step p = .next q) : blockTime q.journal = blockTime p.journal :=
+  have ⟨_,ne⟩ := other_than p.env.owner
+  congrArg Account.time (foreign_next ne h).1
+
+theorem enter_time (h : step p = .enter t) : blockTime t.entry = blockTime p.journal ∧
+    blockTime t.suspended.journal = blockTime p.journal :=
+  have ⟨_,ne⟩ := other_than p.env.owner
+  have ⟨_,_,same,_,paid⟩ := foreign_enter ne h
+  ⟨congrArg Account.time paid,congrArg Account.time same⟩
+
+omit H in
+private theorem transfer_time (j : State) (a b : Address) (v : Nat) :
+    (j.ledger.transfer a b v).state = j.ledger.state := by
+  unfold Ledger.transfer; split <;> rfl
+
+theorem top_time (h : LocalCreate.step p = .next q) : blockTime q.journal = blockTime p.journal := by
+  by_cases c : Creates p
+  · unfold Creates at c
+    rw [LocalCreate.step,ite_eq_left c] at h
+    split at h
+    · unfold LocalCreate.create at h
+      dsimp only at h
+      split at h
+      · contradiction
+      split at h
+      · cases h; rfl
+      split at h
+      · cases h; rfl
+      have ⟨_,_,_,_,world⟩ := finish_next h
+      rcases world with e | ⟨_,_,e⟩
+      · rw [e]; rfl
+      · rw [e]
+        exact congrArg (fun s => s.timestamp.val) (transfer_time (LocalCreate.attempt ..) ..)
+    · contradiction
+  · rw [step_plain c] at h; exact next_time h
+
+theorem resume_time (h : step p = .enter t) (same : blockTime a.pending = blockTime t.entry) :
+    blockTime (resume t a).journal = blockTime p.journal := by
+  have ⟨x,y⟩ := enter_time h
+  have := congrArg Account.time (account_resume (me := p.env.owner) (t := t) (b := a))
+  refine this.trans ?_
+  split
+  · exact same.trans x
+  · exact y
+
+theorem ran_time (ran : run j f = some a) : blockTime a.pending = blockTime j := by
+  have go : ∀ (n : Nat) {entry : State} {p : Process} {a : Outcome}, drive entry n p = some a →
+      blockTime entry = blockTime p.journal → blockTime a.pending = blockTime p.journal := by
+    intro n
+    induction n with
+    | zero => intro _ _ _ h; contradiction
+    | succ n ih =>
+      intro entry p a done same
+      rw [drive] at done
+      cases act : step p <;> rw [act] at done <;> dsimp only at done
+      case unsupported => contradiction
+      case halt e left =>
+        cases done
+        unfold close
+        dsimp only
+        split
+        · rfl
+        · exact same
+      case next q =>
+        have t := next_time act
+        exact (ih done (same.trans t.symm)).trans t
+      case enter t =>
+        split at done
+        · contradiction
+        cases ran : drive t.entry n (start t.entry t.child) <;> rw [ran] at done
+        · contradiction
+        next b =>
+          have r := resume_time act (ih ran rfl)
+          exact (ih done (same.trans r.symm)).trans r
+  exact go _ (run_eval ran) rfl
 
 /-! ### Agreement with the ordinary machine -/
 
