@@ -582,6 +582,34 @@ class Gate(unittest.TestCase):
             with self.assertRaises(core_suite.Failure):
                 core_suite.unlocked(code, lock | {"sites": [site]})
 
+    def test_images_with_a_wrong_upgrade(self):
+        seat = "5f19605f1c"
+        first = "8060a01c60011015" "5f5f60245f60245f5f37" "60a01c60011016" "543318606457" + seat + "55603a56"
+        second = "8060a01c600118" "5f1960601c16600160a11b01" + seat + "5500"
+        images = core_suite.upgrading(bytes.fromhex(first), {"version": 1, "move": None})
+        self.assertEqual({k: self.changes(first, v) for k, v in images.items()}, {
+            "the old code goes on after an upgrade": {5: 2},
+            "a next version that does not take over is accepted": {24: 0x17},
+            "the next version gets fewer bytes than it needs": {11: 0x23},
+            "an upgrade lasts for one transaction": {36: 0x5d},
+            "an upgrade is written to another slot": {34: 0x60},
+            "others than the authority can upgrade": {27: 0x10}})
+        images = core_suite.upgrading(bytes.fromhex(second), {"move": {"method": "upgradeTo(address)"}})
+        self.assertEqual({k: self.changes(second, v) for k, v in images.items()}, {
+            "the migration can run twice": {5: 2, 6: 0x10},
+            "the migration does not say that it ran": {24: 0},
+            "the migration keeps the old number": {16: 0xa0},
+            "the migration cuts the address of the code": {10: 0x61}})
+        self.assertEqual(core_suite.upgrading(bytes.fromhex(first), {}), {})
+        for code, hints in (second, {"version": 1}), (first, {"move": {"method": "upgradeTo(address)"}}):
+            with self.assertRaisesRegex(core_suite.Failure, "fits 0 places"):
+                core_suite.upgrading(bytes.fromhex(code), hints)
+
+    def changes(self, code, image):
+        code = bytes.fromhex(code)
+        self.assertEqual(len(code), len(image))
+        return {i: new for i, (old, new) in enumerate(zip(code, image)) if old != new}
+
     def test_opcode_replacement_skips_data(self):
         self.assertEqual(core_suite.swap(bytes.fromhex("6055556155555555"), "SSTORE", "POP"),
                          bytes.fromhex("6055506155555050"))

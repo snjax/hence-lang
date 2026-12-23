@@ -537,20 +537,14 @@
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
       "missing": {
-        "core-checker": [
-          "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
-          "Leave \"no-solution\" out of the report for spend(uint256). The sum of the points falls, so it stays within the invariants. This was the only superfluous kind when both versions verified"
-        ],
-        "core-backend": [
-          "Compile `upgradeable by` and `upgrade from`"
-        ],
         "core-release": [
-          "Move the declarations of tests/core/spec/test_upgrades.py into both sources, with its faulty lines as controls, once the engine accepts them"
+          "Run the whole milestone once with all its controls"
         ]
       },
       "cases": [
         {
           "source": "examples/core/upgrade/Savings.hence",
+          "upgradeable": {"method": "upgradeTo(address)", "by": "manager", "version": 1},
           "methods": {
             "constructor": ["require"],
             "grant(address,uint256)": ["require", "no-solution", "static-write"],
@@ -580,6 +574,7 @@
         {
           "source": "examples/core/upgrade/SavingsV2.hence",
           "callees": {"Savings": "examples/core/upgrade/Savings.hence"},
+          "upgrade": {"from": "Savings", "method": "upgradeTo(address)", "by": "manager", "version": 2, "except": [], "dropped": []},
           "methods": {
             "constructor": ["require"],
             "grant(address,uint256)": ["require", "no-solution", "static-write"],
@@ -608,6 +603,8 @@
             {"name": "show the bonus in basis points", "expect": "stale", "method": "bonus()", "replace": ["view bonus() = basisPoints / 100", "view bonus() = basisPoints"]},
             {"name": "let everybody take the contract over", "expect": "stale", "method": "accept()", "replace": ["caller == successor && caller != zero", "caller != zero"]},
             {"name": "pass points without losing them", "expect": "refused", "replace": ["    Member(caller).points -= points\n    to.points += points\n", "    to.points += points\n"]},
+            {"name": "nominate the manager as successor", "expect": "stale", "method": "upgrade", "replace": ["    successor = zero\n  }\n  state", "    successor = old.manager\n  }\n  state"]},
+            {"name": "halve the bonus and say so", "expect": "stale", "method": "upgrade", "replace": ["  upgrade from Savings {\n    Member.points = old.Member.points\n    supply = old.total\n    basisPoints = 100 * old.percent\n", "  upgrade from Savings except (bonus) {\n    Member.points = old.Member.points\n    supply = old.total\n    basisPoints = 50 * old.percent\n"]},
             {"name": "forget the points of all members", "expect": "upgrade", "replace": ["    Member.points = old.Member.points\n", "    Member.points = 0\n"]},
             {"name": "swap the total and the bonus", "expect": "upgrade", "replace": ["    supply = old.total\n    basisPoints = 100 * old.percent\n", "    supply = 100 * old.percent\n    basisPoints = old.total\n"]},
             {"name": "copy the bonus without the new unit", "expect": "upgrade", "replace": ["basisPoints = 100 * old.percent", "basisPoints = old.percent"]},

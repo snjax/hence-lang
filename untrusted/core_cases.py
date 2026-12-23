@@ -15,7 +15,8 @@ package could be right for the new source, and the control would be void. A
 refused source needs a call that breaks its invariants, unless it is no valid
 specification. The original must have no such call. An edited upgrade needs a state of
 the old version that it spoils: a line without a value, a broken invariant or another
-answer of a view. If the source relies on an invariant
+answer of a view. If a stale edit names the method "upgrade", it needs a state that both
+upgrades convert correctly and differently. If the source relies on an invariant
 of a certified contract, "relies" in the case says so. The search respects stated
 assumptions by itself and compares them with the premises of the case.
 """
@@ -48,6 +49,11 @@ def lean(*args, refused=False):
     return json.loads(run.stdout)
 
 
+def moves(item):
+    """The edit is about what a state of the old version becomes, not about a method."""
+    return item["expect"] == "upgrade" or item.get("method") == "upgrade"
+
+
 def read(case):
     """The specification, its possible kinds of revert and the edited specifications of one case."""
     source = ROOT / case["source"]
@@ -58,8 +64,8 @@ def read(case):
             path = Path(tmp) / "edited.hence"
             path.write_text(edited(joined(source), item))
             # No specification at all is the clearest refusal.
-            if item["expect"] == "upgrade":
-                edits[item["name"]] = lean("--version", path, refused=True)
+            if moves(item):
+                edits[item["name"]] = lean("--version", path, refused=item["expect"] == "upgrade")
             else:
                 edits[item["name"]] = lean(path, refused=item["expect"] == "refused")
     spec = lean(source)
@@ -115,7 +121,7 @@ def subject(spec, goal):
     """The specification whose states and methods show what a case claims."""
     expect = goal["edit"] and goal["edit"]["expect"]
     # A refused source is drawn on its own: its states need not fit the original.
-    return goal["other"] if expect == "refused" else goal["pair"][0]["spec"] if expect == "upgrade" else spec
+    return goal["other"] if expect == "refused" else goal["pair"][0]["spec"] if goal["pair"] else spec
 
 
 def shows(spec, goal, name, call):
@@ -124,8 +130,13 @@ def shows(spec, goal, name, call):
         return fails(spec, name, goal["kind"], call)
     if goal["edit"]["expect"] == "refused":
         return breaks(goal["other"], name, call)
-    if goal["edit"]["expect"] == "upgrade":
-        return reach.upgraded(goal["pair"][0], goal["other"], call) is not None
+    if goal["pair"]:
+        old, new = goal["pair"]
+        fault = reach.upgraded(old, goal["other"], call)
+        if goal["edit"]["expect"] == "upgrade":
+            return fault is not None
+        # Both upgrades are correct, but the storage is another one.
+        return fault is None and reach.converted(old, new, call) != reach.converted(old, goal["other"], call)
     return differs(spec, goal["other"], name, call, goal["edit"])
 
 
@@ -183,13 +194,13 @@ def examine(case, known, seconds, pool, workers, seed):
     for name, kind in compare(case, listed):
         goals[f"{name} fails for {kind}"] = dict(method=name, kind=kind, edit=None, other=None, pair=None)
     pair = None
-    if any(item["expect"] == "upgrade" for item in case["edits"]):
+    if any(map(moves, case["edits"])):
         new = lean("--version", ROOT / source)
         pair = lean("--version", ROOT / case["callees"][new["upgrade"]["from"]]), new
     for item in case["edits"]:
         if edits[item["name"]]:
             goals[item["name"]] = dict(method=item.get("method"), kind=None, edit=item, other=edits[item["name"]],
-                                       pair=pair if item["expect"] == "upgrade" else None)
+                                       pair=pair if moves(item) else None)
 
     def valid(goal, row):
         call = reach.unpack(row["call"])
