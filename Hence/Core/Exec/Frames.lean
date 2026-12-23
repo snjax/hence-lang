@@ -142,6 +142,28 @@ theorem Told.reply {x : Sent} {v : Talk} (h : Told P asked me φ σ x v) (q : Sp
       | create => rfl
     | reverted | exception | refused => rw [failed rfl]; cases q <;> rfl
 
+/-- What is true of the calls that were made is true of the answers on the path. -/
+theorem Tells.kept {says : Says} {f : Spec.Flow} (h : Tells P asked me φ σ xs vs) (honest : P.Honest says f vs) :
+    Kept says f (xs.map (·.heard σ)) := by
+  induction h generalizing f with
+  | nil => exact .nil f
+  | @cons x v xs vs head _ ih =>
+    cases honest with
+    | @call q k _ _ here rest =>
+      intro sends
+      have sent : P.Sends v q := by
+        cases q with
+        | call | send => exact head.asks.trans sends.symm
+        | create => cases sends
+      have same := head.reply q
+      exact ⟨same ▸ here sent,fun s => same ▸ ih (rest sent s)⟩
+    | over ends =>
+      cases f with
+      | call q w k => cases w with
+        | none => exact absurd rfl (ends q k)
+        | some => trivial
+      | done | fail | stuck => trivial
+
 theorem Tells.take {n : Nat} (h : Tells P asked me φ σ xs vs) : Tells P asked me φ σ (xs.take n) (vs.take n) := by
   induction h generalizing n with
   | nil => rw [List.take_nil,List.take_nil]; exact .nil
@@ -336,7 +358,8 @@ theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
       rwa [ends_] at this
 
 theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
-    (fair : Open.Fairly me (P.rules asked me) vs) {x : Exit} {left : Nat} (act : LocalCreate.step p = .halt x left) :
+    (fair : Open.Fairly me (P.rules asked me) vs)
+    (honest : P.Honest P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs) {x : Exit} {left : Nat} (act : LocalCreate.step p = .halt x left) :
     ∃ ψ, P.Acts asked j f φ vs (close j p x left) ψ ∧ P.At asked (account me (close j p x left).pending) ψ := by
   have undone (no : x.success = false) : (close j p x left).pending = j := by unfold close; rw [no]; rfl
   rcases ends cert e path fair act with ⟨rfl,low⟩ | ⟨σ,l,frame,base,asks,wf,holds,at_,epoch,rfl,tells,threads,time,locked,good⟩
@@ -373,7 +396,8 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
         simp [open_] at this
     have obeys := (good.resolve_left free) σ s ⟨⟨wf,holds,at_.links.asks,by rw [asks]; exact e.safe,
       by rw [asks,frame,base,e.own.1]; exact stands,by rw [base]; exact e.tick⟩,valid⟩
-      fun g guard => by rw [← lock_eq frame base e.own.1 guard]; exact open_
+      (fun g guard => by rw [← lock_eq frame base e.own.1 guard]; exact open_)
+      (by unfold Leaf.Told Leaf.heard; rw [frame,base]; exact tells.kept honest)
     unfold Leaf.Obeys at obeys
     dsimp only at obeys
     rw [frame,base] at obeys
@@ -446,7 +470,7 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
 omit H in
 /-- The certificate of a contract, with all its calls. -/
 theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frames P := by
-  refine ⟨fun e path fair act => acts cert e path fair act,?_,?_,fun e path fair => (reaches cert e path fair).fed⟩
+  refine ⟨fun e path fair honest act => acts cert e path fair honest act,?_,?_,fun e path fair => (reaches cert e path fair).fed⟩
   · intro _ asked me j f φ vs p t e path fair act
     obtain ⟨⟨c,σ,s,ls,hot,hs,new,_,_,set,stage,none_,_⟩,_⟩ := reaches cert e path fair
     have go := Sound.top_enter act

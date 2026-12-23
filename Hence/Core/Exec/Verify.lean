@@ -368,7 +368,12 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     for (d,m) in out.debts do s.owe d m
     if out.debts.isEmpty then
       -- the kernel checks each proof again, now in the environment of the certificate
-      for d in out.decls do admit d
+      for d in out.decls do
+        -- two paths may have asked the solver the same question
+        if let .axiomDecl v := d then
+          if let some (.axiomInfo w) := (← getEnv).find? v.name then
+            if v.type == w.type then continue
+        admit d
       let some (leaf,table) := found[i]? | throwError "a path was dropped"
       let table ← if out.plain then pure none_ else match table with
         | some t => mkAppM ``Option.some #[t]
@@ -611,7 +616,7 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
       prove root (← mkAppM ``Open.Guarantee #[family])
         (← `(Package.Checked.whole $(global (root ++ `runtime)) $(global (root ++ `built))
           (Package.Isolated.of_check $(global (root ++ `apart))) $(global (root ++ `affordable))
-          $(global (root ++ `endowed)) $(global (root ++ `wire)) (by native_decide) $(global (root ++ `childless))))
+          $(global (root ++ `endowed)) $(global (root ++ `wire)) (by native_decide) $(global (root ++ `childless)) rfl))
     else
       prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
         (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,

@@ -38,6 +38,9 @@ structure Package where
   /-- `some n` if the code relies on block times below `2^n`. Then this is a
   hypothesis of the guarantee. Otherwise it holds for every block time. -/
   clock : Option Nat := none
+  /-- The specifications behind the names of certified endpoints. What they say about an answer
+  is a premise here. The certificate of a family proves it from the packages of the callees. -/
+  peers : List (String × Core.Spec) := []
 
 namespace Package
 variable (P : Package)
