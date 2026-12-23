@@ -415,6 +415,8 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
   rebuild
   if fuel = 0 then return some g
+  let some g ← express g | return none
+  g.withContext do
   let facts := (← get).facts
   let mut g := g
   let mut changed := false
