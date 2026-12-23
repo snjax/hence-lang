@@ -1,5 +1,7 @@
 import Hence.Market.Route.InputProgress
-import Hence.Market.NetworkDelivery
+import Hence.Market.NextProgress
+import Hence.Market.PurchaseProgress
+import Hence.Market.RouteOrderProgress
 
 /-! Derive definite forecasts for routed orders from an audited prefix. -/
 namespace Hence.Market.Replay.Next
@@ -15,8 +17,9 @@ attribute [local irreducible] run project Route.Costed.execute
     Early exits need fewer premises. A pass can end in an exception. -/
 def checkRouteInput (registry : Registry.Config) (roots : List Bundle.Item)
     (who : List Nat) (owner : Address) (k : State) (i : Request) : Bool :=
-  eligible who owner k i && (routeRow i.frame).any fun
-    | .routed kind => Route.SafeInput.check registry (roots.map (·.target)) (i.credit k) i.frame kind
+  (routeRow i.frame).any fun
+    | .routed kind => eligible who owner k i &&
+        Route.SafeInput.check registry (roots.map (·.target)) (i.credit k) i.frame kind
     | _ => false
 
 def RouteInputs (roots : List Bundle.Item) (who : List Nat) (owner : Address) (k : State) : Prop :=
@@ -29,13 +32,14 @@ theorem routeInputs {roots : List Bundle.Item} {who : List Nat} {owner : Address
     (valid : ∀ d ∈ roots, Route.SafeInput.Supported k d.target) :
     RouteInputs roots who owner k := by
   intro registry i pass
-  obtain ⟨ok,covered⟩ := Bool.and_eq_true_iff.mp pass
+  unfold checkRouteInput at pass
   cases sel : routeRow i.frame with
-  | none => simp [sel] at covered
+  | none => simp [sel] at pass
   | some op =>
-    rw [sel,Option.any_some] at covered
+    rw [sel,Option.any_some] at pass
     cases op with
     | routed kind =>
+      obtain ⟨ok,covered⟩ := Bool.and_eq_true_iff.mp pass
       have peers : ∀ a ∈ roots.map (·.target), Route.SafeInput.Supported (i.credit k) a := by
         intro a mem
         obtain ⟨d,present,rfl⟩ := List.mem_map.mp mem
@@ -47,6 +51,27 @@ theorem routeInputs {roots : List Bundle.Item} {who : List Nat} {owner : Address
         simp only [route,runForecast,ok,↓reduceIte,evaluateRoute,sel,Option.bind_some,ran]
       exact ⟨o,result,forecast i (some o) result,terminal⟩
     | _ => contradiction
+
+/-- For the longest executable prefix, every covered pool has one audited
+    state for the local and interacting methods, including quotes. -/
+def AfterPrefixesAt (initial : Bundle.Item → DSL.State) (roots plan : List Bundle.Item) (creator : Address)
+    (tokens : List Address) (j : State) : Prop :=
+  ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
+    ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
+      ∀ d ∈ roots, ∃ calls s,
+        ServiceRoots.Projection.Extracts d.target qs calls ∧
+        Audit (fun a b => (a,b) ∈ AddressBook.pairs who) (initial d)
+          (calls.map (RecordedCall.pack Exchange.Invocation.mk)) s ∧
+        DSL.Exchange.Valid s ∧
+        Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
+        Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧
+        LiquidityCalls who d.target k ∧ Quotes who d.target k ∧
+        Priced who tokens d.target k ∧ Purchases who tokens d.target k ∧
+        Sales who tokens d.target k ∧ Transfers who d.target k ∧ Positions who d.target k ∧
+        Changes who tokens d.target k ∧ RouteOrders who tokens d.target k ∧
+        Routed who d.target k ∧ Definite who d.target k ∧ Series.Sound k (interaction who d.target k)
+
+abbrev AfterPrefixes := AfterPrefixesAt fun _ => DSL.empty
 
 /-- Works for both empty installations and populated factory histories.
     The identities and valid states of potential peers come from the same
@@ -74,14 +99,17 @@ def checkNextWith (registry : Registry.Config) (roots : List Bundle.Item)
     (who : List Nat) (owner : Address) (k : State) (i : Request) : Bool :=
   checkRouteInput registry roots who owner k i || checkNext who owner k i
 
+def DefiniteWith (roots : List Bundle.Item) (who : List Nat) (owner : Address) (k : State) : Prop :=
+  ∀ registry i, checkNextWith registry roots who owner k i = true →
+    ∃ o, interaction who owner k i = some (some o) ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o)
+
 theorem AfterPrefixesAt.checkNextWith {initial : Bundle.Item → DSL.State}
     {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State}
     (h : AfterPrefixesAt initial roots plan creator tokens j) :
     ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
       ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
-        ∀ d ∈ roots, ∀ registry i, Next.checkNextWith registry roots who d.target k i = true →
-          ∃ o, interaction who d.target k i = some (some o) ∧
-            driveJournal k [i] = some ([i.record k o],i.settle k o) := by
+        ∀ d ∈ roots, DefiniteWith roots who d.target k := by
   intro xs
   have facts := h xs
   have fast := h.routeInputs xs

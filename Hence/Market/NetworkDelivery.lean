@@ -1,7 +1,5 @@
 import Hence.Market.Delivery
 import Hence.Market.NextSeries
-import Hence.Market.PurchaseProgress
-import Hence.Market.RouteOrderProgress
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -39,27 +37,6 @@ theorem Delivery.rootRule (h : Delivery lp base actions boot body)
   rfl
 
 namespace Replay.Next
-
-/-- For the longest executable prefix, every covered pool has one audited
-    state for the local and interacting methods, including quotes. -/
-def AfterPrefixesAt (initial : Bundle.Item → DSL.State) (roots plan : List Bundle.Item) (creator : Address)
-    (tokens : List Address) (j : State) : Prop :=
-  ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
-    ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
-      ∀ d ∈ roots, ∃ calls s,
-        ServiceRoots.Projection.Extracts d.target qs calls ∧
-        Audit (fun a b => (a,b) ∈ AddressBook.pairs who) (initial d)
-          (calls.map (RecordedCall.pack Exchange.Invocation.mk)) s ∧
-        DSL.Exchange.Valid s ∧
-        Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
-        Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧
-        LiquidityCalls who d.target k ∧ Quotes who d.target k ∧
-        Priced who tokens d.target k ∧ Purchases who tokens d.target k ∧
-        Sales who tokens d.target k ∧ Transfers who d.target k ∧ Positions who d.target k ∧
-        Changes who tokens d.target k ∧ RouteOrders who tokens d.target k ∧
-        Routed who d.target k ∧ Definite who d.target k ∧ Series.Sound k (interaction who d.target k)
-
-abbrev AfterPrefixes := AfterPrefixesAt fun _ => DSL.empty
 
 theorem afterPrefixesAt {initial : Bundle.Item → DSL.State} {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
     {j : State} (ordinary : ∀ d ∈ roots, Calls.precompile d.target = false)
@@ -117,16 +94,8 @@ theorem installSeriesAt {initial : Bundle.Item → DSL.State} {roots plan : List
 
 theorem AfterPrefixesAt.schedule {initial : Bundle.Item → DSL.State} {roots plan : List Bundle.Item} {tokens : List Address}
     {creator : Address} {j : State} (h : AfterPrefixesAt initial roots plan creator tokens j) :
-    Schedule roots plan creator tokens j := by
-  apply Next.schedule
-  intro xs
-  have facts := h xs
-  generalize ServiceRoots.inspect plan j xs = pair at facts ⊢
-  cases pair with
-  | mk qs k =>
-    intro who ready covers d mem
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done,_⟩ := facts who ready covers d mem
-    exact done
+    Schedule roots plan creator tokens j :=
+  Next.schedule h.checkNextWith
 
 end Replay.Next
 

@@ -1,6 +1,6 @@
 import Hence.IR.Auto.ServiceSchedule
 import Hence.IR.Auto.Batch.JournalWhole
-import Hence.Market.NextProgress
+import Hence.Market.RouteInputProgress
 import Hence.Market.BookFrames
 
 /-! Forecast a sequence of interacting Market calls after a checked prefix.
@@ -174,11 +174,31 @@ theorem mixedSequences {result : HistoryResult}
       next => contradiction
   · contradiction
 
+/-- Infer a candidate for a routed token order from the current pool
+    bindings. Prefer the requested token, but keep a second binding even
+    on self or unknown inputs so the registry can certify refusals. The
+    immutable runtime fixes the order of the two entries. A storage getter
+    instead validates the requested cell. Every candidate is rechecked by
+    the admission rule. An invalid table disables registry-dependent paths. -/
+def registryHint (roots : List Bundle.Item) (k : State) (f : Frame) : Registry.Config := Id.run do
+  let unused : Registry.Config := ⟨0,0,0,0⟩
+  let some (.routed kind) := routeRow f | return unused
+  if kind.market == .exchange then return unused
+  let peers := (roots.map (·.target)).filter (· != f.owner)
+  let first :: rest := peers | return unused
+  let token := Direct.Meter.token k
+  let arg := (kind.order (Pure.input f)).address
+  let b := if rest.isEmpty then first else (peers.find? (fun p => (token p).val == arg)).getD first
+  let factory := Route.Costed.address ((project k f.owner).current Exchange.factorySlot)
+  let c : Registry.Config := ⟨token b,token f.owner,b,f.owner⟩
+  return if k.ledger.code factory == c.runtime then c else ⟨c.tokenB,c.tokenA,f.owner,b⟩
+
 /-- Admit only direct planned requests. Planned peers, including other
     contracts that call into a pool, use ordinary EVM coverage. -/
 def checkStep (who : List Nat) (roots plan : List Bundle.Item) (k : State) (i : Request) : Bool :=
   ServiceRoots.inPlan plan i &&
-    if ServiceRoots.inPlan roots i then checkNext who i.frame.owner k i
+    if ServiceRoots.inPlan roots i then
+      checkNextWith (registryHint roots k i.frame) roots who i.frame.owner k i
     else decide (i.payable k) && Coverage.Suffix.checks 1024 (i.credit k) i.frame
 
 /-- Check the initial book and forecast only the proper prefixes needed
@@ -225,7 +245,7 @@ theorem Schedule.covered {result : HistoryResult}
 theorem schedule
     (h : ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
       ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
-        ∀ d ∈ roots, Definite who d.target k) : Schedule roots plan creator tokens j := by
+        ∀ d ∈ roots, DefiniteWith roots who d.target k) : Schedule roots plan creator tokens j := by
   intro who xs yes
   obtain ⟨ready,pass⟩ := Bool.and_eq_true_iff.mp yes
   suffices step : Series.Progress (withPeers who roots) (checkStep who roots plan)
@@ -247,7 +267,7 @@ theorem schedule
       (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp root).2)
     have atSite := proved who ready whole d mem
     rw [same] at atSite
-    exact atSite i admit
+    exact atSite _ i admit
   next other =>
     obtain ⟨fee,covered⟩ := Bool.and_eq_true_iff.mp admit
     have paid := of_decide_eq_true fee

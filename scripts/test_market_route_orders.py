@@ -61,8 +61,19 @@ private def check (k : State) (i : Request) :=
 private def verify (test : Bool) (detail : String) : Except String Unit :=
   unless test do throw detail
 
+-- Pin the scheduler to the static rule, including its validated fallback.
+-- A successful replay alone must not count as static coverage.
+example (k : State) (i : Request)
+    (planned : ServiceRoots.inPlan plan i = true)
+    (pool : ServiceRoots.inPlan serviceRoots i = true) :
+    Next.checkStep accountBook serviceRoots plan k i =
+      Next.checkNextWith (Next.registryHint serviceRoots k i.frame)
+        serviceRoots accountBook i.frame.owner k i := by
+  simp only [Next.checkStep,planned,pool,↓reduceIte,Bool.true_and]
+
 private def admitted (k : State) (i : Request) :=
-  Next.checkRouteInput registry serviceRoots accountBook i.frame.owner k i
+  Next.checkRouteInput (Next.registryHint serviceRoots k i.frame)
+    serviceRoots accountBook i.frame.owner k i
 
 -- A direct order supplies its own peer address. Token orders use the
 -- immutable registry or a checked getter over one storage slot.
@@ -89,6 +100,8 @@ private def admission (k : State) (i : Request) (kind : Market.Route.Kind) (p : 
   verify (admitted k low && q.receipt.exit == .exception && q.receipt.observed.isEmpty)
     "empty budget"
   if kind.market == .token then
+    let swapped : Registry.Config := ⟨registry.tokenB,registry.tokenA,registry.poolB,registry.poolA⟩
+    verify (admitted (change site4.target swapped.runtime) i) "reordered immutable registry"
     let getter := change site4.target [0x60,4,0x35,0x54,0x5f,0x52,0x60,32,0x5f,0xf3]
     let load := fun (answer : Nat) => {getter with ledger.state.current := fun t slot =>
       if t == site4.target && slot == p.target.val then answer else k.ledger.state.current t slot}
@@ -96,6 +109,8 @@ private def admission (k : State) (i : Request) (kind : Market.Route.Kind) (p : 
     let some ([q],_) := driveJournal linked [i] | throw "unsupported storage getter"
     verify (admitted linked i && q.receipt.exit.success && !admitted (load 0) i &&
       !admitted (load (p.peer.val + 2^160)) i) "storage getter"
+    verify (Next.checkStep accountBook serviceRoots plan (load 0) i)
+      "unsupported lookup must fall back to replay"
 
 private def collection (k : State) (i : Request) (kind : Market.Route.Kind)
     (p : Path) (a : Fill) : Except String Unit := do
@@ -199,8 +214,8 @@ private def routes : Except String Unit := do
     if let some (.routed kind) := Next.routeRow i.frame then
       let p := path registry (i.credit k) i.frame kind
       verify (admitted k i) s!"route progress {n}"
-      let next := Next.checkNextWith registry serviceRoots accountBook i.frame.owner k
-      verify (next i && !next {i with frame.codeAt := site4.target}) s!"combined progress {n}"
+      let next := Next.checkStep accountBook serviceRoots plan k
+      verify (next i && !next {i with frame.codeAt := site4.target}) s!"schedule step {n}"
       admissions := admissions + 1
       verify (!Coverage.Suffix.checks 1 (i.credit k) i.frame) "one instruction unexpectedly enough"
       if q.receipt.exit.success then admission k i kind p
@@ -255,7 +270,7 @@ private def routes : Except String Unit := do
 #eval show IO Unit from do
   match routes with
   | .error message => throw (IO.userError message)
-  | .ok _ => IO.println "8 routed fills, 25 reverts including 4 late, 23 gas controls, 33 static admissions"
+  | .ok _ => IO.println "8 routed fills, 25 reverts including 4 late, 23 gas controls, 33 static schedule admissions"
 
 end Hence.Request
 """

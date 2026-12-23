@@ -986,7 +986,14 @@ def main():
         assert schedule["rule"] == "Market.Replay.Next.Schedule"
         assert schedule["check"] == "Market.Replay.Next.checkSchedule"
         assert schedule["forecast"] == "Market.Replay.Next.withPeers"
-        assert schedule["poolCheck"] == definite["check"] and schedule["peerCheck"] == routed["coverage"]
+        assert schedule["poolCheck"] == "Market.Replay.Next.checkNextWith"
+        assert schedule["poolFallback"] == definite["check"] and schedule["peerCheck"] == routed["coverage"]
+        static = schedule["staticRoute"]
+        assert static["check"] == "Market.Replay.Next.checkRouteInput" and static["methods"] == 8
+        assert static["theorem"] == definite["theorem"] + "At.checkNextWith"
+        assert static["registryHint"] == "Market.Replay.Next.registryHint"
+        assert static["registryCheck"] == "Market.Replay.Next.registryMatches"
+        assert not static["checkRunsFrames"] and static["sufficientOnly"]
         assert schedule["peerPrefixFuelPerPath"] == 1024
         assert schedule["checkRunsFrames"] and schedule["mayRunEntireFrame"]
         assert schedule["sufficientOnly"] and not schedule["finalForecastRequired"]

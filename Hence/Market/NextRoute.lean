@@ -12,7 +12,19 @@ def routeRows := Operation.all.filter fun
   | .routed .. => true
   | _ => false
 
-def routeRow (f : Frame) := (routeRows.find? (fun x => IR.Region.sig (Pure.input f) == x.row.tag))
+/-- Compute the ABI selectors once for admission and forecasting. -/
+private def routeTags := routeRows.map fun op => (op.row.tag,op)
+
+def routeRow (f : Frame) := routeTags.lookup (IR.Region.sig (Pure.input f))
+
+theorem routeRow.tag {op : Operation} {f : Frame} (found : routeRow f = some op) :
+    IR.Region.sig (Pure.input f) = op.row.tag := by
+  unfold routeRow at found
+  obtain ⟨xs,ys,eq,_⟩ := List.lookup_eq_some_iff.mp found
+  have mem : (IR.Region.sig (Pure.input f),op) ∈ routeTags := by rw [eq]; simp
+  obtain ⟨x,_,same⟩ := List.mem_map.mp mem
+  exact (congrArg Prod.fst same).symm.trans
+    (congrArg (fun o : Operation => o.row.tag) (congrArg Prod.snd same))
 
 def evaluateRoute (live : LP.Scope) (j : State) (f : Frame) : Option (Option Outcome) :=
   (routeRow f).bind fun
@@ -29,13 +41,12 @@ theorem projectedRoute {live : LP.Scope} {j : State} {f : Frame} {s : DSL.State}
 private theorem exactRoute {live : LP.Scope} {j : State} {f : Frame} {s : DSL.State}
     {r : Option Outcome} (h : Ready live j f s) (pass : evaluateRoute live j f = some r) :
     run j f = r := by
-  unfold evaluateRoute routeRow at pass
+  unfold evaluateRoute at pass
   obtain ⟨op,found,done⟩ := Option.bind_eq_some_iff.mp pass
   cases op with
   | routed k =>
-    have same := List.find?_some found
     have hit := Operation.hit (x := .routed k) (i := Pure.input f)
-      (eq_of_beq same)
+      (routeRow.tag found)
     exact (h.metered.route k hit).trans ((projectedRoute h k).trans (Option.some.inj done))
   | _ => contradiction
 

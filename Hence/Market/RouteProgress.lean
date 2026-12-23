@@ -49,8 +49,7 @@ theorem routed {who : List Nat} {owner : Address} {k : State} {s : DSL.State}
     rw [sel,Option.any_some] at covered
     cases op with
     | routed kind =>
-      have same := List.find?_some sel
-      have hit := Operation.hit (x := .routed kind) (i := Pure.input i.frame) (eq_of_beq same)
+      have hit := Operation.hit (x := .routed kind) (i := Pure.input i.frame) (routeRow.tag sel)
       obtain ⟨o,ran⟩ := Coverage.Suffix.total (n:=1024) (j:=i.credit k) (f:=i.frame) covered
       have answer := ((h.metered.route kind hit).trans (projectedRoute h kind)).symm.trans ran
       refine ⟨o,?_,?_,terminal h hit ran⟩
