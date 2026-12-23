@@ -82,6 +82,6 @@ end Spec
 /-- Zero is a value of every table, because every table starts with zeros. -/
 def Spec.formed (p : Spec) : Bool :=
   p.tables.all (·.value.has 0) && p.creation.formed p && p.methods.all (·.formed p) &&
-    p.receive.toList.all (·.formed p)
+    p.receive.toList.all fun m => m.formed p && m.inputs.isEmpty
 
 end Hence.Core
