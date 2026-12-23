@@ -335,6 +335,9 @@
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],
+ "tests/core/small/Distances.hence": [
+  "6 proved"
+ ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
  ],
@@ -360,6 +363,9 @@
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/Ramp.hence": [
+  "5 proved"
  ],
  "tests/core/small/RampedRoot.hence": [
   "5 proved"
