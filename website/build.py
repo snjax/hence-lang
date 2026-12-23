@@ -26,6 +26,7 @@ OUTPUT = ROOT / "dist/site"
 MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 SECTIONS = {
     "Start here": {"docs/index.md": "First contract", "docs/language.md": "Language guide",
+                   "docs/core-language.md": "Core language (beta)",
                    "docs/cli.md": "CLI commands", "docs/troubleshooting.md": "Troubleshooting",
                    "docs/development.md": "Development workflow"},
     "Examples": {"docs/transfers.md": "Token transfers", "docs/pool.md": "AMM invariants",
@@ -37,7 +38,7 @@ SECTIONS = {
                      "docs/verification.md": "Proof coverage", "docs/conformance.md": "Bytecode conformance",
                      "docs/gas.md": "Gas benchmarks"},
     "Release": {"docs/alpha.md": "Alpha release", "docs/status.md": "Supported profiles",
-                "docs/beta.md": "Moving to the beta",
+                "docs/beta.md": "Moving to the beta", "docs/pair-brief.md": "Brief for independent authors",
                 "docs/trust.md": "Trust assumptions"},
 }
 ANCHOR = re.compile(r'<a (?:id|name)="([\w-]+)"></a>')

@@ -96,7 +96,7 @@ Run the full regression suite before merging. Set `FIXED_ANVIL=1` to include Anv
 FIXED_ANVIL=1 python3 -B scripts/compiler_regressions.py --linked
 ```
 
-For a frozen beta candidate, follow the [independent pair procedure](pair-round.md) to validate two external submissions and replay them through the installed archive. The ordinary holdout suite covers earlier rounds.
+For a frozen beta candidate, follow the [independent round procedure](pair-round.md). The outside author starts from a separate [brief](pair-brief.md). The ordinary holdout suite covers earlier rounds.
 
 ## How to read the result
 

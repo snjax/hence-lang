@@ -57,7 +57,7 @@ An altered image keeps correct hashes in its hints, and the rejection must name 
 
 ## Unseen projects
 
-After the last milestone the compiler and verifier are frozen. A separate author who has not seen the engine writes two projects from the public documentation: a share vault and a collateralized lending market. Both must build and verify with the installed CLI, unchanged. Follow the [recorded procedure](docs/pair-round.md). Any fix to the engine starts a new candidate and needs a new pair. The pairs used so far are regressions now and cannot show generality.
+After the last milestone the compiler and verifier are frozen. A separate author who has not seen the engine writes two projects from the public documentation: a share vault and a collateralized lending market. Both must build and verify with the installed CLI, unchanged. The author starts from this [brief](docs/pair-brief.md), and the operator follows the [recorded procedure](docs/pair-round.md). Any fix to the engine starts a new candidate and needs a new pair. The pairs used so far are regressions now and cannot show generality.
 
 ## Release gates
 
