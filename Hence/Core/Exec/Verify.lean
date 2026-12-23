@@ -203,7 +203,9 @@ private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr)
     let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
     let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
     let id := mkIdent (`_root_ ++ method)
-    let (left,_) ← Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
+    -- a long method is a deep term
+    let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth 20000}) <|
+      Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
     unless left.isEmpty do throwError "{method}: the specification has no normal form"
     let normal ← instantiateMVars rhs
     theorem_ name (← mkForallFVars #[inst,σ,st] (← mkEq lhs normal))

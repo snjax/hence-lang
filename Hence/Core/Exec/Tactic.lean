@@ -44,6 +44,11 @@ theorem Failed.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Failed P d
   · exact yes ‹_›
   · exact no ‹_›
 
+theorem Ended.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Ended P outs self data logs t (k x)) :
+    Ended P outs self data logs t (Spec.named v k) := all v rfl
+theorem Failed.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Failed P data (k x)) :
+    Failed P data (Spec.named v k) := all v rfl
+
 theorem Ended.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .ok t)
     (values : data = Abi.encode outs vs) (events : logs = ls.map (Abi.log P.spec self)) :
     Ended P outs self data logs t (settle vs ls c) :=
@@ -80,6 +85,8 @@ theorem Fated.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Fated why a
   split
   · exact yes ‹_›
   · exact no ‹_›
+theorem Fated.named {v : Nat} {k : Nat → Flow} (all : ∀ x, x = v → Fated why (k x)) :
+    Fated why (Spec.named v k) := all v rfl
 theorem Fated.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .fail)
     (empty : Failure.empty = why) : Fated why (settle vs ls c) := by rw [state,← empty]; exact .now
 theorem Fated.fail {why' : Failure} (same : why' = why) : Fated why (.fail why') := same ▸ .now
@@ -204,7 +211,7 @@ register_option hence.core.steps : Bool := {
 /-- Progress of a long run. -/
 def say (line : MessageData) : MetaM Unit := do
   let file := hence.core.progress.get (← getOptions)
-  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← line.toString)
+  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← (← addMessageContextFull line).toString)
 
 /-- What the prover knows about the package. -/
 structure Known where
@@ -265,8 +272,9 @@ def laws_ : List Name := [``Exec.Owed.holds,``Exec.Law.holds,``Exec.Rank.den,``E
 def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     MetaM (Simp.Context × Simp.SimprocsArray) := do
   let mut thms ← if full then getSimpTheorems else pure {}
-  -- lengths of answers and atoms of the environment are natural numbers and stay so
-  for d in [``Fin.val_eq_zero_iff,``Fin.val_inj,``List.length_eq_zero_iff,``List.length_pos_iff] do
+  -- lengths of answers and atoms of the environment are natural numbers and stay so,
+  -- and `Spec.none_some` puts the defined case first
+  for d in [``ite_not,``Classical.ite_not,``Fin.val_eq_zero_iff,``Fin.val_inj,``List.length_eq_zero_iff,``List.length_pos_iff] do
     if thms.isLemma (.decl d) then thms := thms.eraseCore (.decl d)
   for d in decls do
     if ← isProp (← getConstInfo d).type then thms ← thms.addConst d
@@ -279,7 +287,7 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     sets := sets.push (← ext.getTheorems)
   let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := sets)
     (congrTheorems := ← getSimpCongrTheorems)
-  return (ctx,#[← Simp.getSimprocs])
+  return (ctx,#[← Simp.getSimprocs,← ({} : Simprocs).add ``Spec.named_brief true])
 
 /-- Simplifies the goal. `none` when it is closed. -/
 def simpGoal (g : MVarId) (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
@@ -307,6 +315,9 @@ def simpTerm (e : Expr) (full : Bool) (decls : List Name) (proofs : Array Expr :
   let (r,_) ← simp e ctx procs
   return (r.expr,← r.getProof)
 
+theorem not_imp_iff (p q : Prop) : ¬(p → q) ↔ p ∧ ¬q := Classical.not_imp
+theorem or_not_iff (p q : Prop) : ¬(p ∨ q) ↔ ¬p ∧ ¬q := not_or
+
 /-- Conjunctions become separate facts. Closed when one of them is false. -/
 partial def scatter (g : MVarId) (h : FVarId) : MetaM (Option (MVarId)) := g.withContext do
   let t ← whnfR (← instantiateMVars (← h.getType))
@@ -321,6 +332,17 @@ partial def scatter (g : MVarId) (h : FVarId) : MetaM (Option (MVarId)) := g.wit
     let g ← g.tryClear h
     let some g ← scatter g a | return none
     return ← scatter g b
+  if let some p := t.not? then
+    -- `¬(p → q)` and `¬(p ∨ q)` are two facts, `¬¬p` is one
+    let p ← whnfR p
+    let mut two : Option Expr := none
+    if p.isAppOfArity ``Or 2 then two := some (← mkAppM ``or_not_iff #[p.appFn!.appArg!,p.appArg!])
+    else if p.isAppOfArity ``Not 1 then two := some (mkApp (.const ``Classical.not_not []) p.appArg!)
+    else if let .forallE _ a b _ := p then
+      if !b.hasLooseBVars && !b.isConstOf ``False && (← isProp a) then two := some (← mkAppM ``not_imp_iff #[a,b])
+    if let some same := two then
+      let (h',g) ← (← g.assert `h (← whnfR (← inferType same)).appArg! (← mkAppM ``Iff.mp #[same,.fvar h])).intro1
+      return ← scatter (← g.tryClear h) h'
   -- a fact that is already there
   for d in ← getLCtx do
     if d.fvarId != h && !d.isImplementationDetail && d.type == t then return some (← g.tryClear h)
@@ -333,23 +355,72 @@ private def facts (g : MVarId) : MetaM (List Expr) := g.withContext do
       if ← isProp d.type then fs := fs.push d.toExpr
   return fs.toList
 
-/-- Linear arithmetic over the local facts. The goal stays open on failure. -/
-def linear (g : MVarId) : MetaM Bool := do
-  let s ← saveState
-  try
-    let g ← g.falseOrByContra
-    match g with
-    | none => return true
-    | some g => Omega.omega (← facts g) g; return true
-  catch _ => s.restore; return false
+/-- A fact on which the linear solver need not split. -/
+private def plain (fact : Expr) : MetaM Bool := do
+  let t ← instantiateMVars (← inferType fact)
+  return (t.find? fun e => e.isAppOf ``ite || e.isAppOf ``Or || e.isAppOf ``HMod.hMod || e.isAppOf ``HDiv.hDiv ||
+    e.isForall || (e.isAppOfArity ``Not 1 && !e.appArg!.isAppOf ``Eq)).isNone
 
-/-- Closes a goal whose assumptions contradict each other linearly. -/
+/-- Linear arithmetic without cases, first on the plain facts. This only tests
+whether a branch is worth following, so it must stay quick. -/
+private def omega (g : MVarId) : MetaM Bool := do
+  let all ← g.withContext <| (← facts g).mapM fun h => do
+    -- `x ≠ 0` would be two cases
+    let some p := (← instantiateMVars (← inferType h)).not? | return h
+    let some (ty,a,b) := p.eq? | return h
+    unless ty.isConstOf ``Nat do return h
+    if b.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[h]
+    else if a.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[← mkAppM ``Ne.symm #[h]]
+    else return h
+  let some_ ← g.withContext <| all.filterM fun f => plain f
+  for fs in if some_.length == all.length then [all] else [some_,all] do
+    let s ← saveState
+    let run : MetaM Unit := Omega.omega fs g {splitDisjunctions := false}
+    if (← try Tactic.limited 30000 run catch _ => pure none).isSome then return true
+    s.restore
+  return false
+
+/-- Linear arithmetic over the local facts. The goal stays open on failure. -/
+partial def linear (g : MVarId) : MetaM Bool := do
+  let s ← saveState
+  if let some (ty,_,_) := (← instantiateMVars (← g.getType)).eq? then
+    if ty.isConstOf ``Nat then
+      for g in ← g.applyConst ``Nat.le_antisymm do
+        unless ← linear g do s.restore; return false
+      return true
+  match ← g.falseOrByContra with
+  | none => return true
+  | some g =>
+    if ← omega g then return true
+    s.restore; return false
+
+/-- Splits conjunctions of a goal. -/
+partial def pieces (g : MVarId) : MetaM (List MVarId) := do
+  if (← g.getType').isAppOfArity ``And 2 then
+    let gs ← g.applyConst ``And.intro
+    return (← gs.mapM pieces).flatten
+  return [g]
+
+/-- Closes a goal whose assumptions contradict each other linearly. A test of
+several conditions at once has failed although each of them holds, or not. -/
 def dead? (g : MVarId) : MetaM Bool := do
   let s ← saveState
-  try
+  if ← omega (← g.exfalso) then return true
+  s.restore
+  for d in (← g.getDecl).lctx do
+    if d.isImplementationDetail then continue
+    let some p := (← g.withContext <| instantiateMVars d.type).not? | continue
+    unless p.isAppOfArity ``And 2 do continue
     let g ← g.exfalso
-    Omega.omega (← facts g) g; return true
-  catch _ => s.restore; return false
+    let all ← g.withContext <| mkFreshExprSyntheticOpaqueMVar p
+    g.assign (.app d.toExpr all)
+    let mut holds := true
+    for g in ← pieces all.mvarId! do
+      if holds then
+        unless ← linear g do holds := false
+    if holds then return true
+    s.restore
+  return false
 
 /-- Drops what arithmetic cannot use. Terms of the machine must not become atoms:
 the kernel would unfold them to compare two sums. -/
@@ -443,16 +514,65 @@ private def light (g : MVarId) (limit : Nat) : MetaM (MVarId × Nat) := g.withCo
       dropped := dropped + 1
   return (g,dropped)
 
-private def search (g : MVarId) : TacticM Unit := do
+/-- The numbers and the entries of tables in a term, without other variables. -/
+private def numbers (e : Expr) (acc : Array Expr := #[]) : MetaM (Array Expr) := do
+  let hits ← IO.mkRef acc
+  e.forEach' fun e => do
+    let entry ← if !e.hasLooseBVars && e.getAppNumArgs == 2 && e.getAppFn.isFVar then
+        pure ((← inferType e.getAppFn).isConstOf ``Spec.State) else pure false
+    let number ← if e.isFVar then pure ((← inferType e).isConstOf ``Nat) else pure false
+    if (entry || number) && !(← hits.get).contains e then hits.modify (·.push e)
+    return !entry
+  hits.get
+
+/-- The same goal with those facts only that speak about its numbers and about
+what these are computed from. `none` if that leaves nothing out. -/
+private def nearby (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+  let mut near ← numbers (← instantiateMVars (← g.getType))
+  if near.isEmpty then return none
+  let mut all : Array (FVarId × Array Expr × Option (Expr × Array Expr)) := #[]
+  let mut found : Array (Array Expr) := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let t ← instantiateMVars d.type
+    let equation ← match t.eq? with
+      | some (_,a,b) => if a.isFVar then pure (some (a,← numbers b)) else if b.isFVar then pure (some (b,← numbers a)) else pure none
+      | none => pure none
+    let xs ← numbers t
+    all := all.push (d.fvarId,xs,equation)
+    if (`Hence.Core.Math).isPrefixOf (t.getAppFn.constName?.getD .anonymous) then found := found.push xs
+  for _ in [0:all.size] do
+    let before := near.size
+    for (_,_,equation) in all do
+      let some (x,xs) := equation | continue
+      if near.contains x then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
+      else if !xs.isEmpty && xs.all near.contains then near := near.push x
+    -- what a loop has found comes with everything that it is about
+    for xs in found do
+      if xs.any near.contains then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
+    if near.size == before then break
+  let far := all.filterMap fun (h,xs,_) => if !xs.isEmpty && xs.all near.contains then none else some h
+  if far.isEmpty then return none
+  return some (← g.tryClearMany far)
+
+private partial def search (g : MVarId) : TacticM Unit := do
   let g ← tidy g
-  g.withContext do
   let t ← instantiateMVars (← g.getType)
+  if t.isAppOfArity ``And 2 then
+    for g in ← g.applyConst ``And.intro do search g
+    return
+  g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
   if !t.hasFVar && !t.isConstOf ``False then
     if ← (try let gs ← script g `(tactic| native_decide); return gs.isEmpty
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
+  let saved ← saveState
+  if let some near ← nearby g then
+    -- a part of the effort goes to the facts that the goal is about
+    if let some .proved ← Core.Tactic.limited 300000 (Core.Tactic.attempt near) then return
+    saved.restore
   -- light facts first, with a part of the effort
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut before := 0
@@ -474,9 +594,11 @@ private def search (g : MVarId) : TacticM Unit := do
 def arith (g : MVarId) : TacticM Unit := do
   unless hence.core.steps.get (← getOptions) do return ← search g
   let start ← IO.monoMsNow
+  -- a failed search may assign the goal
+  let shown ← ppGoal g
   let slow (what : MessageData) : TacticM Unit := do
     let time := (← IO.monoMsNow) - start
-    if time > 500 then say m!"{what} after {time} ms{indentD (← ppGoal g)}"
+    if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
     search g
     slow "found"
@@ -549,13 +671,6 @@ private def applyWith (g : MVarId) (rule : Name) (args : List (Name × Expr)) : 
       if bi.isInstImplicit then id.assign (← synthInstance (← id.getType))
       else out := out ++ [id]
     return out
-
-/-- Splits conjunctions of a goal. -/
-partial def pieces (g : MVarId) : MetaM (List MVarId) := do
-  if (← g.getType').isAppOfArity ``And 2 then
-    let gs ← g.applyConst ``And.intro
-    return (← gs.mapM pieces).flatten
-  return [g]
 
 /-- Computes and closes a side condition. -/
 def discharge (g : MVarId) : TacticM Unit := do
@@ -747,9 +862,8 @@ private def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Ex
       for (_,ks) in xs do
         if ks.length != tys.length || seen.contains ks then continue
         seen := seen.push ks
-        let some fact ← observing? (instantiate g (.fvar h) tys ks) | continue
-        let (h,g') ← note g fact `rule
-        let some g' ← simplify g' h | return none
+        let (h,g') ← note g (← instantiate g (.fvar h) tys ks) `rule
+        let some g' ← simplify g' h [``Spec.keysFit] | return none
         g := g'
     | _ => totals := totals ++ [none]
   return some (g,totals)
@@ -760,12 +874,17 @@ where
     g.withContext do
       let some list ← keysIn T xs | return none
       return some (← mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list])])
-  /-- A rule about every key at one place. -/
+  /-- A rule about every key at one place. Where the path does not say yet that the
+  key is in range, the range is a condition of the fact. -/
   instantiate (g : MVarId) (h : Expr) (tys : List Spec.Ty) (ks : List Expr) : TacticM Expr :=
     g.withContext do
       let list ← natList ks
-      let fit ← proved (← mkAppM ``Spec.keysFit #[toExpr tys,list])
-      return mkApp2 h list fit
+      let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.keysFit #[toExpr tys,list])
+      let sure ← observing? do
+        for g in ← compute goal.mvarId! do for g in ← pieces g do
+          unless ← linear g do throwError "not known"
+      if sure.isSome then return mkApp2 h list (← instantiateMVars goal)
+      return .app h list
 
 /-- One invariant holds after the transition. -/
 private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
@@ -979,12 +1098,31 @@ private def choose (g : MVarId) (f : Expr) : TacticM MVarId := do
   if let some e := first then throw e
   throwError "no loop has found it"
 
+/-- Turns the newest fact into the goal, so that arithmetic sees what matters. With
+`tested` it is the newest test of the code. -/
+private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext do
+  let mut last := none
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do if ← isProp d.type then
+      if !tested || (d.userName.eraseMacroScopes == `h && !(d.type.eq?.any fun (_,a,b) => a.isFVar || b.isFVar)) then
+        last := some d
+  let some d := last | return g
+  let p ← instantiateMVars d.type
+  let (goal,use) ← match p.not? with
+    | some q => pure (q,fun m => mkApp d.toExpr m)
+    | none => pure (mkNot p,fun m => mkApp m d.toExpr)
+  let m ← mkFreshExprSyntheticOpaqueMVar goal
+  g.assign (use m)
+  m.mvarId!.tryClear d.fvarId
+
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
   let (f,ended,fated) ← g.withContext do
     let t ← instantiateMVars (← g.getType)
     return (← whnfR t.appArg!,t.isAppOf ``Exec.Ended,t.isAppOf ``Exec.Fated)
   trace[Hence.core.goal] "flow{indentExpr f}"
+  if hence.core.steps.get (← getOptions) then g.withContext do
+    say m!"{(← IO.monoMsNow) % 1000000} ms: follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
   if f.isAppOf ``ite && (f.getArg! 1).isAppOf ``Exec.Agreed then
     let [asks,rest] ← g.applyConst (if ended then ``Exec.Ended.agreed else ``Exec.Failed.agreed)
       | throwError "agreed"
@@ -992,8 +1130,18 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
     follow k rest valid s
   else if f.isAppOf ``ite then
     for g in ← g.applyConst (if ended then ``Exec.Ended.ite else if fated then ``Exec.Fated.ite else ``Exec.Failed.ite) do
-      let (_,g) ← g.intro1
+      let (h,g) ← g.intro1
+      let some g ← scatter g h | continue
       unless ← dead? g do follow k g valid s
+  else if f.isAppOfArity ``Spec.named 3 then
+    let (v,rest) := (f.getArg! 1,f.getArg! 2)
+    if Spec.brief v then
+      follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s
+    else
+      let [g] ← g.applyConst (if ended then ``Exec.Ended.named else if fated then ``Exec.Fated.named else ``Exec.Failed.named)
+        | throwError "named"
+      let (_,g) ← g.introN 2 [`value,`is]
+      follow k g valid s
   else if f.isAppOf ``Spec.settle then
     let us := (← g.withContext <| instantiateMVars f.appArg!).appArg!
     let ps ← g.withContext do
@@ -1059,7 +1207,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   else
     let context ← g.getDecl
     let g ← g.exfalso
-    try arith g catch e =>
+    -- the condition decided last is the one that the code must have tested, and
+    -- the newest test of the code is the one that failed
+    let goal ← lastly g !ended
+    tryCatchRuntimeEx (arith goal) fun e => do
       unless f.isAppOf ``Spec.Flow.fail || f.isAppOf ``Spec.Flow.done do
         withLCtx context.lctx context.localInstances do
           throwError "the specification has no normal form here:{indentExpr f}"
@@ -1216,7 +1367,7 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
   unless f.isAppOfArity ``Exec.play 3 do return g
   let (e,proof) ← if (f.getArg! 1).isAppOf ``List.nil then
       pure (f.appArg!,← mkAppOptM ``Exec.play_nil #[f.getArg! 0,f.getArg! 2])
-    else simpTerm f true ([``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_send,
+    else simpTerm f true ([``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_send,
       ``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.ack_zero,
       ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
       ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire)
@@ -1525,8 +1676,8 @@ namespace Hence.Core.Exec
 
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
-  (simp -implicitDefEqProofs (maxSteps := 5000000) [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
-     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.Frame.eval,Spec.Frame.evalAll,
+  (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
+     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.named_brief,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,
      Spec.Wire.carries]))

@@ -23,6 +23,18 @@ def given {α β : Type} (o : Option α) (none : β) (some : α → β) : β :=
   | .none => none
   | .some a => some a
 
+/-- `k v`, where `v` is written only once. A value that the specification names
+does not become a part of everything that uses it. -/
+def named {β : Type} (v : Nat) (k : Nat → β) : β := k v
+def namedAll {β : Type} : List Nat → (List Nat → β) → β
+  | [], k => k []
+  | v :: vs, k => named v fun v => namedAll vs fun vs => k (v :: vs)
+
+theorem namedAll_eq {β : Type} (vs : List Nat) (k : List Nat → β) : namedAll vs k = k vs := by
+  induction vs generalizing k with
+  | nil => rfl
+  | cons v vs ih => exact ih fun vs => k (v :: vs)
+
 noncomputable def settle (vs : List Nat) (logs : List Log) : Commit → Flow
   | .ok t => .done ⟨t,vs,logs⟩
   | .fail => .fail .empty
@@ -44,6 +56,55 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → 
 @[core_flow] theorem given_ite {α β : Type} (q : Prop) [Decidable q] (a b : Option α) (n : β)
     (k : α → β) : given (if q then a else b) n k = if q then given a n k else given b n k := by
   split <;> rfl
+
+/-! An expression has the form `if defined then some value else none`. Its cases
+stay inside, so what follows it is written once. -/
+section
+variable {q d e : Prop} [Decidable q] [Decidable d] [Decidable e] {a b : Nat}
+@[core_flow] theorem both_some : (if q then some a else some b) = some (if q then a else b) := by
+  split <;> rfl
+@[core_flow] theorem first_some : (if q then (if d then some a else none) else some b) =
+    if q → d then some (if q then a else b) else none := by
+  by_cases q <;> by_cases d <;> simp_all
+@[core_flow] theorem second_some : (if q then some a else if e then some b else none) =
+    if ¬q → e then some (if q then a else b) else none := by
+  by_cases q <;> by_cases e <;> simp_all
+@[core_flow] theorem both_guarded :
+    (if q then (if d then some a else none) else if e then some b else none) =
+      if (q → d) ∧ (¬q → e) then some (if q then a else b) else none := by
+  by_cases q <;> by_cases d <;> by_cases e <;> simp_all
+@[core_flow] theorem none_some : (if q then none else some b) = if ¬q then some b else none := by
+  split <;> simp_all
+@[core_flow] theorem none_guarded : (if q then none else if e then some b else none) =
+    if ¬q ∧ e then some b else none := by
+  by_cases q <;> by_cases e <;> simp_all
+@[core_flow] theorem guarded_none : (if q then (if d then some a else none) else none) =
+    if q ∧ d then some a else none := by
+  by_cases q <;> by_cases d <;> simp_all
+end
+
+theorem named_eq {β : Type} (v : Nat) (k : Nat → β) : named v k = k v := rfl
+theorem named_ite {β : Type} (q : Prop) [Decidable q] (a b : Nat) (k : Nat → β) :
+    named (if q then a else b) k = if q then named a k else named b k := by split <;> rfl
+
+/-- A value that is as short as a name. -/
+def brief (e : Lean.Expr) : Bool :=
+  (e.find? fun t => t.isAppOf ``ite || t.isAppOf ``dite || t.isAppOf ``HAdd.hAdd || t.isAppOf ``HMul.hMul ||
+    t.isAppOf ``HSub.hSub || t.isAppOf ``HDiv.hDiv || t.isAppOf ``HMod.hMod || t.isAppOf ``HPow.hPow).isNone
+
+open Lean Meta in
+simproc_decl named_brief (named _ _) := fun e => do
+  let #[_,v,k] := e.getAppArgs | return .continue
+  unless brief (← instantiateMVars v) do return .continue
+  return .visit {expr := k.beta #[v], proof? := some (← mkAppM ``named_eq #[v,k])}
+
+/-- The value gets its name once it is known. -/
+@[core_flow high] theorem given_value {β : Type} (a : Nat) (n : β) (k : Nat → β) :
+    given (some a) n k = named a k := rfl
+
+@[core_flow] theorem namedAll_nil {β : Type} (k : List Nat → β) : namedAll [] k = k [] := rfl
+@[core_flow] theorem namedAll_cons {β : Type} (v : Nat) (vs : List Nat) (k : List Nat → β) :
+    namedAll (v :: vs) k = named v fun v => namedAll vs fun vs => k (v :: vs) := rfl
 
 /-- A checked operation inside an expression moves its test outward. -/
 @[core_flow] theorem bind_ite {α β : Type} (q : Prop) [Decidable q] (a b : Option α)
@@ -105,19 +166,19 @@ theorem choice_min {P : Nat → Prop} {next : Nat → Flow} {n : Nat} (h : Math.
     choice .greatest (fun _ => True) next = .fail .empty :=
   choice_none (fun n h => by have := h.2 (n+1) trivial; omega) (by decide)
 @[core_flow] theorem max_le (b : Nat) (next : Nat → Flow) :
-    choice .greatest (fun n => n ≤ b) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+    choice .greatest (fun n => n ≤ b) next = named b next := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
 @[core_flow] theorem max_mul (a b : Nat) (next : Nat → Flow) :
-    choice .greatest (fun n => n * a ≤ b) next = if a = 0 then .fail .empty else next (b / a) := by
+    choice .greatest (fun n => n * a ≤ b) next = if a = 0 then .fail .empty else named (b / a) next := by
   by_cases h : a = 0
   · rw [ite_eq_left h]; subst h
     exact choice_none (fun n h => by have := h.2 (n+1) (by simp); omega) (by decide)
   · rw [ite_eq_right h]
-    exact choice_eq ⟨Nat.div_mul_le_self _ _,fun m k => (Nat.le_div_iff_mul_le (by omega)).mpr k⟩
+    exact choice_eq (next := next) ⟨Nat.div_mul_le_self _ _,fun m k => (Nat.le_div_iff_mul_le (by omega)).mpr k⟩
 @[core_flow] theorem max_mul' (a b : Nat) (next : Nat → Flow) :
-    choice .greatest (fun n => a * n ≤ b) next = if a = 0 then .fail .empty else next (b / a) := by
+    choice .greatest (fun n => a * n ≤ b) next = if a = 0 then .fail .empty else named (b / a) next := by
   simp only [Nat.mul_comm a,max_mul]
 @[core_flow] theorem min_le (b : Nat) (next : Nat → Flow) :
-    choice .least (fun n => b ≤ n) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+    choice .least (fun n => b ≤ n) next = named b next := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
 /-- The quotient rounded up, in the form that needs no remainder. -/
 theorem ceil_pred {a b : Nat} (ha : a ≠ 0) (hb : b ≠ 0) :
     Math.Rounding.ceil b a = 1 + (b - 1) / a := by
@@ -138,20 +199,19 @@ theorem ceil_pred {a b : Nat} (ha : a ≠ 0) (hb : b ≠ 0) :
 
 @[core_flow] theorem min_mul (a b : Nat) (next : Nat → Flow) :
     choice .least (fun n => b ≤ n * a) next =
-      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+      if b ≠ 0 → a ≠ 0 then named (if b = 0 then 0 else 1 + (b - 1) / a) next else .fail .empty := by
   by_cases e : b = 0
-  · rw [ite_eq_left e]
+  · rw [ite_eq_left (fun x => absurd e x),ite_eq_left e]
     exact choice_eq ⟨by simp [e],fun _ _ => Nat.zero_le _⟩
-  · rw [ite_eq_right e]
-    by_cases h : a = 0
-    · rw [ite_eq_left h]; subst h
+  · by_cases h : a = 0
+    · rw [ite_eq_right (fun x => x e h)]; subst h
       exact choice_none (fun n h => by have := h.1; simp at this; omega) (by decide)
-    · rw [ite_eq_right h,← ceil_pred h e]
-      exact choice_eq ⟨(Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),
+    · rw [ite_eq_left (fun _ => h),ite_eq_right e,← ceil_pred h e]
+      exact choice_eq (next := next) ⟨(Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),
         fun m k => (Math.Rounding.ceil_le (by omega)).mpr k⟩
 @[core_flow] theorem min_mul' (a b : Nat) (next : Nat → Flow) :
     choice .least (fun n => b ≤ a * n) next =
-      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+      if b ≠ 0 → a ≠ 0 then named (if b = 0 then 0 else 1 + (b - 1) / a) next else .fail .empty := by
   simp only [Nat.mul_comm a,min_mul]
 
 /-! ### Rules about every key -/
@@ -227,10 +287,12 @@ theorem both_num (p q : Prop) [Decidable p] [Decidable q] :
 @[core_flow] theorem run_inline (n : Nat) (name : String) (names : List String) (args : List Expr) (body rest : Body)
     (back : List Nat → Frame → Flow) :
     (Body.inline n name names args body rest).run p first c f back next =
-      given (f.evalAll c args) (.fail .empty) fun vs => body.run p first c {f with env := vs}
+      given (f.evalAll c args) (.fail .empty) fun vs => namedAll vs fun vs => body.run p first c {f with env := vs}
         (fun vs g => rest.run p first c {g with env := f.env ++ vs} back next)
         (fun g => rest.run p first c {g with env := f.env ++ []} back next) := by
-  rw [Body.run]; cases f.evalAll c args <;> rfl
+  rw [Body.run]; cases f.evalAll c args with
+  | none => rfl
+  | some vs => rw [given_some,namedAll_eq]
 
 @[core_flow] theorem step_bind (e : Expr) : (Step.bind e).run p first c f next =
     given (f.eval c e) (.fail .empty) fun v => next (f.bind [v]) := by
