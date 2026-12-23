@@ -8,10 +8,20 @@ says. scripts/core.py writes files that consist of data and of these commands. -
 namespace Hence.Core
 
 /-- What a verified package proves. The source is the approved text, `init` and
-`P.runtime` are its bytes. -/
-structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Nat) : Prop where
+`P.runtime` are its bytes. `skip` are the listed reasons to revert that cannot
+occur. -/
+structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
+    (skip : List (List Nat)) : Prop where
   source : Spec.parse source = .ok P.spec
   guarantee : P.Guarantee init need
+  reasons : P.Reasons skip
+
+/-- The reasons to revert that a verified package leaves, for the constructor
+and every method. Nobody can call a contract statically or a second time before
+it exists. -/
+def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.Revert) :=
+  (P.entries.zip skip).map fun ((first,m),drop) =>
+    (keep drop (m.reverts P.spec)).filter fun r => !first || (r.cause != .static && r.cause != .reentry)
 
 namespace Exec
 
@@ -82,8 +92,13 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   let full := (← getCurrNamespace) ++ name.getId
   elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need)))
   unless (← getEnv).contains (full ++ `guarantee) do return
+  let reasons := full ++ `guarantee ++ `reasons
+  let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
+  let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
+  let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
   let parsed := mkIdent (spec.getId ++ `parsed)
-  elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) := ⟨$parsed,$part⟩))
+  elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
+    ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
 
 private def hexOf (bs : EVM.Bytes) : String :=
@@ -95,28 +110,29 @@ read off the type of `c`, so the driver can compare it with the files. -/
 elab "core_report " name:ident : command => liftTermElabM do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
-  let (``Verified,#[sourceE,pkgE,initE,needE]) := info.type.getAppFnArgs
+  let (``Verified,#[sourceE,pkgE,initE,needE,skipE]) := info.type.getAppFnArgs
     | throwError "{root} does not state that a package is verified"
   let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
   let P ← package pkg
   let need ← evalAs Nat (.const ``Nat []) needE
   let source ← evalAs String (.const ``String []) sourceE
+  let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
   audit root
   let (native,logic) := (← collectAxioms root).toList.partition fun a =>
     a.components.contains `_native && a.components.contains `native_decide
-  let rows := P.spec.reverts.map fun (title,rs) =>
-    (title,(rs.map fun r => (r.cause.kind,r.condition P.spec,r.line)).eraseDups)
-  let entry := fun (title : String) (gas : Nat) => Json.mkObj [("signature",title),("gas",gas),
-    ("calls",(0 : Nat)),("reverts",.arr (((rows.lookup title).getD []).map fun (kind,condition,line) =>
-      Json.mkObj [("kind",kind),("condition",condition),
-        ("line",if line = 0 then .null else toJson line)]).toArray)]
+  let entry := fun (title : String) (gas : Nat) (rows : List Spec.Revert) =>
+    Json.mkObj [("signature",title),("gas",gas),("calls",(0 : Nat)),("reverts",
+      .arr ((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)).eraseDups.map fun (kind,condition,line) =>
+        Json.mkObj [("kind",kind),("condition",condition),
+          ("line",if line = 0 then .null else toJson line)]).toArray)]
+  let first :: rows := P.remaining skip | throwError "no entries"
   let q := "(hashes + gas/30)"
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
-    ("constructor",entry "constructor" need),("idle",P.idle),
-    ("methods",.arr (P.spec.methods.map fun m =>
-      entry m.canonical ((P.gas.lookup m.canonical).getD 0)).toArray),
+    ("constructor",entry "constructor" need first),("idle",P.idle),
+    ("methods",.arr ((P.spec.methods.zip rows).map fun (m,rs) =>
+      entry m.canonical ((P.gas.lookup m.canonical).getD 0) rs).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{P.layout.fieldBits} / 2^256")]),
     ("clock",P.clock.map toJson |>.getD .null),
     ("axioms",names logic),("native",names native)]).compress}"
