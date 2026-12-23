@@ -119,7 +119,8 @@ class World:
         contract = self.at[address]
         self.pay(sender, address, value)
         run = Run(self, contract, sender, address, value)
-        record = {"spec": " + ".join(contract.spec["files"]), "files": contract.spec["files"],
+        files = contract.spec.get("files", [])  # absent when a compiler test exported the specification
+        record = {"spec": " + ".join(files), "files": files,
                   "door": door or ["create", list(args)], "ctx": run.ctx, "state": [] if first else rows(contract.state),
                   "choices": run.choices, "calls": run.calls}
         try:
