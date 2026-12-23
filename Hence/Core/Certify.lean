@@ -33,7 +33,7 @@ it exists. -/
 def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.Revert) :=
   (P.entries.zip skip).zipIdx.map fun (((first,m),drop),i) =>
     (keep drop (m.reverts P.spec)).filter fun r =>
-      if first then r.cause != .static && r.cause != .reentry
+      if first then !r.cause.later
       -- `receive` takes no arguments, so its calldata always matches
       else i ≤ P.spec.methods.length || r.cause != .arguments
 

@@ -181,7 +181,7 @@ The certificate lists every assumption it uses. For a method without arguments i
 
 The engine does not certify contracts with assumed or certified endpoints yet.
 
-While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
+While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, so they have to satisfy the invariants at that point, and `repay` works with them. After such a call, expressions read the state that it left. An allowed method can make calls of its own. While several calls are open, the latest one decides which methods may be entered.
 
 `send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`.
 
