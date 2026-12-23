@@ -17,7 +17,7 @@ omit H in
 theorem _root_.Hence.Core.Succession.Checked.solid' (h : C.Checked) : C.new.runtime ≠ [] := by
   intro e
   have := h.alone
-  simp [Package.alone,e] at this
+  simp [Package.solitary,e] at this
 
 theorem _root_.Hence.Core.Succession.Checked.rests (h : C.Checked) {s : Succession.Stage} (at_ : C.At asked me j s)
     (r : Rests me j k) : C.At asked me k s := by

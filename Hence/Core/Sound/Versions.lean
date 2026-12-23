@@ -166,7 +166,7 @@ structure Checked : Prop where
   base : C.base.Checked
   was : C.upgrade.old = C.old.spec
   next : C.new.Runtime
-  alone : C.new.alone = true
+  alone : C.new.solitary = true
   other : C.new.runtime ≠ C.code
   still : C.new.spec.spares Spec.seat = true
   free : C.new.guard = none

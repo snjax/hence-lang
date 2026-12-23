@@ -11,7 +11,7 @@ open World hiding Bytes
 open World.Calls World.Execution Storage
 
 /-- Code that neither calls anybody nor looks at itself. -/
-def _root_.Hence.Core.Package.alone (P : Package) : Bool :=
+def _root_.Hence.Core.Package.solitary (P : Package) : Bool :=
   twins P.runtime P.runtime (places P.runtime P.runtime.length 0) [] && P.guard.isNone && !P.runtime.isEmpty
 
 /-- The checked theorem about one call, for the calldata that `sel` accepts. -/
@@ -54,7 +54,7 @@ theorem serves_one {P : Package} {m : Spec.Method} (cert : Package.Single P m) :
 variable [H : Hash] {P : Package} {me x : Address} {j : State} {f : Frame} {s : Spec.State} {asked : List Bytes}
 
 /-- One call of the account that the code at `x` answers. -/
-theorem guest {sel : Bytes → Prop} (closed : Package.alone P = true) (cert : Package.Serves P sel) (chosen : sel f.data) (owner : f.owner = me) (at_x : f.codeAt = x)
+theorem guest {sel : Bytes → Prop} (closed : Package.solitary P = true) (cert : Package.Serves P sel) (chosen : sel f.data) (owner : f.owner = me) (at_x : f.codeAt = x)
     (native : precompile me = false) (native' : precompile x = false) (sane : Sane j f) (code : j.ledger.code x = P.runtime)
     (tick : P.Ticks (blockTime j)) (at_ : P.At asked (account me (install me P.runtime j)) (.idle s))
     (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H P.layout.fieldBits asked) :
@@ -62,7 +62,7 @@ theorem guest {sel : Bytes → Prop} (closed : Package.alone P = true) (cert : P
       P.Meets asked (install me P.runtime j) {f with codeAt := me} s
         {b with pending := install me P.runtime b.pending} t ∧
       P.Ready asked me (install me P.runtime b.pending) t := by
-  simp only [Package.alone,Bool.and_eq_true] at closed
+  simp only [Package.solitary,Bool.and_eq_true] at closed
   obtain ⟨⟨same,_⟩,some_⟩ := closed
   have ready : P.Ready asked me (install me P.runtime j) s :=
     ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.words,at_.brief,tick⟩

@@ -73,9 +73,9 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
   have valid₂ : Spec.Valid C.mover.spec s₂ := by rw [h.move]; exact Spec.Upgrade.move_valid O same valid
   have there : C.mover.At asked (account me (install me C.mover.runtime J)) (.idle s₂) :=
     ⟨ite_eq_left rfl,at_.words,at_.brief,by unfold Package.lock; rw [h.unlocked],rep,valid₂⟩
-  have closed : C.mover.alone = true := by
+  have closed : C.mover.solitary = true := by
     have := h.alone
-    simp only [Package.alone,Bool.and_eq_true] at this ⊢
+    simp only [Package.solitary,Bool.and_eq_true] at this ⊢
     rw [h.same,h.unlocked]
     exact ⟨⟨this.1.1,rfl⟩,this.2⟩
   obtain ⟨b,t,ran,_,_,meets,ready⟩ := guest (sel := fun d => Selects d (C.upgrade.mover C.keep).canonical) closed

@@ -39,7 +39,7 @@ private def admit (decl : Declaration) (compile := false) : MetaM Unit := do
     withOptions (Elab.async.set · false) <| if compile then addAndCompile decl else addDecl decl
   catch e => setEnv env; throw e
 
-private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
+def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let type ← instantiateMVars type
   let value ← instantiateMVars value
   if type.hasMVar || value.hasMVar then throwError "the proof of {name} has holes"
@@ -80,7 +80,7 @@ elab "core_spec " name:ident " := " source:ident : command => do
   elabCommand (← `(theorem $parsed : Spec.parse $source = .ok $name :=
     Verify.parses_ok (by native_decide)))
 
-private def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := do
+def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := do
   let value ← withSynthesize <| elabTermEnsuringType tac type
   theorem_ name type value
 
@@ -157,7 +157,7 @@ private def held (g : MVarId) : Tactic.TacticM Unit := do
   for g in ← g.applyConst ``Or.inl do g.assign (← mkDecideProof (← g.getType))
 
 /-- One certificate in the making. -/
-private structure Session where
+structure Session where
   root : Name
   /-- Where problems are shown. -/
   ref : Syntax
@@ -227,7 +227,7 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (t
     stop.set
     next.set jobs.size
 
-private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
+def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
   logErrorAt s.ref report
   logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
@@ -267,7 +267,7 @@ private def opened (name : Name) (p : Core.Spec) : MetaM Expr := do
   exposed name e p
   return e
 
-private def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) : MetaM Session := do
+def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) : MetaM Session := do
   let E := Expr.const package []
   let P ← evalAs Package (.const ``Package []) E
   let spec ← mkAppM ``Package.spec #[E]
@@ -455,21 +455,21 @@ private def each (ns : Array Term) : TermElabM Term := do
   let done ← `(fun _ h => nomatch h)
   ns.foldrM (init := done) fun n rest => `(List.forall_mem_cons.mpr ⟨$n,$rest⟩)
 
-private def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
+def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
 
-private def Session.settle (s : Session) : MetaM Unit := do
+def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
   if n > 0 then throwErrorAt s.ref "{n} open conditions"
 
 /-- A contract that calls others or has loops is explored with its lock. -/
-private def Session.calls (s : Session) : Bool :=
+def Session.calls (s : Session) : Bool :=
   s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || (Exec.ways s.P.spec).any fun w =>
     match Exec.exec s.P.code fuel (w.route s.P.spec).start with
     | .ok ls => ls.any (!·.state.sent.isEmpty)
     | .error _ => false
 
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. -/
-private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit := do
+def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit := do
   let ways := (Exec.ways s.P.spec).zipIdx
   let code := if calls then s.P.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
   let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
@@ -548,7 +548,7 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
     (← `($(global sound) $(global (name ++ `checked)) $paths))
 
 /-- Proves `P.Built init need`. -/
-private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
+def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
     TermElabM Unit := do
   let method := s.root ++ `constructor
   let flow := s.root ++ `constructor_flow
@@ -585,7 +585,7 @@ private def implicit : Spec.Cause → Bool
 
 /-- Proves which of the listed reasons cannot occur. A reason that resists stays
 in the list, so nothing is owed here. -/
-private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
+def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := s.P.places.filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
   let revert := Expr.const ``Spec.Revert []
   let mut skips : List (List Nat) := []

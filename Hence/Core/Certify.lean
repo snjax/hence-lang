@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Verify
+import Hence.Core.Exec.Renew
 import Hence.Core.Spec.Export
 
 /-! The outer part of a certificate. `core_certificate` proves the guarantee of
@@ -91,15 +91,16 @@ private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logErrorAt at_ m!"{(d.method.map (· ++ ", ")).getD ""}{d.reason}: {d.goal}"
 
 /-- What has to hold before a proof can start, and the prices of all entries. -/
-private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (contract : Option String := none) : CommandElabM Bool := do
+private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (contract : Option String := none)
+    (replaceable := false) : CommandElabM Bool := do
   let fault := fun (reason goal : String) => do
     owe at_ {reason, method := none, path := "", pc := 0, goal, contract}
     return false
   unless Abi.static P.spec do
     return ← fault "unsupported" "arguments and answers of other contracts have static types, an array has no texts, and no two methods share a selector"
-  -- The code of such a contract hands calls on, and nothing here speaks about that.
-  if P.spec.tables.any (·.name == Spec.seat) then
-    return ← fault "unsupported" "contracts with upgrades cannot be certified yet"
+  -- The code of such a contract hands calls on, and the other certificates do not speak about that.
+  if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
+    return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"
   unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
@@ -158,6 +159,33 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
       ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
 
+/-- `core_replaceable c : source version package code init` proves the statement about a version with
+`upgradeable by`. `version` is the result of `core_version` for `source`, `code` are the real bytes, and
+`package` has those that the checker reads. -/
+elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident real:ident init:ident : command => do
+  let P ← liftTermElabM (package (← resolve pkg))
+  let code ← liftTermElabM (bytes (← resolve init))
+  let v ← liftTermElabM do evalAs Spec.Version (.const ``Spec.Version []) (.const (← realizeGlobalConstNoOverloadWithInfo version) [])
+  let some gate := v.upgradeable | throwErrorAt version "nothing says who may upgrade {v.spec.name}"
+  let need := Exec.startGas P.runtime code fuel
+  unless ← sound name P code need (replaceable := true) do return
+  let full := (← getCurrNamespace) ++ name.getId
+  let part := mkIdent (name.getId ++ `guarantee)
+  let record := mkIdent (name.getId ++ `contract)
+  liftTermElabM do
+    discard <| define (full ++ `contract) (.const ``Replaceable []) (← mkAppM ``Replaceable.mk
+      #[.const (← realizeGlobalConstNoOverloadWithInfo pkg) [],.const (← realizeGlobalConstNoOverloadWithInfo real) [],
+        toExpr gate,mkNatLit v.number,mkNatLit (P.handing gate.signature fuel)])
+  elabCommand (← `(core_replaceable $part for $record from $init within $(quote need)))
+  unless (← getEnv).contains (full ++ `guarantee) do return
+  let reasons := full ++ `guarantee ++ `reasons
+  let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
+  let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
+  let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
+  elabCommand (← `(theorem $name : VerifiedReplaceable $source $version $record $init $(quote need) $(quote skip) :=
+    ⟨$(mkIdent (version.getId ++ `parsed)),by native_decide,by native_decide,by native_decide,$part,$(mkIdent (`_root_ ++ reasons))⟩))
+  liftTermElabM (audit full)
+
 private def hexOf (bs : EVM.Bytes) : String :=
   let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
   .ofList (bs.flatMap fun b => [digit (b / 16),digit (b % 16)])
@@ -171,14 +199,18 @@ elab "core_report " name:ident : command => liftTermElabM do
   let (sourceE,pkgE,initE,needE,skipE,othersE) ← match says,args with
     | ``Verified,#[a,b,c,d,e] => pure (a,b,c,d,e,none)
     | ``VerifiedOpen,#[a,b,c,d,e,f] => pure (a,b,c,d,e,some f)
+    | ``VerifiedReplaceable,#[a,_,b,c,d,e] => pure (a,← mkAppM ``Replaceable.old #[b],c,d,e,none)
     | _,_ => throwError "{root} does not state that a package is verified"
+  let base ← match says,args with
+    | ``VerifiedReplaceable,#[_,_,b,_,_,_] => some <$> evalAs Replaceable (.const ``Replaceable []) b
+    | _,_ => pure none
   let others ← match othersE with
     | none => pure []
     | some e =>
       let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
       evalAs (List (String × Child)) (← mkAppM ``List #[pair]) e
-  let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
-  let P ← package pkg
+  let some init := initE.constName? | throwError "{info.type}"
+  let P ← evalAs Package (.const ``Package []) pkgE
   let need ← evalAs Nat (.const ``Nat []) needE
   let source ← evalAs String (.const ``String []) sourceE
   let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
@@ -187,9 +219,13 @@ elab "core_report " name:ident : command => liftTermElabM do
     a.components.contains `_native && a.components.contains `native_decide
   let mut (solved,logic) := (([] : List Name),([] : List Name))
   for a in rest do if ← Tactic.Solver.justified a then solved := a :: solved else logic := a :: logic
+  let gate := base.map (·.gate)
+  -- the method that upgrades calls the next code, which can refuse
+  let gives := fun (title : String) => gate.any (·.signature == title)
   let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows : List Spec.Revert) =>
-    Json.mkObj [("signature",title),("gas",gas),("calls",body.asking),("reverts",
-      .arr ((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)).eraseDups.map fun (kind,condition,line) =>
+    Json.mkObj [("signature",title),("gas",gas),("calls",toJson (body.asking + if gives title then 1 else 0)),("reverts",
+      .arr ((((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)) ++
+          (gate.toList.filter fun _ => gives title).map fun g => ("external-call","the code at next does not take over",g.line)).eraseDups).map fun (kind,condition,line) =>
         Json.mkObj [("kind",kind),("condition",condition),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
   let first :: rows := P.remaining skip | throwError "no entries"
@@ -197,8 +233,8 @@ elab "core_report " name:ident : command => liftTermElabM do
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
-    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else "transactions"),("source",source),
-    ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
+    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else if base.isSome then "transactions until an upgrade" else "transactions"),("source",source),
+    ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",P.block),
     ("constructor",entry "constructor" need P.spec.creation.body first),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
       if bare then entry "receive()" P.bare m.body rs
@@ -207,6 +243,7 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",P.clock.map toJson |>.getD .null),
+    ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number)]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
 end Verify

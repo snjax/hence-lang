@@ -40,6 +40,7 @@ import core_native
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from backend.core import upgrade
 LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
 MODULES = ENGINE, "Hence.Core.Spec.Import"
@@ -196,6 +197,7 @@ class Part:
     hints: dict
     children: list = field(default_factory=list)
     peers: list = field(default_factory=list)
+    version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
 
     def said(self):
         return self.source, self.creation.hex(), self.runtime.hex()
@@ -220,7 +222,7 @@ def data(part, limit, initcode, specs):
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit)}
     # A wrong slot only makes the proof fail.
-    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not part.version else None)
     if lock is not None:
         fields["guard"] = f"some {number(lock['slot'])}"
         if lock["windows"]:
@@ -231,9 +233,13 @@ def data(part, limit, initcode, specs):
         fields["peers"] = rows(f"({quote(name)}, {specs[name]})" for name in part.peers)
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     text, loops = annotations(hints)
+    real = ""
+    if part.version:
+        # The checker follows the code with both hand-overs masked. A theorem speaks about the real bytes.
+        real, runtime = f'def code : EVM.Bytes := hex "{runtime.hex()}"\n', upgrade.mask(runtime)
     return f"""def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
-{text}core_idle idle for spec runtime{loops}
+{real}{text}core_idle idle for spec runtime{loops}
 
 def package : Package := {{
   {package}}}
@@ -253,6 +259,18 @@ def certificate(main, others, limit, first):
         texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
                      f"end {spaces[part.name]}\n\n")
     text, loops = data(main, limit, initcode, specs)
+    if main.version:
+        return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+{"".join(texts)}core_version version := source
+{text}
+core_replaceable verified : source version package code creation
+core_report verified
+end Certificate
+"""
     names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
@@ -412,8 +430,11 @@ def member(source, package):
     # Wallets read this file, and the theorem does not mention it.
     if (package / "abi.json").read_bytes() != interface(source).encode():
         raise Rejected("bytes", "abi.json is not the interface of the source")
-    spec = json.loads(specification(source.resolve()))
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec))
+    version = json.loads(specification(source.resolve(), "--version"))
+    spec, number = version["host"], version["number"] if version["upgradeable"] else 0
+    if number and len(runtime) < upgrade.BEGIN:
+        raise Rejected("bytes", "the code is shorter than its prologue")
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number)
 
 
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
@@ -458,7 +479,7 @@ def verify(source, package, limit, callees=(), first=False):
 
 
 def build(source, package, limit, callees=(), first=False, runs=None, address=None):
-    from backend.core import codegen, ir, placement, upgrade
+    from backend.core import codegen, ir, placement
     if package.exists():
         raise FileExistsError(f"{package} exists")
     version = json.loads(specification(source.resolve(), "--version"))
