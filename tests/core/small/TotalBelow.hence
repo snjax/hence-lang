@@ -1,0 +1,12 @@
+// OPEN
+// Lower a total through its invariant. LowerTotal.hence says the same with `total -= points`.
+contract TotalBelow {
+  entity Member(owner: address) { points: UInt }
+  state total: UInt
+  invariant sum(Member.points) = total
+  invariant total <= 10^30
+  external spend(points: UInt) {
+    Member(caller).points -= points
+    total = ?
+  }
+}

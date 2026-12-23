@@ -445,8 +445,7 @@
         },
         {
           "source": "examples/core/external/TrustingShop.hence",
-          "premises": [{"endpoint": "Source", "assumption": "PositivePrice"}],
-          "relies": "The price is not zero",
+          "premises": [{"assumption": "PositivePrice", "method": "price()", "condition": "0 < price()"}],
           "methods": {
             "constructor": [],
             "ticketsOf(address)": ["reentry"],
@@ -461,7 +460,8 @@
           "edits": [
             {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require paid == count * price\n", "require paid == count * price && count != 7\n"]},
             {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(caller, count, paid)", "emit Sold(caller, paid, count)"]},
-            {"name": "use the price without the assumption", "expect": "refused", "replace": [" assumed PositivePrice", ""]}
+            {"name": "use the price without the assumption", "expect": "refused", "replace": [" assumed PositivePrice", ""]},
+            {"name": "accept a price of zero", "expect": "refused", "replace": ["price() > 0", "price() >= 0"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         },
@@ -514,6 +514,7 @@
       "cases": [
         {
           "source": "examples/core/Pot.hence",
+          "variants": [{"library": "0x1111111111111111111111111111111111111111"}],
           "methods": {
             "constructor": [],
             "add(uint256,uint256)": ["require", "static-write"],
@@ -718,6 +719,7 @@
       "cases": [
         {
           "source": "examples/auto/ShareLedger.hence",
+          "variants": [{"runs": 1}, {"runs": 100000}],
           "methods": {
             "constructor": [],
             "mint(uint256,uint256)": ["require", "no-solution", "static-write"],
