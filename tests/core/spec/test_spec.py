@@ -47,6 +47,9 @@ REJECTED = [
     ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
     ("state x: UInt external f() { pay 1 }", "expected of"),
     ("abi { view n }", "unknown name n"),
+    ("external f(n: UInt) { require n == 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 }", "cannot be compared"),
+    ("external f(n: UInt) { require caller == 0x70997970c51812dc3a010c7d01b50e0d17dc79 }", "cannot be compared"),
+    ("const rate = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 external f(n: UInt) = n * rate", "needs numbers"),
     ("interface I { ping(): bool? }", "expected"),
     ("event E() abi { view E }", "unknown name E"),
     ("state n: UInt external n() = 1 abi { view n }", "method n() is declared twice"),
@@ -92,6 +95,9 @@ SAME = [
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
     ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
      "contract C { state o: address state n: UInt external payable f() { require msg.sender == o && block.timestamp > 5 n = msg.value } }"),
+    # Forty hexadecimal digits are an address, other lengths are a number.
+    ("contract C { entity U(o: address) { x: UInt } const a = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 const n = 0x10 external f() { U(a).x = n } }",
+     "contract C { entity U(o: address) { x: UInt } external f() { U(0x70997970c51812dc3a010c7d01b50e0d17dc79c8).x = 16 } }"),
     # The three words stay free for other names, which come first.
     ("contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }",
      "contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }"),
@@ -133,6 +139,8 @@ EXPLAINED = [
      "external view f(a: UInt, b: UInt) { let n = area(a, b) return n }", ["n does not fit uint256 in result"], []),
     ("external view f(a: UInt, b: UInt) { require b <= a return a - b }", ["a < b"], ["undefined"]),
     ("external view f(a: UInt, b: UInt) { return if b < a then a - b else 0 }", [], ["undefined"]),
+    ("const owner = 0x00997970c51812dc3a010c7d01b50e0d17dc79c8 external f() { require caller == owner }",
+     ["msg.sender != 0x00997970c51812dc3a010c7d01b50e0d17dc79c8"], []),
     ("external view f(a: UInt, b: UInt) { return a - b }", ["a < b, so the difference is undefined"], []),
     ("external view f(a: UInt, b: UInt) { require b > 0 return a / b + a / 2 }", [], ["undefined"]),
     ("external view f(a: UInt, b: UInt) { return a / b }", ["b == 0, so the quotient is undefined"], []),

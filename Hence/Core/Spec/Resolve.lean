@@ -259,6 +259,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     if let some p ← g.place sc n t then return ← g.load p
     match t with
     | .num k => return value .nat (.lit k)
+    | .address k => return value .address (.lit k)
     | .text s => return value (.text s.length) (.lit (pack (s.toList.map Char.toNat)))
     | .name "true" => return value .bool (.lit 1)
     | .name "false" => return value .bool (.lit 0)
@@ -462,7 +463,7 @@ private def mentions (x : String) : Nat → Term → Bool
     | .invoke t _ as => mentions x n t || as.any (mentions x n)
     | .not a | .over _ _ _ a => mentions x n a
     | .ite a b c => mentions x n a || mentions x n b || mentions x n c
-    | .num _ | .text _ => false
+    | .num _ | .address _ | .text _ => false
 
 /-- Enter a block. Its conditions on final values have to select an unknown of the same block. -/
 def Mode.enter (m : Mode) (body : List Stmt) : M Mode := do

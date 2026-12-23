@@ -337,6 +337,8 @@ private def number (n : Nat) : String :=
   if n ≥ 10^6 && 10^ten == n then s!"10^{ten}"
   else if n ≥ 2^64 && 2^n.log2 == n then s!"2^{n.log2}"
   else if n ≥ 2^64 && 2^(n+1).log2 == n+1 then s!"2^{(n+1).log2} - 1"
+  -- Most likely an address.
+  else if n.log2 / 10 == 15 then s!"0x{String.ofList ((Nat.toDigits 16 (2^160 + n)).drop 1)}"
   else toString n
 
 private def paren (outer inner : Nat) (s : String) : String := if inner < outer then s!"({s})" else s
