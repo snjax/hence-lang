@@ -18,10 +18,16 @@ def orders : Layout where
 theorem token_ok : token.WellFormed := by decide
 theorem orders_ok : orders.WellFormed := by decide
 
+/-- The address bank may start at zero with the scalars above it, and a
+    hashed family may use tag zero. -/
+example : Layout.WellFormed
+    {entries := [.direct [0] 160,.scalar [2^160,2^160+1],.hashed 0 [32,32] 1]} := by decide
+
 /- Overlapping banks, a bank in the hashed region, a repeated tag and a
    record wider than `fieldBits` are all rejected. -/
 example : ¬ Layout.WellFormed {entries := [.scalar [2^160],.direct [2^160] 160]} := by decide
 example : ¬ Layout.WellFormed {entries := [.direct [2^161] 160]} := by decide
+example : ¬ Layout.WellFormed {entries := [.direct [0] 160,.scalar [0]]} := by decide
 example : ¬ Layout.WellFormed {entries := [.hashed 1 [32] 1,.hashed 1 [32,32] 1]} := by decide
 example : ¬ Layout.WellFormed {entries := [.hashed 1 [32] 2]} := by decide
 
