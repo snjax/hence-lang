@@ -683,8 +683,7 @@
       ],
       "missing": {
         "core-checker": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves all three packages, and every control is rejected",
-          "A theorem that carries Spec.Fulfils to the histories of a verified package"
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves the properties for the bytes of a package, and every control is rejected"
         ]
       },
       "cases": [
