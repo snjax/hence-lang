@@ -69,7 +69,6 @@ private theorem front (w v n : Nat) (rest : Bytes) :
   have := List.drop_left (l₁ := write w v) (l₂ := rest)
   rwa [write_length] at this
 
-/-- Encoded values come back. -/
 set_option exponentiation.threshold 600 in
 private theorem halves {v : Nat} (h : v < 2^512) :
     v / 256^32 % 256^32 * modulus + v % 256^32 = v := by
@@ -80,6 +79,7 @@ private theorem halves {v : Nat} (h : v < 2^512) :
   rw [e,Nat.mod_eq_of_lt low]
   exact Nat.div_add_mod' v modulus
 
+/-- Encoded values come back. -/
 theorem values_encoded (ss : List Slot) (vs : List Nat) (rest : Bytes)
     (ok : ∀ s ∈ ss, fits s.wire = true) (len : ss.length = vs.length)
     (h : ((ss.zip vs).all fun (s,n) => s.accepts n) = true) :
@@ -138,12 +138,13 @@ def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (ar
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       r.state = post σ rows Spec.State.empty
 
-def Founding (P : Package) (init : Bytes) (l : Leaf) (L : Lowered) : Prop :=
+/-- `n` is the length of the initcode without arguments. -/
+def Founding (P : Package) (n : Nat) (l : Leaf) (L : Lowered) : Prop :=
   ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
     σ.frame.readOnly = false →
-    (σ.buf .code).length = init.length + 32 * Abi.words P.spec.creation.inputs →
-    Spec.accepts P.spec.creation.inputs (supplied P init.length σ) = true →
-    l.Founds P L.writes σ (supplied P init.length σ)
+    (σ.buf .code).length = n + 32 * Abi.words P.spec.creation.inputs →
+    Spec.accepts P.spec.creation.inputs (supplied P n σ) = true →
+    l.Founds P L.writes σ (supplied P n σ)
 
 /-- The leaf returns the runtime, which stands inside the initcode. -/
 def Leaf.carries (P : Package) (init : Bytes) (l : Leaf) : Bool :=
@@ -156,8 +157,8 @@ end Exec
 
 open Exec in
 /-- Everything about a creation that is computed. -/
-def Package.checkInit (P : Package) (init : Bytes) (need fuel : Nat) (part : Part) : Bool :=
-  P.sane && (Spec.flat P.spec.creation.inputs).all (Abi.fits ·.wire) &&
+def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : Part) : Bool :=
+  decide (init.length = n) && P.sane && (Spec.flat P.spec.creation.inputs).all (Abi.fits ·.wire) &&
   decide (init.length + 32 * Abi.words P.spec.creation.inputs ≤ 49152) &&
   EVM.Deployment.validCode P.runtime &&
   (match exec (Code.ofBytes init) fuel {} with
@@ -235,11 +236,11 @@ theorem Leaf.Presumes.returns (h : l.Presumes P init σ o) (ok : l.carries P ini
 end Exec
 
 open Exec in
-theorem Package.checkInit_sound {P : Package} {init : Bytes} {need fuel : Nat} {part : Part}
-    (ok : P.checkInit init need fuel part = true)
-    (all : ∀ y ∈ part, Founding P init y.1 y.2) : P.Built init need := by
+theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat} {part : Part}
+    (ok : P.checkInit init n need fuel part = true)
+    (all : ∀ y ∈ part, Founding P n y.1 y.2) : P.Built init need := by
   simp only [checkInit,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨⟨sane,fits⟩,size⟩,deposit⟩,run⟩,each⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨rfl,sane⟩,fits⟩,size⟩,deposit⟩,run⟩,each⟩ := ok
   refine ⟨size,deposit,?_⟩
   split at run
   · next ls eq =>
