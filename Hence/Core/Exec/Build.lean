@@ -140,6 +140,7 @@ def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
     σ.frame.readOnly = false →
     (σ.buf .code).length = n + 32 * Abi.words P.spec.creation.inputs →
     Spec.accepts P.spec.creation.inputs (supplied P n σ) = true →
+    P.Ticks σ.base.ledger.state.timestamp.val →
     l.Founds P L.writes σ (supplied P n σ)
 
 /-- The leaf returns the runtime, which stands inside the initcode. -/
@@ -265,7 +266,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     have ⟨eqs,_,stand⟩ := lower_holds sane h.placed (fun e m => by rw [none_] at m; contradiction) lk
     have args := h.supplied wire fits
     have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
-      (by rw [h.code]; exact Package.initcode_length wire h.args) (by rw [args]; exact h.args)
+      (by rw [h.code]; exact Package.initcode_length wire h.args) (by rw [args]; exact h.args) h.tick
     rw [args] at ask
     unfold Leaf.Founds at ask
     unfold Leaf.Begins

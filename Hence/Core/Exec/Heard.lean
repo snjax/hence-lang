@@ -191,6 +191,8 @@ structure _root_.Hence.Core.Package.Free (P : Package) (doors : List Nat) (σ : 
   /-- A history that rests reaches only states within the limits. Nothing is claimed for an entry while
   a call of the contract leaves methods open. -/
   limits : (∀ g, P.guard = some g → σ.tstore 0 g = 0) → ∀ l ∈ P.limits, l.Holds s
+  /-- The block time is one that the package is certified for. -/
+  tick : P.Ticks σ.base.ledger.state.timestamp.val
 
 /-- A way that is open only while the contract rests. -/
 theorem _root_.Hence.Core.Package.Free.rests {P : Package} {doors : List Nat} {σ : Val} {s : Spec.State}
@@ -228,7 +230,7 @@ theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (any : P
     (first : l.state.epoch = 0) : l.Good P := by
   intro H σ s h
   have quiet : l.heard σ = [] := by unfold Leaf.heard Leaf.calls; rw [alone]; rfl
-  have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun _ l m => by rw [any] at m; cases m⟩ (by rw [alone]; exact trivial)
+  have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun _ l m => (by rw [any] at m; cases m),h.tick⟩ (by rw [alone]; exact trivial)
     (by rw [quiet]; exact .nil _)
   have none_ : l.calls = [] := by unfold Leaf.calls; rw [alone]; rfl
   unfold Leaf.Obeys Package.entered at this

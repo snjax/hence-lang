@@ -59,6 +59,9 @@ instance : Decidable P.Unaided := inferInstanceAs (Decidable (_ ∧ _))
 /-- The block times the package is certified for. -/
 def Ticks (now : Nat) : Prop := ∀ n, P.clock = some n → now < 2^n
 
+theorem Ticks.below {P : Package} {now n m : Nat} (h : P.Ticks now) (clock : P.clock = some n) (value : 2^n = m) :
+    now < m := value ▸ h n clock
+
 /-- The word a logical state prescribes for a storage cell. -/
 def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
   match P.places.find? (fun p => p.2.entry = c.entry ∧ p.2.field = c.field) with
