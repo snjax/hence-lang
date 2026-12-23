@@ -600,8 +600,10 @@ private partial def search (g : MVarId) : TacticM Unit := do
   let mut ended : Array Nat := #[]
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
-  let plan := if optimum then [(4,[0,1,200])] else [(24,[0,40,200,1]),(10,[40,200,1,0]),(4,[40,200,0])]
-  for (part,selections) in plan do
+  let plan := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
+    else [(24,false,[0,40,200,1]),(10,false,[40,200,1,0]),(4,true,[40,200,0])]
+  let complete := (← Core.Tactic.Undecided.list).isEmpty
+  for (part,again,selections) in plan do
     let mut before := 0
     for selection in selections do
       if ended.contains selection then continue
@@ -616,7 +618,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
         before := dropped
         small := g'
       let run := withTheReader Core.Context ({· with maxHeartbeats := effort/part}) <| withCurrHeartbeats do
-        Core.Tactic.closes small
+        Core.Tactic.closes small (again := again)
       let out ← IO.mkRef false
       let start ← IO.monoMsNow
       let done ← tryCatchRuntimeEx run fun e => do
@@ -630,7 +632,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
       if done then return
       saved.restore
       -- a complete search finds nothing new the second time
-      unless ← out.get do ended := ended.push selection
+      unless ← out.get do if again || complete then ended := ended.push selection
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
@@ -1181,7 +1183,8 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
 
 /-- Whether the specification has spoken about everything that the newest test of
 the code depends on and that it is going to speak about. Before that the test
-cannot contradict it. -/
+cannot contradict it. A number that a solver has found is such a thing while the
+specification still has a choice to make and does not name it. -/
 private def heard (g : MVarId) : MetaM Bool := g.withContext do
   let rest ← numbers (← instantiateMVars (← g.getType))
   let mut tests := #[]
@@ -1200,12 +1203,16 @@ private def heard (g : MVarId) : MetaM Bool := g.withContext do
       else if b.isFVar && !b.occurs a then defs := defs.push (b,← numbers a)
     -- linear arithmetic has tried what is said about one number, unless it has to split
     if !tests.isEmpty && (cases || xs.size > 1) then later := later ++ xs
+  let goal ← instantiateMVars (← g.getType)
+  let ahead ← if (goal.find? (·.isConstOf ``Spec.choice)).isNone then pure #[] else
+    (·.filter fun x => !x.occurs goal) <$> solutions g goal true
   let mut todo := tests.toList
   let mut done := #[]
   repeat
     let x :: rest := todo | break
     todo := rest
     if done.contains x then continue
+    if ahead.contains x then return false
     done := done.push x
     match defs.find? (·.1 == x) with
     | some (_,ys) => todo := ys.toList ++ todo
@@ -1225,7 +1232,7 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   let count := (← facts near).length
   if count ≤ seen || (← near.getType).isConstOf ``False then
     saved.restore; return (false,seen)
-  if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2) then return (true,count)
+  if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2 (again := false)) then return (true,count)
   saved.restore; return (false,count)
 
 /-- Two fixed answers that differ. -/
@@ -1642,6 +1649,7 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
 solver or with many operations: a goal about a short one learns what it needs faster than this step. A
 path that is too long for it stays as it is. -/
 private def condensed (g : MVarId) : TacticM (Option MVarId) := do
+  Core.Tactic.Undecided.replace {}
   let facts ← g.withContext factsOf
   let operations := facts.filter fun (_,t) => (Core.Tactic.eq? t).any fun (a,b) => a.isFVar && !b.isFVar
   unless operations.size > 32 || facts.any (·.2.isAppOf ``Math.Top) do return some g

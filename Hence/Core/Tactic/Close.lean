@@ -339,7 +339,8 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   set {s.withoutProofs with facts := s.facts.filter (· != f)}
   rebuild
   let a ← k
-  set s
+  let failed := (← get).failed
+  set {s with failed}
   return a
 
 /-- An integer combination: atoms with their factors, and the constant. -/

@@ -109,6 +109,7 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← partsLe a b then return some p
   let goal := mkNatLE a b
   if let some r := (← get).asked[goal]? then return r
+  if (← get).undecided.contains goal then return none
   let route ← IO.mkRef "start"
   Verify.stageOf (do return m!"compare, {← route.get}: {← Verify.brief goal}") <| do
   let models := (← get).models.size
@@ -150,7 +151,7 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   note goal r
 where
   note (goal : Expr) (r : Option Expr) : M (Option Expr) := do
-    modify fun s => {s with asked := s.asked.insert goal r}
+    modify fun s => {s with asked := s.asked.insert goal r, failed := if r.isNone then s.failed.insert goal else s.failed}
     return r
 
 end Hence.Core.Tactic

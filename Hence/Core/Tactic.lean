@@ -23,10 +23,11 @@ private def values (e : Refute.Example) : MetaM MessageData := do
   return m!"{MessageData.joinSep list ", "}{note}"
 
 /-- Whether a proof of `g` is found. On failure the state is unchanged and nothing says why: a selection
-of the facts may well have a counterexample that the others exclude, so none is searched for. -/
-def closes (g : MVarId) (splits : Nat := 4) : MetaM Bool := do
+of the facts may well have a counterexample that the others exclude, so none is searched for. `again` as
+for `prove`. -/
+def closes (g : MVarId) (splits : Nat := 4) (again := true) : MetaM Bool := do
   let saved ← saveState
-  let done ← try pure (← prove g splits).isNone catch e => do
+  let done ← try pure (← prove g splits again).isNone catch e => do
     if e.isInterrupt then throw e
     pure false
   unless done do saved.restore

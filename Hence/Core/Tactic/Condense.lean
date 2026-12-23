@@ -141,6 +141,8 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     new := definitions.reverse ++ new
     if new.isEmpty then return some #[]
     -- a number that a fact introduces exists only here
+    let s ← get
+    Undecided.replace (s.failed.filter fun q => (s.asked[q]?.join).isNone)
     if new.any fun (_,p,_) => (variables p).any (!outer.contains ·) then throwError "a fact about a new number"
     let (all,proof) := new.pop.foldr (init := (new.back!.2.1,new.back!.2.2)) fun (_,p,h) (q,k) =>
       (mkAnd p q,mkApp4 (mkConst ``And.intro) p q h k)

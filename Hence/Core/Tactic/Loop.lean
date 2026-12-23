@@ -377,9 +377,11 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
     if keep then some (p,h) else none
   return if out.size + 8 ≤ hyps.size then some out else none
 
-/-- Proves the goal from the local context, or returns what stays open. -/
-def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
+/-- Proves the goal from the local context, or returns what stays open. Unless `again`, it does not ask
+what the path could not decide. -/
+def prove (g : MVarId) (splits : Nat := 3) (again := true) : MetaM (Option Open) :=
   withOptions (exponentiation.threshold.set · 4096) do
+  let undecided ← if again then pure {} else Undecided.list
   let g ← Verify.stage "joinWords" <| joinWords g
   g.withContext do
     let mut hyps := #[]
@@ -398,8 +400,8 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
       let before ← Meta.saveState
       -- Two thirds of the effort, so that something is left for the whole context.
       let most := (← readThe Core.Context).maxHeartbeats / 1000
-      if let some none ← limited (if most = 0 then 1000000 else most*2/3) ((run part).run' {}) then return none
+      if let some none ← limited (if most = 0 then 1000000 else most*2/3) ((run part).run' {undecided}) then return none
       before.restore
-    (run hyps).run' {}
+    (run hyps).run' {undecided}
 
 end Hence.Core.Tactic

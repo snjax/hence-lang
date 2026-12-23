@@ -1,3 +1,4 @@
+import Hence.Core.Tactic.Undecided
 import Hence.Core.Tactic.Model
 import Hence.Core.Tactic.Solver
 
@@ -58,6 +59,10 @@ structure State where
   inside : Bool := false
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
+  /-- Comparisons that this attempt passes over, since the path could not decide them. -/
+  undecided : Std.HashSet Expr := {}
+  /-- Comparisons without an answer so far, also those asked without one of the facts. -/
+  failed : Std.HashSet Expr := {}
 
 abbrev M := StateRefT State MetaM
 

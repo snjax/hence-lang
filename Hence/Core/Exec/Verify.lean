@@ -344,7 +344,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
           try
             let some run := goal (tag "leaf") (tag "tables") l
               | throwError "the code does not refuse a call that selects no method"
-            budget <| solve (tag "path") (← condition leaf (← mkAppM ``Option.some #[tables])) run
+            stage "path" <| budget <| solve (tag "path") (← condition leaf (← mkAppM ``Option.some #[tables])) run
             out := {decls := ← proof}
           catch e =>
             setEnv base
