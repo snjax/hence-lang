@@ -263,6 +263,7 @@ class Path:
         self.versions = dict(parent.versions) if parent else {} # tables written so far
         self.line = parent.line if parent else 0
         self.dead = parent.dead if parent else False
+        self.asking = set()     # terms whose bounds wait for an answer of `leq`
 
     # Bounds
     def hi(self, t):
@@ -270,6 +271,16 @@ class Path:
 
     def lo(self, t):
         return self.bounds(t)[0]
+
+    def under(self, t, a, b):
+        """a <= b, asked for the bounds of t. If the answer needs these bounds itself, then it is not known."""
+        if t.id in self.asking:
+            return False
+        self.asking.add(t.id)
+        try:
+            return self.leq(a, b, 2)
+        finally:
+            self.asking.discard(t.id)
 
     def bounds(self, t, memo=None):
         memo = {} if memo is None else memo
@@ -321,7 +332,7 @@ class Path:
                 if share.op == "div" and share.args[0].op == "mul":
                     # x - (x - c)*u/v is at least c if u <= v: a value on its way from x down to c.
                     for d, u in (share.args[0].args, share.args[0].args[::-1]):
-                        if d.op == "sub" and d.args[0] is a[0] and self.leq(u, share.args[1], 2):
+                        if d.op == "sub" and d.args[0] is a[0] and self.under(t, u, share.args[1]):
                             lo = max(lo, min(xl, b(d.args[1])[0]))
             elif op == "div":
                 lo, hi = xl//max(yh, 1), xh//max(yl, 1)
@@ -330,7 +341,7 @@ class Path:
                     top = top.args[0]
                 if top.op == "mul" and hi > b(top.args[0])[1]:
                     for u, v in (top.args, top.args[::-1]):
-                        if self.leq(u, a[1], 2):
+                        if self.under(t, u, a[1]):
                             hi = min(hi, b(v)[1])
             elif op == "mod":
                 hi = min(xh, max(yh-1, 0))
