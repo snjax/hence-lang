@@ -774,6 +774,7 @@ def choose(gen, p, st, choice, test, ceiling=None):
     inner = st.copy()
     inner.env.append(n)
     t, obls = gen.expr(p, inner, test)
+    p.refine(t)
     return solve(gen, p, choice, [*needs(obls, n), *conjuncts(p.simplify(t))], n, ceiling)
 
 
