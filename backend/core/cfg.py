@@ -38,6 +38,7 @@ class Block:
 FAIL = "fail"
 IMPURE = {"load", "store", "log", "call", "staticcall", "create", "balance", "selfbalance",
           "extcodesize", "returndatasize", "perform"}
+ACTS = {"store", "log", "call", "staticcall", "create", "perform"}      # what a path leaves behind for good
 RET = "$ret"            # the return address of a shared function
 SWAPPED = {"lt": "gt", "gt": "lt", "slt": "sgt", "sgt": "slt"}
 
@@ -476,6 +477,56 @@ class Graph:
                 inside.add(b)
                 todo += preds[b]
         return inside
+
+    def shared(self):
+        """Places where paths meet and can go on as one: block -> (where they part, the blocks between, the last ones).
+
+        Only loop heads for now. The invariant says all that is known there. A path that calls, writes or logs
+        on its way leaves another state behind, so such paths stay apart.
+        """
+        order = self.order()
+        at = {b: k for k, b in enumerate(order)}
+        came = {b: [] for b in order}
+        for b in order:
+            for t in self.targets(self.blocks[b]):
+                if at[t] > at[b]:
+                    came[t].append(b)
+        above = {}
+        for b in order:
+            ways = [p for p in came[b] if p in above or p == self.entry]
+            if b == self.entry or not ways:
+                continue
+            d = ways[0]
+            for p in ways[1:]:
+                while d != p:
+                    while at[d] > at[p]:
+                        d = above[d]
+                    while at[p] > at[d]:
+                        p = above[p]
+            above[b] = d
+        out = {}
+        for head in order:
+            if self.blocks[head].loop is None:
+                continue
+            meet = head
+            while len(came[meet]) == 1 and self.blocks[came[meet][0]].term[0] == "jump" and not self.blocks[came[meet][0]].insts:
+                meet = came[meet][0]
+            if len(came[meet]) < 2:
+                continue
+            split, between, todo = above[meet], {meet} - {head}, list(came[meet])
+            while todo:
+                b = todo.pop()
+                if b != split and b not in between:
+                    between.add(b)
+                    todo += came[b]
+                    if self.blocks[b].loop is not None:
+                        todo += self.natural(b)
+            insts = [i for b in between for i in self.blocks[b].insts]
+            element = any(i.op in ("mload", "mstore") and not isinstance(i.args[0], int) for i in insts)
+            taken = any(split == x for x, _, _ in out.values())
+            if not (element or taken or any(i.op in ACTS for i in insts)):
+                out[head] = split, between, came[meet]
+        return out
 
     def tidy(self):
         """Merge blocks with one predecessor, forward copies, drop dead code and stores."""
