@@ -57,6 +57,14 @@ grep -q '"pool_runtime_bytes": 1871' stable.json
 hence prove "$pool" --no-round-trip --out Flow.lean | tee flow.log
 grep -q 'Hence.SourceClaim.noRoundTrip' flow.log
 grep -q 'TokenFlow.NoRoundTrip c' Flow.lean
+cp Flow.lean Flow.saved
+hence prove "$pool" --no-round-trip --out Flow.lean --check | tee flow-check.log
+grep -q 'Verified existing property proof with strict replay' flow-check.log
+cmp Flow.saved Flow.lean
+sed 's/fee \* 2500/fee * 2000/g' "$pool" > changed-fee.hence
+if hence prove changed-fee.hence --no-round-trip --out Flow.lean --check 2>error; then exit 1; fi
+grep -q 'proof differs' error
+cmp Flow.saved Flow.lean
 hence prove examples/fixed/Token.hence --conserves-supply --out Supply.lean | tee issuance.log
 grep -q "Hence.SourceClaim.issuedSupply" issuance.log
 test -s Supply.lean

@@ -57,7 +57,7 @@ def certificate(plan):
     return list(imports), "\n\n".join((header, *sections.values(), parser, claim(plan, False)))
 
 
-def check(folder, proof, roots):
+def check_lean(folder, proof, roots):
     with TemporaryDirectory(dir=lp.WORK) as tmp:
         path = Path(tmp).resolve() / "PoolProof.lean"
         path.write_text(proof)
@@ -66,27 +66,28 @@ def check(folder, proof, roots):
     return report
 
 
-def prove(source, out, package=None):
-    auto_trust.check_output(out, None)
+def prove(source, out, package=None, *, check=False):
+    output = auto_trust.ProofOutput(out, None, check, "property")
     plan = resolve(source)
     modules, proof = certificate(plan)
+    output.compare(proof)
     lp.run(lp.ROOT, "build", *modules)
     if package is None:
-        report = check(lp.ROOT, proof, ROOTS)
+        report = check_lean(lp.ROOT, proof, ROOTS)
     else:
         reports = []
 
         def transfer(folder):
             roots = (*ROOTS, "SourceClaim.lift", "SourceClaim.deployed")
-            reports.append(check(folder, claim(plan, True), roots))
+            reports.append(check_lean(folder, claim(plan, True), roots))
 
         pool_project.prove(plan, package.absolute(), check=True, after_replay=transfer)
         report, = reports
-        # An exported model file stays independently usable without the package.
+        # Replay the standalone model separately from the deployment lift.
         if out is not None:
-            check(lp.ROOT, proof, ROOTS)
+            check_lean(lp.ROOT, proof, ROOTS)
         print("Verified the aggregate bound on every interval of Exchange receipts under Stable.applicable.")
-    auto_trust.publish(out, proof, None)
+    output.finish(proof, None)
     print("Proved for the specified pool after seeding. Across any nonempty sequence of committed")
     print("swaps, traders in aggregate lose at least one base unit of some token.")
     print(report, end="")

@@ -38,9 +38,10 @@ Liquidity and Stable variants.
 pool=examples/pools/projects/FullStable.hence
 hence explain "$pool"
 hence prove "$pool" --no-round-trip --out .work/Claim.lean
+hence prove "$pool" --no-round-trip --out .work/Claim.lean --check
 hence build "$pool" .work/Pool
 hence verify "$pool" .work/Pool
-hence prove "$pool" --no-round-trip --package .work/Pool
+hence prove "$pool" --no-round-trip --out .work/Claim.lean --check --package .work/Pool
 ```
 
 The [round-trip property](../docs/no-arbitrage.md) requires a full Stable
@@ -48,8 +49,10 @@ contract. The proof binds its literal bytes to a parsed model and uses the
 three linked token addresses. By default the proof needs no bytecode.
 With `--package` the CLI also verifies the deployment and checks the bound
 on each interval of exchange receipts under `Stable.applicable`. An optional
-`--out` saves the standalone model proof in either case. Both paths check
-Lean proofs with the standard axiom policy and accept no solver assumptions.
+`--out` saves the standalone model proof in either case. Add `--check`
+to compare an existing file byte for byte with the proof reconstructed from
+the source. Only the reconstructed proof runs in Lean. Both paths use the
+standard axiom policy and accept no solver assumptions.
 
 For Stable, `build --call-weight swapCB=9 --call-weight swapCA=4` prioritizes
 the indicated [swap directions](../examples/pools/projects/Guide.md#optimizing-a-frequent-swap).

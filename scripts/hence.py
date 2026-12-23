@@ -716,7 +716,8 @@ def main():
                            "e.g. 'count()<=100' or 'quote(address,uint256)<=arg[1]'")
     prop.add_argument("--out", type=Path, help="save the Lean proof or select an existing proof for --check")
     prop.add_argument("--check", action="store_true",
-                      help="recheck the proof at --out without executing supplied Lean. Auto only, with "
+                      help="recheck the proof at --out without executing supplied Lean. Stable "
+                           "--no-round-trip or Auto with "
                            "--constant, --nondecreasing, --nonincreasing, --nondecreasing-ratio, "
                            "--conserves-supply, --property or --indexed-relation")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
@@ -1091,10 +1092,15 @@ def main():
                                               args.out, check=args.check, trust=args.trust)
             if args.capacity is not None:
                 raise ValueError("--capacity requires --indexed-relation")
+            if args.no_round_trip:
+                if args.assume or args.trust or args.engine != "auto":
+                    raise ValueError("--no-round-trip accepts only a pool source and optional --out, --check and --package")
+                import pool_property
+                return pool_property.prove(args.source.read_bytes(), args.out, args.package, check=args.check)
             if args.check and (args.engine != "auto" or not (order or args.nondecreasing_ratio or args.conserves_supply)):
                 raise ValueError("prove --check supports Auto --constant, --nondecreasing, "
                                  "--nonincreasing, --nondecreasing-ratio, --conserves-supply, --property "
-                                 "and --indexed-relation only")
+                                 "and --indexed-relation, or Stable --no-round-trip")
             if args.nondecreasing_ratio:
                 if args.assume or args.engine != "auto":
                     raise ValueError("--nondecreasing-ratio requires Auto without assumptions")
@@ -1107,11 +1113,6 @@ def main():
                 import book_property
                 return book_property.prove(args.source.read_bytes(), args.out, args.package, args.trust,
                                            check=args.check, requests=args.book_requests)
-            if args.no_round_trip:
-                if args.assume or args.trust or args.engine != "auto":
-                    raise ValueError("--no-round-trip accepts only a pool source and optional --out and --package")
-                import pool_property
-                return pool_property.prove(args.source.read_bytes(), args.out, args.package)
             if args.relation is not None:
                 if args.package or args.assume or args.engine != "auto":
                     raise ValueError("--relation uses the local Lean model alone, without --package, --assume or --engine fixed")

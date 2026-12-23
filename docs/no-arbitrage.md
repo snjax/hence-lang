@@ -27,11 +27,11 @@ to bytecode are separate claims checked by `hence verify`. See the
 ```sh
 pool=examples/pools/projects/FullStable.hence
 hence build "$pool" .work/Stable
-hence prove "$pool" --no-round-trip --package .work/Stable
+hence prove "$pool" --no-round-trip --out .work/Flow.lean --check --package .work/Stable
 ```
 
-The second command replays the supplied package against the approved
-source. It checks the same model theorem and projects any contiguous
+The second command compares the saved proof with the one reconstructed
+from the approved source. It checks the package independently and projects any contiguous
 interval of the deployment's receipts to committed model effects.
 `Hence.SourceClaim.deployed` applies the theorem to the exact native token
 amounts in those receipts. Empty intervals and reverted exchanges create

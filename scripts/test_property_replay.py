@@ -19,7 +19,7 @@ def exercise(base, linked):
     run(base, *cmd, *claim, "--check", success=False, contains="--check requires --out")
     run(base, *exact, success=False, contains="expected a regular file")
     for opts in (("--relation", "local"), ("--engine", "fixed", *claim),
-                 ("--engine", "fixed", "--conserves-supply"), ("--no-round-trip",)):
+                 ("--engine", "fixed", "--conserves-supply")):
         run(base, *cmd, *opts, *check, success=False, contains="supports Auto")
     assert not out.exists()
 
