@@ -276,6 +276,51 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
       return ← done new p
   return none
 
+/-- The same for parts with a common factor: `w*(T/m) + w*(A/m)*u` where `T` has the part `A%m*u`.
+The dividend `A` may be written in another way there, such as a product or its expansion. -/
+def rejoin (e : Expr) : M (Option Simp.Result) := do
+  let atoms ← Mono.atomsOf e
+  for H in atoms do
+    let some (T,m) := bin? H ``HDiv.hDiv | continue
+    let some M := lit? m | continue
+    if M = 0 then continue
+    for P in ← Mono.atomsOf T do
+      let some (A,k) := bin? P ``HMod.hMod | continue
+      unless k == m do continue
+      let Q := mkNatDiv A m
+      let mut e' := e
+      let mut start := none
+      unless atoms.contains Q do
+        for X in atoms do
+          if start.isSome || X == H then continue
+          let some (B,k) := bin? X ``HDiv.hDiv | continue
+          unless k == m do continue
+          let some h ← Mono.equal? B A | continue
+          e' := Mono.swap X Q e
+          let F := .lam `n (mkConst ``Nat) (Mono.swap X (mkNatDiv (.bvar 0) m) e) .default
+          start := some (← mkExpectedTypeHint (← mkCongrArg F h) (mkNatEq e e'))
+        if start.isNone then continue
+      let some u := (← Mono.cofactors T P)[0]? | continue
+      let r := if lit? u == some 1 then Q else mkNatMul u Q
+      for w in ← Mono.cofactors e' H do
+        let one := lit? w == some 1
+        let times (x : Expr) := if one then x else mkNatMul w x
+        let front := mkNatAdd H r
+        let some o ← Mono.minus? e' (times front) | continue
+        let rest (x : Expr) := if lit? o == some 0 then x else mkNatAdd x o
+        let F := .lam `n (mkConst ``Nat) (Mono.swap P (.bvar 0) T) .default
+        let whole := mkNatAdd P (mkNatMul m Q)
+        let some p ← Mono.equal? (mkNatAdd T (mkNatMul m r)) (Mono.swap P whole T) | continue
+        let new := mkNatDiv (Mono.swap P A T) m
+        let p ← mkExpectedTypeHint (C ``join #[m,T,r,A,F,C ``lit_lt #[L 0,m,yes],p]) (mkNatEq front new)
+        let some q ← Mono.equal? e' (rest (times front)) | continue
+        let G := .lam `n (mkConst ``Nat) (rest (times (.bvar 0))) .default
+        let r := rest (times new)
+        let mut p ← mkEqTrans q (← mkExpectedTypeHint (← mkCongrArg G p) (mkNatEq (rest (times front)) r))
+        if let some h := start then p ← mkEqTrans h p
+        return ← done r p
+  return none
+
 /-- `e < m`, also for a variable that is replaced by its definition everywhere else. -/
 def underCode (e m : Expr) : M (Option Expr) := do
   if let some (t,h) := (← get).defs[e]? then
@@ -334,6 +379,97 @@ def highRest? (S B m : Expr) : M (Option (Expr × Expr)) := do
     return some (mkNatDiv (mkNatMul c (mkNatMod R m)) m,C ``product_high #[m,N,B,c,R,C ``lit_lt #[L 0,m,yes],hN,hB])
   return none
 
+/-- `R` with `X = m*B + R` where `B` has quotients by `m`: each quotient `Y/m` stands for a part `Y`
+of `X`, and its remainder is a part of `R`. -/
+def upperParts (X B m : Expr) : M (Option (Expr × Expr)) := do
+  let (b,as) ← (Mono.reify B).run #[]
+  let quotient (i : Nat) : Option Expr := do
+    let (Y,k) ← bin? as[i]! ``HDiv.hDiv
+    guard (k == m)
+    return Y
+  let mut whole : Array Expr := #[]
+  let mut rest : Array Expr := #[]
+  let mut swaps : Array (Expr × Expr × Expr) := #[]
+  for (c,l) in b.norm do
+    let qs := l.filter fun i => (quotient i).isSome
+    match qs with
+    | [] => whole := whole.push (mkNatMul m (Mono.build as [(c,l)]))
+    | [i] =>
+      let some Y := quotient i | return none
+      let w := Mono.build as [(c,l.erase i)]
+      whole := whole.push (mkNatMul w Y)
+      rest := rest.push (mkNatMul w (mkNatMod Y m))
+      unless swaps.any (·.1 == Y) do
+        swaps := swaps.push (Y,mkNatAdd (mkNatMul m as[i]!) (mkNatMod Y m),
+          ← mkEqSymm (C ``Nat.div_add_mod #[Y,m]))
+    | _ => return none
+  if rest.isEmpty then return none
+  let some A ← Mono.minus? X (total whole) | return none
+  -- `X = Σ w*Y + A`, then every `Y` by its parts.
+  let some p ← Mono.equal? X (total (whole.push A)) | return none
+  let F ← withLocalDeclsD (swaps.map fun _ => (`y,fun _ => pure (mkConst ``Nat))) fun ys => do
+    let parts := whole.map fun t => match bin? t ``HMul.hMul with
+      | some (w,Y) => match swaps.findIdx? (·.1 == Y) with
+        | some i => mkNatMul w ys[i]!
+        | none => t
+      | none => t
+    mkLambdaFVars ys (total (parts.push A))
+  let mut q ← mkEqRefl F
+  for (_,_,h) in swaps do q ← mkCongr q h
+  let next := F.beta (swaps.map (·.2.1))
+  q ← mkExpectedTypeHint q (mkNatEq (total (whole.push A)) next)
+  let R := total (if lit? A == some 0 then rest else rest.push A)
+  let some r ← Mono.equal? next (mkNatAdd (mkNatMul m B) R) | return none
+  return some (R,← mkEqTrans p (← mkEqTrans q r))
+
+/-- `flag (X/m%m < B%m) + B/m` is `X/m²`: a carry and the part above it, also with a common factor. -/
+def rejoinCarry (e : Expr) : M (Option Simp.Result) := do
+  let atoms ← Mono.atomsOf e
+  for f in atoms do
+    let some (p,_) := flag? f | continue
+    let some (u,v) := rel? p ``LT.lt | continue
+    let (some (S,m),some (B,k)) := (bin? u ``HMod.hMod,bin? v ``HMod.hMod) | continue
+    let some (X,k') := bin? S ``HDiv.hDiv | continue
+    let some N := lit? m | continue
+    unless k == m && k' == m && 0 < N do continue
+    let (Q,h) := quotientOf B m
+    let mut e' := e
+    let mut start := h
+    let mut held := Q
+    unless atoms.contains Q do
+      let mut found := none
+      if h.isNone then
+        for Z in atoms do
+          let some (B',k) := bin? Z ``HDiv.hDiv | continue
+          if k == m && found.isNone then
+            if let some h ← Mono.equal? B' B then
+              let F := .lam `n (mkConst ``Nat) (mkNatDiv (.bvar 0) m) .default
+              found := some (Z,← mkExpectedTypeHint (← mkCongrArg F h) (mkNatEq Z Q))
+      let some (Z,h) := found | continue
+      held := Z
+      start := some h
+    if let some h := start then
+      let F := .lam `n (mkConst ``Nat) (Mono.swap held (.bvar 0) e) .default
+      e' := Mono.swap held (mkNatDiv B m) e
+      start := some (← mkExpectedTypeHint (← mkCongrArg F h) (mkNatEq e e'))
+    let front := mkNatAdd f (mkNatDiv B m)
+    for w in ← Mono.cofactors e' f do
+      let times (x : Expr) := if lit? w == some 1 then x else mkNatMul w x
+      let some o ← Mono.minus? e' (times front) | continue
+      let some (R,h) ← upperParts X B m | break
+      let K := L (N*N)
+      let some small ← under R K | break
+      let new := mkNatDiv X K
+      let p ← mkExpectedTypeHint (C ``carry_next #[m,K,X,B,R,C ``lit_lt #[L 0,m,yes],yes,h,small]) (mkNatEq front new)
+      let rest (x : Expr) := if lit? o == some 0 then x else mkNatAdd x o
+      let some q ← Mono.equal? e' (rest (times front)) | break
+      let G := .lam `n (mkConst ``Nat) (rest (times (.bvar 0))) .default
+      let r := rest (times new)
+      let mut p ← mkEqTrans q (← mkExpectedTypeHint (← mkCongrArg G p) (mkNatEq (rest (times front)) r))
+      if let some h := start then p ← mkEqTrans h p
+      return ← done r p
+  return none
+
 /-- The carry `flag (S%m < B)` of a sum in normal form: `B` is a part of the polynomial `S`. -/
 def carryOf (e u v : Expr) : M (Option Simp.Result) := do
   let some (S,m) := bin? u ``HMod.hMod | return none
@@ -342,6 +478,14 @@ def carryOf (e u v : Expr) : M (Option Simp.Result) := do
   let part := match bin? v ``HMod.hMod with
     | some (B,k) => if k == m then some B else none
     | none => none
+  if let some (X,k) := bin? S ``HDiv.hDiv then
+    if k == m && part.isNone then
+      if let some (R,h) ← upperParts X v m then
+        let K := L (N*N)
+        let some small ← under R K | return none
+        let some lt ← under v m | return none
+        let r := mkNatDiv X K
+        return ← done r (← mkExpectedTypeHint (C ``carry_last #[m,K,X,v,R,C ``lit_lt #[L 0,m,yes],yes,h,small,lt]) (mkNatEq e r))
   let some A ← Mono.minus? S (part.getD v) | do
     -- The sum is the high part of a longer number: the carry between the upper two of its three words.
     let some B := part | return none
@@ -427,7 +571,29 @@ partial def byParts (e : Expr) : M (Option Simp.Result) := do
       | 1 => C ``parts_le #[m,U,V,pos]
       | _ => C ``parts_eq #[m,U,V]
     return ← done (mk U V) pf
-  let (some (u,n),some (v,n')) := (bin? a ``HMod.hMod,bin? b ``HMod.hMod) | return none
+  let (some (u,n),some (v,n')) := (bin? a ``HMod.hMod,bin? b ``HMod.hMod) | do
+    -- One part has lost its reduction, because it is known to be a word.
+    let whole (x q n : Expr) : M (Option (Expr × Expr)) := do
+      unless x == q && (lit? n).any (0 < ·) do return none
+      let some lt ← under x n | return none
+      return some (mkNatMod x n,← mkEqSymm (C ``Nat.mod_eq_of_lt #[x,n,lt]))
+    let (a',b',ha,hb) ← match bin? a ``HMod.hMod, bin? b ``HMod.hMod with
+      | some (_,n), none =>
+        let some (b',h) ← whole b (mkNatDiv V m) n | return none
+        pure (a,b',← mkEqRefl a,h)
+      | none, some (_,n) =>
+        let some (a',h) ← whole a (mkNatDiv U m) n | return none
+        pure (a',b,h,← mkEqRefl b)
+      | _, _ => return none
+    let build (a b : Expr) : Expr :=
+      let rest := mkAnd (mkNatEq a b) low
+      if first.isSome then mkOr (mkNatLT a b) rest else rest
+    let F ← withLocalDeclsD #[(`a,fun _ => pure (mkConst ``Nat)),(`b,fun _ => pure (mkConst ``Nat))] fun xs =>
+      mkLambdaFVars xs (build xs[0]! xs[1]!)
+    let e' := build a' b'
+    let p ← mkExpectedTypeHint (← mkCongr (← mkCongrArg F ha) hb) (← mkEq e e')
+    let some r ← byParts e' | return none
+    return ← done r.expr (← mkEqTrans p (← r.getProof))
   let some N := lit? n | return none
   unless n == n' && u == mkNatDiv U m && v == mkNatDiv V m do return none
   let K := L (k*N)
@@ -437,6 +603,27 @@ partial def byParts (e : Expr) : M (Option Simp.Result) := do
     | _ => C ``middle_eq #[m,n,K,U,V,yes]
   done (mk (mkNatMod U K) (mkNatMod V K)) pf
 
+/-- The difference `e = (a+m-b)%m` of two words. -/
+def wordDifference (e a b m : Expr) : M (Option Simp.Result) := do
+  if let some r ← highHalf e then return r
+  let some lt ← under a m | return none
+  if let some r ← partDifference a b m then return r
+  -- The low word of a difference of longer numbers. It comes first: the rules for the other
+  -- words need the whole difference, also when the low words do not borrow.
+  if let some (A,k) := bin? a ``HMod.hMod then
+    if k == m then
+      if let some (B,k) := bin? b ``HMod.hMod then
+        if k == m then
+          if let some le ← proveLe B A then
+            return ← done (mkNatMod (mkNatSub A B) m) (C ``low_sub #[m,A,B,C ``lit_lt #[L 0,m,yes],le])
+      if let some small ← under b m then
+        if let some le ← proveLe b A then
+          return ← done (mkNatMod (mkNatSub A b) m) (C ``low_difference #[m,A,b,le,C ``Nat.le_of_lt #[b,m,small]])
+  if let some le ← proveLe b a then
+    notePositive a b
+    return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
+  return none
+
 /-- One rewriting step at the root of a term whose parts are already normal. -/
 def step (e : Expr) : M (Option Simp.Result) := do
   if e.hasLooseBVars then return none
@@ -445,7 +632,10 @@ def step (e : Expr) : M (Option Simp.Result) := do
       else done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e h)
   if let some (t,h) := (← get).defs[e]? then return ← done t h
   if e.isAppOfArity ``Or 2 || e.isAppOfArity ``And 2 then return ← byParts e
-  if (bin? e ``HAdd.hAdd).isSome then return ← recompose e
+  if (bin? e ``HAdd.hAdd).isSome then
+    if let some r ← recompose e then return r
+    if let some r ← rejoin e then return r
+    return ← rejoinCarry e
   if let some (p,_) := flag? e then
     if let some (k,x) := rel? p ``LE.le then
       if let some K := lit? k then
@@ -483,25 +673,13 @@ def step (e : Expr) : M (Option Simp.Result) := do
           if let some le ← proveLe b a then
             return ← done (mkNatSub a b) (C ``word_sub_from #[m,y,a,b,yes,le,C ``lit_lt #[a,m,yes]])
       if let some (a,w) := bin? y ``HAdd.hAdd then
-        if lit? w == some N then
-          if let some r ← highHalf e then return r
-          let some lt ← under a m | return none
-          if let some r ← partDifference a b m then return r
-          -- The low word of a difference of longer numbers. It comes first: the rules for the other
-          -- words need the whole difference, also when the low words do not borrow.
-          if let some (A,k) := bin? a ``HMod.hMod then
-            if k == m then
-              if let some (B,k) := bin? b ``HMod.hMod then
-                if k == m then
-                  if let some le ← proveLe B A then
-                    return ← done (mkNatMod (mkNatSub A B) m) (C ``low_sub #[m,A,B,C ``lit_lt #[L 0,m,yes],le])
-              if let some small ← under b m then
-                if let some le ← proveLe b A then
-                  return ← done (mkNatMod (mkNatSub A b) m) (C ``low_difference #[m,A,b,le,C ``Nat.le_of_lt #[b,m,small]])
-          if let some le ← proveLe b a then
-            notePositive a b
-            return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
-          return none
+        if lit? w == some N then return ← wordDifference e a b m
+        if lit? a == some N then
+          let e' := mkNatMod (mkNatSub (mkNatAdd w a) b) m
+          let some r ← wordDifference e' w b m | return none
+          let F := .lam `n (mkConst ``Nat) (mkNatMod (mkNatSub (.bvar 0) b) m) .default
+          let p ← mkExpectedTypeHint (← mkCongrArg F (C ``Nat.add_comm #[a,w])) (mkNatEq e e')
+          return ← done r.expr (← mkEqTrans p (← r.getProof))
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
     if let some (x',pf) ← borrowless m x then return ← done (mkNatMod x' m) pf
@@ -610,6 +788,10 @@ def step (e : Expr) : M (Option Simp.Result) := do
       if let some (x,y) := bin? b ``HSub.hSub then
         if let some p ← proveLt y x then
           return ← done (mkConst ``True) (mkApp2 (mkConst ``eq_true) e (C ``Nat.sub_pos_of_lt #[y,x,p]))
+    if let some (X,m) := bin? a ``HDiv.hDiv then
+      if (lit? m).any (0 < ·) && (lit? b).isNone then
+        if let some (R,h) ← upperParts X b m then
+          return ← done (mkConst ``False) (C ``no_carry #[m,X,b,R,C ``lit_lt #[L 0,m,yes],h])
     return ← overflow a b ``test_add ``test_add'
   if let some (a,b) := rel? e ``LE.le then
     if let some p ← proveLeCheap a b then

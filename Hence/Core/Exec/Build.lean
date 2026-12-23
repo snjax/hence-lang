@@ -15,12 +15,6 @@ namespace Abi
 open EVM
 open Spec (Wire Slot)
 
-/-- Every value of this wire type fits the words that carry it. -/
-def fits : Wire → Bool
-  | .uint bits | .int bits => bits ≤ 256
-  | .string => false
-  | _ => true
-
 /-- The first `n` pieces of `w` bytes. -/
 def split (w n : Nat) (data : Bytes) : List Nat :=
   (List.range n).map fun i => read w (data.drop (w*i))
@@ -139,9 +133,10 @@ def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (ar
       r.state = post σ rows Spec.State.empty
 
 /-- `n` is the length of the initcode without arguments. -/
-def Founding (P : Package) (n : Nat) (l : Leaf) : Option Lowered → Prop
-  | none => l.Void
-  | some L => ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
+def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
+  | .closed => False
+  | .void => l.Void
+  | .table L => ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
     σ.frame.readOnly = false →
     (σ.buf .code).length = n + 32 * Abi.words P.spec.creation.inputs →
     Spec.accepts P.spec.creation.inputs (supplied P n σ) = true →
@@ -165,9 +160,9 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
   (match exec (Code.ofBytes init) fuel {} with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
-  part.all fun (l,L?) => l.plain && decide (l.state.need ≤ need) &&
+  part.all fun (l,b) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&
     decide (l.state.cost + EVM.Deployment.deposit P.runtime ≤ need) &&
-    (match L? with | some L => l.lowers P L | none => true) &&
+    (match b with | .table L => l.lowers P L | .closed | .void => true) &&
     (l.kind != .returned || l.carries P init)
 
 namespace Exec
@@ -254,15 +249,20 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     refine ⟨fuel,_,eq,fun l m => ?_⟩
     obtain ⟨⟨l,L⟩,my,rfl⟩ := List.mem_map.mp m
     have here := List.all_eq_true.mp each _ my
-    simp only [Bool.and_eq_true,decide_eq_true_eq] at here
-    obtain ⟨⟨⟨⟨plain,cap⟩,price⟩,low⟩,out⟩ := here
+    simp only [Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.isEmpty_iff] at here
+    obtain ⟨⟨⟨⟨⟨plain,none_⟩,cap⟩,price⟩,low⟩,out⟩ := here
+    have once : l.loops = false := by unfold Leaf.loops; rw [none_.1]
+    have none_ : l.epochs = [] := by
+      unfold Leaf.epochs Leaf.past
+      rw [once,none_.1,none_.2]; rfl
     refine ⟨plain,cap,price,fun {H} σ o h => ?_⟩
     have cond := all _ my
     match L, low, cond with
-    | none, _, void => exact (void σ h.wf h.path).elim
-    | some L, low, cond =>
+    | .closed, _, no => exact no.elim
+    | .void, _, void => exact (void σ h.wf h.path).elim
+    | .table L, low, cond =>
     have lk := Leaf.lowers_is low
-    have ⟨eqs,stand⟩ := lower_holds sane h.placed lk
+    have ⟨eqs,_,stand⟩ := lower_holds sane h.placed (fun e m => by rw [none_] at m; contradiction) lk
     have args := h.supplied wire fits
     have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
       (by rw [h.code]; exact Package.initcode_length wire h.args) (by rw [args]; exact h.args)
@@ -279,6 +279,13 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
       have data := h.returns (by simpa [k] using out)
       refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
       rw [state]
+      have epoch : l.state.epoch = 0 := by
+        unfold Leaf.plain at plain
+        simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
+        exact plain.1.1
+      have stand := stand once
+      unfold Leaf.tables Val.tables at stand
+      rw [epoch,ite_eq_left rfl] at stand
       rwa [show σ.store 0 = fun _ => 0 from h.blank] at stand
   · cases run
 

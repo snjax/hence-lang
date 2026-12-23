@@ -162,7 +162,7 @@ def Val.land (ρ : Val) (b : Nat) (vars : List Site) (p : Process) : Val :=
 
 theorem Val.land_agree (ρ : Val) {b : Nat} (pos : 0 < b) (vars : List Site) (p : Process) :
     Agree b ρ (ρ.land b vars p) :=
-  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (by omega),fun _ _ => rfl⟩
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (by omega),fun _ _ => rfl,fun _ _ => rfl⟩
 
 theorem Val.WF.land [H : Hash] {ρ : Val} (h : ρ.WF) (b : Nat) (vars : List Site) (p : Process)
     (small : ∀ x ∈ p.cpu.stack, x < modulus) : (ρ.land b vars p).WF := by
@@ -400,7 +400,8 @@ structure Leaf where
   state : Sym
   kind : Kind
   data : Mem
-  /-- Such a path ends at the head of a loop and not with the frame. -/
+  /-- Such a path ends at the head of a loop, or at a call that leaves methods open,
+  and not with the frame. -/
   owed : Option Owed := none
   deriving Repr, DecidableEq
 
@@ -533,7 +534,8 @@ def slack (ρ : Val) : List Loop → Nat
   | h :: hs => h.rank ρ * h.cut.price + slack ρ hs
 
 theorem Agree.mono {m n : Nat} (h : Agree m ρ σ) (le : n ≤ m) (pos : 0 < n) : Agree n ρ σ :=
-  ⟨pos,h.frame,h.asked,fun i lt => h.world i (by omega),fun i lt => h.var i (by omega),fun i lt => h.reply i (by omega)⟩
+  ⟨pos,h.frame,h.asked,fun i lt => h.world i (by omega),fun i lt => h.var i (by omega),fun i lt => h.reply i (by omega),
+    fun i lt => h.state i (by omega)⟩
 
 theorem Loop.Made.words (m : h.Made l) : h.args.all (W.within h.head.vars) = true := by
   have w := m.within

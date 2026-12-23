@@ -90,10 +90,9 @@
       ],
       "missing": {
         "core-checker": [
-          "Prove the loops of the solvers from their bounds in the hints",
+          "Prove the loop that solves for the level (tests/core/small/LevelOfThree)",
           "Accept --callee and bind its address to its bytes",
-          "Reach a verdict. A trial was stopped after 300 seconds",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Reach a verdict. A trial was stopped after 300 seconds"
         ]
       },
       "cases": [
@@ -140,7 +139,7 @@
       "missing": {
         "core-checker": [
           "Everything that slice needs",
-          "Accept String[N] in arguments, results and storage (CurveLP)",
+          "Certify String[N] in the constructor, in arguments and in storage together with calls to other contracts (CurveLP). Texts in answers are done",
           "Reach a verdict. A trial was stopped after 300 seconds",
           "Accept --clock and print it in the report, also for histories. ThreePool stores now + 60 days"
         ]
@@ -266,14 +265,15 @@
         "The factory creates exchanges with the verified bytes, and trades between two exchanges are covered"
       ],
       "missing": {
+        "core-backend": [
+          "Give the answer of a call a place at the head of a later loop, or leave it out of the loop's invariant. The hint of getEthToTokenInputPrice names it as v49, and the engine stops with \"no place for v49\" (Exchange)"
+        ],
         "core-checker": [
-          "Certify receive() (Exchange)",
+          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)",
           "Accept --callee and bind its address to its bytes",
-          "Read the lock in a view that asks another contract (tests/core/small/AskPrice)",
           "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)",
           "Certify create of a verified package (Factory)",
-          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)"
         ]
       },
       "cases": [
@@ -385,7 +385,6 @@
       ],
       "missing": {
         "core-checker": [
-          "Certify a contract with calls. Every condition of OpenShop is proved, but the engine answers \"unsupported\"",
           "Use what an assumption says about an answer, and list it as the only premise (TrustingShop). One condition is open without it",
           "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop). One condition is open without them"
         ]
@@ -488,9 +487,8 @@
       ],
       "missing": {
         "core-checker": [
-          "Prove the loops of the solvers from their bounds in the hints (the square root of Pot). A trial was stopped after 300 seconds",
-          "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Prove the start of the loop for the square root of a sum (tests/core/small/RootOfSums). It is the only open condition of Pot",
+          "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report"
         ]
       },
       "cases": [
@@ -541,7 +539,7 @@
       "missing": {
         "core-checker": [
           "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Without a migration the engine already proves both versions, and every control is rejected"
+          "Leave \"no-solution\" out of the report for spend(uint256). The sum of the points falls, so it stays within the invariants. This was the only superfluous kind when both versions verified"
         ],
         "core-backend": [
           "Compile `upgradeable by` and `upgrade from`"
@@ -624,9 +622,7 @@
       ],
       "missing": {
         "core-checker": [
-          "Certify a call with an open window, for every sequence of permitted entries",
-          "Reach a verdict. A trial was stopped after 300 seconds",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Certify a call with an open window, for every sequence of permitted entries. In a trial of Lender eleven conditions stay open: three about borrow, eight about the lock"
         ],
         "core-release": [
           "Altered images that remove the lock, release it early or leave a view open, once the hints name its instructions"
@@ -638,7 +634,7 @@
           "methods": {
             "constructor": [],
             "deposit()": ["reentry", "require", "static-write"],
-            "withdraw(uint256)": ["debit", "external-call", "reentry", "static-write"],
+            "withdraw(uint256)": ["debit", "external-call", "reentry", "result-width", "static-write"],
             "borrow(address,uint256)": ["external-call", "reentry", "require", "static-write"],
             "repay()": ["reentry", "require", "static-write"],
             "owed()": ["reentry"],
@@ -648,7 +644,7 @@
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["deposit", "withdraw", "borrow"], "because": "The factor of the unknown is positive, and the new sum of the units determines the total"},
-            {"kind": "result-width", "methods": ["deposit", "withdraw", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and the payout is at most the assets"}
+            {"kind": "result-width", "methods": ["deposit", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and a deposit mints at most as many units as it pays"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the transferred ether and of the storage accesses that no implementation can avoid in some valid call",
@@ -663,6 +659,29 @@
             {"name": "accept a repayment of any size", "expect": "stale", "method": "repay()", "replace": ["paid == lent + toll", "paid >= lent + toll"]},
             {"name": "round a payout up", "expect": "stale", "method": "withdraw(uint256)", "replace": ["let payout = max ? { payout * (total + 1) <= units * (assets + 1) }", "let payout = min ? { payout * (total + 1) >= units * (assets + 1) }"]},
             {"name": "close the window for repayments", "expect": "stale", "method": "borrow(address,uint256)", "replace": ["during (repay, owed)", "during (owed)"]}
+          ],
+          "opcodes": [["SSTORE", "TSTORE"]]
+        },
+        {
+          "source": "tests/core/small/NestedOffer.hence",
+          "methods": {
+            "constructor": [],
+            "offer(address,uint256)": ["external-call", "reentry", "require", "static-write"],
+            "accept(address)": ["external-call", "reentry", "require", "static-write"],
+            "quote()": ["reentry"],
+            "soldFor()": ["reentry"],
+            "isOpen()": ["reentry"]
+          },
+          "gasFloor": {
+            "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
+            "offer(address,uint256)": 22100,
+            "accept(address)": 5000,
+            "quote()": 2100
+          },
+          "edits": [
+            {"name": "refuse to offer for 7", "expect": "undeclared", "method": "offer(address,uint256)", "replace": ["require 0 < amount &&", "require 0 < amount && amount != 7 &&"]},
+            {"name": "accept no offer during its announcement", "expect": "stale", "method": "offer(address,uint256)", "replace": ["during (accept, quote)", "during (quote)"]},
+            {"name": "keep the offer open", "expect": "stale", "method": "accept(address)", "replace": ["    open = 0\n    sold", "    sold"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }
@@ -726,11 +745,13 @@
         "core-storage": [
           "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,262 gas in the recorded calls because of it"
         ],
-        "core-checker": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves Allocation, and every control is rejected"
+        "core-backend": [
+          "Keep a field that only the constructor writes in the code. The market reads token and factory from storage, 2,100 gas for each cold read",
+          "Derive the width of a field from the invariants, so that fields share a slot. Packing changes no byte of 3pool or the market today",
+          "Find why the code of the market is three times as long as Solar's shortest"
         ],
-        "core-release": [
-          "Reference contracts and recorded calls of 3pool and Uniswap V1 with the rounding of the Core specifications"
+        "core-checker": [
+          "Verify the market and 3pool. Their packages are measured without a proof so far"
         ]
       },
       "cases": [

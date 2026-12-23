@@ -4,8 +4,9 @@ import Hence.Core.Sound.Runs
 
 `Open.Frames` speaks about paths with any fair answers, `Package.Frames` about
 runs of the machine. In worlds without oversized codes the first implies `acts`
-and `calls` of the second. `total` does not follow: it says what the frame was
-about to call when the machine gave up, and a path has no place for this. -/
+and `calls` of the second. `total` does not follow, and it need not: it says what
+the frame was about to call when the machine gave up on other code, and in an
+open world other code always gives an answer. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -156,13 +157,13 @@ theorem Frames.runs {P : Package} (cert : Frames P) [H : Hash] {asked : List Byt
     (Nat.le_refl _) ran known⟩
 
 /-- `Package.Frames.acts`. -/
-theorem Frames.old_acts {P : Package} (cert : Frames P) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
+theorem Frames.old_acts {P : Package} (cert : Frames P) (alone : P.peers = []) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
     {f : Frame} {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j)
     (ran : LocalCreate.run j f = some a) :
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ := by
   have ⟨entry,q,e,left,path,fair,act,same⟩ := cert.runs x sized ran
   rw [same]
-  exact cert.acts entry path fair act
+  exact cert.acts entry path fair (.alone alone) act
 
 /-- `Package.Frames.calls`. -/
 theorem Frames.old_calls {P : Package} (cert : Frames P) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
@@ -173,6 +174,7 @@ theorem Frames.old_calls {P : Package} (cert : Frames P) [H : Hash] {asked : Lis
   have ⟨entry,q,e,left,path,fair,_,_⟩ := cert.runs x sized ran
   refine ⟨cert.feeds entry path fair,fun v m t b e => ?_⟩
   have ⟨ws,r,front,sub,go⟩ := path.before m e
-  exact cert.calls entry front (fun u m => fair u (sub u m)) go
+  have ⟨routed,χ,at_,_⟩ := cert.calls entry front (fun u m => fair u (sub u m)) go
+  exact ⟨routed,χ,at_⟩
 
 end Hence.Core.Open

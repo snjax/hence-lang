@@ -1,5 +1,6 @@
-import Hence.Core.Exec.Package
+import Hence.Core.Exec.Lock
 import Hence.Core.Sound.Calls
+import Hence.Core.Sound.Says
 
 /-! What is to be shown about a path that calls other contracts. The calls that
 the code made must be the requests of the specification, in the same order, and
@@ -18,11 +19,26 @@ def logged (σ : Val) [Hash] (xs : List Sent) : List EVM.Storage.Log :=
 /-- A call as the caller knows it afterwards. -/
 structure Heard where
   asks : World.Kind × Nat × EVM.Bytes
-  /-- The word that CALL leaves on the stack. -/
+  /-- The word that CALL or CREATE leaves on the stack. -/
   ok : Nat
   /-- The length of the target's code after the call. -/
   code : Nat
   data : EVM.Bytes
+  /-- The methods that were open meanwhile, and the tables afterwards. -/
+  during : List String := []
+  state : Spec.State := fun _ _ => 0
+  /-- The package that a CREATE asks for. Then `asks` has the ether and the encoded arguments. -/
+  made : Option String := none
+
+/-- It carries this request. -/
+def Heard.Meets (x : Heard) : Spec.Request → Prop
+  | .create name inputs args value => x.made = some name ∧ x.asks = (.call value,0,Abi.encode inputs args)
+  | q => x.made = none ∧ Abi.sent q = some x.asks
+
+theorem Heard.meets {x : Heard} {q : Spec.Request} (made : x.made = none) (sends : Abi.sent q = some x.asks) : x.Meets q := by
+  cases q with
+  | create => cases sends
+  | call | send => exact ⟨made,sends⟩
 
 /-- What the specification makes of the answer. -/
 def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
@@ -30,29 +46,134 @@ def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
     if x.ok = 0 ∨ x.code = 0 ∧ (x.data = [] ∨ sig.outputs = []) then .failed
     else ((Abi.results sig.outputs x.data).map .returned).getD .failed
   | .send .. => if x.ok = 0 then .failed else .returned []
-  | .create .. => .failed
+  | .create .. => if x.ok = 0 then .failed else .returned [x.ok]
 
 def Sent.heard (σ : Val) [Hash] (x : Sent) : Heard :=
-  ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id⟩
+  ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id,x.during,σ.state x.id,x.made⟩
 
 /-- The calls of a path are the requests of a flow, in order. `g` is the rest
-of the flow after them. All methods are closed during each call, so the state
-that the specification continues with does not matter. -/
+of the flow after them. The same methods are open during each call, and the
+specification goes on with the tables that the call left behind. If nothing was
+open it ignores them. -/
 inductive Follows : Spec.Flow → List Heard → Spec.Flow → Prop
   | nil (g : Spec.Flow) : Follows g [] g
   | call {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} {x : Heard} {xs : List Heard}
-      {g : Spec.Flow} (s : Spec.State) (sends : Abi.sent q = some x.asks)
-      (tail : Follows (k s (x.reply q)) xs g) : Follows (.call q none k) (x :: xs) g
+      {g : Spec.Flow} (shut : x.during = []) (sends : x.Meets q)
+      (tail : Follows (k x.state (x.reply q)) xs g) : Follows (.call q none k) (x :: xs) g
+  | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow} {x : Heard}
+      {xs : List Heard} {g : Spec.Flow} (some_ : x.during ≠ []) (same : w.methods = x.during)
+      (sends : x.Meets q) (tail : Follows (k x.state (x.reply q)) xs g) :
+      Follows (.call q (some w) k) (x :: xs) g
+
+theorem Follows.unique {f g h : Spec.Flow} {xs : List Heard} (a : Follows f xs g) (b : Follows f xs h) : g = h := by
+  induction a with
+  | nil => cases b; rfl
+  | call _ _ _ ih => cases b with | call _ _ t => exact ih t
+  | window _ _ _ _ ih => cases b with | window _ _ _ t => exact ih t
+
+theorem Follows.append {f g h : Spec.Flow} {xs ys : List Heard} (a : Follows f xs g) (b : Follows g ys h) :
+    Follows f (xs ++ ys) h := by
+  induction a with
+  | nil => exact b
+  | call shut sends _ ih => exact .call shut sends (ih b)
+  | window some_ same sends _ ih => exact .window some_ same sends (ih b)
+
+/-- The specification leaves the same methods open during this call. -/
+def Heard.Under (x : Heard) : Option Spec.Window → Prop
+  | none => x.during = []
+  | some w => x.during ≠ [] ∧ w.methods = x.during
+
+/-- Along the flow, `says` is true of each answer, as the code sees them. -/
+def Sincere (says : Says) : Spec.Flow → List Heard → Prop
+  | .call q w k, x :: xs => x.Under w → x.Meets q → says q (x.reply q) ∧ Sincere says (k x.state (x.reply q)) xs
+  | _, _ => True
+
+theorem Sincere.nil {says : Says} (f : Spec.Flow) : Sincere says f [] := by cases f <;> trivial
+
+/-- What is known about the later answers, once the specification has come through the first ones. -/
+theorem Sincere.after {says : Says} {f g : Spec.Flow} {xs ys : List Heard} (to : Follows f xs g)
+    (h : Sincere says f (xs ++ ys)) : Sincere says g ys := by
+  induction to with
+  | nil => exact h
+  | call shut sends _ ih => exact ih (h shut sends).2
+  | window some_ same sends _ ih => exact ih (h ⟨some_,same⟩ sends).2
 
 /-- The calls of a leaf in order. -/
 def Leaf.calls (l : Leaf) : List Sent := l.state.sent.reverse
 
 def Leaf.heard (σ : Val) [Hash] (l : Leaf) : List Heard := l.calls.map (·.heard σ)
 
+/-- What an entry in the state `s` does by the specification. -/
+noncomputable def _root_.Hence.Core.Package.entered (P : Package) (σ : Val) (s : Spec.State) : Spec.Flow :=
+  P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data)
+
+/-- What is known after calls that left methods open: the tables make sense, and
+the specification came as far as this call. The newest call is the first. -/
+def Past (P : Package) [Hash] (σ : Val) (f : Spec.Flow) : List Sent → Prop
+  | [] => True
+  | x :: xs => Past P σ f xs ∧ (x.during ≠ [] →
+      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) ∧
+      Spec.Valid P.spec (σ.state x.id) ∧ ∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g)
+
+/-- The calls that are over, the newest first. A path that ends at a call that
+leaves methods open says nothing yet about this call. -/
+def Leaf.past (l : Leaf) : List Sent := match l.owed with | some .window => l.state.sent.tail | _ => l.state.sent
+
+/-- The calls up to the last one that left methods open. -/
+def Leaf.before (l : Leaf) : List Sent := (l.past.dropWhile (·.during.isEmpty)).reverse
+
+/-- The calls after that. -/
+def Leaf.since (l : Leaf) : List Sent := (l.past.takeWhile (·.during.isEmpty)).reverse
+
+theorem Leaf.past_split (l : Leaf) : l.past.reverse = l.before ++ l.since := by
+  unfold before since
+  rw [← List.reverse_append,List.takeWhile_append_dropWhile]
+
+/-- The path ends at the head of a loop. -/
+def Leaf.loops (l : Leaf) : Bool := match l.owed with | some (.start ..) | some (.round ..) => true | _ => false
+
+/-- The calls after which the tables made sense. Loops do not say so. -/
+def Leaf.epochs (l : Leaf) : List Nat := if l.loops then [] else (l.past.filter (!·.during.isEmpty)).map (·.id)
+
+theorem Past.came [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
+    ∃ g, Follows f ((xs.dropWhile (·.during.isEmpty)).reverse.map (·.heard σ)) g := by
+  induction xs with
+  | nil => exact ⟨f,.nil f⟩
+  | cons x xs ih =>
+    rw [List.dropWhile_cons]
+    split
+    · exact ih h.1
+    · next some_ =>
+      obtain ⟨_,_,g⟩ := h.2 (by simpa using some_)
+      exact g
+
+theorem Past.known [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
+    ∀ x ∈ xs, x.during ≠ [] →
+      Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) ∧ Spec.Valid P.spec (σ.state x.id) := by
+  induction xs with
+  | nil => nofun
+  | cons x xs ih =>
+    intro y m some_
+    rcases List.mem_cons.mp m with rfl | m
+    · exact ⟨(h.2 some_).1,(h.2 some_).2.1⟩
+    · exact ih h.1 y m some_
+
+/-- The tables at entry, or when call `e` returned. -/
+def Val.tables (σ : Val) (s : Spec.State) (e : Nat) : Spec.State := if e = 0 then s else σ.state e
+
+/-- The call that begins at the end of this path is the next request. The tables
+that others can see now are those of the specification. -/
+def Leaf.Shows (P : Package) [Hash] (l : Leaf) (σ : Val) (f : Spec.Flow) : Prop :=
+  match l.state.sent with
+  | [] => False
+  | x :: xs => ∃ q t k, Follows f (xs.reverse.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
+      Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells t)
+
 /-- `Fulfills` for a path with calls. -/
 def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
   let i := Abi.input P.spec σ.frame.data
-  let flow := P.spec.enter s (ctx σ.base σ.frame) i
+  let flow := P.entered σ s
   match l.kind with
   | .fault => σ.frame.readOnly = true ∧ writes P.spec i = true
   -- The failure may be certain already after some of the calls.
@@ -62,69 +183,44 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
       l.data.den σ = Abi.encode (Abi.outputs P.spec i) r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) =
         r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0)) (P.cells r.state)
+      Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch)) (P.cells r.state)
 
-/-- The lock is open when the frame starts. -/
-def _root_.Hence.Core.Package.Free (P : Package) (σ : Val) : Prop := ∀ g, P.guard = some g → σ.tstore 0 g = 0
+/-- What is to be shown about a path of an entry that finds its way open. It may use
+what the specifications of certified callees say about their answers. -/
+def Leaf.Fine (P : Package) (doors : List Nat) (l : Leaf) : Prop :=
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Opens doors σ →
+    Past P σ (P.entered σ s) l.state.sent → Sincere P.says (P.entered σ s) (l.heard σ) → l.Obeys P σ s
 
-/-- What is to be shown about a path of an entry between two calls of the
-contract. Then the lock is open. -/
-def Leaf.Fine (P : Package) (l : Leaf) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ → l.Obeys P σ s
+/-- What is to be shown about a path that ends at the head of a loop or at a call
+that leaves methods open. A loop may not rely on what earlier calls left behind. -/
+def Leaf.Owes (P : Package) (doors : List Nat) (l : Leaf) (g : Owed) : Prop :=
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Opens doors σ →
+    match g with
+    | .window => Past P σ (P.entered σ s) l.state.sent.tail → l.Shows P σ (P.entered σ s)
+    | g => g.holds σ
 
-/-- The path knows the lock: `some true` if it is taken. -/
-def Sym.lock (g : Nat) (s : Sym) : Option Bool :=
-  let e := W.tsel 0 (.lit g)
-  s.path.findSome? fun f => match f with
-    | .test w b => if w = e then some b else match w with
-      | .var i => if .name i e ∈ s.path then some b else none
-      | _ => none
-    | _ => none
-
-/-- Checked by computation. The lock is open again at the end, and nobody gets
-past it while it is taken. -/
-def Leaf.locked (guard : Option Nat) (l : Leaf) : Bool :=
-  match guard with
-  | none => l.state.twrites.isEmpty
-  | some g => g < modulus && (l.kind != .returned || l.state.twrites.isEmpty ||
-      l.state.twrites.all (fun w => w.1.num? = some g) && l.state.twrites.latest g = some 0) &&
-    (l.state.lock g = some false || l.kind = .reverted && l.data.isEmpty)
-
-/-- The path is only taken while the contract is locked. -/
-def Leaf.held (guard : Option Nat) (l : Leaf) : Bool :=
-  match guard with
-  | none => false
-  | some g => g < modulus && l.state.lock g = some true
-
-/-- Checked by computation. The path has found the lock open. -/
-def Leaf.free (guard : Option Nat) (l : Leaf) : Bool :=
-  match guard with
-  | none => true
-  | some g => g < modulus && l.state.lock g = some false
-
-/-- What is to be shown about a path that ends at the head of a loop. -/
-def Leaf.Owes (P : Package) (l : Leaf) (g : Owed) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ → g.holds σ
-
-def Leaf.Proved (P : Package) (l : Leaf) : Prop :=
-  match l.owed with | none => l.Fine P | some g => l.Owes P g
+def Leaf.Proved (P : Package) (doors : List Nat) (l : Leaf) : Prop :=
+  match l.owed with | none => l.Fine P doors | some g => l.Owes P doors g
 
 /-- What a certificate says about a path besides its price. -/
-def Leaf.Settled (P : Package) (l : Leaf) : Prop :=
-  match l.owed with
-  | none => l.locked P.guard = true ∧ (l.held P.guard = true ∨ l.Fine P)
-  | some g => l.free P.guard = true ∧ l.Owes P g
+def Leaf.Settled (P : Package) (doors : List Nat) (l : Leaf) : Prop :=
+  l.Void ∨ match l.owed with
+  | none => l.locked P doors = true ∧ (l.held P doors = true ∨ l.Fine P doors)
+  | some g => l.free P doors = true ∧ l.Owes P doors g
 
 /-! ### A path without calls -/
 
-variable [H : Hash] {P : Package} {l : Leaf} {σ : Val} {s : Spec.State}
+variable [H : Hash] {P : Package} {doors : List Nat} {l : Leaf} {σ : Val} {s : Spec.State}
 
-theorem Leaf.Fine.good (fine : l.Fine P) (none_ : P.guard = none) (alone : l.state.sent = []) : l.Good P := by
+theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (alone : l.state.sent = [])
+    (first : l.state.epoch = 0) : l.Good P := by
   intro H σ s h
-  have := fine σ s h fun g e => by rw [none_] at e; contradiction
+  have quiet : l.heard σ = [] := by unfold Leaf.heard Leaf.calls; rw [alone]; rfl
+  have := fine σ s h (fun g e => by rw [none_] at e; contradiction) (by rw [alone]; exact trivial)
+    (by rw [quiet]; exact .nil _)
   have none_ : l.calls = [] := by unfold Leaf.calls; rw [alone]; rfl
-  have quiet : l.heard σ = [] := by unfold Leaf.heard; rw [none_]; rfl
-  unfold Leaf.Obeys at this
+  unfold Leaf.Obeys Package.entered at this
+  rw [first] at this
   unfold Leaf.Fulfills
   dsimp only at this ⊢
   cases kind : l.kind <;> rw [kind] at this <;> dsimp only at this ⊢

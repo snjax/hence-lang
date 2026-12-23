@@ -6,6 +6,8 @@ Usage: scripts/core_property.py [--json] [--package PACKAGE] FILE.hence
 The file imports a contract and states properties of it. No bytecode takes
 part. With --package the package of that contract, made by scripts/core.py, is
 verified too, and one theorem says that the properties hold for its bytecode.
+The tactics are interpreted. --tactics compiled uses the library of
+scripts/core_native.py, which is faster and adds the C compiler to what you trust.
 The exit code is 0 if everything is proved, 3 if the file or the package is
 refused or a claim stays open, and 1 for any other failure.
 """
@@ -46,7 +48,7 @@ def prove(path, package=None, limit=None):
     else:
         creation, runtime, hints = core.read(package)
         # Everything stands in one file, the certificate first.
-        about = core.certificate((package / "source.hence").read_text(), creation, runtime, hints, limit, False)
+        about = core.certificate(core.Part("", (package / "source.hence").read_text(), creation, runtime, hints), [], limit, False)
         text = f"import {CARRY}\n{about}\n{text}core_carried carried : Certificate.verified proved\n"
     with TemporaryDirectory(prefix="hence-property-") as tmp:
         file = Path(tmp) / "Properties.lean"
@@ -124,10 +126,14 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--package", type=Path, help="state the properties for this package of the contract")
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
+    parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="interpreted", help="default: %(default)s")
     args = parser.parse_args()
     engine = CARRY if args.package else ENGINE
     if not (core.LIBRARY / (engine.replace(".", "/") + ".olean")).is_file():
         raise SystemExit(f"core_property: compile the engine first: lake build {engine}")
+    core.tactics(args.tactics, "core_property")
+    if missing := core.unsolved():
+        print(f"core_property: warning: {missing}", file=sys.stderr, flush=True)
     try:
         reports = prove(args.source, args.package, args.block_gas_limit)
     except core.Rejected as exc:

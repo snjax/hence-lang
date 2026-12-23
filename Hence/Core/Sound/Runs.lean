@@ -130,25 +130,6 @@ theorem Later.trans (x : Later j k) (y : Later k entry) : Later j entry :=
   ⟨y.time.trans x.time,Nat.le_trans y.ether x.ether,x.warm.trans y.warm,fun c h =>
     (y.codes c (x.codes c h ▸ h)).trans (x.codes c h)⟩
 
-/-- CREATE installs code only where there was none. -/
-theorem create_codes {value off size : Nat} {rest : List Nat} (h : LocalCreate.create p value off size rest = .next q)
-    {c : Address} (solid : p.journal.ledger.code c ≠ []) : q.journal.ledger.code c = p.journal.ledger.code c := by
-  unfold LocalCreate.create at h
-  dsimp only at h
-  split at h
-  · contradiction
-  split at h
-  · cases h; rfl
-  split at h
-  · cases h; rfl
-  next free =>
-  rcases (finish_next h).2.2.2.2 with same | ⟨code,post,same⟩
-  · rw [same]; rfl
-  · rw [same]
-    change (if c = _ then code else (Ledger.transfer _ _ _ _).code c) = _
-    rw [ite_eq_right fun e : c = _ => free (.inr (by rw [← e]; exact solid))]
-    unfold Ledger.transfer; split <;> rfl
-
 theorem Later.next (h : LocalCreate.step p = .next q) : Later p.journal q.journal := by
   refine ⟨top_time h,Nat.le_of_eq (top_supply h),top_warm h,fun c solid => ?_⟩
   by_cases made : Creates p
@@ -807,11 +788,11 @@ theorem Mined.history (cert : Certificate cs) (safe : ¬ Collides H (width cs) a
 
 /-- What a certificate says about the machine itself: from any world without our
     contracts, whatever other people deploy and call. -/
-theorem Certificate.mined (cert : Certificate cs) (steady : ∀ C ∈ cs, Steady C.package)
+theorem Certificate.mined (cert : Certificate cs)
     (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k) :
     ∃ l s, Explained asked l ⟨k,s⟩ ∧ Complete cs l :=
   have ⟨l,s,past,full⟩ := run.history cert safe [] fun _ _ m => absurd m List.not_mem_nil
-  ⟨l,s,cert.exact steady past safe,full⟩
+  ⟨l,s,cert.exact past safe,full⟩
 
 end
 end Hence.Core.Open

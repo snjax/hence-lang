@@ -13,10 +13,17 @@ the source and the bytes in this statement are those of the package.
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
+build searches with compiled tactics if scripts/core_native.py has made a library
+of them. verify always interprets them, unless --tactics compiled asks for the
+other way. "tactics" in the report says which it was. Whoever relies on a package
+runs verify, and then no C compiler belongs to what they have to trust.
+
 Exit code 0 means verified, 3 means rejected and anything else is an error. The
-engine has to be compiled before: lake build Hence.Core.Certify Hence.Core.Spec.Import
+engine has to be compiled before: python3 -B scripts/core_native.py, or without
+the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
 """
 import argparse
+from dataclasses import dataclass, field
 from hashlib import sha256
 import json
 import os
@@ -29,6 +36,8 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
+import core_native
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 LIBRARY = ROOT / ".lake/build/lib/lean"
@@ -37,7 +46,7 @@ MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 BLOCK = 2**24
 # If several conditions are open, the first of these names the reason.
-ORDER = ("condition", "gas", "layout", "unsupported")
+ORDER = ("condition", "gas", "layout", "callee", "unsupported")
 
 
 class Rejected(Exception):
@@ -56,14 +65,51 @@ def digest(data):
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 
 
-def lean(*args):
-    """Run Lean on the compiled engine. Returns its output and the exit code."""
+def environment():
+    """What Lean and the solver that it starts see."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
     env.setdefault("HENCE_SOLVER_PYTHON", sys.executable)
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
-    run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+    return env
+
+
+def unsolved():
+    """Why Lean cannot ask Z3, or None. Lean itself says nothing: it goes on with `omega` alone."""
+    env = environment()
+    try:
+        run = subprocess.run([env["HENCE_SOLVER_PYTHON"], "scripts/solver_server.py"], cwd=ROOT, env=env, text=True,
+                             input="(assert true)\n", capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        reason = str(exc)
+    else:
+        if run.stdout == "sat\n":
+            return None
+        reason = (run.stderr.strip().splitlines() or [f"exit code {run.returncode}"])[-1]
+    return (f"Z3 does not answer: {reason}\n"
+            "Without it proofs take much longer, and a correct package can be rejected.\n"
+            f"Install it with {env['HENCE_SOLVER_PYTHON']} -m pip install -r {ROOT / 'requirements-solvers.txt'}\n"
+            "or let HENCE_SOLVER_PYTHON name a Python that has it.")
+
+
+# The library with the compiled tactics. Without one Lean interprets them.
+compiled = None
+
+
+def tactics(wanted, program="core"):
+    """Choose how Lean runs the tactics: "compiled" if there is a library for this engine, or "interpreted"."""
+    global compiled
+    compiled = core_native.current() if wanted == "compiled" else None
+    if wanted == "compiled" and compiled is None and os.environ.get(core_native.SWITCH) != "interpreted":
+        print(f"{program}: the tactics run interpreted, which takes longer. For this build of the engine there is no library.\n"
+              "Make it with python3 -B scripts/core_native.py", file=sys.stderr, flush=True)
+
+
+def lean(*args):
+    """Run Lean on the compiled engine. Returns its output and the exit code."""
+    native = [f"--load-dynlib={compiled}"] if compiled else []
+    run = subprocess.Popen([*BOUND, "lean", *native, *map(str, args)], cwd=ROOT, env=environment(), text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, start_new_session=True)
     try:
         out, err = run.communicate()
@@ -139,8 +185,30 @@ def annotations(hints):
     return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops)))}\n", " loops hints"
 
 
-def certificate(source, creation, runtime, hints, limit, first):
-    """The Lean file. Everything specific to the package is data."""
+@dataclass
+class Part:
+    """One contract of a family. `children` are the names of the contracts that it creates, `peers`
+    those of its certified callees."""
+    name: str
+    source: str
+    creation: bytes
+    runtime: bytes
+    hints: dict
+    children: list = field(default_factory=list)
+    peers: list = field(default_factory=list)
+
+    def said(self):
+        return self.source, self.creation.hex(), self.runtime.hex()
+
+
+def approved(source):
+    return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
+
+
+def data(part, limit, initcode, specs):
+    """The definitions of one contract and the names of its loops. Everything specific to the package
+    is data. `initcode` and `specs` say by name what the others of the family are."""
+    creation, runtime, hints = part.creation, part.runtime, part.hints
     layout = hints["layout"]
     fields = {
         "spec": "spec", "runtime": "runtime",
@@ -152,38 +220,74 @@ def certificate(source, creation, runtime, hints, limit, first):
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit)}
     # A wrong slot only makes the proof fail.
-    guard = hints.get("guard", 0 if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
-    if guard is not None:
-        fields["guard"] = f"some {number(guard)}"
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
+    if lock is not None:
+        fields["guard"] = f"some {number(lock['slot'])}"
+        if lock["windows"]:
+            fields["windows"] = rows(f"({number(v)}, {rows(map(quote, names))})" for v, names in lock["windows"])
+    if part.children:
+        fields["children"] = rows(f"({quote(name)}, hex \"{initcode[name].hex()}\")" for name in part.children)
+    if part.peers:
+        fields["peers"] = rows(f"({quote(name)}, {specs[name]})" for name in part.peers)
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     text, loops = annotations(hints)
+    return f"""def creation : EVM.Bytes := hex "{creation.hex()}"
+def runtime : EVM.Bytes := hex "{runtime.hex()}"
+{text}core_idle idle for spec runtime{loops}
+
+def package : Package := {{
+  {package}}}
+""", loops
+
+
+def certificate(main, others, limit, first):
+    """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
+    specifications come first, since any contract may rely on any other."""
+    spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
+    specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
+    initcode = {part.name: part.creation for part in (main, *others)}
+    texts = [f"namespace {spaces[part.name]}\n{approved(part.source)}end {spaces[part.name]}\n\n" for part in others]
+    texts.append(approved(main.source) + "\n")
+    for part in others:
+        text, loops = data(part, limit, initcode, specs)
+        texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
+                     f"end {spaces[part.name]}\n\n")
+    text, loops = data(main, limit, initcode, specs)
+    names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
 open Hence Hence.Core
 
-def source : String := {quote(source)}
-def creation : EVM.Bytes := hex "{creation.hex()}"
-def runtime : EVM.Bytes := hex "{runtime.hex()}"
-
-core_spec spec := source
-{text}core_idle idle for spec runtime{loops}
-
-def package : Package := {{
-  {package}}}
-
-core_verified verified : source spec package creation{loops}
+{"".join(texts)}{text}
+core_verified verified : source spec package creation{loops}{names}
 core_report verified
 end Certificate
 """
 
 
-def check(source, creation, runtime, hints, limit, first):
+def expensive(main, limit):
+    """What cannot fit into a transaction. The engine finds this too, but it proves the callees first,
+    and a limit that is too low for a callee as well would only be reported for the callee."""
+    hints = main.hints
+    rows = [("constructor", 53_000, 200 * len(main.runtime)), *((m["signature"], 21_000, m["gas"]["max"]) for m in hints["methods"])]
+    if "receive" in hints:
+        rows.append(("receive()", 21_000, hints["receive"]["gas"]["max"]))
+    return [dict(method=name, line=None, pc=0, path="transaction", reason="gas", goal=f"{fee} + {gas} ≤ {limit}", assumptions=[])
+            for name, fee, gas in rows if gas is not None and fee + gas > limit]
+
+
+def check(main, others, limit, first):
     """Run the certificate. Returns what its theorem says or raises Rejected."""
     try:
-        text = certificate(source, creation, runtime, hints, limit, first)
+        text = certificate(main, others, limit, first)
+        high = expensive(main, limit) if others else []
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
+    if high:
+        rejected = Rejected("gas", "")
+        rejected.open = high
+        raise rejected
     with TemporaryDirectory(prefix="hence-core-") as tmp:
         path = Path(tmp) / "Certificate.lean"
         path.write_text(text)
@@ -199,7 +303,7 @@ def check(source, creation, runtime, hints, limit, first):
         elif message["severity"] == "error":
             failures.append(data)
     if found:
-        raise opened(found, hints)
+        raise opened(found, main.hints)
     refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
     if refusal:
         raise Rejected("source", refusal)
@@ -209,6 +313,12 @@ def check(source, creation, runtime, hints, limit, first):
 
 
 def opened(found, hints):
+    foreign = [r for r in found if r.get("contract")]
+    if foreign:
+        rejected = Rejected("callee", "")
+        rejected.open = [dict(method=r["method"], pc=r["pc"], path=r["path"], reason=r["reason"], contract=r["contract"],
+                              **split(r["goal"])) for r in foreign]
+        return rejected
     lines = sorted((pc, line) for pc, line in hints.get("lines", []))
     fail = hints.get("fail")
 
@@ -260,6 +370,11 @@ def abi(spec):
     return out
 
 
+def interface(source):
+    """The text of abi.json for a source."""
+    return json.dumps(abi(json.loads(specification(source.resolve()))), indent=1) + "\n"
+
+
 def read_image(path):
     text = path.read_text()
     if not re.fullmatch(r"0x(?:[0-9a-f]{2})+\n?", text):
@@ -285,31 +400,77 @@ def read(package):
     return creation, runtime, hints
 
 
-def verify(source, package, limit, callees=(), first=False):
-    text = joined(source).encode()
+def steps(spec, op):
+    """All steps of one kind in an exported specification."""
+    if isinstance(spec, list):
+        return [step for x in spec for step in steps(x, op)]
+    if not isinstance(spec, dict):
+        return []
+    return ([spec] if spec.get("op") == op else []) + steps(list(spec.values()), op)
+
+
+def created(spec):
+    """The names of the contracts that a specification creates."""
+    return sorted({step["contract"] for step in steps(spec, "create")})
+
+
+def relied(spec):
+    """The names of the contracts whose guarantee a specification uses."""
+    return sorted({step["trust"][1] for step in steps(spec, "call") if step["trust"][0] == "certified"})
+
+
+def member(source, package):
+    """The package of one contract, as it belongs to this source."""
+    text = joined(source)
     creation, runtime, hints = read(package)
-    if (package / "source.hence").read_bytes() != text:
+    if (package / "source.hence").read_bytes() != text.encode():
         raise Rejected("source", "the package was built from a different source")
-    bound = []
+    # Wallets read this file, and the theorem does not mention it.
+    if (package / "abi.json").read_bytes() != interface(source).encode():
+        raise Rejected("bytes", "abi.json is not the interface of the source")
+    spec = json.loads(specification(source.resolve()))
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec))
+
+
+DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
+              "of this package. The certificate cannot see this, so check the transaction that created that contract. "
+              "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
+
+
+def verify(source, package, limit, callees=(), first=False):
+    main = member(source, package)
+    # One theorem covers the whole family, so all of its packages are proved together.
+    family = {main.name: main}
     for path, folder in callees:
         try:
-            row = verify(path, folder, limit, first=True)
+            part = member(path, folder)
         except Rejected as exc:
             raise Rejected("callee", f"{path.name}: {exc.open[0]['goal']}") from exc
-        bound.append({k: row[k] for k in ("sourceSha256", "creationSha256", "runtimeSha256")})
-    if bound:
-        raise Rejected("unsupported", "a certificate cannot use other certificates yet")
-    found = check(text.decode(), creation, runtime, hints, limit, first)
+        if part.name in family:
+            raise Rejected("callee", f"two packages are named {part.name}")
+        family[part.name] = part
+    for part in family.values():
+        for names, what in (part.children, "creates"), (part.peers, "relies on"):
+            for name in names:
+                if name not in family:
+                    raise Rejected("callee", f"{part.name} {what} {name}, so its package is needed")
+    others = list(family.values())[1:]
+    found = check(main, others, limit, first)
     # The theorem has to be about these files, whatever the generated text looked like.
-    said = found["source"].encode(), found["creation"], found["runtime"], found["blockGasLimit"]
-    if said != (text, creation.hex(), runtime.hex(), limit):
+    said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"]
+    also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
+    if said != (*main.said(), limit) or also != [part.said() for part in others]:
         raise RuntimeError("the theorem is about a different package")
+    bound = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
+                  runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
+    deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))
+                  for part in family.values() for name in part.peers]
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
-            "sourceSha256": digest(text), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
+            "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
-            "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],
+            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": [],
             "axioms": found["axioms"], "native": found["native"],
-            "solvers": found["solvers"]}
+            "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
 
 def build(source, package, limit, callees=(), first=False, runs=None, address=None):
@@ -339,7 +500,7 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
         (folder / "source.hence").write_bytes(joined(source).encode())
         (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
         (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
-        (folder / "abi.json").write_text(json.dumps(abi(spec), indent=1) + "\n")
+        (folder / "abi.json").write_text(interface(source))
         (folder / "hints.json").write_text(json.dumps(out.hints, indent=1) + "\n")
         (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
         if second:
@@ -364,6 +525,8 @@ def main():
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
     parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
                         help="build: place shared mathematics in a library at this address")
+    parser.add_argument("--tactics", choices=("compiled", "interpreted"),
+                        help="default: compiled for build if there is a library, interpreted for verify")
     args = parser.parse_args()
     if args.library is not None and (args.action != "build" or not 0 < args.library < 2**160):
         parser.error("--library is an address for build")
@@ -371,11 +534,15 @@ def main():
         parser.error("--runs is a positive number for build")
     if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
         raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
+    tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"))
+    if missing := unsolved():
+        print(f"core: warning: {missing}", file=sys.stderr, flush=True)
     try:
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first
         report = build(*shared, args.runs, args.library) if args.action == "build" else verify(*shared)
     except Rejected as exc:
         print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
+                          **({"warning": missing} if missing else {}),
                           "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]},
                          ensure_ascii=False))
         return 3

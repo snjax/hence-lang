@@ -267,7 +267,7 @@ theorem own_ran {others : A.Memory → Bool → Chain → Game A.Turn}
         have paid := enter_gas go (b := b.result) child.gas
         have rest := ih b.memory entry (settle ⟨t.entry,r⟩ b.ours b.result).ours (resume t b.result) (by omega)
         refine .of (y := ((A.own others n b.memory entry (settle ⟨t.entry,r⟩ b.ours b.result).ours (resume t b.result)).eval H).after
-            [⟨p,.called t b.result⟩] (b.log ++ [.visit ⟨h.choose,t.entry,t.child,b.talks,b.exact,b.result⟩]) b.queries)
+            [⟨p,.called t b.result⟩] (b.log ++ [.visit ⟨h.choose,t.entry,r,t.child,b.talks,b.exact,b.result⟩]) b.queries)
           (asks := (A.own others n m t.entry r (start t.entry t.child)).asked H ++
             (A.own others n b.memory entry (settle ⟨t.entry,r⟩ b.ours b.result).ours (resume t b.result)).asked H)
           (by rw [Game.eval_bind,moveCreate_eval,act]; dsimp only
@@ -281,7 +281,7 @@ theorem own_ran {others : A.Memory → Bool → Chain → Game A.Turn}
           (Nat.le_trans rest.gas (by omega)) ?_
         have one := child.count
         have two := rest.count
-        have visit : burned [.visit ⟨h.choose,t.entry,t.child,b.talks,b.exact,b.result⟩] =
+        have visit : burned [.visit ⟨h.choose,t.entry,r,t.child,b.talks,b.exact,b.result⟩] =
           100 + (t.child.gas - b.result.gasLeft - (b.talks.map handed).sum) := rfl
         have talk : handed ⟨p,.called t b.result⟩ = t.child.gas - b.result.gasLeft := rfl
         simp only [run_after,burned_append,visit,talk,List.length_append,List.cons_append,List.nil_append,List.map_cons,
@@ -363,7 +363,7 @@ theorem others_moved : ∀ (n : Nat) (m : A.Memory) (static : Bool) (w : Chain),
     | enter C f k ok =>
       have call := own_ran ih (f.gas+1) m' k w.ours (start k f) (Nat.lt_succ_self _)
       let b := (A.own (A.others n) (f.gas+1) m' k w.ours (start k f)).eval H
-      let d := Deed.visit ⟨C,k,f,b.talks,b.exact,b.result⟩
+      let d := Deed.visit ⟨C,k,w.ours,f,b.talks,b.exact,b.result⟩
       have rest := ih (A.hears b.memory (.done d)) static (settle w b.ours b.result)
       refine .of (y := ((A.others n (A.hears b.memory (.done d)) static (settle w b.ours b.result)).eval H).after
           (b.log ++ [d]) (own.length + b.queries))
@@ -463,21 +463,21 @@ theorem play_past (moves : Nat) : ∀ (n : Nat) (m : A.Memory) (w : Chain), Past
 
 end Adversary
 
-/-- `Open.Theorem`, for certificates that say in which state a contract calls others. -/
-theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs)
-    (steady : ∀ C ∈ cs, Steady C.package) : Guarantee cs where
+/-- What a certificate means, for one family. -/
+theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guarantee cs where
   affordable := cert.affordable
   endowed := cert.endowed
   wire := cert.wire
   children := cert.children
-  exact asked _ _ _ past safe := cert.exact steady past safe
+  peers := cert.peers
+  exact asked _ _ _ past safe := cert.exact past safe
   likely A moves turns queries gas few cheap domain nodup cover H := by
     refine Pr_le (by decide) (Nat.le_trans (Nat.mul_le_mul_right _ (count_mono (Y := fun K =>
       Collides K (width cs) ((A.game moves turns).asked K)) ?_)) (collision_count (width cs) (queries + gas/30)
         (A.game moves turns) nodup cover (fun K => ?_) H))
     · intro K _ bad
       refine Classical.byContradiction fun safe => bad ?_
-      exact cert.exact (H := K) steady ((Adversary.play_past (H := K) moves turns A.first _).history _ fun _ m => m) safe
+      exact cert.exact (H := K) ((Adversary.play_past (H := K) moves turns A.first _).history _ fun _ m => m) safe
     · have count := (Adversary.play_past (H := K) moves turns A.first ⟨{ledger := {state := {}}},[]⟩).count
       have q := few K
       have g := cheap K
@@ -485,5 +485,7 @@ theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs)
       change 30 * ((A.game moves turns).asked K).length ≤ 30 * ((A.game moves turns).eval K).queries +
         (((A.game moves turns).eval K).log.map Deed.gas).sum at count
       omega
+
+theorem whole : Theorem := fun _ cert => cert.guarantee
 
 end Hence.Core.Open

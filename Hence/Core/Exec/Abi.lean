@@ -186,4 +186,10 @@ def static (p : Core.Spec) : Bool :=
   decide (p.methods.map fun m => methodID m.canonical).Nodup &&
   decide (p.methods.map (·.canonical)).Nodup
 
+/-- Every value of this wire type fits the words that carry it. -/
+def fits : Wire → Bool
+  | .uint bits | .int bits => bits ≤ 256
+  | .string => false
+  | _ => true
+
 end Hence.Core.Abi

@@ -1,0 +1,15 @@
+// A price that is derived from the price of another verified contract.
+contract Relay {
+  interface Feed { view price(): UInt }
+
+  endpoint Source using Feed certified PriceFeed
+
+  state feed: Source
+
+  constructor(source: Source) { feed = source }
+
+  external view price() {
+    let p = call feed.price()
+    return 1 + p / 2
+  }
+}

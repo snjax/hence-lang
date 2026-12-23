@@ -37,12 +37,22 @@ def run (o : Operands) (s : Sym) : Move :=
   symCall o.outside s o.static o.gas o.target o.value o.off o.size o.out o.room o.rest
 end Operands
 
+theorem symMake_call {o : Outside} {v i n : W} {r : List W} : symMake c o s v i n r ≠ .call cost t := by
+  intro h
+  unfold symMake at h
+  repeat' first
+    | contradiction
+    | split at h
+
 theorem symSpecial_call {n : Nat} {st : List W} (h : symSpecial c s n st = .call cost t) :
     ∃ o : Operands, c.outside = some o.outside ∧ n = o.opcode ∧ st = o.stack ∧ o.run s = .call cost t := by
   unfold symSpecial at h
   split at h
   all_goals first
     | contradiction
+    | (split at h
+       · exact absurd h symMake_call
+       · contradiction)
     | (split at h
        · next o e => exact ⟨⟨o,false,_,_,_,_,_,_,_,_⟩,e,rfl,rfl,h⟩
        · contradiction)
@@ -72,6 +82,8 @@ theorem symStep_call (h : symStep c s = .call cost t) :
   split at h
   · contradiction
   split at h
+  · contradiction
+  split at h
   · split at h <;> contradiction
   split at h
   · split at h <;> contradiction
@@ -98,7 +110,7 @@ structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
   output : o.out.num? = some out
   room : o.room.num? = some (32*words)
   fuel : ∃ x, s.fuel = some x ∧ o.gas = .var x
-  closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true
+  closed : o.outside.shut s = true ∨ o.static = true ∧ s.still = true ∨ o.outside.open_ s ≠ []
   pays : o.static = true ∨ o.value.num? = some 0 ∨ .readOnly false ∈ s.path
 
 namespace Placed
@@ -107,7 +119,7 @@ variable {o : Operands} (h : Placed o s cost t)
 def memory : Nat := 32 * EVM.words (max s.mem.size (max (endOf h.i h.n) (endOf h.out (32*h.words))))
 
 def sent : Sent := ⟨s.vars,o.static,o.target,if o.static then .lit 0 else o.value,
-  (s.mem.slice 0 h.memory).slice h.i h.n,s.logs⟩
+  (s.mem.slice 0 h.memory).slice h.i h.n,s.logs,o.outside.open_ s,none⟩
 
 def price : Nat := memCost h.memory - memCost s.mem.size + 2600 +
   if o.static || o.value.num? = some 0 then 0 else 34000
@@ -115,6 +127,8 @@ def price : Nat := memCost h.memory - memCost s.mem.size + 2600 +
 def after : Sym := {s.step (.var s.vars :: o.rest) with
   mem := (s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)
   ret := some s.vars, outer := s.vars, vars := s.vars+2, logs := [], fuel := none
+  epoch := if (o.outside.open_ s).isEmpty then s.epoch else s.vars
+  writes := if (o.outside.open_ s).isEmpty then s.writes else []
   sent := h.sent :: s.sent
   path := .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path}
 end Placed
@@ -145,7 +159,13 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
       | none => rw [e] at fuel; exact absurd nofun fuel
       | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
     · cases x : o.outside.shut s
-      · exact .inr (by simpa [x] using closed)
+      · refine .inr ?_
+        rw [x] at closed
+        cases y : (o.static && s.still) with
+        | true => exact .inl (by simpa using y)
+        | false =>
+          rw [y] at closed
+          exact .inr (by simpa using closed)
       · exact .inl rfl
     · simp only [Bool.not_eq_true,Bool.not_eq_false',Bool.or_eq_true,decide_eq_true_eq,or_assoc] at pays
       exact pays
@@ -311,27 +331,30 @@ end Placed
 /-! ### What comes back -/
 
 /-- The valuation after the answer number `id`. -/
-def Val.hears (ρ : Val) (id : Nat) (k : Journal) (ok size : Nat) (reply rest : EVM.Bytes) : Val := {ρ with
+def Val.hears (ρ : Val) (id : Nat) (k : Journal) (ok size : Nat) (reply rest : EVM.Bytes)
+    (u : String → List Nat → Nat := fun _ _ => 0) : Val := {ρ with
+  state := fun i => if i = id then u else ρ.state i
   world := fun i => if i = id then k else ρ.world i
   var := fun i => if i = id then ok else if i = id+1 then size else ρ.var i
   reply := fun i => if i = id then reply else if i = id+1 then rest else ρ.reply i}
 
 section
-variable {ρ : Val} {id : Nat} {k : Journal} {ok size : Nat} {reply rest : EVM.Bytes}
+variable {ρ : Val} {id : Nat} {k : Journal} {ok size : Nat} {reply rest : EVM.Bytes} {u : String → List Nat → Nat}
 
 omit H in
-theorem Val.hears_agree (pos : 0 < id) : Agree id ρ (ρ.hears id k ok size reply rest) :=
+theorem Val.hears_agree (pos : 0 < id) : Agree id ρ (ρ.hears id k ok size reply rest u) :=
   ⟨pos,rfl,rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),
     fun i lt => (ite_eq_right (Nat.ne_of_lt lt)).trans (ite_eq_right (show i ≠ id+1 by omega)),
-    fun i lt => (ite_eq_right (Nat.ne_of_lt lt)).trans (ite_eq_right (show i ≠ id+1 by omega))⟩
+    fun i lt => (ite_eq_right (Nat.ne_of_lt lt)).trans (ite_eq_right (show i ≠ id+1 by omega)),
+    fun _ lt => ite_eq_right (Nat.ne_of_lt lt)⟩
 
 omit H in
 theorem Val.WF.hears (wf : ρ.WF) (pos : 0 < id) (a : ok < modulus) (b : size < modulus)
     (c : reply.length < modulus) (d : rest.length < modulus)
     (store : ∀ x, x < modulus → k.ledger.state.current ρ.frame.owner x < modulus)
     (brief : ∀ x, x < modulus → k.ledger.state.transient ρ.frame.owner x < modulus) :
-    (ρ.hears id k ok size reply rest).WF := by
-  have base : (ρ.hears id k ok size reply rest).base = ρ.base := (Val.hears_agree pos).base
+    (ρ.hears id k ok size reply rest u).WF := by
+  have base : (ρ.hears id k ok size reply rest u).base = ρ.base := (Val.hears_agree pos).base
   refine ⟨wf.gas,wf.value,fun b => ?_,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_⟩
   · cases b with
     | data => exact wf.size .data
@@ -466,14 +489,35 @@ end
 
 /-! ### After the call -/
 
-/-- What the frame relies on: the other contract has not changed the account. -/
-structure Calm (me : Address) (j k : Journal) : Prop where
+/-- What the frame relies on: the other contract has not changed the account, except
+for the storage if the methods `ms` were open. -/
+structure Calm (me : Address) (ms : List String) (j k : Journal) : Prop where
   code : k.ledger.code me = j.ledger.code me
-  store : k.ledger.state.current me = j.ledger.state.current me
+  store : ms = [] → k.ledger.state.current me = j.ledger.state.current me
+  words : ms ≠ [] → ∀ x, x < modulus → k.ledger.state.current me x < modulus
   brief : k.ledger.state.transient me = j.ledger.state.transient me
   time : k.ledger.state.timestamp = j.ledger.state.timestamp
   depth : k.depth = j.depth
   warm : ∀ x, j.warmSlot me x = true → k.warmSlot me x = true
+
+omit H in
+theorem over_either [Hash] {ρ : Val} (ws : Writes) (x : Nat) :
+    (∃ v, ∀ f, Writes.over ρ ws f x = v) ∨ ∀ f, Writes.over ρ ws f x = f x := by
+  induction ws with
+  | nil => exact .inr fun _ => rfl
+  | cons w ws ih =>
+    by_cases same : x = w.1.den ρ
+    · exact .inl ⟨w.2.den ρ,fun _ => ite_eq_left same⟩
+    · have to (f) : Writes.over ρ (w :: ws) f x = Writes.over ρ ws f x := ite_eq_right same
+      exact ih.imp (fun ⟨v,h⟩ => ⟨v,fun f => (to f).trans (h f)⟩) fun h f => (to f).trans (h f)
+
+omit H in
+/-- Writing the same list again changes nothing. -/
+theorem over_twice [Hash] {ρ : Val} (ws : Writes) (f : Nat → Nat) : ws.over ρ (ws.over ρ f) = ws.over ρ f := by
+  funext x
+  rcases over_either (ρ := ρ) ws x with ⟨v,h⟩ | h
+  · rw [h,h]
+  · exact h _
 
 theorem over_lt {ρ : Val} (wf : ρ.WF) {f : Nat → Nat} (h : ∀ x, x < modulus → f x < modulus) (ws : Writes) :
     ∀ x, x < modulus → ws.over ρ f x < modulus := by
@@ -490,9 +534,9 @@ namespace Placed
 variable {o : Operands} {ρ : Val} (h : Placed o s cost t)
 
 /-- The valuation after the answer `b`. -/
-def answer (ρ : Val) (q : Process) (ok : Bool) : Val :=
+def answer (ρ : Val) (q : Process) (ok : Bool) (u : String → List Nat → Nat) : Val :=
   ρ.hears s.vars q.journal (if ok then 1 else 0) (q.journal.ledger.code (o.target.address ρ)).length q.returnData
-    (EVM.slice q.cpu.memory h.out (32*h.words))
+    (EVM.slice q.cpu.memory h.out (32*h.words)) u
 
 theorem words_lt : 32*h.words < modulus := num_lt h.room
 
@@ -505,13 +549,14 @@ theorem fits (some_ : h.words ≠ 0) : h.out + 32*h.words ≤ h.memory := by
 
 theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) (st : s.stack = o.stack)
     (scope : s.within s.vars = true) (own : ρ.frame.codeAt = ρ.frame.owner) {b : Outcome} {q : Process}
-    (done : q = finishCall (ticket p (h.message ρ)) b) (calm : Calm ρ.frame.owner p.journal q.journal)
+    (done : q = finishCall (ticket p (h.message ρ)) b)
+    (calm : Calm ρ.frame.owner (o.outside.open_ s) p.journal q.journal) (u : String → List Nat → Nat)
     (peer : q.journal.warm (o.target.address ρ) = true)
     (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
     (size : (World.Calls.data b.exit).length < modulus) :
-    Agree s.vars ρ (h.answer ρ q b.exit.success) ∧ (h.answer ρ q b.exit.success).WF ∧
-      h.after.holds (h.answer ρ q b.exit.success) ∧ At (h.answer ρ q b.exit.success) h.after q := by
-  generalize e : h.answer ρ q b.exit.success = σ
+    Agree s.vars ρ (h.answer ρ q b.exit.success u) ∧ (h.answer ρ q b.exit.success u).WF ∧
+      h.after.holds (h.answer ρ q b.exit.success u) ∧ At (h.answer ρ q b.exit.success u) h.after q := by
+  generalize e : h.answer ρ q b.exit.success u = σ
   have agree : Agree s.vars ρ σ := e ▸ Val.hears_agree pos
   have links := agree.links scope at_.links
   have scope_ := scope
@@ -542,7 +587,9 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
   · rw [← e]
     refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
       (by rw [slice_length]; exact h.words_lt) ?_ ?_
-    · rw [calm.store,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
+    · by_cases shut : o.outside.open_ s = []
+      · rw [calm.store shut,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
+      · exact calm.words shut
     · rw [calm.brief,at_.links.tstore]; exact over_lt wf (wf.tstore s.epoch) _
   · intro f m
     rcases List.mem_cons.mp m with rfl | m
@@ -577,15 +624,34 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
       · intro a _
         change _ = (σ.world s.vars).ledger.state.current a ∧ _ = (σ.world s.vars).ledger.state.transient a
         rw [world]; exact ⟨rfl,rfl⟩
-      · rw [frame,calm.store,← frame,links.store]; rfl
-      · rw [frame,calm.brief,← frame,links.tstore]; rfl
+      · by_cases shut : o.outside.open_ s = []
+        · have a : h.after.writes = s.writes := by unfold after; rw [shut]; rfl
+          have b : h.after.epoch = s.epoch := by unfold after; rw [shut]; rfl
+          rw [a,b,frame,calm.store shut,← frame,links.store]
+        · have no : (o.outside.open_ s).isEmpty = false := by simpa using shut
+          have a : h.after.writes = [] := by unfold after; simp only [no]; rfl
+          have b : h.after.epoch = s.vars := by unfold after; simp only [no]; rfl
+          rw [a,b]
+          change _ = (σ.world s.vars).ledger.state.current σ.frame.owner
+          rw [world]
+      · rw [frame,calm.brief,← frame,links.tstore]
+        by_cases shut : o.outside.open_ s = []
+        · have b : h.after.epoch = s.epoch := by unfold after; rw [shut]; rfl
+          rw [b]; rfl
+        · have no : (o.outside.open_ s).isEmpty = false := by simpa using shut
+          have b : h.after.epoch = s.vars := by unfold after; simp only [no]; rfl
+          have e : σ.tstore s.vars = s.twrites.over σ (σ.tstore s.epoch) := by
+            change (σ.world s.vars).ledger.state.transient σ.frame.owner = _
+            rw [world,frame,calm.brief,← frame,links.tstore]
+          rw [b,e]
+          exact (over_twice _ _).symm
       · change _ = (σ.world s.vars).ledger.state.logs ++ []
         rw [world,List.append_nil]
       · intro k m
         rw [frame]
         exact calm.warm _ (by rw [← frame]; exact links.warm k m)
       · exact links.asks
-      · intro x m
+      · intro x m _
         cases m
         change _ = true ∧ σ.var (s.vars+1) = (_ : List _).length
         rw [show (h.sent).target = o.target from rfl,addr]
