@@ -253,9 +253,14 @@ def wire : List Name := [``Spec.flat,``Abi.Wire.words,``Abi.encode]
 
 /-- Conjunctions, membership and bit tests of a path. -/
 def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_implies,
-  ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``ne_eq,
+  ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``Spec.both_num,``ne_eq,
   ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
   ``List.drop_zero]
+
+/-- The invariant of a loop as a statement about numbers. -/
+def laws_ : List Name := [``Exec.Owed.holds,``Exec.Law.holds,``Exec.Rank.den,``Exec.Num.den,``Exec.NumOp.eval,
+  ``Exec.Rel.holds,``Exec.curve,``List.getElem?_cons_zero,``List.getElem?_cons_succ,``Option.getD_some,``true_and,
+  ``Nat.zero_add]
 
 /-- A simplifier over the rules of this library, the given names and proofs. -/
 def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
@@ -831,6 +836,42 @@ private def unanswered (g : MVarId) : MetaM MVarId := do
   let (_,g) ← g.generalize ((← hits.get).map fun e => {expr := e, xName? := `value})
   return g
 
+/-- The numbers that the loops of a path have found. A flow asks for them in the
+order in which the code computes them. -/
+private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array Expr) := g.withContext do
+  let mut out := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    match (← instantiateMVars d.type).getAppFnArgs with
+    | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
+    | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
+    | _ => pure ()
+  let (old,new) := out.partition (·.occurs f)
+  return new ++ old
+
+/-- Replaces a choice of the specification by the number that the code found. -/
+private def choose (g : MVarId) (f : Expr) : TacticM MVarId := do
+  let #[kind,P,next] := f.getAppArgs | throwError "choice"
+  let greatest := kind.isConstOf ``Spec.Choice.greatest
+  unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
+  let mut first := none
+  for x in ← solutions g f greatest do
+    let saved ← saveState
+    try
+      let h ← g.withContext <| mkFreshExprSyntheticOpaqueMVar
+        (mkApp2 (.const (if greatest then ``Math.IsMax else ``Math.IsMin) []) P x)
+      arith h.mvarId!
+      return ← g.withContext do
+        let goal ← instantiateMVars (← g.getType)
+        let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
+        g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof)
+    catch e =>
+      if e.isInterrupt then throw e
+      first := first <|> some e
+      saved.restore
+  if let some e := first then throw e
+  throwError "no loop has found it"
+
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
   let (f,ended,fated) ← g.withContext do
@@ -901,6 +942,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   else if f.isAppOf ``Spec.Flow.fail && !ended then
     let [g] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
     for g in ← compute g failure do same g
+  else if f.isAppOfArity ``Spec.choice 3 then
+    let next ← try choose g f catch e =>
+      g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
+    follow k next valid s
   else
     let context ← g.getDecl
     let g ← g.exfalso
@@ -1040,7 +1085,7 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
         out := out.push d.toExpr
     return out
   let some (path,g) ← simpFact g path false
-    ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_) reads | return none
+    ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_ ++ laws_) reads | return none
   let some g ← scatter g path | return none
   return some (g,reads)
 
@@ -1131,6 +1176,29 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
     long size
     cases_ k agree wf σ valid s
+
+/-- One arrival at the head of a loop. -/
+def arrival (k : Known) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  let #[_,σ,s,wf,valid,path,eqs,_] := xs | throwError "the condition has no path"
+  let some (g,reads) ← prepare k g path eqs | return
+  let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
+  let g ← nameAtoms k.inputs k.start g wf σ
+  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
+  let some g ← entries k g (.fvar valid) | return
+  -- a bound without unknowns is decided
+  let goal ← instantiateMVars (← g.getType)
+  let_expr And law rank := goal | arith g
+  if !rank.hasFVar then
+    for g in ← g.applyConst ``And.intro do arith g
+  else if let some g ← observing? (solver g law) then arith g
+  else arith g
+where
+  solver (g : MVarId) (law : Expr) : MetaM MVarId := do
+    let_expr And _ main := law | throwError "one condition"
+    unless [``Math.Top,``Math.Octave.Inv,``Math.Halving.Inv].any main.isAppOf do throwError "no solver"
+    let [g] ← g.applyConst ``Spec.regroup | throwError "regroup"
+    return g
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do

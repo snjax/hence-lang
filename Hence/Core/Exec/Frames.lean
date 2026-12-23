@@ -203,9 +203,10 @@ def Package.code (P : Package) : Exec.Code := (Exec.Code.ofBytes P.runtime).faci
 structure Package.Checked (P : Package) : Prop where
   /-- Methods that stay open during a call are not supported yet. -/
   single : P.windows = []
-  explored : ∀ w ∈ Exec.ways P.spec, ∃ n ls, Exec.exec P.code n (w.route P.spec).start = .ok ls ∧
-    (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ (∀ l ∈ ls, l.locked P.guard = true) ∧
-    ∀ l ∈ ls, l.held P.guard = true ∨ l.Fine P
+  /-- The heads of loops are chosen freely. -/
+  explored : ∀ w ∈ Exec.ways P.spec, ∃ cuts n ls,
+    Exec.exec (P.code.cutting cuts) n (w.route P.spec).start = .ok ls ∧
+    (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Settled P
 
 namespace Exec
 open EVM World World.Execution
@@ -226,30 +227,6 @@ theorem open_wf [H : Hash] (e : Open.Entry P asked me j f φ) : (entryVal asked 
   · change j.ledger.state.transient f.owner k < _
     rw [e.own.1]; exact e.at_.brief k h
 
-/-- What is known at the end of any path. -/
-structure Reaches (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (j : State) (f : World.Frame)
-    (vs : List Talk) (p : Process) : Prop where
-  now : ∃ σ t ls new, σ.frame = f ∧ σ.base = j ∧ Setting P asked me φ P.code σ ∧
-    Stage P.code (P.claim f.data) (vs.map Talk.used).sum σ t p ls ∧ t.sent = new.reverse ∧
-    Tells P asked me φ σ new vs ∧ (∀ own k, Alone me (σ.world t.outer) k own →
-      Threads me j vs (logged σ new ++ own) k) ∧
-    ∀ l ∈ ls, l.locked P.guard = true ∧ (l.held P.guard = true ∨ l.Fine P)
-  fed : Fed f.gas (P.claim f.data) vs
-
-theorem reaches (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
-    (fair : Open.Fairly me (P.rules asked me) vs) : Reaches P asked me φ j f vs p := by
-  obtain ⟨w,mem,facts,claim⟩ := ways_cover P (entryVal asked j f)
-  obtain ⟨n,ls,ok,bound,locks,good⟩ := cert.explored w mem
-  have start_ := entry_rep (asked := asked) (j := j) (f := f) (w.route P.spec)
-  have set : Setting P asked me φ P.code (entryVal asked j f) :=
-    ⟨⟨e.own.1,e.own.2,e.at_,e.tick⟩,rfl,(Code.ofBytes_self _).facing _,rfl⟩
-  have stage : Stage P.code (P.claim f.data) 0 (entryVal asked j f) (w.route P.spec).start (start j f) ls :=
-    ⟨⟨n,ok⟩,open_wf e,facts,Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
-      Nat.succ_pos 0,rfl,e.sized,rfl,fun l m => claim ▸ bound l m⟩
-  obtain ⟨⟨σ,t,ls',new,ag,_,sub,stage,sent,tells,threads⟩,fed⟩ := follow path stage set fair
-  refine ⟨⟨σ,t,ls',new,ag.frame,ag.base,set.agree ag,by rw [Nat.zero_add] at stage; exact stage,
-    by rw [sent]; exact List.append_nil _,tells,threads,fun l m => ⟨locks l (sub l m),good l (sub l m)⟩⟩,fed⟩
-
 omit H in
 /-- The lock as the machine sees it. -/
 theorem lock_eq {σ : Val} (frame : σ.frame = f) (base : σ.base = j) (own : f.owner = me) {g : Nat}
@@ -258,6 +235,69 @@ theorem lock_eq {σ : Val} (frame : σ.frame = f) (base : σ.base = j) (own : f.
   rw [guard]
   change _ = (σ.base).ledger.state.transient σ.frame.owner g
   rw [frame,base,own]; rfl
+
+/-- In every phase, a path that found the lock open owes nothing. -/
+theorem pays (e : Open.Entry P asked me j f φ) {ls : List Leaf} (settled : ∀ l ∈ ls, l.Settled P)
+    (single : P.windows = []) : Pays ls (entryVal asked j f) := by
+  intro l mem g owed σ ag wf holds asks
+  have ⟨open_,owes⟩ : l.free P.guard = true ∧ l.Owes P g := by
+    have := settled l mem
+    unfold Leaf.Settled at this
+    rwa [owed] at this
+  have frame : σ.frame = f := ag.frame
+  have base : σ.base = j := ag.base
+  have same : σ.asked = asked := ag.asked
+  match φ, e.at_ with
+  | .busy (some w), at_ =>
+    have := at_.phase.2.1
+    rw [single] at this; contradiction
+  | .busy none, here =>
+    have shut := here.phase.1
+    cases guard : P.guard with
+    | none => unfold Package.lock at shut; rw [guard] at shut; exact absurd rfl shut
+    | some g =>
+      rw [guard] at open_
+      simp only [Leaf.free,Bool.and_eq_true,decide_eq_true_eq] at open_
+      have := lock_sound open_.1 open_.2 holds
+      rw [lock_eq frame base e.own.1 guard] at shut
+      simp [shut] at this
+  | .idle s, here =>
+    obtain ⟨unlocked,stands,valid⟩ := here.phase
+    refine owes σ s ⟨⟨wf,holds,asks,by rw [same]; exact e.safe,
+      by rw [same,frame,base,e.own.1]; exact stands,by rw [base]; exact e.tick⟩,valid⟩ ?_
+    intro g guard
+    rw [← lock_eq frame base e.own.1 guard]; exact unlocked
+
+/-- What is known at the end of any path. -/
+structure Reaches (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (j : State) (f : World.Frame)
+    (vs : List Talk) (p : Process) : Prop where
+  now : ∃ c σ t all hot hs new, σ.frame = f ∧ σ.base = j ∧ Setting P asked me φ c σ ∧
+    Stage c (P.claim f.data) (vs.map Talk.used).sum all σ t p hot hs ∧
+    (if hot then none else c.cutAt t.pc) = none ∧ t.sent = new.reverse ∧
+    Tells P asked me φ σ new vs ∧ (∀ own k, Alone me (σ.world t.outer) k own →
+      Threads me j vs (logged σ new ++ own) k) ∧ ∀ l ∈ all, l.Settled P
+  fed : Fed f.gas (P.claim f.data) vs
+
+theorem reaches (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
+    (fair : Open.Fairly me (P.rules asked me) vs) : Reaches P asked me φ j f vs p := by
+  obtain ⟨w,mem,facts,claim⟩ := ways_cover P (entryVal asked j f)
+  obtain ⟨cuts,n,ls,ok,bound,settled⟩ := cert.explored w mem
+  have start_ := entry_rep (asked := asked) (j := j) (f := f) (w.route P.spec)
+  have set : Setting P asked me φ (P.code.cutting cuts) (entryVal asked j f) :=
+    ⟨⟨e.own.1,e.own.2,e.at_,e.tick⟩,rfl,((Code.ofBytes_self _).facing _).cutting _,rfl⟩
+  have stage : Stage (P.code.cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (w.route P.spec).start (start j f)
+      false [] :=
+    ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,facts,Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
+      Nat.succ_pos 0,rfl,e.sized,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays e settled cert.single⟩
+  obtain ⟨⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,threads⟩,fed⟩ := follow path stage set fair
+  obtain ⟨m,τ,u,hot,hs,ag',told,same,none_,stage⟩ := stage.land
+  have sent : u.sent = new.reverse := by rw [same.sent,sent]; exact List.append_nil _
+  have scope (x) (mem : x ∈ new) : x.within m = true :=
+    told.2 x (by rw [← same.sent,sent]; exact List.mem_reverse.mpr mem)
+  refine ⟨⟨_,τ,u,ls,hot,hs,new,ag'.frame.trans ag.frame,ag'.base.trans ag.base,(set.agree ag).agree ag',
+    by rw [Nat.zero_add] at stage; exact stage,none_,sent,ag'.tells scope tells,?_,settled⟩,fed⟩
+  rw [ag'.logged_all scope,same.outer,ag'.world _ told.1]
+  exact threads
 
 /-- Where a frame ends, a leaf says what it did. -/
 theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
@@ -268,7 +308,7 @@ theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
       (∀ own k, Alone me (σ.world l.state.outer) k own → Threads me j vs (logged σ l.calls ++ own) k) ∧
       (σ.world l.state.outer).ledger.state.timestamp = j.ledger.state.timestamp ∧
       l.locked P.guard = true ∧ (l.held P.guard = true ∨ l.Fine P) := by
-  obtain ⟨⟨σ,t,ls,new,frame,base,set,stage,sent,tells,threads,good⟩,_⟩ := reaches cert e path fair
+  obtain ⟨⟨c,σ,t,ls,hot,hs,new,frame,base,set,stage,none_,sent,tells,threads,good⟩,_⟩ := reaches cert e path fair
   have low (h : σ.frame.gas < P.claim f.data + (vs.map Talk.used).sum) (s : step p = .halt .exception 0) :
       x = .exception ∧ f.gas < P.claim f.data + (vs.map Talk.used).sum := by
     rw [Sound.step_known (by rw [s]; nofun),s] at act
@@ -276,21 +316,24 @@ theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
   have img := set.image stage.at_
   cases q : Storage.question p with
   | some b =>
-    rcases stage.hashes img q with ⟨s,h⟩ | ⟨r,s⟩
+    rcases stage.hashes img q none_ with ⟨s,h⟩ | ⟨r,s⟩
     · exact .inl (low h s)
     · rw [Sound.step_known (by rw [s]; nofun),s] at act; contradiction
   | none =>
-    cases stage.turn set.toScene set.known img (by rw [q]; nofun) with
+    cases stage.turn set.toScene set.known img (by rw [q]; nofun) none_ with
     | short s h => exact .inl (low h s)
     | go s => rw [Sound.step_known (by rw [s]; nofun),s] at act; contradiction
     | call s =>
       rcases s with s | ⟨_,_,s,_⟩ <;> rw [Sound.step_known (by rw [s]; nofun),s] at act <;> contradiction
-    | @stop l _ mem holds here same s =>
+    | @stop l _ mem ends_ holds here same s =>
       rw [Sound.step_known (by rw [s]; nofun),s] at act
       cases act
       have calls : l.calls = new := by unfold Leaf.calls; rw [same.sent,sent,List.reverse_reverse]
-      exact .inr ⟨σ,l,frame,base,set.asks,stage.wf,holds,here,same.epoch.trans stage.first,rfl,calls ▸ tells,
-        by rw [calls,same.outer]; exact threads,by rw [same.outer,← base]; exact stage.time,good l mem⟩
+      refine .inr ⟨σ,l,frame,base,set.asks,stage.wf,holds,here,same.epoch.trans stage.first,rfl,calls ▸ tells,
+        by rw [calls,same.outer]; exact threads,by rw [same.outer,← base]; exact stage.time,?_⟩
+      have := good l mem
+      unfold Leaf.Settled at this
+      rwa [ends_] at this
 
 theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
     (fair : Open.Fairly me (P.rules asked me) vs) {x : Exit} {left : Nat} (act : LocalCreate.step p = .halt x left) :
@@ -405,13 +448,13 @@ omit H in
 theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frames P := by
   refine ⟨fun e path fair act => acts cert e path fair act,?_,?_,fun e path fair => (reaches cert e path fair).fed⟩
   · intro _ asked me j f φ vs p t e path fair act
-    obtain ⟨⟨σ,s,ls,new,_,_,set,stage,_⟩,_⟩ := reaches cert e path fair
+    obtain ⟨⟨c,σ,s,ls,hot,hs,new,_,_,set,stage,none_,_⟩,_⟩ := reaches cert e path fair
     have go := Sound.top_enter act
-    cases stage.turn set.toScene set.known (set.image stage.at_) (by rw [question_enter go]; nofun) with
+    cases stage.turn set.toScene set.known (set.image stage.at_) (by rw [question_enter go]; nofun) none_ with
     | short x => rw [go] at x; contradiction
-    | stop _ _ _ _ x => rw [go] at x; contradiction
+    | stop _ _ _ _ _ x => rw [go] at x; contradiction
     | go x => rw [go] at x; contradiction
-    | @call _ _ m _ x _ _ _ _ _ _ same _ _ _ phase =>
+    | @call _ _ m _ _ x _ _ _ _ _ same _ _ _ phase =>
       have x : Action.enter t = .enter (ticket p m) := by
         rcases x with x | ⟨_,_,x,_⟩
         · exact go.symm.trans x
@@ -422,17 +465,17 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
       · exact ⟨_,x⟩
       · exact ⟨_,x⟩
   · intro _ asked me j f φ vs p e path fair bad
-    obtain ⟨⟨σ,s,ls,new,_,_,set,stage,_⟩,_⟩ := reaches cert e path fair
+    obtain ⟨⟨c,σ,s,ls,hot,hs,new,_,_,set,stage,none_,_⟩,_⟩ := reaches cert e path fair
     have img := set.image stage.at_
     have known (h : step p ≠ .unsupported) : False := by
       rw [Sound.step_known h] at bad; exact h bad
     cases q : Storage.question p with
     | some b =>
-      rcases stage.hashes img q with ⟨x,_⟩ | ⟨_,x⟩ <;> exact known (by rw [x]; nofun)
+      rcases stage.hashes img q none_ with ⟨x,_⟩ | ⟨_,x⟩ <;> exact known (by rw [x]; nofun)
     | none =>
-      cases stage.turn set.toScene set.known img (by rw [q]; nofun) with
+      cases stage.turn set.toScene set.known img (by rw [q]; nofun) none_ with
       | short x => exact known (by rw [x]; nofun)
-      | stop _ _ _ _ x => exact known (by rw [x]; nofun)
+      | stop _ _ _ _ _ x => exact known (by rw [x]; nofun)
       | go x => exact known (by rw [x]; nofun)
       | call x => rcases x with x | ⟨_,_,x,_⟩ <;> exact known (by rw [x]; nofun)
 
