@@ -73,8 +73,9 @@ def frame : Nat := 400
 private def small (w : Nat) : List Nat :=
   [0,1,2,3,4,5,7,8,10,16,17,w-2,w-1,w+1,w+2,2*w,2*w+1,w/2,2^64,2^128,2^256-1]
 
-/-- Growth of numbers is limited: such samples are skipped. -/
-private def pow (a b : Nat) : Nat := if a.log2*b > 8192 then 0 else a^b
+/-- Growth of numbers is limited. A number beyond the limit stays large, so that comparisons with
+words keep their truth. -/
+private def pow (a b : Nat) : Nat := if a.log2*b > 8192 then 2^8192 else a^b
 
 mutual
 partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Code Nat) := do
@@ -86,7 +87,7 @@ partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
   for (n,f) in ([(``HAdd.hAdd,(·+·)),(``HSub.hSub,(·-·)),(``HMul.hMul,(·*·)),(``HDiv.hDiv,(·/·)),
       (``HMod.hMod,(·%·)),(``HPow.hPow,pow),(``HAnd.hAnd,(·&&&·)),(``HOr.hOr,(·|||·)),
       (``HXor.hXor,(·^^^·)),(``HShiftRight.hShiftRight,(·>>>·)),
-      (``HShiftLeft.hShiftLeft,fun a b => if b > 8192 then 0 else a <<< b)] : List (Name × (Nat → Nat → Nat))) do
+      (``HShiftLeft.hShiftLeft,fun a b => if a = 0 then 0 else if b > 8192 then 2^8192 else a <<< b)] : List (Name × (Nat → Nat → Nat))) do
     if let some (a,b) := bin? e n then return map₂ f (← term a bound fuel) (← term b bound fuel)
   match e with
   | .app (.app (.const ``EVM.flag _) p) _ =>
@@ -203,19 +204,20 @@ def Source.uses : Source → Array Nat
   | .value c => c.uses
   | .best _ _ c => c.uses
 
-/-- Boundary of a monotone condition by doubling and halving. -/
-def boundary (p : Nat → Bool) : Option Nat := Id.run do
+/-- Boundary of a monotone condition by doubling and halving. A sum that wraps changes its truth
+once among the words and again above them, so `top` can be 256. -/
+def boundary (p : Nat → Bool) (top : Nat := 300) : Option Nat := Id.run do
   let first := p 0
-  if p (2^300) == first then return none
+  if p (if top = 256 then 2^256-1 else 2^top) == first then return none
   -- First the power of two below the boundary, then the bits after it.
   let mut a := 0
-  let mut b := 300
+  let mut b := top
   if p 1 != first then return some 0
   while b-a > 1 do
     let m := (a+b)/2
     if p (2^m) == first then a := m else b := m
   let mut lo := 2^a
-  let mut hi := 2^b
+  let mut hi := if b = 256 && top = 256 then 2^256-1 else 2^b
   while hi-lo > 1 do
     let mid := (lo+hi)/2
     if p mid == first then lo := mid else hi := mid
@@ -237,6 +239,8 @@ structure Problem where
   order : Array Nat
   /-- Conditions to test after each unknown. -/
   tests : Array (Array (Code Bool))
+  /-- An equation `a = b` holds at single places, so `a ≤ b` leads to them. -/
+  slopes : Array (Array (Code Bool))
   goal : Code Bool
   pools : Array (Array Nat)
   sampled : Bool
@@ -250,10 +254,11 @@ private def choose (pool : Array Nat) (g : Nat) (attempt : Nat) : Nat :=
   | 0 | 1 | 2 => (r/8) % 12
   | 3 | 4 | 5 => pool.getD ((r/8) % pool.size) attempt
   | 6 => let p := pool.getD ((r/8) % pool.size) 7; (r*r*r*r*r) % (p+1)
-  | _ => (r/8) % 1000
+  | _ => let k := (r/8) % 257; (r*r*r*r*r*r*r) % 2^k   -- every length of a word is as likely
 
-/-- One run: every unknown is retried a few times against the facts it completes. -/
-def sample (p : Problem) (seed : Nat) : Option Env := Id.run do
+/-- One run: every unknown is retried a few times against the facts it completes. A `quick` run
+looks for fewer places where a condition changes. -/
+def attempt (p : Problem) (seed : Nat) (quick := false) : Option Env := Id.run do
   let mut ρ : Env := Array.replicate (frame+4) 0
   let mut g := next (seed*7919+13)
   for k in [0:p.order.size] do
@@ -262,11 +267,17 @@ def sample (p : Problem) (seed : Nat) : Option Env := Id.run do
     let fixed := match p.sources[i]! with | .free => false | _ => true
     -- The places where a condition changes are often the only values that satisfy all of them.
     g := next g
-    -- One run in three takes the greatest values that fit, one the least, one mixes.
-    let edges := if fixed || p.tests[k]!.isEmpty || seed % 3 = 2 && g % 3 = 0 then #[] else p.tests[k]!.flatMap fun c =>
-      match boundary fun z => c.run (ρ.set! i z) with
-      | some z => #[z+1,z]
-      | none => #[]
+    -- One run in three takes the greatest values that fit, one the least, one mixes. One in nine
+    -- ignores the places, which gives small values to several unknowns at once.
+    let edges := if fixed || p.tests[k]!.isEmpty || seed % 9 = 2 || seed % 3 = 2 && g % 3 = 0 then #[]
+      else (if quick then p.tests[k]! else p.tests[k]! ++ p.slopes[k]!).flatMap fun c =>
+        let q := fun z => c.run (ρ.set! i z)
+        -- An equation may ask for a value next to that of another unknown.
+        let near := if quick || c.uses.size > 4 then #[] else c.uses.flatMap fun j =>
+          if j = i then #[] else #[ρ[j]!+1,ρ[j]!,ρ[j]!-1].filter q
+        match (boundary q).orElse fun _ => if quick then none else boundary q 256 with
+        | some z => #[z+1,z] ++ near
+        | none => near
     let edges := if seed % 3 = 0 then edges.qsort (· > ·) else if seed % 3 = 1 then edges.qsort (· < ·) else edges
     let turn := if seed % 3 = 2 then (g >>> 9) % 64 else 0
     for attempt in [0:if fixed then 1 else 24] do
@@ -277,7 +288,10 @@ def sample (p : Problem) (seed : Nat) : Option Env := Id.run do
       ρ := ρ.set! i v
       if p.tests[k]!.all (·.run ρ) then ok := true; break
     unless ok do return none
-  return if p.goal.run ρ then none else some ρ
+  return some ρ
+
+/-- A run whose values satisfy the facts and not the goal. -/
+def sample (p : Problem) (seed : Nat) (quick := false) : Option Env := (attempt p seed quick).filter fun ρ => !p.goal.run ρ
 
 /-- Recomputes defined unknowns and tests everything. -/
 def valid (p : Problem) (ρ : Env) : Option Env := Id.run do
@@ -364,16 +378,36 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
             if let some c := c then
               unless reaches sources c.uses i do sources := sources.set! i (.best max frame c)
     let atoms := (← get).atoms
+    -- Definitions get values as soon as they can, and first come the unknowns that most of them
+    -- depend on. The others then meet conditions about known numbers.
+    let mut weight := Array.replicate atoms.size 0
+    for src in sources do
+      let mut seen : Array Nat := #[]
+      let mut todo := src.uses.toList
+      while !todo.isEmpty do
+        let j := todo.head!
+        todo := todo.tail!
+        unless seen.contains j do
+          seen := seen.push j
+          todo := (sources[j]?.map (·.uses.toList)).getD [] ++ todo
+      for j in seen do weight := weight.modify j (·+1)
+    let ranked := (Array.range atoms.size).qsort fun i j => weight[i]! > weight[j]! || weight[i]! = weight[j]! && i < j
     let mut order := #[]
     for _ in [0:atoms.size] do
-      for i in [0:atoms.size] do
-        unless order.contains i do
-          if (sources[i]!.uses.all order.contains) then order := order.push i
-    let mut tests := Array.replicate order.size #[]
-    for (_,c) in codes do
+      let ready := ranked.filter fun i => !order.contains i && sources[i]!.uses.all order.contains
+      let defined := ready.find? fun i => match sources[i]! with | .free => false | _ => true
+      let some i := defined <|> ready[0]? | break
+      order := order.push i
+    let place := fun (all : Array (Array (Code Bool))) (c : Code Bool) => Id.run do
       let mut last := 0
       for k in [0:order.size] do if c.uses.contains order[k]! then last := k
-      if order.size > 0 then tests := tests.modify last (·.push c)
+      return if order.size > 0 then all.modify last (·.push c) else all
+    let mut tests := Array.replicate order.size #[]
+    let mut slopes := tests
+    for (h,c) in codes do
+      tests := place tests c
+      if let some (a,b) := eq? h then
+        slopes := place slopes (map₂ (fun a b => decide (a ≤ b)) (← term a [] 60) (← term b [] 60))
     let mut pool := #[0,1,2,3,2^256-1]
     for e in hyps.push goal do
       for n in literals e do pool := pool ++ #[n-1,n,n+1,n/2]
@@ -384,15 +418,15 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return {atoms, sources, order, tests, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose}
+    return {atoms, sources, order, tests, slopes, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose}
   (run.run' {} : MetaM Problem)
 
 /-- Up to `count` choices of values that satisfy all facts. -/
-def Problem.models (p : Problem) (count runs : Nat) (start : Nat := 0) : Array Env := Id.run do
+def Problem.models (p : Problem) (count runs : Nat) (start : Nat := 0) (quick := false) : Array Env := Id.run do
   if p.loose || p.atoms.size ≥ frame || p.order.size < p.atoms.size then return #[]
   let mut out := #[]
   for seed in [start:start+runs] do
-    if let some ρ := (sample p seed).bind (valid p) then
+    if let some ρ := (sample p seed quick).bind (valid p) then
       unless out.contains ρ do out := out.push ρ
       if out.size ≥ count then break
   return out
@@ -426,6 +460,7 @@ def Problem.extend (p : Problem) (x : Expr) : Problem :=
     sources := p.sources.push .free
     order := p.order.push p.atoms.size
     tests := p.tests.push #[]
+    slopes := p.slopes.push #[]
     pools := p.pools.push (p.pools[0]?.getD #[0,1,2,3,2^256-1])}
 
 /-- One more condition for the values. -/

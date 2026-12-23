@@ -121,6 +121,17 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
             if let some le ← quickLe x b then
               let (u,v) := if n == ``mul_div_le_right then (x,y) else (y,x)
               best := some (Y,C ``hi_trans #[e,y,L Y,C n #[u,v,b,le],p])
+    -- A dividend below a multiple of the divisor.
+    if (lit? b).isNone then
+      let offer (M : Nat) (r : Name) (pf : Expr) (best : Option (Nat × Expr)) :=
+        if 0 < M && best.all (M-1 < ·.1) then some (M-1,C r #[a,b,L (M-1),L M,pf,yes]) else best
+      for (t,pf) in (← get).above.getD (mkNatAdd a (L 1)) #[] do
+        if let some (x,y) := bin? t ``HMul.hMul then
+          if let some M := lit? x then if y == b then best := offer M ``hi_share pf best
+          if let some M := lit? y then if x == b then best := offer M ``hi_share' pf best
+      let M := EVM.modulus
+      for (t,pf) in (← get).above.getD (mkNatAdd (mkNatDiv a (L M)) (L 1)) #[] do
+        if t == b then best := offer M ``hi_double pf best
     return best
   if let some (a,b) := bin? e ``HMod.hMod then
     let mut best := none
@@ -603,7 +614,7 @@ def falsified (e : Expr) (look := false) : M Bool := do
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
   unless look do return false
-  let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000
+  let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
   modify fun s => {s with models := s.models ++ found}
   return !found.isEmpty
 
@@ -611,7 +622,7 @@ def falsified (e : Expr) (look := false) : M Bool := do
 def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
     let p := p.extend x
-    modify fun s => {s with problem := some p, models := p.models 3 30 3000}
+    modify fun s => {s with problem := some p, models := p.models 3 30 3000 (quick := true)}
 
 /-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
 need no such step. -/
@@ -623,7 +634,7 @@ def restrict (e : Expr) : M Unit := do
   | some c =>
     let p := p.add c
     let left := s.models.filter c.run
-    let left := if left.isEmpty then p.models 1 30 2000 else left
+    let left := if left.isEmpty then p.models 1 30 2000 (quick := true) else left
     modify fun s => {s with problem := some p, models := left}
 
 /-- Answers of the solver after a new fact. Proofs stay. An open question stays open if the fact
