@@ -644,6 +644,8 @@ def direction(t, n):
         if t.args[2] is ZERO and ds <= {d}:
             return d
         raise Shape("the test is not monotone")
+    if t.op == "pow" and (value(t.args[0]) or 0) > 0:
+        return direction(t.args[1], n)
     if t.op in ("read", "eq", "mod", "pow"):
         raise Shape("the test is not monotone")
     a, b = (direction(x, n) for x in t.args)
