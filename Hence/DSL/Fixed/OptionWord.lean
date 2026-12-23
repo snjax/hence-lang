@@ -25,14 +25,24 @@ theorem accepted {α : Type} {P : α → Prop} {x} (h : P x) : Optional P (some 
   Optional.ret h
 
 open Lean Meta Elab Tactic in
-/-- Instantiate the projection predicate from the actual result in the goal.
+/-- Find the successful producer of the value used by the projection.
 An equality returning a constructor such as `some (a,b)` uses a separate rule. -/
-elab "project_option_result " h:term : tactic => do
-  let proof ← Term.elabTerm h none
+elab "project_option_result" h:(ppSpace term)? : tactic => withMainContext do
+  let target ← instantiateMVars (← getMainTarget)
+  let proof ← match h with
+    | some h => Term.elabTerm h none
+    | none => do
+      let some proof := (← getLCtx).findDeclRev? fun d => do
+        let_expr Eq _ _ rhs := d.type | none
+        let_expr Option.some _ x := rhs | none
+        guard (x.isFVar && target.containsFVar x.fvarId!)
+        return d.toExpr
+        | failure
+      pure proof
   let_expr Eq _ _ rhs := (← inferType proof) | failure
   let_expr Option.some _ x := rhs | failure
   unless x.isFVar do failure
-  let pred ← mkLambdaFVars #[x] (← getMainTarget)
+  let pred ← mkLambdaFVars #[x] target
   let rule ← mkAppM ``fromSuccess #[proof,pred]
   liftMetaTactic (·.apply rule)
 
@@ -84,6 +94,12 @@ macro "derive_option_word" : tactic => `(tactic| (
 macro "option_word_constructor " h:term : tactic => `(tactic| first
   | refine fromSuccess $h InWord ?_
   | refine fromSuccess $h (fun n : Nat × Nat => InWord n.1) ?_)
+
+/-- Infer the successful call and projection from the result being bounded. -/
+macro "option_word" : tactic => `(tactic| (
+  change InWord _
+  project_option_result;
+  derive_option_word))
 
 /-- Pass a predicate explicitly for a destructured result or a custom projection. -/
 macro "option_word " h:term " using " p:term : tactic =>

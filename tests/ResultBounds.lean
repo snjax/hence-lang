@@ -4,11 +4,11 @@ namespace Hence.Tests.ResultBounds
 open DSL.Fixed DSL.ThreePool.Math ThreePool
 
 example {a b c r} (h : mulDiv a b c = some r) : r < 2^256 := by
-  apply ResultBounds.mulDiv h
+  option_word
 
-example {b u amp rate admin supply d0 net}
+theorem mintShares {b u amp rate admin supply d0 net}
     (h : mint b u amp rate admin supply d0 = some net) : net.shares < 2^256 := by
-  apply ResultBounds.mint h
+  option_word
 
 example {b u amp rate admin supply d0 r f n s}
     (h : mint b u amp rate admin supply d0 = some ⟨r,f,n,s⟩) : s < 2^256 := by
@@ -16,20 +16,20 @@ example {b u amp rate admin supply d0 r f n s}
 
 example {b a amp fee admin supply net}
     (h : burn b a amp fee admin supply = some net) : net.shares < 2^256 := by
-  apply ResultBounds.burn h
+  option_word
 
-example {b amp rate supply shares i x y}
+theorem singleAmount {b amp rate supply shares i x y}
     (h : single b amp rate supply shares i = some (x,y)) : x < 2^256 := by
-  apply ResultBounds.single h
+  option_word h
 
 example {b amp fee admin i j dx x y}
     (h : exchange b amp fee admin i j dx = some (x,y)) : x < 2^256 := by
-  apply ResultBounds.exchange h
+  option_word h
 
 example {x y r} (h : sub x y = some r) : x < 2^256 → r < 2^256 := by
   fail_if_success (have : r < 2^256 := by option_word h)
   intro hx
-  apply ResultBounds.sub h hx
+  option_word
 
 -- Neither unchecked input is bounded by a test for subtraction underflow.
 #guard sub (2^256) 0 == some (2^256)
@@ -63,7 +63,7 @@ example {n x r} (h : iterate step n x = some r) : x < 2^256 → r < 2^256 := by
 #guard iterate step 0 (2^256) == some (2^256)
 #guard iterate step 1 (2^256) == none
 
-#print axioms Hence.ThreePool.ResultBounds.mint
-#print axioms Hence.ThreePool.ResultBounds.single
+#print axioms mintShares
+#print axioms singleAmount
 
 end Hence.Tests.ResultBounds

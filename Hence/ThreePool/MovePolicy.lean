@@ -52,8 +52,8 @@ local macro "check_move" : tactic =>
       | (exact .head _)
       | (exact .tail _ (.head _))
       | (exact .tail _ (.tail _ (.head _)))
-      | (solve_by_elim only [*, ResultBounds.sub, ResultBounds.mulDiv, ResultBounds.single,
-          ResultBounds.mint, ResultBounds.burn, ResultBounds.exchange])
+      | option_word
+      | (solve_by_elim only [*])
       | decide
       | (solve | simp [Assets.balanceOf,Assets.transferFrom,Assets.transfer])
   ))

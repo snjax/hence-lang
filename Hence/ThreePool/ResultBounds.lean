@@ -40,21 +40,4 @@ macro_rules
   | `(tactic| option_word_constructor $h) =>
     `(tactic| refine fromSuccess $h (fun n : Change => InWord n.shares) ?_)
 
-theorem mulDiv {x y d r} (h : Math.mulDiv x y d = some r) : r < 2^256 := by option_word h
-
-theorem sub {x y r} (h : DSL.Checked.sub x y = some r) (hx : x < 2^256) : r < 2^256 := by
-  option_word h
-
-theorem mint {b u amp rate admin supply d0 net}
-    (h : Math.mint b u amp rate admin supply d0 = some net) : net.shares < 2^256 := by option_word h
-
-theorem burn {b a amp fee admin supply net}
-    (h : Math.burn b a amp fee admin supply = some net) : net.shares < 2^256 := by option_word h
-
-theorem single {b amp rate supply shares i r}
-    (h : Math.single b amp rate supply shares i = some r) : r.1 < 2^256 := by option_word h
-
-theorem exchange {b amp fee admin i j dx r}
-    (h : Math.exchange b amp fee admin i j dx = some r) : r.1 < 2^256 := by option_word h
-
 end Hence.ThreePool.ResultBounds
