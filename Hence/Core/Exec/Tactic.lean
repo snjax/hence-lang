@@ -389,16 +389,65 @@ def tidy (g : MVarId) : MetaM MVarId := do
       g ← g.tryClear d.fvarId
   return g
 
-private def search (g : MVarId) : TacticM Unit := do
+/-- The unknowns of a term: numbers and entries of tables. -/
+private partial def unknowns (e : Expr) (acc : Array Expr := #[]) : MetaM (Array Expr) := do
+  let hits ← IO.mkRef acc
+  e.forEach' fun e => do
+    let entry ← if !e.hasLooseBVars && e.getAppNumArgs == 2 && e.getAppFn.isFVar then
+        pure ((← inferType e.getAppFn).isConstOf ``Spec.State) else pure false
+    let number ← if e.isFVar then pure ((← inferType e).isConstOf ``Nat) else pure false
+    if (entry || number) && !(← hits.get).contains e then hits.modify (·.push e)
+    return !entry
+  hits.get
+
+/-- The same goal with those facts only that speak about its unknowns and about
+what these are computed from. `none` if that leaves nothing out. -/
+private def nearby (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+  let mut near ← unknowns (← instantiateMVars (← g.getType))
+  if near.isEmpty then return none
+  let mut all : Array (FVarId × Array Expr × Option (Expr × Array Expr)) := #[]
+  let mut found : Array (Array Expr) := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let t ← instantiateMVars d.type
+    let equation ← match t.eq? with
+      | some (_,a,b) => if a.isFVar then pure (some (a,← unknowns b)) else if b.isFVar then pure (some (b,← unknowns a)) else pure none
+      | none => pure none
+    let xs ← unknowns t
+    all := all.push (d.fvarId,xs,equation)
+    if (`Hence.Core.Math).isPrefixOf (t.getAppFn.constName?.getD .anonymous) then found := found.push xs
+  for _ in [0:all.size] do
+    let before := near.size
+    for (_,_,equation) in all do
+      let some (x,xs) := equation | continue
+      if near.contains x then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
+      else if !xs.isEmpty && xs.all near.contains then near := near.push x
+    -- what a loop has found comes with everything that it is about
+    for xs in found do
+      if xs.any near.contains then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
+    if near.size == before then break
+  let far := all.filterMap fun (h,xs,_) => if !xs.isEmpty && xs.all near.contains then none else some h
+  if far.isEmpty then return none
+  return some (← g.tryClearMany far)
+
+private partial def search (g : MVarId) : TacticM Unit := do
   let g ← tidy g
-  g.withContext do
   let t ← instantiateMVars (← g.getType)
+  if t.isAppOfArity ``And 2 then
+    for g in ← g.applyConst ``And.intro do search g
+    return
+  g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
   if !t.hasFVar && !t.isConstOf ``False then
     if ← (try let gs ← script g `(tactic| native_decide); return gs.isEmpty
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
+  let saved ← saveState
+  if let some near ← nearby g then
+    -- a part of the effort goes to the facts that the goal is about
+    if let some .proved ← Core.Tactic.limited 300000 (Core.Tactic.attempt near) then return
+    saved.restore
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
@@ -896,6 +945,23 @@ private def choose (g : MVarId) (f : Expr) : TacticM MVarId := do
   if let some e := first then throw e
   throwError "no loop has found it"
 
+/-- Turns the newest fact into the goal, so that arithmetic sees what matters. With
+`tested` it is the newest test of the code. -/
+private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext do
+  let mut last := none
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do if ← isProp d.type then
+      if !tested || (d.userName.eraseMacroScopes == `h && !(d.type.eq?.any fun (_,a,b) => a.isFVar || b.isFVar)) then
+        last := some d
+  let some d := last | return g
+  let p ← instantiateMVars d.type
+  let (goal,use) ← match p.not? with
+    | some q => pure (q,fun m => mkApp d.toExpr m)
+    | none => pure (mkNot p,fun m => mkApp m d.toExpr)
+  let m ← mkFreshExprSyntheticOpaqueMVar goal
+  g.assign (use m)
+  m.mvarId!.tryClear d.fvarId
+
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
   let (f,ended,fated) ← g.withContext do
@@ -987,7 +1053,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   else
     let context ← g.getDecl
     let g ← g.exfalso
-    tryCatchRuntimeEx (arith g) fun e => do
+    -- the condition decided last is the one that the code must have tested, and
+    -- the newest test of the code is the one that failed
+    let goal ← lastly g !ended
+    tryCatchRuntimeEx (arith goal) fun e => do
       unless f.isAppOf ``Spec.Flow.fail || f.isAppOf ``Spec.Flow.done do
         withLCtx context.lctx context.localInstances do
           throwError "the specification has no normal form here:{indentExpr f}"
