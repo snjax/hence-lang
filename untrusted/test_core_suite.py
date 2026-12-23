@@ -193,7 +193,7 @@ finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.ver
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
-       axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=[],
+       axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=["an answer for " + args.action],
        tactics=args.tactics or ("compiled" if args.action == "build" or FAULT == "compiled" else "interpreted"))
 '''
 # Proves a claim if the source credits `give` and the claim says so.

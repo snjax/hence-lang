@@ -282,8 +282,10 @@ def accept(driver, *args):
 
 
 def same(said, report):
-    """Build and verify may run the tactics differently, and nothing else."""
-    return said | {"tactics": None} == report | {"tactics": None}
+    """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
+    can use other answers of the solver."""
+    free = {"tactics": None, "solvers": None}
+    return said | free == report | free
 
 
 def confirm(driver, said, source, package, *options, what="reports"):
