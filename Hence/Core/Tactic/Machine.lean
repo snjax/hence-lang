@@ -281,7 +281,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
     for f in fs do
       if ready then ready := (← get).known.contains f.term || (← g.withContext (accept f))
     if ready then
-      let some g' ← learn g p h | return none
+      let some g' ← Verify.stageOf (g.withContext do return m!"learn {← Verify.brief p}") <| learn g p h | return none
       g := g'
     else waiting := waiting.push (p,h,fs)
   for (p,h,fs) in waiting do

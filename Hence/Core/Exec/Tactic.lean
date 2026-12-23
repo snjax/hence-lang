@@ -474,8 +474,14 @@ def dead? (g : MVarId) : MetaM Bool := do
     s.restore
   return false
 
-/-- Drops what arithmetic cannot use. Terms of the machine must not become atoms:
+/-- A fact that arithmetic cannot use. Terms of the machine must not become atoms:
 the kernel would unfold them to compare two sums. -/
+private def foreign (t : Expr) : Bool :=
+  let heads := [``Exec.Val.WF,``Spec.Valid,``Exec.Lowered.Holds,``Spec.Total,``Spec.State.Blank]
+  t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
+    heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome
+
+/-- Drops what arithmetic cannot use. -/
 def tidy (g : MVarId) : MetaM MVarId := do
   let mut g := g
   let ctx := (← g.getDecl).lctx
@@ -483,10 +489,7 @@ def tidy (g : MVarId) : MetaM MVarId := do
     let some d := d | continue
     if d.isImplementationDetail then continue
     let t ← g.withContext <| instantiateMVars d.type
-    let heads := [``Exec.Val.WF,``Spec.Valid,``Exec.Lowered.Holds,``Spec.Total,``Spec.State.Blank]
-    if t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
-        heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome then
-      g ← g.tryClear d.fvarId
+    if foreign t then g ← g.tryClear d.fvarId
   return g
 
 /-- Keeps the facts of at most `limit` leaves that are connected with the goal.
@@ -647,8 +650,8 @@ def arith (g : MVarId) : TacticM Unit := do
       say m!"slow for the kernel:\n{r}"
     tryCatchRuntimeEx find fun e => say m!"slow for the kernel, but the search for the reason fails: {e.toMessageData}"
 
-/-- Keeps the facts whose unknowns all occur in the goal, in the condition of
-the loop that found `x`, or in the definitions behind them. -/
+/-- Keeps the facts whose unknowns, all or all but one, occur in the goal, in the condition
+of the loop that found `x`, or in the definitions behind them. -/
 private def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
   let facts ← factsOf
   let defs := (namesOf facts).map fun (a,t,_) => (a,t)
@@ -664,7 +667,10 @@ private def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
   let known := behind 64 start
   let mut g := g
   for (h,t) in facts.reverse do
-    unless (behind 64 (unknowns t)).all known.contains do g ← g.tryClear h
+    -- one more unknown may come in, such as the other part of a bounded sum
+    let own := behind 64 (unknowns t)
+    let far := (own.filter (!known.contains ·)).size
+    unless far = 0 || far = 1 && 1 < own.size do g ← g.tryClear h
   return g
 
 /-- Facts `a = b` and `a ≠ b` between keys, in both directions. -/
@@ -1627,6 +1633,17 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
   let y ← y.withContext <| y.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
   numbered y (σ.get valid).fvarId! (σ.get s).fvarId! next
 
+/-- The facts of the path in normal form, so that no goal has to find it again. A path that is too long
+for that stays as it is. -/
+private def condensed (g : MVarId) : TacticM (Option MVarId) := do
+  let saved ← saveState
+  let skip := fun t => foreign t || t.isAppOf ``Package.Free
+  tryCatchRuntimeEx (withCurrHeartbeats <| Core.Tactic.condense g skip) fun e => do
+    if e.isInterrupt then throw e
+    if hence.core.steps.get (← getOptions) then say m!"    not condensed: {e.toMessageData}"
+    saved.restore
+    return some g
+
 /-- Replaces the method by its cases, names the unknowns and follows them. -/
 private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM Unit := do
   let g ← g.withContext do
@@ -1637,6 +1654,7 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM U
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   numbered g valid s fun g valid s => do
     let some g ← stage "entries" <| entries k g (.fvar valid) | return
+    let some g ← stage "condense" <| condensed g | return
     follow k g valid s
 
 /-- One path of one method. -/
