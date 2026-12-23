@@ -92,8 +92,8 @@
         "core-checker": [
           "Prove the loops of the solvers from their bounds in the hints",
           "Accept --callee and bind its address to its bytes",
-          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment)",
-          "Reach a verdict. A trial was stopped after 420 seconds"
+          "Reach a verdict. A trial was stopped after 420 seconds",
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ]
       },
       "cases": [
@@ -270,10 +270,10 @@
           "Certify receive() (Exchange)",
           "Accept --callee and bind its address to its bytes",
           "Read the lock in a view that asks another contract (tests/core/small/AskPrice)",
-          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment)",
           "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)",
           "Certify create of a verified package (Factory)",
-          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)"
+          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)",
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ]
       },
       "cases": [
@@ -385,7 +385,7 @@
       ],
       "missing": {
         "core-checker": [
-          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment). Nothing else is open in PriceFeed and OpenShop",
+          "Certify a contract with calls. Every condition of OpenShop is proved, but the engine answers \"unsupported\"",
           "Use what an assumption says about an answer, and list it as the only premise (TrustingShop)",
           "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop)",
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
@@ -489,7 +489,7 @@
       "missing": {
         "core-checker": [
           "Prove the loops of the solvers from their bounds in the hints (the square root of Pot). A trial was stopped after 300 seconds",
-          "Solve `total = ?` from a sum when an entry falls or the limit is passed (tests/core/small/TotalBelow and TotalAbove)",
+          "Prove that `total = ?` has no solution when the limit is passed (tests/core/small/TotalAbove)",
           "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report",
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ]
@@ -541,8 +541,8 @@
       ],
       "missing": {
         "core-checker": [
-          "Solve `total = ?` from a sum when an entry falls or the limit is passed (tests/core/small/TotalBelow and TotalAbove)",
-          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment)",
+          "Prove that `total = ?` has no solution when the limit is passed (tests/core/small/TotalAbove)",
+          "Keep a recursion error inside its condition. Today it ends the certificate with an error (tests/core/small/StoredBonus)",
           "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ],
@@ -629,7 +629,6 @@
         "core-checker": [
           "Certify a call with an open window, for every sequence of permitted entries",
           "Reach a verdict. A trial was stopped after 300 seconds",
-          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment)",
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ],
         "core-release": [
