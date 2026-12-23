@@ -43,9 +43,32 @@ def fields(name, type):
     return [(f"{name}.length", ["below", type[1]+1])]+[(f"{name}.{i}", "bytes32") for i in range(size(type))]
 
 
+def elsewhere(steps, spec):
+    """Slots of calls, creations, events and errors, where strings are not supported yet."""
+    named = {k: {x["name"]: x["inputs"] for x in spec[k]} for k in ("events", "errors")}
+    for s in steps:
+        match s["op"]:
+            case "call":
+                yield s, "a call", s["method"]["inputs"]+s["method"]["outputs"]
+            case "create":
+                yield s, "a creation", s["inputs"]
+            case "emit":
+                yield s, "an event", named["events"][s["event"]]
+            case "require" if s["why"] and s["why"][0] == "error":
+                yield s, "an error", named["errors"][s["why"][1]]
+            case "branch":
+                yield from elsewhere(s["yes"]+s["no"], spec)
+            case "inline":
+                yield from elsewhere(s["body"], spec)
+
+
 def rewrite(spec):
     tables = {t["name"]: t["value"] for t in spec["tables"]}
     methods = [m for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m]
+    for m in methods:
+        for s, where, slots in elsewhere(m["body"], spec):
+            if any(is_text(x["type"]) for x in slots):
+                raise IRError(f"line {s['line']}: strings in {where} are not supported")
     if not any(map(is_text, tables.values())) and not any(
             is_text(s["type"]) for m in methods for s in [*m["inputs"], *m["outputs"]]):
         return spec

@@ -399,6 +399,16 @@ def answers(node, caller):
     print(f"  {len(table)} kinds of peers are understood correctly")
 
 
+def pairs(node, wide):
+    """Numbers of two words as arguments and results of a call."""
+    w, rng = Worlds(node, PEOPLE), random.Random(3)
+    a, b = w.deploy(PEOPLE[0], *wide), w.deploy(PEOPLE[1], *wide)
+    fine = [w.call(rng.choice(PEOPLE), a, "through", b, x) for x in (
+        0, 1, MAX, MAX+1, (1 << 511)-4, (1 << 511)-3, (1 << 512)-1, *(rng.randrange(1 << rng.randrange(1, 513)) for _ in range(30)))]
+    assert fine[:7] == [True]*5+[False]*2, fine[:7]
+    print(f"  {len(fine)} pairs of words went through a call, {fine.count(False)} were refused")
+
+
 def rounds(node, token, feed):
     """The histories that independent authors wrote for contracts this compiler was not made for."""
     for name in ("Cellar", "Pledge"):
@@ -481,6 +491,7 @@ def main():
             market(node, token, pool, factory, a.calls)
         if "answers" in a.tests:
             answers(node, build("tests/core/Peers.hence"))
+            pairs(node, build("tests/core/Wide.hence"))
         if "rounds" in a.tests:
             rounds(node, token, build("tests/core/Feed.hence"))
         if "lend" in a.tests:

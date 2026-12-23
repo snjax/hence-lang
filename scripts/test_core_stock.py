@@ -313,7 +313,7 @@ def logs(spec, address, items):
         flags = [s["indexed"] for s in e["inputs"] for _ in range(s.get("count", 1))]
         out.append((address, (ir.Event(name, tuple(stock.abi_type(s) for s in e["inputs"]), ()).topic,
                               *(x for x, i in zip(xs, flags) if i)),
-                    interp.encode(*(x for x, i in zip(xs, flags) if not i))))
+                    encoded([s for s in e["inputs"] if not s["indexed"]], [x for x, i in zip(xs, flags) if not i])))
     return out
 
 
@@ -366,6 +366,11 @@ def check(node, name, spec, out, calls, seed):
             result = ref.call(sender, b, m["signature"], *args, value=value)
             want = True, answered(m, result), True
         except Revert as e:
+            if m["view"] and str(e) == "no such method or reentry":
+                # A view asked its own contract. The reference refuses that. `Walk.shut` in Lean also
+                # allows the answer, since a static call cannot change anything.
+                stats["unjudged"] += 1
+                continue
             want = False, *failure(spec, str(e))
         except Stuck:
             stats["stuck"] += 1
@@ -431,7 +436,7 @@ if __name__ == "__main__":
                 print(name, len(out.runtime), "B", s)
             for k, v in s.items():
                 total[k] = total.get(k, 0)+v
-    refused = {str(f.resolve().relative_to(ROOT)): why for f, why in refused}
+    refused = {str(f).removeprefix(f"{ROOT}/"): why for f, why in refused}
     for f, why in refused.items():
         print(f"not covered: {f}: {why}")
     if not a.files and refused != BEYOND:
