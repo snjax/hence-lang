@@ -508,10 +508,10 @@ private def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
   return g
 
 /-- Facts `a = b` and `a ≠ b` between keys, in both directions. -/
-private def keyFacts (g : MVarId) : MetaM (Array Expr) := g.withContext do
+private def keyFacts (g : MVarId) (except_ : Option FVarId := none) : MetaM (Array Expr) := g.withContext do
   let mut out := #[]
   for d in ← getLCtx do
-    unless d.isImplementationDetail do
+    unless d.isImplementationDetail || except_ == some d.fvarId do
       let t := d.type
       if t.isAppOfArity ``Not 1 && t.appArg!.isAppOfArity ``Eq 3 then
         out := out ++ #[d.toExpr,← mkAppM ``Ne.symm #[d.toExpr]]
@@ -642,7 +642,8 @@ private def note (g : MVarId) (proof : Expr) (name : Name := `fact) : MetaM (FVa
 /-- Simplifies a fact in place. The goal may close. -/
 private def simplify (g : MVarId) (h : FVarId) (more : List Name := []) (proofs : Array Expr := #[]) :
     MetaM (Option MVarId) := do
-  let some (h,g) ← simpFact g h true (lists ++ more) ((← keyFacts g) ++ proofs) | return none
+  -- a fact that rewrote itself would be lost
+  let some (h,g) ← simpFact g h true (lists ++ more) ((← keyFacts g (some h)) ++ proofs) | return none
   scatter g h
 
 /-- Facts about the table entries in the goal and the context. -/
@@ -1380,8 +1381,20 @@ private def words (k : Known) (g : MVarId) (stored : Expr) : MetaM (Option MVarI
     g := g'
   return some g
 
+/-- The equations that a condition is made of. -/
+private partial def equations : Spec.Expr → List (Spec.Expr × Spec.Expr)
+  | .op .eq x y => [(x,y)]
+  | .ite c x (.lit 0) => equations c ++ equations x
+  | _ => []
+
+/-- How often a table occurs as a summand. `none` if it also occurs elsewhere. -/
+private partial def summand (T : String) : Spec.Expr → Option Nat
+  | .read t ks => if ks.any fun k => (tablesOf k).contains T then none else some (if t == T then 1 else 0)
+  | .op .add x y => return (← summand T x) + (← summand T y)
+  | e => if (tablesOf e).contains T then none else some 0
+
 /-- Shows that the updates have a solution. An unknown takes what the sum of its
-table leaves for it. -/
+table or an equation leaves for it. -/
 private partial def solvable (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
   let (us,xs) ← g.withContext do
     let t ← instantiateMVars (← g.getType)
@@ -1428,7 +1441,17 @@ private partial def solvable (k : Known) (g : MVarId) (valid s : FVarId) : Tacti
             let gain ← mine.foldlM (fun n y => return mkNatAdd n (← old y)) after
             let loss := (known.filter (·.1.1 == x.1)).foldl (fun n y => mkNatAdd n y.2) before
             value := some (mkNatSub gain loss)
-      let some v := value | throwError "no sum determines the unknown"
+      if value.isNone then
+        -- an equation between fields: the other side, less what stands next to the unknown
+        for i in k.spec.invariants do
+          let .holds test := i.rule | continue
+          for (l,r) in equations test do
+            for (l,r) in [(l,r),(r,l)] do
+              let .lit (.strVal T) := x.1 | continue
+              if value.isSome || summand T l != some 1 || (tablesOf r).contains T then continue
+              let new ← table (fixed ++ [← pair x (mkNatLit 0)])
+              value := some (mkNatSub (← evalIn g (toExpr r) new).1 (← evalIn g (toExpr l) new).1)
+      let some v := value | throwError "no invariant determines the unknown"
       all := all ++ [← pair x v]
   let t ← table all
   let goal ← g.getType
@@ -1459,12 +1482,13 @@ private partial def exclude (k : Known) (g : MVarId) (valid s : FVarId) (stored 
   else
     let g ← if t.isConstOf ``False then pure g else
       match ← g.falseOrByContra with | some g => pure g | none => return
+    let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
     let some g ← entries k g (.fvar valid) | return
     let g? ← match stored with | some h => words k g (.fvar h) | none => pure (some g)
     let some g := g? | return
     arith g
 where
-  reasons : List Name := [``Spec.Cause.Holds,``Spec.Truth,``Spec.Lacks,``Spec.Track.blame,
+  reasons : List Name := [``Spec.Cause.Holds,``Spec.Expr.True,``Spec.Truth,``Spec.Lacks,``Spec.Track.blame,
     ``Spec.Track.bind,``Spec.Here.point,``Spec.Frame.eval,``Spec.Frame.evalAll,``Spec.Expr.eval,
     ``Spec.evalAll,``Spec.Op.apply,``Spec.Ctx.get]
 
