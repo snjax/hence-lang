@@ -247,9 +247,17 @@ elab "core_report " name:ident : command => liftTermElabM do
     | ``Verified,#[a,b,c,d,e] => pure (a,b,c,d,e,none)
     | ``VerifiedOpen,#[a,b,c,d,e,f] => pure (a,b,c,d,e,some f)
     | ``VerifiedReplaceable,#[a,_,b,c,d,e] => pure (a,← mkAppM ``Replaceable.old #[b],c,d,e,none)
+    | ``VerifiedSuccession,#[a,_,b,c,d,e,a',_,c',d'] =>
+      let old ← mkAppM ``Replaceable.whole #[← mkAppM ``Succession.base #[b]]
+      let first ← mkAppM ``Child.mk #[← mkAppM ``Core.Spec.name #[← mkAppM ``Package.spec #[old]],old,c',d']
+      let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
+      pure (a,← mkAppM ``Succession.new #[b],c,d,e,some (← mkListLit pair [← mkAppM ``Prod.mk #[a',first]]))
     | _,_ => throwError "{root} does not state that a package is verified"
   let base ← match says,args with
     | ``VerifiedReplaceable,#[_,_,b,_,_,_] => some <$> evalAs Replaceable (.const ``Replaceable []) b
+    | _,_ => pure none
+  let pair ← match says,args with
+    | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,_,_] => some <$> evalAs Succession (.const ``Succession []) b
     | _,_ => pure none
   let others ← match othersE with
     | none => pure []
@@ -280,7 +288,8 @@ elab "core_report " name:ident : command => liftTermElabM do
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
-    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else if base.isSome then "transactions until an upgrade" else "transactions"),("source",source),
+    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else if base.isSome then "transactions until an upgrade"
+      else if let some C := pair then s!"transactions, also from the creation of {C.old.spec.name} on" else "transactions"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",P.block),
     ("constructor",entry "constructor" need P.spec.creation.body first),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
@@ -291,6 +300,9 @@ elab "core_report " name:ident : command => liftTermElabM do
       ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",P.clock.map toJson |>.getD .null),
     ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number)]).getD .null),
+    ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),
+      ("version",C.upgrade.number+1),("gas",C.need),
+      ("except",toJson C.upgrade.except),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
 end Verify
