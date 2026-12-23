@@ -413,6 +413,11 @@
   "6 proved",
   "6 proved"
  ],
+ "tests/core/small/Stages.hence": [
+  "5 proved",
+  "5 proved",
+  "5 proved"
+ ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
   "6 proved"
