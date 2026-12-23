@@ -185,7 +185,8 @@ def decide (statement : Expr) : MetaM (Answer × Option Expr) := do
   let some (text,whole) ← (query statement).run | return (.unknown,none)
   match ← exclusive (send text) with
   | .proved =>
-    let name := `Hence.Core._z3 ++ .mkSimple s!"q{hash text}_{hash statement}"
+    -- inside a theorem Lean accepts only names under its own
+    let name := (← getEnv).asyncPrefix?.getD `Hence.Core ++ `_z3 ++ .mkSimple s!"q{hash text}_{hash statement}"
     unless (← getEnv).contains name do declare_ name statement
     exclusive <| modify fun s => {s with proved := s.proved.insert name statement}
     unless ← justified name do return (.unknown,none)

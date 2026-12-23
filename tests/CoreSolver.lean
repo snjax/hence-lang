@@ -53,3 +53,9 @@ solver_skips (letI : HAdd Nat Nat Nat := ⟨fun _ _ => 0⟩; ∀ x : Nat, x + 1 
 
 private def odd : Add Nat := ⟨fun _ _ => 0⟩
 solver_skips ∀ x : Nat, @HAdd.hAdd Nat Nat Nat (@instHAdd Nat odd) x 1 = 0
+
+-- The name of an axiom is no proof: the solver must have answered in this run.
+axiom Hence.Core._z3.q1_1 : False
+elab "solver_disowns " x:ident : command => Command.liftCoreM do
+  if ← Solver.justified x.getId then throwError "{x.getId} is taken for an answer of the solver"
+solver_disowns Hence.Core._z3.q1_1
