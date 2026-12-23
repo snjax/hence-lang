@@ -1492,6 +1492,43 @@ private def nowhere (g : MVarId) (x : Expr) : MetaM Bool := do
   try Omega.omega own g; return true
   catch _ => saved.restore; return false
 
+/-- A computation that ends in a number or drops an operand. -/
+private def ready (e : Expr) : Bool :=
+  let number := fun (x : Expr) => x.nat?.isSome
+  let zero := fun (x : Expr) => x.nat? == some 0
+  let one := fun (x : Expr) => x.nat? == some 1
+  (e.find? fun e => match e.getAppFnArgs with
+    | (``Eq,#[_,a,b]) | (``LT.lt,#[_,_,a,b]) | (``LE.le,#[_,_,a,b]) | (``HMod.hMod,#[_,_,_,_,a,b]) => number a && number b
+    | (``HMul.hMul,#[_,_,_,_,a,b]) => zero a || zero b || one a || one b || number a && number b
+    | (``HXor.hXor,#[_,_,_,_,a,b]) | (``HAdd.hAdd,#[_,_,_,_,a,b]) => zero a || zero b || number a && number b
+    | (``HDiv.hDiv,#[_,_,_,_,a,b]) => zero a || one b || number a && number b
+    | _ => false).isSome
+
+/-- Evaluates the facts after an unknown has become a number, and with them the
+unknowns that are numbers now. `none` if one of the facts is false. -/
+private partial def evaluated (g : MVarId) (keep : FVarSubst) : MetaM (Option (MVarId × FVarSubst)) := do
+  let mut g := g
+  let ctx := (← g.getDecl).lctx
+  for d in ctx do
+    if d.isImplementationDetail then continue
+    unless ← g.withContext <| isProp d.type do continue
+    unless ready (← instantiateMVars d.type) do continue
+    let some (h,g') ← simpFact g d.fvarId false [``Nat.mul_zero,``Nat.zero_mul,``Nat.mul_one,``Nat.one_mul,``Nat.zero_mod,
+      ``Nat.zero_div,``Nat.div_one,``Nat.xor_zero,``Nat.zero_xor,``Nat.add_zero,``Nat.zero_add,``not_false_eq_true,
+      ``not_true_eq_false,``true_and,``and_true,``false_and,``and_false,``implies_true,``false_implies,``forall_const] | return none
+    g := g'
+    if (← g.withContext do instantiateMVars (← h.getType)).isConstOf ``True then g ← g.tryClear h
+  let some (h,symm) ← g.withContext do
+      for d in ← getLCtx do
+        if d.isImplementationDetail then continue
+        let some (_,a,b) := (← instantiateMVars d.type).eq? | continue
+        if a.isFVar && b.nat?.isSome then return some (d.fvarId,false)
+        if b.isFVar && a.nat?.isSome then return some (d.fvarId,true)
+      return none
+    | return some (g,keep)
+  let some (σ,next) ← observing? (substCore g h (symm := symm) (clearH := true) (fvarSubst := keep)) | return some (g,keep)
+  evaluated next σ
+
 /-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
 once `i` is one of these numbers. So a key is replaced by the numbers that the
 facts mention for the same table. -/
@@ -1514,6 +1551,7 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
   let y := yes.mvarId
   if ← dead? y then return
   let some (σ,y) ← observing? (substCore y yes.fvarId (symm := false) (clearH := true)) | throwError "a key is not a variable"
+  let some (y,σ) ← evaluated y σ | return
   let goal ← instantiateMVars (← y.getType)
   let (e,proof) ← y.withContext <| simpTerm goal.appArg! true []
   let y ← y.withContext <| y.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
