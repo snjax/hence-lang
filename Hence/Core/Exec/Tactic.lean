@@ -241,6 +241,11 @@ def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_imp
   ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
   ``List.drop_zero]
 
+/-- The invariant of a loop as a statement about numbers. -/
+def laws_ : List Name := [``Exec.Owed.holds,``Exec.Law.holds,``Exec.Rank.den,``Exec.Num.den,``Exec.NumOp.eval,
+  ``Exec.Rel.holds,``Exec.curve,``List.getElem?_cons_zero,``List.getElem?_cons_succ,``Option.getD_some,``true_and,
+  ``Nat.zero_add]
+
 /-- A simplifier over the rules of this library, the given names and proofs. -/
 def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     MetaM (Simp.Context × Simp.SimprocsArray) := do
@@ -1002,7 +1007,7 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
         out := out.push d.toExpr
     return out
   let some (path,g) ← simpFact g path false
-    ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_) reads | return none
+    ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_ ++ laws_) reads | return none
   let some g ← scatter g path | return none
   return some (g,reads)
 
@@ -1093,6 +1098,17 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
     long size
     cases_ k agree wf σ valid s
+
+/-- One arrival at the head of a loop. -/
+def arrival (k : Known) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  let #[_,σ,s,wf,valid,path,eqs,_] := xs | throwError "the condition has no path"
+  let some (g,reads) ← prepare k g path eqs | return
+  let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
+  let g ← nameAtoms k.inputs k.start g wf σ
+  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
+  let some g ← entries k g (.fvar valid) | return
+  arith g
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do

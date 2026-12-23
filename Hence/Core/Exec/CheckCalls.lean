@@ -5,19 +5,35 @@ import Hence.Core.Exec.Frames
 namespace Hence.Core
 open Exec
 
-/-- The code is explored with its lock, and every path treats the lock well. -/
-def Package.checkCalls (P : Package) (fuel : Nat) (parts : List Part) : Bool :=
-  P.covers P.code fuel parts && P.windows.isEmpty && parts.all (·.all fun (l,_) => l.locked P.guard)
+/-- The code is explored with its lock and its loops, and every path treats the
+lock well. -/
+def Package.checkCalls (P : Package) (cuts : List Cut) (fuel : Nat) (parts : List Part) : Bool :=
+  P.covers (P.code.cutting cuts) fuel parts && P.windows.isEmpty &&
+  parts.all (·.all fun (l,_) => match l.owed with
+    | none => l.locked P.guard
+    | some _ => l.free P.guard)
 
-theorem Package.checkCalls_sound {P : Package} {fuel : Nat} {parts : List Part}
-    (ok : P.checkCalls fuel parts = true)
+theorem Exec.Leaf.free_held {guard : Option Nat} {l : Leaf} (a : l.free guard = true) (b : l.held guard = true) : False := by
+  unfold free held at *
+  cases guard with
+  | none => contradiction
+  | some g => simp_all
+
+theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {parts : List Part}
+    (ok : P.checkCalls cuts fuel parts = true)
     (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) : P.Checked := by
   simp only [checkCalls,Bool.and_eq_true,List.isEmpty_iff,List.all_eq_true] at ok
   obtain ⟨⟨ok,single⟩,locks⟩ := ok
   refine ⟨single,fun w mem => ?_⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
-  refine ⟨fuel,_,run,bound,fun l m => ?_,fine⟩
+  refine ⟨cuts,fuel,_,run,bound,fun l m => ?_⟩
+  have fine := fine l m
   obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
-  exact locks part my x mx
+  have lock := locks part my x mx
+  unfold Leaf.Settled
+  unfold Leaf.Proved at fine
+  split
+  · next e => rw [e] at lock fine; exact ⟨lock,fine⟩
+  · next g e => rw [e] at lock fine; exact ⟨lock,fine.resolve_left fun h => Leaf.free_held lock h⟩
 
 end Hence.Core
