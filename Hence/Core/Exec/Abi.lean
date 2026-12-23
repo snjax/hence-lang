@@ -5,10 +5,10 @@ import Hence.EVM.Storage
 /-! How values of a specification travel in calldata, return data, errors and
 logs. This file is part of the statement of every certificate.
 
-Everything that a contract sends out is described, strings included. What it
-reads, arguments and answers of other contracts, has only static types.
-`Abi.static` rejects the rest, so such a package cannot be certified by this
-version. -/
+Everything that a contract sends out is described, strings included. Its arguments can
+be strings of a bounded length. Answers of other contracts have only static types, and
+nobody receives an array of strings. `Abi.static` rejects the rest, so such a package
+cannot be certified by this version. -/
 namespace Hence.Core.Abi
 open EVM Spec
 
@@ -39,14 +39,48 @@ def target (p : Core.Spec) (data : Bytes) : Option Method :=
   if data.length < 4 then none else
   p.methods.find? (fun m => methodID m.canonical = read 4 data)
 
-/-- Surplus calldata is ignored, as by every Solidity contract. -/
+/-- The word `o` of the head says where a string begins, counted from the first byte of the
+arguments. There stands its length, then its bytes. The whole string lies inside of the arguments.
+The bound on `o` is that of Solidity, and `inside_real` shows that it refuses nothing more. -/
+def inside (args : Bytes) (o : Nat) : Bool :=
+  decide (o < 2^64 ∧ o + 32 + read 32 (args.drop o) ≤ args.length)
+
+/-- An input of `2^64` bytes costs more gas than a block has. Below that length only one question is left:
+whether the string lies inside of the arguments. -/
+theorem inside_real {args : Bytes} (real : args.length < 2^64) (o : Nat) :
+    inside args o = decide (o + 32 + read 32 (args.drop o) ≤ args.length) := by
+  unfold inside
+  rw [decide_eq_decide]
+  exact ⟨fun h => h.2,fun h => ⟨by omega,h⟩⟩
+
+/-- The number of this string. What follows its last byte does not matter. -/
+def textAt (args : Bytes) (o : Nat) : Nat :=
+  pack (((args.drop (o+32)).take (read 32 (args.drop o))).map (·.toNat))
+
+/-- The strings that the words `ws` of the head name lie inside of the arguments. -/
+def lies (slots : List Slot) (args : Bytes) (ws : List Nat) : Bool :=
+  ((flat slots).zip (values (flat slots) ws)).all fun (s,w) =>
+    match s.wire with
+    | .string => inside args w
+    | _ => true
+
+/-- The arguments whose head has the words `ws`. -/
+def received (slots : List Slot) (args : Bytes) (ws : List Nat) : List Nat :=
+  ((flat slots).zip (values (flat slots) ws)).map fun (s,w) =>
+    match s.wire with
+    | .string => textAt args w
+    | _ => w
+
+/-- Surplus calldata is ignored, as by every Solidity contract. The tails of strings may stand in any
+order and share bytes, but none of them reaches behind the end of the calldata. -/
 def input (p : Core.Spec) (data : Bytes) : Spec.Input :=
   if data = [] then .plain else
   match target p data with
   | none => .invalid
   | some m =>
-    if data.length < 4+32*words m.inputs then .invalid
-    else .method m.canonical (values (flat m.inputs) (head data (words m.inputs)))
+    let ws := head data (words m.inputs)
+    if data.length < 4+32*words m.inputs ∨ lies m.inputs (data.drop 4) ws = false then .invalid
+    else .method m.canonical (received m.inputs (data.drop 4) ws)
 
 /-- The string with this number, see `Spec.pack`. -/
 def unpack (n : Nat) : Bytes :=
@@ -163,6 +197,18 @@ def Slot.static (s : Slot) : Bool := Wire.static s.wire
 /-- What `layout` describes. An array of strings has positions of its own. -/
 def Slot.sent (s : Slot) : Bool := Slot.static s || s.count.isNone
 
+/-- What `input` describes. The type of a string bounds its length. -/
+def Slot.taken (s : Slot) : Bool := Slot.static s || (s.count.isNone && s.ty matches .text _)
+
+/-- The most bytes that a value needs behind the head. -/
+def Slot.reach (s : Slot) : Nat :=
+  match s.wire, s.ty with
+  | .string, .text most => 32 + 32*((most+31)/32)
+  | _, _ => 0
+
+/-- The most bytes that arguments of these types need. -/
+def size (slots : List Slot) : Nat := 32*words slots + ((flat slots).map Slot.reach).sum
+
 /-- An indexed argument must fit one topic. -/
 def Event.static (e : Event) : Bool :=
   e.inputs.all fun (s,indexed) =>
@@ -179,8 +225,8 @@ def Body.static : Body → Bool
 
 /-- Everything this version can state, and selectors that tell methods apart. -/
 def static (p : Core.Spec) : Bool :=
-  p.methods.all (fun m => m.inputs.all Slot.static && m.outputs.all Slot.sent && Body.static m.body) &&
-  p.creation.inputs.all Slot.static && Body.static p.creation.body && p.receive.all (Body.static ·.body) &&
+  p.methods.all (fun m => m.inputs.all Slot.taken && m.outputs.all Slot.sent && Body.static m.body) &&
+  p.creation.inputs.all Slot.taken && Body.static p.creation.body && p.receive.all (Body.static ·.body) &&
   p.errors.all (·.inputs.all Slot.sent) &&
   p.events.all Event.static &&
   decide (p.methods.map fun m => methodID m.canonical).Nodup &&
@@ -191,5 +237,85 @@ def fits : Wire → Bool
   | .uint bits | .int bits => bits ≤ 256
   | .string => false
   | _ => true
+
+/-! ### Without strings
+
+The words of the head are the arguments then, and nothing else is read. -/
+
+theorem flat_static {slots : List Slot} (all : slots.all Slot.static = true) :
+    ∀ s ∈ flat slots, Wire.static s.wire = true := by
+  intro s m
+  obtain ⟨t,mt,m⟩ := List.mem_flatMap.mp m
+  have here := List.all_eq_true.mp all _ mt
+  rw [(List.mem_replicate.mp m).2]; exact here
+
+theorem lies_static {slots : List Slot} (all : slots.all Slot.static = true) (args : Bytes) (ws : List Nat) :
+    lies slots args ws = true := by
+  refine List.all_eq_true.mpr fun (s,w) m => ?_
+  have here := flat_static all s (List.of_mem_zip m).1
+  dsimp only
+  split
+  · next e => rw [e] at here; cases here
+  · rfl
+
+theorem values_length (ss : List Slot) (ws : List Nat) : (values ss ws).length ≤ ss.length := by
+  fun_induction values ss ws <;> simp_all only [List.length_cons,List.length_nil,Nat.zero_le,Nat.add_le_add_iff_right]
+
+theorem received_static {slots : List Slot} (all : slots.all Slot.static = true) (args : Bytes) (ws : List Nat) :
+    received slots args ws = values (flat slots) ws := by
+  have all := flat_static all
+  unfold received
+  have short := values_length (flat slots) ws
+  generalize values (flat slots) ws = vs at short
+  generalize flat slots = ss at all short
+  induction vs generalizing ss with
+  | nil => simp
+  | cons v vs ih =>
+    cases ss with
+    | nil => cases short
+    | cons s ss =>
+      rw [List.zip_cons_cons,List.map_cons,ih ss (fun s m => all s (List.mem_cons_of_mem _ m)) (Nat.le_of_succ_le_succ short)]
+      have here := all s List.mem_cons_self
+      congr 1
+      dsimp only
+      split
+      · next e => rw [e] at here; cases here
+      · rfl
+
+/-- A method without strings among its arguments reads its input as it always did. -/
+theorem input_static {p : Core.Spec} {data : Bytes} (all : ∀ m ∈ p.methods, m.inputs.all Slot.static = true) :
+    input p data = if data = [] then .plain else match target p data with
+      | none => .invalid
+      | some m => if data.length < 4+32*words m.inputs then .invalid
+        else .method m.canonical (values (flat m.inputs) (head data (words m.inputs))) := by
+  unfold input
+  split
+  · rfl
+  split
+  · rfl
+  · next m t =>
+    have mem : m ∈ p.methods := by
+      unfold target at t
+      split at t
+      · cases t
+      · exact List.mem_of_find?_eq_some t
+    dsimp only
+    rw [lies_static (all m mem),received_static (all m mem)]
+    simp only [Bool.true_eq_false,or_false]
+
+theorem size_static {slots : List Slot} (all : slots.all Slot.static = true) : size slots = 32*words slots := by
+  have all := flat_static all
+  have none_ : ((flat slots).map Slot.reach).sum = 0 := by
+    generalize flat slots = ss at all
+    induction ss with
+    | nil => rfl
+    | cons s ss ih =>
+      rw [List.map_cons,List.sum_cons,ih fun s m => all s (List.mem_cons_of_mem _ m)]
+      have here := all s List.mem_cons_self
+      unfold Slot.reach
+      split
+      · next e _ => rw [e] at here; cases here
+      · rfl
+  rw [size,none_,Nat.add_zero]
 
 end Hence.Core.Abi

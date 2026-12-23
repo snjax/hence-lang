@@ -33,7 +33,7 @@ def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.R
     (keep drop (m.reverts P.spec)).filter fun r =>
       if first then !r.cause.later
       -- `receive` takes no arguments, so its calldata always matches
-      else i ≤ P.spec.methods.length || r.cause != .arguments
+      else i ≤ P.spec.methods.length || !r.cause.isArguments
 
 /-- The most calls to other contracts that one run of a block makes. Of two branches only one runs. -/
 def Spec.Body.asking : Spec.Body → Nat
@@ -106,7 +106,7 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
     owe at_ {reason, method := none, path := "", pc := 0, goal, contract}
     return false
   unless Abi.static P.spec do
-    return ← fault "unsupported" "arguments and answers of other contracts have static types, an array has no texts, and no two methods share a selector"
+    return ← fault "unsupported" "arrays and answers of other contracts hold no texts, and no two methods share a selector"
   -- The code of such a contract hands calls on, and the other certificates do not speak about that.
   if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
     return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"

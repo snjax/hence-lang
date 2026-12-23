@@ -244,6 +244,7 @@ contract Market {
 * `view name = value` lets everybody read a value. If the value is a whole table, its keys become parameters: here `balances(uint256)` and `points(address)`. `view x` is short for `view x = x`.
 * A signature lists all types of one method, `constructor` or `event`. The number of values tells methods of the same name apart. `Interface.method(...)` does the same for a method of another contract.
 * The types only change how a value travels. A `UInt` or a member of an `enum` can use any `uintN` or `intN`. If a value does not fit, the call reverts. A `UInt` can also use `(uint256, uint256)`, two words with the high one first. `string` can become `bytes32` in the result of a method that returns a written text. After `Interface.method(...)`, the result `bool?` accepts an empty answer as `true`.
+* A call may encode its strings in any way that `abi.decode` of Solidity accepts: gaps, another order and shared bytes are fine, and the bytes after the last one of a string have no meaning. The call reverts if a position is 2^64 or more, if a string reaches behind the end of the calldata, or if it is longer than its type allows. Arguments cannot be arrays of strings.
 * Without a signature, the first three addresses of an event are indexed. With one, exactly the values marked `indexed` are.
 
 ## Properties
@@ -358,6 +359,7 @@ A version without `upgradeable by` is the last one. It still has the method, bec
 The following is refused for now:
 
 - a second version that can be replaced again, so there are at most two versions;
+- a string in the storage of either version;
 - a new field whose first key is longer than an address, such as `uint256`, if the first version stores its hashed fields under addresses or shorter keys;
 - a version that calls other contracts or needs a loop, in either place;
 - a record that keeps some of its fields for each account and drops others;

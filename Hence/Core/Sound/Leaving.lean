@@ -99,7 +99,8 @@ theorem upgrade_called {P : Package} {g : Spec.Upgradeable} {n cost steps at_ : 
   · contradiction
   next long =>
   rw [ite_eq_right long]
-  have args : Abi.values (Spec.flat (g.entry n).inputs) (Abi.head data 1) = [nextWord data] := address_args rfl data
+  have args : Abi.received (g.entry n).inputs (data.drop 4) (Abi.head data 1) = [nextWord data] := by
+    rw [Abi.received_static (slots := (g.entry n).inputs) rfl]; exact address_args rfl data
   rw [args,name] at done ⊢
   generalize nextWord data = w at done ⊢
   obtain ⟨x,e,small,allowed,result⟩ := Spec.entry_success entry closed done
