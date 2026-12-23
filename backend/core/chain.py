@@ -111,7 +111,7 @@ class Pair:
         nonce = int(self.node.rpc("eth_getTransactionCount", address(sender), "latest"), 16)
         self.world.at(sender).nonce = nonce
         self.world.timestamp = self.clock()
-        _, r = self.send(sender, None, output.creation + interp.encode(*args), value, 30_000_000)
+        _, r = self.send(sender, None, output.creation + interp.encode(*args), value, 2**24)
         a, _ = self.world.deploy(sender, output.program, args, value)
         ok = int(r["status"], 16) == 1
         assert ok == (a != 0), f"deployment status {ok}, expected {a != 0}"

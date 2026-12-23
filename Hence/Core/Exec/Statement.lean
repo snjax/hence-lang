@@ -24,6 +24,15 @@ structure Package where
   gas : List (String × Nat)
   /-- Gas bound of every other input. -/
   idle : Nat
+  /-- The gas one transaction may use (EIP-7825). Every bound has to fit it, see
+      `Affordable`. -/
+  block : Nat := 16777216
+  /-- The transient word that is nonzero while the contract waits for another
+  one. A contract without external calls needs none. -/
+  guard : Option Nat := none
+  /-- The methods that stay open for a value of the guard. All are closed for
+  every other nonzero value. -/
+  windows : List (Nat × List String) := []
 
 namespace Package
 variable (P : Package)

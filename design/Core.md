@@ -21,7 +21,7 @@ Nothing is proved about the IR or the compiler. Both are untrusted. No rule may 
 
 The bytecode may revert only where the specification fails: a failed `require`, an underfunded debit, an undefined operation, no solution to a choice, a result that does not fit its ABI type, a rejected ABI request, a forbidden static write, a denied reentry, or a failed external call. Also when gas is short.
 
-* Every admitted request succeeds with a **proved explicit gas bound** checked against a block gas limit (30,000,000 by default). This is mandatory in the main certificate.
+* Every admitted request succeeds with a **proved explicit gas bound** checked against a transaction gas limit (2^24 = 16,777,216 by default, the mainnet cap of EIP-7825). This is mandatory in the main certificate.
 * A runtime check of a solver result never replaces a convergence proof. If the specification has a solution the code must return it.
 * `hence explain` lists every revert condition of every method, implicit ones included.
 * If values cannot be represented, the build fails and shows the reachable state. The compiler never adds a restriction.
