@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import beta_ci
 import core_cases
+import core_small
 import core_suite
 
 # Compiles a source to one block per method and accepts exactly those bytes.
@@ -446,6 +447,17 @@ class Gate(unittest.TestCase):
         with self.assertRaisesRegex(core_suite.Failure, "gate stays closed"):
             self.run_suite()
         self.run_suite(ready_only=True)
+
+    def test_small_sources_are_marked(self):
+        self.assertEqual(set(core_small.sources().values()), {True, False})
+        with TemporaryDirectory() as tmp, patch.object(core_small, "ROOT", Path(tmp)):
+            small = Path(tmp, "tests/core/small")
+            small.mkdir(parents=True)
+            (small / "A.hence").write_text("// VERIFIED\ncontract A {}\n")
+            (small / "B.hence").write_text("contract B {}\n")
+            # The run must not start with A and stop at B.
+            with self.assertRaisesRegex(SystemExit, "B.hence: the first line has to be"):
+                core_small.sources()
 
     def test_manifest(self):
         path = self.root / "milestones.json"

@@ -214,6 +214,14 @@ find the unfolding itself and expands numbers of 256 bits. -/
 namespace Hence.Core.Verify
 open Lean Meta Elab Tactic
 
+/-- Runs `x` on a copy of the goal and assigns the finished proof. Otherwise the parts
+of a long proof are put together only at the end, once for every goal around them. -/
+def closed {α : Type} (g : MVarId) (x : MVarId → TacticM α) : TacticM α := g.withContext do
+  let m ← mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+  let a ← x m.mvarId!
+  g.assign (ShareCommon.shareCommon' (← instantiateMVars m))
+  return a
+
 /-- What the prover knows about the package. -/
 structure Known where
   package : Expr
@@ -1616,7 +1624,7 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
       match ks'[i]? with
       | some n => if t == t' && n.nat?.isSome && !known.contains (x,n) then some (x,n) else none
       | none => none
-  let some (x,n) := pick | separately <| next g valid s
+  let some (x,n) := pick | separately <| closed g fun g => next g valid s
   let (yes,no) ← g.byCases (← g.withContext <| mkEq x n)
   unless ← stage "nowhere" <| nowhere no.mvarId x do numbered no.mvarId valid s next
   let y := yes.mvarId
@@ -1643,6 +1651,7 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM U
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  closed g fun g => do
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
   let more ← match k.guard with
     | none => pure #[]
