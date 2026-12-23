@@ -195,8 +195,9 @@ private partial def beyond (base env : Environment) (root : Name) : Except Strin
   return (← (visit root).run ({},#[])).2.2
 
 /-- Runs the jobs on several threads, and `take` on their results in the order of the jobs. Every
-job starts from the present environment and leaves it as it is. -/
-private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (take : Nat → α → TermElabM Unit) :
+job starts from the present environment and leaves it as it is. A result that is `enough` for a run
+that stops at the first open condition does not wait for the jobs before it. -/
+private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (enough : α → Bool) (take : Nat → α → TermElabM Unit) :
     TermElabM Unit := do
   let stop ← IO.CancelToken.new
   let (tctx,tst,mctx,mst) := (← readThe Term.Context,← getThe Term.State,← readThe Meta.Context,← getThe Meta.State)
@@ -214,6 +215,13 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (t
         let some p := done[i]? | break
         p.resolve (← (act ()).toBaseIO) : BaseIO _)
   try
+    if hence.core.first.get (← getOptions) then
+      let mut left := done.toList.zipIdx
+      while !left.isEmpty do
+        let tasks := left.map fun (p,i) => p.result?.map ((i,·))
+        let some (i,r) ← (if h : 0 < tasks.length then some <$> IO.waitAny tasks h else pure none) | break
+        if let some (.ok a) := r then if enough a then take i a
+        left := left.filter (·.2 != i)
     for i in [0:jobs.size] do
       let some r := done[i]?.bind fun p => p.result?.get | throwError "a path was dropped"
       match r with
@@ -424,7 +432,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
   let old := (← getTraces).size
   let said := (← Core.getMessageLog).toList.length
   let lists ← IO.mkRef #[]
-  together jobs fun i out => do
+  together jobs (!·.debts.isEmpty) fun i out => do
     -- a job starts with the messages and traces that were there before
     for m in out.messages.toList.drop said do modifyThe Core.State fun s => {s with messages := s.messages.add m}
     modifyTraces fun ts => (out.traces.toArray.extract old out.traces.size).foldl (·.push ·) ts
