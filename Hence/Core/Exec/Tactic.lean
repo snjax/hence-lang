@@ -128,19 +128,19 @@ theorem post_puts (rows : List Row) (s : State) :
       if t = r.table ∧ ks = _ then _ else post σ rows s t ks
     rw [ih]
 
-theorem asks_fault (kind : l.kind = .fault) (long : ¬ tooShort m σ) (ro : σ.frame.readOnly = true)
-    (view : m.view = false) : l.Asks P m rows σ s := by
+theorem asks_fault (kind : l.kind = .fault) (long : ¬ tooShort low σ) (ro : σ.frame.readOnly = true)
+    (view : m.view = false) : l.Asks P m low rows σ s := by
   unfold Leaf.Asks; rw [kind]; exact ⟨long,ro,view⟩
 
 theorem asks_reverted {data : Bytes} {cs : List Heard} (kind : l.kind = .reverted) (is : l.data.den σ = data)
     (hs : l.heard σ = cs)
-    (short : tooShort m σ → data = [])
-    (fails : ¬ tooShort m σ → Failed P data
+    (short : tooShort low σ → data = [])
+    (fails : ¬ tooShort low σ → Failed P data
       (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
-    l.Asks P m rows σ s := by
+    l.Asks P m low rows σ s := by
   subst is hs
   unfold Leaf.Asks; rw [kind]
-  by_cases h : tooShort m σ
+  by_cases h : tooShort low σ
   · exact .inl ⟨h,short h⟩
   · obtain ⟨why,f,same⟩ := fails h
     obtain ⟨n,g,to,f⟩ := play_fails f
@@ -151,10 +151,10 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
     (is : l.data.den σ = data) (hs : l.heard σ = cs)
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
-    (long : ¬ tooShort m σ)
+    (long : ¬ tooShort low σ)
     (agree : Ended P m.outputs σ.frame.owner.val data logs (s.puts ps)
       (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
-    l.Asks P m rows σ s := by
+    l.Asks P m low rows σ s := by
   subst is hs ls rs
   unfold Leaf.Asks; rw [kind]
   obtain ⟨r,flow,data,logs,state⟩ := agree
@@ -594,8 +594,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
-  let solver := fun (e : Expr) => e.isConstOf ``Math.Top || e.isConstOf ``Math.Octave.Inv || e.isConstOf ``Math.Halving.Inv
-  if t.isAppOfArity ``And 2 && (t.find? solver).isNone then
+  if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t then
     for g in ← g.applyConst ``And.intro do search g
     return
   g.withContext do
@@ -1165,12 +1164,41 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
     m.mvarId!.tryClear d.fvarId
   else return (← g.revert (last.map (·.fvarId)) (preserveOrder := true)).2
 
+/-- Whether the specification has spoken about everything that the newest test of
+the code depends on. Before that the test cannot contradict it. -/
+private def heard (g : MVarId) : MetaM Bool := g.withContext do
+  let mut tests := #[]
+  let mut defs : Array (Expr × Array Expr) := #[]
+  let mut later := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let t ← instantiateMVars d.type
+    let xs ← numbers t
+    if d.userName.eraseMacroScopes == `test then tests := tests ++ xs
+    else if let some (_,a,b) := t.eq? then
+      if a.isFVar && !a.occurs b then defs := defs.push (a,← numbers b)
+      else if b.isFVar && !b.occurs a then defs := defs.push (b,← numbers a)
+    -- linear arithmetic has tried what is said about one number
+    if !tests.isEmpty && xs.size > 1 then later := later ++ xs
+  let mut todo := tests.toList
+  let mut done := #[]
+  repeat
+    let x :: rest := todo | break
+    todo := rest
+    if done.contains x then continue
+    done := done.push x
+    match defs.find? (·.1 == x) with
+    | some (_,ys) => todo := ys.toList ++ todo
+    | none => unless later.contains x do return false
+  return true
+
 /-- The code has reverted at its newest test. Once the specification has passed what
 this test is about, the path contradicts itself. `seen` counts the facts that were
 there at the last attempt. -/
 private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   if (← g.withContext <| whnfR (← instantiateMVars (← g.getType)).appArg!).isAppOf ``Spec.Flow.fail then
     return (false,seen)
+  unless ← heard g do return (false,seen)
   let saved ← saveState
   let goal ← lastly (← tidy (← g.exfalso)) true
   let near := (← nearby goal).getD goal
@@ -1179,6 +1207,16 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
     saved.restore; return (false,seen)
   if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2) then return (true,count)
   saved.restore; return (false,count)
+
+/-- Two fixed answers that differ. -/
+private partial def clash (gs : List MVarId) : MetaM Bool := gs.anyM fun g => do
+  return differ (← instantiateMVars (← g.getType))
+where
+  differ (t : Expr) : Bool :=
+    if t.isAppOfArity ``And 2 then differ t.appFn!.appArg! || differ t.appArg!
+    else match t.eq? with
+      | some (_,a,b) => !t.hasFVar && a != b
+      | none => t.isConstOf ``False
 
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) :
@@ -1266,8 +1304,16 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     let [is] ← g.applyConst ``Exec.Fated.fail | throwError "fail"
     same is
   else if f.isAppOf ``Spec.Flow.fail && !ended then
-    let [g] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
-    for g in ← compute g failure do same g
+    let before ← saveState
+    let [is] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
+    let gs ← compute is failure
+    if ← clash gs then
+      -- with another reason than the code the specification does not come here
+      let saved ← saveState
+      before.restore
+      if (← observing? do arith (← lastly (← g.exfalso) false)).isSome then return
+      saved.restore
+    for g in gs do same g
   else if f.isAppOfArity ``Spec.choice 3 then
     let saved ← saveState
     let found ← try pure (Except.ok (← choose g f)) catch e => pure (Except.error e)
@@ -1492,6 +1538,43 @@ private def nowhere (g : MVarId) (x : Expr) : MetaM Bool := do
   try Omega.omega own g; return true
   catch _ => saved.restore; return false
 
+/-- A computation that ends in a number or drops an operand. -/
+private def ready (e : Expr) : Bool :=
+  let number := fun (x : Expr) => x.nat?.isSome
+  let zero := fun (x : Expr) => x.nat? == some 0
+  let one := fun (x : Expr) => x.nat? == some 1
+  (e.find? fun e => match e.getAppFnArgs with
+    | (``Eq,#[_,a,b]) | (``LT.lt,#[_,_,a,b]) | (``LE.le,#[_,_,a,b]) | (``HMod.hMod,#[_,_,_,_,a,b]) => number a && number b
+    | (``HMul.hMul,#[_,_,_,_,a,b]) => zero a || zero b || one a || one b || number a && number b
+    | (``HXor.hXor,#[_,_,_,_,a,b]) | (``HAdd.hAdd,#[_,_,_,_,a,b]) => zero a || zero b || number a && number b
+    | (``HDiv.hDiv,#[_,_,_,_,a,b]) => zero a || one b || number a && number b
+    | _ => false).isSome
+
+/-- Evaluates the facts after an unknown has become a number, and with them the
+unknowns that are numbers now. `none` if one of the facts is false. -/
+private partial def evaluated (g : MVarId) (keep : FVarSubst) : MetaM (Option (MVarId × FVarSubst)) := do
+  let mut g := g
+  let ctx := (← g.getDecl).lctx
+  for d in ctx do
+    if d.isImplementationDetail then continue
+    unless ← g.withContext <| isProp d.type do continue
+    unless ready (← instantiateMVars d.type) do continue
+    let some (h,g') ← simpFact g d.fvarId false [``Nat.mul_zero,``Nat.zero_mul,``Nat.mul_one,``Nat.one_mul,``Nat.zero_mod,
+      ``Nat.zero_div,``Nat.div_one,``Nat.xor_zero,``Nat.zero_xor,``Nat.add_zero,``Nat.zero_add,``not_false_eq_true,
+      ``not_true_eq_false,``true_and,``and_true,``false_and,``and_false,``implies_true,``false_implies,``forall_const] | return none
+    g := g'
+    if (← g.withContext do instantiateMVars (← h.getType)).isConstOf ``True then g ← g.tryClear h
+  let some (h,symm) ← g.withContext do
+      for d in ← getLCtx do
+        if d.isImplementationDetail then continue
+        let some (_,a,b) := (← instantiateMVars d.type).eq? | continue
+        if a.isFVar && b.nat?.isSome then return some (d.fvarId,false)
+        if b.isFVar && a.nat?.isSome then return some (d.fvarId,true)
+      return none
+    | return some (g,keep)
+  let some (σ,next) ← observing? (substCore g h (symm := symm) (clearH := true) (fvarSubst := keep)) | return some (g,keep)
+  evaluated next σ
+
 /-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
 once `i` is one of these numbers. So a key is replaced by the numbers that the
 facts mention for the same table. -/
@@ -1514,6 +1597,7 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
   let y := yes.mvarId
   if ← dead? y then return
   let some (σ,y) ← observing? (substCore y yes.fvarId (symm := false) (clearH := true)) | throwError "a key is not a variable"
+  let some (y,σ) ← evaluated y σ | return
   let goal ← instantiateMVars (← y.getType)
   let (e,proof) ← y.withContext <| simpTerm goal.appArg! true []
   let y ← y.withContext <| y.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
@@ -1542,7 +1626,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
       let slot ← mkEq (mkApp3 (.const ``Exec.Val.tstore []) (.fvar σ) (mkNatLit 0) e) (mkNatLit 0)
       pure #[← mkExpectedTypeHint (mkApp2 (.fvar free) e (← mkEqRefl (← mkAppM ``Option.some #[e]))) slot]
   let some (g,reads) ← prepare k g path eqs more | return
-  let short := [``Exec.tooShort,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
+  let short := [``Exec.tooShort,``Exec.least,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
   let long := fun (g : MVarId) => do
     if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs k.start g wf σ)
   match k.kind with
@@ -1593,7 +1677,7 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
 where
   solver (g : MVarId) (law : Expr) : MetaM MVarId := do
     let_expr And _ main := law | throwError "one condition"
-    unless [``Math.Top,``Math.Octave.Inv,``Math.Halving.Inv].any main.isAppOf do throwError "no solver"
+    unless main.isAppOf ``Math.Top || Core.Tactic.isLoopLaw main do throwError "no solver"
     let [g] ← g.applyConst ``Spec.regroup | throwError "regroup"
     return g
 
