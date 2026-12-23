@@ -331,9 +331,8 @@ def Sent.asks (σ : Val) (x : Sent) : World.Kind × Nat × EVM.Bytes :=
 inductive Turn (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (c : Code) (K U : Nat)
     (ρ : Val) (s : Sym) (p : Process) (ls : List Leaf) : Prop
   | short (act : step p = .halt .exception 0) (low : ρ.frame.gas < K + U)
-  | stop {σ : Val} {l : Leaf} {left : Nat} (agree : Agree s.vars ρ σ) (mem : l ∈ ls) (wf : σ.WF)
-      (path : l.state.holds σ) (here : At σ l.state p) (same : Same s l.state)
-      (act : step p = .halt (l.kind.exit (l.data.den σ)) left)
+  | stop {l : Leaf} {left : Nat} (mem : l ∈ ls) (path : l.state.holds ρ) (here : At ρ l.state p)
+      (same : Same s l.state) (act : step p = .halt (l.kind.exit (l.data.den ρ)) left)
   | go {σ : Val} {t : Sym} {q : Process} {ls' : List Leaf} (act : step p = .next q)
       (plain : ∀ r, beginCall p ≠ .refused r) (agree : Agree s.vars ρ σ) (more : s.vars ≤ t.vars)
       (sub : ∀ l ∈ ls', l ∈ ls) (same : Same s t) (stage : Stage c K U σ t q ls')
@@ -362,7 +361,7 @@ theorem Turn.back {f : Fact} (h : Turn P asked me φ c K U ρ (s.assume f) p ls)
     (sub : ∀ l ∈ ls, l ∈ ls') : Turn P asked me φ c K U ρ s p ls' := by
   cases h with
   | short a b => exact .short a b
-  | stop a b d e f g h => exact .stop a (sub _ b) d e f ⟨g.sent,g.outer,g.epoch⟩ h
+  | stop b e f g h => exact .stop (sub _ b) e f ⟨g.sent,g.outer,g.epoch⟩ h
   | go a b d e f g h => exact .go a b d e (fun l m => sub l (f l m)) ⟨g.sent,g.outer,g.epoch⟩ h
   | call a b d e f g h i j k l m n o q =>
     exact .call a b d e f g (fun l m => sub l (h l m)) i j k l m n o q
@@ -422,7 +421,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       have ends (left : Nat) (e : step p = .halt (k.exit (data.den ρ)) left) :
           Turn P asked me φ c K U ρ s p
             [⟨{s with cost := s.cost+cost, need := max s.need (s.cost+cost)},k,data⟩] :=
-        .stop (.refl pos ρ) (List.mem_singleton_self _) wf path
+        .stop (List.mem_singleton_self _) path
           (h.at_.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) ⟨rfl,rfl,rfl⟩ e
       by_cases ne : k = .fault
       · subst ne; exact ends 0 sound
@@ -860,7 +859,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
     have turn := h.turn at_.toScene at_.known (at_.image h.at_) (by rw [at_.asks]; exact asked_here asks)
     cases turn with
     | short e => rw [Sound.step_known (by rw [e]; nofun),e] at act; contradiction
-    | stop _ _ _ _ _ _ e => rw [Sound.step_known (by rw [e]; nofun),e] at act; contradiction
+    | stop _ _ _ _ e => rw [Sound.step_known (by rw [e]; nofun),e] at act; contradiction
     | @go σ t q' ls' e plain ag more sub same stage =>
       rw [Sound.step_known (by rw [e]; nofun),e] at act
       cases act
@@ -905,7 +904,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
     have turn := h.turn at_.toScene at_.known (at_.image h.at_) (by rw [question_enter e]; nofun)
     cases turn with
     | short x => rw [e] at x; contradiction
-    | stop _ _ _ _ _ _ x => rw [e] at x; contradiction
+    | stop _ _ _ _ x => rw [e] at x; contradiction
     | go x => rw [e] at x; contradiction
     | @call t x m ls' e' sent scope id vars outer sub owner target asks' keep phase share logs after =>
       have e' : Action.enter T = .enter (ticket p m) := by
