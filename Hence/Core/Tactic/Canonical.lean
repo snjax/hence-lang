@@ -187,14 +187,15 @@ def orderedDivisor (e : Expr) (always := false) : M (Option (Expr × Expr)) := d
   let (d,q) ← side b
   return some (mkNatSub c d,mkAppN (mkConst ``over_difference) #[e,k,a,b,c,d,h,p,q])
 
-/-- Rewrites the polynomials inside a term to sums of monomials, from the inside out. -/
-def canonical (e : Expr) : M Simp.Result := fun ref => do
+/-- Rewrites the polynomials inside a term to sums of monomials, from the inside out. A difference
+is one unknown, unless `apart` asks to take products by a difference apart. -/
+def canonical (e : Expr) (apart := false) : M Simp.Result := fun ref => do
   let ctx ← Simp.mkContext {} #[] {}
   let post (e : Expr) : SimpM Simp.Step := do
     unless (bin? e ``HMul.hMul).isSome || (bin? e ``HAdd.hAdd).isSome || (bin? e ``HPow.hPow).isSome do
       return .done {expr := e}
     if e.hasLooseBVars then return .done {expr := e}
-    if (bin? e ``HMul.hMul).isSome && (factors e).any fun t => (bin? t ``HSub.hSub).isSome then
+    if apart && (bin? e ``HMul.hMul).isSome && (factors e).any fun t => (bin? t ``HSub.hSub).isSome then
       match ← orderedDivisor e true ref with
       | some (e',pf) => return .done {expr := e', proof? := pf}
       | none => return .done {expr := e}

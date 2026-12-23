@@ -358,7 +358,7 @@ def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
     for l in [1:level+1] do
       let more ← consequences l
       trace[core.arith] "level {l}: {← (facts ++ more).mapM fun e => (inferType e : MetaM Expr)}"
-      if let some p ← omega? (facts ++ more).toList (mkConst ``False) then
+      if let some p ← refute (facts ++ more) then
         g.assign (← mkFalseElim (← g.getType) p)
         return true
     return false
@@ -515,12 +515,13 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       return none
   if let some (a,b) := eq? t then
     -- Equal after expansion.
-    let r ← canonical t
-    if let some (a',b') := eq? r.expr then
-      if a' == b' then
-        let eq ← mkEqRefl a'
-        g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
-        return none
+    for apart in [false,true] do
+      let r ← canonical t apart
+      if let some (a',b') := eq? r.expr then
+        if a' == b' then
+          let eq ← mkEqRefl a'
+          g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
+          return none
     for op in [``HDiv.hDiv,``HMod.hMod] do
       if let (some (x,y),some (u,v)) := (bin? a op,bin? b op) then
         let ok ← quickly do
