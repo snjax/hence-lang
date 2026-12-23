@@ -443,6 +443,79 @@ end Hence.Request
                         self.assertEqual(result.returncode, 0, log)
                         self.assertEqual(log.count(closure.PREFIX), 2, log)
 
+    def test_protocol_profiles(self):
+        profiles = closure.policies()[1]
+        selected = {p for p, (name, abi) in profiles.items()
+                    if name == "Required" and abi in ("abi-market", "abi-three") and p not in closure.FACTORY}
+        self.assertEqual(len(selected), 20)
+        for p in selected:
+            with self.subTest(profile=p):
+                code = closure.instrument("", p)
+                self.assertIn("checkParts target `Hence.Request.requiredClauses", code)
+                self.assertNotIn("@INPUTS@", code)
+                self.assertNotIn("@DELIVERY@", code)
+                self.assertEqual("entryCoverage.any" in code, p.endswith("-cover"))
+                if p.startswith("market"):
+                    self.assertEqual("Market.ModelDelivery" in code, "-model" in p)
+                    self.assertEqual("checkParts `Hence.Request.NetworkDelivery" in code, "-replay" in p)
+                    self.assertEqual("Book.Selected" in code, "-requests" in p)
+                    self.assertEqual("installed Original.trace" in code, "-compare" in p)
+                    self.assertEqual("Book.InputAudit" in code, p.endswith("-cover"))
+                    if p.endswith("-cover"):
+                        inputs = "selected" if "-requests" in p else "workload"
+                        self.assertIn("Book.InputAudit serviceRoots plan creator tokenSites launched " + inputs, code)
+                else:
+                    self.assertIn("DSL.ThreePool.PublicRealized publicSource", code)
+                    self.assertEqual("Participants.InputAudit" in code, p.endswith("-cover"))
+                    for side in ("Read", "Move"):
+                        self.assertEqual(side + "Forecast.Supported" in code, p != "three")
+                        self.assertEqual(side + "Forecast.After" in code, p not in ("three", "three-linked"))
+
+    def test_protocol_claims(self):
+        # Same theorem type, modules and declarations in every case.
+        # Two different image constants even have the same value.
+        template = """namespace Hence
+def Market.ModelDelivery (_ _ _ _ _ : Nat) : Prop := True
+def Market.NetworkHistories (_ : Nat) : Prop := True
+def DSL.Exchange.Full.program : Nat := 0
+def IR.GatedService.TailIndependent (_ _ : Nat) : Prop := True
+namespace Request
+def shares := 1
+def base := 2
+def actions := 3
+def boot := 4
+def body := 4
+def Required : Prop :=
+  Market.ModelDelivery shares base actions boot body ∧
+  @HISTORY@ ∧
+  IR.GatedService.TailIndependent body DSL.Exchange.Full.program
+def exportABI : IO Unit := pure ()
+end Request
+end Hence
+"""
+        binding = """import Expected
+namespace Hence.Request
+theorem delivered : Required := by
+  simp [Required, Market.ModelDelivery, Market.NetworkHistories, IR.GatedService.TailIndependent]
+end Hence.Request
+"""
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for history, valid in [("Market.NetworkHistories body", True),
+                                   ("(False → Market.NetworkHistories body)", False),
+                                   ("Market.NetworkHistories boot", False)]:
+                with self.subTest(history=history):
+                    spec = elaborate(base, "Expected", template.replace("@HISTORY@", history))
+                    self.assertEqual(spec.returncode, 0, spec.stdout + spec.stderr)
+                    result = elaborate(base, "Request", closure.instrument(binding, "market-model"))
+                    log = result.stdout + result.stderr
+                    if valid:
+                        self.assertEqual(result.returncode, 0, log)
+                        self.assertEqual(log.count(closure.PREFIX), 2, log)
+                    else:
+                        self.assertNotEqual(result.returncode, 0, log)
+                        self.assertIn("missing unconditional claim", log)
+
     def test_checked_type(self):
         # The extra premise does not add any module to the statement closure.
         # Check the type directly, even when a kernel-checked theorem exists.

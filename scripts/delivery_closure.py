@@ -85,6 +85,51 @@ def prepare(expected, profile):
             "\n#eval exportABI" + end + rest)
 
 
+def protocol_claims(profile):
+    """Elaborate reviewed obligations separately from the generated statement."""
+    options = set(profile.split("-"))
+    clauses = {}
+    for block in (TRUSTED / "ProtocolClaims.lean.in").read_text().split("-- [")[1:]:
+        name, expr = block.split("]\n", 1)
+        if name in clauses or not expr.strip():
+            raise ValueError(f"Invalid protocol clause {name}")
+        clauses[name] = expr.rstrip()
+    check = (TRUSTED / "ProtocolCheck.lean.in").read_text()
+    scope = ""
+    extra = ""
+    if profile.startswith("market"):
+        required = [clauses["market"].replace("@DELIVERY@", "ModelDelivery" if "model" in options else "Delivery")]
+        if "replay" in options:
+            scope = "open IR.Auto.Batch Proof IR.Auto.ServiceReplay\n"
+            required.append(clauses["replay"])
+            if "compare" in options:
+                required.append(clauses["compare"])
+            network = [clauses["network"]]
+            if "requests" in options:
+                network.append(clauses["selected"])
+            if "cover" in options:
+                inputs = "selected" if "requests" in options else "workload"
+                network.append(clauses["market-audit"].replace("@INPUTS@", inputs))
+            extra = "def networkClauses : Prop :=\n" + " ∧\n".join(network) + "\n"
+            check += "  checkParts `Hence.Request.NetworkDelivery `Hence.Request.networkClauses\n"
+    else:
+        scope = "open ThreePool IR.Auto.Batch.Timed\n"
+        required = [clauses["three"]]
+        if profile != "three":
+            required.append(clauses["linked"])
+        if options & {"history", "create"}:
+            scope += "open IR.Auto IR.Auto.Batch\n"
+            required.append(clauses["history"])
+        if "cover" in options:
+            required.append(clauses["three-audit"])
+    if "cover" in options:
+        required.append(clauses["cover"])
+    # A final existential in a section must not bind the next section.
+    expr = " ∧\n".join("(\n" + part + ")" for part in required)
+    return ("\nnamespace Hence.Request\n" + scope + extra + "def requiredClauses : Prop :=\n" +
+            expr + "\nend Hence.Request\n", check)
+
+
 def instrument(binding, profile):
     if profile == "issuance":
         subject = """  let root := `Hence.SourceClaim.issuedSupply
@@ -104,6 +149,11 @@ def instrument(binding, profile):
             shape = shape.replace("@HISTORY@", str(profile == "market-factory-history").lower())
             shape = shape.replace("@SELECTED@", str(profile.startswith("market-factory-requests")).lower())
             subject += "\n" + shape.replace("@COVER@", str(profile.endswith("-cover")).lower())
+        elif isinstance(profile, str) and (profile in ("market", "market-model", "three")
+                                           or profile.startswith(("market-replay", "three-"))):
+            declarations, checks = protocol_claims(profile)
+            binding += declarations
+            subject += "\n" + checks
     probe = (TRUSTED / "DeliveryClosure.lean.in").read_text()
     return ("import Lean.Meta.Basic\nimport Lean.Util.FoldConsts\n" + binding + "\n" +
             probe.replace("@SUBJECT@", subject))

@@ -65,6 +65,22 @@ to the two constructors and the presence of external readers.
 | Market factory | 4 | Factory and exchange deployment, registration, optional factory receipts or selected trading inputs with optional ABI coverage |
 | Historical 3pool | 8 | External and linked delivery, traces, additional requests and constructor inputs |
 
+For Market and ThreePool the verifier elaborates a second, reviewed list of
+[mandatory clauses](ProtocolClaims.lean.in) against the same input declarations.
+The [check](ProtocolCheck.lean.in) splits conjunctions in `Required` and
+compares the resulting Lean expressions, including the exact arguments.
+An implication containing a required fact fails. So does a claim about the
+creation image where the runtime was required, even if the images coincide.
+Clause order and additional guarantees can vary.
+
+For Market replay this check also opens `NetworkDelivery`. It binds the input
+audit to `selected` when the client supplied requests, otherwise to `workload`.
+For ThreePool it checks the source and image obligations, both forecast rules
+for linked peers and the post-prefix claims for histories. The list covers
+the stated minimum for each profile. It does not inspect implementations of
+the predicates, authenticate the input declarations or review extra claims
+such as a gas comparison total. Those remain separate checks.
+
 For `market-factory`, the [claim check](FactoryClaim.lean.in) also inspects
 the ordered conjuncts of `Required`. It requires `FactoryHistory.Supports`
 on the same configuration, images and entry site as `FactoryLink.Refines`.
