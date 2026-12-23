@@ -1293,6 +1293,42 @@ private def mentioned (g : MVarId) (s : FVarId) : MetaM (Array (Expr × List Exp
           unless (← hits.get).contains (e.getArg! 0,ks) do hits.modify (·.push (e.getArg! 0,ks))
   hits.get
 
+/-- What is known about `x` alone excludes every value. -/
+private def nowhere (g : MVarId) (x : Expr) : MetaM Bool := do
+  let saved ← saveState
+  let g ← g.exfalso
+  let own ← g.withContext <| (← facts g).filterM fun h => do
+    return (← unknowns (← instantiateMVars (← inferType h))) == #[x]
+  try Omega.omega own g; return true
+  catch _ => saved.restore; return false
+
+/-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
+once `i` is one of these numbers. So a key is replaced by the numbers that the
+facts mention for the same table. -/
+private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → FVarId → FVarId → TacticM Unit) :
+    TacticM Unit := do
+  let places ← mentioned g s
+  let known ← g.withContext do
+    let mut out : Array (Expr × Expr) := #[]
+    for d in ← getLCtx do
+      if let some (_,a,b) := d.type.not?.bind (·.eq?) then out := out ++ #[(a,b),(b,a)]
+    return out
+  let pick := places.findSome? fun (t,ks) => ks.zipIdx.findSome? fun (x,i) =>
+    if !x.isFVar then none else places.findSome? fun (t',ks') =>
+      match ks'[i]? with
+      | some n => if t == t' && n.nat?.isSome && !known.contains (x,n) then some (x,n) else none
+      | none => none
+  let some (x,n) := pick | next g valid s
+  let (yes,no) ← g.byCases (← g.withContext <| mkEq x n)
+  unless ← nowhere no.mvarId x do numbered no.mvarId valid s next
+  let y := yes.mvarId
+  if ← dead? y then return
+  let some (σ,y) ← observing? (substCore y yes.fvarId (symm := false) (clearH := true)) | throwError "a key is not a variable"
+  let goal ← instantiateMVars (← y.getType)
+  let (e,proof) ← y.withContext <| simpTerm goal.appArg! true []
+  let y ← y.withContext <| y.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
+  numbered y (σ.get valid).fvarId! (σ.get s).fvarId! next
+
 /-- Replaces the method by its cases, names the unknowns and follows them. -/
 private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM Unit := do
   let g ← g.withContext do
@@ -1301,8 +1337,9 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM U
   let g ← answers g
   let g ← nameAtoms k.inputs k.start g wf σ
   let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
-  let some g ← entries k g (.fvar valid) | return
-  follow k g valid s
+  numbered g valid s fun g valid s => do
+    let some g ← entries k g (.fvar valid) | return
+    follow k g valid s
 
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
