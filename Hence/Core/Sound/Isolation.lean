@@ -8,7 +8,7 @@ Only frames that execute the contract's own code for its own account can change
 that account. Everything else at most sends it ether. So a theorem about its own
 frames extends to every call tree, whoever starts it and however deep the
 contract is entered. This holds for every hash and mentions no contract. -/
-namespace Hence.Core.Package
+namespace Hence.Core.Sound
 open EVM (Bytes Hash)
 open World hiding Bytes
 open World.Calls World.Execution Storage
@@ -330,4 +330,4 @@ theorem Disciplined.call (D : Disciplined me asked R) (routed : Routed me f)
 theorem children_next {n : Nat} (h : step p = .next q) :
     children entry (n+1) p = children entry n q := by rw [children,h]
 
-end Hence.Core.Package
+end Hence.Core.Sound
