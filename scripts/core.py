@@ -238,7 +238,7 @@ def data(part, limit, initcode, specs, other={}):
         # Only the certificates of other contracts speak about whole histories inside of a call.
         fields["limits"], limits = "[]", ""
     # A wrong slot only makes the proof fail.
-    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not part.version else None)
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not (part.version or part.replaces) else None)
     if lock is not None:
         fields["guard"] = f"some {number(lock['slot'])}"
         if lock["windows"]:
