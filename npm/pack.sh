@@ -100,8 +100,8 @@ PY
 for solver in z3 cvc5; do
     "$python" -IB "$root/scripts/solver_query.py" "$solver" '(assert false)' | grep -qx unsat
 done
-# Lean asks this program about linear conditions. Without Z3 it would go on alone and much slower.
-echo '(assert false)' | "$python" -IB "$root/scripts/solver_server.py" | grep -qx unsat
+# Lean asks this Python about linear conditions, and the engine does not start without both solvers.
+"$python" -E -s -B "$root/scripts/core_solvers.py" --probe | grep -qx ready
 tar --sort=name --mtime=@0 --owner=0 --group=0 --mode='u+rwX,go+rX,go-w' -C "$root" -cf - . \
     | gzip -n -6 > "$stage/engine.tar.gz"
 sha256sum "$stage/engine.tar.gz" | cut -d' ' -f1 > "$stage/engine.sha256"
