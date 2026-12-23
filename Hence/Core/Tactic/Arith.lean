@@ -21,6 +21,8 @@ structure State where
   lo : ExprMap (Nat × Expr) := {}
   /-- Known optima: greatest or least, condition, value, proof. -/
   optima : Array (Bool × Expr × Expr × Expr) := #[]
+  /-- Definitions `v = t` of opaque terms, with proofs. -/
+  defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
   truths : ExprMap (Bool × Expr) := {}
   cyclic : Bool := false
@@ -32,6 +34,7 @@ abbrev M := StateRefT State MetaM
 def lit? (e : Expr) : Option Nat :=
   match e with
   | .lit (.natVal n) => some n
+  | .const ``EVM.modulus _ => some EVM.modulus
   | .app (.app (.app (.const ``OfNat.ofNat _) _) (.lit (.natVal n))) _ => some n
   | _ => none
 
@@ -126,11 +129,12 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
     | (some (A,p),none) => return some (A,C ``hi_and_left #[a,b,L A,p])
     | (none,some (B,q)) => return some (B,C ``hi_and_right #[a,b,L B,q])
     | _ => return none
-  if let some (a,b) := bin? e ``HOr.hOr then
-    let (some (A,p),some (B,q)) ← two a b | return none
-    let n := (max A B).log2+1
-    return some (2^n-1,← mkExpectedTypeHint (C ``hi_or #[a,b,L A,L B,L n,p,q,yes,yes])
-      (← mkAppM ``LE.le #[e,L (2^n-1)]))
+  for (op,rule) in [(``HOr.hOr,``hi_or),(``HXor.hXor,``hi_xor)] do
+    if let some (a,b) := bin? e op then
+      let (some (A,p),some (B,q)) ← two a b | return none
+      let n := (max A B).log2+1
+      return some (2^n-1,← mkExpectedTypeHint (C rule #[a,b,L A,L B,L n,p,q,yes,yes])
+        (← mkAppM ``LE.le #[e,L (2^n-1)]))
   match e with
   | .app (.app (.const ``EVM.flag _) p) d => return some (1,mkApp2 (mkConst ``hi_flag) p d)
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>

@@ -24,6 +24,7 @@ private def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) : MetaM S
   let methods := {base with
     pre := fun e => do
       if let some r ← highHalf e ref then return .visit r
+      if let some r ← carry e ref then return .visit r
       base.pre e
     post := fun e => do
       if let some r ← step e ref then return .visit r
@@ -83,6 +84,28 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
       order y x (C ``divisor #[x,y,a,pf,one]) (depth-1)
       order (L 1) y (C ``divisor_pos #[x,y,a,pf,one]) (depth-1)
 
+/-- Opaque terms: everything that arithmetic does not look into. -/
+def opaque? (e : Expr) : Bool :=
+  !(lit? e).isSome && !(e.isAppOfArity ``ite 5) && !(e.isAppOfArity ``EVM.flag 2) &&
+  !(e.isAppOfArity ``HAdd.hAdd 6 || e.isAppOfArity ``HMul.hMul 6 || e.isAppOfArity ``HSub.hSub 6 ||
+    e.isAppOfArity ``HDiv.hDiv 6 || e.isAppOfArity ``HMod.hMod 6 || e.isAppOfArity ``HPow.hPow 6 ||
+    e.isAppOfArity ``HAnd.hAnd 6 || e.isAppOfArity ``HOr.hOr 6 || e.isAppOfArity ``HXor.hXor 6 ||
+    e.isAppOfArity ``Min.min 4 || e.isAppOfArity ``Max.max 4)
+
+/-- An equation for an opaque term is its definition, unless that would be circular. -/
+def define (a b pf : Expr) : M Unit := do
+  for (v,t,flip) in [(a,b,false),(b,a,true)] do
+    if opaque? v && !(← get).defs.contains v then
+      unless reaches (← get).defs v t 40 do
+        let pf ← if flip then mkEqSymm pf else pure pf
+        modify fun s => {s with defs := s.defs.insert v (t,pf)}
+        return
+where
+  reaches (defs : ExprMap (Expr × Expr)) (v t : Expr) : Nat → Bool
+    | 0 => true
+    | n+1 => (t.find? (· == v)).isSome ||
+      defs.fold (fun acc u (body,_) => acc || ((t.find? (· == u)).isSome && reaches defs v body n)) false
+
 /-- Records a normalized fact. -/
 def record (p pf : Expr) : M Unit := do
   match p.not? with
@@ -99,6 +122,7 @@ def record (p pf : Expr) : M Unit := do
     | some n => order (L (n+1)) b pf
     | none => order (mkNatAdd a (L 1)) b pf
   if let some (a,b) := eq? p then
+    define a b pf
     order a b (C ``Nat.le_of_eq #[a,b,pf])
     order b a (C ``Nat.le_of_eq #[b,a,← mkEqSymm pf])
   if let some q := p.not? then
@@ -108,7 +132,7 @@ def record (p pf : Expr) : M Unit := do
 
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
-  modify fun s => {s with above := {}, below := {}, hi := {}, lo := {}, asked := {}, truths := {}}
+  modify fun s => {s with above := {}, below := {}, hi := {}, lo := {}, asked := {}, truths := {}, defs := {}}
   for _ in [0:2] do
     for f in (← get).facts do record (← inferType f) f
 
@@ -154,7 +178,8 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
   let mut changed := false
   for f in facts do
     let p ← inferType f
-    unless (heads (fun e => (bin? e ``HMod.hMod).isSome) p).isEmpty do
+    let defs := (← get).defs
+    unless (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e) p).isEmpty do
       let r ← g.withContext <| withoutFact f <| normalize p
       if r.expr != p then
         changed := true
@@ -179,7 +204,7 @@ def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   for f in (← get).facts do
     let p ← inferType f
     if (condition? p).isSome then
-      let r ← normalize p
+      let r ← g.withContext <| normalize p
       if r.expr != p then
         modify fun s => {s with facts := s.facts.filter (· != f)}
         let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
@@ -215,6 +240,9 @@ theorem same_max {P : Nat → Prop} {x y : Nat} (h : Math.IsMax P x) (g : Math.I
 theorem same_max' {P : Nat → Prop} {x y : Nat} (h : Math.IsMax P x) (g : Math.IsMax P y) : x = y := h.unique g
 theorem same_min {P : Nat → Prop} {x y : Nat} (h : Math.IsMin P x) (g : Math.IsMin P y) : y = x := g.unique h
 theorem same_min' {P : Nat → Prop} {x y : Nat} (h : Math.IsMin P x) (g : Math.IsMin P y) : x = y := h.unique g
+
+theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
+theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]
 
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
@@ -326,6 +354,17 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
         let eq ← mkEqRefl a'
         g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
         return none
+    for op in [``HDiv.hDiv,``HMod.hMod] do
+      if let (some (x,y),some (u,v)) := (bin? a op,bin? b op) then
+        let ok ← quickly do
+          if x == u && y == v then return false
+          let rule := if op == ``HDiv.hDiv then ``same_div else ``same_mod
+          let [a,b] ← g.apply (mkConst rule) | return false
+          let s ← get
+          unless (← solve a 0).isNone do return false
+          set s
+          return (← solve b 0).isNone
+        if ok then return none
     for (max,_,y,h) in (← get).optima do
       for side in [b,a] do
         if y == side then

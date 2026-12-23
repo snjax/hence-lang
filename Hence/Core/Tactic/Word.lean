@@ -177,6 +177,10 @@ theorem hi_or (n : Nat) (h : a ≤ A) (g : b ≤ B) (e : Nat.blt A (2^n) = true)
     a ||| b ≤ 2^n-1 :=
   Nat.le_sub_one_of_lt (Nat.or_lt_two_pow (Nat.lt_of_le_of_lt h (Nat.blt_eq.mp e))
     (Nat.lt_of_le_of_lt g (Nat.blt_eq.mp f)))
+theorem hi_xor (n : Nat) (h : a ≤ A) (g : b ≤ B) (e : Nat.blt A (2^n) = true) (f : Nat.blt B (2^n) = true) :
+    a ^^^ b ≤ 2^n-1 :=
+  Nat.le_sub_one_of_lt (Nat.xor_lt_two_pow (Nat.lt_of_le_of_lt h (Nat.blt_eq.mp e))
+    (Nat.lt_of_le_of_lt g (Nat.blt_eq.mp f)))
 theorem hi_ite (p : Prop) [Decidable p] (h : a ≤ C) (g : b ≤ C) : (if p then a else b) ≤ C := by
   split <;> assumption
 theorem hi_min_left (h : a ≤ A) : min a b ≤ A := Nat.le_trans (Nat.min_le_left _ _) h

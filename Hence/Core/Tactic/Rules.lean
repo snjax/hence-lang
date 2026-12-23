@@ -79,6 +79,146 @@ theorem test_mul' {m a b : Nat} (hb : b < m) : (a*b%m/a = b) = ((a = 0 → b = 0
     · exact .inl z
     · exact .inr ⟨fun e => absurd e z,h.resolve_left z⟩⟩
 
+/-! ### Limbs. A number `N` is held as `N%m`, `N/m%m`, `N/m/m%m` and so on. -/
+
+@[word_simp] theorem lex_lt {m a b : Nat} (pos : 0 < m) :
+    (a/m < b/m ∨ a/m = b/m ∧ a%m < b%m) = (a < b) := by
+  have x := Nat.div_add_mod a m
+  have y := Nat.div_add_mod b m
+  have := Nat.mod_lt a pos
+  have := Nat.mod_lt b pos
+  generalize a%m = r at *; generalize b%m = s at *
+  generalize a/m = p at *; generalize b/m = q at *
+  subst x y
+  apply propext
+  constructor
+  · rintro (h | ⟨rfl,h⟩)
+    · have := Nat.mul_le_mul_left m (Nat.succ_le_of_lt h)
+      rw [Nat.mul_succ] at this; omega
+    · omega
+  · intro h
+    rcases Nat.lt_trichotomy p q with l | e | g
+    · exact .inl l
+    · subst e; exact .inr ⟨rfl,by omega⟩
+    · have := Nat.mul_le_mul_left m (Nat.succ_le_of_lt g)
+      rw [Nat.mul_succ] at this; omega
+theorem lex_eq {m a b : Nat} : (a/m = b/m ∧ a%m = b%m) = (a = b) := by
+  apply propext
+  constructor
+  · rintro ⟨h,g⟩
+    rw [← Nat.div_add_mod a m,← Nat.div_add_mod b m,h,g]
+  · rintro rfl; exact ⟨rfl,rfl⟩
+@[word_simp] theorem lex_step {m a b : Nat} (r : Prop) (pos : 0 < m) :
+    (a/m < b/m ∨ a/m = b/m ∧ (a%m < b%m ∨ a%m = b%m ∧ r)) = (a < b ∨ a = b ∧ r) := by
+  rw [show (a/m < b/m ∨ a/m = b/m ∧ (a%m < b%m ∨ a%m = b%m ∧ r)) =
+    ((a/m < b/m ∨ a/m = b/m ∧ a%m < b%m) ∨ (a/m = b/m ∧ a%m = b%m) ∧ r) by
+      apply propext; grind,lex_lt pos,lex_eq]
+@[word_simp] theorem lex_le {m a b : Nat} (pos : 0 < m) :
+    (a/m < b/m ∨ a/m = b/m ∧ a%m ≤ b%m) = (a ≤ b) := by
+  have e : (a%m ≤ b%m) = (a%m < b%m ∨ a%m = b%m ∧ True) := by
+    apply propext; rw [and_true]; exact Nat.le_iff_lt_or_eq
+  rw [e,lex_step True pos,and_true]
+  exact propext Nat.le_iff_lt_or_eq.symm
+/-- The negated comparison as it appears after a branch. -/
+@[word_simp] theorem lex_not {m a b : Nat} (pos : 0 < m) :
+    (b/m ≤ a/m ∧ (a/m = b/m → b%m ≤ a%m)) = (b ≤ a) := by
+  have e := lex_lt (a := a) (b := b) pos
+  have n : (b ≤ a) = ¬(a/m < b/m ∨ a/m = b/m ∧ a%m < b%m) := by
+    rw [e]; exact propext Nat.not_lt.symm
+  rw [n]
+  exact propext (by rw [not_or,Nat.not_lt,not_and,Nat.not_lt])
+@[word_simp] theorem lex_not' {m a b : Nat} (pos : 0 < m) :
+    (b/m ≤ a/m ∧ (¬a/m = b/m ∨ b%m ≤ a%m)) = (b ≤ a) := by
+  rw [← lex_not (a := a) (b := b) pos,Classical.or_iff_not_imp_left,Classical.not_not]
+
+/-- A carry out of a sum of two words. -/
+theorem carry_bit {m x : Nat} (pos : 0 < m) (h : x < 2*m) : flag (m ≤ x) = x/m := by
+  unfold flag
+  split
+  · have : (x-m)/m = 0 := Nat.div_eq_of_lt (by omega)
+    have e : x = x-m+m := by omega
+    rw [e,Nat.add_div_right _ pos,this]
+  · rw [Nat.div_eq_of_lt (by omega)]
+theorem carry_left {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < a) = (a+b)/m := by
+  rw [← carry_bit (by omega) (by omega)]
+  unfold flag; simp only [test_add ha hb]
+theorem carry_right {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < b) = (a+b)/m := by
+  rw [← carry_bit (by omega) (by omega)]
+  unfold flag; simp only [test_add' ha hb]
+/-- A borrow. -/
+theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(m-1)-p)/m := by
+  rw [← carry_bit (by omega) (by omega)]
+  unfold flag
+  have : (p < q) = (m ≤ q+(m-1)-p) := propext (by omega)
+  simp only [this]
+theorem bit_or {x y : Nat} (h : x+y ≤ 1) : x ||| y = x+y := by
+  have : (x = 0 ∧ y = 0) ∨ (x = 0 ∧ y = 1) ∨ (x = 1 ∧ y = 0) := by omega
+  rcases this with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rfl
+
+/-- A number times a cofactor by its parts. -/
+theorem parts (a m c : Nat) : a*c = m*(a/m*c) + a%m*c := by
+  rw [← Nat.mul_assoc,← Nat.add_mul,Nat.div_add_mod]
+
+/-- The high part of a difference of two numbers in limbs. -/
+theorem high_difference {m a b : Nat} (pos : 0 < m) (le : b ≤ a) :
+    a/m - b/m - flag (a%m < b%m) = (a-b)/m := by
+  have x := Nat.div_add_mod a m
+  have y := Nat.div_add_mod b m
+  have := Nat.mod_lt a pos
+  have := Nat.mod_lt b pos
+  generalize a%m = r at *; generalize b%m = s at *
+  have qp : b/m ≤ a/m := Nat.div_le_div_right le
+  obtain ⟨u,e⟩ := Nat.exists_eq_add_of_le qp
+  rw [e] at x ⊢
+  generalize b/m = q at *
+  rw [Nat.mul_add] at x
+  rw [Nat.add_sub_cancel_left]
+  unfold flag
+  split
+  · have : u ≠ 0 := by rintro rfl; omega
+    obtain ⟨v,rfl⟩ := Nat.exists_eq_succ_of_ne_zero this
+    rw [Nat.mul_succ] at x
+    rw [show a-b = m+r-s + m*v by omega,Nat.add_mul_div_left _ _ pos,Nat.div_eq_of_lt (by omega)]
+    omega
+  · rw [show a-b = r-s + m*u by omega,Nat.add_mul_div_left _ _ pos,Nat.div_eq_of_lt (by omega)]
+    omega
+
+theorem high_sub_word {m a b : Nat} (le : b ≤ a) (h : a/m < m) :
+    (a/m - b/m + m - flag (a%m < b%m))%m = (a-b)/m := by
+  have pos : 0 < m := Nat.lt_of_le_of_lt (Nat.zero_le _) h
+  have e := high_difference pos le
+  have small : flag (a%m < b%m) ≤ a/m - b/m := by
+    unfold flag
+    split
+    · next lt =>
+      have x := Nat.div_add_mod a m
+      have y := Nat.div_add_mod b m
+      have qp : b/m ≤ a/m := Nat.div_le_div_right le
+      have : b/m ≠ a/m := by intro e; rw [e] at y; omega
+      omega
+    · exact Nat.zero_le _
+  rw [word_sub m _ _ small (Nat.lt_of_le_of_lt (Nat.sub_le _ _) h),e]
+theorem high_sub_small {m a b : Nat} (le : b ≤ a) (hb : b < m) (h : a/m < m) :
+    (a/m + m - flag (a%m < b))%m = (a-b)/m := by
+  have := high_sub_word le h
+  rwa [Nat.div_eq_of_lt hb,Nat.mod_eq_of_lt hb,Nat.sub_zero] at this
+
+theorem mod_add {m a b c d : Nat} (h : a%m = c%m) (g : b%m = d%m) : (a+b)%m = (c+d)%m := by
+  rw [Nat.add_mod,h,g,← Nat.add_mod]
+theorem mod_mul {m a b c d : Nat} (h : a%m = c%m) (g : b%m = d%m) : (a*b)%m = (c*d)%m := by
+  rw [Nat.mul_mod,h,g,← Nat.mul_mod]
+theorem mod_drop {m a b : Nat} (h : a%m = b%m) : (a%m)%m = b%m := by rw [Nat.mod_mod,h]
+
+/-- A choice between two words without a jump. -/
+@[word_simp] theorem xor_select (p : Prop) [Decidable p] (u v : Nat) :
+    v ^^^ (flag p * (u ^^^ v)) = if p then u else v := by
+  unfold flag
+  split
+  · rw [Nat.one_mul,Nat.xor_comm u v,← Nat.xor_assoc,Nat.xor_self,Nat.zero_xor]
+  · rw [Nat.zero_mul,Nat.xor_zero]
+@[word_simp] theorem xor_zero_left (p : Nat) : 0 ^^^ p = p := Nat.zero_xor p
+@[word_simp] theorem xor_zero_right (p : Nat) : p ^^^ 0 = p := Nat.xor_zero p
+
 /-! ### Fields inside a word -/
 
 theorem or_apart {x y : Nat} (n : Nat) (h : x < 2^n) : x ||| y*2^n = x + y*2^n := by
