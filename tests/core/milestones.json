@@ -671,17 +671,12 @@
     {
       "id": "property",
       "title": "One property carried to two implementations",
-      "ready": false,
+      "ready": true,
       "shows": [
         "An economic property is proved once about a specification, for every history including failed calls",
         "The same proof applies to two packages of that source with different bytes, without a new search",
         "Control: a false property is not proved, and the proof does not apply after the rounding in the source changes"
       ],
-      "missing": {
-        "core-checker": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves the properties for the bytes of a package, and every control is rejected"
-        ]
-      },
       "cases": [
         {
           "source": "examples/auto/ShareLedger.hence",

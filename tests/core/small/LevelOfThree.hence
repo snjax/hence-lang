@@ -1,0 +1,11 @@
+// OPEN
+// The equation of a three-coin pool: a Newton loop of degree four over numbers of two words.
+contract LevelOfThree {
+  state a, b, c: UInt
+  invariant a <= 10^30 && b <= 10^30 && c <= 10^30
+  external level() {
+    let P = a * b * c
+    let D = min ? { D^4 + 3 * D * P >= (a + b + c + D) * P }
+    return D
+  }
+}

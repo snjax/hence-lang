@@ -1,5 +1,5 @@
 import Hence.Core.Exec.Tactic
-import Hence.Core.Exec.CheckCalls
+import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 
 /-! Commands of a generated certificate. Everything computed here is only a
@@ -16,6 +16,11 @@ register_option hence.core.effort : Nat := {
 /-- Only paths whose label contains this text are tried. For debugging: a run
 with a filter never ends in a certificate. -/
 register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
+
+register_option hence.core.jobs : Nat := {
+  defValue := 6
+  descr := "how many paths of a method are proved at the same time"
+}
 
 /-- For controls, which need only one reason to refuse a package. -/
 register_option hence.core.first : Bool := {defValue := false, descr := "stop at the first open condition"}
@@ -39,6 +44,7 @@ private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let value ← instantiateMVars value
   if type.hasMVar || value.hasMVar then throwError "the proof of {name} has holes"
   if value.hasSyntheticSorry || value.hasSorry then throwError "open"
+  Tactic.Solver.restore value
   admit (.thmDecl {name, levelParams := [], type, value})
 
 def define (name : Name) (type value : Expr) : MetaM Expr := do
@@ -84,6 +90,8 @@ def audit (root : Name) : MetaM Unit := do
     if [``propext,``Classical.choice,``Quot.sound].contains a then continue
     -- names like `x._native.native_decide.ax_1`, whose statement was evaluated
     if a.components.contains `_native && a.components.contains `native_decide then continue
+    -- statements that the solver has proved in this very run
+    if ← Tactic.Solver.justified a then continue
     throwError "{root} assumes {a}"
 
 /-- Proves a statement by one run of the prover. -/
@@ -154,6 +162,64 @@ private structure Session where
   /-- The heads of the loops with their prices. -/
   cuts : List Exec.Cut
   debts : IO.Ref (Array Debt)
+
+/-- What one path has come to: the declarations of its proof, or what is still owed. -/
+private structure Outcome where
+  decls : Array Declaration := #[]
+  /-- Nobody takes this path, or the contract is locked, so its results were not compared. -/
+  plain : Bool := false
+  debts : List (Debt × MessageData) := []
+  messages : MessageLog := {}
+  traces : PersistentArray TraceElem := {}
+  deriving Inhabited
+
+/-- The declarations that a theorem of `env` needs beyond those of `base`, in order. -/
+private partial def beyond (base env : Environment) (root : Name) : Except String (Array Declaration) := do
+  let rec visit (n : Name) : StateT (NameSet × Array Declaration) (Except String) Unit := do
+    if (← get).1.contains n || base.contains n then return
+    modify fun (seen,ds) => (seen.insert n,ds)
+    let some info := env.checked.get.find? n | throw s!"{n} is unknown"
+    for c in info.type.getUsedConstants do visit c
+    if let some v := info.value? (allowOpaque := true) then
+      for c in v.getUsedConstants do visit c
+    let decl ← match info with
+      | .thmInfo v => pure (.thmDecl v)
+      | .defnInfo v => pure (.defnDecl v)
+      | .axiomInfo v => pure (.axiomDecl v)
+      | .opaqueInfo v => pure (.opaqueDecl v)
+      | _ => throw s!"{n} cannot be moved"
+    modify fun (seen,ds) => (seen,ds.push decl)
+  return (← (visit root).run ({},#[])).2.2
+
+/-- Runs the jobs on several threads, and `take` on their results in the order of the jobs. Every
+job starts from the present environment and leaves it as it is. -/
+private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (take : Nat → α → TermElabM Unit) :
+    TermElabM Unit := do
+  let stop ← IO.CancelToken.new
+  let (tctx,tst,mctx,mst) := (← readThe Term.Context,← getThe Term.State,← readThe Meta.Context,← getThe Meta.State)
+  let run ← jobs.mapM fun job => Core.wrapAsync (cancelTk? := some stop) fun (_ : Unit) => do
+    let ((a,_),_) ← ((job.run tctx tst).run mctx mst)
+    return a
+  let next ← IO.mkRef 0
+  let done ← jobs.mapM fun _ => (IO.Promise.new : BaseIO (IO.Promise (Except Exception α)))
+  let workers := min jobs.size (max 1 (hence.core.jobs.get (← getOptions)))
+  for _ in [0:workers] do
+    discard <| (BaseIO.asTask (prio := .dedicated) do
+      repeat
+        let i ← next.modifyGet fun i => (i,i+1)
+        let some act := run[i]? | break
+        let some p := done[i]? | break
+        p.resolve (← (act ()).toBaseIO) : BaseIO _)
+  try
+    for i in [0:jobs.size] do
+      let some r := done[i]?.bind fun p => p.result?.get | throwError "a path was dropped"
+      match r with
+      | .ok a => take i a
+      | .error e => throw e
+  finally
+    -- after a failure nobody waits for the rest
+    stop.set
+    next.set jobs.size
 
 private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
@@ -230,17 +296,17 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
   let none_ := mkApp (.const ``Option.none [0]) (.const ``Exec.Lowered [])
   let mut entries : Array Expr := #[]
   let mut names : Array Name := #[]
+  -- every path with its table, if it has one
+  let mut jobs : Array (TermElabM Outcome) := #[]
+  let mut found : Array (Expr × Option Expr) := #[]
   for (l,j) in leaves.zipIdx do
     let at_ := s!"{label}, {kindName l} at pc {l.state.pc}"
     let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
-    let entry := fun (e : Expr) => mkAppM ``Prod.mk #[leaf,e]
     names := names.push (tag "path")
     unless filter.isEmpty || ((pathName index j label l).splitOn filter).length > 1 do
       s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
       continue
-    let start ← IO.monoMsNow
-    say s!"{index}.{j}/{leaves.length} {at_}"
     let mut debts : List (Debt × MessageData) := []
     let debt : Debt := {reason := "condition", method, path := s!"{kindName l} {index}.{j}", pc := l.state.pc, goal := ""}
     if let some goal := bad l then
@@ -250,36 +316,66 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
       debts := ({debt with reason := "gas", goal := s!"{need} ≤ {claim}"},
         m!"{at_}: needs {need} gas, but {claim} is claimed") :: debts
     let locked := l.held s.P.guard
-    if locked && debts.isEmpty then
-      budget <| solve (tag "path") (← condition leaf none_) held
-      entries := entries.push (← entry none_)
-      continue
-    match l.lower s.P with
-    | .error e => debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
-    | .ok low =>
-      if debts.isEmpty then
-        let tables ← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low)
-        let saved ← getEnv
-        try
-          let some run := goal (tag "leaf") (tag "tables") l
-            | throwError "the code does not refuse a call that selects no method"
-          budget <| solve (tag "path") (← condition leaf (← mkAppM ``Option.some #[tables])) run
-          entries := entries.push (← entry (← mkAppM ``Option.some #[tables]))
-        catch e =>
-          setEnv saved
-          debts := [({debt with goal := ← e.toMessageData.toString},
-            m!"{at_}: open condition{indentD e.toMessageData}")]
-    -- nothing is owed for a path that no call takes
-    if !debts.isEmpty && (bad l).isNone then
-      let saved ← getEnv
-      try
-        budget <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
-        entries := entries.push (← entry none_)
-        debts := []
-      catch _ => setEnv saved
-    for (d,m) in debts do s.owe d m
-    trace[Hence.core] "{at_}: {(← IO.monoMsNow) - start} ms"
-    say s!"  {if debts.isEmpty then "proved" else "open"} after {(← IO.monoMsNow) - start} ms"
+    let mut table : Option Expr := none
+    unless locked && debts.isEmpty do
+      match l.lower s.P with
+      | .error e => debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
+      | .ok low => if debts.isEmpty then table := some (← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low))
+    found := found.push (leaf,table)
+    let owed := debts
+    let tables := table
+    jobs := jobs.push do
+      let name := s!"{index}.{j}/{leaves.length} {at_}"
+      say name
+      let start ← IO.monoMsNow
+      let base ← getEnv
+      let proof : TermElabM (Array Declaration) := do
+        match beyond base (← getEnv) (tag "path") with
+        | .ok ds => return ds
+        | .error e => throwError "the proof cannot be kept: {e}"
+      let mut out : Outcome := {debts := owed}
+      if locked && owed.isEmpty then
+        budget <| solve (tag "path") (← condition leaf none_) held
+        out := {decls := ← proof, plain := true}
+      else
+        if let some tables := tables then
+          try
+            let some run := goal (tag "leaf") (tag "tables") l
+              | throwError "the code does not refuse a call that selects no method"
+            budget <| solve (tag "path") (← condition leaf (← mkAppM ``Option.some #[tables])) run
+            out := {decls := ← proof}
+          catch e =>
+            setEnv base
+            out := {debts := [({debt with goal := ← e.toMessageData.toString},
+              m!"{at_}: open condition{indentD (← addMessageContextFull e.toMessageData)}")]}
+        -- nothing is owed for a path that no call takes
+        if !out.debts.isEmpty && (bad l).isNone then
+          try
+            budget <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
+            out := {decls := ← proof, plain := true}
+          catch _ => setEnv base
+      let ms := (← IO.monoMsNow) - start
+      trace[Hence.core] "{at_}: {ms} ms"
+      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms"
+      return {out with messages := ← Core.getMessageLog, traces := ← getTraces}
+  let old := (← getTraces).size
+  let said := (← Core.getMessageLog).toList.length
+  let lists ← IO.mkRef #[]
+  together jobs fun i out => do
+    -- a job starts with the messages and traces that were there before
+    for m in out.messages.toList.drop said do modifyThe Core.State fun s => {s with messages := s.messages.add m}
+    modifyTraces fun ts => (out.traces.toArray.extract old out.traces.size).foldl (·.push ·) ts
+    for (d,m) in out.debts do s.owe d m
+    if out.debts.isEmpty then
+      -- the kernel checks each proof again, now in the environment of the certificate
+      for d in out.decls do admit d
+      let some (leaf,table) := found[i]? | throwError "a path was dropped"
+      let table ← if out.plain then pure none_ else match table with
+        | some t => mkAppM ``Option.some #[t]
+        | none => throwError "a path was dropped"
+      let e ← mkAppM ``Prod.mk #[leaf,table]
+      lists.modify (·.push e)
+  entries ← lists.get
   let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],← mkAppM ``Option #[.const ``Exec.Lowered []]]) entries.toList
   return (list,names)
 
@@ -491,18 +587,33 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
       (← `(by native_decide))
     prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
       (← `(by native_decide))
-    if calls then
-      prove (root ++ `frames) (.app (.const ``Open.Frames []) s.package)
-        (← `(Package.Checked.frames $(global (root ++ `runtime))))
-      audit (root ++ `frames)
-      s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "calls to other contracts"}
-        m!"every path is verified, but the theorem about histories with external calls is not proved yet"
-      s.settle
     s.explain (root ++ `reasons)
-    prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
-      (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
-        Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
-        $(global (root ++ `wire)),by native_decide⟩))
+    if calls then
+      -- foreign code can run between the calls of this contract and in the middle of them
+      let decided := fun (part : Name) (type : Expr) => do
+        try prove (root ++ part) type (← `(by native_decide)); return true
+        catch _ => return false
+      unless ← decided `childless (← mkEq (← mkAppM ``Package.children #[s.package]) (toExpr ([] : List (String × EVM.Bytes)))) do
+        s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "the contract creates others"}
+          m!"a contract that creates others needs the certificates of its children"
+        s.settle
+      let steps := mkAppN (.const ``Exec.isolated []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
+      unless ← decided `apart (← mkEq steps (.const ``Bool.true [])) do
+        s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := "the constructor runs under CREATE as well"}
+          m!"the constructor uses an instruction that is not modelled under CREATE"
+        s.settle
+      let family ← mkAppM ``Package.alone #[s.package,.const init [],mkNatLit need]
+      prove (root ++ `endowed) (← mkAppM ``Package.Endowed #[s.package,.const init [],mkNatLit need,family])
+        (← `(by native_decide))
+      prove root (← mkAppM ``Open.Guarantee #[family])
+        (← `(Package.Checked.whole $(global (root ++ `runtime)) $(global (root ++ `built))
+          (Package.Isolated.of_check $(global (root ++ `apart))) $(global (root ++ `affordable))
+          $(global (root ++ `endowed)) $(global (root ++ `wire)) (by native_decide) $(global (root ++ `childless))))
+    else
+      prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
+        (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
+          Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
+          $(global (root ++ `wire)),by native_decide⟩))
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/
