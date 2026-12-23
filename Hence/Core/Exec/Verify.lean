@@ -826,10 +826,11 @@ private def Session.calling (s : Session) (x : Option (TSyntax ``loopsFrom)) : M
   | .ok rs => return {s with routines := rs}
   | .error e => throwErrorAt x "the functions cannot be read: {e}"
 
-private def session (root : Name) (ref pkg : Ident) (hints : Option (TSyntax ``loopsFrom)) : MetaM Session := do
+private def session (root : Name) (ref pkg : Ident) (hints : Option (TSyntax ``loopsFrom)) (needs : Exec.Needs := []) :
+    MetaM Session := do
   let package ← realizeGlobalConstNoOverloadWithInfo pkg
   let P ← evalAs Package (.const ``Package []) (.const package [])
-  (← Session.open_ root ref package (← loopsOf P.runtime hints)).calling hints
+  (← Session.open_ root ref package (← loopsOf P.runtime hints) needs).calling hints
 
 /-- `core_runtime c for p` proves `c : p.Runtime`, or `c : p.Checked` if the
 contract calls others. Every path that stays open is
@@ -850,10 +851,7 @@ elab "core_library " name:ident " for " pkg:ident " requires " text:ident hints:
   let needs ← match Exec.Hint.needs hint with
     | .ok ns => pure ns
     | .error e => throwErrorAt text "the bounds of the arguments cannot be read: {e}"
-  let package ← realizeGlobalConstNoOverloadWithInfo pkg
-  let P ← evalAs Package (.const ``Package []) (.const package [])
-  let s ← Session.open_ root name package (← loopsOf P.runtime hints) needs
-  let s ← s.calling hints
+  let s ← session root name pkg hints needs
   let s := {s with contract := some s.P.spec.name}
   unless s.P.computes do
     s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "a library has no state and calls nobody"}

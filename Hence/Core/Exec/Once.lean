@@ -20,6 +20,23 @@ def pick (ws : List W) (i : Nat) : W :=
   | none | some (.cons ..) => .lit 0
   | some w => w
 
+/-- One counter numbers variables, replies and epochs, so a call of the function
+is the call of the caller whose variable stands in its place. No variable has the
+number 0. In its place stands the epoch in which the caller enters the function. -/
+def turn (ws : List W) (i : Nat) : Nat :=
+  match ws[i]? with
+  | some (.var j) => j
+  | _ => 0
+
+def Buf.put (ws : List W) : Buf → Buf
+  | .reply i => .reply (turn ws i)
+  | b => b
+
+/-- The balance of the first epoch keeps its place, since it is the one that contains the value of the call. -/
+def purse (ws : List W) : Nat → Nat
+  | 0 => 0
+  | e+1 => turn ws (e+1)
+
 /-- `ws` lists the words that stand for the variables. -/
 def W.put (ws : List W) : W → W
   | .var i => pick ws i
@@ -27,8 +44,11 @@ def W.put (ws : List W) : W → W
   | .bin o a b => .bin o (a.put ws) (b.put ws)
   | .mulmod a b m => .mulmod (a.put ws) (b.put ws) (m.put ws)
   | .ite c a b => .ite (c.put ws) (a.put ws) (b.put ws)
-  | .sel e k => .sel e (k.put ws)
-  | .tsel e k => .tsel e (k.put ws)
+  | .bal e => .bal (purse ws e)
+  | .size b => .size (b.put ws)
+  | .word b off => .word (b.put ws) off
+  | .sel e k => .sel (turn ws e) (k.put ws)
+  | .tsel e k => .tsel (turn ws e) (k.put ws)
   | .hash a => .hash (a.put ws)
   | .cons a b => .cons (a.put ws) (b.put ws)
   | w => w
@@ -67,26 +87,46 @@ def Leaf.Always (l : Leaf) : Prop :=
 section
 variable [H : Hash] {σ : Val} {ws : List W}
 
-/-- The variables take the values of the words. -/
-def Val.put (ws : List W) (σ : Val) : Val := {σ with var := fun i => (pick ws i).den σ}
+/-- What the function sees in its epoch `e`. Time and code are read in the first epoch, whatever happens later. -/
+def Val.epoch (ws : List W) (σ : Val) (e : Nat) : Journal :=
+  let j := σ.world (turn ws e)
+  {j with ledger := {j.ledger with
+    balance := (σ.world (purse ws e)).ledger.balance
+    code := σ.base.ledger.code
+    state := {j.ledger.state with timestamp := σ.base.ledger.state.timestamp}}}
+
+/-- The variables take the values of the words, and each call the reply and the epoch of its counterpart. -/
+def Val.put (ws : List W) (σ : Val) : Val :=
+  {σ with var := fun i => (pick ws i).den σ, reply := fun i => σ.reply (turn ws i), world := σ.epoch ws}
+
+theorem Buf.put_buf (b : Buf) : σ.buf (b.put ws) = (σ.put ws).buf b := by cases b <;> rfl
+
+theorem Val.put_time : (σ.put ws).base.ledger.state.timestamp = σ.base.ledger.state.timestamp := rfl
+theorem Val.put_store (e : Nat) : (σ.put ws).store e = σ.store (turn ws e) := rfl
+theorem Val.put_tstore (e : Nat) : (σ.put ws).tstore e = σ.tstore (turn ws e) := rfl
+theorem Val.put_balance (e : Nat) : (σ.put ws).balance e = σ.balance (purse ws e) := rfl
+
+theorem Val.put_frame : (σ.put ws).frame = σ.frame := rfl
+theorem Val.put_var (i : Nat) : (σ.put ws).var i = (pick ws i).den σ := rfl
 
 theorem W.put_both (t : W) : (t.put ws).den σ = t.den (σ.put ws) ∧ (t.put ws).bytes σ = t.bytes (σ.put ws) := by
   induction t with
   | var i =>
-    refine ⟨rfl,?_⟩
-    change (pick ws i).bytes σ = []
+    refine ⟨by simp only [W.put,W.den,Val.put_var],?_⟩
+    simp only [W.put,W.bytes]
     unfold pick
     split
-    · rfl
-    · rfl
-    · next w no _ => cases w <;> first | rfl | exact absurd rfl (no _ _)
-  | lit | nil | caller | self | value | time | bal | size | word => exact ⟨rfl,rfl⟩
-  | un _ _ ih => exact ⟨congrArg _ ih.1,rfl⟩
-  | bin _ _ _ ha hb => exact ⟨by simp only [W.put,W.den,ha.1,hb.1],rfl⟩
-  | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm => exact ⟨by simp only [W.put,W.den,ha.1,hb.1,hm.1],rfl⟩
-  | sel _ _ ih | tsel _ _ ih => exact ⟨by simp only [W.put,W.den,ih.1]; rfl,rfl⟩
-  | hash _ ih => exact ⟨by simp only [W.put,W.den,ih.2],rfl⟩
-  | cons _ _ ha hb => exact ⟨rfl,by simp only [W.put,W.bytes,ha.1,hb.2]⟩
+    · simp only [W.bytes]
+    · simp only [W.bytes]
+    · next w no _ => cases w <;> first | simp only [W.bytes]; done | exact absurd rfl (no _ _)
+  | cons _ _ ha hb => exact ⟨by simp only [W.put,W.den],by simp only [W.put,W.bytes,ha.1,hb.2]⟩
+  | lit | nil | caller | self | value | time | bal =>
+    constructor <;> simp only [W.put,W.den,W.bytes,Val.put_frame,Val.put_time,Val.put_balance]
+  | size b | word b => constructor <;> simp only [W.put,W.den,W.bytes,b.put_buf]
+  | un _ _ ih | sel _ _ ih | tsel _ _ ih | hash _ ih =>
+    constructor <;> simp only [W.put,W.den,W.bytes,ih.1,ih.2,Val.put_store,Val.put_tstore]
+  | bin _ _ _ ha hb => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1]
+  | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1,hm.1]
 
 theorem W.put_den (t : W) : (t.put ws).den σ = t.den (σ.put ws) := t.put_both.1
 
@@ -94,7 +134,8 @@ theorem W.put_all (ts : List W) : (ts.map (W.put ws)).map (W.den σ) = ts.map (W
   rw [List.map_map]; exact List.map_congr_left fun t _ => t.put_den
 
 theorem Val.WF.put (wf : σ.WF) : (σ.put ws).WF :=
-  ⟨wf.gas,wf.value,wf.funds,fun b => by have := wf.size b; cases b <;> exact this,fun _ => W.den_lt wf _,wf.store,wf.tstore,wf.rich⟩
+  ⟨wf.gas,wf.value,wf.paid,fun b => b.put_buf (σ := σ) ▸ wf.size _,fun _ => W.den_lt wf _,fun _ => wf.store _,fun _ => wf.tstore _,
+    fun _ => wf.rich _⟩
 
 theorem Fact.follows_holds (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds σ) {f : Fact}
     (h : f.follows path ws = true) : f.holds (σ.put ws) := by
@@ -150,16 +191,25 @@ Nothing here has to be right, since `Leaf.follows` checks the result. -/
 
 abbrev Guess := StateT (Array (Option W)) Option Unit
 
+/-- The variable `i` stands for the word `w`. -/
+def learn (i : Nat) (w : W) : Guess := do
+  match (← get)[i]?.join with
+  | some v => guard (v = w)
+  | none => modify (·.setIfInBounds i (some w))
+
+/-- Call `i` of the function is call `j` of the caller. -/
+def number (i j : Nat) : Guess := learn i (.var j)
+
 /-- The words that turn the first term into the second. -/
 def W.guess : W → W → Guess
-  | .var i, w => do
-    match (← get)[i]?.join with
-    | some v => guard (v = w)
-    | none => modify (·.setIfInBounds i (some w))
+  | .var i, w => learn i w
   | .un o a, .un p b => do guard (o = p); a.guess b
   | .bin o a b, .bin p c d => do guard (o = p); a.guess c; b.guess d
   | .mulmod a b m, .mulmod c d n | .ite a b m, .ite c d n => do a.guess c; b.guess d; m.guess n
-  | .sel e k, .sel f l | .tsel e k, .tsel f l => do guard (e = f); k.guess l
+  | .sel e k, .sel f l | .tsel e k, .tsel f l => do number e f; k.guess l
+  | .bal 0, .bal 0 => pure ()
+  | .bal (e+1), .bal f | .size (.reply e), .size (.reply f) => number e f
+  | .word (.reply e) m, .word (.reply f) n => do guard (m = n); number e f
   | .hash a, .hash b => a.guess b
   | .cons a b, .cons c d => do a.guess c; b.guess d
   | a, b => guard (a = b)
@@ -170,7 +220,7 @@ def guessAll (xs ys : List W) : Guess := do
 
 def Fact.guess : Fact → Fact → Guess
   | .test v a, .test w b => do guard (a = b); v.guess w
-  | .name i v, .name j w => do (W.var i).guess (.var j); v.guess w
+  | .name i v, .name j w => do number i j; v.guess w
   | .law l xs, .law m ys => do guard (l = m); guessAll xs ys
   | _, _ => failure
 
@@ -239,6 +289,14 @@ example : (small (.word .data 4) (.word .data 4) 9).follows (small (.var 1) (.va
 example : (small (.word .data 4) (.word .data 4) 8).follows (small (.var 1) (.var 1) 9) words = false := by native_decide
 -- it speaks about another word
 example : (small (.word .data 4) (.word .data 36) 9).follows (small (.var 1) (.var 1) 9) words = false := by native_decide
+-- the calls have other numbers
+example : (small (.word (.reply 7) 0) (.sel 7 (.lit 1)) 9).follows (small (.word (.reply 1) 0) (.sel 1 (.lit 1)) 9)
+    [.lit 0,.var 7] = true := by native_decide
+-- it reads the storage before the call and not after it
+example : (small (.word (.reply 7) 0) (.sel 0 (.lit 1)) 9).follows (small (.word (.reply 1) 0) (.sel 1 (.lit 1)) 9)
+    [.lit 0,.var 7] = false := by native_decide
+-- the balance after a call is not the one that contains the value of the call
+example : (small (.bal 7) (.bal 7) 9).follows (small (.bal 0) (.bal 0) 9) [.var 7] = false := by native_decide
 -- it knows less
 example : (small (.word .data 36) (.word .data 4) 9).follows (small (.var 1) (.var 1) 9) words = false := by native_decide
 end
