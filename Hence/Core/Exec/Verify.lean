@@ -45,7 +45,9 @@ private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   if type.hasMVar || value.hasMVar then throwError "the proof of {name} has holes"
   if value.hasSyntheticSorry || value.hasSorry then throwError "open"
   Tactic.Solver.restore value
-  admit (.thmDecl {name, levelParams := [], type, value})
+  -- closing the variables copies every shared term once for each depth it occurs at, and
+  -- the kernel would check each copy
+  admit (.thmDecl {name, levelParams := [], type, value := ShareCommon.shareCommon' value})
 
 def define (name : Name) (type value : Expr) : MetaM Expr := do
   admit (compile := true) (.defnDecl {
