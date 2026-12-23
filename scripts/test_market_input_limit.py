@@ -36,7 +36,7 @@ def exercise(work):
     source_dir = work / "exchange"
     package.write(files, source_dir)
     wanted, local = market_fee.operands(files, model=True)
-    assert wanted == (*local[:4], 1) and local[-1] == 0
+    assert wanted == (*local[:4], 1, 0, 0) and local[4:] == (0, 0, 0)
     files[NAME] = source.replace(GUARD, b"require tokens != minTokens")
     with TestCase().assertRaisesRegex(ValueError, "missing payout guard"):
         market_fee.operands(files, model=True)

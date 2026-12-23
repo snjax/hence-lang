@@ -376,6 +376,11 @@ def price_guard(plan, entries, path):
 def direct(emit, method, plan, entries, logs, *, fixed_layout):
     rows = plan['direct']
     def limit(path):
+        # Shared strict bounds need just one inverted comparison. Mixed
+        # selectors still need the equality test and dispatch below.
+        if fixed_layout and path in ("tokenInput", "tokenOutput") and price_rule(
+                plan, entries, path) == (True, None, None):
+            return "DUP1 36 LOAD " + ("LT" if path == "tokenInput" else "GT") + " ISZERO"
         return price_guard(plan, entries, path)
 
     branches, paths = [], {}

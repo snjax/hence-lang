@@ -141,9 +141,38 @@ def payoutStrict : Bool := by_elab
   let some strict := payoutStrict? program | throwError "missing ETH input payout bound"
   return Lean.toExpr strict
 
+/-- A candidate is a comparison of the second ABI argument with the
+    quoted return expression. Ignore unrelated positivity checks. Both
+    recipients have to agree. Build.mapped checks every action afterward. -/
+def saleStrict? (p : Service.Program) (e : Exact) : Option Bool := do
+  let read (recipient : Option Nat) : Option Bool := do
+    let .named name := (Order.token e 0 0 0 recipient).target | none
+    let method ← p.methods.find? (·.name == name)
+    let .finish actions [price] := method.body | none
+    let (lo, hi) := if e == .input then (Expr.arg 1, price) else (price, Expr.arg 1)
+    match actions.filterMap (fun
+      | .rule ⟨[],.require test none⟩ none =>
+        if test == lo.le hi then some false else if test == lo.lt hi then some true else none
+      | _ => none) with
+    | [strict] => some strict
+    | _ => none
+  let strict ← read none
+  guard ((← read (some 0)) == strict)
+  return strict
+
+private def sales : Bool × Bool := by_elab
+  let some low := saleStrict? program .input | throwError "missing token input bound"
+  let some high := saleStrict? program .output | throwError "missing token output bound"
+  return Lean.toExpr (low, high)
+
+def saleStrict : Exact → Bool
+  | .input => sales.1
+  | .output => sales.2
+
 def Order.strict : Order → Bool
   | .ether .input .. | .receive => payoutStrict
-  | _ => false
+  | .token e .. => saleStrict e
+  | .ether .output .. => false
 
 def quote (a : Ambient) (s : State) (caller : Nat) (order : Order)
     (static : Bool) (rs : List Answer) : Verdict :=
