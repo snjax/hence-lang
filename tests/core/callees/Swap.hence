@@ -1,0 +1,32 @@
+import "../../../examples/core/tokens/ERC20.hence"
+
+// Changes one of two tokens into the other. Both were created from the same package.
+contract Swap {
+  enum Coin { one, two }
+
+  endpoint Token using ERC20 certified Token
+
+  const cap = 10^30
+
+  state token: Token[Coin]
+  state reserve: UInt[Coin]
+
+  invariant each k in Coin { reserve[k] <= cap }
+
+  constructor(tokens: Token[Coin]) { token = tokens }
+
+  external fund(i: Coin, amount: UInt) {
+    require reserve[i] + amount <= cap
+    receive amount of token[i]
+    reserve[i] += amount
+  }
+
+  external swap(i: Coin, j: Coin, amount: UInt) {
+    require i != j && reserve[i] + amount <= cap
+    receive amount of token[i]
+    pay amount of token[j]
+    reserve[i] += amount
+    reserve[j] -= amount
+    return amount
+  }
+}

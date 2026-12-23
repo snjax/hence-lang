@@ -146,15 +146,12 @@ def Debt.json (d : Debt) : Json := Json.mkObj [("contract",(d.contract.map Json.
 private def silent (g : MVarId) : Tactic.TacticM Unit := do
   for g in ← g.applyConst ``And.intro do g.refl
 
-/-- Nobody takes this path, or only while the contract is locked. -/
+/-- Nobody takes this path. -/
 private def idle (leaf : Name) (g : MVarId) : Tactic.TacticM Unit := do
-  if (← g.getType').isAppOfArity ``Or 2 then
-    for g in ← g.applyConst ``Or.inr do void leaf g
-  else void leaf g
+  void leaf (← g.replaceTargetDefEq (← g.getType'))
 
-private def held (g : MVarId) : Tactic.TacticM Unit := do
-  discard <| g.getType'
-  for g in ← g.applyConst ``Or.inl do g.assign (← mkDecideProof (← g.getType))
+/-- That the path needs the lock is computed with the rest of the certificate. -/
+private def held (g : MVarId) : Tactic.TacticM Unit := do g.assign (.const ``True.intro [])
 
 /-- One certificate in the making. -/
 private structure Session where
@@ -172,8 +169,8 @@ private structure Session where
 /-- What one path has come to: the declarations of its proof, or what is still owed. -/
 private structure Outcome where
   decls : Array Declaration := #[]
-  /-- Nobody takes this path, or the contract is locked, so its results were not compared. -/
-  plain : Bool := false
+  /-- Nobody takes this path, so its results were not compared. -/
+  void : Bool := false
   debts : List (Debt × MessageData) := []
   messages : MessageLog := {}
   traces : PersistentArray TraceElem := {}
@@ -198,8 +195,9 @@ private partial def beyond (base env : Environment) (root : Name) : Except Strin
   return (← (visit root).run ({},#[])).2.2
 
 /-- Runs the jobs on several threads, and `take` on their results in the order of the jobs. Every
-job starts from the present environment and leaves it as it is. -/
-private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (take : Nat → α → TermElabM Unit) :
+job starts from the present environment and leaves it as it is. A result that is `enough` for a run
+that stops at the first open condition does not wait for the jobs before it. -/
+private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (enough : α → Bool) (take : Nat → α → TermElabM Unit) :
     TermElabM Unit := do
   let stop ← IO.CancelToken.new
   let (tctx,tst,mctx,mst) := (← readThe Term.Context,← getThe Term.State,← readThe Meta.Context,← getThe Meta.State)
@@ -217,6 +215,13 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (t
         let some p := done[i]? | break
         p.resolve (← (act ()).toBaseIO) : BaseIO _)
   try
+    if hence.core.first.get (← getOptions) then
+      let mut left := done.toList.zipIdx
+      while !left.isEmpty do
+        let tasks := left.map fun (p,i) => p.result?.map ((i,·))
+        let some (i,r) ← (if h : 0 < tasks.length then some <$> IO.waitAny tasks h else pure none) | break
+        if let some (.ok a) := r then if enough a then take i a
+        left := left.filter (·.2 != i)
     for i in [0:jobs.size] do
       let some r := done[i]?.bind fun p => p.result?.get | throwError "a path was dropped"
       match r with
@@ -233,8 +238,8 @@ private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM 
   logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
   if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
-/-- The gas of one round of every loop. A round is explored with a price that
-exceeds everything else. A loop inside of another one is priced first. -/
+/-- The gas of one round of every loop whose hints do not name it. A round is explored with a price
+that exceeds everything else. A loop inside of another one is priced first. -/
 def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec.Cut :=
   let starts := (Exec.ways p).map fun w => (w.route p).start
   let huge := 2^64
@@ -246,9 +251,9 @@ def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec
       | .error _ => []
     cuts.map fun c =>
       let most := rounds.foldl (fun m (pc,spent) => if pc = c.pc then max m spent else m) 0
-      if most < huge then {c with price := most} else c
+      if c.price = huge && most < huge then {c with price := most} else c
   (List.range (cuts.length+1)).foldl (fun cs _ => if cs.any (·.price = huge) then step cs else cs)
-    (cuts.map ({· with price := huge}))
+    (cuts.map fun c => if c.bound > 0 && c.price = 0 then {c with price := huge} else c)
 
 /-- The parts of a specification that conditions mention. -/
 private def exposed (name : Name) (spec : Expr) (p : Core.Spec) : MetaM Unit := do
@@ -359,7 +364,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit)) :
     TermElabM (Expr × Array Name) := do
   let filter := hence.core.only.get (← getOptions)
-  let none_ := mkApp (.const ``Option.none [0]) (.const ``Exec.Lowered [])
+  let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let mut entries : Array Expr := #[]
   let mut names : Array Name := #[]
   -- every path with its table, if it has one
@@ -401,14 +406,14 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
         | .error e => throwError "the proof cannot be kept: {e}"
       let mut out : Outcome := {debts := owed}
       if locked && owed.isEmpty then
-        budget <| solve (tag "path") (← condition leaf none_) held
-        out := {decls := ← proof, plain := true}
+        budget <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.closed [])) held
+        out := {decls := ← proof}
       else
         if let some tables := tables then
           try
             let some run := goal (tag "leaf") (tag "tables") l
               | throwError "the code does not refuse a call that selects no method"
-            budget <| solve (tag "path") (← condition leaf (← mkAppM ``Option.some #[tables])) run
+            budget <| solve (tag "path") (← condition leaf (basis tables)) run
             out := {decls := ← proof}
           catch e =>
             setEnv base
@@ -417,8 +422,8 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
         -- nothing is owed for a path that no call takes, whatever it does with the lock
         if !out.debts.isEmpty then
           try
-            budget (part := 6) <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
-            out := {decls := ← proof, plain := true}
+            budget (part := 6) <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.void [])) (idle (tag "leaf"))
+            out := {decls := ← proof, void := true}
           catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
@@ -427,7 +432,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
   let old := (← getTraces).size
   let said := (← Core.getMessageLog).toList.length
   let lists ← IO.mkRef #[]
-  together jobs fun i out => do
+  together jobs (!·.debts.isEmpty) fun i out => do
     -- a job starts with the messages and traces that were there before
     for m in out.messages.toList.drop said do modifyThe Core.State fun s => {s with messages := s.messages.add m}
     modifyTraces fun ts => (out.traces.toArray.extract old out.traces.size).foldl (·.push ·) ts
@@ -441,13 +446,13 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
             if v.type == w.type then continue
         admit d
       let some (leaf,table) := found[i]? | throwError "a path was dropped"
-      let table ← if out.plain then pure none_ else match table with
-        | some t => mkAppM ``Option.some #[t]
-        | none => throwError "a path was dropped"
+      let table := if out.void then .const ``Exec.Basis.void [] else match table with
+        | some t => basis t
+        | none => .const ``Exec.Basis.closed []
       let e ← mkAppM ``Prod.mk #[leaf,table]
       lists.modify (·.push e)
   entries ← lists.get
-  let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],← mkAppM ``Option #[.const ``Exec.Lowered []]]) entries.toList
+  let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]) entries.toList
   return (list,names)
 
 /-- `∀ x ∈ list, …` from one proof per element. -/
@@ -474,7 +479,7 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
   let code := if calls then s.P.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
   let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
     if calls then
-      if l.guarded s.P doors (!l.held s.P doors) then none
+      if l.minds s.P doors then none
       else match l.owed with
         | some .window => some "the lock is not tested before a call that leaves methods open"
         | some _ => some "the lock is not tested before a loop"
@@ -648,10 +653,25 @@ elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? : command =
   s.runtime root s.calls
   audit root
 
+/-- What its certified callees need, as far as the contract itself shows it. This comes before the
+long proofs. -/
+private def Session.demands (s : Session) : TermElabM Unit := do
+  let name := s.P.spec.name
+  for (n,sig) in certified s.P.spec do
+    if let some p := s.P.peers.lookup n then
+      unless p.methods.any (·.canonical == sig.canonical) do
+        s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{n} has the method {sig.canonical}, which {name} calls"}
+          m!"{name} calls {sig.canonical} of {n}, which has no such method"
+  unless Child.confined ⟨name,s.P,[],0⟩ do
+    s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"{name} creates no contracts, since it relies on certified callees"}
+      m!"{name} relies on certified callees, but its bytes contain CREATE, DELEGATECALL or an instruction that is not modelled"
+  s.settle
+
 /-- What the bytes of one contract prove by themselves. `apart` says that its constructor can run
 under CREATE, which only histories with foreign code need. -/
 private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) (calls apart : Bool) : TermElabM Unit := do
   let root := s.root
+  s.demands
   unless decide (s.P.Affordable code need) do
     s.owe {reason := "gas", method := none, path := "", pc := 0, goal := "the claims fit a transaction"}
       m!"a claimed gas bound does not fit the limit of {s.P.block}"
@@ -742,17 +762,9 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
           unless all.any fun D => D.name = n ∧ D.init = code do
             s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{C.name} creates {n}, so its package is needed"}
               m!"{C.name} creates {n}, whose certificate is missing"
-        for (n,sig) in certified C.package.spec do
-          if let some p := C.package.peers.lookup n then
-            unless p.methods.any (·.canonical == sig.canonical) do
-              s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{n} has the method {sig.canonical}, which {C.name} calls"}
-                m!"{C.name} calls {sig.canonical} of {n}, which has no such method"
         unless C.backed all do
           s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"the certified callees of {C.name} are verified with it"}
             m!"{C.name} relies on a contract whose certificate is missing"
-        unless C.confined do
-          s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"{C.name} creates no contracts, since it relies on certified callees"}
-            m!"{C.name} relies on certified callees, but its bytes contain CREATE, DELEGATECALL or an instruction that is not modelled"
         unless decide (C.package.Endowed C.init C.need all) do
           s.owe {reason := "gas", method := none, path := "", pc := 0, goal := s!"{C.name} can pay for the contracts that it creates"}
             m!"the gas for the contracts that {C.name} creates does not fit the limit of {C.package.block}"
