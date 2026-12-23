@@ -11,6 +11,7 @@ and the exit code is 1. With --loops only instructions inside of loops change.
 
 This covers contracts without external calls. A rejected mutant that no call
 tells from the original is no error: it may cost more gas, or the calls miss it.
+The first line says how many calls of each method succeeded, so it shows what they miss.
 """
 import argparse
 from collections import Counter
@@ -19,6 +20,7 @@ import copy
 import json
 from pathlib import Path
 import random
+import re
 import sys
 from tempfile import TemporaryDirectory
 
@@ -147,7 +149,7 @@ def number(rng, bits):
     if kind < 0.15:
         return rng.choice([0, 1, 2, 3, 2**bits - 1, 2**(bits - 1)])
     if kind < 0.45:
-        return rng.randrange(400) % 2**bits
+        return rng.randrange(rng.choice([5, 400, 10**4])) % 2**bits
     if kind < 0.6:
         return min(10**rng.randrange(0, 78), 2**bits - 1)
     if kind < 0.75:
@@ -163,7 +165,7 @@ def arguments(rng, inputs):
             word = rng.choice(PEOPLE)
         elif kind == "bool":
             word = rng.randrange(2)
-        elif m := __import__("re").fullmatch(r"(u?)int(\d+)", kind):
+        elif m := re.fullmatch(r"(u?)int(\d+)", kind):
             word = number(rng, int(m[2]) - (not m[1]))
         else:
             raise SystemExit(f"no random values of the type {kind}")
@@ -171,26 +173,46 @@ def arguments(rng, inputs):
     return out
 
 
-def compare(package, code, other, calls, seed):
-    """The first call that tells two images apart, or None."""
-    hints = json.loads((package / "hints.json").read_text())
-    entries = {f["name"]: f for f in json.loads((package / "abi.json").read_text()) if f["type"] == "function"}
-    rng = random.Random(seed)
-    for _ in range(max(1, calls // 20)):
-        here, there = {}, {}
-        for _ in range(20):
-            method = rng.choice(hints["methods"])
-            data = bytes.fromhex(method["selector"][2:]) + arguments(rng, entries[method["signature"].split("(")[0]]["inputs"])
-            if rng.random() < 0.03:
-                data = data[:rng.randrange(len(data) + 1)]
-            who, value = rng.choice(PEOPLE), rng.choice([0, 0, 0, 0, 0, 1, 10**18])
-            a, b = execute(code, here, data, who, value), execute(other, there, data, who, value)
-            if a != b:
-                return dict(method=method["signature"], data=data.hex(), caller=who, value=value, expected=a[0], got=b[0],
-                            answer=a[1].hex(), instead=b[1].hex())
-            if a[3] is not None:
-                here, there = a[3], b[3]
-    return None
+class Calls:
+    """Random histories of the original: every call with the state before it and the outcome."""
+    def __init__(self, package, creation, code, count, seed):
+        hints = json.loads((package / "hints.json").read_text())
+        abi = json.loads((package / "abi.json").read_text())
+        entries = {f["name"]: f["inputs"] for f in abi if f["type"] == "function"}
+        first = next((f["inputs"] for f in abi if f["type"] == "constructor"), [])
+        methods = [(m["signature"], bytes.fromhex(m["selector"][2:]), entries[m["signature"].split("(")[0]]) for m in hints["methods"]]
+        if any(f["type"] == "receive" for f in abi):
+            methods.append(("receive()", b"", []))
+        rng, self.rows, self.passed = random.Random(seed), [], Counter({name: 0 for name, *_ in methods})
+        while len(self.rows) < count:
+            for _ in range(500):
+                state = execute(creation + arguments(rng, first), {}, b"", PEOPLE[0], 0)
+                if state[0] == "returned":
+                    break
+            else:
+                raise SystemExit("no random arguments suit the constructor")
+            assert state[1] == code, "the constructor installs something else"
+            storage = state[3]
+            for _ in range(25):
+                name, data, inputs = rng.choice(methods)
+                data += arguments(rng, inputs)
+                if data and rng.random() < 0.03:
+                    data = data[:rng.randrange(len(data) + 1)]
+                call = data, rng.choice(PEOPLE), rng.choice([0, 0, 0, 0, 0, 0, 1, 10**18])
+                result = execute(code, storage, *call)
+                self.rows.append((name, storage, call, result))
+                if result[0] == "returned":
+                    self.passed[name] += 1
+                    storage = result[3]
+
+    def differ(self, other):
+        """The first call that tells another image from the original, or None."""
+        for name, storage, call, result in self.rows:
+            found = execute(other, storage, *call)
+            if found != result:
+                return dict(method=name, storage={hex(k): hex(v) for k, v in storage.items()}, data=call[0].hex(), caller=call[1],
+                            value=call[2], expected=[result[0], result[1].hex()], found=[found[0], found[1].hex()])
+        return None
 
 
 def inside(code, hints):
@@ -247,8 +269,8 @@ def main():
         package = Path(tmp) / "package"
         core.build(args.source.resolve(), package, core.BLOCK)
         text, creation, runtime, hints = core.member(args.source.resolve(), package)
-        same = compare(package, runtime, runtime, 200, args.seed)
-        assert same is None
+        calls = Calls(package, creation, runtime, args.calls, args.seed)
+        print(json.dumps({"calls": len(calls.rows), "successful": calls.passed}), flush=True)
         places = inside(runtime, hints) if args.loops else {pc for pc, *_ in disassemble(runtime)}
         offset = hints["creation"]["runtimeOffset"]
 
@@ -267,7 +289,7 @@ def main():
         chosen = changes(runtime, places, rng)[:args.count]
         with ThreadPoolExecutor(args.jobs) as pool:
             for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
-                found = compare(package, runtime, image, args.calls, args.seed)
+                found = calls.differ(image)
                 result = verdict if verdict != "proved" else "equal" if found is None else "HOLE"
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"
