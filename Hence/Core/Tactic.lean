@@ -73,6 +73,6 @@ elab "core_arith" : tactic => Elab.Tactic.withMainContext do
   match ← attempt g with
   | .proved => Elab.Tactic.replaceMainGoal []
   | .refuted _ m => throwError "core_arith: {m}"
-  | .stuck m => throwError "core_arith: {m}"
+  | .stuck m => throwError "core_arith: {← Solver.noting m}"
 
 end Hence.Core.Tactic

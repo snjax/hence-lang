@@ -239,7 +239,7 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (e
 
 def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
-  logErrorAt s.ref report
+  logErrorAt s.ref (← if d.reason == "condition" then Tactic.Solver.noting report else pure report)
   logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
   if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
