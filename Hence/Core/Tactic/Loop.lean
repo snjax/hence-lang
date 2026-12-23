@@ -381,7 +381,7 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
 what the path could not decide. -/
 def prove (g : MVarId) (splits : Nat := 3) (again := true) : MetaM (Option Open) :=
   withOptions (exponentiation.threshold.set · 4096) do
-  let {goals,atoms} ← Undecided.known
+  let {goals,atoms,..} ← Undecided.known
   let undecided := if again then {} else goals
   let g ← Verify.stage "joinWords" <| joinWords g
   g.withContext do
@@ -391,7 +391,9 @@ def prove (g : MVarId) (splits : Nat := 3) (again := true) : MetaM (Option Open)
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do Verify.stage "models" <| modify ({· with problem := some p, models := p.raised (p.models 6 200)})
+      unless p.loose do
+        let models ← Verify.stage "models" <| Refute.samples p
+        modify ({· with problem := some p, models})
       let some g ← Verify.stage "learnAll" <| learnAll g hyps | return none
       let some g' ← Verify.stage "settle" <| settle g | return none
       let some g' ← Verify.stage "powerExits" <| powerExits g' | return none

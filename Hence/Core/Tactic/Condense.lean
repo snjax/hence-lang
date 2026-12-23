@@ -98,7 +98,9 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let run : M (Option (Array (Name × Expr))) := do
     let hyps := (facts ++ after).map fun (p,h,_) => (p,h)
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-    unless p.loose do modify ({· with problem := some p, models := p.raised (p.models 6 200)})
+    unless p.loose do
+      let models ← Refute.samples p
+      modify ({· with problem := some p, models})
     let contradiction : M (Option (Array (Name × Expr))) := do
       claim.mvarId!.assign (mkConst ``False)
       return none
@@ -155,7 +157,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     -- a number that a fact introduces exists only here
     let s ← get
     let used (a : Expr) := new.any fun (_,p,_) => (p.find? (· == a)).isSome
-    Undecided.replace {goals := s.failed.filter fun q => (s.asked[q]?.join).isNone, atoms := s.atoms.filter used}
+    Undecided.replace {← Undecided.known with goals := s.failed.filter fun q => (s.asked[q]?.join).isNone, atoms := s.atoms.filter used}
     if new.any fun (_,p,_) => (variables p).any (!outer.contains ·) then throwError "a fact about a new number"
     let (all,proof) := new.pop.foldr (init := (new.back!.2.1,new.back!.2.2)) fun (_,p,h) (q,k) =>
       (mkAnd p q,mkApp4 (mkConst ``And.intro) p q h k)

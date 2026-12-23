@@ -20,6 +20,8 @@ open Lean
 structure Known where
   goals : Std.HashSet Expr := {}
   atoms : Array Expr := #[]
+  /-- Values that satisfied the facts of some goal on the path. A goal uses them only after a test. -/
+  samples : Array (Std.HashMap Expr Nat) := #[]
   deriving Inhabited
 
 initialize extension : EnvExtension Known ← registerEnvExtension (pure {}) (asyncMode := .local)

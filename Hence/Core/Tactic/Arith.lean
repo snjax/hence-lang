@@ -1,5 +1,4 @@
-import Hence.Core.Tactic.Undecided
-import Hence.Core.Tactic.Model
+import Hence.Core.Tactic.Samples
 import Hence.Core.Tactic.Solver
 
 /-!

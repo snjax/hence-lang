@@ -451,6 +451,27 @@ example (readOnly : Bool) (free : readOnly = false) (x y : Nat) (h : x < y) : Tr
 #guard_msgs in
 example (f : Nat → Bool) (x y : Nat) (free : f x = false) (h : x < y) : True := by has_models; trivial
 
+open Lean Elab Tactic in
+/-- How many values of an earlier goal satisfy the facts of this one. The first goal finds its own. -/
+elab "recalled" n:num : tactic => withMainContext do
+  let setup : TacticM Refute.Problem := do
+    let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+      if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+    Refute.setup facts (mkConst ``False)
+  let p ← setup
+  let found := (p.recall (← Undecided.known).samples).size
+  unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
+  discard <| Refute.samples p
+
+-- Values of one goal serve the next one, with a new number, but only if they satisfy its own facts.
+example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
+  recalled 0
+  constructor
+  · have ⟨z,hz⟩ : ∃ z, z = x+y := ⟨_,rfl⟩
+    recalled 1; trivial
+  · intro other
+    recalled 0; trivial
+
 -- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :
     w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
