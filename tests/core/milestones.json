@@ -273,11 +273,13 @@
           "Name every word of a loop's invariant at its head. The engine stops with \"no place for v49\" in getEthToTokenInputPrice (Exchange)"
         ],
         "core-checker": [
-          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)",
-          "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)"
+          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)"
         ],
         "core-create": [
           "Certify the factory together with the exchange that it creates. Small contracts that create others verify (tests/core/small/Maker)"
+        ],
+        "core-storage": [
+          "Report no \"undefined\" for self.balance - paid, since the balance already includes the ether of the call (Exchange). In tests/core/small/Till all paths verify without this, and only the report needs it. Decision of the lead, of core-spec and of core-upgrade: (1) Ctx.Real and Genuine get value <= balance, (2) Open.Entry and Package.Entry get the same for the frame, (3) Open.Frames.calls concludes it for every child frame of the own account, (4) Sound/History proves it for frames of foreign code from the transfer. Then the backend may leave out its test"
         ]
       },
       "cases": [
