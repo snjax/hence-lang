@@ -259,8 +259,7 @@ def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_imp
 
 /-- The invariant of a loop as a statement about numbers. -/
 def laws_ : List Name := [``Exec.Owed.holds,``Exec.Law.holds,``Exec.Rank.den,``Exec.Num.den,``Exec.NumOp.eval,
-  ``Exec.Rel.holds,``Exec.curve,``List.getElem?_cons_zero,``List.getElem?_cons_succ,``Option.getD_some,``true_and,
-  ``Nat.zero_add]
+  ``Exec.Rel.holds,``Exec.curve,``List.getElem?_cons_zero,``List.getElem?_cons_succ,``Option.getD_some,``true_and]
 
 /-- A simplifier over the rules of this library, the given names and proofs. -/
 def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
@@ -841,11 +840,13 @@ where
         g := g'
     for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do arith h
 
-/-- The specification leaves no other final value where it asks for one. -/
+/-- The specification leaves no other final value where it asks for one, or none
+at all. The first premise is about cover. -/
 private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
     TacticM Unit := do
   let (hs,g) ← g.introN 4
-  let #[_,other,sol,out] := hs | throwError "alone"
+  let #[cover,other,sol,out] := hs | throwError "alone"
+  let some g ← simplify g cover | return
   -- what the updates fix
   let proof ← g.withContext do
     mkAppM ``Spec.solution_facts #[.fvar sol,← placeList xs]
@@ -1021,8 +1022,12 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
       let [state,empty] ← g.applyConst (if fated then ``Exec.Fated.settle else ``Exec.Failed.settle)
         | throwError "settle"
       if fated then empty.refl else discharge empty
-      let gs ← applyWith state ``Spec.commit_fails [(`xs,← state.withContext <| placeList xs)]
-      for g in gs do discharge g
+      let open_ := ((← state.withContext <| listLit? us).getD []).any fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve
+      let gs ← applyWith state (if open_ then ``Spec.commit_unsolved else ``Spec.commit_fails)
+        [(`xs,← state.withContext <| placeList xs)]
+      for g in gs do
+        if (← g.getTag).componentsRev.headD .anonymous == `alone then alone k g (.fvar valid) (.fvar s) xs
+        else discharge g
   else if f.isAppOf ``Spec.Flow.call && !ended then
     if fated then
       let [all] ← g.applyConst ``Exec.Fated.later | throwError "later"

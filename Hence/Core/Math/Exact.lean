@@ -92,6 +92,12 @@ theorem high {a b l m t f h : Nat} (hl : l = a*b%modulus)
   subst hl hm ht hf hh
   exact Wide.high_eq ha hb
 
+/-- The same where the zero case of the second remainder is already decided. -/
+theorem high' {a b l m t f h : Nat} (hl : l = a*b%modulus)
+    (hm : m = a*b%(modulus-1)) (ht : t = (m+modulus-l)%modulus)
+    (hf : f = flag (m < l)) (hh : h = (t+modulus-f)%modulus) (ha : a < modulus) (hb : b < modulus) :
+    h = a*b/modulus := high hl (hm.trans (if_neg (by decide)).symm) ht hf hh ha hb
+
 section
 variable {h l r d q : Nat}
 
@@ -204,6 +210,16 @@ theorem remainder {x a z m k s c' c p : Nat}
     rw [Nat.mod_eq_sub_mod (show d ≤ m+k by omega),Nat.mod_eq_of_lt (show m+k-d < d by omega)]
     simp only [modulus,Nat.reducePow] at *
     omega
+
+/-- The same with the comparison in its shortest form. -/
+theorem remainder' {x a z m k s c p : Nat}
+    (hx : x = if d = 0 then 0 else (modulus-1)%d) (ha : a = (x+1)%modulus)
+    (hz : z = if d = 0 then 0 else a%d) (hm : m = if d = 0 then 0 else h*z%d)
+    (hk : k = if d = 0 then 0 else l%d) (hr : r = (d+modulus-m)%modulus) (hs : s = (m+k)%modulus)
+    (hc : c = flag (r ≤ k)) (hp : p = d*c%modulus)
+    (hq : q = (s+modulus-p)%modulus) (pos : 0 < d) (hd : d < modulus) :
+    q = (modulus*h+l)%d :=
+  remainder hx ha hz hm hk hr hs rfl (by rw [hc]; unfold flag; split <;> split <;> split <;> simp_all <;> omega) hp hq pos hd
 
 end
 
