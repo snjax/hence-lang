@@ -138,9 +138,6 @@
         "The pool and its LP token are deployed and verified together"
       ],
       "missing": {
-        "core-backend": [
-          "Certify String[N] in the constructor, in arguments and in storage of a contract that calls others (CurveLP). Texts in answers are done"
-        ],
         "core-checker": [
           "Accept --clock and print it in the report. The certificate can already state it. ThreePool stores now + 60 days"
         ],
