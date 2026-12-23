@@ -185,6 +185,23 @@ class Evidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete stage list"):
                 beta_ci.reconcile(paths, current)
 
+    def test_composition_and_compatibility(self):
+        commands = [row[2:] for row in beta_ci.SUITES["compiler"]]
+        self.assertIn(("untrusted/replay_alpha.py", "--compat"), commands)
+        commands = [row[2:] for row in beta_ci.SUITES["cancun"]]
+        for stage in [
+            ("scripts/test_affine_chain.py", "--linked", "--gas"),
+            ("scripts/test_placement.py", "--wide", "--anvil"),
+            ("scripts/test_flash_source.py",),
+            ("scripts/test_land_flash.py", "--full", "--anvil"),
+            ("scripts/test_publication.py", "--anvil"),
+        ]:
+            self.assertIn(stage, commands)
+            self.assertLess(commands.index(("bench/toolchain.py", "--only", "anvil")),
+                            commands.index(stage))
+        self.assertLess(commands.index(("bench/toolchain.py", "--only", "solc")),
+                        commands.index(("scripts/test_publication.py", "--anvil")))
+
     def test_market_edit_requires_execution_and_replay(self):
         current = dict(commit="f00", dirty=False)
         with TemporaryDirectory() as tmp:

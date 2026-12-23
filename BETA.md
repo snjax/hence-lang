@@ -213,17 +213,19 @@ Keep the [alpha replay](untrusted/replay_alpha.py) as a regression. Publish a mi
 
 The [GitHub Actions workflow](.github/workflows/beta.yml) runs the five jobs below on pull requests and pushes to main. Select **Run workflow** for a candidate. This adds `stable`, `gas`, `protocols` and `holdouts`. The last two download the same npm archive and validate its build report before installation. A final job checks all nine reports and uploads `summary.json` only on success. A timeout leaves the candidate unqualified.
 
-Reproduce a job in a clean Linux x86-64 checkout with Elan, Python 3.12 and the solver wheels from `requirements-solvers.txt`. The npm jobs need Node.js 22 and use the bundled solvers. The Cancun job installs the pinned Anvil and verifies its digest.
+Reproduce a job in a clean Linux x86-64 checkout with Elan, Python 3.12 and the solver wheels from `requirements-solvers.txt`. The npm jobs need Node.js 22 and use the bundled solvers. The Cancun job installs the pinned Anvil and solc binaries and verifies their digests.
 
 | Local command | What a passing job establishes |
 | --- | --- |
-| `python3 -B untrusted/beta_ci.py compiler` | Default compiler regressions, the selected statement inventory and parse/preflight for the eight Stable sources |
+| `python3 -B untrusted/beta_ci.py compiler` | Compiler regressions, the selected statement inventory, preflight for eight Stable sources and replay of the frozen alpha examples |
 | `python3 -B untrusted/beta_ci.py linked` | Storage effects, relocated LP proofs, a proxy migration, routed orders, the Market network, both historical coverage checks and a 40-method ThreePool rebuild |
 | `python3 -B untrusted/beta_ci.py engine` | Fresh example packages, replay, the product property and upgrade checks in the engine suite |
-| `python3 -B untrusted/beta_ci.py cancun` | Frame and deployment gas checks on Anvil, partial arithmetic, source tokens, history-based optimization and edited Market price bounds |
+| `python3 -B untrusted/beta_ci.py cancun` | Frame and deployment gas on Anvil, arithmetic, source tokens, history-based optimization, edited Market bounds, library placement, flash loans and nested calls |
 | `python3 -B untrusted/beta_ci.py archive` | Local npm pack, offline global installation outside the checkout and CLI tests against the same archive |
 
 Inspect `dist/checks/<suite>.json` and the adjacent logs for the commit, working-tree status, stage commands, exit codes and SHA-256 digests. A job can pass while optional unittest cases are skipped. Inspect the logs for those counts. The archive digest covers the file before and after installation. CI retains the archive alongside its report. Require clean, matching revisions for release evidence.
+
+The `compiler` job [replays alpha packages](untrusted/replay_alpha.py) with `--compat`. The `cancun` job checks [dependent rounded fields](scripts/test_affine_chain.py) in compact and pinned layouts, [inline and linked pricing](scripts/test_placement.py), [flash loan source translation](scripts/test_flash_source.py) and the [callback policy](scripts/test_land_flash.py). A [publication check](scripts/test_publication.py) compares self-calls and static reads with the state a caller may observe. The flash settlement result relies on the supplied client or the stated borrower behavior.
 
 The `linked` job records eight commands in `dist/checks/linked.json`. [Storage writes](scripts/test_storage_suffix.py) include aliased and branched updates. [LP relocation](scripts/test_storage_paths.py) requires `--recheck` to replay the proofs. [Migration](scripts/test_bounded_upgrade.py) moves fields and rechecks a reader. [Routed orders](scripts/test_market_route_orders.py) and [network checks](scripts/test_service_network.py) exercise receipts, funding and rollback. The two [coverage runs](scripts/test_protocol_cover.py) require `--linked` to reverify selected journals and reject missing entries. The compiler job checks these journal inputs and coverage counts without building the linked packages. The npm job below checks the installed archive on the recorded journals.
 

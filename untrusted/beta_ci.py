@@ -18,6 +18,7 @@ SUITES = {
         (*PY, "scripts/compiler_regressions.py"),
         (*PY, "scripts/check_alpha_closure.py"),
         (*PY, "scripts/beta_pools.py"),
+        (*PY, "untrusted/replay_alpha.py", "--compat"),
     ],
     # Keep the linked checks separate from the quick compiler pass. Each
     # command requires its own exit status and log, including each journal.
@@ -56,6 +57,12 @@ SUITES = {
         (*PY, "scripts/test_market_input_limit.py", "--anvil"),
         # Replay one specialized package with both sale guards changed.
         (*PY, "scripts/test_market_sale_limit.py", "--anvil", "--model"),
+        (*PY, "scripts/test_affine_chain.py", "--linked", "--gas"),
+        (*PY, "scripts/test_placement.py", "--wide", "--anvil"),
+        (*PY, "scripts/test_flash_source.py"),
+        (*PY, "scripts/test_land_flash.py", "--full", "--anvil"),
+        (*PY, "bench/toolchain.py", "--only", "solc"),
+        (*PY, "scripts/test_publication.py", "--anvil"),
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
     "protocols": [("npm", "test", "--", "--protocols")],
