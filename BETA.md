@@ -61,7 +61,7 @@ The suite checks each case as follows. It builds the package, moves it to anothe
 * the library of a package stops, reverts, computes something else, is missing or stands at another address
 * a claim about all histories is false, or the source no longer supports it
 
-The size of a proof is given in **conditions**. A path runs through the bytecode from an entry, or from a cut where the walk goes on, to the next end: a return, a revert, the arrival at the head of a loop or at a place where paths meet, or the end of a round. Each end is one condition that Lean has to prove. `python3 -B scripts/core_conditions.py SOURCE` counts them without proving any. The field `paths` in the gas claims is another number, which only says how many paths the compiler walks to find the most gas.
+The size of a proof is given in **conditions**. A path runs through the bytecode from an entry, or from a cut where the walk goes on, to the next end: a return, a revert, the arrival at the head of a loop or at a place where paths meet, or the end of a round. Each end is one condition that Lean has to prove. What several paths owe at the loops and joins of a function that they share is proved once. `python3 -B scripts/core_conditions.py SOURCE` counts them without proving any. The field `paths` in the gas claims is another number, which only says how many paths the compiler walks to find the most gas.
 
 A case can also name other build options, such as a library for shared mathematics or another optimization target. Each option gives another package of the same source, which has to meet the same expectations with other bytes.
 
