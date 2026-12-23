@@ -156,6 +156,9 @@ private def negation (p : Expr) : Expr × Expr :=
     | some (a,b) => (mkNatLE b a,C ``Nat.le_of_not_lt #[a,b])
     | none => (mkNot p,.lam `h (mkNot p) (.bvar 0) .default)
 
+/-- The reason when values of the unknowns contradict a goal. -/
+def falsifiedReason : String := "false for some values"
+
 mutual
 private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) : MetaM Simp.Result := do
   let some ext ← getSimpExtension? `word_simp | throwError "word_simp is not registered"
@@ -405,6 +408,53 @@ def applyTo (g : MVarId) (rule : Name) (h : Expr) : MetaM (Option (List MVarId))
   unless ← isDefEq (.mvar i) h do return none
   return some (← rest.filterM fun m => return !(← m.isAssigned))
 
+/-- `L ≤ (x - x*u/t) * (y - y*v/t)`: the rests after two rounded shares of the same whole. -/
+private def shares? (a b : Expr) : M (Option Expr) := do
+  let some (X,Y) := bin? b ``HMul.hMul | return none
+  let rest (e : Expr) : MetaM (Option (Expr × Expr × Expr × Expr × Expr)) := do
+    let some (x,q) := bin? e ``HSub.hSub | return none
+    let some (n,t) := bin? q ``HDiv.hDiv | return none
+    let some (u,v) := bin? n ``HMul.hMul | return none
+    let other := if u == x then some v else if v == x then some u else none
+    let some w := other | return none
+    let some h ← Mono.equal? n (mkNatMul x w) | return none
+    return some (x,n,t,w,h)
+  let some (x,n,t,u,e) ← rest X | return none
+  let some (y,m,t',v,f) ← rest Y | return none
+  unless t == t' do return none
+  let some pos ← linear (mkNatLT (mkNatLit 0) t) | return none
+  let goal := mkNatLE (mkNatMul a (mkNatMul t t)) (mkNatMul (mkNatMul x (mkNatSub t u)) (mkNatMul y (mkNatSub t v)))
+  let some (l,r) := rel? goal ``LE.le | return none
+  let some h ← proveLe l r | return none
+  return some (mkAppN (mkConst ``rests_of_shares) #[x,y,n,m,t,u,v,a,e,f,pos,h])
+
+/-- The condition of a case split among the facts that is closest to the goal. A variable of the goal
+has distance 0, and one more with each fact between them. Of equals the latest counts: a path tells
+what it computed for this goal last. -/
+private def nearest (t : Expr) : M (Option Expr) := do
+  let vars (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
+  let mut far : Std.HashMap FVarId Nat := {}
+  let mut rows := #[]
+  let mut found := #[]
+  for f in (← get).facts do
+    let p ← instantiateMVars (← inferType f)
+    rows := rows.push (vars p)
+    if let some c := condition? p then found := found.push (c,vars c)
+  if found.size ≤ 1 then return found[0]?.map (·.1)
+  for v in vars t do far := far.insert v 0
+  for d in [1:4] do
+    let mut next := far
+    for r in rows do
+      if r.any far.contains then
+        for v in r do next := next.insertIfNew v d
+    far := next
+  let score (vs : Array FVarId) : Nat := vs.foldl (fun m v => max m (far.getD v 9)) 0
+  let mut best := none
+  for (c,vs) in found do
+    let k := score vs
+    if best.all fun (_,l) => k ≤ l then best := some (c,k)
+  return best.map (·.1)
+
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
 partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
@@ -421,7 +471,7 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     set s
     solve b splits
   | .app (.app (.const ``Iff _) _) _ =>
-    if ← falsified t then return some ⟨g,"false for some values"⟩
+    if ← falsified t then return some ⟨g,falsifiedReason⟩
     if ← quickly (contradictionOf g 0) then return none
     let [a,b] ← g.apply (mkConst ``Iff.intro) | return some ⟨g,"iff"⟩
     let s ← get
@@ -514,14 +564,16 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
-  if ← falsified t then return some ⟨g,"false for some values"⟩
+  if ← falsified t then return some ⟨g,falsifiedReason⟩
+  if let some (a,b) := rel? t ``LE.le then
+    if let some (k,x,y) ← commonFactor? a b then
+      if let some h ← proveLe x y then
+        if let (some ea,some eb) := (← Mono.equal? a (mkNatMul k x),← Mono.equal? b (mkNatMul k y)) then
+          g.assign (mkAppN (mkConst ``common_factor) #[a,b,k,x,y,ea,eb,h]); return none
+    if let some p ← shares? a b then g.assign p; return none
   if ← quickly (contradictionOf g 0) then return none
   if splits > 0 then
-    let mut found := condition? t
-    if found.isNone then
-      for f in (← get).facts do
-        if found.isNone then found := condition? (← inferType f)
-    if let some p := found then
+    if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
       let d := mkApp (mkConst ``Classical.propDecidable) p
       let yes ← mkFreshExprSyntheticOpaqueMVar (.forallE `h p t .default)
       let no ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot p) t .default)

@@ -139,6 +139,27 @@ example (x m c p a : Nat) (hc : 1 ≤ c) (hm : m ≤ 2^328) (hp : p ≤ 2^328) (
   (h : x*m + c < 1 + (p*x + a*(x*x))) :
   (1 + (p*x + a*(x*x)) - (x*m + c))/modulus%modulus < p + 2*(a*x) - m := by core_arith
 
+-- the second of two searches on one path
+example (a b c v w lo hi l h : Nat) (hv : v = a*b % modulus) (hw : w = (a+c)%modulus * b % modulus)
+    (hh : hi < modulus) (hl : lo < modulus) (h1 : 1 = (hi + modulus - lo) % modulus)
+    (i : Math.Octave.Inv (⟨[0,0,1],0,v⟩ : Convex).Below 105 lo hi)
+    (h2 : h < modulus) (l2 : l < modulus) (h3 : 1 = (h + modulus - l) % modulus)
+    (j : Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 l h) :
+    Math.Top (⟨[0,0,1],0,w⟩ : Convex).Below (1 <<< (h-1)) ∧
+      Math.Newton.left (⟨[0,0,1],0,w⟩ : Convex) 2 1 (2^64) (1 <<< (h-1)) ≤ 9 := by core_arith
+
+-- the assets left after a rounded withdrawal still cover the units left
+example (total assets units paid : Nat) (h1 : total ≤ assets) (h2 : units ≤ total) (h3 : paid ≤ assets)
+    (h : paid*(total+1) ≤ units*(assets+1)) : total-units ≤ assets-paid := by core_arith
+-- a step between two greatest roots keeps the invariant of an older root
+example (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y) (h2 : ¬ (p+1)^2 ≤ x*y)
+    (h3 : q^2 ≤ (x+dx)*(y+dy)) (le : p ≤ q) : (t+(q-p))^2 ≤ (x+dx)*(y+dy) := by core_arith
+-- two rounded shares of the same whole
+example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
+    (t-u)^2 ≤ (x-x*u/t)*(y-y*u/t) := by core_arith
+-- a common factor of both sides
+example (x y t a : Nat) (inv : t^2 ≤ x*y) : a^2*(t*t) ≤ (x*a)*(y*a) := by core_arith
+
 /-! False conditions. -/
 
 -- missing check
@@ -167,5 +188,57 @@ example (g f : Nat) (hf : f ≤ 10^11) (hg : g ≤ 10^30) : (g + modulus - g*f%m
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (l r : Nat) (h : l+r ≤ 100) : r*l ≤ 2499 := by core_arith
+
+-- a search that starts before its argument is bounded, on a path with a selector and an earlier search
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (sel x y dx dy v w lo hi : Nat) (hs : sel < modulus) (h0 : 1997931255 = sel >>> 224)
+    (hx : x ≤ 10^30) (hy : y ≤ 10^30) (h1 : dx < modulus) (h2 : dy < modulus) (h3 : x ≤ (dx + x) % modulus)
+    (h4 : ¬ 10^30 < (dx + x) % modulus) (hv : v = y*x % modulus) (hh : hi < modulus) (hl : lo < modulus)
+    (h5 : 1 = (hi + modulus - lo) % modulus) (i : Math.Octave.Inv (⟨[0,0,1],0,v⟩ : Convex).Below 105 lo hi)
+    (hw : w = (dy + y) % modulus * ((dx + x) % modulus) % modulus) :
+    Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
+
+-- the older root may be stale: without `p` as the greatest root the step is too large
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y)
+    (h3 : q^2 ≤ (x+dx)*(y+dy)) (le : p ≤ q) : (t+(q-p))^2 ≤ (x+dx)*(y+dy) := by core_arith
+-- the rests of rounded shares are not below the exact rest
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
+    (x-x*u/t)*(y-y*u/t) ≤ (t-u)^2 := by core_arith
+
+/-! A proof may get other terms in place of its numbers later, for example words of the calldata.
+The kernel must not start to compute with them. -/
+
+open Lean Meta Elab Command in
+/-- The kernel checks a proof again with terms in place of its numbers that it could unroll. -/
+elab "recheck" n:ident : command => liftTermElabM do
+  let c ← getConstInfo (← realizeGlobalConstNoOverload n)
+  let some v := c.value? (allowOpaque := true) | throwError "no proof"
+  withLocalDeclD `data (mkApp (mkConst ``List [0]) (mkConst ``Nat)) fun data => do
+    let mut (v,t,i) := (v,c.type,0)
+    while t.isForall && t.bindingDomain!.isConstOf ``Nat do
+      let x ← mkAppM ``HAdd.hAdd #[← mkAppM ``List.getD #[data,mkNatLit i,mkNatLit 0],mkNatLit (2^256-1)]
+      let x ← mkAppM ``HDiv.hDiv #[← mkAppM ``HMod.hMod #[x,mkNatLit (2^256)],mkNatLit 4]
+      (v,t,i) := (v.beta #[x],t.bindingBody!.instantiate1 x,i+1)
+    let d := .thmDecl {name := `heavy, levelParams := [], type := ← mkForallFVars #[data] t, value := ← mkLambdaFVars #[data] v}
+    if let .error e := (← getEnv).addDeclCore 0 0 d none then throwError "{e.toMessageData (← getOptions)}"
+
+theorem heavy_xor (x y : Nat) (h : y < 2^250) :
+    (((x+(2^256-1))%2^256/4 ^^^ y) + (y ||| (x+(2^256-1))%2^256/4))/2 < 2^256 := by core_arith
+theorem heavy_octave (x y v : Nat)
+    (i : Math.Octave.Inv (⟨[0,0,1],0,(x+(2^256-1))%2^256/4⟩ : Convex).Below 105 v ((y+(2^256-1))%2^256/4)) :
+    v < (y+(2^256-1))%2^256/4 := by core_arith
+theorem heavy_share (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
+    (t-u)^2 ≤ (x-x*u/t)*(y-y*u/t) := by core_arith
+theorem heavy_root (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y) (h2 : ¬ (p+1)^2 ≤ x*y)
+    (h3 : q^2 ≤ (x+dx)*(y+dy)) (le : p ≤ q) : (t+(q-p))^2 ≤ (x+dx)*(y+dy) := by core_arith
+recheck heavy_xor
+recheck heavy_octave
+recheck heavy_share
+recheck heavy_root
 
 end Hence.Core.Tactic.Tests
