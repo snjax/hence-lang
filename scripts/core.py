@@ -609,7 +609,7 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
         if address is None:
-            out, second = codegen.compile(program, options, places=places, library=library), None, None
+            out, second, text = codegen.compile(program, options, places=places, library=library), None, None
         elif places:
             raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
         else:
