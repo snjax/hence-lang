@@ -170,6 +170,26 @@ def ceiling(steps, v):
     return None
 
 
+def suggestion(steps, v):
+    """An expression U that variable v probably does not exceed: the method asks for v < U or for U - v."""
+    def find(e):
+        if not isinstance(e, list) or not e:
+            return None
+        u = e[2] if e[0] in ("lt", "le") and e[1] == ["var", v] else e[1] if (
+            e[0] == "sub" and e[2] == ["var", v]) else None
+        if u is not None and variables(u) and all(x < v for x in variables(u)):
+            return u
+        return next((u for x in e[1:] if (u := find(x)) is not None), None)
+    for s in steps:
+        for e in (s.get("value"), s.get("test"), *s.get("args", []), *s.get("values", []), *s.get("change", [])[1:]):
+            u = find(e)
+            if u is not None:
+                return u
+        if s["op"] in ("restore", "choose"):
+            return None
+    return None
+
+
 @dataclass
 class Site:
     """An inlined transition in one context, over all places that use it."""
@@ -202,6 +222,7 @@ class Stock:
         self.count, self.versions = 0, 0
         self.notes = []             # what a certificate still has to prove
         self.solvers, self.functions = {}, {}
+        self.guess = lambda: None   # a likely start for the solver of the current choice
         # A first pass counts what occurs several times and with which operands.
         self.uses, self.once = {}, None
         if plan:
@@ -473,7 +494,10 @@ class Stock:
             elif op == "choose":
                 from .solve import choose
                 top = ceiling(rest, len(st.env)) if s["choice"] == "least" else None
+                near = None if top else suggestion(rest, len(st.env))
+                self.guess = lambda: near and self.harmless(p, st, near)
                 st.env.append(choose(self, p, st, s["choice"], s["test"], top and (lambda: self.eval(p, st, top))))
+                self.guess = lambda: None
             elif op == "require":
                 self.need(p, st, s["test"], s["why"])
             elif op == "write":
@@ -492,10 +516,13 @@ class Stock:
             elif op == "inline":
                 args = [self.eval(p, st, a) for a in s["args"]]
                 key = self.site(p, st, s)
-                if key and self.plan and self.plan[key].count > 1 and self.plan[key].size >= SHARE:
+                # What the caller knows. The body learns more from its own tests.
+                before, bounds = nodes(p.out), [p.bounds(a) for a in args]
+                site = self.plan.get(key) if key and self.plan else None
+                if site and site.count > 1 and site.size >= SHARE and all(
+                        lo <= a and b <= hi for (a, b), (lo, hi) in zip(bounds, site.bounds)):
                     st.env += self.perform(p, st, s, args, key)
                     continue
-                before = nodes(p.out)
                 inner = st.copy()
                 inner.env = list(args)
                 r = self.run(p, inner, s["body"], scan(rest) | later, False)
@@ -504,7 +531,6 @@ class Stock:
                 st.updates, st.base, st.lock, st.credited = inner.updates, inner.base, inner.lock, inner.credited
                 st.env += r.values or []
                 if key:
-                    bounds = [p.bounds(a) for a in args]
                     site = self.sites.setdefault(key, Site(bounds=bounds))
                     site.count += 1
                     site.size = max(site.size, nodes(p.out)-before)
@@ -527,6 +553,11 @@ class Stock:
             self.finish(p, st, [])
             return None
         return Result()
+
+    def harmless(self, p, st, e):
+        """The value of an expression, or None if it could be undefined."""
+        t, obls = self.expr(p, st, e)
+        return None if obls else t
 
     def site(self, p, st, s):
         """The context in which a transition could be shared, or None."""

@@ -46,11 +46,13 @@ class Worlds:
             got = {(f, k): v for (_, k, f), v in self.pair.world.at(a).storage.items() if v}
             want = {k: v for k, v in self.ref.at[a].state.items() if v}
             assert got == want, f"state of {self.specs[a]['name']}: {got}, specification {want}"
+            ether = int(self.node.rpc("eth_getBalance", chain.address(a), "latest"), 16)
+            assert ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"
 
     def call(self, sender, a, name, *args, value=0):
         spec = self.specs[a]
         m = next(m for m in spec["methods"] if m["name"] == name)
-        shown = f"{spec['name']}.{name}{args}"
+        shown = f"{spec['name']}.{name}{args} value {value}"
         self.ref.time = self.node.now+1
         self.ref.logs.clear()
         try:
@@ -66,6 +68,7 @@ class Worlds:
         assert got == ok, f"{shown}: {'succeeds' if got else 'fails'}, the specification says otherwise"
         assert reply == want or not ok and not whole, f"{shown}: returns {reply.hex()}, not {want.hex()}"
         self.compare()
+        self.reply = reply
         if ok:
             logs = [x for item in self.ref.logs for x in single.logs(self.specs[item[0]], item[0], [item])]
             assert self.pair.world.logs == logs, f"{shown}: logs {self.pair.world.logs}, specification {logs}"
@@ -73,6 +76,23 @@ class Worlds:
         self.count[ok] += 1
         return ok
 
+    def ether(self, sender, a, value):
+        """A plain payment, which runs `receive`."""
+        self.ref.time = self.node.now+1
+        self.ref.logs.clear()
+        try:
+            self.ref.call(sender, a, "receive", value=value)
+            ok = True
+        except Revert:
+            ok = False
+        got, reply, gas = self.pair.call(sender, a, b"", value)
+        assert got == ok, f"payment of {value}: {'succeeds' if got else 'fails'}, the specification says otherwise"
+        self.compare()
+        if ok:
+            logs = [x for item in self.ref.logs for x in single.logs(self.specs[item[0]], item[0], [item])]
+            assert self.pair.world.logs == logs, "logs of a payment"
+            self.gas.setdefault(f"{self.specs[a]['name']}.receive", []).append(gas)
+        self.count[ok] += 1
 
     def report(self, title, methods):
         """Successful calls and the gas of whole transactions."""
@@ -80,10 +100,10 @@ class Worlds:
             f"{m.split('.')[1]} {sum(xs)//len(xs):,}" for m in methods if (xs := self.gas.get(m))))
 
 
-def build(path):
-    spec = single.export(ROOT/path)
+def build(*paths, library=None):
+    spec = single.export(*(ROOT/p for p in paths))
     program, notes = stock.lower(spec)
-    out = codegen.compile(program, codegen.Options(packing=False))
+    out = codegen.compile(program, codegen.Options(packing=False), library=library)
     print(f"{spec['name']}: {len(out.runtime):,} B")
     return spec, out
 
@@ -210,12 +230,81 @@ def pool3(node, token, pool, shares, calls):
             print("  no trade pays, the failing transfer is not exercised here")
 
 
+def market(node, token, pool, factory, calls):
+    """Markets created by their factory. Routes pass through two of them."""
+    people, done = PEOPLE, set()
+    for seed, scale in enumerate((10**18, 10**12, 10**20)):
+        rng = random.Random(seed)
+        w = Worlds(node, people)
+        w.ref.plans, w.pair.world.library = {"Exchange": pool[0]}, {"Exchange": pool[1].program}
+        coins = [w.deploy(people[0], *token, 10**40) for _ in range(3)]
+        f = w.deploy(people[0], *factory)
+        pools = []
+        for c in coins[:2]:
+            a = interp.create_address(f, w.pair.world.at(f).nonce)
+            w.ref.next = a-1
+            w.pair.places[a], w.specs[a] = pool[1].places, pool[0]
+            w.ref.at[a] = simulate.Contract(pool[0])
+            assert w.call(people[1], f, "createExchange", c), "the factory fails"
+            assert int.from_bytes(w.reply, "big") == a
+            assert w.node.rpc("eth_getCode", chain.address(a), "latest") == "0x"+pool[1].runtime.hex()
+            pools.append(a)
+        assert not w.call(people[1], f, "createExchange", coins[0]), "a second market for one token"
+        assert not w.call(people[1], f, "createExchange", 0)
+        for c in coins:
+            for p in people:
+                if p != people[0]:
+                    w.call(people[0], c, "transfer", p, 10**33)
+                for a in pools:
+                    w.call(p, c, "approve", a, MAX)
+        soon = lambda: w.node.now+rng.choice([1, 2, 1000, 1000, 1000, 1000, 0])
+        for a in pools:
+            assert w.call(people[0], a, "addLiquidity", 0, 7*scale, w.node.now+100, value=scale)
+        methods = {m["name"]: m for m in pool[0]["methods"]}
+        trades = [n for n in methods if "To" in n and not methods[n]["view"]]
+        views = [n for n in methods if methods[n]["view"]]
+        for _ in range(calls):
+            who, a, other = rng.choice(people), *rng.sample(pools, 2)
+            size = lambda: rng.choice([0, 1, 1000, *[rng.randrange(1, scale//5) for _ in range(6)]])
+            kind = rng.random()
+            if kind < .1:
+                w.call(who, a, "addLiquidity", rng.choice([0, 1, 1]), rng.choice([MAX, MAX, size()]), soon(), value=size())
+            elif kind < .18:
+                own = w.ref.at[a].state.get(("Provider.units", (who,)), 0)
+                w.call(who, a, "removeLiquidity", rng.choice([own//3, own//50, own, 1, own+1]), 1, 1, soon())
+            elif kind < .24:
+                w.ether(who, a, size())
+            elif kind < .32:
+                n = rng.choice(views)
+                args = [rng.choice([size(), 7*scale]) if x["type"] == "uint" else rng.choice([*people, *pools])
+                        for x in methods[n]["inputs"]]
+                w.call(who, a, n, *args)
+            elif kind < .36:
+                w.call(who, a, rng.choice(["transfer", "approve"]), rng.choice(people), size())
+            else:
+                n = rng.choice(trades)
+                args = []
+                for x in methods[n]["inputs"]:
+                    args.append({"deadline": soon(), "peer": rng.choice([other]*8+[a, 0]),
+                                 "asset": rng.choice([coins[pools.index(other)]]*8+coins),
+                                 "recipient": rng.choice(people*3+[a, 0, other])}.get(x["name"], None))
+                    if args[-1] is None:
+                        args[-1] = rng.choice([MAX, MAX, MAX, size()]) if x["name"].startswith("max") else (
+                            rng.choice([1, 1, 1, size()]) if x["name"].startswith("min") else size())
+                w.call(who, a, n, *args, value=rng.choice([size(), size(), 0]) if methods[n]["payable"] else 0)
+        w.report(f"Uniswap at 10^{len(str(scale))-1}", ["Exchange."+n for n in (
+            "addLiquidity", "removeLiquidity", "receive", "ethToTokenSwapInput", "tokenToEthSwapInput",
+            "tokenToTokenSwapInput", "tokenToTokenSwapOutput")])
+        done |= {n for n in methods if f"Exchange.{n}" in w.gas}
+    print("  never succeeded:", ", ".join(n for n in methods if n not in done) or "none")
+
+
 PEOPLE = [0xa11ce000+i for i in range(3)]
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("tests", nargs="*", default=["exchange", "pool"])
+    ap.add_argument("tests", nargs="*", default=["exchange", "pool", "market"])
     ap.add_argument("--calls", type=int, default=150)
     a = ap.parse_args()
     start = time.time()
@@ -225,6 +314,10 @@ def main():
             exchange(node, token, build("examples/core/Exchange.hence"))
         if "pool" in a.tests:
             pool3(node, token, build("examples/core/ThreePool.hence"), build("tests/core/ShareToken.hence"), a.calls)
+        if "market" in a.tests:
+            files = "examples/core/uniswap/Exchange.hence", "examples/core/uniswap/Factory.hence"
+            pool = build(files[0])
+            market(node, token, pool, build(*files, library={"Exchange": pool[1]}), a.calls)
     print(f"all three worlds agree; {time.time()-start:.0f} s")
 
 
