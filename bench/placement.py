@@ -85,6 +85,30 @@ def check_exit(out, expected):
     assert out.get("error") == (None if expected[0] else "execution reverted"), out
 
 
+def check_state(rpc, receipt):
+    """A pure call may change only the transaction nonce and fee balances."""
+    changes = rpc.call("debug_traceTransaction", receipt["transactionHash"],
+                       {"tracer": "prestateTracer", "tracerConfig": {"diffMode": True}})
+    block = rpc.call("eth_getBlockByHash", receipt["blockHash"], False)
+    sender, miner = receipt["from"], block["miner"]
+    assert sender != miner
+    before, after = changes["pre"], changes["post"]
+    for accounts in (before, after):
+        assert accounts.keys() <= {sender, miner}, changes
+        assert accounts[sender].keys() <= {"balance", "nonce"}, changes
+        assert accounts.get(miner, {}).keys() <= {"balance"}, changes
+    assert before[sender]["nonce"] + 1 == after[sender]["nonce"], changes
+
+    def delta(address):
+        def balance(accounts):
+            return int(accounts.get(address, {}).get("balance", "0x0"), 16)
+        return balance(after) - balance(before)
+
+    price, gas = int(receipt["effectiveGasPrice"], 16), int(receipt["gasUsed"], 16)
+    assert delta(sender) == -gas * price, changes
+    assert delta(miner) == gas * (price - int(block["baseFeePerGas"], 16)), changes
+
+
 def measure(rpc, sender, meter, ids, kind, warm=False, *, addresses=ADDRESSES):
     base = {"from": sender, "to": addresses[kind]}
     if warm:
@@ -106,6 +130,7 @@ def measure(rpc, sender, meter, ids, kind, warm=False, *, addresses=ADDRESSES):
         assert receipt["status"] == hex(int(expected[0]))
         assert int(receipt["gasUsed"], 16) == total, (label, total, receipt)
         parent = trace(rpc, receipt)
+        check_state(rpc, receipt)
         check_exit(parent, expected)
         calls = parent.get("calls", [])
         assert len(calls) == int(linked), (label, parent)
@@ -124,6 +149,7 @@ def measure(rpc, sender, meter, ids, kind, warm=False, *, addresses=ADDRESSES):
         low = rpc.send(dict(tx, gas=hex(total-1)))
         assert low["status"] == "0x0" and int(low["gasUsed"], 16) == total-1
         assert trace(rpc, low)["error"] == "out of gas"
+        check_state(rpc, low)
         groups.setdefault(label, []).append((frame, total, int(linked)))
     for label, series in groups.items():
         frames, totals, children = zip(*series, strict=True)
@@ -133,7 +159,7 @@ def measure(rpc, sender, meter, ids, kind, warm=False, *, addresses=ADDRESSES):
 
 
 def benchmark(folder):
-    version = toolchain.activate()["anvil"]
+    version = toolchain.activate(("anvil",))["anvil"]
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         sender = rpc.call("eth_accounts")[0]

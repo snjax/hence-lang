@@ -86,13 +86,16 @@ The [transfer theorem](../../Hence/Proof/LibraryProperty.lean) connects the same
 
 ### Reproduce the checks
 
-From the repository, run the following after setting up the [benchmark tools](../../bench/toolchain.py).
+Run the following from the checkout. The live test needs only the pinned Anvil binary from the [benchmark tools](../../bench/toolchain.py).
 
 ```sh
+python3 -B bench/toolchain.py --only anvil
 python3 -B scripts/test_placement.py --wide --anvil
 ```
 
-The test builds two unrelated libraries, checks both deployment modes, transfers source laws to both clients and rejects incorrect laws, changed source, stale certificates, altered ABIs and substituted dependencies. The [Anvil comparison](../../bench/placement.py) measures the deployed bytes independently and checks the child traces.
+The test builds two unrelated libraries, checks both deployment modes, transfers source laws to both clients and rejects incorrect laws, changed source, stale certificates, altered ABIs and substituted dependencies.
+
+The [Anvil comparison](../../bench/placement.py) deploys PoolMath and the two `ratio` clients. It checks return data, reverts, gas and child traces for the inline client and for cold and warm calls to the linked client. It repeats each transaction one gas unit below its measured cost. On both runs, the only permitted ledger changes are the sender nonce increment and the exact fee balance changes for the sender and block beneficiary.
 
 ## Selection of method
 
