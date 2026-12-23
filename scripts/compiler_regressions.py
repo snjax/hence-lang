@@ -242,7 +242,7 @@ def main():
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/IndexedAction.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolActions.lean", check=True)
     lake_build.build("Hence.ThreePool.MoveQuote", "Hence.ThreePool.ReadBudgets",
-                     "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.Settlement",
+                     "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.ReadSuccess", "Hence.ThreePool.Settlement",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.Token.Image",
                      "Hence.CurveLP.Code", "Hence.CurveLP.Replay")
     for source in ("tests/StrictReads.lean", "tests/CoinTotal.lean", "tests/ReadSupply.lean",

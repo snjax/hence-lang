@@ -97,6 +97,10 @@
       ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs d) ∧
   ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
     journalInitial ThreePool.MoveFrames.listed ∧
+  ThreePool.MoveForecast.FundedAfter [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
+    journalInitial ThreePool.MoveFrames.listed ∧
+  (∃ prices fees, ThreePool.ReadForecast.FundedAfter [(init1,image1),(init2,image2)]
+    trace0 roots lpAddress books journalInputs journalInitial prices fees) ∧
   ThreePool.MoveForecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
     journalInitial ∧
   ThreePool.ReadForecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs

@@ -183,7 +183,7 @@ def build_replay():
                      "Hence.IR.Auto.Batch.JournalClosed", "Hence.ThreePool.AddressArguments",
                      "Hence.CurveLP.Wire", "Hence.ThreePool.ShareReads", "Hence.ThreePool.LocalFrames",
                      "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.ReadBudgets",
-                     "Hence.ThreePool.Settlement")
+                     "Hence.ThreePool.ReadSuccess", "Hence.ThreePool.Settlement")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -422,15 +422,11 @@ def replay_report(history, trust, requests=None):
                       "writable frame for state changes"],
             frameGasMinimum=0, guaranteesSuccess=False,
             result="receipt and settlement, restoring the credited world before fees on rejection")
-        inputs["coinReads"] = frame_guarantee(history.read_prices, "ReadAfter", "NextRead",
-                                              "using covered coin cells and the executed prefix of the listed reads")
-        inputs["lpReads"] = frame_guarantee(history.lp_prices, "LeafAfter", "NextLeaf",
-                                            "using the prefix LP ledger and the executed prefix of the listed reads")
+        inputs["coinReads"] = frame_guarantee(history.read_prices, "ReadAfter", "NextRead")
+        inputs["lpReads"] = frame_guarantee(history.lp_prices, "LeafAfter", "NextLeaf")
         inputs["localFrames"] = frame_guarantee(history.local_prices, "LocalAfter", "NextLocal")
         inputs["moveFrames"] = frame_guarantee(
-            history.move_prices, "After", "afterPrefix",
-            "using the prefix pool state and covered coin and LP ledger entries in call order",
-            namespace="ThreePool.MoveFrames.")
+            history.move_prices, "After", "afterPrefix", namespace="ThreePool.MoveFrames.")
     inputs["stableRole"] = dict(
         theorem="JournalReplay.StableRole", domain="JournalReplay.afterHandoff",
         setup="successful retained LP call assigning issuer to pool after activation",
@@ -513,6 +509,10 @@ READ_CLAIM = """    JournalReplay.Participants.LocalAfter boot body DSL.ThreePoo
         ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs d) ∧
     ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
       journalInitial ThreePool.MoveFrames.listed ∧
+    ThreePool.MoveForecast.FundedAfter [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
+      journalInitial ThreePool.MoveFrames.listed ∧
+    (∃ prices fees, ThreePool.ReadForecast.FundedAfter [(init1,image1),(init2,image2)]
+      trace0 roots lpAddress books journalInputs journalInitial prices fees) ∧
     ThreePool.MoveForecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
       journalInitial ∧
     ThreePool.ReadForecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
@@ -535,10 +535,14 @@ READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certi
         trace0 lpAddress books = true := by native_decide
     have locals := ThreePool.LocalFrames.afterPrefix (bs := ThreePool.LocalFrames.listed)
       active prior (by native_decide)
+    have transfers := ThreePool.MoveFrames.afterPrefix (bs := ThreePool.MoveFrames.listed)
+      active prior seedsOK (by native_decide) disjoint
     have moves := ThreePool.MoveForecast.everyBudget active prior seedsOK disjoint
     have reads := ThreePool.ReadForecast.everyBudget active prior seedsOK disjoint
     exact ⟨prior,locals,ThreePool.allMethods locals reads moves,
-      ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) disjoint,
+      transfers,ThreePool.MoveForecast.fundedAfter transfers,
+      ⟨prices,fees,ThreePool.ReadForecast.fundedAfter active prior seedsOK disjoint measured quoted
+        (by native_decide) (by native_decide)⟩,
       moves,reads,
       ⟨prices,IR.Auto.Batch.JournalReplay.Participants.readAfter active seedsOK prior
       ThreePool.certified (by intro a t h; pool_widths h) ThreePool.installed.screened
@@ -603,7 +607,7 @@ def check_frame_coverage(history, abi):
         raise ValueError("journal frame budgets do not cover the pool ABI exactly")
 
 
-def frame_guarantee(rows, theorem, rule, prediction=None, *, namespace="JournalReplay.Participants."):
+def frame_guarantee(rows, theorem, rule, *, namespace="JournalReplay.Participants."):
     report = dict(
         theorem=namespace + theorem,
         rule=namespace + rule,
@@ -622,14 +626,20 @@ def frame_guarantee(rows, theorem, rule, prediction=None, *, namespace="JournalR
                      below="exception with rollback and zero gas left",
                      funded="DSL return or revert with exact bytes and remaining gas",
                      externalCalls=False))
+    transfers = rule == "afterPrefix"
+    forecast = "ThreePool." + ("Move" if transfers else "Read") + "Forecast."
+    requires = ["fresh transaction opening, payable request, zero value and valid ABI envelope",
+                "writable frame for a state change", "listed frame gas plus denialExtra on client denial"]
+    if transfers:
+        requires.append("pool and sender in the checked participant book")
+    elif rule == "NextRead":
+        requires.append("pool in the checked participant book")
     return dict(
         report,
-        requires=["fresh transaction opening, payable request, zero value and valid ABI envelope",
-                  "writable frame for a state change", "listed frame gas plus denialExtra on client denial",
-                  "DSL predicts a return or a client denial " + prediction,
-                  "the peer model covers completed calls and may exclude success at the final call"
-                  if rule in ("afterPrefix", "NextLeaf") else "each executed coin getter returns the specified word"],
-        gas=dict(externalCalls=True, denialExtra=READ_DENIAL_EXTRA if rule in ("NextRead", "NextLeaf") else 0),
+        requires=requires,
+        funded=dict(theorem=forecast + "FundedAfter", rule=forecast + "fundedAfter",
+                    prediction="derived from the DSL, request and prefix state"),
+        gas=dict(externalCalls=True, denialExtra=0 if transfers else READ_DENIAL_EXTRA),
         result="journal receipt with exact return or revert bytes, every pool storage slot matches "
                "the DSL on success, client denial restores the credited state before settlement")
 
@@ -985,6 +995,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
             "import Hence.ThreePool.LocalFrames\n"
             "import Hence.ThreePool.MoveBudgets\n"
             "import Hence.ThreePool.ReadBudgets\n"
+            "import Hence.ThreePool.ReadSuccess\n"
             "import Hence.ThreePool.Settlement\n"
             "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 

@@ -73,6 +73,7 @@ def After (peers : Images) (txs : List Transaction) (roots : List Root)
   layout bs = true ∧
   PrefixResult ThreePool.init code storage Ready peers txs roots token books requests
     fun who qs owner k s =>
+      peerAddresses s = token.val :: books.map (·.token.val) ∧
       ∃ book, AccountsAt who books qs book ∧
         ∃ dom : Leaf.Ledger.Domain, dom.keys = AddressBook.pairs who ∧
           let l := Leaf.Ledger.peerWithMiss (CurveLP.External.withKeys dom) token ()
@@ -145,7 +146,7 @@ theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : 
     (complete : priced bs = true) (apart : separated peers txs token books = true) :
     After peers txs roots token books requests initial bs := by
   refine ⟨(Bool.and_eq_true_iff.mp complete).2,withBooks active past origins apart ?_⟩
-  intro who qs owner k s book dom ledger _ native image state nz _ paths keys path funded
+  intro who qs owner k s book dom ledger _ native image state nz pins paths keys path funded
   simp only [priced,layout,Bool.and_eq_true,beq_iff_eq] at complete
   obtain ⟨pricesEq,⟨_,writers⟩,_⟩ := complete
   rw [show pick methods (coinRows ++ mixedRows) =
@@ -153,7 +154,7 @@ theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : 
       List.all_append,Bool.and_eq_true] at writers
   simp only [prices,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at pricesEq
   obtain ⟨xs,_,ys,_,rfl⟩ := pricesEq
-  exact ⟨book,paths,dom,keys,ledger,path,funded,xs.val,ys.val,rfl,
+  exact ⟨pins,book,paths,dom,keys,ledger,path,funded,xs.val,ys.val,rfl,
     Moves.nextRows Ready.closed installed.screened native image state nz funded
       writers.1 xs.property,
     Moves.nextRows Ready.closed installed.screened native image state nz funded

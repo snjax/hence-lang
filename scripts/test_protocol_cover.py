@@ -196,9 +196,12 @@ def run(work, out, linked, engine, source, replay, scenarios):
             for name, extra in (("coinReads", 5), ("lpReads", 5), ("moveFrames", 0)):
                 group = actual[name]
                 assert group["gas"] == dict(externalCalls=True, denialExtra=extra)
-                premise = ("each executed coin getter returns the specified word" if name == "coinReads" else
-                           "the peer model covers completed calls and may exclude success at the final call")
-                assert premise in group["requires"]
+                side = "Move" if name == "moveFrames" else "Read"
+                assert group["funded"]["theorem"] == f"ThreePool.{side}Forecast.FundedAfter"
+                assert group["funded"]["rule"] == f"ThreePool.{side}Forecast.fundedAfter"
+                assert not any("predict" in p or "peer model" in p for p in group["requires"])
+                assert any("pool" in p for p in group["requires"]) == (name != "lpReads")
+                assert any("sender" in p for p in group["requires"]) == (name == "moveFrames")
                 assert "revert bytes" in group["result"]
                 assert "every pool storage slot" in group["result"]
         execution = actual["execution"]

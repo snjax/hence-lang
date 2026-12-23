@@ -20,11 +20,11 @@ example {Scope : Type} {peer : ReadPeer Scope} {mix : Mixed peer} (dom : Domain 
     (other : token.val ≠ mix.asset.val) :
     ∃ p, predict dom multi owner s (plan token) = some p ∧ (result p.out).isSome = true := by
   apply predict_total
-  simp only [plan,MoveForecast.Covered]
+  simp only [plan,MoveForecast.Covered,MoveForecast.Admits]
   constructor
   case' right =>
     intro n _
-    cases n <;> simp [MoveForecast.Covered]
+    cases n <;> simp [MoveForecast.Admits]
   all_goals
     exact .coinOfParticipants rfl other ⟨token,rfl,mem⟩ (by simp) keys (by simp)
       (by simp [List.cons_subset,TokenPeer.interface,Token.method,Token.header,DSL.Examples.Token])

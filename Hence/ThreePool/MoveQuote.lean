@@ -36,7 +36,7 @@ theorem after {bs : List MoveEstimate} {token : World.Address} {initial : DSL.St
   obtain ⟨dep,trace,last,image,ran,ready,direct,inside,all⟩ := ok.2
   refine ⟨dep,trace,last,image,ran,ready,direct,inside,?_⟩
   intro who admitted xs roots covered
-  obtain ⟨a,pre,exactState,book,past,dom,keys,ledger,_,start,us,vs,eq,left,right⟩ :=
+  obtain ⟨a,pre,exactState,_,book,past,dom,keys,ledger,_,start,us,vs,eq,left,right⟩ :=
     all who admitted xs roots covered
   refine ⟨a,pre,exactState,dom,snapshot start,keys,past,start,?_⟩
   intro i r test

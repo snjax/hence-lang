@@ -18,6 +18,22 @@ example (q : Request) (p : Request → Prop) :
 
 example (q : Request) (ok : Request → Prop) :
     ¬Covered ok (checked (attempt q (.reason "handler"))) := by
-  simp [attempt, checked, IR.Auto.Batch.Timed.Calls.ReadForecast.stops, Covered]
+  simp [attempt, checked, IR.Auto.Batch.Timed.Calls.ReadForecast.stops, Covered, Admits]
 
+-- The same admissibility checker covers a local refusal and a refusal
+-- by a peer. Neither one needs a successful forecast as a hypothesis.
+example (q : Request) (valid : q.method.accepts q.args = true) :
+    Admits (fun _ => true) (fun a => a = q) (attempt q .fail) :=
+  program_admitted (P := fun a => a = q) ⟨rfl,valid,rfl,fun _ _ => trivial⟩ (fun _ h _ => h)
+
+-- A reachable success cannot erase an unmet terminal obligation.
+example (q : Request) (ok : Request → Prop) :
+    ¬Admits (fun _ : Unit => false) ok (.call q fun
+      | .returned [1] => .done ⟨(),[],[]⟩
+      | _ => .fail) := by
+  intro h
+  have bad := h.2 1 (.inr rfl)
+  contradiction
+
+#print axioms Hence.IR.Auto.Batch.Timed.Calls.MoveForecast.fundRows
 end Hence.Tests.MoveAdmission

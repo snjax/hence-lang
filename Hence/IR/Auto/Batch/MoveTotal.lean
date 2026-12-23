@@ -27,13 +27,20 @@ inductive Available (_dom : Domain mix) (multi : Bool) (owner : World.Address)
       (write : q.method.view = false) (use : ∀ k ∈ touched owner q, mix.keys t k)
       (parsed : (Forecast.parseSend q).isSome = true)
 
-/-- Check only continuations reached by the predictor. An unsupported
-handler is encoded by checked as a terminal result with no state. -/
-def Covered (ok : Request → Prop) : Flow (Result (Option σ)) → Prop
+/-- Check only reachable continuations. The terminal check works for both
+ordinary programs and checked handlers that can signal an unsupported path. -/
+def Admits (accept : σ → Bool) (ok : Request → Prop) : Flow (Result σ) → Prop
   | .call q k => ok q ∧ ∀ n : Nat, q.method.view = true ∨ n = 1 →
-      Covered ok (k (.returned [n]))
-  | .done x => x.state.isSome = true
+      Admits accept ok (k (.returned [n]))
+  | .done x => accept x.state = true
   | _ => True
+
+def acceptedState (accept : σ → Bool) : Disposition σ → Bool
+  | .done x => accept x.state
+  | .denied _ => true
+
+abbrev Covered (ok : Request → Prop) : Flow (Result (Option σ)) → Prop :=
+  Admits Option.isSome ok
 
 private theorem required {p : Prop} [Decidable p] (h : p) :
     (if ok : p then some (PLift.up ok) else none) = some (PLift.up h) := by simp [h]
@@ -53,19 +60,15 @@ private theorem continued {α β : Type} {o : Option α} {k : α → Option β}
 private theorem accepted {q : Request} (h : q.method.accepts q.args = true) :
     (guard (q.method.accepts q.args) : Option Unit) = some () := by simp [guard,h]
 
-/-- Every covered checked flow has a prediction and a decoded disposition.
-A denied disposition is a forecast, including when a child declines a write. -/
-theorem predict_total (dom : Domain mix) (multi : Bool) (owner : World.Address)
-    (s : Snapshot mix oracle) {prog : Flow (Result (Option σ))}
-    (h : Covered (Available dom multi owner oracle) prog) :
-    ∃ p, predict dom multi owner s prog = some p ∧ (result p.out).isSome = true := by
+/-- Prediction is total on admitted flows, even when a peer declines
+a write. The terminal check is preserved on every successful path. -/
+theorem predict_admitted (dom : Domain mix) (multi : Bool) (owner : World.Address)
+    (s : Snapshot mix oracle) {prog : Flow (Result σ)} {accept : σ → Bool}
+    (h : Admits accept (Available dom multi owner oracle) prog) :
+    ∃ p, predict dom multi owner s prog = some p ∧ acceptedState accept p.out = true := by
   induction prog generalizing s with
   | fail | reason => exact ⟨_,rfl,rfl⟩
-  | done x =>
-    obtain ⟨state,values,logs⟩ := x
-    cases state with
-    | none => contradiction
-    | some _ => exact ⟨_,rfl,rfl⟩
+  | done x => exact ⟨_,rfl,h⟩
   | call q k ih =>
     obtain ⟨step,tail⟩ := h
     rw [predict]
@@ -128,5 +131,19 @@ theorem predict_total (dom : Domain mix) (multi : Bool) (owner : World.Address)
       · apply continued (ih _ _ (tail 1 (.inr rfl)))
         exact fun _ known => ⟨_,rfl,known⟩
       · exact ⟨_,rfl,rfl⟩
+
+/-- Every covered checked flow has a prediction and a decoded disposition.
+A denied disposition is a forecast, including when a child declines a write. -/
+theorem predict_total (dom : Domain mix) (multi : Bool) (owner : World.Address)
+    (s : Snapshot mix oracle) {prog : Flow (Result (Option σ))}
+    (h : Covered (Available dom multi owner oracle) prog) :
+    ∃ p, predict dom multi owner s prog = some p ∧ (result p.out).isSome = true := by
+  obtain ⟨p,found,good⟩ := predict_admitted dom multi owner s h
+  refine ⟨p,found,?_⟩
+  generalize p.out = out at good ⊢
+  match out with
+  | .denied _ => rfl
+  | .done ⟨none,_,_⟩ => contradiction
+  | .done ⟨some _,_,_⟩ => rfl
 
 end Hence.IR.Auto.Batch.Timed.Calls.MoveForecast

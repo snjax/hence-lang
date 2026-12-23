@@ -14,6 +14,7 @@ def rows := Timed.Calls.MoveForecast.indices methods ThreePool.groups
 
 #print axioms Hence.ThreePool.MoveForecast.resolveMoves
 #print axioms Hence.ThreePool.MoveForecast.everyBudget
+#print axioms Hence.ThreePool.MoveForecast.fundedAfter
 
 -- A caller supplies a request and a gas budget. No forecast is assumed.
 open JournalReplay.Participants in
@@ -46,7 +47,9 @@ def check (state : Run) (sender : Address) (name : String) (args : List Nat)
   let some d := methods.find? (·.header.name == name) | throw <| IO.userError name
   let some dom := domain sharesLive lp books who | throw <| IO.userError "domain"
   let target := targetMoves state.snapshot owner state.k state.pool
-  for (gas,want,n) in trials ++ [(0,.parent,0),(1000000,.matchDSL,count)] do
+  let some b := ThreePool.MoveFrames.listed.find? (·.signature == d.header.canonical)
+    | throw <| IO.userError s!"missing frame price {name}"
+  for (gas,want,n) in trials ++ [(0,.parent,0),(1000000,.matchDSL,count),(b.frame,.matchDSL,count)] do
     let label := s!"{name} at {gas}"
     let some i := funded sender owner (IR.FixedEntry.tag d.header) args gas
       | throw <| IO.userError label
@@ -60,10 +63,19 @@ def check (state : Run) (sender : Address) (name : String) (args : List Nat)
         (target {i with frame := {i.frame with readOnly := true},fee := none}).isSome then
       throw <| IO.userError s!"invalid envelope {label}"
     let prog := Remote.program d state.pool (i.credit state.k) i.frame
-    let some p := predict dom true owner state.snapshot prog | throw <| IO.userError label
+    let multi := (pick methods mixedRows).any (·.header.name == name)
+    let some p := predict dom multi owner state.snapshot prog | throw <| IO.userError label
     let (expected,next) := match r with
       | .done x => (Exit.returned (payload x.values),x.state)
       | .denied raw => (Exit.reverted raw,state.pool)
+    if gas == b.frame then
+      let some priced := quoteRequest state.snapshot owner state.k state.pool ThreePool.MoveFrames.listed i
+        | throw <| IO.userError s!"no funded prediction {label}"
+      let output := fun (r : Disposition Pool) => match r with
+        | .done x => Exit.returned (payload x.values)
+        | .denied raw => Exit.reverted raw
+      unless output priced == expected && output p.out == expected do
+        throw <| IO.userError s!"disagreement at the proved gas limit {label}"
     let some ([q],k) := ServiceReplay.driveJournal state.k [i]
       | throw <| IO.userError s!"missing receipt {label}"
     let o := q.receipt

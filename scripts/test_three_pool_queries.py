@@ -341,9 +341,13 @@ def inputs(work, package, rows):
     for name in ("localFrames", "coinReads", "lpReads", "moveFrames"):
         if name != "localFrames":
             assert extra[name]["gas"] == dict(externalCalls=True, denialExtra=0 if name == "moveFrames" else 5)
-            expected = ("each executed coin getter returns the specified word" if name == "coinReads" else
-                        "the peer model covers completed calls and may exclude success at the final call")
-            assert expected in extra[name]["requires"]
+            group = extra[name]
+            side = "Move" if name == "moveFrames" else "Read"
+            assert group["funded"]["theorem"] == f"ThreePool.{side}Forecast.FundedAfter"
+            assert group["funded"]["rule"] == f"ThreePool.{side}Forecast.fundedAfter"
+            assert not any("predict" in p or "peer model" in p for p in group["requires"])
+            assert any("pool" in p for p in group["requires"]) == (name != "lpReads")
+            assert any("sender" in p for p in group["requires"]) == (name == "moveFrames")
             assert "revert bytes" in extra[name]["result"]
         assert extra[name]["admitted"] == dict(
             rule="JournalReplay.Participants.PrefixResult.admitted", book=domain["book"],
@@ -363,10 +367,12 @@ def inputs(work, package, rows):
         assert f"import Hence.ThreePool.{side}Budgets" in source
         assert f"ThreePool.{side}Forecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs" in source
         assert f"ThreePool.{side}Forecast.everyBudget active prior seedsOK disjoint" in source
+        assert f"ThreePool.{side}Forecast.FundedAfter [(init1,image1),(init2,image2)]" in source
+        assert f"ThreePool.{side}Forecast.fundedAfter" in source
     assert "have disjoint : ThreePool.MoveFrames.separated" in source
     assert "ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs" in source
     assert "journalInitial ThreePool.MoveFrames.listed ∧" in source
-    assert "ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) disjoint" in source
+    assert "ThreePool.MoveFrames.afterPrefix (bs := ThreePool.MoveFrames.listed)" in source
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}

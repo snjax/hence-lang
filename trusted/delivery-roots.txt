@@ -1701,6 +1701,7 @@ Hence.IR.Auto.Batch.JournalWhole
 Hence.IR.Auto.Batch.JournalWriter
 Hence.IR.Auto.Batch.LeafBudget
 Hence.IR.Auto.Batch.LeafReplay
+Hence.IR.Auto.Batch.MoveAdmission
 Hence.IR.Auto.Batch.MoveEstimates
 Hence.IR.Auto.Batch.LedgerCatalog
 Hence.IR.Auto.Batch.LedgerClosure
@@ -1718,6 +1719,8 @@ Hence.IR.Auto.Batch.ProjectReplay
 Hence.IR.Auto.Batch.QueryBudget
 Hence.IR.Auto.Batch.QueryNetwork
 Hence.IR.Auto.Batch.ReadEstimates
+Hence.IR.Auto.Batch.ReadQuote
+Hence.IR.Auto.Batch.ReadSuccess
 Hence.IR.Auto.Batch.ServiceLeaves
 Hence.IR.Auto.Batch.ServiceState
 Hence.IR.Auto.Batch.StaticQueries
@@ -1763,6 +1766,7 @@ Hence.ThreePool.Math.Ramp
 Hence.ThreePool.ReadBudgets
 Hence.ThreePool.ReadForecast
 Hence.ThreePool.ReadGas
+Hence.ThreePool.ReadSuccess
 Hence.ThreePool.RemoteHints
 Hence.ThreePool.ShareReads
 Hence.ThreePool.SingleHints

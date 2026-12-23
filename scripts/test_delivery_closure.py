@@ -470,7 +470,9 @@ end Hence.Request
                     self.assertEqual("Participants.InputAudit" in code, p.endswith("-cover"))
                     for side in ("Read", "Move"):
                         self.assertEqual(side + "Forecast.Supported" in code, p != "three")
-                        self.assertEqual(side + "Forecast.After" in code, p not in ("three", "three-linked"))
+                        history = p not in ("three", "three-linked")
+                        self.assertEqual(side + "Forecast.After" in code, history)
+                        self.assertEqual(side + "Forecast.FundedAfter" in code, history)
 
     def test_protocol_claims(self):
         # Same theorem type, modules and declarations in every case.
