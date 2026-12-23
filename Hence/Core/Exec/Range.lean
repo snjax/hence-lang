@@ -94,6 +94,11 @@ theorem Range.same_has {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y) :
 theorem flag_zero (p : Prop) [Decidable p] : flag p = 0 ↔ ¬p := by
   unfold flag; split <;> simp_all
 
+theorem flag_congr {p q : Prop} [Decidable p] [Decidable q] (h : p ↔ q) : flag p = flag q := by
+  unfold flag; by_cases e : p
+  · rw [ite_eq_left e,ite_eq_left (h.mp e)]
+  · rw [ite_eq_right e,ite_eq_right (mt h.mpr e)]
+
 theorem Range.meet_has {a b : Range} {n : Nat} (ha : a.Has n) (hb : b.Has n) : (a.meet b).Has n :=
   ⟨Nat.max_le.mpr ⟨ha.1,hb.1⟩,Nat.le_min.mpr ⟨ha.2,hb.2⟩⟩
 

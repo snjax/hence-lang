@@ -19,9 +19,10 @@ structure Package where
   runtime : EVM.Bytes
   layout : Storage.Layout
   places : List (String × Place)
-  /-- Gas bound of each method, by canonical signature. -/
+  /-- Gas bound of each method, by canonical signature. It also covers calls
+  with this selector whose arguments do not decode. -/
   gas : List (String × Nat)
-  /-- Gas bound of every input that is not a method call. -/
+  /-- Gas bound of every other input. -/
   idle : Nat
 
 namespace Package
@@ -37,9 +38,10 @@ def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
 def Stands [Hash] (asked : List EVM.Bytes) (a : Address) (j : State) (s : Spec.State) : Prop :=
   Storage.Represents P.layout asked (j.ledger.state.current a) (P.cells s)
 
-def claim : Spec.Input → Nat
-  | .method sig _ => (P.gas.lookup sig).getD 0
-  | _ => P.idle
+def claim (data : EVM.Bytes) : Nat :=
+  match Abi.target P.spec data with
+  | some m => (P.gas.lookup m.canonical).getD 0
+  | none => P.idle
 
 end Package
 
@@ -71,7 +73,7 @@ There is no other way to fail than those listed here. -/
 inductive Package.Meets (P : Package) [Hash] (asked : List EVM.Bytes) (j : State) (f : World.Frame)
     (s : Spec.State) (o : Outcome) : Spec.State → Prop where
   /-- Too little gas for this method. Above the bound this is impossible. -/
-  | short (low : f.gas < P.claim (Abi.input P.spec f.data))
+  | short (low : f.gas < P.claim f.data)
       (out : o = ⟨j,.exception,0,[]⟩) : Meets P asked j f s o s
   /-- A method that is not declared as a view was called statically. -/
   | static (ro : f.readOnly = true) (writes : writes P.spec (Abi.input P.spec f.data) = true)

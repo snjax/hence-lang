@@ -96,7 +96,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
     (route : ∀ x ∈ r, x.holds (entryVal asked j f))
     (good : ∀ l ∈ ls, l.Good P) (plain : ∀ l ∈ ls, l.plain = true)
-    (bound : ∀ l ∈ ls, l.state.need ≤ P.claim (Abi.input P.spec f.data)) :
+    (bound : ∀ l ∈ ls, l.state.need ≤ P.claim f.data) :
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t := by
   have wf := entry_wf (f := f) ready phys size
   have native : World.Calls.precompile f.codeAt = false := by rw [phys.code]; exact phys.native

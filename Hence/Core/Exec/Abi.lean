@@ -32,11 +32,15 @@ def values : List Slot → List Nat → List Nat
     | _, ws => w :: values ss ws
   | _, _ => []
 
+/-- The method selected by the first four bytes. -/
+def target (p : Core.Spec) (data : Bytes) : Option Method :=
+  if data.length < 4 then none else
+  p.methods.find? (fun m => methodID m.canonical = read 4 data)
+
 /-- Surplus calldata is ignored, as by every Solidity contract. -/
 def input (p : Core.Spec) (data : Bytes) : Spec.Input :=
   if data = [] then .plain else
-  if data.length < 4 then .invalid else
-  match p.methods.find? (fun m => methodID m.canonical = read 4 data) with
+  match target p data with
   | none => .invalid
   | some m =>
     if data.length < 4+32*words m.inputs then .invalid
