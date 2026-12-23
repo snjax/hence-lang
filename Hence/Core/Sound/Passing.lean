@@ -17,6 +17,11 @@ def passNeed (len claim : Nat) : Nat := moving len + 4756 + claim + claim/63 + 1
 /-- What the answer of `len` bytes needs on top, because the caller keeps only one 64th. -/
 def lateNeed (len answer : Nat) : Nat := moving len + 4756 + 64*(moving answer + 32)
 
+/-- Enough gas for a call of `m` with exactly its arguments, if the code of `P` lies at another address. The report of an
+    upgrade states this number for every method, since `P.claim` is only enough for a contract with this code. See `Package.Passes.enough`. -/
+def Package.passed (P : Package) (m : Spec.Method) : Nat :=
+  max (passNeed (4 + Abi.size m.inputs) ((P.gas.lookup m.canonical).getD 0)) (lateNeed (4 + Abi.size m.inputs) (Abi.size m.outputs))
+
 /-- The specified answer to a call. -/
 def Package.Says (P : Package) (j : State) (f : Frame) (s : Spec.State) (D : Bytes) : Prop :=
   let i := Abi.input P.spec f.data

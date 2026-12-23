@@ -71,7 +71,7 @@ Put each field of an `entity` on its own line if there are several. A file can h
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
 * If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts.
-* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed.
+* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
 * The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. If such a sum has to fit a storage word, give `scripts/core.py` the option `--clock N` for `build` and `verify`. The certificate then assumes block times below 2^N seconds. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
 * A `String[n]` can be an argument or a result of a method, an argument of the constructor, and a field in the storage. The build still refuses strings in calls to other contracts and in their answers, in `create`, in events and errors, and in a contract that is [upgraded](#upgrades). There is no notation for an array of strings.
@@ -111,7 +111,7 @@ python3 scripts/core.py build Contract.hence package --example '{"arguments": [1
 
 Arguments are numbers in the order of the signature, with arrays written out.
 
-A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null` and the script prints a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
+A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
 
 The certificate covers creations with exactly the creation code of the package, followed by the standard ABI encoding of the arguments. It says nothing about any other creation, for example with arguments that are too short, too long or outside of their types. The report repeats this under `creations`.
 
@@ -348,7 +348,7 @@ The certificate of the second version covers every history that starts with the 
 
 - the first version follows its source until the upgrade, and the second one follows its source afterwards;
 - only the manager can upgrade, and only once;
-- the gas bound in the report is enough for the whole upgrade.
+- the gas bound under `upgrade` in the report is enough for the whole upgrade, and `gasAfterUpgrade` of each method is enough for a call after it. Such a call goes through the first version, so it needs more than `gas`, which is the bound for a contract that was created with the second package.
 
 As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`.
 

@@ -50,7 +50,8 @@ class Node:
 
     def receipt(self, tx):
         """Mining finishes shortly after the transaction hash is returned."""
-        for _ in range(2000):
+        stop = time.monotonic() + 60
+        while time.monotonic() < stop:
             r = self.rpc("eth_getTransactionReceipt", tx)
             if r:
                 return r
