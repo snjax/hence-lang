@@ -60,6 +60,24 @@ partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   return none
 
+/-- `x%m = x'%m` where factors `a+m-b` with `b ≤ a` have become `a-b`. The reduction of such a difference is
+dropped under an outer one, so the rule for `(a+m-b)%m` does not see it in a product. -/
+partial def borrowless (m x : Expr) (factor := false) : M (Option (Expr × Expr)) := do
+  let refl (x : Expr) := mkEqRefl (mkNatMod x m)
+  for (op,rule,mk,factor) in [(``HAdd.hAdd,``mod_add,mkNatAdd,false),(``HMul.hMul,``mod_mul,mkNatMul,true)] do
+    if let some (a,b) := bin? x op then
+      let (p,q) := (← borrowless m a factor,← borrowless m b factor)
+      if p.isNone && q.isNone then return none
+      let (a',p) ← match p with | some r => pure r | none => pure (a,← refl a)
+      let (b',q) ← match q with | some r => pure r | none => pure (b,← refl b)
+      return some (mk a' b',C rule #[m,a,b,a',b',p,q])
+  unless factor do return none
+  let some (y,b) := bin? x ``HSub.hSub | return none
+  let some (a,w) := bin? y ``HAdd.hAdd | return none
+  unless w == m do return none
+  let some le ← proveLe b a | return none
+  return some (mkNatSub a b,C ``wrap_sub #[m,a,b,le])
+
 /-- `a*b%m = n%m` for equal polynomials, also when one side is already free of inner
 reductions. -/
 private def sameLow (m a b n : Expr) : MetaM (Option Expr) := do
@@ -486,6 +504,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
           return none
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
+    if let some (x',pf) ← borrowless m x then return ← done (mkNatMod x' m) pf
     if let some lt ← proveLt x m then
       noteBound x m lt
       return ← done x (C ``word_small #[m,x,lt])

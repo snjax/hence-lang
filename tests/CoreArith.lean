@@ -355,6 +355,36 @@ recheck heavy_octave
 recheck heavy_share
 recheck heavy_root
 
+/-! A payout and its charge, in the words of the code and as a choice. -/
+
+-- a factor that is a word difference: its own reduction is dropped under the outer one
+example (f x y : Nat) (hf : f ≤ 10^10) (hx : x ≤ 10^30) (h : y < x) :
+    f * ((x + modulus - y) % modulus) % modulus / 10^10 = f * (x - y) / 10^10 := by core_arith
+example (f x y : Nat) (hf : f ≤ 10^10) (hx : x ≤ 10^30) (hy : y < modulus) :
+    f * (flag (y < x) * ((x + modulus - y) % modulus)) % modulus = f * (if x ≤ y then 0 else x - y) := by core_arith
+-- `y` can be the larger one
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (f x y : Nat) (hf : f ≤ 10^10) (hx : x ≤ 10^30) (hy : y < modulus) :
+    f * ((x + modulus - y) % modulus) % modulus = f * (x - y) := by core_arith
+-- the product can wrap
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (f x y : Nat) (hf : f < modulus) (hx : x ≤ 10^30) (h : y < x) :
+    f * ((x + modulus - y) % modulus) % modulus = f * (x - y) := by core_arith
+
+-- Which entry is paid out decides everything else. A condition that the facts settle uses up no case.
+example (j r0 r1 r2 y f min g c p : Nat) (hj : j ≤ 2) (h2 : ¬j = 2) (hy : y ≤ 2^208) (hf : f ≤ 10^10)
+    (a0 : r0 ≤ 10^30) (a1 : r1*10^12 ≤ 10^30) (a2 : r2*10^12 ≤ 10^30)
+    (h : min ≤ (flag (1+y < if j = 0 then r0 else if j = 1 then r1*10^12 else r2*10^12) *
+        (((if j = 0 then r0 else if j = 1 then r1*10^12 else r2*10^12) + modulus - (1+y)) % modulus) + modulus -
+      f * (flag (1+y < if j = 0 then r0 else if j = 1 then r1*10^12 else r2*10^12) *
+        ((if j = 0 then r0 else if j = 1 then r1*10^12 else r2*10^12) + modulus - (1+y))) % modulus / 10^10) % modulus /
+      (10^12 ^^^ flag (j = 0) * (10^12+1)))
+    (hg : g = if (if ¬j = 0 then if y+1 < r1*10^12 then 1 else 0 else if y+1 < r0 then 1 else 0) = 0 then 0
+      else if ¬j = 0 then r1*10^12 - (y+1) else r0 - (y+1))
+    (hc : c = g*f/10^10) (hp : p = (g-c) / if ¬j = 0 then 10^12 else 1) : ¬p < min := by core_arith
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in

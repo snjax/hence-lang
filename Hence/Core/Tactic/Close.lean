@@ -241,11 +241,21 @@ def normalize (e : Expr) : M Simp.Result := fun ref => normalizeWith ref e
 
 /-! ### Facts -/
 
-/-- A condition inside a flag or a conditional value, without conditions of its own. -/
+/-- The first simple statement of a condition. Without it the case `¬(p ∧ q)` would decide neither part. -/
+partial def firstAtom (p : Expr) : Expr :=
+  match p with
+  | .app (.app (.const ``And _) a) _ => firstAtom a
+  | .app (.app (.const ``Or _) a) _ => firstAtom a
+  | .app (.const ``Not _) a => firstAtom a
+  | _ => p
+
+/-- A simple condition inside a flag or a conditional value, without conditions of its own. The outer ones come
+first: with them the inner ones disappear or remain in one case only. -/
 partial def condition? (e : Expr) : Option Expr := Id.run do
-  let isCond (e : Expr) := e.isAppOfArity ``EVM.flag 2 || e.isAppOfArity ``ite 5
-  let found := (heads isCond e).toArray.map fun c => if c.isAppOf ``ite then c.getArg! 1 else c.getArg! 0
-  return found.find? fun p => (heads isCond p).isEmpty
+  let isCond (e : Expr) := (e.isAppOfArity ``EVM.flag 2 || e.isAppOfArity ``ite 5) && !e.hasLooseBVars
+  let some c := e.find? isCond | return none
+  let c := if c.isAppOf ``ite then c.getArg! 1 else c.getArg! 0
+  return some ((condition? c).getD (firstAtom c))
 
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
@@ -694,23 +704,30 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if ← quickly (contradictionOf g 0) then return none
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
-  if splits > 0 then
+  if splits > 0 || 0 < (← get).decisions then
     if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
-      let d := mkApp (mkConst ``Classical.propDecidable) p
-      let yes ← mkFreshExprSyntheticOpaqueMVar (.forallE `h p t .default)
-      let no ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot p) t .default)
-      g.assign (← mkAppOptM ``dite #[t,p,d,yes,no])
-      let s ← get
-      for side in [yes,no] do
-        set s
-        let (h,g) ← side.mvarId!.intro1P
-        let o ← g.withContext do
-          restrict (← instantiateMVars (← h.getType))
-          let some g ← learn g (← h.getType) (.fvar h) | return none
+      if 0 < (← get).decisions then
+        if let some (q,h) ← decided? p then
+          modify fun s => {s with decisions := s.decisions-1}
+          let some g ← learn g q h | return none
           let some g ← refresh g | return none
-          solve g (splits-1)
-        if o.isSome then return o
-      return none
+          return ← solve g splits
+      if splits > 0 then
+        let d := mkApp (mkConst ``Classical.propDecidable) p
+        let yes ← mkFreshExprSyntheticOpaqueMVar (.forallE `h p t .default)
+        let no ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot p) t .default)
+        g.assign (← mkAppOptM ``dite #[t,p,d,yes,no])
+        let s ← get
+        for side in [yes,no] do
+          set s
+          let (h,g) ← side.mvarId!.intro1P
+          let o ← g.withContext do
+            restrict (← instantiateMVars (← h.getType))
+            let some g ← learn g (← h.getType) (.fvar h) | return none
+            let some g ← refresh g | return none
+            solve g (splits-1)
+          if o.isSome then return o
+        return none
   if let some (a,b) := eq? t then
     -- Equal after expansion.
     for apart in [false,true] do
