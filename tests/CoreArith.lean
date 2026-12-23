@@ -15,6 +15,13 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
+/-! The code tests a product and its high word against the amount paid. -/
+
+example (c p v w7 w8 : Nat) (hc : c < modulus) (hp : p < modulus) (hv : v < modulus)
+  (h7 : w7 = c*p % (modulus-1)) (h8 : w8 = c*p % modulus) (e : v = c*p)
+  (h : ¬(((w7 + modulus - w8) % modulus + modulus - if w7 < w8 then 1 else 0) % modulus = 0 ∧ v ^^^ w8 = 0)) :
+  False := by core_arith
+
 /-! A price that must not fall, where the new number of shares is known only through a sum. -/
 
 example (H I J u a b : Nat) (g : a*(I+1) < (b+1)*(H+1)) (h : b*(H+1) ≤ a*(I+1)) (e : I + (u+b) = J + u)
