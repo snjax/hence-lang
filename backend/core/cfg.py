@@ -181,8 +181,8 @@ class Builder:
                 self.add("mstore", at, n.args[1], write=region, line=line)
         elif op == "log":
             e = self.p.events[n.attrs["event"]]
-            topics = [e.topic] + [x for x, i in zip(n.args, e.indexed) if i]
-            data = [x for x, i in zip(n.args, e.indexed) if not i]
+            topics = [e.topic] + [x for x, i in zip(n.args, e.flags) if i]
+            data = [x for x, i in zip(n.args, e.flags) if not i]
             for i, x in enumerate(data):
                 self.mstore(32*i, x, line)
             size = 32*len(data)

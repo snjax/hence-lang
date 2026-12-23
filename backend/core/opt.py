@@ -4,7 +4,7 @@ from dataclasses import replace
 from .evm import MAX, WORD
 from .interp import arithmetic
 from .ir import ENDS, ENV, PURE, IRError, Node
-from .layout import FORCED, STRIDE
+from .layout import FORCED
 
 COMMUTES = {"add", "mul", "and", "or", "xor", "eq", "ne", "mulhi"}
 LOADS, STORES = ("sload", "tload", "load"), ("sstore", "tstore", "store")
@@ -376,7 +376,7 @@ def lower(nodes, places, names):
             if p.kind == "scalar":
                 slot = p.base + f.offset
             elif p.kind == "direct":
-                base = p.base + STRIDE*f.offset
+                base = p.base + p.stride*f.offset
                 slot = op("or", keys[0], base) if base else keys[0]
             else:
                 if p.joined:
