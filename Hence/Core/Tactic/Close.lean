@@ -20,7 +20,8 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   modify fun s => {s with
     above := s.above.insert a (old.push (b,pf))
     below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
-    hi := {}, lo := {}}
+    hi := if s.keep then s.hi else {}
+    lo := if s.keep then s.lo else {}}
   if let some (x,y) := bin? a ``HAdd.hAdd then
     if (lit? x).isNone then order x b (C ``part_left #[x,y,b,pf]) (depth-1)
     if (lit? y).isNone then order y b (C ``part_right #[x,y,b,pf]) (depth-1)
@@ -92,6 +93,8 @@ def record (p pf : Expr) : M Unit := do
       if 0 < n then order a (L (n-1)) (C ``pred_hi #[a,b,L (n-1),pf,yes])
     else
       order (L 1) b (C ``lt_one #[a,b,pf])
+      if let some (B,q) ← hi b then
+        if 0 < B then order a (L (B-1)) (C ``lt_hi #[a,b,L B,L (B-1),pf,q,yes])
       order a b (C ``Nat.le_of_lt #[a,b,pf])
     match lit? a with
     | some n => order (L (n+1)) b pf
@@ -217,9 +220,11 @@ def normalize (e : Expr) : M Simp.Result := fun ref => normalizeWith ref e
 
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
-  modify fun s => {s with above := {}, below := {}, hi := {}, lo := {}, truths := {}, defs := {}}
+  modify fun s => {s with above := {}, below := {}, truths := {}, defs := {}, keep := true}
   for _ in [0:2] do
+    modify ({· with hi := {}, lo := {}})
     for f in (← get).facts do record (← inferType f) f
+  modify ({· with hi := {}, lo := {}, keep := false})
 
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do

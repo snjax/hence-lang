@@ -344,7 +344,7 @@ def finish(nodes, s):
 
 
 def clean(nodes):
-    """Remove unused pure operations and loads."""
+    """Remove unused pure operations, loads and results of conditionals."""
     while True:
         used = set()
 
@@ -363,7 +363,18 @@ def clean(nodes):
                 if (n.op in PURE or n.op in ENV or n.op in LOADS or n.op in ("hash", "muldiv")) and n.out[0] not in used:
                     changed = True
                     continue
-                out.append(replace(n, blocks=tuple(sweep(b) for b in n.blocks)))
+                n = replace(n, blocks=tuple(sweep(b) for b in n.blocks))
+                if n.op == "if":
+                    keep = [k for k, x in enumerate(n.out) if x in used]
+                    if len(keep) < len(n.out):
+                        changed = True
+                        n = replace(n, out=tuple(n.out[k] for k in keep), blocks=tuple(
+                            [*b[:-1], replace(b[-1], args=tuple(b[-1].args[k] for k in keep))] if b[-1].op == "yield"
+                            else b for b in n.blocks))
+                    if not n.out and all(len(b) == 1 and b[0].op == "yield" for b in n.blocks):
+                        changed = True
+                        continue
+                out.append(n)
             return out
         nodes = sweep(nodes)
         if not changed:

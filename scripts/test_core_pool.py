@@ -29,6 +29,7 @@ class Worlds:
         for p in people:
             self.ref.ether[p] = 10**24
         self.specs, self.gas, self.count = {}, {}, {True: 0, False: 0}
+        self.payers = set()     # contracts that a test lets pay for gas
 
     def deploy(self, sender, spec, out, *args, value=0):
         nonce = int(self.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
@@ -47,7 +48,7 @@ class Worlds:
             want = {k: v for k, v in self.ref.at[a].state.items() if v}
             assert got == want, f"state of {self.specs[a]['name']}: {got}, specification {want}"
             ether = int(self.node.rpc("eth_getBalance", chain.address(a), "latest"), 16)
-            assert ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"
+            assert a in self.payers or ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"
 
     def call(self, sender, a, name, *args, value=0):
         spec = self.specs[a]
@@ -100,8 +101,8 @@ class Worlds:
             f"{m.split('.')[1]} {sum(xs)//len(xs):,}" for m in methods if (xs := self.gas.get(m))))
 
 
-def build(*paths, library=None):
-    spec = single.export(*(ROOT/p for p in paths))
+def build(path, library=None):
+    spec = single.export(ROOT/path)
     program, notes = stock.lower(spec)
     out = codegen.compile(program, codegen.Options(packing=False), library=library)
     print(f"{spec['name']}: {len(out.runtime):,} B")
@@ -138,6 +139,7 @@ def drain(w, a, coins, amount, method):
     """The pool pays with coins it does not have: the first transfer must be undone."""
     cell = ("Account", (a,), "Account.balance")
     held = w.pair.world.at(coins[1]).storage[cell]
+    w.payers.add(a)
     w.node.many([("anvil_impersonateAccount", chain.address(a)), ("anvil_setBalance", chain.address(a), hex(10**18))])
     w.pair.world.at(a).balance = w.ref.ether[a] = 10**18
     w.pair.world.at(a).nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(a), "latest"), 16)
@@ -315,9 +317,9 @@ def main():
         if "pool" in a.tests:
             pool3(node, token, build("examples/core/ThreePool.hence"), build("tests/core/ShareToken.hence"), a.calls)
         if "market" in a.tests:
-            files = "examples/core/uniswap/Exchange.hence", "examples/core/uniswap/Factory.hence"
-            pool = build(files[0])
-            market(node, token, pool, build(*files, library={"Exchange": pool[1]}), a.calls)
+            pool = build("examples/core/uniswap/Exchange.hence")
+            factory = build("examples/core/uniswap/Factory.hence", library={"Exchange": pool[1]})
+            market(node, token, pool, factory, a.calls)
     print(f"all three worlds agree; {time.time()-start:.0f} s")
 
 

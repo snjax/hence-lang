@@ -339,6 +339,8 @@ theorem ite_under' {c : Prop} [Decidable c] {a b b' : Nat} (h : ¬c → b = b') 
 
 /-! ### Facts for the table of bounds -/
 
+theorem lt_hi {a b B P : Nat} (h : a < b) (q : b ≤ B) (e : Nat.beq B (P+1) = true) : a ≤ P := by
+  have := Nat.eq_of_beq_eq_true e; omega
 theorem pred_hi {a n m : Nat} (h : a < n) (e : Nat.ble n (m+1) = true) : a ≤ m :=
   Nat.le_of_lt_succ (Nat.lt_of_lt_of_le h (Nat.le_of_ble_eq_true e))
 theorem lt_one {a b : Nat} (h : a < b) : 1 ≤ b := Nat.lt_of_le_of_lt (Nat.zero_le a) h

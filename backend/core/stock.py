@@ -12,8 +12,8 @@ import json
 from . import ir
 from .evm import MAX, WORD
 from .ir import IRError, Node
-from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, power, rebuild, sub,
-                  subterms, term, value, word)
+from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, negate, power, rebuild,
+                  sub, subterms, term, value, word)
 
 
 def bound_of(type):
@@ -65,9 +65,10 @@ class State:
     base: int = 0           # version of the state that expressions read
     lock: int = 0
     credited: frozenset = frozenset()   # tables whose credits were already written
+    logs: list = field(default_factory=list)    # events that wait for the last check
 
     def copy(self, **changes):
-        return replace(self, env=list(self.env), updates=list(self.updates), **changes)
+        return replace(self, env=list(self.env), updates=list(self.updates), logs=list(self.logs), **changes)
 
 
 @dataclass
@@ -79,6 +80,7 @@ class Later:
     window: bool = False                # a call that lets others in
     calls: bool = False
     returns: bool = False
+    emits: bool = False
     ambient: frozenset = frozenset()
 
     def __or__(self, o):
@@ -117,6 +119,8 @@ def scan(steps):
             out.window |= bool(s.get("during"))
         if op == "return":
             out.returns = True
+        if op == "emit":
+            out.emits = True
         inner = Later()
         for key in ("yes", "no", "body"):
             if key in s:
@@ -133,6 +137,11 @@ def rename(nodes, env):
     """Replace free names. Inner definitions are unique already."""
     return [replace(n, args=tuple(env.get(a, a) for a in n.args), blocks=tuple(rename(b, env) for b in n.blocks))
             for n in nodes]
+
+
+def defined(nodes):
+    """All names that a list of nodes defines."""
+    return {x for n in nodes for x in n.out} | {x for n in nodes for b in n.blocks for x in defined(b)}
 
 
 def variables(e):
@@ -528,7 +537,8 @@ class Stock:
                 r = self.run(p, inner, s["body"], scan(rest) | later, False)
                 if r is None:
                     return None
-                st.updates, st.base, st.lock, st.credited = inner.updates, inner.base, inner.lock, inner.credited
+                for name in ("updates", "base", "lock", "credited", "logs"):
+                    setattr(st, name, getattr(inner, name))
                 st.env += r.values or []
                 if key:
                     site = self.sites.setdefault(key, Site(bounds=bounds))
@@ -572,6 +582,8 @@ class Stock:
         balance = term("ctx", "balance", MAX)
         body = scan(s["body"])
         ambient = "balance" in body.ambient
+        if body.emits or body.calls:
+            self.flush(p, st)
         if body.calls and self.locked and not self.view and not st.lock:
             # The caller sets the lock, so that views can use the same code.
             p.emit("tstore", 1, family="lock", field="")
@@ -593,6 +605,7 @@ class Stock:
             view, self.view = self.view, True
             r = self.run(q, inner, s["body"], Later(), False)
             self.view = view
+            self.flush(q, inner)
             if r is None:
                 raise IRError(f"line {p.line}: {s['name']} never returns")
             shape = [(q.width(v), *q.bounds(v)) for v in r.values or []]
@@ -626,6 +639,8 @@ class Stock:
             return r
         arms = s["yes"], s["no"]
         inner = scan(s["yes"]) | scan(s["no"])
+        if inner.emits or inner.calls:
+            self.flush(p, st)
         after = scan(rest) | later
         split = inner.returns
         if split:
@@ -634,7 +649,7 @@ class Stock:
             after = later
         # Entry values that an arm may overwrite are loaded here if they are still needed.
         written = {t for t, _ in inner.writes}
-        known = [*st.env, *(x for u in st.updates for x in (*u.keys, u.amount))]
+        known = self.live(st)
         if written:
             for t in known:
                 if isinstance(t, Term):
@@ -650,6 +665,8 @@ class Stock:
             q.assume(c, side)
             r = self.run(q, t, steps, after, tail and split)
             if r is not None and not split:
+                if inner.emits:
+                    self.flush(q, t)
                 self.settle(q, t, len(st.updates), after)
             paths.append(q)
             states.append(t)
@@ -754,7 +771,7 @@ class Stock:
         while common and not all(len(t.updates) >= common and t.updates[common-1] is st.updates[common-1] for t in states):
             common -= 1
         rows = []           # pairs of terms, one per arm
-        rebuilds = []
+        rebuilds = []       # (update, key rows, amount row, condition row). A term stands for itself.
         a, b = (t.updates[common:] for t in states)
         a, b = list(a), list(b)
 
@@ -768,9 +785,9 @@ class Stock:
                 b.remove(twin)
                 rebuilds.append((u, [row(x, y) for x, y in zip(u.keys, twin.keys)], row(u.amount, twin.amount), None))
             else:
-                self.single(u, 0, c, row, rebuilds)
+                self.single(p, paths, u, 0, c, row, rebuilds)
         for v in b:
-            self.single(v, 1, c, row, rebuilds)
+            self.single(p, paths, v, 1, c, row, rebuilds)
         values = [x.values or [] for x in results]
         shown = [row(x, y) for x, y in zip(*values)]
         locks = row(lit(states[0].lock), lit(states[1].lock)) if states[0].lock != states[1].lock else None
@@ -810,20 +827,29 @@ class Stock:
             for table, v in q.versions.items():
                 if v != p.versions.get(table):
                     p.versions[table] = self.version()
+        shown_ = lambda r: r if isinstance(r, Term) else terms[r]
         st.updates = st.updates[:common] + [
-            Update(u.table, tuple(terms[k] for k in keys), u.kind, terms[amount] if amount is not None else u.amount,
-                   terms[cond] if cond is not None else None) for u, keys, amount, cond in rebuilds]
+            Update(u.table, tuple(shown_(k) for k in keys), u.kind, u.amount if amount is None else shown_(amount),
+                   None if cond is None else shown_(cond)) for u, keys, amount, cond in rebuilds]
         st.lock = states[0].lock
         st.base = states[0].base
         st.credited = states[0].credited | states[1].credited
         return [terms[i] for i in shown]
 
     @staticmethod
-    def single(u, side, c, row, rebuilds):
-        pick = lambda t: row(t, ZERO) if side == 0 else row(ZERO, t)
+    def single(p, paths, u, side, c, row, rebuilds):
+        """An update of one arm. What was known before the branch needs no merging."""
+        inside = defined(paths[side].out)
+
+        def pick(t):
+            if t is not None and all(x in p.done or x.op != "read" and not (x.op == "word" and inside & set(x.args[0]))
+                                     for x in subterms(t).values()):
+                return t
+            return row(t, ZERO) if side == 0 else row(ZERO, t)
         keys = [pick(k) for k in u.keys]
         amount = pick(u.amount) if isinstance(u.amount, Term) else None
-        rebuilds.append((u, keys, amount, pick(u.cond or ONE)))
+        cond = (c if side == 0 else negate(c)) if u.cond is None else row(u.cond, ZERO) if side == 0 else row(ZERO, u.cond)
+        rebuilds.append((u, keys, amount, cond))
 
     # Effects
     def emit(self, p, st, s):
@@ -831,7 +857,15 @@ class Stock:
         args = [self.eval(p, st, a) for a in s["args"]]
         for a, (_, top, _) in zip(args, flat(e["inputs"])):
             self.fit(p, a, top)
-        p.emit("log", *(p.one(a) for a in args), event=s["event"])
+        st.logs.append((s["event"], args, p.line))
+
+    def flush(self, p, st):
+        """Events are written after the checks, since a call that fails should not pay for them."""
+        line = p.line
+        for name, args, p.line in st.logs:
+            p.emit("log", *(p.one(a) for a in args), event=name)
+        p.line = line
+        st.logs = []
 
     def entrance(self, p, st, s, later):
         """What must be settled before other code runs."""
@@ -843,6 +877,7 @@ class Stock:
             for t in self.live(st):
                 p.words(t)
             self.commit(p, st)
+        self.flush(p, st)
         lock = self.windows[tuple(sorted(during))] if during else 1
         if self.locked and not self.view and not self.first and st.lock != lock:
             p.emit("tstore", lock, family="lock", field="")
@@ -850,7 +885,8 @@ class Stock:
         return bool(during)
 
     def live(self, st):
-        return [t for t in [*st.env, *(x for u in st.updates for x in (*u.keys, u.amount, u.cond))]
+        return [t for t in [*st.env, *(x for u in st.updates for x in (*u.keys, u.amount, u.cond)),
+                            *(x for _, args, _ in st.logs for x in args)]
                 if isinstance(t, Term)]
 
     def reopen(self, p, st):
@@ -953,30 +989,65 @@ class Stock:
             for u in us:
                 for t in (*keys, u.amount):
                     p.one(t) if p.hi(t) <= MAX else p.words(t)
+        # First every check that does not depend on another write, then the places
+        # with a check of their own, and the plain writes last. A failing call should
+        # pay for as little as possible, so a check of loaded values comes before a load.
+        seen, checked = set(), {}
+        for plan in plans:
+            table, keys, cond, us, now = plan
+            debits = [u.amount for u in us if u.kind == "sub"]
+            if debits and (now is not None or table not in seen):
+                owed = ZERO
+                for x in debits:
+                    owed = add(owed, x)
+                covered = compare("le", owed, self.current(p, st, table, keys, now))
+                if all(x in p.done for t in (cond or ONE, covered) for x in subterms(t).values() if x.op == "read"):
+                    p.demand(covered if cond is None else ite(cond, covered, ONE))
+                    checked[id(plan)] = covered
+            seen.add(table)
+        seen = set()
         for table, keys, cond, us, now in plans:
+            if cond is None and (now is not None or table not in seen):
+                self.total(p, st, table, keys, us, now)
+            seen.add(table)
+        risky = {table for table, _, cond, us, _ in plans if cond is not None and (
+            bound_of(self.tables[table]["value"]) is not None or any(u.kind == "sub" for u in us))}
+        risky -= {plan[0] for plan in plans if id(plan) in checked and bound_of(self.tables[plan[0]]["value"]) is None}
+        plans.sort(key=lambda plan: plan[0] not in risky)
+        for _, args, _ in st.logs:
+            for t in args:
+                p.one(t)
+        for plan in plans:
+            table, keys, cond, us, now = plan
             q = p if cond is None else Path(self, p)
             if cond is not None:
                 q.assume(cond)
-            cur = self.current(q, st, table, keys, now)
-            debits = [u for u in us if u.kind == "sub"]
-            total = cur
-            if debits:
-                owed = ZERO
-                for u in debits:
-                    owed = add(owed, u.amount)
-                self.oblige(q, [("need", compare("le", owed, cur))])
-                total = sub(cur, owed)
-            for u in us:
-                if u.kind == "set":
-                    total = u.amount
-                elif u.kind == "add":
-                    total = add(total, u.amount)
-            self.range(q, table, total)
-            self.store(q, table, keys, total)
+            if id(plan) in checked:
+                q.assume(checked[id(plan)])
+            self.store(q, table, keys, self.total(q, st, table, keys, us, now))
             if cond is not None:
                 p.out.append(Node("if", (), (p.truth(cond),), line=p.line, blocks=(q.out + [Node("yield")], [Node("yield")])))
             p.versions[table] = self.version()
         st.updates = []
+        self.flush(p, st)
+
+    def total(self, p, st, table, keys, us, now):
+        """The new value of a place. Fails if a debit is not covered or the value does not fit."""
+        cur = self.current(p, st, table, keys, now)
+        total, owed = cur, ZERO
+        for u in us:
+            if u.kind == "sub":
+                owed = add(owed, u.amount)
+        if owed is not ZERO:
+            self.oblige(p, [("need", compare("le", owed, cur))])
+            total = sub(cur, owed)
+        for u in us:
+            if u.kind == "set":
+                total = u.amount
+            elif u.kind == "add":
+                total = add(total, u.amount)
+        self.range(p, table, total)
+        return total
 
     @staticmethod
     def exclusive(p, a, b):

@@ -262,11 +262,13 @@ def sample (p : Problem) (seed : Nat) : Option Env := Id.run do
     let fixed := match p.sources[i]! with | .free => false | _ => true
     -- The places where a condition changes are often the only values that satisfy all of them.
     g := next g
-    let edges := if fixed || p.tests[k]!.isEmpty || g % 3 = 0 then #[] else p.tests[k]!.flatMap fun c =>
+    -- One run in three takes the greatest values that fit, one the least, one mixes.
+    let edges := if fixed || p.tests[k]!.isEmpty || seed % 3 = 2 && g % 3 = 0 then #[] else p.tests[k]!.flatMap fun c =>
       match boundary fun z => c.run (ρ.set! i z) with
       | some z => #[z+1,z]
       | none => #[]
-    let turn := (g >>> 9) % 64
+    let edges := if seed % 3 = 0 then edges.qsort (· > ·) else if seed % 3 = 1 then edges.qsort (· < ·) else edges
+    let turn := if seed % 3 = 2 then (g >>> 9) % 64 else 0
     for attempt in [0:if fixed then 1 else 24] do
       g := next g
       let v := if fixed then p.sources[i]!.pick ρ

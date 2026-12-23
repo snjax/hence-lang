@@ -12,13 +12,18 @@ These files parse and pass the tests below. None of them is compiled or proved y
 is valid only together with the constants that a token declares.
 
 ```
-lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts Hence.Core.Spec.Replay
+lake build Hence.Core.Spec.Export Hence.Core.Spec.Remaining
 lake env lean --run scripts/core_spec.lean --reverts examples/core/Exchange.hence
 python3 tests/core/spec/compare_stable.py   # exact curve against the old integer arithmetic
 python3 tests/core/spec/test_pools.py       # random scenarios of all four contracts
 python3 tests/core/spec/test_migrate.py     # converted sources of the older engines
 python3 tests/core/spec/test_replay.py      # the runs of these scenarios against the Lean semantics
 ```
+
+`--reverts` lists every reason a call can fail. It leaves out reasons that a state with valid
+invariants excludes, if every number of the state fits into one word: a certified contract has only
+such states. The list is proved complete in `Hence/Core/Spec/Remaining.lean`. It is not minimal, so a
+condition in it may still be impossible.
 
 The tests use a Python interpreter of the exported specification and a hand port of the old
 arithmetic. The port is not derived from deployed bytecode. The interpreter is not derived from the
