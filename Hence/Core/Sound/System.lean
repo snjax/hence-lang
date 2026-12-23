@@ -48,12 +48,15 @@ structure Package.Endowed (P : Package) (init : Bytes) (need : Nat) (kids : List
   creation : P.creationPrice init + need + births kids P.spec.creation.body ≤ P.block
   methods : ∀ m ∈ P.spec.methods,
     Package.callPrice m + (P.gas.lookup m.canonical).getD 0 + births kids m.body ≤ P.block
+  receive : ∀ m ∈ P.spec.receive.toList, 21000 + P.bare + births kids m.body ≤ P.block
 
 instance (P : Package) (init : Bytes) (need : Nat) (kids : List Child) :
     Decidable (P.Endowed init need kids) :=
   decidable_of_iff (P.creationPrice init + need + Package.births kids P.spec.creation.body ≤ P.block ∧
-    ∀ m ∈ P.spec.methods, Package.callPrice m + (P.gas.lookup m.canonical).getD 0 +
-      Package.births kids m.body ≤ P.block) ⟨fun ⟨a,b⟩ => ⟨a,b⟩,fun ⟨a,b⟩ => ⟨a,b⟩⟩
+    (∀ m ∈ P.spec.methods, Package.callPrice m + (P.gas.lookup m.canonical).getD 0 +
+      Package.births kids m.body ≤ P.block) ∧
+    ∀ m ∈ P.spec.receive.toList, 21000 + P.bare + Package.births kids m.body ≤ P.block)
+    ⟨fun ⟨a,b,c⟩ => ⟨a,b,c⟩,fun ⟨a,b,c⟩ => ⟨a,b,c⟩⟩
 
 /-- The widest storage records decide how many hashes may collide. -/
 def Package.width (P : Package) : List Child → Nat
