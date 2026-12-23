@@ -83,7 +83,7 @@ structure Package.Runtime (P : Package) : Prop where
   size : P.runtime.length < modulus
   explored : ∀ w ∈ Exec.ways P.spec, ∃ n ls,
     Exec.exec (Exec.Code.ofBytes P.runtime) n (w.route P.spec).start = .ok ls ∧
-    (∀ l ∈ ls, l.plain = true) ∧ (∀ l ∈ ls, l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Good P
+    (∀ l ∈ ls, l.plain = true) ∧ (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Good P
 
 variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {a : Address} {j : State}
   {f : World.Frame} {s : Spec.State}

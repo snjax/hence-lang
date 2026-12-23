@@ -40,17 +40,24 @@ def Leaf.Fulfills (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : 
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0)) (P.cells r.state)
 
-structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop where
+/-- The storage at entry represents the tables `s`, which may be invalid. -/
+structure Leaf.Placed (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop where
   wf : σ.WF
-  valid : Spec.Valid P.spec s
   path : l.state.holds σ
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
   safe : ¬ Storage.Collides H P.layout.fieldBits σ.asked
   stands : P.Stands σ.asked σ.frame.owner σ.base s
   tick : P.Ticks σ.base.ledger.state.timestamp.val
 
+structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop extends
+    l.Placed P σ s where
+  valid : Spec.Valid P.spec s
+
 def Leaf.Good (P : Package) (l : Leaf) : Prop :=
   ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → l.Fulfills P σ s
+
+/-- No call ever takes this path. -/
+def Leaf.Void (l : Leaf) : Prop := ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → False
 
 /-- Nothing but the leaf's writes and logs happened. -/
 def Leaf.plain (l : Leaf) : Bool := l.state.epoch = 0 && l.state.outer = 0 && l.state.twrites.isEmpty
@@ -98,7 +105,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
     (route : ∀ x ∈ r, x.holds (entryVal asked j f))
     (good : ∀ l ∈ ls, l.Good P) (plain : ∀ l ∈ ls, l.plain = true)
-    (bound : ∀ l ∈ ls, l.state.need ≤ P.claim f.data) :
+    (bound : ∀ l ∈ ls, l.Void ∨ l.state.need ≤ P.claim f.data) :
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t := by
   have wf := entry_wf (f := f) ready phys size
   have native : World.Calls.precompile f.codeAt = false := by rw [phys.code]; exact phys.native
@@ -115,11 +122,12 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
   simp only [Leaf.plain,Bool.and_eq_true,decide_eq_true_eq,List.isEmpty_iff] at shape
   obtain ⟨⟨ep,out⟩,tw⟩ := shape
   have assume (x : ∀ b ∈ l.state.asks, b.bytes σ ∈ σ.asked) : l.Assumes P σ s :=
-    ⟨wf',ready.valid,holds,x,by rw [asks]; exact safe,
-     by rw [asks,frame,base,phys.owner]; exact ready.stands,by rw [base]; exact ready.tick⟩
+    ⟨⟨wf',holds,x,by rw [asks]; exact safe,
+     by rw [asks,frame,base,phys.owner]; exact ready.stands,by rw [base]; exact ready.tick⟩,ready.valid⟩
   cases ends with
   | short o low =>
-    exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low) (bound l mem)) rfl,ready⟩
+    exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low)
+      ((bound l mem).resolve_left fun v => v σ wf' holds)) rfl,ready⟩
   | fault q at_ kind o =>
     have g := good l mem σ s (assume at_.links.asks)
     simp only [Leaf.Fulfills,kind,frame] at g

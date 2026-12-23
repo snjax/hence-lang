@@ -53,7 +53,7 @@ theorem run : package.Runtime where
       rcases List.mem_cons.mp m with rfl | m
       · decide
       rw [List.mem_singleton.mp m]; decide
-    refine ⟨fun l h => (shape l h).2.2.1,fun l h => (shape l h).2.2.2,fun l h => ?_⟩
+    refine ⟨fun l h => (shape l h).2.2.1,fun l h => .inr (shape l h).2.2.2,fun l h => ?_⟩
     obtain ⟨kind,data,_⟩ := shape l h
     intro _ σ s _
     unfold Leaf.Fulfills
@@ -122,7 +122,25 @@ theorem system : package.Assurance init 617 [child] :=
   Package.System.assurance
     { main := certificate
       names := rfl
-      each := fun _ m => by rw [List.mem_singleton.mp m]; exact ⟨certificate,isolated⟩ }
+      each := fun _ m => by rw [List.mem_singleton.mp m]; exact ⟨certificate,isolated⟩
+      endowed := by decide }
+
+/-- One of two branches creates a contract, then both create another one. -/
+def twice : Spec.Method where
+  name := "twice"
+  body := .branch 0 (.lit 1) (.step 0 [] (.create "Closed" [] [] (.lit 0)) .stop) .stop
+    (.step 0 [] (.create "Closed" [] [] (.lit 0)) .stop)
+
+/-- 21000 for the transaction, 64 for the selector, 5000 for its own code and
+    two times 617 with the part that CREATE keeps back. -/
+example : let P := {package with spec := {spec with methods := [twice]}, gas := [("twice()",5000)]}
+    {P with block := 100000}.Endowed init 617 [child] ∧
+    (∀ m ∈ P.spec.methods, Package.callPrice m + 5000 + Package.births [child] m.body = 27316) := by
+  decide
+
+/-- One unit less than the creation of this contract itself needs. -/
+example : ¬ {package with block := 53794}.Endowed init 617 [child] ∧
+    {package with block := 53795}.Endowed init 617 [child] := by decide
 
 /-! ### What cannot be certified
 
