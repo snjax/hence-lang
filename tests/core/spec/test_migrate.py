@@ -9,7 +9,6 @@ import ast, json, random, re, subprocess, sys, tempfile
 from pathlib import Path
 from simulate import ROOT, Revert, World, load
 
-OUT = "examples/core/migrated"
 
 
 def run(*args):

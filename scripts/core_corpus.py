@@ -2,6 +2,7 @@
 """How many specifications does the Core engine prove without any help?
 
 Each source is parsed, compiled by the stock backend and given to `core_runtime`.
+An example of an older engine that was converted for Core counts in its new form.
 Nothing here is specific to a contract. This is the measure of generality, not a
 release check: untrusted/core_suite.py decides about milestones.
 
@@ -20,8 +21,9 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 from backend.core import codegen, stock
+from core_migrate import current
 
 CORPUS = [ROOT/"examples/fixed/Token.hence", *sorted((ROOT/"examples/auto").glob("*.hence"))]
 PLACE = "({}, ⟨{}, {}⟩)"
@@ -112,7 +114,7 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         counts = {}
         with ThreadPoolExecutor(args.jobs) as pool:
-            rows = pool.map(lambda p: attempt(p.resolve(), out, args.seconds), args.sources)
+            rows = pool.map(lambda p: attempt(current(p), out, args.seconds), args.sources)
             for path, (result, detail) in zip(args.sources, rows):
                 counts[result] = counts.get(result, 0) + 1
                 print(f"{path.stem:18} {result:9} {detail}", flush=True)
