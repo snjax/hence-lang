@@ -41,6 +41,13 @@ private def admit (decl : Declaration) (compile := false) : MetaM Unit := do
     withOptions (Elab.async.set · false) <| if compile then addAndCompile decl else addDecl decl
   catch e => setEnv env; throw e
 
+/-- Adds a declaration of another thread. Code does not move with it, and the audit runs the statements
+about these definitions once more, so they are compiled again. -/
+private def adopt (decl : Declaration) : MetaM Unit := do
+  if decl matches .defnDecl _ then
+    try admit (compile := true) decl catch _ => admit decl
+  else admit decl
+
 def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let type ← instantiateMVars type
   let value ← instantiateMVars value
@@ -513,7 +520,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
         | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
         | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
         | _ => pure ()
-        admit d
+        adopt d
       let some (leaf,table,glimpse) := found[i]? | throwError "a path was dropped"
       let table := if out.void then .const ``Exec.Basis.void [] else match table,glimpse with
         | some t, _ => basis t
@@ -597,7 +604,7 @@ private def Session.common (s : Session) (code : Exec.Code) (walked : Array (Exc
       | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
       | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
       | _ => pure ()
-      admit d
+      adopt d
     let some (leaf,uses) := used[i]? | throwError "a condition was dropped"
     let name := s.root ++ Name.mkSimple s!"shared_{i}"
     lists.modify (·.push {leaf, name, uses, proved := !out.void, first := ← IO.mkRef none})

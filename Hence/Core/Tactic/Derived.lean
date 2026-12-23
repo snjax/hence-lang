@@ -8,6 +8,32 @@ before anything is multiplied.
 namespace Hence.Core.Tactic
 open Lean Meta
 
+/-- A share of `c` is at most `c`: the dividend is `c` times something that is not above the divisor. -/
+theorem quotient_factor {a b c r : Nat} (e : a = c*r) (h : r ≤ b) : a/b ≤ c := by
+  rcases Nat.eq_zero_or_pos b with z | pos
+  · rw [z,Nat.div_zero]; exact Nat.zero_le c
+  · exact Nat.div_le_of_le_mul (by rw [e,Nat.mul_comm b c]; exact Nat.mul_le_mul_left c h)
+
+/-- A proper share is smaller. -/
+theorem quotient_below {a b c r : Nat} (e : a = c*r) (h : r+1 ≤ b) (pos : 1 ≤ c) : a/b+1 ≤ c :=
+  Nat.div_lt_of_lt_mul (by rw [e,Nat.mul_comm b c]; exact Nat.mul_lt_mul_of_pos_left h pos)
+
+private theorem dividend_le {a b c r : Nat} (e : a = c*r) (h : r ≤ b) : a ≤ c*b := e ▸ Nat.mul_le_mul_left c h
+
+/-- A share that is rounded up is not larger either. Code rounds up in three ways. -/
+theorem quotient_up {a b c r t : Nat} (e : a = c*r) (h : r ≤ b) (small : t+1 ≤ b) : (a+t)/b ≤ c :=
+  Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (by
+    have := dividend_le e h; rw [Nat.mul_comm b,Nat.succ_mul]; omega))
+theorem quotient_up' {a b c r t : Nat} (e : a = c*r) (h : r ≤ b) (small : t+1 ≤ b) : (t+a)/b ≤ c :=
+  Nat.add_comm a t ▸ quotient_up e h small
+theorem quotient_less {a b c r : Nat} (e : a = c*r) (h : r ≤ b) (pos : 1 ≤ a) : (a-1)/b+1 ≤ c :=
+  Nat.div_lt_of_lt_mul (by have := dividend_le e h; rw [Nat.mul_comm b]; omega)
+theorem quotient_rest {a b c r : Nat} (e : a = c*r) (h : r ≤ b) (rest : 1 ≤ a%b) : a/b+1 ≤ c := by
+  have le := quotient_factor e h
+  refine Nat.lt_of_le_of_ne le fun same => ?_
+  have := dividend_le e h; have := Nat.div_add_mod a b
+  rw [same,Nat.mul_comm b] at this; omega
+
 /-- `a ≤ b` from the table, or else from all facts. Concrete values rule out most false questions. -/
 def derivedLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
@@ -17,6 +43,159 @@ def derivedLe (a b : Expr) : M (Option Expr) := do
   let r ← linear goal
   modify fun s => {s with asked := s.asked.insert goal r}
   return r
+
+/-- Common factors of all monomials of `a`, each with the rest of `a`: every single one, all but one, and
+all of them. So a share `997*(s*y)/d` is found as a share of `y`, however the product was written. If the
+dividend has more of a monomial than `d`, a part of the number goes to the factor too: `15*a*y/(3*a+b)`
+is a share of `5*y`. -/
+def commonFactors (a d : Expr) : M (Array (Expr × Expr)) := do
+  let ((r,t),as) ← (do return (← Mono.reify a,← Mono.reify d) : Mono.R _).run (← get).atoms
+  modify ({· with atoms := as})
+  let (p,t) := (r.norm,t.norm)
+  let some (_,first) := p.head? | return #[]
+  -- With multiplicity, so that `x*x*y` has the factor `x*x` too.
+  let all := p.foldl (fun l (_,m) => (l.foldl (fun (out,m) i =>
+    if m.contains i then (out ++ [i],m.erase i) else (out,m)) ([],m)).1) first
+  let single := all.eraseDups
+  let sets := (single.map ([·]) ++ single.map (all.erase ·) ++ [all]).filter (!·.isEmpty) |>.eraseDups
+  let number := p.foldl (fun g (k,_) => Nat.gcd g k) 0
+  let mut out := #[]
+  for c in sets do
+    let rest := p.map fun (k,m) => (k,c.foldl List.erase m)
+    -- The least number that brings every monomial of the rest below the same one of the divisor.
+    let k := rest.foldl (fun k (n,m) => match t.find? (·.2 == m) with
+      | some (q,_) => max k ((n+q-1)/q)
+      | none => k) 1
+    let k := if number % k == 0 then k else 1
+    let f := Mono.monomial as c
+    out := out.push (if k == 1 then f else mkNatMul (mkNatLit k) f,Mono.build as (rest.map fun (n,m) => (n/k,m)))
+  return out
+
+/-- The factors of the dividend that a quotient does not exceed, each with the proof. -/
+def quotientFactors (a b : Expr) : M (Array (Expr × Expr)) := do
+  let mut out := #[]
+  for (c,r) in ← commonFactors a b do
+    let some h ← derivedLe r b | continue
+    let some e ← Mono.equal? a (mkNatMul c r) | continue
+    out := out.push (c,mkAppN (mkConst ``quotient_factor) #[a,b,c,r,e,h])
+  return out
+
+/-- `u ≤ b` for a quotient `u`, or for `u+1`, if the quotient is a share of something not above `b`. -/
+def shareLe (u b : Expr) : M (Option Expr) := do
+  let one := mkNatLit 1
+  let next (e : Expr) := (bin? e ``HAdd.hAdd).bind fun (q,k) => if lit? k == some 1 then some q else none
+  let (q,strict) := match next u with | some q => (q,true) | none => (u,false)
+  let some (A,d) := bin? q ``HDiv.hDiv | return none
+  let C (n : Name) (as : Array Expr) := mkAppN (mkConst n) as
+  -- `v ≤ b` from `v ≤ c+more`. The dividend `a` is the one without its rounding, `need` is what the
+  -- rounding asks for, and the rule takes the factor, the rest and the proofs.
+  let share (v a more : Expr) (need : M (Option Expr)) (rule : Expr → Expr → Expr → Expr → Expr → Expr) := do
+    for (c,r) in ← commonFactors a d do
+      -- The linear solver knows a share of a single unknown.
+      if (lit? r).isSome then continue
+      let c' := if lit? more == some 0 then c else mkNatAdd c more
+      let some top ← derivedLe c' b | continue
+      let some h ← derivedLe r d | continue
+      let some m ← need | return none
+      let some e ← Mono.equal? a (mkNatMul c r) | continue
+      return some (C ``Nat.le_trans #[v,c',b,rule c r e h m,top])
+    return none
+  let zero := mkNatLit 0
+  let free : M (Option Expr) := return some one
+  if strict then
+    if let some (a,k) := bin? A ``HSub.hSub then
+      if lit? k == some 1 then
+        return ← share u a zero (derivedLe one a) fun c r e h m => C ``quotient_less #[a,d,c,r,e,h,m]
+    -- The bound has room for one more, the share is a proper one, or something was rounded off.
+    if let some p ← share u A one free fun c r e h _ =>
+        C ``Nat.succ_le_succ #[q,c,C ``quotient_factor #[A,d,c,r,e,h]] then return some p
+    for (c,r) in ← commonFactors A d do
+      if (lit? r).isSome then continue
+      let some top ← derivedLe c b | continue
+      let some pos ← derivedLe one c | continue
+      let some h ← derivedLe (mkNatAdd r one) d | continue
+      let some e ← Mono.equal? A (mkNatMul c r) | continue
+      return some (C ``Nat.le_trans #[u,c,b,C ``quotient_below #[A,d,c,r,e,h,pos],top])
+    return ← share u A zero (derivedLe one (mkNatMod A d)) fun c r e h m => C ``quotient_rest #[A,d,c,r,e,h,m]
+  if let some p ← share u A zero free fun c r e h _ => C ``quotient_factor #[A,d,c,r,e,h] then return some p
+  let some (x,y) := bin? A ``HAdd.hAdd | return none
+  if let some p ← share u x zero (derivedLe (mkNatAdd y one) d) fun c r e h m =>
+      C ``quotient_up #[x,d,c,r,y,e,h,m] then return some p
+  share u y zero (derivedLe (mkNatAdd x one) d) fun c r e h m => C ``quotient_up' #[y,d,c,r,x,e,h,m]
+
+/-- Quotients by one divisor compare like their dividends. For numbers the linear solver knows it. -/
+def quotientOrder (quotients : Array Expr) (limit : Nat := 12) : M (Array Expr) := do
+  let mut out := #[]
+  let mut asked := 0
+  for i in [0:quotients.size] do
+    for j in [0:quotients.size] do
+      let (some (a,d),some (b,e)) := (bin? quotients[i]! ``HDiv.hDiv,bin? quotients[j]! ``HDiv.hDiv) | continue
+      if i == j || d != e || (lit? d).isSome then continue
+      if asked ≥ limit then return out
+      asked := asked+1
+      let goal := mkNatLE a b
+      let h ← match ← derivedLe a b with
+        | some h => pure (some h)
+        | none => if ← falsified goal then pure none else do
+          let more ← saturate goal
+          if more.isEmpty then pure none else linear goal more
+      if let some h := h then out := out.push (mkAppN (mkConst ``Nat.div_le_div_right) #[a,b,d,h])
+  return out
+
+theorem product_bounded {a b c r K : Nat} (e : a = c*r) (h : c ≤ K) (le : K*r ≤ b) : a ≤ b :=
+  e ▸ Nat.le_trans (Nat.mul_le_mul_right r h) le
+theorem product_below {a b c r K : Nat} (e : a = c*r) (h : c ≤ K) (le : K*r+1 ≤ b) : a+1 ≤ b :=
+  e ▸ Nat.le_trans (Nat.succ_le_succ (Nat.mul_le_mul_right r h)) le
+
+/-- `u ≤ b` or `u+1 ≤ b` for a product `u`, with the greatest value of one factor in its place. What remains
+is linear if the product has two factors: `n*y < 2^256*(n+m)` for a word `y` follows from
+`(2^256-1)*n < 2^256*(n+m)`. -/
+def boundedLe (u b : Expr) : M (Option Expr) := do
+  let one := mkNatLit 1
+  let (a,strict) := match bin? u ``HAdd.hAdd with
+    | some (a,k) => if lit? k == some 1 then (a,true) else (u,false)
+    | none => (u,false)
+  if (bin? a ``HMul.hMul).isNone || (lit? b).isSome then return none
+  for (c,r) in ← commonFactors a one do
+    if (lit? r).isSome then continue
+    let some (K,h) ← hi c | continue
+    let K := mkNatLit K
+    let most := mkNatMul K r
+    let some le ← derivedLe (if strict then mkNatAdd most one else most) b | continue
+    let some e ← Mono.equal? a (mkNatMul c r) | continue
+    return some (mkAppN (mkConst (if strict then ``product_below else ``product_bounded)) #[a,b,c,r,K,e,h,le])
+  return none
+
+theorem excess_right (x K N : Nat) : (x+K)%N = (x + K%N)%N := (Nat.add_mod_mod ..).symm
+theorem excess_left (x K N : Nat) : (K+x)%N = (K%N + x)%N := (Nat.mod_add_mod ..).symm
+
+/-- `(x+K)%N` for a number `K` that is not below `N`. A difference `(x+N-b)%N` becomes such a sum once its
+borrow `b` is zero. The answer is the smaller sum under the same remainder. -/
+def excess? (x m : Expr) (N : Nat) : M (Option (Expr × Expr)) := do
+  let some (a,b) := bin? x ``HAdd.hAdd | return none
+  for (y,k,rule) in [(a,b,``excess_right),(b,a,``excess_left)] do
+    let some K := lit? k | continue
+    if K < N then continue
+    let rest := mkNatLit (K%N)
+    let sum := if K%N == 0 then y else if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
+    -- For `K%N = 0` the kernel computes `y+0` and `0+y`.
+    let zero ← if K%N != 0 || rule == ``excess_right then pure none else
+      pure (some (mkApp (mkConst ``Nat.zero_add) y))
+    let to := if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
+    let mut pf ← mkExpectedTypeHint (mkAppN (mkConst rule) #[y,k,m]) (mkNatEq (mkNatMod x m) (mkNatMod to m))
+    if let some z := zero then
+      let F := .lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default
+      pf ← mkEqTrans pf (← mkExpectedTypeHint (← mkCongrArg F z) (mkNatEq (mkNatMod to m) (mkNatMod y m)))
+    return some (sum,← mkExpectedTypeHint pf (mkNatEq (mkNatMod x m) (mkNatMod sum m)))
+  return none
+
+/-- `x < d` for a divisor that is no number. The quotient is zero then. Only cheap rules are tried, because
+every quotient asks. -/
+def belowDivisor (x d : Expr) : M (Option Expr) := do
+  let next := mkNatAdd x (mkNatLit 1)
+  match ← derivedLe next d with
+  | some p => return some p
+  | none => boundedLe next d
 
 /-- Comparisons between a factor on the left and a factor on the right of the same inequality of
 products: from `n*a ≤ v*b` and `v < n` follows something about `a` and `b`. The answer is the table

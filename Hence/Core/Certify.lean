@@ -372,6 +372,10 @@ elab "core_report " name:ident : command => liftTermElabM do
           (if gives title then P.spec.methods.flatMap (·.refused) else [])).eraseDups).map fun (kind,condition,line) =>
         Json.mkObj [("kind",kind),("condition",condition),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
+  -- the theorem has the limits of every package, so the report states the lowest clock and the largest block
+  let packages := P :: others.map (·.2.package) ++ (pair.map (·.mover)).toList
+  let clock := packages.filterMap (·.clock) |>.min?
+  let block := packages.foldl (fun n Q => max n Q.block) 0
   let build :: rows := P.remaining skip | throwError "no entries"
   let q := "(hashes + gas/30)"
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
@@ -393,7 +397,7 @@ elab "core_report " name:ident : command => liftTermElabM do
     | _,_ => pure .null
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
-    ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",P.block),
+    ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
     ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map sampleJson).getD .null),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
       if bare then entry "receive()" P.bare m.body rs
@@ -402,7 +406,7 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
-    ("clock",P.clock.map toJson |>.getD .null),
+    ("clock",clock.map toJson |>.getD .null),
     ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number),
       ("trust",s!"{B.gate.who.print P.spec [] 0} is trusted with the whole contract: it can install any code, and nothing is claimed about the contract after that")]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),

@@ -279,12 +279,12 @@ def package : Package := {record(fields)}
 """, loops
 
 
-def succession(main, old, limit, first):
+def succession(main, old, limit, first, clock):
     """The Lean file for a version with `upgrade from` and the version that it replaces."""
     move = main.hints["move"]
     price = next(m["gas"]["max"] for m in main.hints["methods"] if m["signature"] == move["method"])
     mover = {"spec": "move", "runtime": "runtime", **storage(move), "gas": rows([f"({quote(move['method'])}, {number(price)})"]),
-             "idle": "0", "block": str(limit)}
+             "idle": "0", "block": str(limit)}  # an upgrade cannot depend on the time
     # The new tables with keys have places from the start. The proof shows that they are empty.
     layout, places = old.hints["layout"], dict(old.hints["places"])
     entries = list(layout["entries"])
@@ -301,12 +301,12 @@ open Hence Hence.Core
 namespace Before
 {texts[0]}end Before
 
-{texts[1]}{data(main, limit, None, {}, {})[0]}core_move move := version
+{texts[1]}{data(main, limit, clock, {}, {})[0]}core_move move := version
 
 def mover : Package := {record(mover)}
 
 namespace Before
-{data(old, limit, None, {}, {}, wide)[0]}end Before
+{data(old, limit, clock, {}, {}, wide)[0]}end Before
 
 core_succession verified : source version package creation move mover from
   Before.source Before.version Before.package Before.code Before.creation{trying(main)}{trying(old) if 'example' in main.hints else ''}
@@ -332,7 +332,7 @@ def certificate(main, others, limit, first, clock=None, alone=False):
     specifications come first, since any contract may rely on any other. With `alone` the file has no
     theorem about the family and only proves what `main` contributes to it."""
     if main.replaces:
-        return succession(main, others[0], limit, first)
+        return succession(main, others[0], limit, first, clock)
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
     specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
     initcode = {part.name: part.creation for part in (main, *others)}
@@ -626,8 +626,6 @@ def verify(source, package, limit, callees=(), first=False, clock=None):
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
         raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
-    if clock and (main.replaces or any(part.version for part in family.values())):
-        raise Rejected("unsupported", "the theorem about upgrades has no limit for the block time yet, so it cannot be used with --clock")
     found = check(main, others, limit, first, clock)
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]

@@ -17,7 +17,7 @@ import sys
 
 action, source, package = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
 image = lambda name: sha256(bytes.fromhex((package / (name + ".hex")).read_text())).hexdigest()
-entry = lambda name, gas: dict(signature=name, gas=gas, calls={calls}, reverts=[])
+entry = lambda name, gas: dict(signature=name, gas=gas, calls={calls}, reverts=[], example=None)
 if {reject}:
     print(json.dumps(dict(status="rejected", reason="condition", open=[])))
     raise SystemExit(3)
@@ -25,7 +25,8 @@ print(json.dumps(dict(schema="hence.core.report.v1", status="verified", theorem=
     sourceSha256=sha256(source.read_bytes()).hexdigest(), creationSha256=image("creation"),
     runtimeSha256=image("runtime"), blockGasLimit=2**24, constructor=entry("constructor", 1_000_000),
     methods=[entry("available()", 5_000), entry("allocate(uint256,uint256)", {gas})],
-    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[], tactics="interpreted")))
+    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[], tactics="interpreted",
+    histories="foreign code at any point", creations="every creation", example=dict(arguments=[], value=0, time=0))))
 '''
 
 
