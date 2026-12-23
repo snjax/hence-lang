@@ -42,7 +42,7 @@ The last line of stdout is a JSON object. A verified package reports
                "trust": TEXT, "example": as below, with "creator": N and "sender": A} or null,
    "constructor": ENTRY, "creations": TEXT,
    "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N},
-   "methods": [ENTRY with "example": CALL or null, ...],
+   "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
@@ -619,6 +619,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
         need(kinds <= KINDS, f"{name} has an unknown kind of revert")
         need(all(r["condition"] for r in row["reverts"]), f"{name} has a revert without a condition")
         need(name == "constructor" or "example" in row, f"the report does not say whether a call of {name} is known to succeed")
+    need(bool(report.get("uncalled")) == bool(uncalled(report)), "the report does not explain why the example of a call is missing")
     return found
 
 

@@ -599,6 +599,10 @@ LASTING = ("Deploy the new version yourself with the creation code of this packa
            "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
            "or replace itself, so under the rules of Cancun it stays in the two cases above.")
 
+UNCALLED = ("The search found no successful call of {}. This does not say that there is none: the search tries some arguments, senders and "
+            "answers of other contracts, and gives up after a while. But if the conditions of a method contradict each other, it always "
+            "fails, and the theorem says nothing else about it. So try a call yourself.")
+
 
 def verify(source, package, limit, callees=(), first=False, clock=None):
     main = member(source, package)
@@ -638,10 +642,12 @@ def verify(source, package, limit, callees=(), first=False, clock=None):
                   for part in family.values() for name in part.peers]
     if main.replaces:
         deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
+    missed = uncalled(found)
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS, "example": found["example"], "methods": found["methods"],
+            "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
@@ -759,9 +765,8 @@ def main():
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"core: {exc}", file=sys.stderr)
         return 1
-    if names := uncalled(report):
-        print(f"core: warning: no successful call of {', '.join(names)} was found. There may be one that the search misses. But if the "
-              "conditions of a method contradict each other, it always fails, and its certificate says nothing else.", file=sys.stderr, flush=True)
+    if report["uncalled"]:
+        print(f"core: warning: {report['uncalled']}", file=sys.stderr, flush=True)
     print(json.dumps(report, ensure_ascii=False))
     return 0
 
