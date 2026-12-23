@@ -241,6 +241,18 @@ def assume (rows : List (Nat × Decl)) (g : Globals) : M Globals := do
       (x,if x == type then {t with peer := t.peer.map fun (ms,trust) => (ms.map give,trust)} else t)}
   return g
 
+/-- Whether a division appears in a term or in a function that it calls. It would round. -/
+private def divides (g : Globals) : Nat → Term → Bool
+  | 0, _ => true
+  | n+1, t => match t with
+    | .bin op x y => op == "/" || divides g n x || divides g n y
+    | .app f xs => xs.any (divides g n) || (g.functions.lookup f).any fun (_,body) => divides g n body
+    | .ite c x y => divides g n c || divides g n x || divides g n y
+    | .at x y => divides g n x || divides g n y
+    | .vector xs | .tuple xs | .invoke _ _ xs => xs.any (divides g n)
+    | .not x | .field x _ | .over _ _ _ x => divides g n x
+    | .num _ | .address _ | .text _ | .name _ => false
+
 def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
   let closed (e : Expr) : M Expr :=
     if callerFree fuel e then pure e else throw "an invariant cannot depend on the caller or the time"
@@ -259,7 +271,10 @@ def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
     let some row := b.tables.find? (·.name == name) | throw "expected a table or Entity.field inside sum"
     unless row.value == .uint || (row.value matches .word _) do throw "only numbers have a sum"
     return [.sum name (← closed (← (← b.g.expr {} total).nat))]
-  | .grows x y => return [.grows (← closed (← (← b.g.expr {} x).nat)) (← closed (← (← b.g.expr {} y).nat))]
+  | .grows x y => do
+    if divides b.g fuel x || divides b.g fuel y then
+      throw "nondecreasing compares one exact fraction, but a division inside of it rounds. Write a * c / b for a / b * c, and a / (b * c) for a / b / c"
+    return [.grows (← closed (← (← b.g.expr {} x).nat)) (← closed (← (← b.g.expr {} y).nat))]
 
 private def slotOf (g : Globals) (s : Shape) : M Slot := do
   let (ty,wire) ← match s.kind with
@@ -367,7 +382,10 @@ private def creations (all : List Contract) (self : String) :
 /-- Everything that a contract declares, with its state and constants in scope. -/
 private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) × Built) := do
   let rows ← inherit all c
-  unique "name" (rows.flatMap fun (l,d) => (named d).map (l,·))
+  let names := rows.flatMap fun (l,d) => (named d).map (l,·)
+  unique "name" names
+  if let some (l,x) := names.find? (["sum","nondecreasing"].contains ·.2) then
+    throw s!"line {l}: {x} has its own meaning in an invariant, choose another name"
   unique "event" (rows.filterMap fun | (l,.event x _) => some (l,x) | _ => none)
   unique "error" (rows.filterMap fun | (l,.error x _) => some (l,x) | _ => none)
   unique "interface" (rows.filterMap fun | (l,.interface x _) => some (l,x) | _ => none)
