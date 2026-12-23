@@ -372,8 +372,11 @@ def clean(nodes):
 
 # Lowering to machine-level operations inside the structured form
 
-def lower(nodes, places, names):
-    """Replace logical storage and wide arithmetic by word operations."""
+EXACT = "$exact"        # the shared function for the long part of a division
+
+
+def lower(nodes, places, names, shared=False):
+    """Replace logical storage and wide arithmetic by word operations. `shared` divisions call EXACT."""
     out = []
 
     def op(name, *args, base="t"):
@@ -425,7 +428,7 @@ def lower(nodes, places, names):
             lo, mm = op("mul", a, b), op("mulmod", a, b, MAX)
             out.append(Node("sub", n.out, (op("sub", mm, lo), op("lt", mm, lo)), line=line))
         elif n.op == "muldiv":
-            out += muldiv(n, names)
+            out += muldiv(n, names, shared)
         elif n.op == "divwide":
             hi, lo, d = n.args
             # 2^256 mod d, then the remainder without ADDMOD.
@@ -433,10 +436,22 @@ def lower(nodes, places, names):
             m, l = op("mulmod", hi, radix, d), op("mod", lo, d)
             room = op("sub", d, m)
             r = op("sub", op("add", m, l), op("mul", d, op("ge", l, room)))
-            out += exact(n.out[0], hi, lo, d, r, names, line)
+            out += divide(n.out[0], hi, lo, d, r, names, line, shared)
         else:
-            out.append(replace(n, blocks=tuple(lower(b, places, names) for b in n.blocks)))
+            out.append(replace(n, blocks=tuple(lower(b, places, names, shared) for b in n.blocks)))
     return out
+
+
+def divisions(nodes):
+    """How many long divisions by an unknown number a body contains."""
+    return sum((n.op in ("divwide", "muldiv") and not isinstance(n.args[-1], int)) + sum(map(divisions, n.blocks))
+               for n in nodes)
+
+
+def divide(result, hi, lo, d, r, names, line, shared):
+    if not shared or isinstance(d, int):
+        return exact(result, hi, lo, d, r, names, line)
+    return [Node("invoke", (result,), (hi, lo, d, r), {"function": EXACT, "pure": True, "writes": set()}, line=line)]
 
 
 def exact(result, hi, lo, d, r, names, line):
@@ -461,7 +476,7 @@ def exact(result, hi, lo, d, r, names, line):
     return out
 
 
-def muldiv(n, names):
+def muldiv(n, names, shared=False):
     """floor(a*b/d) when the quotient fits a word and d is positive."""
     a, b, d = n.args
     line = n.line
@@ -470,7 +485,7 @@ def muldiv(n, names):
            Node("sub", (s,), (mm, lo), line=line), Node("lt", (c,), (mm, lo), line=line),
            Node("sub", (hi,), (s, c), line=line)]
     r, wide, short = names("m"), names("m"), names("m")
-    full = [Node("mulmod", (r,), (a, b, d), line=line)] + exact(wide, hi, lo, d, r, names, line)
+    full = [Node("mulmod", (r,), (a, b, d), line=line)] + divide(wide, hi, lo, d, r, names, line, shared)
     out.append(Node("if", n.out, (hi,), blocks=(
         full + [Node("yield", args=(wide,), line=line)],
         [Node("div", (short,), (lo, d), line=line), Node("yield", args=(short,), line=line)]), line=line))

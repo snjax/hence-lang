@@ -215,7 +215,7 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
     for name, r in shares.items():
         # The caller pushes the return address on top of the arguments.
         out["functions"].append({"name": name, "entry": marks[f"{name}/entry"], "stack": ["$ret", *r.params[1:]],
-                                 "results": program.functions[name].results, "memory": r.g.top})
+                                 "results": r.g.method.results, "memory": r.g.top})
     if program.receive:
         r = routines["receive"]
         out["receive"] = {"entry": marks[r.label(r.g.entry)], "line": program.receive.line, "gas": bounds["receive"]}

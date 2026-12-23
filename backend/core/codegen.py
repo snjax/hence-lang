@@ -247,7 +247,7 @@ def spill(graph, spilled):
 def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
     nodes = opt.inline(program, method.body, names, shared=frames.keys())
     nodes = opt.simplify(nodes, names)
-    nodes = opt.simplify(opt.lower(nodes, places, names), names)
+    nodes = opt.simplify(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
     return Routine(graph, prefix, options, base)
 
@@ -276,6 +276,13 @@ def functions(program, places, names, options):
                 todo.append(g)
     wanted = {f for f, k in count.items() if k > 1 and program.functions[f].shared}
     routines, frames = {}, {}
+    bodies = [m.body for m in [*program.methods, *([program.receive] if program.receive else [])]]
+    if sum(map(opt.divisions, bodies + [program.functions[f].body for f in todo])) > 1:
+        params = "hi", "lo", "d", "r"
+        body = opt.exact("q", *params, names, 0) + [ir.Node("return", args=("q",))]
+        f = ir.Function(opt.EXACT, params, 1, body, shared=True)
+        routines[f.name] = compile_body(program, places, f, names, options, f.name, (RET, *params), False, frames)
+        frames[f.name] = routines[f.name].g.top
 
     def visit(name, path=()):
         if name in path:
