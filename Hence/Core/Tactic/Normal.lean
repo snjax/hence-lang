@@ -234,9 +234,18 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
         | some K => mkNatDiv W (L (K*M))
         | none => mkNatDiv V m
       | _, _ => mkNatDiv V m
+    let without (j : Nat) := total (#[V] ++ (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1))
     if let some j := S.findIdx? fun t => t == mkNatMul m q || t == mkNatMul q m then
-      let r := total (#[V] ++ (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1))
+      let r := without j
       if let some p ← omega? [] (mkNatEq e r) then return ← done r p
+    -- The high part may come from the same number in another order.
+    else for (t,j) in S.zipIdx do
+      let some (a,b) := bin? t ``HMul.hMul | continue
+      let some (W,k) := bin? (if a == m then b else a) ``HDiv.hDiv | continue
+      unless k == m && (a == m || b == m) do continue
+      let some h ← Mono.equal? W V | continue
+      let r := without j
+      if let some p ← omega? [h] (mkNatEq e r) then return ← done r p
   for i in [0:S.size] do
     let some (T,m) := bin? S[i]! ``HDiv.hDiv | continue
     let some M := lit? m | continue

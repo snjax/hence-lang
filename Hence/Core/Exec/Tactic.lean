@@ -231,6 +231,21 @@ theorem slice_word (x : Nat) : EVM.slice (write 32 x) 0 32 = write 32 x := by
   rwa [write_length] at this
 
 omit H in
+/-- Memory that the code never wrote, against one word of zeros and what follows it. -/
+theorem blank_eq {off n k m x : Nat} {r r' : Bytes} (size : n = k+m) (zero : x = 0)
+    (rest : EVM.slice [] 0 m ++ r = r') : EVM.slice [] off n ++ r = write k x ++ r' := by
+  have zeros : write k 0 = List.replicate k 0 := by
+    induction k generalizing n with
+    | zero => rfl
+    | succ k ih => rw [write,ih rfl,Nat.zero_div]; rfl
+  subst size zero rest
+  rw [slice_nil,slice_nil,zeros,← List.append_assoc,List.replicate_append_replicate]
+
+omit H in
+theorem blank_end {off : Nat} {r r' : Bytes} (rest : r = r') : EVM.slice [] off 0 ++ r = r' := by
+  rw [slice_nil]; exact rest
+
+omit H in
 /-- Fewer than four bytes cannot spell a selector that ends in a nonzero byte. -/
 theorem selector_short (d : Bytes) : d.length < 4 → (read 32 d >>> 224) % 256 = 0 := by
   intro h
@@ -818,6 +833,37 @@ private def flagged (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
       return ((← observing? (substCore g h (symm := true) (clearH := true))).map (·.2)).getD g
   return g
 
+/-- If `a` begins with memory that the code never wrote, takes the first word of `b` from it. That word has to
+be zero. -/
+private def blank? (g : MVarId) (a b : Expr) : TacticM (Option MVarId) := do
+  let nil := mkApp (.const ``List.nil [0]) (.const ``UInt8 [])
+  let split := fun (e : Expr) => if e.isAppOfArity ``HAppend.hAppend 6 then (e.getArg! 4,e.getArg! 5) else (e,nil)
+  let (first,r) := split a
+  unless first.isAppOfArity ``EVM.slice 3 && first.getArg! 0 == nil do return none
+  let some n := first.appArg!.nat? | return none
+  let whole ← mkAppM ``HAppend.hAppend #[first,r]
+  if n = 0 then
+    let rest ← mkFreshExprSyntheticOpaqueMVar (← mkEq r b)
+    g.assign (← mkExpectedTypeHint (mkAppN (.const ``Exec.blank_end []) #[first.getArg! 1,r,b,rest]) (← mkEq a b))
+    return some rest.mvarId!
+  let (word,r') := split b
+  unless word.isAppOfArity ``EVM.write 2 do return none
+  let some k := (word.getArg! 0).nat? | return none
+  unless k ≤ n && 0 < k do return none
+  let zero ← mkFreshExprSyntheticOpaqueMVar (← mkEq word.appArg! (mkNatLit 0))
+  let left ← mkAppM ``HAppend.hAppend #[← mkAppM ``EVM.slice #[nil,mkNatLit 0,mkNatLit (n-k)],r]
+  let rest ← mkFreshExprSyntheticOpaqueMVar (← mkEq left r')
+  let size ← mkExpectedTypeHint (← mkEqRefl (mkNatLit n)) (← mkEq (mkNatLit n) (mkNatAdd (mkNatLit k) (mkNatLit (n-k))))
+  let h := mkAppN (.const ``Exec.blank_eq []) #[first.getArg! 1,mkNatLit n,mkNatLit k,mkNatLit (n-k),word.appArg!,r,r',size,zero,rest]
+  -- without a further piece the end of a side is an empty list
+  let ends := fun (e : Expr) => if e.isAppOfArity ``HAppend.hAppend 6 then mkEqRefl e else do
+    mkEqSymm (← mkAppM ``List.append_nil #[e])
+  let h ← mkEqTrans (← ends a) (← mkEqTrans (← mkExpectedTypeHint h (← mkEq whole (← mkAppM ``HAppend.hAppend #[word,r'])))
+    (← mkEqSymm (← ends b)))
+  g.assign h
+  arith zero.mvarId!
+  return some rest.mvarId!
+
 /-- Both sides of an equation of bytes, logs or numbers, piece by piece. -/
 partial def same (g : MVarId) : TacticM Unit := g.withContext do
   let t ← instantiateMVars (← g.getType)
@@ -841,6 +887,7 @@ partial def same (g : MVarId) : TacticM Unit := g.withContext do
         let r ← g.rewrite t d.toExpr
         for g in ← compute (← g.replaceTargetEq r.eNew r.eqProof) do same g
         return
+  if let some g ← blank? g a b then return ← same g
   let heads := [(``List.cons,``Spec.cons_eq),(``Spec.Failure.error,``Exec.error_eq),(``HAppend.hAppend,``Spec.append_eq),
     (``EVM.Storage.Log.mk,``Spec.log_eq),(``EVM.write,``Spec.write_eq)]
   if let (.const f _,.const f' _) := (a.getAppFn,b.getAppFn) then
@@ -1509,6 +1556,30 @@ private partial def answerOf (e : Expr) : Option Nat :=
   | (``List.drop,#[_,_,b]) | (``EVM.read,#[_,b]) | (``List.length,#[_,b]) => answerOf b
   | _ => none
 
+/-- Writes each number of a finite type in one way. The type of an address has the bound `2^160` in one
+place and its value in another, and two names for one address would hide that they are equal. The
+simplifier evaluates the bound, so the value stays. -/
+private def oneSpelling (g : MVarId) (atoms : Array Expr) : MetaM (MVarId × Array Expr) := g.withContext do
+  let mut kept : Array Expr := #[]
+  let mut again : Array (Expr × Expr) := #[]
+  for e in atoms do
+    let mut d := e
+    if e.isAppOfArity ``Fin.val 2 then
+      if let some n ← evalNat (e.getArg! 0) then d := mkApp2 e.getAppFn (toExpr n) e.appArg!
+    if d != e then again := again.push (e,d)
+    unless kept.contains d do kept := kept.push d
+  if again.isEmpty then return (g,kept)
+  let write := fun (e : Expr) => e.replace fun x => (again.find? (·.1 == x)).map (·.2)
+  let mut g := g
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      let old ← instantiateMVars d.type
+      let new := write old
+      if new != old then g ← g.replaceLocalDeclDefEq d.fvarId new
+  let old ← instantiateMVars (← g.getType)
+  let new := write old
+  return (← if new == old then pure g else g.replaceTargetDefEq new,kept)
+
 /-- The method speaks of the balance. The code also compares the balance when it sends ether, and there
 what was paid is one more unknown that only makes the search longer. -/
 private def Known.funds (k : Known) : MetaM Bool := do
@@ -1529,6 +1600,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
     for d in ← getLCtx do
       unless d.isImplementationDetail do visit (← instantiateMVars d.type)
     hits.get
+  let (g,found) ← oneSpelling g found
   let mut places : Array (Nat × String) := #[]
   let mut offset := start
   for a in Spec.flat inputs do

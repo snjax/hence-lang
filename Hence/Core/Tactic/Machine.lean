@@ -172,7 +172,9 @@ def accept (f : Found) : M Bool := do
       unless ← g.isAssigned do
         -- The facts learned since the match are only in the present context.
         let m ← mkFreshExprSyntheticOpaqueMVar (← instantiateMVars (← g.getType))
-        if (← solve m.mvarId! 0).isSome then return false
+        if (← solve m.mvarId! 0).isSome then
+          trace[core.arith] "open condition of a sequence: {← g.getType}"
+          return false
         g.assign (← instantiateMVars m)
     return true
   trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
@@ -194,7 +196,10 @@ the tests without a product need comes before everything else: they bound the in
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
   let mut defs : FVarIdMap (Array FVarId × (Expr × Expr)) := {}
-  for (p,h) in hyps do
+  -- `v = 0` can be a test of `v`, which says nothing about how the code computes it
+  let isTest (p : Expr) := (eq? p).any fun (_,t) => (lit? t).isSome
+  let (tests,operations) := hyps.partition fun (p,_) => isTest p
+  for (p,h) in operations ++ tests do
     if let some (.fvar v,t) := eq? p then
       unless defs.contains v do defs := defs.insert v ((collectFVars {} t).fvarIds,(p,h))
   let rec visit (v : FVarId) (acc : FVarIdSet × Array (Expr × Expr)) : FVarIdSet × Array (Expr × Expr) := Id.run do
@@ -230,8 +235,9 @@ partial def isWord (words : FVarIdSet) (e : Expr) : Bool := Id.run do
   return false
 
 /-- Learns the hypotheses: every operation after those it uses, and every other fact as soon as its
-variables are defined, with those that have several cases last. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
-def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := do
+variables are defined, with those that have several cases last. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. `later` are
+statements that the caller reads afterwards, next to the goal. -/
+def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #[]) : M (Option MVarId) := do
   let operation (p : Expr) := match eq? p with
     | some (.fvar _,e) => (lit? e).isNone && !e.isFVar
     | _ => false
@@ -258,7 +264,8 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
   modify ({· with code := equations})
   let mut found : Array (Array Found) := #[]
   for (p,_) in hyps do found := found.push (← findSequences code p)
-  let mut last ← findSequences code (← instantiateMVars (← g.getType))
+  let ends := #[← instantiateMVars (← g.getType)] ++ later
+  let last ← ends.flatMapM fun e => findSequences code e
   for f in found.flatten ++ last do trace[core.arith] "sequence: {f.term} is {f.value}"
   -- A definition says nothing unless its variable is used. The steps of a sequence are used only
   -- where something besides the sequence reads them.
@@ -281,7 +288,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
     return v
   let short (fs : Array Found) (p : Expr) := p.replace fun e => (fs.find? (·.term == e)).map (·.value)
   let uses : ExprMap (Array Found) := (hyps.zip found).foldl (init := {}) fun m ((_,h),fs) => m.insert h fs
-  let mut todo := #[short last (← instantiateMVars (← g.getType))]
+  let mut todo := ends.map (short last)
   for (p,h) in hyps, fs in found do
     let own := match defines p h with
       | some v => fs.isEmpty || !inside.contains v

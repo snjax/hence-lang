@@ -437,6 +437,41 @@ example (j r0 r1 r2 y f min g c p : Nat) (hj : j ≤ 2) (h2 : ¬j = 2) (hy : y �
       else if ¬j = 0 then r1*10^12 - (y+1) else r0 - (y+1))
     (hc : c = g*f/10^10) (hp : p = (g-c) / if ¬j = 0 then 10^12 else 1) : ¬p < min := by core_arith
 
+open Lean Elab Tactic in
+/-- Whether the search has values that satisfy the facts, and can drop comparisons that are false for them. -/
+elab "has_models" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+  if ((← Refute.setup facts (mkConst ``False)).models 1 20).isEmpty then throwError "no model"
+
+-- A fact that mentions no number changes none.
+example (readOnly : Bool) (free : readOnly = false) (x y : Nat) (h : x < y) : True := by has_models; trivial
+-- One that does, and that cannot be evaluated, may exclude the values.
+/-- error: no model -/
+#guard_msgs in
+example (f : Nat → Bool) (x y : Nat) (free : f x = false) (h : x < y) : True := by has_models; trivial
+
+open Lean Elab Tactic in
+/-- How many values of an earlier goal satisfy the facts of this one. The first goal finds its own. -/
+elab "recalled" n:num : tactic => withMainContext do
+  let setup : TacticM Refute.Problem := do
+    let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+      if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+    Refute.setup facts (mkConst ``False)
+  let p ← setup
+  let found := (p.recall (← Undecided.known).samples).size
+  unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
+  discard <| Refute.samples p
+
+-- Values of one goal serve the next one, with a new number, but only if they satisfy its own facts.
+example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
+  recalled 0
+  constructor
+  · have ⟨z,hz⟩ : ∃ z, z = x+y := ⟨_,rfl⟩
+    recalled 1; trivial
+  · intro other
+    recalled 0; trivial
+
 -- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :
     w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
@@ -624,6 +659,18 @@ run_meta
     ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → y - x = 0 → y ≤ x)) none),
     ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
   logInfo m!"{answers}"
+
+/-! ### A long division that is over -/
+
+-- The low word and the high word of the divisor come from one sum in two orders.
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*997) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
+
+-- They come from two sums.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*996) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
 
 /-! ### A cap less a number -/
 
