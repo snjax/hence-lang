@@ -312,6 +312,7 @@ structure Answer (me : Address) (ms : List String) (p : Process) (T : Call) (b :
   calm : Calm me ms p.journal (finishCall T b).journal
   peer : (finishCall T b).journal.warm T.msg.target = true
   sized : Sized (finishCall T b).journal
+  ether : Sound.supply (finishCall T b).journal.ledger.balance ≤ Sound.supply p.journal.ledger.balance
 
 omit H in
 theorem Answer.failed {ms : List String} {m : Message} {b : Outcome} (sized : Sized p.journal)
@@ -321,15 +322,16 @@ theorem Answer.failed {ms : List String} {m : Message} {b : Outcome} (sized : Si
     Answer me ms p (ticket p m) b := by
   have j : (finishCall (ticket p m) b).journal = p.journal.touch m.target := by
     rw [finish_journal,no]; rfl
-  refine ⟨gas,size,?_,?_,?_⟩ <;> rw [j]
+  refine ⟨gas,size,?_,?_,?_,?_⟩ <;> rw [j]
   · exact ⟨rfl,fun _ => rfl,words,rfl,rfl,rfl,fun _ h => h⟩
   · change (m.target == m.target || _) = true; simp
   · exact sized
+  · exact Nat.le_refl _
 
 /-- Whoever was called, the answer is one that the certificate covers. -/
 theorem Answer.fair {m : Message} {b : Outcome} (sized : Sized p.journal) (tick : P.Ticks (blockTime p.journal))
     (fair : Fair me (P.rules asked me) (ticket p m) b) (at_ : P.At asked (account me (ticket p m).entry) χ)
-    {ms : List String} (how : ms = [] → χ = .busy none ∨ (ticket p m).child.readOnly = true) :
+    (move : step p = .enter (ticket p m)) {ms : List String} (how : ms = [] → χ = .busy none ∨ (ticket p m).child.readOnly = true) :
     Answer me ms p (ticket p m) b := by
   cases ok : b.exit.success with
   | false => exact .failed sized fair.gas (fun _ => (entry_at.mp at_).words) fair.size ok
@@ -346,7 +348,7 @@ theorem Answer.fair {m : Message} {b : Outcome} (sized : Sized p.journal) (tick 
     rcases how none_ with e | ro
     · exact shut e
     · rw [fair.static ro]
-  refine ⟨fair.gas,fair.size,?_,?_,?_⟩ <;> rw [j]
+  refine ⟨fair.gas,fair.size,?_,?_,?_,?_⟩ <;> rw [j]
   · refine ⟨?_,fun none_ => ?_,fun _ => after.words,?_,?_,rfl,?_⟩
     · exact after.code.trans (at_.code.symm.trans (congrFun entry.2 me))
     · exact (store none_).trans (by change (ticket p m).entry.ledger.state.current me = _; rw [entry.1])
@@ -356,6 +358,7 @@ theorem Answer.fair {m : Message} {b : Outcome} (sized : Sized p.journal) (tick 
     · exact fair.warm.slots me
   · exact fair.warm.accounts _ (show (m.target == m.target || _) = true by simp)
   · exact fair.sized
+  · exact Nat.le_trans fair.ether (Nat.le_of_eq (Sound.supply_enter move).1)
 
 /-- After a call that left methods open, they have changed the tables as the
 specification says. -/
@@ -453,6 +456,7 @@ structure Stage (c : Code) (K U : Nat) (all : List Leaf) (ρ : Val) (s : Sym) (p
   outer : s.outer < s.vars
   kept : Kept ρ s
   sized : Sized (ρ.world s.outer)
+  ether : Sound.supply (ρ.world s.outer).ledger.balance < modulus
   time : (ρ.world s.outer).ledger.state.timestamp = ρ.base.ledger.state.timestamp
   bound : ∀ l ∈ all, l.Void ∨ l.state.need ≤ K
   loops : Loops c (Resumes c all) K ρ s.vars hs
@@ -529,11 +533,12 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
     refine ⟨g.from_.vars,_,g.head,true,g :: outer,ag,⟨by rw [out]; exact inOuter,
       fun x m => List.all_eq_true.mp inSent x (sent ▸ m)⟩,⟨sent'.trans sent.symm,outer'.trans out.symm,epoch'.trans ep.symm,[],brief'⟩,rfl,
       ⟨again,wf',path',Nat.lt_of_lt_of_le pos more,here,?_,h.most,made.cost,by rw [fuel']; nofun,
-        by rw [outer']; exact Nat.lt_of_lt_of_le inOuter more,kept'.grow epoch' ⟨[],brief'.trans ts⟩,?_,?_,h.bound,?_,?_,h.pays.agree ag⟩⟩
+        by rw [outer']; exact Nat.lt_of_lt_of_le inOuter more,kept'.grow epoch' ⟨[],brief'.trans ts⟩,?_,?_,?_,h.bound,?_,?_,h.pays.agree ag⟩⟩
     · have ⟨_,same⟩ := rest.agree ag
       unfold slack
       rw [rank,same]; exact gas
     · rw [outer',ag.world _ inOuter,← out]; exact h.sized
+    · rw [outer',ag.world _ inOuter,← out]; exact h.ether
     · rw [outer',ag.world _ inOuter,← out,ag.base]; exact h.time
     · have ⟨x,_⟩ := (Loops.cons (v := g.head.vars) (Nat.le_refl _) made again path asks cheap pos rest).find (pre := [])
       cases x with
@@ -596,6 +601,14 @@ theorem lookup_mem {α : Type} {xs : List (String × α)} {name : String} {a : �
 
 theorem Stage.sized_here (h : Stage c K U all ρ s p hot hs) : Sized p.journal := by
   intro a; rw [h.at_.links.code]; exact h.sized a
+
+theorem Stage.ether_here (h : Stage c K U all ρ s p hot hs) : Sound.supply p.journal.ledger.balance < modulus := by
+  rw [h.at_.links.balance]; exact h.ether
+
+/-- Nobody can own more than there is. -/
+theorem Stage.rich (h : Stage c K U all ρ s p hot hs) {k : Journal} {a : Address}
+    (le : Sound.supply k.ledger.balance ≤ Sound.supply p.journal.ledger.balance) : k.ledger.balance a < modulus :=
+  Nat.lt_of_le_of_lt (Sound.le_supply _ _) (Nat.lt_of_le_of_lt le h.ether_here)
 
 /-- What may happen next. -/
 inductive Turn (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (flow : Spec.Flow) (c : Code)
@@ -743,10 +756,10 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       next a b ha hb =>
       rcases q.total ρ with f | f
       · exact (ih (s := s.assume (q.fact true)) (past := past) ⟨⟨n,_,ha,fun l m => sub l (List.mem_append_left _ m)⟩,wf,assume_holds wf path f,pos,
-          h.at_.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,gas,most,h.need,h.fuel,h.outer,h.kept,h.sized,h.time,
+          h.at_.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,gas,most,h.need,h.fuel,h.outer,h.kept,h.sized,h.ether,h.time,
           h.bound,h.loops,h.sents,h.pays⟩ rfl _ ha fun l m => sub l (List.mem_append_left _ m)).back
       · exact (ih (s := s.assume (q.fact false)) (past := past) ⟨⟨n,_,hb,fun l m => sub l (List.mem_append_right _ m)⟩,wf,assume_holds wf path f,pos,
-          h.at_.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,gas,most,h.need,h.fuel,h.outer,h.kept,h.sized,h.time,
+          h.at_.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,gas,most,h.need,h.fuel,h.outer,h.kept,h.sized,h.ether,h.time,
           h.bound,h.loops,h.sents,h.pays⟩ rfl _ hb fun l m => sub l (List.mem_append_right _ m)).back
     · -- GAS
       split at run <;> try contradiction
@@ -775,7 +788,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         · have ⟨loops,same⟩ := loops_ (u := s.reading) agree (Nat.le_succ _)
           refine ⟨⟨n,_,run,sub⟩,wf.with small,(have h := agree.holds ok.2 path; h),Nat.succ_pos _,
             ⟨regas at'.env _,congrArg (·+1) h.at_.pc,?_,at'.mem,at'.ret,
-            at'.links.same rfl rfl rfl rfl rfl rfl⟩,?_,?_,?_,?_,?_,(agree.kept (s := s) ok.2 h.kept :),?_,h.time,h.bound,loops,
+            at'.links.same rfl rfl rfl rfl rfl rfl⟩,?_,?_,?_,?_,?_,(agree.kept (s := s) ok.2 h.kept :),?_,h.ether,h.time,h.bound,loops,
             fun x m => Sent.within_more (h.sents x m) (Nat.le_succ _),h.pays.agree agree⟩
           · change _ :: p.cpu.stack = _ :: _
             rw [at'.stack]
@@ -904,13 +917,13 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       · intro b u ans
         have ownd : ρ.frame.codeAt = ρ.frame.owner := sc.body.trans sc.owner.symm
         obtain ⟨ag,wf',path',at'⟩ := pl.returns h.at_ wf path pos stack ok.1 ownd rfl
-          (by rw [sc.owner]; exact ans.calm) u ans.peer (ans.sized _) ans.size
+          (by rw [sc.owner]; exact ans.calm) u ans.peer (ans.sized _) ans.size (h.rich ans.ether)
         rw [← after] at path' at'
         have outer : t.outer = s.vars := by rw [after]; rfl
         have world : (pl.answer ρ (finishCall (ticket p (pl.message ρ)) b) b.exit.success u).world s.vars =
           (finishCall (ticket p (pl.message ρ)) b).journal := ite_eq_left rfl
         have ⟨loops,same⟩ := loops_ (u := s.pay cost t) ag (by change s.vars ≤ t.vars; omega)
-        refine ⟨_,ag,ite_eq_left rfl,⟨⟨n,_,run,sub⟩,wf',path',?_,at'.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,?_,?_,?_,?_,?_,?_,?_,?_,
+        refine ⟨_,ag,ite_eq_left rfl,⟨⟨n,_,run,sub⟩,wf',path',?_,at'.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,?_,?_,?_,?_,?_,?_,?_,?_,?_,
           h.bound,loops,?_,h.pays.agree ag⟩,ite_eq_left rfl,ite_eq_left rfl,?_,world⟩
         · change 0 < t.vars; omega
         · rw [ag.frame,same]
@@ -965,6 +978,8 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
               exact over_twice _ _
         · change Sized (Val.world _ t.outer)
           rw [outer,world]; exact ans.sized
+        · change Sound.supply (Val.world _ t.outer).ledger.balance < _
+          rw [outer,world]; exact Nat.lt_of_le_of_lt ans.ether h.ether_here
         · change (Val.world _ t.outer).ledger.state.timestamp = _
           rw [outer,world,ag.base,ans.calm.time]; exact links.time
         · have all := ok.2
@@ -1007,7 +1022,8 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         (Nat.lt_of_le_of_lt most wf.gas) (W.den_lt wf v) solid with ⟨low,stop⟩ | ⟨rich,q,w,next_,done⟩
       · exact .short (go.trans stop) (by omega)
       rw [fee] at rich done
-      obtain ⟨ag,wf',path',at'⟩ := k.returns h.at_ wf path pos stack ok.1 ownd done
+      have spent := (Sound.create_spares (me := p.env.owner) next_).ether
+      obtain ⟨ag,wf',path',at'⟩ := k.returns h.at_ wf path pos stack ok.1 ownd done (h.rich (Nat.le_of_eq spent))
       have before := ok.1
       have within := ok.2
       subst after
@@ -1040,7 +1056,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         exact links.others a (by rw [sc.owner]; exact ne)
       · refine ⟨⟨n,_,run,sub⟩,wf',path',Nat.lt_of_lt_of_le pos (Nat.le_add_right _ 2),
           at'.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,?_,?_,?_,nofun,?_,
-          (ag.kept ok.1 h.kept).grow rfl ⟨[],rfl⟩,?_,?_,h.bound,loops,?_,h.pays.agree ag⟩
+          (ag.kept ok.1 h.kept).grow rfl ⟨[],rfl⟩,?_,?_,?_,h.bound,loops,?_,h.pays.agree ag⟩
         · rw [ag.frame,same,used]
           change ρ.frame.gas + _ ≤ q.env.gas + (s.cost+cost) + _
           omega
@@ -1049,6 +1065,8 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         · change s.vars < s.vars+2; omega
         · change Sized ((Crafted.answer ρ s q w).world s.vars)
           rw [world]; exact Open.top_sized top h.sized_here
+        · change Sound.supply ((Crafted.answer ρ s q w).world s.vars).ledger.balance < _
+          rw [world,spent]; exact h.ether_here
         · change ((Crafted.answer ρ s q w).world s.vars).ledger.state.timestamp = _
           rw [world,ag.base,done.calm.time]; exact links.time
         · exact List.all_eq_true.mp within.2
@@ -1088,7 +1106,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         refine .go go (no_call img h.at_ byte ?_) ag (hot := false) (hs := hs) first ?_
         · refine ⟨fun e => ?_,fun e => ?_,fun e => ?_⟩ <;>
             rcases symStep_remote byte (by simp [e]) with ⟨_,x⟩ | ⟨_,_,x⟩ <;> rw [act] at x <;> contradiction
-        · refine ⟨⟨n,_,run,sub⟩,wf',path',pos'',same _ at',?_,?_,?_,?_,?_,?_,?_,?_,h.bound,loops,
+        · refine ⟨⟨n,_,run,sub⟩,wf',path',pos'',same _ at',?_,?_,?_,?_,?_,?_,?_,?_,?_,h.bound,loops,
             fun x m => Sent.within_more (h.sents x (first.sent ▸ m)) mono,h.pays.agree ag⟩
           · rw [ag.frame,cost_,equal]
             change ρ.frame.gas + _ ≤ p.env.gas-paid + (s.cost+cost) + U
@@ -1107,6 +1125,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
           · rw [first.outer]; exact Nat.lt_of_lt_of_le h.outer mono
           · exact kept
           · rw [first.outer,ag.world _ h.outer]; exact h.sized
+          · rw [first.outer,ag.world _ h.outer]; exact h.ether
           · rw [first.outer,ag.world _ h.outer,ag.base]; exact h.time
 
 omit H in
@@ -1360,7 +1379,7 @@ theorem question_enter {T : Call} (h : step p = .enter T) : Storage.question p =
 
 omit H in
 theorem Answer.observed {ms : List String} {T : Call} {b : Outcome} (h : Answer me ms p T b) (o : List Observation) :
-    Answer me ms p T {b with observed := o} := ⟨h.gas,h.size,h.calm,h.peer,h.sized⟩
+    Answer me ms p T {b with observed := o} := ⟨h.gas,h.size,h.calm,h.peer,h.sized,h.ether⟩
 
 /-- The executor follows every path of the frame. -/
 theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h : Stage c K U all ρ s p hot hs)
@@ -1483,9 +1502,9 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       have tick : P.Ticks (blockTime p.journal) := by rw [time]; exact at_.tick
       have ans : Answer me x.during p (ticket p m) b := by
         rcases phase with ⟨none_,x | ⟨ro,x⟩⟩ | ⟨some_,_,_,_,_,_,x⟩
-        · exact .fair h.sized_here tick fair₁ (entry_at.mpr x) fun _ => .inl rfl
-        · exact .fair h.sized_here tick fair₁ (entry_at.mpr x) fun _ => .inr ro
-        · exact .fair h.sized_here tick fair₁ (entry_at.mpr x) fun none_ => absurd none_ some_
+        · exact .fair h.sized_here tick fair₁ (entry_at.mpr x) e fun _ => .inl rfl
+        · exact .fair h.sized_here tick fair₁ (entry_at.mpr x) e fun _ => .inr ro
+        · exact .fair h.sized_here tick fair₁ (entry_at.mpr x) e fun none_ => absurd none_ some_
       obtain ⟨u,back⟩ : ∃ u, x.during ≠ [] → ∃ q w k, Follows flow (s.sent.reverse.map (·.heard ρ))
           (.call q (some ⟨w,x.during⟩) k) ∧ Abi.sent q = some (x.asks ρ) ∧
           P.At asked (account me p.journal) (.busy (some ⟨w,x.during⟩)) ∧

@@ -1434,7 +1434,8 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
     let visit := fun (e : Expr) => e.forEach fun e => do
       if !e.hasLooseBVars && e.containsFVar σ then
         if e.isAppOfArity ``EVM.read 2 || (e.isAppOfArity ``Exec.Val.var 2 && e.getArg! 0 == .fvar σ) ||
-            e.isAppOf ``Fin.val || e.isAppOf ``World.Frame.value || e.isAppOf ``List.length then
+            e.isAppOf ``Fin.val || e.isAppOf ``World.Frame.value || e.isAppOf ``List.length ||
+            e.isAppOfArity ``Exec.Val.balance 2 then
           unless (← hits.get).contains e do hits.modify (·.push e)
     visit (← instantiateMVars (← g.getType))
     for d in ← getLCtx do
@@ -1475,6 +1476,12 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
         return (some (← mkAppM ``Fin.isLt #[a]),name)
       else if e.isAppOf ``World.Frame.value then
         return (some (← mkAppM ``Exec.Val.WF.value #[.fvar wf]),`callvalue)
+      else if e.isAppOf ``Exec.Val.balance then
+        -- another one after each call
+        let name := match (e.getArg! 1).nat? with
+          | some 0 | none => `balance
+          | some i => Name.mkSimple s!"balance_{i}"
+        return (some (← mkAppM ``Exec.Val.WF.rich #[.fvar wf,e.getArg! 1]),name)
       else return (none,match answerOf e with | some i => Name.mkSimple s!"size_{i}" | none => `size)
     names := names.push (e,name)
     if let some proof := proof? then
@@ -2152,7 +2159,8 @@ def never (k : Known) (row : Name) (g : MVarId) : TacticM Unit := do
       let (v,g) ← note g (← g.withContext <| mkAppM ``Package.Begin.valid #[.fvar start]) `valid
       pure (v,some h,g)
   let mut goal := g
-  for part in [``Spec.Ctx.Real.sender,``Spec.Ctx.Real.self,``Spec.Ctx.Real.value,``Spec.Ctx.Real.time] do
+  for part in [``Spec.Ctx.Real.sender,``Spec.Ctx.Real.self,``Spec.Ctx.Real.value,``Spec.Ctx.Real.balance,
+      ``Spec.Ctx.Real.time] do
     let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
     let some g ← simplify g h | return
     goal := g
@@ -2169,7 +2177,7 @@ namespace Hence.Core.Exec
 
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
-  (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
+  (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,Exec.ctx_entry,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
      List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.named_brief,Spec.packed_known,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,

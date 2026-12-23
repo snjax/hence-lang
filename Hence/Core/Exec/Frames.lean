@@ -283,7 +283,8 @@ variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {me : Address} {φ : 
 
 omit H in
 theorem open_wf [H : Hash] (e : Open.Entry P asked me j f φ) : (entryVal asked j f).WF := by
-  refine ⟨e.sane.gas,e.sane.value,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_⟩
+  refine ⟨e.sane.gas,e.sane.value,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
+    fun _ => Nat.lt_of_le_of_lt (Sound.le_supply _ _) e.sane.ether⟩
   · cases b with
     | data => exact e.sane.data
     | code => exact e.sized _
@@ -403,7 +404,7 @@ theorem reaches (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Op
   have stage : Stage (P.code.cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (w.route P.spec).start (start j f)
       false [] :=
     ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,facts,Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
-      Nat.succ_pos 0,.inl rfl,e.sized,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays⟩
+      Nat.succ_pos 0,.inl rfl,e.sized,e.sane.ether,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays⟩
   obtain ⟨⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,past,threads⟩,fed⟩ := follow path stage set shown trivial fair
   obtain ⟨m,τ,u,hot,hs,ag',told,same,none_,stage⟩ := stage.land
   have sent' : u.sent = new.reverse := by rw [same.sent,sent]; exact List.append_nil _

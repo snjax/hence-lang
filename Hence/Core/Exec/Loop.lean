@@ -166,7 +166,7 @@ theorem Val.land_agree (ρ : Val) {b : Nat} (pos : 0 < b) (vars : List Site) (p 
 
 theorem Val.WF.land [H : Hash] {ρ : Val} (h : ρ.WF) (b : Nat) (vars : List Site) (p : Process)
     (small : ∀ x ∈ p.cpu.stack, x < modulus) : (ρ.land b vars p).WF := by
-  refine ⟨h.gas,h.value,fun b => ?_,fun i => ?_,h.store,h.tstore⟩
+  refine ⟨h.gas,h.value,fun b => ?_,fun i => ?_,h.store,h.tstore,h.rich⟩
   · have := h.size b
     cases b <;> exact this
   · change (if b ≤ i then _ else _) < _

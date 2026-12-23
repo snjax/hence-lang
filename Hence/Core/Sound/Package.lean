@@ -201,7 +201,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     match φ, rest with
     | .idle s, ⟨_,stands,valid⟩ =>
       exact ⟨s,rfl,cert.call ⟨e.at_.code,stands,valid,e.at_.words,e.at_.brief,e.tick⟩
-        ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩
+        ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.sane.ether
         (fun b m => e.known b (hashed_within b m (by rw [e.own.2]; exact e.native))) e.safe⟩
     | .busy none, ⟨off,_⟩ => exact absurd (still _) off
     | .busy (some _), ⟨off,_⟩ => exact absurd (still _) off
