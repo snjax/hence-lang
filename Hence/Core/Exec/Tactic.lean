@@ -1785,6 +1785,8 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) (later : Op
     g.replaceTargetEq r.eNew r.eqProof
   let g ← stage "answers" <| answers g
   let (g,valid,s) ← match later with | some h => later_ k g σ h valid s | none => pure (g,valid,s)
+  -- what the statement says about locks and later tables is used up, the arithmetic does not need it
+  let g ← match later with | some h => g.tryClear h | none => pure g
   let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ
   after g fun g => do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
@@ -1814,7 +1816,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     for g in [is,open_,old,hs,tables,rs] do normal k reads g
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "offered"
     long size
-    return ← cases_ k agree wf σ valid s later
+    return ← cases_ k (← agree.tryClear free) wf σ valid s later
   match k.kind with
   | .fault =>
     let [kind,size,ro,view] ← g.applyConst ``Exec.asks_fault | throwError "fault"
@@ -1835,16 +1837,16 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
         arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ)
     let (h,fails) ← fails.intro `long
     let some (_,fails) ← simpFact fails h true short | return
-    let (_,fails) ← fails.intro `other
-    cases_ k fails wf σ valid s later
+    let (other,fails) ← fails.intro `other
+    cases_ k (← fails.tryClearMany #[other,free]) wf σ valid s later
   | .returned =>
     let (kind :: is :: old :: hs :: tables :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_returned | throwError "returned"
     kind.refl
     for g in [is,old,hs,tables,ls,rs] do stage "normal" <| normal k reads g
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
     stage "long" <| long size
-    let (_,agree) ← agree.intro `other
-    cases_ k agree wf σ valid s later
+    let (other,agree) ← agree.intro `other
+    cases_ k (← agree.tryClearMany #[other,free]) wf σ valid s later
 
 /-- The words that the constraint of a solver is made of. No round changes them. -/
 private def coefficients (e : Expr) : Array Expr := Id.run do
