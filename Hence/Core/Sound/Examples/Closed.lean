@@ -65,33 +65,36 @@ theorem kept : Spec.commit spec true .empty [] = .ok .empty := by
   rw [show Spec.State.empty.update [] = .empty from rfl,ite_eq_right (not_not_intro typed)]
   exact ite_eq_left ⟨fun _ _ => rfl,⟨typed,fun _ h => absurd h List.not_mem_nil⟩,.inl rfl⟩
 
-theorem build : package.Built init where
+/-- Any sender, any value and any world. -/
+theorem build : package.Built init 617 where
+  deposit := by decide
   explored := by
     refine ⟨20,((exec (Code.ofBytes init) 20 {}).toOption.getD []),rfl,?_⟩
     intro l m
-    have shape : l.plain = true ∧ l.state.logs = [] ∧
-        l.data = [⟨.word (.lit 6250493),29,3⟩] := by
+    have shape : l.plain = true ∧ l.state.need ≤ 617 ∧
+        l.state.cost + EVM.Deployment.deposit runtime ≤ 617 ∧ l.kind = .returned ∧
+        l.state.logs = [] ∧ l.data = [⟨.word (.lit 6250493),29,3⟩] := by
       revert l; decide
-    refine ⟨shape.1,?_⟩
-    intro _ σ o _ ok _ _ _ _ _ _ _ _
-    refine ⟨?_,.empty,⟨fun balance => ?_⟩,?_,stands ..⟩
-    · rw [shape.2.2]
-      change EVM.slice (EVM.write 32 (6250493 % EVM.modulus)) 29 3 ++ [] = runtime
+    refine ⟨shape.1,shape.2.1,shape.2.2.1,?_⟩
+    intro _ σ o pre
+    unfold Leaf.Begins
+    rw [shape.2.2.2.1,shape.2.2.2.2.1,shape.2.2.2.2.2]
+    refine ⟨?_,⟨.empty,[],[]⟩,?_,⟨fun _ h => absurd h List.not_mem_nil,
+      fun _ h => absurd h List.not_mem_nil⟩,rfl,stands ..⟩
+    · change EVM.slice (EVM.write 32 (6250493 % EVM.modulus)) 29 3 ++ [] = runtime
       decide
     · have none_ : o.args = [] := by
-        have := ok.args
+        have := pre.args
         simp only [Spec.accepts,Spec.flat,package,spec,Bool.and_eq_true,beq_iff_eq] at this
         exact List.length_eq_zero_iff.mp this.1.symm
-      refine ⟨⟨.empty,[],[]⟩,⟨_,after_nil _,?_⟩,rfl,by rw [shape.2.1]; rfl⟩
       rw [none_]
       unfold Core.Spec.create Spec.Method.flow
       rw [ite_eq_right (by decide),ite_eq_right (fun h => absurd h.2 (by decide))]
       change Spec.finish spec true [] [] {state := .empty, env := []} = _
       unfold Spec.finish
       rw [ite_eq_right (by decide),kept]
-    · exact ⟨fun _ h => absurd h List.not_mem_nil,fun _ h => absurd h List.not_mem_nil⟩
 
-theorem guarantee : package.Guarantee init :=
+theorem guarantee : package.Guarantee init 617 :=
   Package.Certificate.guarantee ⟨run,build.constructor⟩
 
 end Hence.Core.Sound.Closed
