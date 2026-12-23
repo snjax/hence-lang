@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from heapq import heappop, heappush
 
-from .cfg import FAIL, IMPURE, SWAPPED
+from .cfg import FAIL, IMPURE, RET, SWAPPED
 from .evm import OPS, constant
 
 DEAD, OTHER = -1, -2
@@ -242,7 +242,7 @@ class Scheduler:
             return a or b
         if not (a and b):
             return False
-        calls = ("call", "staticcall", "create")
+        calls = ("call", "staticcall", "create", "perform")
         if p.op in calls or i.op in calls:
             return True
         pair = {p.op, i.op}
@@ -270,6 +270,8 @@ class Scheduler:
         elif term[0] == "branch":
             flag = term[1]
             after |= self.live[term[2]] | self.live[term[3]]
+        elif term[0] == "leave":
+            after |= {RET} | {a for a in term[1] if isinstance(a, str)}
         users = {}
         for k, i in enumerate(insts):
             need = {a for a in i.args if isinstance(a, str)}
@@ -372,6 +374,11 @@ class Scheduler:
     def finish(self, term, flag, stack, after, target):
         if term[0] == "exit":
             return 0, b"", stack
+        if term[0] == "leave":
+            # Nothing of the frame may stay behind.
+            target = (RET, *term[1])
+            got = self.match(stack, target)
+            return got and (*got, target)
         if term[0] == "branch":
             keep = {flag} & after
             dead = {x for x in stack if x is not None and x not in after and x != flag}

@@ -157,7 +157,7 @@ def cut(routine, b, marks, selector):
     return d, loop
 
 
-def entries(places):
+def entries(places, logical):
     """The Lean layout and the place of every storage family field."""
     layout, index = [], {}
     for k, p in enumerate(q for q in places.values() if not q.transient):
@@ -165,11 +165,11 @@ def entries(places):
         if p.kind == "scalar":
             layout.append({"scalar": [p.base+i for i in range(words)]})
         elif p.kind == "direct":
-            layout.append({"direct": [hex(p.base + (i << 162)) for i in range(words)], "bits": p.json()["keyBits"]})
+            layout.append({"direct": [hex(p.base + p.stride*i) for i in range(words)], "bits": p.json()["keyBits"]})
         else:
             layout.append({"hashed": p.base, "widths": p.json()["widths"], "fields": words})
         for f in p.fields:
-            index[f"{p.name}.{f.name}" if f.name else p.name] = {"entry": k, "field": f.offset,
+            index[f.name if logical else f"{p.name}.{f.name}" if f.name else p.name] = {"entry": k, "field": f.offset,
                                                                  "shift": f.shift, "bits": f.bits}
     hashed = [p for p in places.values() if p.kind == "hashed" and not p.transient]
     fields = max((len({f.offset for f in p.fields}) for p in hashed), default=1)
@@ -177,19 +177,18 @@ def entries(places):
             "fieldBits": (fields-1).bit_length()}, index
 
 
-def describe(program, places, routines, runtime, creation, start, marks, spots, shared):
-    layout, index = entries(places)
+def describe(program, places, routines, shares, runtime, creation, start, marks, spots, shared):
+    layout, index = entries(places, program.logical)
     out = {"format": "hence-core-hints/1", "name": program.name, "runtime": digest(runtime),
            "creation": digest(creation) | {"runtimeOffset": start, "argsOffset": start+len(runtime)},
            "layout": layout, "places": index,
            "families": [p.json() for p in places.values() if not p.transient],
            "transient": [p.json() for p in places.values() if p.transient],
-           "methods": [], "cuts": [], "loops": [], "calls": []}
-    heads, tops = {}, {}
-    for m in [*program.methods, *([program.receive] if program.receive else [])]:
-        name = m.signature if m is not program.receive else "receive"
-        r = routines[name]
-        tag = m.selector if m is not program.receive else 0
+           "methods": [], "functions": [], "cuts": [], "loops": [], "calls": []}
+    heads, tops, meets = {}, {}, {}
+    tags = {m.signature: m.selector for m in program.methods}
+    for name, r in [*routines.items(), *shares.items()]:
+        tag = tags.get(name, 0)
         tops[name] = r.g.top
         for b in r.g.order():
             block = r.g.blocks[b]
@@ -198,6 +197,7 @@ def describe(program, places, routines, runtime, creation, start, marks, spots, 
                 continue
             d, loop = cut(r, b, marks, tag)
             out["cuts"].append(d)
+            meets[d["pc"]] = [v["at"][1] for v in d["vars"] if v["at"][0] == "stack"]
             if loop:
                 out["loops"].append(loop)
                 heads[d["pc"]] = loop.get("bound"), [v["at"][1] for v in d["vars"] if v["at"][0] == "stack"]
@@ -206,16 +206,21 @@ def describe(program, places, routines, runtime, creation, start, marks, spots, 
             n = inst.attrs.get("logical")
             out["calls"].append({"pc": pc, "kind": op, "line": inst.line,
                                  "signature": inst.attrs.get("signature"), "results": list(n.out) if n else []})
-    bounds, idle = gas.claims(runtime, program, heads, tops)
+    bounds, idle = gas.claims(runtime, program, heads, tops, meets)
     for m in program.methods:
         r = routines[m.signature]
         out["methods"].append({"name": m.name, "signature": m.signature, "selector": f"0x{m.selector:08x}",
                                "entry": marks[r.label(r.g.entry)], "line": m.line, "gas": bounds[m.signature]})
+    for name, r in shares.items():
+        # The caller pushes the return address on top of the arguments.
+        out["functions"].append({"name": name, "entry": marks[f"{name}/entry"], "stack": ["$ret", *r.params[1:]],
+                                 "results": program.functions[name].results, "memory": r.g.top})
     if program.receive:
         r = routines["receive"]
         out["receive"] = {"entry": marks[r.label(r.g.entry)], "line": program.receive.line, "gas": bounds["receive"]}
     out["idle"] = idle
-    lines = {marks[r.label(b)]: r.g.blocks[b].line for r in routines.values() for b in r.g.order()}
+    lines = {marks[r.label(b)]: r.g.blocks[b].line for r in [*routines.values(), *shares.values()]
+             for b in r.g.order()}
     lines |= {pc: inst.line for pc, op, inst, _ in spots if inst.line}
     out["lines"] = [[pc, n] for pc, n in sorted(lines.items()) if n]
     out["fail"] = marks[FAIL]

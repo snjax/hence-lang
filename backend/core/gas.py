@@ -49,7 +49,8 @@ def memory(size):
 
 
 class Walk:
-    def __init__(self, code, loops, top=0):
+    def __init__(self, code, loops, joins, top=0):
+        self.joins = joins      # pc -> stack positions that differ between incoming paths
         """loops: head pc -> (bound, stack positions that vary). top: end of all arrays."""
         self.top = top
         self.code, self.loops, self.fresh, self.steps = code, loops, 0, 0
@@ -72,6 +73,8 @@ class Walk:
 
     def visit(self, pc, stack, warm, heads):
         """Walk from a jump target. States that differ only in names of unknown values cost the same."""
+        if pc in self.joins:
+            stack = [self.unknown() if i in self.joins[pc] else x for i, x in enumerate(stack)]
         names = {}
 
         def plain(x):
@@ -216,9 +219,9 @@ class Walk:
         return count(a) <= 60
 
 
-def claims(runtime, program, loops, tops):
+def claims(runtime, program, loops, tops, joins=None):
     """Bounds per method signature and for all other inputs."""
-    w = Walk(runtime, loops)
+    w = Walk(runtime, loops, joins or {})
     out = {}
 
     def bound(selector, top):
