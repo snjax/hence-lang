@@ -435,8 +435,7 @@ def main():
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
     args = ap.parse_args()
     # A rejection that a missing solver may have caused says nothing about the mutant.
-    if missing := core.unsolved():
-        raise SystemExit(f"core_mutants: {missing}")
+    core.core_solvers.find()
     core.tactics("compiled", "core_mutants")
     rng, counts, holes = random.Random(args.seed), Counter(), 0
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:

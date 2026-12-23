@@ -6,7 +6,7 @@ from pathlib import Path
 from simulate import ROOT, Revert, Stuck, World, load_version
 
 sys.path[:0] = str(ROOT / "scripts"), str(ROOT)
-from core import joined, quote, specification
+from core import core_solvers, joined, quote, specification
 
 FOLDER = ROOT / "examples/core/upgrade"
 LINES = {"Member.points": "old.Member.points", "supply": "old.total", "basisPoints": "100 * old.percent",
@@ -218,6 +218,7 @@ def proofs(files):
 
 
 def main():
+    core_solvers.find()
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         def pair(k, one, two):

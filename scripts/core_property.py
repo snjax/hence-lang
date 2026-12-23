@@ -129,10 +129,9 @@ def main():
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="interpreted", help="default: %(default)s")
     args = parser.parse_args()
     engine = CARRY if args.package else ENGINE
+    core.core_solvers.find()
     core.built("core_property", engine)
     core.tactics(args.tactics, "core_property")
-    if missing := core.unsolved():
-        print(f"core_property: warning: {missing}", file=sys.stderr, flush=True)
     try:
         reports = prove(args.source, args.package, args.block_gas_limit)
     except core.Rejected as exc:

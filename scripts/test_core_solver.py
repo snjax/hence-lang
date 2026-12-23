@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import z3
 
 import core
+import core_solvers
 import solver_server
 import solver_unknowns
 
@@ -58,7 +59,8 @@ example (x y : Nat) (_ : x ≤ y) : x < y := by core_arith
 class Missing(unittest.TestCase):
     def errors(self, python):
         """What Lean says about the two goals, and whether that names the variable for the solver."""
-        with TemporaryDirectory() as tmp, patch.dict(os.environ, HENCE_SOLVER_PYTHON=python):
+        # The programs do not start without the solver. This is what happens if it is lost later.
+        with TemporaryDirectory() as tmp, patch.object(core_solvers, "find", return_value=python):
             path = Path(tmp) / "Goals.lean"
             path.write_text(GOALS)
             out, _, _ = core.lean(path)
@@ -69,6 +71,65 @@ class Missing(unittest.TestCase):
     def test_missing_solver(self):
         self.assertEqual(self.errors(PYTHON), [("the condition is false", False)])
         self.assertEqual(self.errors("/nowhere/python"), [("no proof", True), ("the condition is false", False)])
+
+
+PROGRAMS = (
+    ("scripts/core.py", "build", "examples/auto/Limits.hence", "PACKAGE"), ("scripts/core.py", "verify", "examples/auto/Limits.hence", "PACKAGE"),
+    ("scripts/core_corpus.py",), ("scripts/core_property.py", "examples/core/properties/ShareLedger.hence"),
+    ("untrusted/core_small.py",), ("untrusted/core_suite.py", "--ready"), ("untrusted/core_mutants.py", "examples/auto/Limits.hence"),
+    ("untrusted/beta_ci.py", "core-corpus"), ("tests/core/spec/test_claims.py",), ("tests/core/spec/test_properties.py",),
+    ("tests/core/spec/test_upgrades.py",))
+
+
+class Find(unittest.TestCase):
+    """Without the solvers no program starts, and an installed one is found without a variable."""
+    def setUp(self):
+        core_solvers.refused.cache_clear()
+        self.addCleanup(core_solvers.refused.cache_clear)
+
+    def test_no_program_goes_on_without_them(self):
+        with TemporaryDirectory() as tmp:
+            for program in PROGRAMS:
+                with self.subTest(program):
+                    args = [x.replace("PACKAGE", f"{tmp}/package") for x in program]
+                    run = subprocess.run([sys.executable, "-B", *args], cwd=ROOT, text=True, capture_output=True, timeout=60,
+                                         env={**os.environ, "HENCE_SOLVER_PYTHON": "/nowhere/python"})
+                    self.assertEqual((run.returncode, run.stdout), (1, ""), run.stderr)
+                    said = run.stderr.splitlines()
+                    self.assertEqual(len(said), 2, run.stderr)
+                    self.assertIn("the engine needs Z3 and cvc5", said[0])
+                    self.assertIn("/nowhere/python, does not start", said[0])
+                    self.assertIn(".work/solvers/bin/pip install -r requirements-solvers.txt", said[1])
+            self.assertEqual(os.listdir(tmp), [])
+
+    def test_versions(self):
+        self.assertIsNone(core_solvers.lacks())
+        pins = core_solvers.PINS.read_text()
+        for old, new, why in ("z3-solver==", "z3-solver==0.", "has z3-solver .* instead of 0"), ("cvc5==", "cvc5==0.", "has cvc5 .* instead of 0"), \
+                ("cvc5==", "no-solver==", "has no no-solver"):
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "pins"
+                path.write_text(pins.replace(old, new))
+                with patch.object(core_solvers, "PINS", path):
+                    self.assertRegex(core_solvers.lacks(), why)
+
+    def test_an_installation_is_found(self):
+        with TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "hence"
+            python = cache / "ab12/python/bin/python3.12"
+            python.parent.mkdir(parents=True)
+            python.write_text(f'#!/bin/sh\nexec "{PYTHON}" "$@"\n')
+            python.chmod(0o700)
+            env = {k: v for k, v in os.environ.items() if k != "HENCE_SOLVER_PYTHON"} | {"XDG_CACHE_HOME": tmp}
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "executable", "/nowhere/python"), \
+                    patch.object(core_solvers, "OWN", ".work/no-solvers"):
+                cache.chmod(0o777)
+                with self.assertRaisesRegex(SystemExit, "/nowhere/python does not start"):
+                    core_solvers.find()
+                cache.chmod(0o700)
+                self.assertEqual(core_solvers.find(), str(python))
+                # What this program starts uses the same one.
+                self.assertEqual(os.environ["HENCE_SOLVER_PYTHON"], str(python))
 
 
 class Solver(unittest.TestCase):
