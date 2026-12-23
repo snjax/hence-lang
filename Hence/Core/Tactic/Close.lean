@@ -710,7 +710,8 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some (t',h) ← aligned t then
     let g' ← mkFreshExprSyntheticOpaqueMVar t'
     g.assign (← mkEqMPR h g')
-    return ← solve g'.mvarId! splits
+    -- The normal form of the goal could undo this, and then it would never end.
+    return ← close g'.mvarId! t' splits
   if let some r ← expanded t then g.assign r; return none
   if let some r ← byFactor t then g.assign r; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
