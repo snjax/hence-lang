@@ -8,7 +8,7 @@ enumerations are written out, functions and curves are replaced by their
 definitions. Every rule that gives a construct its meaning is in this file.
 -/
 namespace Hence.Core.Spec.Resolve
-open Surface (Term Type' Param Source Why Stmt Head Peer Law Decl)
+open Surface (Term Type' Param Source Why Stmt Head Peer Law Decl External)
 
 abbrev M := Except String
 
@@ -71,6 +71,8 @@ structure Globals where
   functions : List (String × List Param × Term) := []
   /-- Constructors of the other contracts in the file. -/
   creations : List (String × List Slot × List Shape × Bool) := []
+  /-- The lines of the `abi` section. -/
+  abi : List External := []
 
 structure Scope where
   names : List (String × Val) := []
@@ -97,15 +99,34 @@ private def bits (pre s : String) : Option Nat := do
   guard (n % 8 == 0 && 8 ≤ n && n ≤ 256)
   return n
 
-private def wireOf (s : String) (ack : Bool) (usual : Wire) (asked : Option String) : M Wire := do
-  if ack then if usual == .bool then return .ack else throw s!"{s}? is not supported"
-  match asked with
-  | none => return usual
-  | some "uint256,uint256" => if usual == .uint 256 then return .pair else throw "a pair carries a UInt"
-  | some w => match usual, bits "uint" w, bits "int" w with
-    | .uint _, some n, _ => return .uint n
-    | .uint _, _, some n => return .int n
-    | _, _, _ => throw s!"{s} cannot travel as {w}"
+/-- Let a value travel as the ABI type `want`. The wires that carry the same numbers are
+    the only choice, so this cannot change what a method computes. -/
+def travel (peer : Bool) (want : String) (s : Slot) : M Slot := do
+  let words := (List.range 32).flatMap fun k => [Wire.uint (8*k+8),.int (8*k+8)]
+  let wires : List Wire := match s.wire with
+    | .uint _ => words ++ (if s.ty == .uint then [.pair] else [])
+    | .bool => .bool :: (if peer then [.ack] else [])
+    | w => [w]
+  let print (w : Wire) := {s with wire := w}.abi ++ if w == .ack then "?" else ""
+  let some w := wires.find? (print · == want) | throw s!"{s.abi} cannot travel as {want}"
+  return {s with wire := w}
+
+def travels (peer : Bool) (wants : List String) (slots : List Slot) : M (List Slot) := do
+  unless wants.length == slots.length do throw "the abi section lists another number of values"
+  (wants.zip slots).mapM fun (w,s) => travel peer w s
+
+/-- The line of the `abi` section for a method or an event. The number of values tells
+    methods of the same name apart. -/
+def Globals.outside (g : Globals) (event : Bool) (name : String) (count : Nat) : Option External :=
+  g.abi.find? fun x => x.event == event && x.name == name && x.inputs.length == count
+
+/-- The slots of a method after its line in the `abi` section. -/
+def Globals.travels (g : Globals) (peer : Bool) (name : String) (inputs outputs : List Slot) :
+    M (List Slot × List Slot) := do
+  let some x := g.outside false name inputs.length | return (inputs,outputs)
+  locate x.line do
+    return (← Resolve.travels peer (x.inputs.map (·.2)) inputs,
+      ← match x.outputs with | some ws => Resolve.travels peer ws outputs | none => pure outputs)
 
 def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
   let base : Resolved ← match t.name with
@@ -122,7 +143,8 @@ def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
       | _, _, some n => pure {n.key with kind := .named name}
       | _, _, _ => throw s!"unknown type {name}"
   if let some set := t.size then let _ ← g.size set
-  return {base with set := t.size, wire := ← wireOf t.name t.ack base.wire t.wire}
+  if t.ack && base.wire != .bool then throw s!"{t.name}? is not supported"
+  return {base with set := t.size, wire := if t.ack then .ack else base.wire}
 
 def Globals.slot (g : Globals) (name : String) (r : Resolved) : M Slot := do
   return ⟨name,r.ty,r.wire,← r.set.mapM g.size⟩

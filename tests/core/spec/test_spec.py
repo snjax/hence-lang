@@ -13,6 +13,7 @@ GOLDEN = {"Token": "examples/fixed/Token.hence", "Limits": "examples/auto/Limits
 UNSUPPORTED = {
     "examples/auto/CreditLines.hence", "examples/auto/curves/FeeBand.hence", "examples/auto/curves/TwoWay.hence",
     "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
+    "examples/auto/WideBid.hence", "examples/auto/curves/ExactOut.hence",
     "examples/core/tokens/FixedToken.hence",  # Lacks the constants that a token declares.
 }
 # Files of one protocol, the main one first, and the expected report of --check without the folder.
@@ -96,6 +97,59 @@ def run(*args):
                           cwd=ROOT, capture_output=True, text=True)
 
 
+# Lines of the `abi` section, and what --check says or the external signatures of the contract.
+OUTSIDE = '''
+  enum Coin { a, b }
+  interface Pool { quote(i: Coin): UInt  pay(to: address, n: UInt): bool }
+  endpoint P using Pool
+  event Paid(address, Coin, address, address, address)
+  constructor(n: UInt) { }
+  external trade(i: Coin, xs: UInt[Coin], p: P) { require call p.pay(self, 1)  let n = call p.quote(i)  emit Paid(self, i, self, self, self) }
+  external view name() = "Quotes"
+  external view places() = 18
+'''
+USUAL = ["constructor(uint256)", "trade(uint256,uint256[2],address)", "name():string", "places():uint256",
+         "Paid(+address,uint256,+address,+address,address)", "pay(address,uint256):bool", "quote(uint256):uint256"]
+ABI = [
+    ("", USUAL),
+    ("constructor(uint8) trade(int128, uint256[2], address) name(): bytes32 places(): uint8 "
+     "event Paid(address, indexed uint8, address, address, indexed address) Pool.quote(int128): uint8 Pool.pay(address, uint256): bool?",
+     ["constructor(uint8)", "trade(int128,uint256[2],address)", "name():bytes32", "places():uint8",
+      "Paid(address,+uint8,address,address,+address)", "pay(address,uint256):bool?", "quote(int128):uint8"]),
+    ("trade(uint256, uint256[2], address) event Paid(indexed address, uint256, indexed address, indexed address, address)", USUAL),
+    ("trade(int128)", "there is no trade with 1 values"),
+    ("Pool.sell(uint256)", "there is no Pool.sell with 1 values"),
+    ("event Sold(uint256)", "there is no event Sold with 1 values"),
+    ("name(): uint8", "string cannot travel as uint8"),
+    ("name(): bool?", "string cannot travel as bool?"),
+    ("places(): address", "uint256 cannot travel as address"),
+    ("places(): uint7", "uint256 cannot travel as uint7"),
+    ("trade(int128, uint256[3], address)", "uint256[2] cannot travel as uint256[3]"),
+    ("places(): (uint8, uint8)", "the abi section lists another number of values"),
+    ("places(): uint8 places(): uint16", "declared twice"),
+    ("event Paid(indexed address, indexed uint256, indexed address, indexed address, address)", "at most three indexed values"),
+]
+
+
+def signatures(spec):
+    """Everything another program sees of a contract, `+` for an indexed value."""
+    def row(name, inputs, outputs=()):
+        show = lambda s: "+" * s.get("indexed", False) + s["abi"] + "?" * s.get("optional", False)
+        return f"{name}({','.join(map(show, inputs))})" + ":" * bool(outputs) + ",".join(map(show, outputs))
+    out = {row(x["name"], x["inputs"], x.get("outputs", ())) for x in [spec["constructor"], *spec["methods"], *spec["events"]]}
+
+    def calls(x):
+        if isinstance(x, dict):
+            if "method" in x and x.get("op") == "call":
+                out.add(row(x["method"]["name"], x["method"]["inputs"], x["method"]["outputs"]))
+            x = list(x.values())
+        if isinstance(x, list):
+            for y in x:
+                calls(y)
+    calls([m["body"] for m in spec["methods"]])
+    return out
+
+
 def main():
     failures = []
     files = subprocess.run(["git", "ls-files", "examples/auto/*.hence", "examples/ledgers/*.hence", "examples/core/*.hence",
@@ -142,6 +196,17 @@ def main():
             answer = run("--check", path)
             if answer.returncode:
                 failures.append(f"{page.name}, block {k + 1}: {answer.stdout}")
+        for k, (lines, expected) in enumerate(ABI):
+            path = Path(tmp) / f"abi{k}.hence"
+            path.write_text("contract C {" + OUTSIDE + (f"  abi {{ {lines} }}\n" if lines else "") + "}")
+            answer = run(path)
+            if answer.returncode:
+                good = isinstance(expected, str) and expected in answer.stderr
+            else:
+                good = not isinstance(expected, str) and signatures(json.loads(answer.stdout)) == set(expected)
+            if not good:
+                got = answer.stderr or signatures(json.loads(answer.stdout))
+                failures.append(f"abi {{ {lines} }}\n    expected: {expected}\n    got: {got}")
         paths = []
         for k, (body, _) in enumerate(REJECTED):
             paths.append(Path(tmp) / f"{k}.hence")
@@ -160,7 +225,7 @@ def main():
                 failures.append(f"conditions of {body}\n    expected: {present}, not {absent}\n    got: {got}")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(EXPLAINED)} lists of conditions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 

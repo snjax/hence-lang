@@ -1,6 +1,7 @@
 import Lean
 import Hence.Core.Exec.Goal
 import Hence.Core.Spec.Source
+import Hence.Core.Spec.Reverts
 
 /-! Literals of computed data. A certificate contains them as terms and has
 them recomputed by the kernel-checked statement that mentions them. -/
@@ -40,6 +41,9 @@ deriving instance Lean.ToExpr for Spec.Invariant
 deriving instance Lean.ToExpr for Spec.Event
 deriving instance Lean.ToExpr for Spec.ErrorDecl
 deriving instance Lean.ToExpr for Spec
+deriving instance Lean.ToExpr for Spec.Cause
+deriving instance Lean.ToExpr for Spec.Branch
+deriving instance Lean.ToExpr for Spec.Revert
 deriving instance Lean.ToExpr for Storage.Entry
 deriving instance Lean.ToExpr for Storage.Layout
 deriving instance Lean.ToExpr for Place

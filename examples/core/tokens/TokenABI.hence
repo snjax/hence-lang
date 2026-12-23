@@ -1,7 +1,7 @@
 // Events and errors of ERC-20 and ERC-6093, to be extended by a token.
 contract TokenABI {
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
   error ERC20InvalidSender(address)
   error ERC20InvalidReceiver(address)
   error ERC20InvalidApprover(address)

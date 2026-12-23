@@ -194,7 +194,7 @@ class Builder:
         elif op in ("call", "staticcall"):
             self.call(n)
         elif op == "create":
-            raise IRError(f"line {line}: create needs linked initcode")
+            self.create(n)
         elif op == "invoke":
             # The callee owns low memory up to its frame. Results after the first come back there.
             frame = self.frames[n.attrs["function"]]
@@ -268,6 +268,22 @@ class Builder:
             self.add("returndatasize", out=rest[0], line=line)
             for i, r in enumerate(rest[1:]):
                 self.add("mload", 32*i, out=r, read=(32*i, 32*i+32), line=line)
+
+    def create(self, n):
+        """The creation code of the other contract is the tail of this one."""
+        name, line = n.attrs["name"], n.line
+        if self.constructor or name not in self.p.library:
+            raise IRError(f"line {line}: no creation code for {name}")
+        code, distance = self.p.library[name]
+        value, *args = n.args
+        self.leaves["codesize"] = "codesize",
+        self.scratch = max(self.scratch, len(code))
+        self.add("codecopy", 0, self.pure("sub", "codesize", distance), len(code), write=(0, len(code)), line=line)
+        for i, x in enumerate(args):
+            self.mstore(len(code)+32*i, x, line)
+        size = len(code)+32*len(args)
+        self.add("create", value, 0, size, out=n.out[0] if n.out else True, read=(0, size), line=line,
+                 attrs={"name": name, "logical": n})
 
     def revert(self, n):
         a = n.attrs
@@ -561,7 +577,7 @@ class Graph:
             changed = False
             for b in self.blocks.values():
                 keep = [i for i in b.insts if i.out in used or i.op in ("store", "mstore", "log", "call",
-                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy", "invoke", "perform")]
+                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy", "invoke", "perform", "codecopy")]
                 changed |= len(keep) != len(b.insts)
                 b.insts = keep
             for b in self.blocks.values():
