@@ -288,7 +288,7 @@ contract SavingsV2 {
 }
 ```
 
-Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost, and the methods that the new version no longer has.
+Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. A field that starts with `0` gets a place of its own. The certificate proves that the first version never writes there, so every entry is still zero when the upgrade comes. This holds under the same condition on hash collisions as the rest of the certificate, and that condition includes the hashes of the new field. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost, and the methods that the new version no longer has.
 
 An upgrade is correct if three things hold for every state that the old invariants allow:
 
@@ -309,11 +309,13 @@ python3 -B scripts/core.py build SavingsV2.hence out/v2 --callee Savings.hence o
 
 To upgrade, deploy the second package like any other contract. The manager then calls `upgradeTo(address)` on the first contract with the address of the new one. The contract keeps its address, its ether and its storage. The call converts the storage in the same transaction, and it fails as a whole if anything goes wrong. The constructor of the second version runs only for its own deployment and has no part in the upgrade.
 
-The certificate of the second version covers every sequence of transactions that starts with the creation of the first one. It says that:
+The certificate of the second version covers every history that starts with the creation of the first one, with any code of others before, between and after the calls. It says that:
 
 - the first version follows its source until the upgrade, and the second one follows its source afterwards;
 - only the manager can upgrade, and only once;
 - the gas bound in the report is enough for the whole upgrade.
+
+As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition of this kind: the deployed second version keeps its code. It calls nobody and has no way to remove itself, so this holds under the rules of Cancun.
 
 The manager can also name an address with other code. The method checks only that this code records itself as the next version. So whoever may upgrade can install any code and is trusted with the whole contract. The report of the first version says this too, and its certificate claims nothing about the contract after such a step. A property that is proved for `Savings` holds as long as `Savings` runs.
 
@@ -330,7 +332,7 @@ A version without `upgradeable by` is the last one. It still has the method, bec
 The following is refused for now:
 
 - a second version that can be replaced again, so there are at most two versions;
-- a new field with a value for each account, unless it takes over an old one;
+- a new field whose first key is longer than an address, such as `uint256`, if the first version stores its hashed fields under addresses or shorter keys;
 - a version that calls other contracts or needs a loop, in either place;
 - a record that keeps some of its fields for each account and drops others;
 - `--library` for a version that replaces another one.

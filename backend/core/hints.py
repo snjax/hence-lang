@@ -424,7 +424,8 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
     if after:
         # The storage that the method finds which changes it. The versions share all places.
         changed, where = entries(old, program.logical)
-        out["move"] = {"method": program.follows["method"], "layout": changed | after, "places": where}
+        out["move"] = {"method": program.follows["method"], "layout": changed | after, "places": where,
+                       "blank": program.follows["blank"]}
     lines = {marks[r.label(b)]: r.g.blocks[b].line for r in [*routines.values(), *shares.values()]
              for b in r.g.order()}
     lines |= {pc: inst.line for pc, op, inst, _ in spots if inst.line}
