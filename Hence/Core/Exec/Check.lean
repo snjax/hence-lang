@@ -1,0 +1,84 @@
+import Hence.Core.Exec.Rules
+
+/-! One computed check covers exploration, gas, layout and lowering. What it
+leaves open is listed as `Condition`s, one per path of the code. -/
+namespace Hence.Core
+open EVM
+
+namespace Exec
+
+/-- The leaves of one way into the code, with their lowered storage accesses. -/
+abbrev Part := List (Leaf × Lowered)
+
+def Way.holds (P : Package) (fuel : Nat) (w : Way) (part : Part) : Bool :=
+  (match exec (Code.ofBytes P.runtime) fuel (w.route P.spec).start with
+    | .ok ls => decide (ls = part.map (·.1))
+    | .error _ => false) &&
+  part.all fun (l,L) => l.plain && decide (l.state.need ≤ w.claim P) &&
+    (match l.lower P with | .ok K => decide (K = L) | .error _ => false) &&
+    (w.route P.spec).all (· ∈ l.state.path)
+
+/-- What the prover owes for one path. -/
+def Condition (P : Package) (w : Way) (l : Leaf) (L : Lowered) : Prop :=
+  match w with
+  | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
+      l.state.holds σ → L.Holds σ s → l.Asks P m L.writes σ s
+  | _ => (l.kind = .reverted ∧ l.data = []) ∨ ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → False
+
+end Exec
+
+open Exec in
+def Package.check (P : Package) (fuel : Nat) (parts : List Part) : Bool :=
+  P.sane && decide (P.runtime.length < modulus) && P.spec.receive.isNone &&
+  decide (parts.length = (ways P.spec).length) &&
+  ((ways P.spec).zip parts).all fun (w,part) => w.holds P fuel part
+
+open Exec in
+theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
+    (ok : P.check fuel parts = true)
+    (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) : P.Runtime := by
+  simp only [check,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true] at ok
+  obtain ⟨⟨⟨⟨sane,size⟩,quiet⟩,len⟩,each⟩ := ok
+  refine ⟨size,fun w mem => ?_⟩
+  obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+  have pair : ((ways P.spec)[i],parts[i]'(len ▸ lt)) ∈ (ways P.spec).zip parts := by
+    refine List.mem_iff_getElem.mpr ⟨i,by rw [List.length_zip]; omega,?_⟩
+    rw [List.getElem_zip]
+  have here := each _ pair
+  have asks := all _ pair
+  generalize parts[i]'(len ▸ lt) = part at here asks
+  simp only [Way.holds,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at here
+  obtain ⟨run,leaves⟩ := here
+  split at run
+  · next ls eq =>
+    simp only [decide_eq_true_eq] at run
+    subst run
+    refine ⟨fuel,_,eq,fun l m => ?_,fun l m => ?_,fun l m => ?_⟩
+    all_goals
+      obtain ⟨⟨l,L⟩,my,rfl⟩ := List.mem_map.mp m
+      obtain ⟨⟨⟨pl,need⟩,low⟩,route⟩ := leaves _ my
+    · exact pl
+    · exact need
+    · split at low
+      · next K lk =>
+        have := of_decide_eq_true low
+        subst this
+        have cond := asks _ my
+        cases w : (ways P.spec)[i] with
+        | brief =>
+          rw [w] at cond route
+          intro H; exact l.good_other quiet (w := .brief) (.inr rfl) route cond
+        | unknown =>
+          rw [w] at cond route
+          intro H; exact l.good_other quiet (w := .unknown) (.inl rfl) route cond
+        | method m =>
+          rw [w] at cond route mem
+          have mm : m ∈ P.spec.methods := by
+            simp only [ways,List.mem_cons,List.mem_map,reduceCtorEq,false_or] at mem
+            obtain ⟨x,hx,e⟩ := mem
+            cases e; exact hx
+          intro H; exact l.good_method sane mm lk route cond
+      · cases low
+  · cases run
+
+end Hence.Core
