@@ -1,0 +1,83 @@
+import Hence.Core.Math.Mean
+import Hence.Core.Math.Solve
+
+/-!
+The amplified invariant for any number of coins, as an instance of the convex class.
+`a` multiplies the sum of reserves, `S` is the sum and `Q` is `n^n` times the product.
+-/
+namespace Hence.Core.Math.Stable
+open Poly
+
+/-- `a*S + d ≥ a*d + d^(n+1)/Q` without fractions. -/
+def Curve (a n S Q d : Nat) : Prop := d^(n+1) + a*Q*d ≤ (a*S+d)*Q
+
+/-- The curve admits no less when reserves grow. -/
+theorem Curve.grow {a n S S' Q Q' d : Nat} (hd : 0 < d) (hS : S ≤ S') (hQ : Q ≤ Q')
+    (h : Curve a n S Q d) : Curve a n S' Q' d := by
+  unfold Curve at *
+  have pos : 0 < d^(n+1) := Nat.pow_pos hd
+  generalize d^(n+1) = E at *
+  have hq : 0 < Q := Nat.pos_of_ne_zero fun z => by subst z; simp at h; omega
+  have slope : a*d ≤ a*S+d := by
+    apply Nat.le_of_mul_le_mul_right (c := Q) _ hq
+    grind
+  obtain ⟨r,hr⟩ := Nat.exists_eq_add_of_le slope
+  obtain ⟨u,rfl⟩ := Nat.exists_eq_add_of_le hQ
+  obtain ⟨v,rfl⟩ := Nat.exists_eq_add_of_le hS
+  have e : 0 ≤ u*r + a*v*(Q+u) := Nat.zero_le _
+  rw [hr] at h
+  rw [show a*(S+v)+d = a*d+r+a*v by grind]
+  grind
+
+/-- `max ? { d : Curve … d }`. -/
+def level (a n S Q : Nat) : Convex := ⟨0 :: (a-1)*Q :: monomial (n-1),0,a*S*Q⟩
+
+theorem level_iff {a n S Q d : Nat} (ha : 0 < a) (hn : 0 < n) :
+    (level a n S Q).Below d ↔ Curve a n S Q d := by
+  obtain ⟨b,rfl⟩ : ∃ b, a = b+1 := ⟨a-1,by omega⟩
+  obtain ⟨j,rfl⟩ : ∃ j, n = j+1 := ⟨n-1,by omega⟩
+  unfold Convex.Below Curve level
+  simp only [eval,Nat.add_sub_cancel,eval_monomial,Nat.pow_succ]
+  constructor <;> intro h <;> grind
+
+/-- The sum of the reserves is a valid start. `amgm` is `mean` for actual reserves. -/
+theorem level_top {a n S Q : Nat} (ha : 0 < a) (hn : 0 < n) (amgm : Q ≤ S^n) :
+    ∀ d, (level a n S Q).Below d → d ≤ S := by
+  intro d h
+  have h := (level_iff ha hn).mp h
+  apply Classical.byContradiction
+  intro lt
+  have lt : S < d := by omega
+  unfold Curve at h
+  have p := Nat.pow_le_pow_left (Nat.le_of_lt lt) n
+  have big : Q*d ≤ d^(n+1) := by
+    rw [Nat.pow_succ]
+    exact Nat.mul_le_mul_right d (Nat.le_trans amgm p)
+  rcases Nat.eq_zero_or_pos Q with z | pos
+  · subst z
+    have := Nat.pow_pos (n := n+1) (show 0 < d by omega)
+    omega
+  · have : a*S*Q < a*d*Q := Nat.mul_lt_mul_of_pos_right (Nat.mul_lt_mul_of_pos_left lt ha) pos
+    grind
+
+/-- `min ? { y : Curve … }` with `y` a further reserve besides those in `S` and `Q`. -/
+def reserve (a n S Q d : Nat) : Convex := ⟨[0,(a*S+d)*Q,a*Q],a*d*Q,d^(n+1)-1⟩
+
+theorem reserve_iff {a n S Q d y : Nat} (hd : 0 < d) :
+    ¬ (reserve a n S Q d).Below y ↔ Curve a n (S+y) (Q*y) d := by
+  have pos : 0 < d^(n+1) := Nat.pow_pos hd
+  rw [Convex.not_below]
+  unfold Curve reserve
+  simp only [eval]
+  generalize d^(n+1) = E at *
+  obtain ⟨F,rfl⟩ : ∃ F, E = F+1 := ⟨E-1,by omega⟩
+  rw [Nat.add_sub_cancel]
+  constructor <;> intro h <;> grind
+
+/-- The reserve before a trade is a valid start after the other reserves grew. -/
+theorem reserve_top {a n S S' Q Q' d y : Nat} (hd : 0 < d) (hS : S ≤ S') (hQ : Q ≤ Q')
+    (old : Curve a n (S+y) (Q*y) d) : ∀ z, (reserve a n S' Q' d).Below z → z ≤ y :=
+  Newton.top_of_above (by simp [reserve,eval])
+    ((reserve_iff hd).mpr (old.grow hd (by omega) (Nat.mul_le_mul_right y hQ)))
+
+end Hence.Core.Math.Stable
