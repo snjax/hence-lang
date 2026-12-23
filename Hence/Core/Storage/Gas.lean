@@ -35,7 +35,7 @@ theorem question_pays (h : question p = some b) :
     · exact .inr ⟨_,rfl,by change p.env.gas-cost+30 ≤ _; omega⟩
 
 omit H in
-private theorem overhead_covers (p : Process) (m : Message) : stipend m + 100 ≤ overhead p m := by
+theorem overhead_covers (p : Process) (m : Message) : stipend m + 100 ≤ overhead p m := by
   unfold stipend overhead
   dsimp only
   split <;> split <;> omega
@@ -105,6 +105,18 @@ theorem runGame_count (j : State) (f : Frame) :
   · exact Nat.zero_le _
   · exact Nat.le_trans (Nat.le_add_right _ _) (follow_count (f.gas+1) j (start j f))
 
+/-- What the hashes of a finished call cost is missing from its gas. -/
+theorem runGame_spent {j : State} {f : Frame} {a : Outcome} (ran : run j f = some a) :
+    30 * ((runGame j f).asked H).length + a.gasLeft ≤ f.gas + 30 := by
+  have bound := follow_count (H := H) (f.gas+1) j (start j f)
+  rw [run] at ran
+  split at ran
+  · contradiction
+  next native =>
+    rw [runGame,ite_eq_right native]
+    rw [follow_eval,ran] at bound
+    exact bound
+
 /-- The intrinsic price of a creation already covers the unpaid question. -/
 theorem createGame_count (c : Bytes) (r : Creation.Request) :
     30 * ((createGame c r).asked H).length ≤ r.gas := by
@@ -129,14 +141,15 @@ def offline (turn : Turn ι) (A : Player ι) : Nat → List Outcome → State �
   | n+1, past, j => ((A j past).asked H).length +
     match (A j past).eval H with
     | none => 0
-    | some i => match run (turn i j).1 (turn i j).2 with
+    | some i => match (turn i j).eval H with
       | none => 0
       | some a => offline turn A n (a::past) a.pending
 
-/-- Thirty gas buy at most one hash. Entering a call is charged 30 as well. A
-    real transaction pays 21000 before its frame starts, so its gas limit
-    covers this. -/
-theorem play_count (turn : Turn ι) (gas : ι → Nat) (same : ∀ i j, (turn i j).2.gas + 30 ≤ gas i)
+/-- Thirty gas buy at most one hash. By `runGame_count` a call needs 30 more
+    than its frame receives. A real transaction pays 21000 before its frame
+    starts, so its gas limit covers this. -/
+theorem play_count (turn : Turn ι) (gas : ι → Nat) 
+    (same : ∀ i j, 30 * ((turn i j).asked H).length ≤ gas i)
     (A : Player ι) (n : Nat) (past : List Outcome) (j : State) :
     30 * ((play turn A n past j).asked H).length ≤
       30 * offline turn A n past j + (((play turn A n past j).eval H).1.map gas).sum := by
@@ -147,10 +160,9 @@ theorem play_count (turn : Turn ι) (gas : ι → Nat) (same : ∀ i j, (turn i 
     cases (A j past).eval H with
     | none => simp only [Game.asked,List.length_nil]; omega
     | some i =>
-      have here := runGame_count (H := H) (turn i j).1 (turn i j).2
-      have cost := same i j
-      simp only [Game.eval_bind,Game.asked_bind,runGame_eval,List.length_append]
-      cases run (turn i j).1 (turn i j).2 with
+      have here := same i j
+      simp only [Game.eval_bind,Game.asked_bind,List.length_append]
+      cases (turn i j).eval H with
       | none =>
         simp only [Game.asked,Game.eval,List.length_nil,List.map_cons,List.sum_cons]
         omega

@@ -19,7 +19,7 @@ def question (p : Process) : Option Bytes :=
   | 0x20, off::n::_ => some (EVM.slice p.cpu.memory off n)
   | _, _ => none
 
-private theorem extra_congr {H K : Hash} {op e f s}
+theorem extra_congr {H K : Hash} {op e f s}
     (h : ∀ off n rest, op = 0x20 → f.stack = off::n::rest →
       H.word (EVM.slice f.memory off n) = K.word (EVM.slice f.memory off n)) :
     EVM.Storage.extra (H := H) op e f s = EVM.Storage.extra (H := K) op e f s := by
@@ -192,19 +192,19 @@ theorem createGame_eval (H : Hash) (c : Bytes) (r : Creation.Request) :
   · rfl
   · rw [Game.eval_bind,follow_eval]; rfl
 
-/-- How a chosen move of the adversary becomes a call: the world it starts in
-    and its frame. -/
-abbrev Turn (ι : Type u) := ι → State → State × Frame
+/-- What a chosen move of the adversary does to the world. Calls with
+    `runGame` and calls that also create contracts can be mixed. -/
+abbrev Turn (ι : Type u) := ι → State → Game (Option Outcome)
 
 /-- The calls of `World.Execution.series`. -/
-def Invocation.turn : Turn Invocation := fun i j => (i.enter j,i.frame)
+def Invocation.turn : Turn Invocation := fun i j => runGame (i.enter j) i.frame
 
 variable {ι : Type u}
 
 /-- Every call starts from the world its predecessor left. -/
 def runs [H : Hash] (turn : Turn ι) : List ι → State → Option (List Outcome × State)
   | [], j => some ([],j)
-  | i :: rest, j => match run (turn i j).1 (turn i j).2 with
+  | i :: rest, j => match (turn i j).eval H with
     | none => none
     | some a => (runs turn rest a.pending).map fun s => (a::s.1,s.2)
 
@@ -214,7 +214,7 @@ theorem runs_series [H : Hash] (calls : List Invocation) (j : State) :
   | nil => rfl
   | cons i rest ih =>
     rw [runs,series]
-    change (match run (i.enter j) i.frame with | none => _ | some a => _) = _
+    rw [Invocation.turn,runGame_eval]
     cases run (i.enter j) i.frame with
     | none => rfl
     | some a =>
@@ -224,8 +224,8 @@ theorem runs_series [H : Hash] (calls : List Invocation) (j : State) :
 /-- Everything hashed on chain by a list of calls. -/
 def hashedRuns [H : Hash] (turn : Turn ι) : List ι → State → List Bytes
   | [], _ => []
-  | i :: rest, j => (runGame (turn i j).1 (turn i j).2).asked H ++
-    match run (turn i j).1 (turn i j).2 with
+  | i :: rest, j => (turn i j).asked H ++
+    match (turn i j).eval H with
     | none => []
     | some a => hashedRuns turn rest a.pending
 
@@ -241,7 +241,7 @@ theorem hashedRuns_series [H : Hash] (calls : List Invocation) (j : State) :
     hashedRuns Invocation.turn calls j = hashedSeries calls j := by
   induction calls generalizing j with
   | nil => rfl
-  | cons i rest ih => simp only [hashedRuns,hashedSeries,ih]; rfl
+  | cons i rest ih => simp only [hashedRuns,hashedSeries,ih,Invocation.turn,runGame_eval]
 
 /-- The adversary sees the whole state and all receipts, hashes at will and
     picks the next move, or stops. -/
@@ -253,7 +253,7 @@ def play (turn : Turn ι) (A : Player ι) : Nat → List Outcome → State →
   | 0, _, j => .done ([],some ([],j))
   | n+1, past, j => (A j past).bind fun
     | none => .done ([],some ([],j))
-    | some i => (runGame (turn i j).1 (turn i j).2).bind fun
+    | some i => (turn i j).bind fun
       | none => .done ([i],none)
       | some a => (play turn A n (a::past) a.pending).bind fun r =>
         .done (i::r.1,r.2.map fun s => (a::s.1,s.2))
@@ -268,8 +268,8 @@ theorem play_eval (H : Hash) (turn : Turn ι) (A : Player ι) (n : Nat) (past : 
     cases (A j past).eval H with
     | none => rfl
     | some i =>
-      simp only [Game.eval_bind,runGame_eval]
-      cases ran : run (H := H) (turn i j).1 (turn i j).2 with
+      simp only [Game.eval_bind]
+      cases ran : (turn i j).eval H with
       | none => simp [Game.eval,runs,ran]
       | some a => simp [Game.eval_bind,Game.eval,runs,ran,ih]
 
@@ -283,8 +283,8 @@ theorem play_asked (H : Hash) (turn : Turn ι) (A : Player ι) (n : Nat) (past :
     cases (A j past).eval H with
     | none => intro b hb; cases hb
     | some i =>
-      simp only [Game.eval_bind,Game.asked_bind,runGame_eval]
-      cases ran : run (H := H) (turn i j).1 (turn i j).2 with
+      simp only [Game.eval_bind,Game.asked_bind]
+      cases ran : (turn i j).eval H with
       | none =>
         intro b hb
         simp only [Game.eval,hashedRuns,ran,List.append_nil] at hb

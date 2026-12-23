@@ -42,7 +42,7 @@ structure Transaction where
   world : State
   frame : Frame
 
-def Transaction.turn : Turn Transaction := fun i _ => (i.world,i.frame)
+def Transaction.turn : Turn Transaction := fun i _ => runGame i.world i.frame
 
 /-- A transaction pays 21000 gas before its frame starts. -/
 def Transaction.limit (i : Transaction) : Nat := i.frame.gas + 21000
@@ -253,8 +253,7 @@ theorem Package.Runtime.explains (cert : P.Runtime) (native : World.Calls.precom
     have mine : World.Calls.precompile i.frame.codeAt = false →
         ∀ b ∈ hashed i.world (start i.world i.frame), b ∈ asked := fun n b m =>
       known b (List.mem_append_left _ (by
-        change b ∈ (runGame i.world i.frame).asked H
-        rw [runGame_asked H n]; exact m))
+        rw [Transaction.turn,runGame_asked H n]; exact m))
     refine ⟨fun own => ?_,fun a ran => ?_⟩
     · have n : World.Calls.precompile i.frame.codeAt = false := by rw [own.2]; exact native
       obtain ⟨o,_,done,_⟩ := cert.call here
@@ -263,8 +262,7 @@ theorem Package.Runtime.explains (cert : P.Runtime) (native : World.Calls.precom
     · obtain ⟨t,answers⟩ := cert.answer native safe link.sane link.routed here
         (mine (run_native ran)) ran
       refine ⟨t,answers,ih answers.ready (later a ran) fun b m => known b (List.mem_append_right _ ?_)⟩
-      change b ∈ match run i.world i.frame with | none => _ | some a => _
-      rw [ran]; exact m
+      rw [Transaction.turn,runGame_eval,ran]; exact m
 
 /-- Without a collision there is no exception, whatever the hash is. -/
 theorem Package.Certificate.conforms {init : Bytes} (cert : P.Certificate init) (o : Order)
@@ -333,7 +331,7 @@ theorem hashes (H : Hash) :
     ((A.game P init).asked H).length ≤ A.offline P init H + A.gas P init H / 30 := by
   have made := createGame_count (H := H) (P.initcode init (A.order.eval H)) (A.order.eval H).request
   have played := play_count (H := H) Transaction.turn Transaction.limit
-    (fun i _ => by change i.frame.gas + 30 ≤ i.frame.gas + 21000; omega)
+    (fun i _ => Nat.le_trans (runGame_count i.world i.frame) (Nat.add_le_add_left (by decide) _))
     (A.player ((A.launch P init).eval H).1 ((A.launch P init).eval H).2) A.rounds []
     (after ((A.launch P init).eval H))
   unfold offline gas
