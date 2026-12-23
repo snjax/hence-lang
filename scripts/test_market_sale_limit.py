@@ -1,5 +1,6 @@
 """Compile independent lower and upper price bounds through the full Market link."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -112,11 +113,17 @@ def certify(work, files, expected):
         assert report["tokenSaleBounds"] == {"minEth": ">", "maxTokens": "<"}
         assert checked is None or checked == report
         checked = report
-    assert tuple(package.images(package.read(out, package.IMAGES)))[1] == expected
+    delivered = package.read(out, package.FILES)
+    assert {name: delivered[name] for name in package.SOURCES} == files
+    assert checked["sha256"] == {name: hashlib.sha256(data).hexdigest() for name, data in delivered.items()}
+    assert tuple(package.images(delivered))[1] == expected
     for name in package.IMAGES:
         (out / name).write_text("0x" + original(name).hex() + "\n")
     stale = hence(work, "verify", source, out, *FLAGS, reject=True)
     assert "type mismatch" in stale.lower(), stale
+    print("Replayed Market.ModelDelivery with both strict sale bounds and rejected the original images.")
+    print("Certificate SHA256", checked["trust"]["sourceProofSHA256"])
+    print("Package SHA256", json.dumps(checked["sha256"], sort_keys=True))
 
 
 if __name__ == "__main__":

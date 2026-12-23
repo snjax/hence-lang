@@ -29,6 +29,9 @@ SUITES = {
         (*PY, "scripts/test_service_network.py"),
         (*PY, "scripts/test_protocol_cover.py", "--linked", "--engine", "market"),
         (*PY, "scripts/test_protocol_cover.py", "--linked", "--engine", "three-pool-linked"),
+        # Reuse the stock build in a private workspace for the changed 40-method pool.
+        (*PY, "scripts/test_three_pool_rebuild.py", "--rename", "--reverse", "--extend",
+         "--native-images", "--recheck"),
     ],
     "engine": [(*PY, "scripts/engine_suite.py")],
     "cancun": [
@@ -50,6 +53,9 @@ SUITES = {
         (*PY, "scripts/test_factory_series.py"),
         (*PY, "scripts/test_market_factory_history.py"),
         (*PY, "scripts/test_market_next_probe.py"),
+        (*PY, "scripts/test_market_input_limit.py", "--anvil"),
+        # Replay one specialized package with both sale guards changed.
+        (*PY, "scripts/test_market_sale_limit.py", "--anvil", "--model"),
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
     "protocols": [("npm", "test", "--", "--protocols")],

@@ -1,6 +1,7 @@
 """Regressions for V1 role inference and guard lowering from Service.Program."""
 from contextlib import contextmanager
 from itertools import permutations, product
+import os
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -15,7 +16,8 @@ def live_market(code):
     sys.path.insert(0, str(ROOT / "bench"))
     import v1_market as v1
 
-    v1.toolchain.activate()
+    v1.toolchain.verify(v1.toolchain.BIN / "anvil", v1.toolchain.TOOLS["anvil"][1])
+    os.environ["PATH"] = str(v1.toolchain.BIN) + os.pathsep + os.environ["PATH"]
     with v1.chain.anvil() as rpc:
         _, token, info = v1.images(rpc)
         info["users"] = rpc.call("eth_accounts")[:3]

@@ -1,4 +1,4 @@
-"""Optional long test: change only the trusted ThreePool DSL and replay all linked proofs.
+"""Change the ThreePool DSL and replay the linked proofs for the edited package.
 
 Run python3 scripts/test_three_pool_rebuild.py --rename --reverse --extend --native-images --recheck
 to also replay the exported 40-method package and reject the old pair of images.
@@ -221,6 +221,7 @@ def recheck(root, package, proof, before, env, *, native_images):
     assert "boot = ThreePool.init" in result.stdout, result.stdout
     assert not out.exists() and not out.with_suffix(".lean.trust.json").exists()
     print("Replayed the exported package and rejected the original image pair in Lean.")
+    print("Certificate SHA256", digest(proof.read_bytes()))
 
 
 def main():

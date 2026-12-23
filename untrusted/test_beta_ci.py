@@ -136,6 +136,8 @@ class Evidence(unittest.TestCase):
                 ["scripts/test_service_network.py"],
                 ["scripts/test_protocol_cover.py", "--linked", "--engine", "market"],
                 ["scripts/test_protocol_cover.py", "--linked", "--engine", "three-pool-linked"],
+                ["scripts/test_three_pool_rebuild.py", "--rename", "--reverse", "--extend",
+                 "--native-images", "--recheck"],
             ])
             for i, row in enumerate(stages):
                 # A cheaper mode can also return zero with a valid log.
@@ -152,6 +154,25 @@ class Evidence(unittest.TestCase):
             path.write_text(json.dumps(data | {"stages": stages[:-1]}))
             with self.assertRaisesRegex(ValueError, "incomplete stage list"):
                 beta_ci.reconcile(paths, current)
+
+    def test_market_edit_requires_execution_and_replay(self):
+        current = dict(commit="f00", dirty=False)
+        with TemporaryDirectory() as tmp:
+            paths = self.reports(Path(tmp), current)
+            path = Path(tmp) / "checks/cancun.json"
+            data = json.loads(path.read_text())
+            stages = data["stages"]
+            commands = [row["command"][2:] for row in stages]
+            self.assertIn(["scripts/test_market_input_limit.py", "--anvil"], commands)
+            sale = ["scripts/test_market_sale_limit.py", "--anvil", "--model"]
+            self.assertIn(sale, commands)
+            row = stages[commands.index(sale)]
+            for flag in ("--model", "--anvil"):
+                with self.subTest(missing=flag):
+                    row["command"] = [*beta_ci.PY, *(x for x in sale if x != flag)]
+                    path.write_text(json.dumps(data))
+                    with self.assertRaisesRegex(ValueError, "command changed"):
+                        beta_ci.reconcile(paths, current)
 
     def test_incomplete_holdout_run(self):
         current = dict(commit="f00", dirty=False)
