@@ -16,6 +16,7 @@ import os, re, sys
 from pathlib import Path
 
 LIBRARY = "examples/core/tokens"
+MIGRATED = "examples/core/migrated"
 PARAMETERS = {"name": "label", "symbol": "ticker", "decimals": "places", "supply": "supply"}
 # What is not only a name. The first match is reported.
 REFUSED = [
@@ -69,6 +70,17 @@ def convert(text, folder):
         text = re.sub(r"^(\s*)(\w+)( = )", lambda m: f"{m[1]}const {PARAMETERS[m[2]]}{m[3]}", text, flags=re.M)
         imports.append("FixedToken")
     return "".join(f'import "{os.path.relpath(LIBRARY, folder)}/{x}.hence"\n' for x in imports) + "\n" * bool(imports) + text, None
+
+
+def current(path):
+    """The converted source of an old example if there is one, else the path itself."""
+    root = Path(__file__).resolve().parents[1]
+    path = Path(path).resolve()
+    if path.is_relative_to(root / "examples"):
+        new = root / MIGRATED / path.relative_to(root / "examples")
+        if new.exists():
+            return new
+    return path
 
 
 def main(args):
