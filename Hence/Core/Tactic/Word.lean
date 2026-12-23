@@ -157,6 +157,8 @@ theorem word_shift (s : Nat) (hs : Nat.blt s 256 = true) (N : Nat) (fit : N/2^s 
   unfold Core.Math.Wide.value at this
   rwa [Nat.mod_add_div] at this
 
+theorem product_zero (a b : Nat) : (a*b = 0) = (a = 0 ∨ b = 0) := propext Nat.mul_eq_zero
+
 theorem div_eq_zero (pos : 0 < m) : (a/m = 0) = (a < m) :=
   propext (Nat.div_eq_zero_iff_lt pos)
 

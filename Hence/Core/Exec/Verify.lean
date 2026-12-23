@@ -17,6 +17,11 @@ register_option hence.core.effort : Nat := {
 with a filter never ends in a certificate. -/
 register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
 
+register_option hence.core.jobs : Nat := {
+  defValue := 6
+  descr := "how many paths of a method are proved at the same time"
+}
+
 /-- For controls, which need only one reason to refuse a package. -/
 register_option hence.core.first : Bool := {defValue := false, descr := "stop at the first open condition"}
 
@@ -158,6 +163,64 @@ private structure Session where
   cuts : List Exec.Cut
   debts : IO.Ref (Array Debt)
 
+/-- What one path has come to: the declarations of its proof, or what is still owed. -/
+private structure Outcome where
+  decls : Array Declaration := #[]
+  /-- Nobody takes this path, or the contract is locked, so its results were not compared. -/
+  plain : Bool := false
+  debts : List (Debt × MessageData) := []
+  messages : MessageLog := {}
+  traces : PersistentArray TraceElem := {}
+  deriving Inhabited
+
+/-- The declarations that a theorem of `env` needs beyond those of `base`, in order. -/
+private partial def beyond (base env : Environment) (root : Name) : Except String (Array Declaration) := do
+  let rec visit (n : Name) : StateT (NameSet × Array Declaration) (Except String) Unit := do
+    if (← get).1.contains n || base.contains n then return
+    modify fun (seen,ds) => (seen.insert n,ds)
+    let some info := env.checked.get.find? n | throw s!"{n} is unknown"
+    for c in info.type.getUsedConstants do visit c
+    if let some v := info.value? (allowOpaque := true) then
+      for c in v.getUsedConstants do visit c
+    let decl ← match info with
+      | .thmInfo v => pure (.thmDecl v)
+      | .defnInfo v => pure (.defnDecl v)
+      | .axiomInfo v => pure (.axiomDecl v)
+      | .opaqueInfo v => pure (.opaqueDecl v)
+      | _ => throw s!"{n} cannot be moved"
+    modify fun (seen,ds) => (seen,ds.push decl)
+  return (← (visit root).run ({},#[])).2.2
+
+/-- Runs the jobs on several threads, and `take` on their results in the order of the jobs. Every
+job starts from the present environment and leaves it as it is. -/
+private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (take : Nat → α → TermElabM Unit) :
+    TermElabM Unit := do
+  let stop ← IO.CancelToken.new
+  let (tctx,tst,mctx,mst) := (← readThe Term.Context,← getThe Term.State,← readThe Meta.Context,← getThe Meta.State)
+  let run ← jobs.mapM fun job => Core.wrapAsync (cancelTk? := some stop) fun (_ : Unit) => do
+    let ((a,_),_) ← ((job.run tctx tst).run mctx mst)
+    return a
+  let next ← IO.mkRef 0
+  let done ← jobs.mapM fun _ => (IO.Promise.new : BaseIO (IO.Promise (Except Exception α)))
+  let workers := min jobs.size (max 1 (hence.core.jobs.get (← getOptions)))
+  for _ in [0:workers] do
+    discard <| (BaseIO.asTask (prio := .dedicated) do
+      repeat
+        let i ← next.modifyGet fun i => (i,i+1)
+        let some act := run[i]? | break
+        let some p := done[i]? | break
+        p.resolve (← (act ()).toBaseIO) : BaseIO _)
+  try
+    for i in [0:jobs.size] do
+      let some r := done[i]?.bind fun p => p.result?.get | throwError "a path was dropped"
+      match r with
+      | .ok a => take i a
+      | .error e => throw e
+  finally
+    -- after a failure nobody waits for the rest
+    stop.set
+    next.set jobs.size
+
 private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
   logErrorAt s.ref report
@@ -233,17 +296,17 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
   let none_ := mkApp (.const ``Option.none [0]) (.const ``Exec.Lowered [])
   let mut entries : Array Expr := #[]
   let mut names : Array Name := #[]
+  -- every path with its table, if it has one
+  let mut jobs : Array (TermElabM Outcome) := #[]
+  let mut found : Array (Expr × Option Expr) := #[]
   for (l,j) in leaves.zipIdx do
     let at_ := s!"{label}, {kindName l} at pc {l.state.pc}"
     let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
-    let entry := fun (e : Expr) => mkAppM ``Prod.mk #[leaf,e]
     names := names.push (tag "path")
     unless filter.isEmpty || ((pathName index j label l).splitOn filter).length > 1 do
       s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
       continue
-    let start ← IO.monoMsNow
-    say s!"{index}.{j}/{leaves.length} {at_}"
     let mut debts : List (Debt × MessageData) := []
     let debt : Debt := {reason := "condition", method, path := s!"{kindName l} {index}.{j}", pc := l.state.pc, goal := ""}
     if let some goal := bad l then
@@ -253,36 +316,66 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
       debts := ({debt with reason := "gas", goal := s!"{need} ≤ {claim}"},
         m!"{at_}: needs {need} gas, but {claim} is claimed") :: debts
     let locked := l.held s.P.guard
-    if locked && debts.isEmpty then
-      budget <| solve (tag "path") (← condition leaf none_) held
-      entries := entries.push (← entry none_)
-      continue
-    match l.lower s.P with
-    | .error e => debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
-    | .ok low =>
-      if debts.isEmpty then
-        let tables ← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low)
-        let saved ← getEnv
-        try
-          let some run := goal (tag "leaf") (tag "tables") l
-            | throwError "the code does not refuse a call that selects no method"
-          budget <| solve (tag "path") (← condition leaf (← mkAppM ``Option.some #[tables])) run
-          entries := entries.push (← entry (← mkAppM ``Option.some #[tables]))
-        catch e =>
-          setEnv saved
-          debts := [({debt with goal := ← e.toMessageData.toString},
-            m!"{at_}: open condition{indentD e.toMessageData}")]
-    -- nothing is owed for a path that no call takes
-    if !debts.isEmpty && (bad l).isNone then
-      let saved ← getEnv
-      try
-        budget <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
-        entries := entries.push (← entry none_)
-        debts := []
-      catch _ => setEnv saved
-    for (d,m) in debts do s.owe d m
-    trace[Hence.core] "{at_}: {(← IO.monoMsNow) - start} ms"
-    say s!"  {if debts.isEmpty then "proved" else "open"} after {(← IO.monoMsNow) - start} ms"
+    let mut table : Option Expr := none
+    unless locked && debts.isEmpty do
+      match l.lower s.P with
+      | .error e => debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
+      | .ok low => if debts.isEmpty then table := some (← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low))
+    found := found.push (leaf,table)
+    let owed := debts
+    let tables := table
+    jobs := jobs.push do
+      let name := s!"{index}.{j}/{leaves.length} {at_}"
+      say name
+      let start ← IO.monoMsNow
+      let base ← getEnv
+      let proof : TermElabM (Array Declaration) := do
+        match beyond base (← getEnv) (tag "path") with
+        | .ok ds => return ds
+        | .error e => throwError "the proof cannot be kept: {e}"
+      let mut out : Outcome := {debts := owed}
+      if locked && owed.isEmpty then
+        budget <| solve (tag "path") (← condition leaf none_) held
+        out := {decls := ← proof, plain := true}
+      else
+        if let some tables := tables then
+          try
+            let some run := goal (tag "leaf") (tag "tables") l
+              | throwError "the code does not refuse a call that selects no method"
+            budget <| solve (tag "path") (← condition leaf (← mkAppM ``Option.some #[tables])) run
+            out := {decls := ← proof}
+          catch e =>
+            setEnv base
+            out := {debts := [({debt with goal := ← e.toMessageData.toString},
+              m!"{at_}: open condition{indentD (← addMessageContextFull e.toMessageData)}")]}
+        -- nothing is owed for a path that no call takes
+        if !out.debts.isEmpty && (bad l).isNone then
+          try
+            budget <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
+            out := {decls := ← proof, plain := true}
+          catch _ => setEnv base
+      let ms := (← IO.monoMsNow) - start
+      trace[Hence.core] "{at_}: {ms} ms"
+      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms"
+      return {out with messages := ← Core.getMessageLog, traces := ← getTraces}
+  let old := (← getTraces).size
+  let said := (← Core.getMessageLog).toList.length
+  let lists ← IO.mkRef #[]
+  together jobs fun i out => do
+    -- a job starts with the messages and traces that were there before
+    for m in out.messages.toList.drop said do modifyThe Core.State fun s => {s with messages := s.messages.add m}
+    modifyTraces fun ts => (out.traces.toArray.extract old out.traces.size).foldl (·.push ·) ts
+    for (d,m) in out.debts do s.owe d m
+    if out.debts.isEmpty then
+      -- the kernel checks each proof again, now in the environment of the certificate
+      for d in out.decls do admit d
+      let some (leaf,table) := found[i]? | throwError "a path was dropped"
+      let table ← if out.plain then pure none_ else match table with
+        | some t => mkAppM ``Option.some #[t]
+        | none => throwError "a path was dropped"
+      let e ← mkAppM ``Prod.mk #[leaf,table]
+      lists.modify (·.push e)
+  entries ← lists.get
   let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],← mkAppM ``Option #[.const ``Exec.Lowered []]]) entries.toList
   return (list,names)
 
@@ -325,22 +418,25 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
     let ((label,sig,way) : String × Option String × Expr) ← match w with
       | .brief => pure ("calldata without a selector",none,.const ``Exec.Way.brief [])
       | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
-      | .method m => do
+      | .method m | .receive m => do
+        let (title,head) := match w with
+          | .receive _ => ("receive()",``Exec.Way.receive)
+          | _ => (m.canonical,``Exec.Way.method)
         -- a method without a chosen path needs no normal form
         let filter := hence.core.only.get (← getOptions)
         unless filter.isEmpty do
           if let .ok leaves := Exec.exec code fuel (w.route s.P.spec).start then
-            unless leaves.zipIdx.any fun (l,j) => ((pathName i j m.canonical l).splitOn filter).length > 1 do
-              s.owe {reason := "condition", method := some m.canonical, path := "", pc := 0, goal := "skipped"}
-                m!"{m.canonical}: skipped"
+            unless leaves.zipIdx.any fun (l,j) => ((pathName i j title l).splitOn filter).length > 1 do
+              s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"}
+                m!"{title}: skipped"
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
         try s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
         catch e =>
-          s.owe {reason := "condition", method := some m.canonical, path := "", pc := 0, goal := "the normal form of the specification"}
-            m!"{m.canonical}: no normal form of the specification{indentD e.toMessageData}"
+          s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "the normal form of the specification"}
+            m!"{title}: no normal form of the specification{indentD e.toMessageData}"
           continue
-        pure (m.canonical,some m.canonical,mkApp (.const ``Exec.Way.method []) E)
+        pure (title,some title,mkApp (.const head []) E)
     match Exec.exec code fuel (w.route s.P.spec).start with
     | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
@@ -350,8 +446,8 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
           | some _, _ => some <| arrival {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words
-              inputs := match w with | .method m => m.inputs | _ => []}
-          | none, .method m => some <| path {
+              inputs := match w with | .method m | .receive m => m.inputs | _ => []}
+          | none, .method m | none, .receive m => some <| path {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, guard := s.P.guard}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none

@@ -170,6 +170,17 @@ private def searchExit (g : MVarId) : M (Option (MVarId × Bool)) := do
       | some (some g') => g := g'; found := true
   return some (g,found)
 
+/-- The loops for powers that are over. A counter may turn out to be zero after the invariant is known. -/
+private def powerExits (g : MVarId) : M (Option MVarId) := do
+  let mut g := g
+  for (p,h) in (← get).raw do
+    let next ← g.withContext do
+      let some e ← powerExit? p h | return some g
+      learn g (← inferType e) e
+    let some g' := next | return none
+    g := g'
+  return some g
+
 /-- Literals by which the code divides `x`: at `x/c` it may have tested the constraint. -/
 private def tested (x : Expr) : M (Array Nat) := do
   let form ← normalize x
@@ -238,14 +249,25 @@ def newtonStart (g : MVarId) (x0 : Expr) (splits : Nat) : M (Option Open) := do
       if first.isNone then first := r
     return first
 
+/-- One factor more. The new product is at most the result, which shows that it does not wrap. -/
+def powerRound (g : MVarId) (p h : Expr) (rule : Name) (splits : Nat) : M (Option Open) := do
+  let more ← g.withContext <| mkFreshExprSyntheticOpaqueMVar (mkNot (mkNatEq (p.getArg! 3) (mkNatLit 0)))
+  if let some o ← solveAll [more.mvarId!] splits then return some o
+  let fits ← g.withContext <| mkAppM ``Power.fits #[h,← instantiateMVars more]
+  let some g ← learn g (← g.withContext <| inferType fits) fits | return none
+  let some g ← settle g 1 | return none
+  let some rest ← applyTo g rule h | return some ⟨g,"the invariant does not match"⟩
+  solveAll rest splits
+
 /-- The loop rule for a goal, if one applies. -/
 partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M (Option (Option Open)) := g.withContext do
   let t ← instantiateMVars (← g.getType)
-  if t.isAppOfArity ``Octave.Inv 4 || t.isAppOfArity ``Halving.Inv 4 then
-    let name := if t.isAppOf ``Octave.Inv then ``Octave.start else ``Halving.start
+  if isLoopLaw t then
+    let starts := [(``Octave.Inv,``Octave.start),(``Halving.Inv,``Halving.start),(``Power.Inv,``Power.start'),
+      (``Power.Capped,``Power.capped_start')]
+    let some name := starts.lookup t.getAppFn.constName! | return none
     return some (← solveAll (← g.apply (mkConst name)) splits)
   let_expr And a b := t | return none
-  let isLoop (e : Expr) := e.isConstOf ``Top || e.isConstOf ``Octave.Inv || e.isConstOf ``Halving.Inv
   -- The step of a Newton round also bounds the other parts of the invariant.
   if round.isNone then
     if let some c := t.find? fun e => (e.isAppOfArity ``And 2) && (e.getArg! 0).isAppOfArity ``Top 2 &&
@@ -254,8 +276,8 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
       match ← roundFacts g ((c.getArg! 0).getArg! 0) ((c.getArg! 0).getArg! 1) l splits with
       | .error o => return some (some o)
       | .ok (g,r) => return ← loop? g splits (some r)
-  unless isLoop a.getAppFn do
-    if (a.find? isLoop).isNone then return none
+  unless a.isAppOf ``Top || isLoopLaw a do
+    unless aboutLoop a do return none
     let [x,y] ← g.apply (mkConst ``And.intro) | return none
     let s ← get
     for m in [x,y] do
@@ -265,12 +287,26 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
         | none => solve m splits
       if r.isSome then return some r
     return some none
-  for (inv,rule) in [(``Octave.Inv,``Octave.round'),(``Halving.Inv,``Halving.round')] do
-    if a.isAppOfArity inv 4 then
+  -- the first arrival, with a number of rounds that depends on the input
+  if isLoopLaw a then if let some (r,_) := rel? b ``LE.le then
+    let [x,y] ← g.apply (mkConst ``And.intro) | return none
+    let y ← if r.isAppOfArity ``clog 1 then do
+        let [y] ← y.apply (mkApp2 (mkConst ``clog_of) (r.getArg! 0) (b.getArg! 3)) | return none
+        pure y
+      else pure y
+    let s ← get
+    if let some r ← loop? x splits then if r.isSome then return some r
+    set s
+    return some (← solve y splits)
+  -- `own` are the arguments that the measure mentions
+  for (inv,rule,own) in [(``Octave.Inv,``Octave.round',[2,3]),(``Halving.Inv,``Halving.round',[2,3]),
+      (``Power.Inv,``Power.round',[3]),(``Power.Capped,``Power.capped_round',[5])] do
+    if a.isAppOf inv then
       let some (_,w) := rel? b ``LT.lt | return none
-      let some (_,h) ← raw? (fun p => p.isAppOfArity inv 4 && p.getArg! 0 == a.getArg! 0 &&
-          (w.find? (· == p.getArg! 2)).isSome && (w.find? (· == p.getArg! 3)).isSome)
+      let some (p,h) ← raw? (fun p => p.isAppOf inv && p.getArg! 0 == a.getArg! 0 && p.getArg! 1 == a.getArg! 1 &&
+          own.all fun i => (w.find? (· == p.getArg! i)).isSome)
         | return some (some ⟨g,"no invariant for the state before the round"⟩)
+      if inv == ``Power.Inv then return some (← powerRound g p h rule splits)
       let some rest ← applyTo g rule h | return some (some ⟨g,"the invariant does not match"⟩)
       return some (← solveAll rest splits)
   if a.isAppOfArity ``Top 2 then
@@ -293,8 +329,8 @@ private def loopVariables (p : Expr) : Array FVarId := Id.run do
     todo := todo.tail!
     if e.isAppOfArity ``And 2 then todo := e.getArg! 0 :: e.getArg! 1 :: todo
     else if e.isAppOfArity ``Top 2 then out := out ++ variables (e.getArg! 1)
-    else if e.isAppOfArity ``Octave.Inv 4 || e.isAppOfArity ``Halving.Inv 4 then
-      out := out ++ variables (e.getArg! 2) ++ variables (e.getArg! 3)
+    else if isLoopLaw e then
+      for x in e.getAppArgs.extract 2 e.getAppNumArgs do out := out ++ variables x
   return out
 
 /-- The facts that a goal depends on, or `none` if all of them may matter. A path can hold long
@@ -351,6 +387,7 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
       unless p.loose do modify ({· with problem := some p, models := p.raised (p.models 6 200)})
       let some g ← learnAll g hyps | return none
       let some g' ← settle g | return none
+      let some g' ← powerExits g' | return none
       if let some r ← loop? g' splits then return r
       solve g' splits
     if let some part := slice hyps (← instantiateMVars (← g.getType)) then

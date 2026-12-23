@@ -180,7 +180,8 @@ def Body.static : Body → Bool
 /-- Everything this version can state, and selectors that tell methods apart. -/
 def static (p : Core.Spec) : Bool :=
   p.methods.all (fun m => m.inputs.all Slot.static && m.outputs.all Slot.sent && Body.static m.body) &&
-  p.creation.inputs.all Slot.static && Body.static p.creation.body && p.errors.all (·.inputs.all Slot.sent) &&
+  p.creation.inputs.all Slot.static && Body.static p.creation.body && p.receive.all (Body.static ·.body) &&
+  p.errors.all (·.inputs.all Slot.sent) &&
   p.events.all Event.static &&
   decide (p.methods.map fun m => methodID m.canonical).Nodup &&
   decide (p.methods.map (·.canonical)).Nodup

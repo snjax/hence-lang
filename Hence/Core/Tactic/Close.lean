@@ -262,6 +262,17 @@ def rebuild : M Unit := do
   for f in (← get).facts do record (← inferType f) f
   modify ({· with hi := {}, lo := {}, keep := false})
 
+/-- What the loop of a power says once no factor is missing. -/
+def powerExit? (p pf : Expr) : M (Option Expr) := do
+  let some (rule,l) := if p.isAppOf ``Math.Power.Inv then some (``Math.Power.exit,p.getArg! 3)
+    else if p.isAppOf ``Math.Power.Capped then some (``Math.Power.capped_end,p.getArg! 5) else none | return none
+  let r ← normalize l
+  unless lit? r.expr == some 0 do return none
+  let zero ← match r.proof? with
+    | some z => pure z
+    | none => mkEqRefl (mkNatLit 0)
+  return some (← mkAppM rule #[pf,← mkExpectedTypeHint zero (mkNatEq l (mkNatLit 0))])
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -270,9 +281,14 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     if let .app (.app (.const ``And _) a) b := p then
       let some g ← learn g a (mkApp3 (mkConst ``And.left) a b pf) | return none
       return ← learn g b (mkApp3 (mkConst ``And.right) a b pf)
-  if p.isAppOfArity ``Math.Top 2 || p.isAppOfArity ``Math.Octave.Inv 4 || p.isAppOfArity ``Math.Halving.Inv 4 then
+  if p.isAppOfArity ``Math.Top 2 || isLoopLaw p then
     modify fun s => {s with raw := s.raw.push (p,pf)}
     if p.isAppOf ``Math.Top then return some g
+    if let some e ← powerExit? p pf then return ← learn g (← inferType e) e
+    if p.isAppOf ``Math.Power.Inv then return some g
+    if p.isAppOf ``Math.Power.Capped then
+      let sizes ← mkAppM ``Math.Power.capped_sizes #[pf]
+      return ← learn g (← inferType sizes) sizes
     let some p' ← unfoldDefinition? p | return some g
     return ← learn g p'.headBeta (← mkExpectedTypeHint pf p'.headBeta)
   if norm then
@@ -560,6 +576,33 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
     (.forallE `h (P.beta #[z]) (if max then mkNatLE (.bvar 1) x else mkNatLE x (.bvar 1)) .default) .default)
   solve b splits
 
+/-- `a ≤ b` if the facts put a power with the exponent `a` below one with an exponent of at most `b+1`. -/
+partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
+  let st ← get
+  let mut powers : Array (Nat × Expr) := #[]
+  for (e,_) in st.above.toList ++ st.below.toList do
+    if let some (k,n) := bin? e ``HPow.hPow then
+      if let some k := lit? k then
+        if 1 < k && !powers.contains (k,n) then powers := powers.push (k,n)
+  for (k,n) in powers do
+    unless n == a do continue
+    let small ← mkDecideProof (mkNatLT (mkNatLit 1) (mkNatLit k))
+    for e in #[mkNatAdd b (mkNatLit 1)] ++ (powers.filter fun (k',n') => k' == k && n' != a).map (·.2) do
+      let le ← mkFreshExprSyntheticOpaqueMVar (mkNatLE e (mkNatAdd b (mkNatLit 1)))
+      let lt ← mkFreshExprSyntheticOpaqueMVar
+        (.forallE `h (mkNatLT b a)
+          (mkNatLT (← mkAppM ``HPow.hPow #[mkNatLit k,a]) (← mkAppM ``HPow.hPow #[mkNatLit k,e])) .default)
+      let ok ← quickly do
+        let s ← get
+        unless (← solve le.mvarId! 0).isNone do return false
+        set s
+        return (← solve lt.mvarId! 0).isNone
+      if ok then
+        g.assign (mkAppN (mkConst ``Math.Power.exponent_le)
+          #[mkNatLit k,a,b,e,small,← instantiateMVars lt,← instantiateMVars le])
+        return true
+  return false
+
 /-- A goal without logical structure to follow. -/
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let some (a,b) := rel? t ``LE.le then
@@ -572,6 +615,8 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
           g.assign (mkAppN (mkConst ``common_factor) #[a,b,k,x,y,ea,eb,h]); return none
     if let some p ← shares? a b then g.assign p; return none
   if ← quickly (contradictionOf g 0) then return none
+  if let some (a,b) := rel? t ``LE.le then
+    if ← quickly (exponents g a b) then return none
   if splits > 0 then
     if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
       let d := mkApp (mkConst ``Classical.propDecidable) p

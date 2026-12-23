@@ -245,7 +245,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
   obtain ⟨⟨⟨⟨⟨⟨rfl,sane⟩,fits⟩,size⟩,deposit⟩,run⟩,each⟩ := ok
   have wire : P.spec.creation.inputs.all Abi.Slot.static = true := by
     simp only [Package.sane,Abi.static,Bool.and_eq_true] at sane
-    exact sane.2.1.1.1.1.1.2
+    exact sane.2.1.1.1.1.1.1.2
   refine ⟨size,deposit,wire,?_⟩
   split at run
   · next ls eq =>

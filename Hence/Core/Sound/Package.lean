@@ -139,11 +139,13 @@ structure Affordable (need : Nat) : Prop where
   creation : P.creationPrice init + need ≤ P.block
   methods : ∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block
   idle : 21000 + P.idle ≤ P.block
+  bare : 21000 + P.bare ≤ P.block
 
 instance (need : Nat) : Decidable (P.Affordable init need) :=
   decidable_of_iff (P.block ≤ ceiling ∧ P.creationPrice init + need ≤ P.block ∧
     (∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block) ∧
-    21000 + P.idle ≤ P.block) ⟨fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩,fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩⟩
+    21000 + P.idle ≤ P.block ∧ 21000 + P.bare ≤ P.block)
+    ⟨fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩,fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩⟩
 
 /-- Everything that is computed for one package. -/
 structure Certificate (need : Nat) : Prop where
@@ -411,7 +413,10 @@ theorem Package.Affordable.claim {init : Bytes} {need : Nat} (h : P.Affordable i
     · have := h.methods m (List.mem_of_find?_eq_some eq)
       unfold Package.callPrice at this
       omega
-  next => exact h.idle
+  next =>
+    split
+    · exact h.bare
+    · exact h.idle
 
 private theorem encoded (ss : List Spec.Slot) (vs : List Nat) (same : ss.length = vs.length) :
     ((ss.zip vs).flatMap fun (s,v) => EVM.write (32 * Abi.Wire.words s.wire) v).length =

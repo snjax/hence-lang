@@ -1,5 +1,4 @@
 import Hence.Core.Tactic.Model
-import Std.Sync.Mutex
 
 /-!
 Linear conditions decided by Z3.
@@ -117,7 +116,8 @@ private partial def query (e : Expr) (scope : Scope := []) (vars : Nat := 0) (ac
 private abbrev Server := IO.Process.Child {stdin := .piped, stdout := .piped, stderr := .null}
 
 private structure Session where
-  server : Option Server := none
+  /-- Solvers that wait for a question. Every thread that asks takes one. -/
+  idle : List Server := []
   /-- Starting the solver has failed: it is not installed. -/
   absent : Bool := false
   known : Std.HashMap String Answer := {}
@@ -126,41 +126,39 @@ private structure Session where
   deriving Inhabited
 
 initialize session : IO.Ref Session ← IO.mkRef {}
-initialize lock : Std.BaseMutex ← Std.BaseMutex.new
 
-/-- One question at a time: the answers come back in order. -/
-private def exclusive {α : Type} (k : StateRefT Session BaseIO α) : BaseIO α := do
-  lock.lock
-  let (a,s) ← k.run (← session.get)
-  session.set s
-  lock.unlock
-  return a
+private def start : IO (Option Server) := do
+  let cmd := (← IO.getEnv "HENCE_SOLVER_PYTHON").getD "python3"
+  let s ← IO.Process.spawn {cmd, args := #["scripts/solver_server.py"], stdin := .piped, stdout := .piped, stderr := .null}
+  s.stdin.putStrLn "(assert true)"; s.stdin.flush
+  return if (← s.stdout.getLine) == "sat\n" then some s else none
 
-private def send (text : String) : StateRefT Session BaseIO Answer := do
-  if let some a := (← get).known[text]? then return a
-  let ask : StateRefT Session IO Answer := do
-    if (← get).absent then return .unknown
-    let server ← match (← get).server with
-      | some s => pure s
-      | none =>
-        let cmd := (← IO.getEnv "HENCE_SOLVER_PYTHON").getD "python3"
-        let s ← IO.Process.spawn {cmd, args := #["scripts/solver_server.py"], stdin := .piped, stdout := .piped, stderr := .null}
-        modify ({· with server := some s})
-        s.stdin.putStrLn "(assert true)"; s.stdin.flush
-        if (← s.stdout.getLine) != "sat\n" then
-          modify ({· with absent := true})
-          return .unknown
-        pure s
+private def send (text : String) : BaseIO Answer := do
+  let s ← session.get
+  if let some a := s.known[text]? then return a
+  if s.absent then return .unknown
+  let free ← session.modifyGet fun s => match s.idle with
+    | x :: rest => (some x,{s with idle := rest})
+    | [] => (none,s)
+  let some server ← (match free with
+      | some x => return some x
+      | none => do match ← start.toBaseIO with
+        | .ok x => return x
+        | .error _ => return none : BaseIO (Option Server))
+    | session.modify ({· with absent := true}); return .unknown
+  let ask : IO (Option Answer) := do
     server.stdin.putStrLn text; server.stdin.flush
     match ← server.stdout.getLine with
-    | "unsat\n" => return .proved
-    | "sat\n" => return .refuted
-    | "unknown\n" => return .unknown
-    | _ => modify ({· with server := none}); return .unknown
-  let s ← get
-  match ← (ask.run s).toBaseIO with
-  | .ok (a,s) => set {s with known := s.known.insert text a}; return a
-  | .error _ => set {s with server := none, absent := s.server.isNone}; return .unknown
+    | "unsat\n" => return some .proved
+    | "sat\n" => return some .refuted
+    | "unknown\n" => return some .unknown
+    | _ => return none
+  match ← ask.toBaseIO with
+  | .ok (some a) =>
+    session.modify fun s => {s with idle := server :: s.idle, known := s.known.insert text a}
+    return a
+  -- this solver has ended: it goes, and the next question starts another
+  | _ => return .unknown
 
 /-- Whether a solver has proved the statement of this axiom in the present run. -/
 def justified (name : Name) : CoreM Bool := do
@@ -183,12 +181,12 @@ def decide (statement : Expr) : MetaM (Answer × Option Expr) := do
   if statement.hasFVar || statement.hasMVar || statement.hasLooseBVars || statement.hasLevelParam then
     return (.unknown,none)
   let some (text,whole) ← (query statement).run | return (.unknown,none)
-  match ← exclusive (send text) with
+  match ← send text with
   | .proved =>
     -- inside a theorem Lean accepts only names under its own
     let name := (← getEnv).asyncPrefix?.getD `Hence.Core ++ `_z3 ++ .mkSimple s!"q{hash text}_{hash statement}"
     unless (← getEnv).contains name do declare_ name statement
-    exclusive <| modify fun s => {s with proved := s.proved.insert name statement}
+    session.modify fun s => {s with proved := s.proved.insert name statement}
     unless ← justified name do return (.unknown,none)
     return (.proved,some (mkConst name))
   | .refuted => return (if whole then .refuted else .unknown,none)
