@@ -220,7 +220,9 @@ def normalize (e : Expr) : M Simp.Result := fun ref => normalizeWith ref e
 
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
-  modify fun s => {s with above := {}, below := {}, truths := {}, defs := {}, keep := true}
+  modify fun s => {s with
+    above := {}, below := {}, truths := {}, keep := true
+    defs := s.eqs.foldl (fun m (v,t,pf) => m.insert v (t,pf)) {}}
   for _ in [0:2] do
     modify ({· with hi := {}, lo := {}})
     for f in (← get).facts do record (← inferType f) f
@@ -265,8 +267,15 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     let (h,g) ← (← g.assert `h p pf).intro1P
     g.withContext do
       let mut seen := true
-      if let some (.fvar v,_) := eq? p then
+      if let some (.fvar v,t) := eq? p then
         seen := false
+        let s ← get
+        unless s.defs.contains (.fvar v) || (t.find? fun e => e == .fvar v || s.defs.contains e).isSome do
+          for f in s.facts do
+            unless seen do seen := (← inferType f).containsFVar v
+          unless seen do
+            set {s with eqs := s.eqs.push (.fvar v,t,.fvar h), defs := s.defs.insert (.fvar v) (t,.fvar h)}
+            return some g
         for f in (← get).facts do
           unless seen do seen := (← inferType f).containsFVar v
       let old := seen
@@ -290,6 +299,14 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
   let facts := (← get).facts
   let mut g := g
   let mut changed := false
+  for i in [0:(← get).eqs.size] do
+    let (v,t,pf) := (← get).eqs[i]!
+    unless (heads (fun e => (bin? e ``HMod.hMod).isSome) t).isEmpty do
+      let r ← normalize t
+      if r.expr != t then
+        changed := true
+        let pf ← mkEqTrans pf (← r.getProof)
+        modify fun s => {s with eqs := s.eqs.set! i (v,r.expr,pf), defs := s.defs.insert v (r.expr,pf)}
   for f in facts do
     let p ← inferType f
     let defs := (← get).defs
