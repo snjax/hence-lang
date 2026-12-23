@@ -75,12 +75,13 @@ structure VerifiedSuccession (source : String) (v : Spec.Version) (C : Successio
     (skip : List (List Nat)) (source' : String) (v' : Spec.Version) (init' : Bytes) (need' : Nat) : Prop where
   source : Spec.version source = .ok v
   host : v.host = C.new.spec
-  upgrade : v.upgrade.map (·.host) = some C.upgrade
+  upgrade : v.upgrade.map (·.host v.blank) = some C.upgrade
   /-- The second version, if it is created and not reached by an upgrade. -/
   own : C.new.Guarantee init need
   reasons : C.new.Reasons skip
   first : Spec.version source' = .ok v'
-  was : v'.host = C.old.spec
+  /-- The first version, with the tables that the second one adds. They are empty as long as the first one runs. -/
+  was : v'.host.wider v.blank = C.old.spec
   gate : v'.upgradeable = some C.upgrade.gate
   number : v'.number = C.upgrade.number
   /-- Every history from the creation of the first version on, with an upgrade at any time. -/
@@ -172,12 +173,13 @@ elab "core_replaceable " name:ident " for " rec_:ident " from " init:ident " wit
     audit root
 
 /-- `core_move m := version` defines the specification of the change that the upgrade of a version makes, with
-`m.upgrade` and `m.keep`. -/
+`m.upgrade`, `m.keep` and `m.old`, the first version with the new tables. -/
 elab "core_move " name:ident " := " version:ident : command => liftTermElabM do
   let full := (← getCurrNamespace) ++ name.getId
   let v ← evalAs Spec.Version (.const ``Spec.Version []) (.const (← realizeGlobalConstNoOverloadWithInfo version) [])
   let some u := v.upgrade | throwErrorAt version "{v.spec.name} upgrades nothing"
-  let u := u.host
+  let u := u.host v.blank
+  discard <| define (full ++ `old) (.const ``Core.Spec []) (toExpr u.old)
   discard <| define (full ++ `upgrade) (.const ``Spec.Upgrade []) (toExpr u)
   discard <| define (full ++ `keep) (toTypeExpr (List String)) (toExpr u.keeps)
   discard <| define full (.const ``Core.Spec []) (toExpr (u.move u.keeps))

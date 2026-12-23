@@ -59,7 +59,7 @@ elab "core_upgrade " name:ident " := " version:ident : command =>
     let root := (← getCurrNamespace) ++ name.getId
     let v ← evalAs Spec.Version (.const ``Spec.Version []) (.const (← realizeGlobalConstNoOverloadWithInfo version) [])
     let some u := v.upgrade | throwErrorAt version "{v.spec.name} upgrades nothing"
-    let u := u.host
+    let u := u.host v.blank
     let U ← define (root ++ `upgrade) (.const ``Spec.Upgrade []) (toExpr u)
     let N ← define (root ++ `new) (.const ``Core.Spec []) (toExpr v.host)
     let undone ← upgrades root u v.host U N

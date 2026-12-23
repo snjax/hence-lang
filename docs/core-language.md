@@ -288,7 +288,7 @@ contract SavingsV2 {
 }
 ```
 
-Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost, and the methods that the new version no longer has.
+Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. A field that starts with `0` gets a place of its own. The certificate proves that the first version never writes there, so every entry is still zero when the upgrade comes. This holds under the same condition on hash collisions as the rest of the certificate, and that condition includes the hashes of the new field. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost, and the methods that the new version no longer has.
 
 An upgrade is correct if three things hold for every state that the old invariants allow:
 
@@ -330,7 +330,7 @@ A version without `upgradeable by` is the last one. It still has the method, bec
 The following is refused for now:
 
 - a second version that can be replaced again, so there are at most two versions;
-- a new field with a value for each account, unless it takes over an old one;
+- a new field whose first key is longer than an address, such as `uint256`, if the first version stores its hashed fields under addresses or shorter keys;
 - a version that calls other contracts or needs a loop, in either place;
 - a record that keeps some of its fields for each account and drops others;
 - `--library` for a version that replaces another one.

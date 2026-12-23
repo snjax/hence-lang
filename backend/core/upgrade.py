@@ -10,6 +10,8 @@ the storage and writes its own number, and it fails unless that has happened.
 The next version finds the seat with the number of the version before it. Its
 method of the same name writes the new fields then. A table that the upgrade
 takes over whole stays where it is, so the method writes a fixed number of words.
+A new table with keys gets a tag that no table had before. It is not written:
+the certificate proves that the first version leaves its places at zero.
 
 The checker does not follow the two calls of the prologue. It reads the code with one byte
 changed in each part, see `mask`, and a theorem says what the real bytes do
@@ -134,6 +136,22 @@ def vacant(places):
         at += 1
 
 
+def empty(families, blank, places, was):
+    """Places for the new tables with keys. Nobody can clear them, so each gets a tag that no table had before."""
+    from .ir import IRError
+    from .layout import Field, Place, narrow
+    tag = 1+max((p.base for p in places.values() if p.kind == "hashed"), default=-1)
+    joined = was["layout"]["tagBytes"] == 12
+    for n, f in families.items():
+        if n not in blank:
+            continue
+        if joined and not narrow(f.keys[0]):
+            raise IRError(f"upgrades do not support {n.removeprefix('$new.')} yet: in this storage the first key of every table is "
+                          f"an address or shorter, and {f.keys[0]} is longer")
+        places[n] = Place(n, "hashed", tag, f.keys, (Field(f.fields[0][0], 0, 0, 256),), joined=joined)
+        tag += 1
+
+
 def follow(program, version, was):
     """The program of a second version whose method `gate` changes the storage of the first one."""
     from . import ir, layout, stock
@@ -145,6 +163,7 @@ def follow(program, version, was):
     fresh = set(move["new"])
     olds = {n: f for n, f in mover.families.items() if not fresh & {x for x, _ in f.fields}}
     before = places_of(olds, was)
+    empty(olds, move["blank"], before, was)
     if set(before) != set(olds):
         raise IRError(f"the package of the old version has no place for {', '.join(sorted(set(olds)-set(before)))}")
     free = vacant(before.values())
@@ -170,9 +189,6 @@ def follow(program, version, was):
     for n, f in program.families.items():
         for x, bits in f.fields:
             p, old = at[move["places"][x]]
-            if len(f.keys) != len(p.keys):
-                raise IRError(f"an upgrade cannot add the table {x} with keys yet, only fields without keys. "
-                              "Clearing it would need a visit of every entry")
             home = n if all(at[move["places"][y]][0] is p for y, _ in f.fields) else f"{n}/{p.name}"
             names[n, x] = home
             family, fields = kept.setdefault(home, (ir.Family(home, f.keys, ()), []))
@@ -196,7 +212,7 @@ def follow(program, version, was):
             retarget(b)
         program.functions |= {OLD+n: f for n, f in mover.functions.items()}
     program.methods = [gate if m.signature == gate.signature else m for m in program.methods]
-    program.follows = {"method": gate.signature, **{k: was["layout"][k] for k in ("tagBytes", "fieldBits")}}
+    program.follows = {"method": gate.signature, "blank": move["blank"], **{k: was["layout"][k] for k in ("tagBytes", "fieldBits")}}
     ir.validate(program)
     return program, places
 
