@@ -379,8 +379,16 @@ private def search (g : MVarId) : TacticM Unit := do
 
 /-- Closes a goal over numbers or fails with a report. -/
 def arith (g : MVarId) : TacticM Unit := do
-  search g
-  if hence.core.steps.get (← getOptions) then g.withContext do
+  unless hence.core.steps.get (← getOptions) do return ← search g
+  let start ← IO.monoMsNow
+  let slow (what : MessageData) : TacticM Unit := do
+    let time := (← IO.monoMsNow) - start
+    if time > 500 then say m!"{what} after {time} ms{indentD (MessageData.ofGoal g)}"
+  let run := do
+    search g
+    slow "found"
+  tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
+  g.withContext do
     let find := do
       let some r ← culprit (← instantiateMVars (.mvar g)) | return
       say m!"slow for the kernel:\n{r}"
