@@ -68,6 +68,7 @@ structure Package.Built (P : Package) (init : Bytes) (need : Nat) : Prop where
   /-- A longer initcode is never valid. The arguments count as well. -/
   size : init.length + 32 * Abi.words P.spec.creation.inputs ≤ 49152
   deposit : EVM.Deployment.validCode P.runtime = true
+  wire : P.spec.creation.inputs.all Abi.Slot.static = true
   explored : ∃ n ls, Exec.exec (Exec.Code.ofBytes init) n {} = .ok ls ∧
     ∀ l ∈ ls, l.plain = true ∧ l.state.need ≤ need ∧
       l.state.cost + EVM.Deployment.deposit P.runtime ≤ need ∧ l.Builds P init
@@ -82,7 +83,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
     split
     next bad =>
       have := built.size
-      rw [Package.initcode_length args] at bad
+      rw [Package.initcode_length built.wire args] at bad
       exact ⟨_,rfl,.invalid (by omega)⟩
     next fits =>
     rw [ite_eq_right fits,Game.asked_bind,Game.asked,List.append_nil] at known

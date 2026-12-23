@@ -93,7 +93,7 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) :
     owe at_ {reason, method := none, path := "", pc := 0, goal}
     return false
   unless Abi.static P.spec do
-    return ← fault "unsupported" "every type is static and no two methods share a selector"
+    return ← fault "unsupported" "arguments and answers of other contracts have static types, an array has no texts, and no two methods share a selector"
   unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)

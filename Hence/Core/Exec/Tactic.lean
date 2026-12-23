@@ -272,7 +272,7 @@ def lists : List Name := [``Spec.touched,``Spec.deltas,``Spec.clash,``Spec.assig
   ``Spec.Ty.has,``Spec.Ty.bound,``Spec.Rule.Keeps,``Spec.Expr.True,``Spec.Expr.eval,``Spec.evalAll,
   ``Spec.Op.apply,``Spec.nobody,``Spec.Ctx.get]
 
-def wire : List Name := [``Spec.flat,``Abi.Wire.words,``Abi.encode]
+def wire : List Name := [``Spec.flat,``Abi.Wire.words,``Abi.encode,``Abi.layout,``Abi.heads,``Abi.tail]
 
 /-- Conjunctions, membership and bit tests of a path. -/
 def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_implies,
@@ -304,7 +304,7 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     sets := sets.push (← ext.getTheorems)
   let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := sets)
     (congrTheorems := ← getSimpCongrTheorems)
-  return (ctx,#[← Simp.getSimprocs,← ({} : Simprocs).add ``Spec.named_brief true])
+  return (ctx,#[← Simp.getSimprocs,← (← (← ({} : Simprocs).add ``Spec.named_brief true).add ``Spec.text_known false).add ``Spec.packed_known false])
 
 /-- Simplifies the goal. `none` when it is closed. -/
 def simpGoal (g : MVarId) (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
@@ -729,6 +729,17 @@ private def applyWith (g : MVarId) (rule : Name) (args : List (Name × Expr)) : 
 def discharge (g : MVarId) : TacticM Unit := do
   for g in ← compute g do for g in ← pieces g do arith g
 
+/-- A flag that is not zero is one. -/
+private def flagged (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
+  let t ← instantiateMVars (← h.getType)
+  let some x := t.not?.bind fun t => t.eq?.map (·.2.1) | return g
+  unless x.isFVar && t == mkNot (← mkEq x (mkNatLit 0)) do return g
+  for d in ← getLCtx do
+    if (← instantiateMVars d.type) == (← mkLt x (mkNatLit 2)) then
+      let (h,g) ← (← g.assert `one (← mkEq x (mkNatLit 1)) (← mkAppM ``Spec.flag_one #[d.toExpr,.fvar h])).intro1
+      return ((← observing? (substCore g h (symm := true) (clearH := true))).map (·.2)).getD g
+  return g
+
 /-- Both sides of an equation of bytes, logs or numbers, piece by piece. -/
 partial def same (g : MVarId) : TacticM Unit := g.withContext do
   let t ← instantiateMVars (← g.getType)
@@ -741,9 +752,17 @@ partial def same (g : MVarId) : TacticM Unit := g.withContext do
     return
   if b.isAppOfArity ``ite 5 then
     for g in ← g.applyConst ``Spec.eq_ite do
-      let (_,g) ← g.intro1
-      unless ← dead? g do same g
+      let (h,g) ← g.intro1
+      unless ← dead? g do same (← flagged g h)
     return
+  -- a text that has a name
+  if b.isAppOfArity ``Abi.text 1 && b.appArg!.isAppOfArity ``Abi.unpack 1 then
+    let v := b.appArg!.appArg!
+    if v.isFVar then for d in ← getLCtx do
+      if (← instantiateMVars d.type).eq?.any (·.2.1 == v) then
+        let r ← g.rewrite t d.toExpr
+        for g in ← compute (← g.replaceTargetEq r.eNew r.eqProof) do same g
+        return
   let heads := [(``List.cons,``Spec.cons_eq),(``Spec.Failure.error,``Exec.error_eq),(``HAppend.hAppend,``Spec.append_eq),
     (``EVM.Storage.Log.mk,``Spec.log_eq),(``EVM.write,``Spec.write_eq)]
   if let (.const f _,.const f' _) := (a.getAppFn,b.getAppFn) then
@@ -1907,7 +1926,7 @@ namespace Hence.Core.Exec
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
   (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
-     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.named_brief,Spec.Frame.eval,Spec.Frame.evalAll,
+     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.named_brief,Spec.packed_known,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,
      Spec.Wire.carries]))
