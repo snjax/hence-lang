@@ -486,9 +486,6 @@
         "Control: a missing library, a library that always reverts and one with a wrong result are rejected"
       ],
       "missing": {
-        "core-storage": [
-          "Prove the start of the loop for the square root of a sum (tests/core/small/RootOfSums). It is the only open condition of Pot"
-        ],
         "core-callee": [
           "Certify a package with its library. Six conditions of Pot are open: the engine does not know what the library answers",
           "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report"
