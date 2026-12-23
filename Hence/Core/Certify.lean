@@ -315,10 +315,12 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",P.clock.map toJson |>.getD .null),
-    ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number)]).getD .null),
+    ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number),
+      ("trust",s!"{B.gate.who.print P.spec [] 0} is trusted with the whole contract: it can install any code, and nothing is claimed about the contract after that")]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),
       ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),
-      ("except",toJson C.upgrade.except),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
+      ("except",toJson C.upgrade.except),
+      ("removed",toJson ((C.old.spec.methods.filter fun m => !P.spec.methods.any (·.canonical == m.canonical)).map (·.canonical))),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
 end Verify

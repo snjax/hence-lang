@@ -577,7 +577,7 @@
         {
           "source": "examples/core/upgrade/SavingsV2.hence",
           "callees": {"Savings": "examples/core/upgrade/Savings.hence"},
-          "upgrade": {"from": "Savings", "method": "upgradeTo(address)", "by": "manager", "version": 2, "except": [], "dropped": []},
+          "upgrade": {"from": "Savings", "method": "upgradeTo(address)", "by": "manager", "version": 2, "except": [], "removed": [], "dropped": []},
           "methods": {
             "constructor": ["require"],
             "grant(address,uint256)": ["require", "no-solution", "static-write"],

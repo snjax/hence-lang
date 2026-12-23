@@ -288,13 +288,13 @@ contract SavingsV2 {
 }
 ```
 
-Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost.
+Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost, and the methods that the new version no longer has.
 
 An upgrade is correct if three things hold for every state that the old invariants allow:
 
 - every line has a value, so nothing is divided by zero and no subtraction falls below zero;
 - the new state satisfies the new invariants;
-- every view that both versions have gives the same answer before and after.
+- every view that both versions have gives the same answer before and after, or fails both times.
 
 `upgrade from Savings except (bonus)` allows the answer of `bonus` to change.
 
@@ -315,7 +315,7 @@ The certificate of the second version covers every sequence of transactions that
 - only the manager can upgrade, and only once;
 - the gas bound in the report is enough for the whole upgrade.
 
-The manager can also name an address with other code. The method checks only that this code records itself as the next version, so whoever may upgrade can install anything. The certificate says nothing about the contract after such a step. A property that is proved for `Savings` holds as long as `Savings` runs.
+The manager can also name an address with other code. The method checks only that this code records itself as the next version. So whoever may upgrade can install any code and is trusted with the whole contract. The report of the first version says this too, and its certificate claims nothing about the contract after such a step. A property that is proved for `Savings` holds as long as `Savings` runs.
 
 Every contract with `upgradeable by` has the method `upgradeTo(address)`. The `abi` section can give it another name:
 
