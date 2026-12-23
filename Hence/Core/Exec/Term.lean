@@ -137,6 +137,10 @@ structure Val.WF (ρ : Val) : Prop where
   rich : ∀ e, ρ.balance e < modulus
 
 omit H in
+/-- The balance at entry has the payment in it. A later balance need not have it. -/
+theorem Val.WF.paid {ρ : Val} (h : ρ.WF) : ρ.frame.value ≤ ρ.balance 0 := h.funds
+
+omit H in
 theorem flag_lt (p : Prop) [Decidable p] : flag p < modulus := by
   unfold flag; split <;> decide
 

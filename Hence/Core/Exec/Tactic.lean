@@ -1533,6 +1533,11 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       if (e.getArg! 1).isAppOf ``List.drop || (e.getArg! 0).nat? != some 32 || (answerOf e).isSome then continue
       let (_,g') ← note g (← g.withContext <| mkAppM ``Exec.selector_short #[e.getArg! 1]) `short
       g := g'
+  -- what was paid is in the balance at entry
+  if found.any (·.isAppOf ``World.Frame.value) &&
+      found.any (fun e => e.isAppOfArity ``Exec.Val.balance 2 && (e.getArg! 1).nat? == some 0) then
+    let (h,g') ← note g (← g.withContext <| mkAppM ``Exec.Val.WF.paid #[.fvar wf]) `paid
+    if let some (_,g') ← simpFact g' h false [] then g := g'
   let mut names : Array (Expr × Name) := #[]
   for e in found do
     let (proof?,name) ← g.withContext do
@@ -2387,7 +2392,7 @@ def never (k : Known) (row : Name) (g : MVarId) : TacticM Unit := do
         pure (v,some h,some l,g)
   let mut goal := g
   for part in [``Spec.Ctx.Real.sender,``Spec.Ctx.Real.self,``Spec.Ctx.Real.value,``Spec.Ctx.Real.balance,
-      ``Spec.Ctx.Real.time] do
+      ``Spec.Ctx.Real.time,``Spec.Ctx.Real.funds] do
     let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
     let some g ← simplify g h | return
     goal := g
