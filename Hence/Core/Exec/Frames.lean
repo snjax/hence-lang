@@ -114,22 +114,46 @@ theorem Follows.ends {V : Spec.State → Prop} {f : Spec.Flow} {xs : List Heard}
   | window some_ _ _ _ ih =>
     exact ih (e _ _ (.inr (known _ List.mem_cons_self some_))) fun x m => known x (List.mem_cons_of_mem _ m)
 
-theorem Told.reply {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h : Told P asked me φ flow σ pre x v) (q : Spec.Request) :
-    v.reply q = (x.heard σ).reply q := by
+theorem Told.reply {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h : Told P asked me φ flow σ pre x v)
+    (q : Spec.Request) (meets : (x.heard σ).Meets q) : v.reply q = (x.heard σ).reply q := by
   obtain ⟨parent,result⟩ := v
-  rcases h.answer with ⟨e,no⟩ | ⟨t,b,e,ok,data,code⟩
+  have answer := h.answer
+  cases made : x.made with
+  | some name =>
+    rw [made] at answer
+    obtain ⟨p,rest,e,top⟩ := answer
+    cases e
+    cases q with
+    | call | send =>
+      have none_ : x.made = none := meets.1
+      rw [made] at none_; cases none_
+    | create =>
+      change (match p.cpu.stack with | [] | 0 :: _ => Spec.Reply.failed | a :: _ => .returned [a]) =
+        if σ.var x.id = 0 then .failed else .returned [σ.var x.id]
+      rw [top]
+      generalize σ.var x.id = w
+      cases w with
+      | zero => rfl
+      | succ w => exact (ite_eq_right (Nat.succ_ne_zero w)).symm
+  | none =>
+  rw [made] at answer
+  have plain : ∀ name inputs args value, q ≠ .create name inputs args value := by
+    rintro name inputs args value rfl
+    have : x.made = some name := meets.1
+    rw [made] at this; cases this
+  rcases answer with ⟨e,no⟩ | ⟨t,b,e,ok,data,code⟩
   · cases e
     cases q with
     | call => exact (ite_eq_left (.inl no)).symm
     | send => exact (ite_eq_left no).symm
-    | create => rfl
+    | create => exact absurd rfl (plain _ _ _ _)
   · cases e
     have failed (bad : b.exit.success = false) : (x.heard σ).reply q = .failed := by
       rw [bad] at ok
       cases q with
       | call => exact ite_eq_left (.inl ok)
       | send => exact ite_eq_left ok
-      | create => rfl
+      | create => exact absurd rfl (plain _ _ _ _)
     change Abi.reply (b.pending.ledger.code t.child.codeAt) q b.exit = _
     obtain ⟨pending,exit,left,seen⟩ := b
     cases exit with
@@ -142,7 +166,7 @@ theorem Told.reply {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h
         unfold Abi.reply Heard.reply Sent.heard
         simp only [ok,code,data,List.length_eq_zero_iff,Nat.one_ne_zero,false_or]
       | send => unfold Abi.reply Heard.reply Sent.heard; simp only [ok,Nat.one_ne_zero,↓reduceIte]
-      | create => rfl
+      | create => exact absurd rfl (plain _ _ _ _)
     | reverted | exception | refused => rw [failed rfl]; cases q <;> rfl
 
 theorem Tells.take {flow : Spec.Flow} {pre : List Sent} {n : Nat} (h : Tells P asked me φ flow σ pre xs vs) :
@@ -160,14 +184,25 @@ theorem Tells.walk {flow f : Spec.Flow} {pre : List Sent} (h : Tells P asked me 
   induction h generalizing f with
   | nil => cases to; exact .nil _
   | @cons pre x v xs vs head _ ih =>
-    have on {q w k} (sends : Abi.sent q = some (x.asks σ)) (e : f = .call q w k) : P.Sends v q := by
+    have on {q w k} (sends : (x.heard σ).Meets q) (_ : f = .call q w k) : P.Sends v q := by
+      have asks := head.asks
       cases q with
-      | call | send => exact head.asks.trans sends.symm
-      | create => cases sends
+      | call | send =>
+        rw [show x.made = none from sends.1] at asks
+        exact asks.trans sends.2.symm
+      | create name inputs args value =>
+        rw [show x.made = some name from sends.1] at asks
+        obtain ⟨init,known,makes⟩ := asks
+        have same : ((if x.static then World.Kind.staticCall else .call (x.value.den σ)),x.target.den σ % 2^160,x.data.den σ) =
+          (.call value,0,Abi.encode inputs args) := sends.2
+        simp only [Prod.mk.injEq] at same
+        obtain ⟨kind,_,data⟩ := same
+        have value_ : x.value.den σ = value := by split at kind <;> cases kind; rfl
+        exact ⟨init,known,by rw [makes,value_,data]⟩
     cases to with
     | @call q k _ _ _ none_ sends tail =>
       refine .shut (σ.state x.id) (on sends rfl) (head.shut none_) ?_
-      rw [head.reply q]
+      rw [head.reply q sends]
       refine ih ?_ tail
       rw [List.map_append]
       exact before.append (.call none_ sends (.nil _))
@@ -175,7 +210,7 @@ theorem Tells.walk {flow f : Spec.Flow} {pre : List Sent} (h : Tells P asked me 
       obtain ⟨q',u,k',follows,phase,moves,back⟩ := head.window some_
       cases follows.unique before
       refine .window (on sends rfl) phase moves back ?_
-      rw [head.reply q]
+      rw [head.reply q sends]
       refine ih ?_ tail
       rw [List.map_append]
       exact before.append (.window (x := x.heard σ) some_ rfl sends (.nil _))
@@ -228,7 +263,7 @@ theorem doors_flow [Hash] {w : Way} {W : Spec.Window} {c : Spec.Ctx} {g : Nat}
 end Exec
 
 /-- The runtime as the executor sees it. -/
-def Package.code (P : Package) : Exec.Code := (Exec.Code.ofBytes P.runtime).facing ⟨P.guard,P.windows⟩
+def Package.code (P : Package) : Exec.Code := (Exec.Code.ofWhole P.runtime).facing ⟨P.guard,P.windows,P.children⟩
 
 /-- What a package certificate supplies for a runtime that calls others. -/
 structure Package.Checked (P : Package) : Prop where
@@ -236,6 +271,8 @@ structure Package.Checked (P : Package) : Prop where
   explored : ∀ w ∈ Exec.ways P.spec, ∃ cuts n ls,
     Exec.exec (P.code.cutting cuts) n (w.route P.spec).start = .ok ls ∧
     (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Settled P (w.doors P)
+  /-- The constructors of the contracts that it creates can run under CREATE. -/
+  kids : ∀ x ∈ P.children, Exec.Quiet x.2
 
 namespace Exec
 open EVM World World.Execution
@@ -361,7 +398,7 @@ theorem reaches (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Op
   obtain ⟨cuts,n,ls,ok,bound,settled⟩ := cert.explored w mem
   have start_ := entry_rep (asked := asked) (j := j) (f := f) (w.route P.spec)
   have set : Setting P asked me φ (P.code.cutting cuts) (entryVal asked j f) :=
-    ⟨⟨e.own.1,e.own.2,e.at_,e.tick⟩,rfl,((Code.ofBytes_self _).facing _).cutting _,rfl⟩
+    ⟨⟨e.own.1,e.own.2,e.at_,e.tick⟩,rfl,((Code.ofWhole_self _).facing _).cutting _,rfl,cert.kids⟩
   obtain ⟨pays,shown⟩ := owes e target settled
   have stage : Stage (P.code.cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (w.route P.spec).start (start j f)
       false [] :=
@@ -392,19 +429,20 @@ theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
       l.locked P (w.doors P) = true ∧ (l.held P (w.doors P) = true ∨ l.Fine P (w.doors P)) := by
   obtain ⟨⟨w,c,σ,t,ls,hot,hs,new,target,frame,base,set,stage,none_,sent,tells,shown,past,threads,good⟩,_⟩ :=
     reaches cert e path fair
-  have low (h : σ.frame.gas < P.claim f.data + (vs.map Talk.used).sum) (s : step p = .halt .exception 0) :
+  have low (h : σ.frame.gas < P.claim f.data + (vs.map Talk.used).sum) (s : LocalCreate.step p = .halt .exception 0) :
       x = .exception ∧ f.gas < P.claim f.data + (vs.map Talk.used).sum := by
-    rw [Sound.step_known (by rw [s]; nofun),s] at act
+    rw [s] at act
     cases act; exact ⟨rfl,frame ▸ h⟩
   have img := set.image stage.at_
   cases q : Storage.question p with
   | some b =>
     rcases stage.hashes img q none_ with ⟨s,h⟩ | ⟨r,s⟩
-    · exact .inl (low h s)
+    · exact .inl (low h (fails s))
     · rw [Sound.step_known (by rw [s]; nofun),s] at act; contradiction
   | none =>
-    cases stage.turn set.toScene set.known img (by rw [q]; nofun) set.asks shown past none_ with
+    cases stage.turn set.toScene set.known set.kids img (by rw [q]; nofun) set.asks shown past none_ with
     | short s h => exact .inl (low h s)
+    | make s => rw [s] at act; contradiction
     | go s => rw [Sound.step_known (by rw [s]; nofun),s] at act; contradiction
     | call s =>
       rcases s with s | ⟨_,_,s,_⟩ <;> rw [Sound.step_known (by rw [s]; nofun),s] at act <;> contradiction
@@ -526,18 +564,23 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
   · intro _ asked me j f φ vs p t e path fair act
     obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert e path fair
     have go := Sound.top_enter act
-    cases stage.turn set.toScene set.known (set.image stage.at_) (by rw [question_enter go]; nofun) set.asks shown past none_ with
-    | short x => rw [go] at x; contradiction
+    cases stage.turn set.toScene set.known set.kids (set.image stage.at_) (by rw [question_enter go]; nofun) set.asks
+        shown past none_ with
+    | short x => rw [act] at x; contradiction
+    | make x => rw [act] at x; contradiction
     | stop _ _ _ _ _ x => rw [go] at x; contradiction
     | go x => rw [go] at x; contradiction
-    | @call _ _ m _ _ x _ _ _ _ _ same _ _ _ phase =>
+    | @call _ _ m _ _ x _ _ _ _ _ _ same _ _ _ phase =>
       have x : Action.enter t = .enter (ticket p m) := by
         rcases x with x | ⟨_,_,x,_⟩
         · exact go.symm.trans x
         · rw [go] at x; contradiction
       cases x
       refine ⟨fun own => same.symm.trans own,?_⟩
-      rcases phase with ⟨_,x | ⟨_,x⟩⟩ | ⟨_,_,_,_,_,_,x⟩ <;> exact ⟨_,entry_at.mpr x⟩
+      rcases phase with ⟨_,x | ⟨_,x⟩⟩ | ⟨_,_,_,_,_,_,x⟩
+      · exact ⟨_,entry_at.mpr x,nofun⟩
+      · exact ⟨_,entry_at.mpr x,fun _ h => h⟩
+      · exact ⟨_,entry_at.mpr x,nofun⟩
   · intro _ asked me j f φ vs p e path fair bad
     obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert e path fair
     have img := set.image stage.at_
@@ -547,8 +590,9 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
     | some b =>
       rcases stage.hashes img q none_ with ⟨x,_⟩ | ⟨_,x⟩ <;> exact known (by rw [x]; nofun)
     | none =>
-      cases stage.turn set.toScene set.known img (by rw [q]; nofun) set.asks shown past none_ with
-      | short x => exact known (by rw [x]; nofun)
+      cases stage.turn set.toScene set.known set.kids img (by rw [q]; nofun) set.asks shown past none_ with
+      | short x => rw [x] at bad; contradiction
+      | make x => rw [x] at bad; contradiction
       | stop _ _ _ _ _ x => exact known (by rw [x]; nofun)
       | go x => exact known (by rw [x]; nofun)
       | call x => rcases x with x | ⟨_,_,x,_⟩ <;> exact known (by rw [x]; nofun)

@@ -233,20 +233,13 @@ find the unfolding itself and expands numbers of 256 bits. -/
 namespace Hence.Core.Verify
 open Lean Meta Elab Tactic
 
-register_option hence.core.progress : String := {
-  defValue := ""
-  descr := "a file that names the path being proved. Lean shows messages only when a command ends"
-}
-
-register_option hence.core.steps : Bool := {
-  defValue := false
-  descr := "for debugging: the kernel checks every arithmetic step on its own, and slow ones go to the progress file"
-}
-
-/-- Progress of a long run. -/
-def say (line : MessageData) : MetaM Unit := do
-  let file := hence.core.progress.get (← getOptions)
-  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← (← addMessageContextFull line).toString)
+/-- Runs `x` on a copy of the goal and assigns the finished proof. Otherwise the parts
+of a long proof are put together only at the end, once for every goal around them. -/
+def closed {α : Type} (g : MVarId) (x : MVarId → TacticM α) : TacticM α := g.withContext do
+  let m ← mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+  let a ← x m.mvarId!
+  g.assign (ShareCommon.shareCommon' (← instantiateMVars m))
+  return a
 
 /-- What the prover knows about the package. -/
 structure Known where
@@ -1291,8 +1284,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     for g in ← g.applyConst (head ++ `ite) do
       let (h,g) ← g.intro1
       let some g ← scatter g h | continue
-      if ← dead? g then continue
-      let (closed,seen) ← if ended then pure (false,seen) else doomed? g seen
+      if ← stage "dead" <| dead? g then continue
+      let (closed,seen) ← if ended then pure (false,seen) else stage "doomed" <| doomed? g seen
       unless closed do follow k g valid s seen
   else if f.isAppOfArity ``Spec.named 3 then
     let (v,rest) := (f.getArg! 1,f.getArg! 2)
@@ -1385,7 +1378,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     for g in gs do same g
   else if f.isAppOfArity ``Spec.choice 3 then
     let saved ← saveState
-    let found ← try pure (Except.ok (← choose g f)) catch e => pure (Except.error e)
+    let found ← try pure (Except.ok (← stage "choose" <| choose g f)) catch e => pure (Except.error e)
     match found with
     | .ok next => follow k next valid s seen
     | .error e =>
@@ -1583,8 +1576,9 @@ private def normal (k : Known) (reads : Array Expr) (g : MVarId) : MetaM Unit :=
 private def answers (g : MVarId) : MetaM MVarId := g.withContext do
   let mut g := g
   let mut goal ← instantiateMVars (← g.getType)
-  let rules := [``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_send,
-    ``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.ack_zero,
+  let rules := [``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_choice,``Exec.play_send,
+    ``Exec.play_create,``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.born_failed,
+    ``Exec.born_returned,``Exec.ack_zero,
     ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
     ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire
   if goal.isAppOfArity ``Exec.passed 3 then
@@ -1593,7 +1587,7 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
       g ← g.replaceTargetDefEq goal
     else
       let (e,proof) ← simpTerm goal true ([``Exec.passed_nil,``Exec.passed_fail,``Exec.passed_settle,``Exec.passed_ite,
-        ``Exec.passed_named,``Exec.passed_choice,``Exec.passed_send,``Exec.passed_call,``Exec.passed_ack,
+        ``Exec.passed_named,``Exec.passed_choice,``Exec.passed_send,``Exec.passed_create,``Exec.passed_call,``Exec.passed_ack,
         ``Exec.passed_opened,``implies_true,``true_and,``and_true] ++ rules)
       return ← g.replaceTargetEq e proof
   let f := goal.appArg!
@@ -1723,13 +1717,13 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
       match ks'[i]? with
       | some n => if t == t' && n.nat?.isSome && !known.contains (x,n) then some (x,n) else none
       | none => none
-  let some (x,n) := pick | separately <| next g valid s
+  let some (x,n) := pick | separately <| closed g fun g => next g valid s
   let (yes,no) ← g.byCases (← g.withContext <| mkEq x n)
-  unless ← nowhere no.mvarId x do numbered no.mvarId valid s next
+  unless ← stage "nowhere" <| nowhere no.mvarId x do numbered no.mvarId valid s next
   let y := yes.mvarId
-  if ← dead? y then return
+  if ← stage "dead" <| dead? y then return
   let some (σ,y) ← observing? (substCore y yes.fvarId (symm := false) (clearH := true)) | throwError "a key is not a variable"
-  let some (y,σ) ← evaluated y σ | return
+  let some (y,σ) ← stage "evaluated" <| evaluated y σ | return
   let goal ← instantiateMVars (← y.getType)
   let (e,proof) ← y.withContext <| simpTerm goal.appArg! true []
   let y ← y.withContext <| y.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
@@ -1740,18 +1734,19 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) (later : Op
   let g ← g.withContext do
     let r ← g.rewrite (← g.getType) (.const k.flow [])
     g.replaceTargetEq r.eNew r.eqProof
-  let g ← answers g
+  let g ← stage "answers" <| answers g
   let (g,valid,s) ← match later with | some h => later_ k g σ h valid s | none => pure (g,valid,s)
-  let g ← nameAtoms k.inputs k.start g wf σ
+  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ
   after g fun g => do
-  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
+  let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   numbered g valid s fun g valid s => do
-    let some g ← entries k g (.fvar valid) | return
+    let some g ← stage "entries" <| entries k g (.fvar valid) | return
     follow k g valid s
 
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 9 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free,`later]
+  closed g fun g => do
   let #[_,σ,s,wf,valid,path,eqs,free,later] := xs | throwError "the condition has no path"
   let more ← match k.guard with
     | none => pure #[]
@@ -1760,7 +1755,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
       let slot ← mkEq (mkApp3 (.const ``Exec.Val.tstore []) (.fvar σ) (mkNatLit 0) e) (mkNatLit 0)
       let mem := mkApp2 (.fvar free) e (← mkEqRefl (← mkAppM ``Option.some #[e]))
       pure #[← mkExpectedTypeHint (← mkAppM ``List.eq_of_mem_singleton #[mem]) slot]
-  let some (g,reads) ← prepare k g path eqs more | return
+  let some (g,reads) ← stage "prepare" <| prepare k g path eqs more | return
   let short := [``Exec.tooShort,``Exec.least,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
   let long := fun (g : MVarId) => do
     if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs k.start g wf σ)
@@ -1781,7 +1776,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
   | .reverted =>
     let (kind :: is :: old :: hs :: rest) ← g.applyConst ``Exec.asks_reverted | throwError "reverted"
     kind.refl
-    for g in [is,old,hs] do normal k reads g
+    for g in [is,old,hs] do stage "normal" <| normal k reads g
     let [empty,fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst
       | throwError "reverted"
     let (h,empty) ← empty.intro `few
@@ -1795,9 +1790,9 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
   | .returned =>
     let (kind :: is :: old :: hs :: tables :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_returned | throwError "returned"
     kind.refl
-    for g in [is,old,hs,tables,ls,rs] do normal k reads g
+    for g in [is,old,hs,tables,ls,rs] do stage "normal" <| normal k reads g
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
-    long size
+    stage "long" <| long size
     cases_ k agree wf σ valid s later
 
 /-- The words that the constraint of a solver is made of. No round changes them. -/

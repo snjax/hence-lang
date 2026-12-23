@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Call
+import Hence.Core.Exec.Make
 import Hence.Core.Exec.Loop
 
 /-! The executor walks every path of the literal code and returns its leaves.
@@ -91,6 +91,9 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
         match walk c n false hs (s.pay cost t) with
         | .error e => .error e
         | .ok ls => if t.opens then .ok (s.offers cost t :: ls) else .ok ls
+      else .error s!"pc {s.pc}: scope of a call"
+    | .make cost t =>
+      if s.within s.vars ∧ t.within t.vars then walk c n false hs (s.pay cost t)
       else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
       if t.stack.length ≤ 1024 then walk c n false hs (s.charge cost guard t).tidy
@@ -326,6 +329,13 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
         obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' (Nat.lt_of_lt_of_le pos le)
         exact ⟨τ,ag.trans ag' le,wf'',l,sub l mem,ok,le'.down (Nat.le_max_left _ _)⟩
       · contradiction
+    · next cost t act =>
+      split at run
+      · next ok =>
+        obtain ⟨σ,ag,wf',path',le⟩ := make_some act ok.1 wf path pos
+        obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' (s := s.pay cost t) path' (Nat.lt_of_lt_of_le pos le)
+        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,le'.down (Nat.le_max_left _ _)⟩
+      · contradiction
     · next cost guard t act =>
       split at run
       · obtain ⟨σ,ag,wf',path',pos',le,_,need,_⟩ := tidy_step (s := s.charge cost guard t) wf
@@ -437,6 +447,8 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
         refine ⟨σ,agree.trans ag le,wf,l,mem,ok,Leaf.Ends.back same ?_ done⟩
         rfl
     · obtain ⟨_,_,_,open_,_⟩ := symStep_call act
+      rw [closed] at open_; contradiction
+    · obtain ⟨_,_,_,_,_,_,_,open_,_⟩ := symStep_make act
       rw [closed] at open_; contradiction
     · -- an ordinary instruction
       rename_i cost guard t

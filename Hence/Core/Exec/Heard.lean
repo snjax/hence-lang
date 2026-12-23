@@ -18,7 +18,7 @@ def logged (σ : Val) [Hash] (xs : List Sent) : List EVM.Storage.Log :=
 /-- A call as the caller knows it afterwards. -/
 structure Heard where
   asks : World.Kind × Nat × EVM.Bytes
-  /-- The word that CALL leaves on the stack. -/
+  /-- The word that CALL or CREATE leaves on the stack. -/
   ok : Nat
   /-- The length of the target's code after the call. -/
   code : Nat
@@ -26,6 +26,18 @@ structure Heard where
   /-- The methods that were open meanwhile, and the tables afterwards. -/
   during : List String := []
   state : Spec.State := fun _ _ => 0
+  /-- The package that a CREATE asks for. Then `asks` has the ether and the encoded arguments. -/
+  made : Option String := none
+
+/-- It carries this request. -/
+def Heard.Meets (x : Heard) : Spec.Request → Prop
+  | .create name inputs args value => x.made = some name ∧ x.asks = (.call value,0,Abi.encode inputs args)
+  | q => x.made = none ∧ Abi.sent q = some x.asks
+
+theorem Heard.meets {x : Heard} {q : Spec.Request} (made : x.made = none) (sends : Abi.sent q = some x.asks) : x.Meets q := by
+  cases q with
+  | create => cases sends
+  | call | send => exact ⟨made,sends⟩
 
 /-- What the specification makes of the answer. -/
 def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
@@ -33,10 +45,10 @@ def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
     if x.ok = 0 ∨ x.code = 0 ∧ (x.data = [] ∨ sig.outputs = []) then .failed
     else ((Abi.results sig.outputs x.data).map .returned).getD .failed
   | .send .. => if x.ok = 0 then .failed else .returned []
-  | .create .. => .failed
+  | .create .. => if x.ok = 0 then .failed else .returned [x.ok]
 
 def Sent.heard (σ : Val) [Hash] (x : Sent) : Heard :=
-  ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id,x.during,σ.state x.id⟩
+  ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id,x.during,σ.state x.id,x.made⟩
 
 /-- The calls of a path are the requests of a flow, in order. `g` is the rest
 of the flow after them. The same methods are open during each call, and the
@@ -45,11 +57,11 @@ open it ignores them. -/
 inductive Follows : Spec.Flow → List Heard → Spec.Flow → Prop
   | nil (g : Spec.Flow) : Follows g [] g
   | call {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} {x : Heard} {xs : List Heard}
-      {g : Spec.Flow} (shut : x.during = []) (sends : Abi.sent q = some x.asks)
+      {g : Spec.Flow} (shut : x.during = []) (sends : x.Meets q)
       (tail : Follows (k x.state (x.reply q)) xs g) : Follows (.call q none k) (x :: xs) g
   | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow} {x : Heard}
       {xs : List Heard} {g : Spec.Flow} (some_ : x.during ≠ []) (same : w.methods = x.during)
-      (sends : Abi.sent q = some x.asks) (tail : Follows (k x.state (x.reply q)) xs g) :
+      (sends : x.Meets q) (tail : Follows (k x.state (x.reply q)) xs g) :
       Follows (.call q (some w) k) (x :: xs) g
 
 theorem Follows.unique {f g h : Spec.Flow} {xs : List Heard} (a : Follows f xs g) (b : Follows f xs h) : g = h := by

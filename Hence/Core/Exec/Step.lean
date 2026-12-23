@@ -38,6 +38,8 @@ inductive Move where
   /-- An external call. `s` is the state when it has returned. Its latest entry
   of `sent` describes the call. -/
   | call (cost : Nat) (s : Sym)
+  /-- The creation of a contract, described in the same way. -/
+  | make (cost : Nat) (s : Sym)
   | stuck (why : String)
   deriving Repr
 
@@ -178,9 +180,39 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
         ret := some id, outer := id, vars := id+2, logs := [], fuel := none
         epoch := if (o.open_ s).isEmpty then s.epoch else id
         writes := if (o.open_ s).isEmpty then s.writes else []
-        sent := ⟨id,static,target,if static then .lit 0 else value,mem.slice i n,s.logs,o.open_ s⟩ :: s.sent
+        sent := ⟨id,static,target,if static then .lit 0 else value,mem.slice i n,s.logs,o.open_ s,none⟩ :: s.sent
         path := .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
   | _, _, _, _ => .stuck "symbolic range of a call"
+
+/-- The child whose initcode the code has at `at_`, if `m` starts with a copy of it. -/
+def Code.kid (c : Code) (kids : List (String × EVM.Bytes)) (m : Mem) : Option (String × Nat × Nat) :=
+  match m with
+  | ⟨.buf .code,at_,_⟩ :: _ => kids.findSome? fun (name,init) =>
+    if m.slice 0 init.length = [⟨.buf .code,at_,init.length⟩] ∧ init.length ≤ m.size ∧
+      (c.bytes.extract at_ (at_+init.length)).toList = init ∧ kids.lookup name = some init
+    then some (name,at_,init.length) else none
+  | _ => none
+
+/-- CREATE of a contract whose initcode is a part of this one. Its constructor
+calls nobody, so the lock does not matter. -/
+def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) : Move :=
+  if .readOnly true ∈ s.path then .stuck "a creation in a static call" else
+  if .readOnly false ∈ s.path then
+    match i.num?, n.num? with
+    | some i, some n =>
+      if 49152 < n then .stuck "initcode that is too long" else
+      match c.kid o.kids (s.mem.slice i n) with
+      | some (name,_,k) =>
+        let id := s.vars
+        .make (32000 + grow s i n + 2 * words n)
+          {s.step (.var id :: rest) with
+            mem := s.mem.extend i n
+            ret := some id, outer := id, vars := id+2, logs := [], fuel := none
+            sent := ⟨id,false,.lit 0,value,(s.mem.slice i n).drop k,s.logs,[],some name⟩ :: s.sent
+            path := .test (.bin .lt (.var id) (.lit (2^160))) true :: s.path}
+      | none => .stuck "a creation from initcode that is not one of a known contract"
+    | _, _ => .stuck "symbolic range of initcode"
+  else .ask .readOnly
 
 /-- Instructions with a fixed operand shape other than the binary ones. -/
 def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
@@ -205,7 +237,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x39, dst :: src :: n :: r => symCopy s .code dst src n r
   | 0x3b, a :: r =>
     match s.sent with
-    | x :: _ => if x.target = a then .go 100 0 (s.step (.var (x.id+1) :: r)) else .stuck "code of an unknown address"
+    | x :: _ => if x.target = a ∧ x.made = none then .go 100 0 (s.step (.var (x.id+1) :: r)) else .stuck "code of an unknown address"
     | [] => .stuck "code of an unknown address"
   | 0x50, _ :: r => .go 2 0 (s.step r)
   | 0x51, off :: r =>
@@ -240,6 +272,10 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     if .readOnly false ∈ s.path then
       .go 100 0 {s.step r with twrites := (k,v) :: s.twrites}
     else .ask .readOnly
+  | 0xf0, v :: i :: n :: r =>
+    match c.outside with
+    | some o => symMake c o s v i n r
+    | none => .stuck "creation"
   | 0xf1, g :: a :: v :: i :: n :: out :: m :: r =>
     match c.outside with
     | some o => symCall o s false g a v i n out m r
@@ -262,6 +298,7 @@ def symStep (c : Code) (s : Sym) : Move :=
       match s.stack with
       | x :: y :: r => .go g 0 (s.step (.mkBin o x y :: r))
       | _ => .stuck "short stack"
+    else if op = 0x38 ∧ c.whole = true ∧ c.bytes.size < modulus then .go 2 0 (s.step (.lit c.bytes.size :: s.stack))
     else if let some (w,g) := nullary s op then .go g 0 (s.step (w :: s.stack))
     else if 0x60 ≤ op ∧ op ≤ 0x7f then
       let w := op-0x5f

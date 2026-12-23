@@ -4,23 +4,25 @@
     python3 -B bench/core_packages.py --token DIR --allocation DIR --exchange DIR --pool DIR
 
 DIR holds a package of the token, of Allocation, of the Uniswap V1 market or of 3pool. SOURCES
-below names their specifications. --build creates all four and the packages they call. Every
-package is verified first by scripts/core.py. The token runs the two histories of
-bench/token_book.py, Allocation the one of bench/auto_compare.py, and the market and the pool
+below names their specifications. --build creates all four, or those it names, and the packages
+they call. Every package is verified first by scripts/core.py. The token runs the two histories
+of bench/token_book.py, Allocation the one of bench/auto_compare.py, and the market and the pool
 those of bench/core_pools.py. The references are compiled and replayed next to them.
 
-The token references leave out the extra TSTORE of the "strict" series, which
-only makes them fail earlier in a static call. Core has no such rule, so prices
-of that series would favor Core. The plain series is in results/token_compilers/call.
+The token references leave out the extra TSTORE of the "strict" series, which only makes them
+fail earlier in a static call. Core has no such rule, so prices of that series would favor Core.
+The plain series is in results/token_compilers/call.
 
-The strict history of the token contains transfers of zero. The best references
-skip the storage for them and Core does not, by decision, so most of its loss in
-that total comes from these calls. The positive history has the usual calls.
+The strict history of the token contains transfers of zero. The best references skip the storage
+for them and Core does not, by decision, so most of its loss in that total comes from these
+calls. The positive history has the usual calls.
 
 The histories of the token and of Allocation are then repeated with exactly the certified gas
 for each call. The market and the pool call other contracts, whose gas a bound leaves out. There
-the trace shows what each frame uses itself. The report lists losses next to gains. --unverified skips the verifier and takes the
-gas claims from hints.json. Such numbers are for development only.
+the trace shows what each frame uses itself.
+
+The report lists losses next to gains. --unverified skips the verifier and takes the gas claims
+from hints.json. Such numbers are for development only.
 """
 import argparse
 import csv
@@ -242,14 +244,15 @@ def main():
         parser.add_argument("--" + name, type=Path, metavar="DIR")
     parser.add_argument("--callee", nargs=3, action="append", default=[], metavar=("NAME", "SOURCE", "DIR"),
                         help="a package that one of the contracts calls as NAME")
-    parser.add_argument("--build", action="store_true", help="build all packages with scripts/core.py")
+    parser.add_argument("--build", nargs="*", choices=SOURCES, metavar="WORKLOAD",
+                        help="build these packages with scripts/core.py, or all of them")
     parser.add_argument("--unverified", action="store_true", help="development only, skip the verifier")
     parser.add_argument("--out", type=Path, help="also write the report to a new file")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
     chosen = {name: getattr(args, name) for name in SOURCES if getattr(args, name)}
-    if args.build == bool(chosen) or args.build and (args.unverified or args.callee):
+    if (args.build is not None) == bool(chosen) or args.build is not None and (args.unverified or args.callee):
         parser.error("use either --build or package directories, and other options only with directories")
     callees = {}
     for name in chosen:
@@ -259,7 +262,7 @@ def main():
             parser.error(f"--{name} needs --callee for {', '.join(names)}")
     try:
         with TemporaryDirectory() as tmp:
-            if args.build:
+            if args.build is not None:
                 built = {}
 
                 def build(source):
@@ -273,9 +276,9 @@ def main():
                         callees[source] = others
                     return built[source]
 
-                for name, source in SOURCES.items():
-                    chosen[name] = build(source)[1]
-                    callees[name] = callees[source]
+                for name in args.build or SOURCES:
+                    chosen[name] = build(SOURCES[name])[1]
+                    callees[name] = callees[SOURCES[name]]
             report = measure(chosen, not args.unverified, callees=callees)
     except core_suite.Failure as exc:
         raise SystemExit(f"Core packages: {exc}") from exc
