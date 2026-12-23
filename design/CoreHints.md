@@ -1,6 +1,6 @@
 # Core IR and checker hints
 
-Interface between the untrusted backend (`backend/core/`) and the checker (`Hence/Core/`). Status: **draft 2**, matching the generated files. Nothing here is trusted. A wrong hint can only make a check fail.
+Interface between the untrusted backend (`backend/core/`) and the checker (`Hence/Core/`). Status: **draft 3**, matching the generated files. Nothing here is trusted. A wrong hint can only make a check fail.
 
 ## Implementation IR
 
@@ -35,7 +35,25 @@ method draw(address grantor, uint256 amount) returns (bool) {
 | Interaction | `log Event(…)`, `(ok, size, r…) = call T.sig(args…) value v`, the same with `staticcall`, `(addr) = create Name(args…) value v` |
 | Exit | `return v…`, `revert`, `revert Error(args…)`, `require c`, `require c else Error(args…)` |
 
+`function f(a, b) -> n { … return x… }` declares a pure IR function and `(x…) = invoke f(a, b)` calls it. Functions are expanded in place. With `shared function` the code is emitted once if it is called more than once, see [functions](#functions). `receive { … }` handles empty calldata.
+
 `addmod`, `exp`, `sar` and `signextend` are absent because `Hence.EVM` gives them no semantics. The backend emits only opcodes the execution semantics supports.
+
+### From a specification
+
+`backend/core/stock.py` turns the JSON of `scripts/core_spec.lean` into this IR without help. It chooses an implementation by the form of an equation and never by a name:
+
+| Specification | Implementation |
+|---|---|
+| Exact arithmetic | Words of 256 bits, several of them where the proven bounds require it |
+| `min ?`, `max ?` | Division for a linear unknown, guarded Newton steps for a convex polynomial, bisection for any other monotone test |
+| `= ?` | The difference that an invariant leaves, or a choice as above |
+| Transitions used several times | One shared function |
+| Calls that let nobody in | A transient word `lock`. Every method checks it. Methods that change state set it to 1, or to the number of the declared window |
+
+All checks of a method come before its writes, and its events after them. The compiler emits only failures that the specification lists. Where a new value has to fit a word and no failure is listed, the bytecode does **not** check it. The command below prints these places as `to prove`.
+
+A Newton start is either a certain upper bound, a guess that the bytecode tests, or the least violating power of two. A wrong guess costs gas and never changes the result.
 
 ## Hints file
 
@@ -43,6 +61,8 @@ method draw(address grantor, uint256 amount) returns (bool) {
 
 ```sh
 python3 -m backend.core tests/core/Token.ir -o out     # creation.hex runtime.hex hints.json ir.json
+lake env lean --run scripts/core_spec.lean Factory.hence > Factory.json
+python3 -m backend.core Factory.json Exchange.json     # a specification and the contract that it creates
 ```
 
 | Field | Contents |
@@ -50,11 +70,14 @@ python3 -m backend.core tests/core/Token.ir -o out     # creation.hex runtime.he
 | `runtime`, `creation` | `{size, sha256}`. `creation` adds `{runtimeOffset, argsOffset}` |
 | `layout`, `places` | The arguments of `Core.Package`, see below |
 | `families`, `transient` | The same storage families in a readable form |
-| `methods` | `{name, signature, selector, entry, line, gas}`. `entry` is the PC after dispatch |
+| `methods` | `{name, signature, selector, entry, line, gas}`. `entry` is the PC after dispatch. Methods are told apart by `signature`, since names can be overloaded |
+| `receive` | `{entry, line, gas}` of the code for empty calldata, if there is any |
+| `functions` | Code shared by several methods, see below |
+| `library` | `{size, sha256, offset}` of the creation code of each contract that this one creates. It is the tail of the runtime and is reached as `CODESIZE - n` |
 | `idle` | Gas bound of every input that selects no method |
 | `cuts` | Loop heads and joins |
 | `loops` | Annotations of the loop heads |
-| `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE |
+| `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE. A creation adds the name of the contract as `creates` |
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
 | `fail` | PC of the shared empty revert |
 
@@ -69,6 +92,8 @@ python3 -m backend.core tests/core/Token.ir -o out     # creation.hex runtime.he
  "tagBytes": 12, "fieldBits": 0}
 {"balance": {"entry": 0, "field": 0, "shift": 0, "bits": 256}}
 ```
+
+A key of at most 16 bits, such as the index of an enumeration, gets a direct bank among the scalars. Its base is a multiple of the bank size, because the key is combined with it by OR. The banks of a direct entry are listed one by one.
 
 The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12-byte tag the first key is an address sharing the tag's word. Every table has its own word unless packing is requested, so `shift` is zero and `bits` is 256 in certified builds.
 
@@ -86,7 +111,17 @@ The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12
 * `clobbers` lists memory ranges the loop body writes and later overwrites before use. They are unspecified at the head. `stores` names the storage families the body writes, and `logs` says whether it emits events.
 * `stack` describes all words for diagnosis. A name starting with `_` is a word nobody uses again.
 * `kind` is `loop` or `join`. A join is optional and only prevents path explosion.
-* Several cuts may share a PC in future versions, told apart by literals in `stack`.
+* `method` is the signature of the method, `receive`, or the name of a function. A cut inside a function is reached with a different stack below its `depth` words for each caller.
+
+### Functions
+
+```json
+{"name": "price3", "entry": 9012, "stack": ["$ret", "a0_0", "a1_0"], "results": 2, "memory": 192}
+```
+
+The caller pushes the arguments, then a literal return PC, and jumps to `entry`. The function removes its frame, leaves its first result on top and jumps back. Other results are in memory at 0, 32 and so on. It writes only below `memory`, and it may read the state, call other contracts and revert. `$exact` is the long part of a division: `(hi·2^256 + lo - r) / d` for the remainder `r`.
+
+A walk that follows literal jump targets needs none of this. The table allows a checker to treat a function once.
 
 ### Expressions
 
@@ -107,12 +142,19 @@ A string is a variable, an integer is a literal and an array is an application.
  "solver": "newton"}
 ```
 
-`measure` is a `Nat` expression over the cut variables that strictly decreases on every path back to the head. `bound` limits how often control returns to the head. `solver` optionally names a general theorem of `Hence/Core/Math`.
+`measure` is a `Nat` expression over the cut variables that strictly decreases on every path back to the head. `bound` limits how often control returns to the head. `solver` optionally names a general theorem of `Hence/Core/Math` and its parameters:
+
+| `solver` | Loop |
+|---|---|
+| `octave` | Bisection over exponents for the least power of two that violates the constraint |
+| `newton degree=4 order=3 precision=… ratio=32 bits=113 rounds=25` | Newton steps from above for `p x <= m x + c`, as in `Newton.Ready`. `order` is `K` in `Newton.covers`, `precision` the least scaled slope, `ratio` bounds the start against the first violating number and `bits` bounds the unknown |
+| `bisect` | Bisection for the last number that satisfies a monotone test |
+| `division` | Quotient by a divisor of two words |
 
 In the text form an invariant is a string in ordinary notation, with several conditions separated by semicolons: `loop (y = x) invariant "y <= x; x < (y+1)*(y+1)" measure "y" bound 255 { … }`.
 
 ### Gas
 
-`gas: {"max": N, "calls": k, "paths": p}`. `max` covers every path from PC 0 through the method, failures included. A slot counts as warm only after an access with the same symbolic key on that path, and an SSTORE costs 20,000 more than its access. Loops count `bound` times and memory is charged once at its largest size. When `calls` is positive, the gas spent inside `k` callees comes on top. `max` is `null` with a reason in `why` if a loop has no numeric bound.
+`gas: {"max": N, "calls": k, "paths": p}`. `max` covers every path from PC 0 through the method, failures included. A slot counts as warm only after an access with the same symbolic key on that path, and an SSTORE costs 20,000 more than its access. A shared function is priced once for all arguments, so slots that depend on them count as cold in it. Loops count `bound` times and memory is charged once at its largest size. When `calls` is positive, the gas spent inside `k` callees comes on top. `max` is `null` with a reason in `why` if a loop has no numeric bound.
 
 These numbers come from a separate walk over the final bytes, not from the code generator. The differential tests send every transaction with exactly this much gas.
