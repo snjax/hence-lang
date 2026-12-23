@@ -80,7 +80,7 @@ def environment():
 
 
 def unsolved():
-    """Why Lean cannot ask Z3, or None. Lean itself says nothing: it goes on with `omega` alone."""
+    """Why Lean cannot ask Z3, or None. Lean goes on with `omega` alone, and says so only if a goal stays open."""
     env = environment()
     try:
         run = subprocess.run([env["HENCE_SOLVER_PYTHON"], "scripts/solver_server.py"], cwd=ROOT, env=env, text=True,
