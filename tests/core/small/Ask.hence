@@ -1,0 +1,18 @@
+// OPEN
+// The least payment for an amount: the unknown stands on both sides.
+contract Ask {
+  function fair(x, y, sold, bought) = bought * (1000*x + 997*sold) <= 997 * sold * y
+
+  external cost(x: UInt, y: UInt, bought: UInt) {
+    require x > 0 && y > 0 && bought > 0
+    let sold = min ? { fair(x, y, sold, bought) }
+    return sold
+  }
+
+  external most(x: UInt, y: UInt, bought: UInt, limit: UInt) {
+    require x > 0 && y > 0 && bought > 0
+    let sold = min ? { fair(x, y, sold, bought) }
+    require sold <= limit
+    return sold
+  }
+}
