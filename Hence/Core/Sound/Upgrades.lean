@@ -72,13 +72,13 @@ def Keeps (me : Address) (j k : State) : Prop := Lasts C.new.runtime (seated j m
 structure Affordable : Prop where
   upgrade : 21000 + 16*36 + C.need ≤ C.old.block
   methods : ∀ m ∈ C.new.spec.methods, m.outputs.all Abi.Slot.taken = true ∧ Package.callPrice m + C.new.passed m ≤ C.old.block
-  bare : 21000 + passedBare C.new.bare ≤ C.old.block
-  idle : 21000 + passedBare C.new.idle ≤ C.old.block
+  bare : 21000 + C.new.passedBare ≤ C.old.block
+  idle : 21000 + 16*4 + C.new.passedIdle ≤ C.old.block
 
 instance : Decidable C.Affordable :=
   decidable_of_iff (21000 + 16*36 + C.need ≤ C.old.block ∧ (∀ m ∈ C.new.spec.methods, m.outputs.all Abi.Slot.taken = true ∧
-    Package.callPrice m + C.new.passed m ≤ C.old.block) ∧ 21000 + passedBare C.new.bare ≤ C.old.block ∧
-    21000 + passedBare C.new.idle ≤ C.old.block) ⟨fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩,fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩⟩
+    Package.callPrice m + C.new.passed m ≤ C.old.block) ∧ 21000 + C.new.passedBare ≤ C.old.block ∧
+    21000 + 16*4 + C.new.passedIdle ≤ C.old.block) ⟨fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩,fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩⟩
 
 /-- Everything that is proved about two versions. `init` creates the first one. -/
 structure Certificate (init : Bytes) (need : Nat) : Prop where

@@ -22,8 +22,11 @@ def lateNeed (len answer : Nat) : Nat := moving len + 4756 + 64*(moving answer +
 def Package.passed (P : Package) (m : Spec.Method) : Nat :=
   max (passNeed (4 + Abi.size m.inputs) ((P.gas.lookup m.canonical).getD 0)) (lateNeed (4 + Abi.size m.inputs) (Abi.size m.outputs))
 
-/-- The same for an input without data that has the bound `claim`. There is no answer. See `Package.Passes.enough_bare`. -/
-def passedBare (claim : Nat) : Nat := max (passNeed 0 claim) (lateNeed 0 0)
+/-- The same for a call without data. There is no answer. See `Package.Passes.enough_bare`. -/
+def Package.passedBare (P : Package) : Nat := max (passNeed 0 P.bare) (lateNeed 0 0)
+
+/-- The same for a selector alone that no method has. The answer is an empty revert. See `Package.Passes.refused`. -/
+def Package.passedIdle (P : Package) : Nat := max (passNeed 4 P.idle) (lateNeed 4 0)
 
 /-- The specified answer to a call. -/
 def Package.Says (P : Package) (j : State) (f : Frame) (s : Spec.State) (D : Bytes) : Prop :=

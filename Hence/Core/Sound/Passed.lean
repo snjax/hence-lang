@@ -74,7 +74,7 @@ theorem Package.Passes.enough [Hash] {P : Package} {asked : List Bytes} {j : Sta
 
 /-- The same for a plain payment, which reaches `receive` or is refused. -/
 theorem Package.Passes.enough_bare [Hash] {P : Package} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
-    (h : P.Passes asked j f s a t) (plain : f.data = []) (paid : passedBare P.bare ≤ f.gas) :
+    (h : P.Passes asked j f s a t) (plain : f.data = []) (paid : P.passedBare ≤ f.gas) :
     a.exit.success = true ∨ 1024 ≤ j.depth ∨ (f.readOnly = true ∧ writes P.spec (Abi.input P.spec f.data) = true) ∨
       ∃ why, (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why) := by
   have enough := Nat.max_le.mp paid
@@ -93,5 +93,40 @@ theorem Package.Passes.enough_bare [Hash] {P : Package} {asked : List Bytes} {j 
   | static ro writes => exact .inr (.inr (.inl ⟨ro,writes⟩))
   | failed why flow => exact .inr (.inr (.inr ⟨why,flow⟩))
   | done r flow exit => rw [exit]; exact .inl rfl
+
+/-- With `P.passedIdle` a selector that no method has gets an empty revert, and not the answer of a call without gas. -/
+theorem Package.Passes.refused [Hash] {P : Package} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {a : Outcome}
+    (h : P.Passes asked j f s a t) (unknown : Abi.target P.spec f.data = none) (some_ : f.data ≠ [])
+    (brief : f.data.length ≤ 4) (paid : P.passedIdle ≤ f.gas) :
+    (a.exit = .reverted [] ∧ a.pending = j) ∨ 1024 ≤ j.depth := by
+  have enough := Nat.max_le.mp paid
+  have input : Abi.input P.spec f.data = .invalid := by unfold Abi.input; rw [ite_eq_right some_,unknown]
+  have claim : P.claim f.data = P.idle := by unfold Package.claim; rw [unknown]; exact ite_eq_right some_
+  have flow {why : Spec.Failure} (h : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.failure why)) : why = .empty := by
+    rw [input] at h
+    obtain ⟨n,g,go,fails⟩ := h
+    rw [List.take_nil] at go
+    cases go; cases fails; rfl
+  cases h with
+  | short low =>
+    rw [claim] at low
+    have := passNeed_mono (c := P.idle) brief
+    omega
+  | late D says low =>
+    rcases says with ⟨r,yes,rfl⟩ | ⟨why,no,rfl⟩
+    · rw [input] at yes
+      obtain ⟨g,go,rfl⟩ := yes
+      cases go
+    · cases flow no
+      have := lateNeed_mono brief (Nat.le_refl 0)
+      have low : f.gas < lateNeed f.data.length 0 := low
+      omega
+  | deep full => exact .inr full
+  | static ro writes_ => rw [input] at writes_; cases writes_
+  | failed why no exit back => cases flow no; exact .inl ⟨exit,back⟩
+  | done r yes =>
+    rw [input] at yes
+    obtain ⟨g,go,rfl⟩ := yes
+    cases go
 
 end Hence.Core
