@@ -12,7 +12,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 
 ## Core engine
 
-**Pending.** The beta engine has not certified a contract yet. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
+**Pending.** The beta engine is in development and has verified only two small contracts so far. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
 
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |

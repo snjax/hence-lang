@@ -331,8 +331,25 @@ def dead? (g : MVarId) : MetaM Bool := do
     Omega.omega (← facts g) g; return true
   catch _ => s.restore; return false
 
+/-- Drops what arithmetic cannot use. Terms of the machine must not become atoms:
+the kernel would unfold them to compare two sums. -/
+def tidy (g : MVarId) : MetaM MVarId := do
+  let mut g := g
+  let ctx := (← g.getDecl).lctx
+  for d in ctx.decls.toArray.reverse do
+    let some d := d | continue
+    if d.isImplementationDetail then continue
+    let t ← g.withContext <| instantiateMVars d.type
+    let heads := [``Exec.Val.WF,``Spec.Valid,``Exec.Lowered.Holds,``Spec.Total,``Spec.State.Blank]
+    if t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
+        heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome then
+      g ← g.tryClear d.fvarId
+  return g
+
 /-- Closes a goal over numbers or fails with a report. -/
-def arith (g : MVarId) : TacticM Unit := g.withContext do
+def arith (g : MVarId) : TacticM Unit := do
+  let g ← tidy g
+  g.withContext do
   let t ← instantiateMVars (← g.getType)
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
   if !t.hasFVar && !t.isConstOf ``False then
@@ -1264,7 +1281,7 @@ namespace Hence.Core.Exec
 
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
-  (simp -implicitDefEqProofs [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
+  (simp -implicitDefEqProofs (maxSteps := 5000000) [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
      List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,

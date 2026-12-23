@@ -140,6 +140,8 @@ def rows(state):
 
 
 class Run:
+    largest = 2**512  # No choice looks for a number above this one.
+
     def __init__(self, world, contract, sender, me, value):
         self.w, self.c = world, contract
         self.choices, self.calls, self.values = [], [], []
@@ -201,7 +203,6 @@ class Run:
                 return self.eval(test, env + [n]) == 1
             except Revert:
                 return False
-        limit = 2**512
         want = how == "least"
         if holds(0) == want:
             if want:
@@ -210,7 +211,7 @@ class Run:
         lo, hi = 0, 1
         while holds(hi) != want:
             lo, hi = hi, 2 * hi
-            if hi > limit:
+            if hi > self.largest:
                 raise Revert("no solution")
         while hi - lo > 1:
             mid = (lo + hi) // 2

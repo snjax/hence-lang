@@ -1,0 +1,14 @@
+import "Shop.hence"
+
+// The price comes from one verified contract, whose own invariant excludes zero.
+contract BoundShop extends Shop {
+  endpoint Source using Feed certified PriceFeed
+  state feed: Source
+
+  constructor(source: Source) { feed = source }
+
+  external payable buy(count: UInt) {
+    let price = call feed.price()
+    sell(count, price)
+  }
+}

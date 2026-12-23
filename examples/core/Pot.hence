@@ -1,0 +1,52 @@
+// Two assets in one pot. Its size is the geometric mean of the two amounts, and
+// members share it. Only the accounts are kept here, so there are no transfers.
+contract Pot {
+  // The protocol accepts at most 10^12 dollars of each asset.
+  const cap = 10^30
+
+  entity Member(owner: address) { units: UInt }
+  state x, y: UInt
+  state total: UInt
+
+  invariant sum(Member.units) = total
+  invariant x <= cap && y <= cap
+  // Units never promise more than there is.
+  invariant total^2 <= x * y
+
+  transition size(a: UInt, b: UInt) {
+    let s = max ? { s^2 <= a * b }
+    return s
+  }
+
+  external add(dx: UInt, dy: UInt) {
+    let me = Member(caller)
+    require x + dx <= cap && y + dy <= cap
+    let before = size(x, y)
+    let after = size(x + dx, y + dy)
+    let minted = after - before
+    me.units += minted
+    total = ?
+    x += dx
+    y += dy
+    return minted
+  }
+
+  external remove(units: UInt) {
+    let me = Member(caller)
+    require 0 < units
+    let dx = x * units / total
+    let dy = y * units / total
+    me.units -= units
+    total = ?
+    x -= dx
+    y -= dy
+    return (dx, dy)
+  }
+
+  external view sizeOf() = size(x, y)
+  external view amounts() { return (x, y) }
+
+  abi {
+    view totalUnits = total, unitsOf = Member.units
+  }
+}

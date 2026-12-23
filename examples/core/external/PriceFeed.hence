@@ -1,0 +1,21 @@
+// A price that its owner may change, but never to zero.
+contract PriceFeed {
+  state owner: address
+  state current: UInt
+  invariant current > 0
+
+  constructor(initial: UInt) {
+    require initial > 0
+    owner = caller
+    current = initial
+  }
+
+  external set(next: UInt) {
+    require caller == owner && next > 0
+    current = next
+  }
+
+  abi {
+    view price = current
+  }
+}

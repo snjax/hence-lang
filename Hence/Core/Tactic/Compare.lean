@@ -1,0 +1,112 @@
+import Hence.Core.Tactic.Nonlinear
+
+/-! Comparisons as side conditions of the normal form. -/
+namespace Hence.Core.Tactic
+open Lean Meta
+
+private def L (n : Nat) : Expr := mkNatLit n
+private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
+private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
+
+
+
+/-- Proves `a ≤ b` from a fact that is this comparison times a positive monomial. The factor is
+read off: every monomial of the comparison must occur in the fact, multiplied by it. -/
+def cancel (a b : Expr) : M (Option Expr) := do
+  let run {α : Type} (k : Mono.R α) : M α := do
+    let (r,as) ← k.run (← get).atoms
+    modify ({· with atoms := as})
+    return r
+  let strict := (bin? a ``HAdd.hAdd).bind fun (x,k) => if lit? k == some 1 then some x else none
+  let own := ((← run (Mono.reify a)).norm ++ (← run (Mono.reify b)).norm).filterMap fun (_,l) =>
+    if l.isEmpty then none else some l
+  let some lead := (← run (Mono.reify a)).norm.foldl (fun (r : Option (List Nat)) (_,l) =>
+    if l.length > (r.getD []).length then some l else r) none | return none
+  let mut tried : List (List Nat) := []
+  for f in (← get).facts do
+    let p ← inferType f
+    let some (u,v) := (rel? p ``LE.le).or ((rel? p ``LT.lt).or (eq? p)) | continue
+    let there := ((← run (Mono.reify u)).norm ++ (← run (Mono.reify v)).norm).map (·.2)
+    for m in there do
+      let some c := without m lead | continue
+      if c.isEmpty || tried.contains c then continue
+      unless own.all fun l => there.contains (Mono.merge l c) do continue
+      tried := c :: tried
+      let k := Mono.monomial (← get).atoms c
+      let mut used := [f]
+      for e in [u,v] do
+        if let some (_,_,h) ← run (Mono.expand? e) then used := h :: used
+      -- `x*k < b*k` needs no sign of `k`.
+      if let some x := strict then
+        let mut more := used
+        for m in there.eraseDups do
+          if (without m c).isNone then
+            let (n,h) ← lo (Mono.monomial (← get).atoms m)
+            if 0 < n then more := h :: more
+        for e in [mkNatMul x k,mkNatMul b k] do
+          if let some (_,_,h) ← run (Mono.expand? e) then more := h :: more
+        if let some h ← omega? more (mkNatLT (mkNatMul x k) (mkNatMul b k)) then
+          return some (C ``Nat.lt_of_mul_lt_mul_right #[k,x,b,h])
+      let (n,h) ← lo k
+      let pos ← if 0 < n then pure (some (C ``pos_of_lo #[k,L n,h,yes])) else do
+        -- With the factor 0 every monomial that has it is 0. The fact may exclude that.
+        let mut more := used
+        for m in there.eraseDups do
+          let whole := Mono.monomial (← get).atoms m
+          match without m c with
+          | some r =>
+            let r := Mono.monomial (← get).atoms r
+            if let some (H,h) ← hi r then
+              more := C ``Nat.mul_le_mul_right #[r,L H,k,h] :: more
+              if let some (_,_,h) ← run (Mono.expand? (mkNatMul r k)) then more := h :: more
+          | none =>
+            let (n,h) ← lo whole
+            if 0 < n then more := h :: more
+        omega? more (mkNatLT (L 0) k)
+      let some pos := pos | continue
+      used := pos :: used
+      for e in [mkNatMul a k,mkNatMul b k] do
+        if let some (_,_,h) ← run (Mono.expand? e) then used := h :: used
+      if let some h ← omega? used (mkNatLE (mkNatMul a k) (mkNatMul b k)) then
+        return some (C ``Nat.le_of_mul_le_mul_right #[a,b,k,h,pos])
+  return none
+
+/-- Proves `a ≤ b` from the products of the facts about its variables. -/
+def multiplied (a b : Expr) : M (Option Expr) := do
+  let goal := mkNatLE a b
+  if (products goal).isEmpty then return none
+  let s ← get
+  let not := mkNatLE (mkNatAdd b (L 1)) a
+  let r ← withLocalDeclD `h not fun h => do
+    let vs := (collectFVars {} goal).fvarIds.foldl (·.insert ·) ({} : FVarIdSet)
+    modify ({· with facts := s.facts.push h, focus := some vs})
+    let facts := (← useful) ++ (← consequences 1)
+    let some p ← refute facts | return none
+    return some (C ``Nat.le_of_not_lt #[b,a,← mkLambdaFVars #[h] p])
+  let as := (← get).atoms
+  set {s with atoms := as}
+  return r
+
+/-- `a ≤ b`, by the cheap rules first. -/
+def proveLe (a b : Expr) : M (Option Expr) := do
+  if let some p ← quickLe a b then return some p
+  let goal := mkNatLE a b
+  if let some r := (← get).asked[goal]? then return r
+  -- Remainders by different numbers are not comparable.
+  if let (some (_,m),some (_,n)) := (bin? a ``HMod.hMod,bin? b ``HMod.hMod) then
+    if (lit? m).isSome && (lit? n).isSome && lit? m != lit? n then return none
+  if ← falsified goal then return none
+  let r ← match ← linear goal with
+    | some p => pure (some p)
+    | none =>
+      let more ← saturate goal
+      match ← if more.isEmpty then pure none else linear goal more with
+      | some p => pure (some p)
+      | none => cancel a b
+  let r ← if r.isNone then do
+      if (← falsified goal true) || (← get).inside then pure none else multiplied a b
+    else pure r
+  modify fun s => {s with asked := s.asked.insert goal r}
+  return r
+
+end Hence.Core.Tactic

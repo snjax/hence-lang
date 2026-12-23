@@ -10,17 +10,23 @@ The suite starts one program, scripts/core.py, with these commands.
   build SOURCE PACKAGE     create a new package and verify it
   verify SOURCE PACKAGE    rebuild the claim from SOURCE and the package bytes
 
-Both accept --block-gas-limit N. They also need --callee SOURCE PACKAGE once for
-every contract that SOURCE calls as `certified` or creates, directly or through
-another callee. The driver verifies each PACKAGE against its SOURCE. verify also
-accepts --first to stop at the first open condition.
+Both accept --block-gas-limit N and --clock N, which makes block times below 2^N
+a premise of the theorem. They also need --callee SOURCE PACKAGE once for every
+contract that SOURCE calls as `certified` or creates, directly or through another
+callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
+verify also accepts --first to stop at the first open condition.
+
+If SOURCE imports other files, the package holds one text: every file behind the
+files it imports, as `core_spec.lean --source` prints it. All hashes of a source
+are those of this text.
 
 Exit code 0 means verified and 3 means rejected. Any other code is an error and never counts as a passed control.
 The last line of stdout is a JSON object. A verified package reports
 
   {"schema": "hence.core.report.v1", "status": "verified", "theorem": NAME,
    "sourceSha256": H, "creationSha256": H, "runtimeSha256": H,
-   "blockGasLimit": N, "constructor": ENTRY, "methods": [ENTRY, ...],
+   "blockGasLimit": N, "clock": N or null,
+   "constructor": ENTRY, "methods": [ENTRY, ...],
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
@@ -28,8 +34,11 @@ The last line of stdout is a JSON object. A verified package reports
    "axioms": [...], "native": [...], "solvers": [...]}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "line": N or null}, ...]}. "reverts" omits a condition that
-the proof shows to be impossible. "gas" covers the contract's own frame, for the
+"condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
+receive(). "reverts" omits a condition that the proof shows to be impossible. A
+condition is possible if some call fails because of it before any other. The call
+may start in every state that fits the types and the invariants, and other
+contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
 external calls comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
@@ -49,12 +58,17 @@ with --callee, or a missing one, has the reason "callee".
 A control must be rejected for its behavior and not for a stale hash. Altered
 images therefore keep their length, and the suite updates the sizes and hashes
 under "runtime" and "creation" in hints.json (design/CoreHints.md). From each
-row of "methods" it reads "signature", "entry" and "gas". "gas.max" is the
+row of "methods" it reads "signature", "entry" and "gas", and the last two also
+from "receive". "gas.max" is the
 bound the certificate states. The checker proves it or rejects with "gas". The
 suite also reads the "pc" of each row of "calls", and "fail".
 
-A pending milestone lists what it "shows" and what this suite is still "missing"
-to check it. It cannot become ready while something is missing.
+A case names the kinds of revert of each method, except "abi" and "gas", which
+belong to all. "impossible" gives the reason for each kind that the specification
+alone cannot exclude. untrusted/core_cases.py compares both with the source.
+
+A pending milestone lists what it "shows" and what is still "missing", by the
+stream that owns the work. It cannot become ready while something is missing.
 
 This program is not trusted. A mistake here can hide a missing test but cannot
 create a proof.
@@ -66,6 +80,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -73,10 +88,13 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests/core/milestones.json"
+# The driver must not outlive this program.
+BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 DRIVER = (sys.executable, "-B", str(ROOT / "scripts/core.py"))
 FILES = {"source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"}
 KINDS = {"require", "debit", "undefined", "no-solution", "result-width", "abi",
          "static-write", "reentry", "external-call", "gas"}
+STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-math", "core-release"}
 # Every entry can reject a malformed request or run out of gas.
 COMMON = {"abi", "gas"}
 REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported"}
@@ -117,12 +135,19 @@ def load(path=MANIFEST):
     for row in data["milestones"]:
         need(type(row["ready"]) is bool, f"{row['id']}: ready must be true or false")
         need(row["cases"] or not row["ready"], f"{row['id']}: a ready milestone needs a case")
-        need(not (row["ready"] and row.get("missing")), f"{row['id']}: the suite lacks {row.get('missing')}")
+        need(not (row["ready"] and row.get("missing")), f"{row['id']}: still missing {row.get('missing')}")
+        for stream, needs in row.get("missing", {}).items():
+            need(stream in STREAMS and needs and all(isinstance(x, str) and x for x in needs),
+                 f"{row['id']}: list what {stream} has to do")
         for case in row["cases"]:
-            source = (ROOT / case["source"]).read_text()
+            source = joined(ROOT / case["source"])
             need(set(case["methods"]) >= {"constructor"}, f"{case['source']}: list the constructor")
             for name, kinds in case["methods"].items():
                 need(set(kinds) <= KINDS - COMMON, f"{case['source']}: unknown revert kind for {name}")
+            for row in case.get("impossible", ()):
+                need(row.keys() - {"methods"} == {"kind", "because"} and row["kind"] in KINDS - COMMON and row["because"],
+                     f"{case['source']}: state why a kind of revert is impossible")
+            need(type(case.get("clock", 1)) is int and case.get("clock", 1) > 0, f"{case['source']}: invalid clock")
             limits = case.get("gasBelow", {})
             need(limits.keys() - {"comment"} <= case["methods"].keys(), f"{case['source']}: gas target for an unknown method")
             others = callees(data, case)
@@ -156,6 +181,29 @@ def callees(data, case, path=()):
     return found
 
 
+def joined(path):
+    """The source with everything it imports, as the engine reads it. The last contract is the subject."""
+    base, done = path.parent, {}
+
+    def visit(name, open_):
+        if name in done:
+            return
+        need(name not in open_ and not Path(name).is_absolute(), f"{path}: circular or absolute import of {name}")
+        lines, found = (base / name).read_text().split("\n"), []
+        for i, line in enumerate(lines):
+            if match := re.fullmatch(r'\s*import\s*"([^"]*)"\s*(//.*)?', line):
+                found.append(match[1])
+                lines[i] = ""
+            elif line.strip() and not line.strip().startswith("//"):
+                break
+        for item in found:
+            visit(os.path.normpath(Path(name).parent / item), (*open_, name))
+        done[name] = "\n".join(lines)
+
+    visit(path.name, ())
+    return "\n".join(done.values())
+
+
 def edited(source, item):
     before, after = item["replace"]
     need(source.count(before) == item.get("count", 1) and before != after,
@@ -167,7 +215,7 @@ def invoke(driver, *args):
     command = [*driver, *map(str, args)]
     print("+ " + " ".join(command) + "\n", end="", flush=True)
     try:
-        proc = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
+        proc = subprocess.run([*BOUND, *command], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired as exc:
         raise Failure(f"{args[0]} exceeded {TIMEOUT} seconds") from exc
     print(proc.stdout, end="", flush=True)
@@ -283,7 +331,8 @@ def write_image(package, **images):
 def lower_gas(package, signature, bound):
     """Claim BOUND for one method in the hints, whatever its segments add up to."""
     hints = json.loads((package / "hints.json").read_text())
-    gas, = (row["gas"] for row in hints["methods"] if row["signature"] == signature)
+    gas, = [hints["receive"]["gas"]] if signature == "receive()" else (
+        row["gas"] for row in hints["methods"] if row["signature"] == signature)
     need(type(gas["max"]) is int and gas["max"] > bound, f"the hints claim {gas['max']} gas for {signature}")
     gas["max"] = bound
     (package / "hints.json").write_text(json.dumps(hints))
@@ -299,8 +348,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     """Check what every verified package must state. Return its entries by signature."""
     names = {p.name for p in package.iterdir()}
     need(FILES <= names, f"package lacks {', '.join(sorted(FILES - names))}")
-    need((package / "source.hence").read_bytes() == source.read_bytes(),
-         "package contains a different source")
+    need((package / "source.hence").read_text() == joined(source), "package contains a different source")
     for name, digest in digests(package).items():
         need(report[name] == digest, f"report names a different {name.removesuffix('Sha256')}")
     need(report["schema"] == "hence.core.report.v1" and report["theorem"], "report names no theorem")
@@ -330,6 +378,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
 def check_report(report, package, case, limit, others=()):
     found = check_package(report, package, ROOT / case["source"], limit, case.get("premises", ()), others)
     need(found.keys() == case["methods"].keys(), "report lists different methods")
+    need(report.get("clock") == case.get("clock"), f"theorem limits block times to {report.get('clock')} bits, expected {case.get('clock')}")
     for name, row in found.items():
         kinds = {r["kind"] for r in row["reverts"]}
         target = case.get("gasBelow", {}).get(name, limit + 1)
@@ -344,7 +393,8 @@ def check_report(report, package, case, limit, others=()):
 def run_case(case, data, driver=DRIVER, jobs=JOBS):
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
-    option = ("--block-gas-limit", limit)
+    clock = ("--clock", case["clock"]) if "clock" in case else ()
+    option = ("--block-gas-limit", limit, *clock)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="core-") as tmp:
         root = Path(tmp)
         others = []
@@ -381,6 +431,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
         need(creation.count(runtime) == 1, "creation code does not contain the runtime exactly once")
         hints = json.loads((package / "hints.json").read_text())
         methods = {row["signature"]: row for row in hints["methods"]}
+        if "receive" in hints:
+            methods["receive()"] = hints["receive"]
         need(methods.keys() == case["methods"].keys() - {"constructor"}, "hints list different methods")
 
         # A failing path may end before it selects a method.
@@ -393,7 +445,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             # A correct package with correct hints for a contract that reverts more often.
             accept(driver, "build", changed, folder, *linked)
             need(read_hex(folder / "runtime.hex") != runtime, f"'{item['name']}' did not change the code")
-            shutil.copy(source, folder / "source.hence")
+            (folder / "source.hence").write_text(joined(source))
             reject(driver, item["name"], "verify", source, folder, *linked, "--first",
                    reasons={"condition"}, methods=[item["method"]])
 
@@ -404,7 +456,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
 
         for i, item in enumerate(case["edits"]):
             changed, folder = root / f"edit{i}.hence", root / f"edit{i}"
-            changed.write_text(edited(source.read_text(), item))
+            changed.write_text(edited(joined(source), item))
             if item["expect"] == "stale":
                 # Replace the enclosed copy too, so only the bytes disagree with the source.
                 altered(folder)
@@ -452,7 +504,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
         most = max(rows.values())
         rejects("gas limit below a stated bound", "verify", source, package, reasons={"gas"},
                 methods=[k for k, v in rows.items() if v == most],
-                options=("--block-gas-limit", most, *flags(others)))
+                options=("--block-gas-limit", most, *clock, *flags(others)))
 
         folder = altered("runtime-only")
         write_image(folder, runtime=runtime + STOP)
@@ -473,7 +525,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
                     options=replaced((name, src, folder)), reasons={"callee"})
             item = next(e for e in known[str(src.relative_to(ROOT))]["edits"] if e["expect"] == "stale")
             folder, changed = altered(f"callee-{name}-differs", path), root / f"callee-{name}.hence"
-            changed.write_text(edited(src.read_text(), item))
+            changed.write_text(edited(joined(src), item))
             shutil.copy(changed, folder / "source.hence")
             rejects(f"callee {name} differs from its source", "verify", source, package,
                     options=replaced((name, changed, folder)), reasons={"callee"})

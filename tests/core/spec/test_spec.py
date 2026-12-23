@@ -47,6 +47,11 @@ REJECTED = [
     ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
     ("state x: UInt external f() { pay 1 }", "expected of"),
     ("abi { view n }", "unknown name n"),
+    ("interface I { ping(): bool } endpoint P using I assumed X", "there is no assumption X of I"),
+    ("interface I { ping(): bool } interface J { ping(): bool } assumption X of J { ping() } endpoint P using I assumed X",
+     "there is no assumption X of I"),
+    ("assumption X of I { ping() }", "unknown interface I"),
+    ("interface I { ping(): bool } assumption X of I { ping() } assumption X of I { !ping() }", "assumption X is declared twice"),
     ("external f(n: UInt) { require n == 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 }", "cannot be compared"),
     ("external f(n: UInt) { require caller == 0x70997970c51812dc3a010c7d01b50e0d17dc79 }", "cannot be compared"),
     ("const rate = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 external f(n: UInt) = n * rate", "needs numbers"),
@@ -169,6 +174,50 @@ EXPLAINED = [
     (BANK.replace("x: UInt", "x: uint8") + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["no value of U(v).x"], []),
 ]
 
+# The conditions of an assumption, and the laws in the export or a part of the message.
+FEED = ("interface F { view price(): UInt view quote(n: UInt): UInt view ok(a: address): bool view two(): (UInt, UInt) "
+        "touch() view each_(xs: UInt[E]): UInt[E] } ")
+ASKING = ("contract C { enum E { a, b } endpoint S using F assumed A state feed: S state sold: UInt const cap = 100 "
+          "external f(n: UInt) { let p = call feed.price() let q = call feed.quote(n) let w = call feed.each_([n, n]) } }")
+ASSUMED = [
+    ("price() > 0", ["0 < price()"]),
+    ("price() > 0 && price() < 10 quote(m) <= 2 * m", ["0 < price() && price() < 10", "quote(n) <= 2 * n"]),
+    ("price() > 0 price() < 10", ["0 < price() && price() < 10"]),
+    ("price() > cap", ["100 < price()"]),
+    ("each k in E { each_(xs)[k] <= xs[k] }", ["each_(xs)[0] <= xs[0] && each_(xs)[1] <= xs[1]"]),
+    ("ok(who)", []),  # The contract never asks for it.
+    ("price() < price()", "no answer of price() was found that obeys A"),
+    ("price() > 0 price() < 1", "no answer of price() was found that obeys A"),
+    ("price() >= 2^256", "no answer of price() was found that obeys A"),
+    ("quote(n) < n", "no answer of quote(0) was found that obeys A"),
+    ("price() > sold", "only about the arguments and the answer of one call"),
+    ("price() > now", "only about the arguments and the answer of one call"),
+    ("price() > quote(n)", "one condition of an assumption speaks about one answer"),
+    ("quote(n) > quote(m)", "one condition of an assumption speaks about one answer"),
+    ("quote(3) > 0", "write names for the arguments of quote"),
+    ("quote(n, m) > 0", "F has no method quote with 2 arguments"),
+    ("cap > 0", "speaks about an answer of F"),
+    ("two() > 0", "two does not return one value"),
+    ("touch()", "touch does not return one value"),
+]
+# Declarations, and the fields that only count with the most that one entry adds.
+# That the numbers are bounds is a theorem (Hence/Core/Spec/Counters.lean).
+COUNTED = [
+    ("external f() { n += 1 }", {"n": 1}),
+    ("external f(x: UInt) { n += 1 if x > 0 { n += 2 } else { n += 5 } n += 1 } external g() { n += 3 }", {"n": 7}),
+    ("external f(who: address) { r(who) += 1 r(caller) += 1 }", {"r": 2}),
+    ("external f(x: UInt) { n += if x > 3 then 1 else 0 }", {"n": 1}),
+    ("external f(xs: UInt[E]) { n += sum k in E { if xs[k] > 0 then 1 else 0 } }", {"n": 2}),
+    ("transition t() { n += 2 } external f() { t() t() }", {"n": 4}),
+    ("receive() { n += 1 } external f(x: UInt) { n -= x }", {"n": 1}),
+    ("external f(x: UInt) { n += x }", {}),
+    ("external f() { n += n }", {}),
+    ("external f() { n += 1 } external g(x: UInt) { n = x }", {}),
+    ("constructor(x: UInt) { n = x } external f() { n += 1 }", {}),
+    ("invariant n >= 1 constructor() { n = 1 } external f() { n = ? }", {}),
+    ("external f(x: UInt) { n -= x }", {}),
+]
+
 
 def run(*args):
     return subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", *map(str, args)],
@@ -268,6 +317,23 @@ def main():
                 got.append(run(path))
             if got[0].returncode or got[0].stdout != got[1].stdout:
                 failures.append(f"{forms[0]}\n    means something else than\n    {forms[1]}\n    {got[0].stderr}{got[1].stderr}")
+        for k, (laws, expected) in enumerate(ASSUMED):
+            path = Path(tmp) / f"assumed{k}.hence"
+            path.write_text(FEED + "assumption A of F { " + laws + " } " + ASKING)
+            got = run(path)
+            if got.returncode:
+                good = isinstance(expected, str) and expected in got.stderr
+            else:
+                rows = json.loads(got.stdout)["assumptions"]
+                good = [r["condition"] for r in rows] == expected and all("example" in r for r in rows)
+            if not good:
+                failures.append(f"assumption {{ {laws} }}\n    expected: {expected}\n    got: {got.stderr or [r['condition'] for r in rows]}")
+        for k, (body, expected) in enumerate(COUNTED):
+            path = Path(tmp) / f"counted{k}.hence"
+            path.write_text("contract C { state n: UInt relation r(address): UInt enum E { a, b } " + body + " }")
+            got = run(path)
+            if got.returncode or {c["table"]: c["step"] for c in json.loads(got.stdout)["counters"]} != expected:
+                failures.append(f"counters of {body}\n    expected: {expected}\n    got: {got.stderr or json.loads(got.stdout)['counters']}")
         path = Path(tmp) / "changing.hence"
         path.write_text(CHANGING)
         if any(m["view"] for m in json.loads(run(path).stdout)["methods"]):
@@ -307,7 +373,7 @@ def main():
                 failures.append(f"conditions of {body}\n    expected: {present}, not {absent}\n    got: {got}")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 

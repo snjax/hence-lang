@@ -410,6 +410,7 @@
  "format": "hence-core-spec/1",
  "events": [],
  "errors": [],
+ "counters": [],
  "constructor": {
   "view": false,
   "signature": "constructor()",
@@ -419,5 +420,6 @@
   "line": 0,
   "inputs": [],
   "body": []
- }
+ },
+ "assumptions": []
 }

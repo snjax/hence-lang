@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Machine
+import Hence.Core.Tactic.Pairs
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -27,7 +27,8 @@ private def raw? (test : Expr → Bool) : M (Option (Expr × Expr)) := return (�
 
 /-- Evaluation by the kernel. -/
 private def byKernel (g : MVarId) : MetaM Unit := do
-  let some (_,_,_) := (← g.getType).eq? | throwError "unexpected side condition"
+  let some (_,a,b) := (← instantiateMVars (← g.getType)).eq? | throwError "unexpected side condition"
+  unless Kernel.isDefEqGuarded (← getEnv) (← getLCtx) a b do throwError "the condition is false"
   g.assign (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true))
 
 private def shape (g : MVarId) (splits : Nat) : M (Option Open) := do
@@ -149,9 +150,10 @@ where
       unless done do rest := rest ++ [g]
     solveAll rest splits
 
-/-- The search over exponents ends next to the greatest solution. -/
-private def searchExit (g : MVarId) : M (Option MVarId) := g.withContext do
+/-- The search over exponents ends next to the greatest solution. The flag tells if there was one. -/
+private def searchExit (g : MVarId) : M (Option (MVarId × Bool)) := g.withContext do
   let mut g := g
+  let mut found := false
   for (p,h) in (← get).raw do
     if p.isAppOfArity ``Octave.Inv 4 then
       let last := mkNatEq (mkNatSub (p.getArg! 3) (p.getArg! 2)) (mkNatLit 1)
@@ -160,26 +162,76 @@ private def searchExit (g : MVarId) : M (Option MVarId) := g.withContext do
         let pf ← mkAppM ``Octave.exit #[h,← instantiateMVars m]
         let some g' ← learn g (← inferType pf) pf | return none
         g := g'
-  return some g
+        found := true
+  return some (g,found)
 
+/-- Literals by which the code divides `x`: at `x/c` it may have tested the constraint. -/
+private def tested (x : Expr) : M (Array Nat) := do
+  let form ← normalize x
+  let mut out := #[]
+  let mut seen : ExprSet := {}
+  let st ← get
+  for p in st.raw.map (·.1) ++ st.eqs.map (·.2.1) do
+    let mut todo := [← instantiateMVars p]
+    while !todo.isEmpty do
+      let e := todo.head!
+      todo := todo.tail!
+      if e.hasLooseBVars || seen.contains e then continue
+      seen := seen.insert e
+      let quotient := match bin? e ``HDiv.hDiv, bin? e ``HShiftRight.hShiftRight with
+        | some (a,b), _ => (lit? b).map ((a,·))
+        | _, some (a,b) => (lit? b).bind fun k => if k < 64 then some (a,2^k) else none
+        | _, _ => none
+      if let some (a,c) := quotient then
+        if 1 < c && c < 2^64 && !out.contains c then
+          if a == x || (← normalize a).expr == form.expr then out := out.push c
+      match e with
+      | .app f a => todo := f :: a :: todo
+      | _ => pure ()
+  return out
+
+/-- The start of a Newton loop. It fails the constraint, and `x0/c` satisfies it for some literal
+`c`: two after a search, the tested one for a guess, and a bound of `x0` if only `0` is known. -/
 def newtonStart (g : MVarId) (x0 : Expr) (splits : Nat) : M (Option Open) := do
-  let some g ← searchExit g | return none
+  let some (g,searched) ← searchExit g | return none
   g.withContext do
     let some (top,_) ← hi (← normalize x0).expr | return some ⟨g,"no upper bound for the start"⟩
-    let mut rest := []
-    let mut counts := []
-    let mut sh := none
-    for m in ← g.apply (mkConst ``Newton.top_half) do
-      let t ← instantiateMVars (← m.getType)
-      if t.isConstOf ``Nat then m.assign (mkNatLit (top.log2+1))
-      else if t.isForall then forms m
-      else if t.isAppOf ``Newton.Shape then sh := some m
-      else if t.isAppOfArity ``Eq 3 then counts := m :: counts
-      else rest := rest ++ [m]
-    for m in counts do byKernel m
-    if let some m := sh then
-      if let some o ← shape m splits then return some o
-    solveAll rest splits
+    let bits := top.log2+1
+    let near ← tested x0
+    let options := if searched then #[2] else near.push (2^bits)
+    let saved ← get
+    let before ← Meta.saveState
+    let mut first := none
+    for c in options do
+      set saved
+      Meta.SavedState.restore before
+      let mut rest := []
+      let mut counts := []
+      let mut sh := none
+      let goals ← g.apply (mkConst ``Newton.top_near)
+      -- The premise `0 < c` tells which of the two numbers is `c`.
+      for m in goals do
+        if let some (_,v) := rel? (← instantiateMVars (← m.getType)) ``LT.lt then
+          if v.isMVar then v.mvarId!.assign (mkNatLit c)
+      for m in goals do
+        if ← m.isAssigned then continue
+        let t ← instantiateMVars (← m.getType)
+        if t.isConstOf ``Nat then m.assign (mkNatLit bits)
+        else if t.isForall then forms m
+        else if t.isAppOf ``Newton.Shape then sh := some m
+        else if t.isAppOfArity ``Eq 3 then counts := m :: counts
+        else rest := rest ++ [m]
+      let r ← try
+          for m in counts do byKernel m
+          match sh with
+          | some m => match ← shape m splits with
+            | some o => pure (some o)
+            | none => solveAll rest splits
+          | none => solveAll rest splits
+        catch _ => pure (some ⟨g,"the number of rounds is too small for this start"⟩)
+      if r.isNone then return none
+      if first.isNone then first := r
+    return first
 
 /-- The loop rule for a goal, if one applies. -/
 partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M (Option (Option Open)) := g.withContext do
@@ -225,20 +277,67 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
 
 /-! ### The tactic -/
 
+private def variables (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
+
+/-- The facts that a goal depends on, or `none` if all of them may matter. A path can hold long
+computations that end in a condition and are not used later, such as the test of a rejected guess.
+Such a condition is left out if it does not mention all of the state of the goal: it speaks about
+values from before that state. -/
+def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × Expr)) := Id.run do
+  let mut defs : Std.HashMap FVarId (Array FVarId) := {}
+  let mut defines : Std.HashSet Nat := {}
+  for ((p,_),i) in hyps.zipIdx do
+    if let some (.fvar v,t) := eq? p then
+      let vs := variables t
+      unless defs.contains v || vs.contains v do
+        defs := defs.insert v vs
+        defines := defines.insert i
+  -- All variables behind some variables, and those without a definition among them.
+  let cone (from_ : Array FVarId) (known : Std.HashSet FVarId := {}) : Std.HashSet FVarId := Id.run do
+    let mut seen := known
+    let mut todo := from_.toList
+    while !todo.isEmpty do
+      let v := todo.head!
+      todo := todo.tail!
+      if seen.contains v then continue
+      seen := seen.insert v
+      todo := (defs.getD v #[]).toList ++ todo
+    return seen
+  let mut used := cone (variables goal)
+  let state := used.toList.filter (!defs.contains ·)
+  let mut kept : Std.HashSet Nat := {}
+  for ((p,_),i) in hyps.zipIdx do
+    if defines.contains i then continue
+    let behind := cone (variables p)
+    let own := behind.toList.filter fun v => defs.contains v && !used.contains v
+    if own.length ≤ 8 || state.all behind.contains then
+      kept := kept.insert i
+      used := cone (variables p) used
+  let out := hyps.zipIdx.filterMap fun ((p,h),i) =>
+    let keep := if defines.contains i then (eq? p).any fun (v,_) => v.isFVar && used.contains v.fvarId! else kept.contains i
+    if keep then some (p,h) else none
+  return if out.size + 8 ≤ hyps.size then some out else none
+
 /-- Proves the goal from the local context, or returns what stays open. -/
 def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
-  withOptions (exponentiation.threshold.set · 4096) <| g.withContext do
+  withOptions (exponentiation.threshold.set · 4096) do
+  let g ← joinWords g
+  g.withContext do
     let mut hyps := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
-    let run : M (Option Open) := do
+    let run (hyps : Array (Expr × Expr)) : M (Option Open) := do
       let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do modify ({· with problem := some p, models := p.models 6 200})
+      unless p.loose do modify ({· with problem := some p, models := p.raised (p.models 6 200)})
       let some g ← learnAll g hyps | return none
       let some g' ← settle g | return none
       if let some r ← loop? g' splits then return r
       solve g' splits
-    run.run' {}
+    if let some part := slice hyps (← instantiateMVars (← g.getType)) then
+      let before ← Meta.saveState
+      if let some none ← limited 200000 ((run part).run' {}) then return none
+      before.restore
+    (run hyps).run' {}
 
 end Hence.Core.Tactic

@@ -157,13 +157,31 @@ def accept (f : Found) : M Bool := do
     modify fun s => {s with known := s.known.insert f.term (f.value,pf)}
   return ok
 
-/-- Learns the hypotheses: operations in order, and every other fact as soon as its variables are defined. The steps of a sequence are left out, unless something else
-uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
+/-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. -/
+partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
+  let mut defs : FVarIdMap (Array FVarId × (Expr × Expr)) := {}
+  for (p,h) in hyps do
+    if let some (.fvar v,t) := eq? p then
+      unless defs.contains v do defs := defs.insert v ((collectFVars {} t).fvarIds,(p,h))
+  let rec visit (v : FVarId) (acc : FVarIdSet × Array (Expr × Expr)) : FVarIdSet × Array (Expr × Expr) := Id.run do
+    if acc.1.contains v then return acc
+    let some (uses,d) := defs.get? v | return acc
+    let mut acc := (acc.1.insert v,acc.2)
+    for u in uses do acc := visit u acc
+    return (acc.1,acc.2.push d)
+  let mut acc := ({},#[])
+  for (p,_) in hyps do
+    if let some (.fvar v,_) := eq? p then acc := visit v acc
+  let own := acc.2.foldl (fun m (_,h) => m.insert h) ({} : ExprSet)
+  return acc.2 ++ hyps.filter fun (_,h) => !own.contains h
+
+/-- Learns the hypotheses: every operation after those it uses, and every other fact as soon as its
+variables are defined. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
 def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := do
   let operation (p : Expr) := match eq? p with
     | some (.fvar _,e) => (lit? e).isNone && !e.isFVar
     | _ => false
-  -- Operations in order, and every other fact as soon as all its variables are defined.
+  let hyps := sorted hyps
   let mut place : FVarIdMap Nat := {}
   let mut slots : Array (Array (Expr × Expr)) := #[#[]]
   for (p,h) in hyps do
@@ -179,6 +197,8 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
   for (p,h) in hyps do
     if let some (.fvar v,e) := eq? p then
       if (lit? e).isNone && !e.isFVar && !code.contains v then code := code.insert v (e,h)
+  let equations := code
+  modify ({· with code := equations})
   let mut found : Array (Array Found) := #[]
   for (p,_) in hyps do found := found.push (← findSequences code p)
   let mut last ← findSequences code (← instantiateMVars (← g.getType))

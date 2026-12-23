@@ -162,6 +162,9 @@ theorem bit_or {x y : Nat} (h : x+y ≤ 1) : x ||| y = x+y := by
   have : (x = 0 ∧ y = 0) ∨ (x = 0 ∧ y = 1) ∨ (x = 1 ∧ y = 0) := by omega
   rcases this with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rfl
 
+theorem quotient_twice {w k m n : Nat} (h : Nat.beq (k*m) n = true) : w/n = w/k/m := by
+  rw [← Nat.eq_of_beq_eq_true h,Nat.div_div_eq_div_mul]
+
 /-- A quotient takes back the high parts `r` of the numbers whose low parts are in its dividend. -/
 theorem join {m T r A : Nat} (F : Nat → Nat) (pos : 0 < m) (h : T + m*r = F (A%m + m*(A/m))) :
     T/m + r = F A/m := by
@@ -438,5 +441,105 @@ theorem funnel' {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = t
     D%m/p ||| 2^s*(D/m) = D/p := by rw [Nat.mul_comm (2^s)]; exact funnel D pos h
 theorem funnel_low' {m p s : Nat} (D : Nat) (pos : 0 < p) (h : Nat.beq (p*2^s) m = true) :
     D%m/p ||| 2^s*(D/m)%m = D/p%m := by rw [Nat.mul_comm (2^s)]; exact funnel_low D pos h
+
+/-! ### Comparison by parts -/
+
+theorem parts_lt {m U V : Nat} (pos : 0 < m) : (U/m < V/m ∨ U/m = V/m ∧ U%m < V%m) = (U < V) := by
+  have u := Nat.div_add_mod U m
+  have v := Nat.div_add_mod V m
+  have := Nat.mod_lt U pos
+  have := Nat.mod_lt V pos
+  apply propext
+  constructor
+  · rintro (h | ⟨h,l⟩)
+    · have := Nat.mul_le_mul_left m (Nat.succ_le_of_lt h)
+      rw [Nat.mul_succ] at this
+      omega
+    · rw [h] at u; omega
+  · intro h
+    rcases Nat.lt_or_ge (U/m) (V/m) with l | l
+    · exact .inl l
+    · have e : U/m = V/m := Nat.le_antisymm (Nat.div_le_div_right (Nat.le_of_lt h)) l
+      rw [e] at u
+      exact .inr ⟨e,by omega⟩
+theorem parts_eq {m U V : Nat} : (U/m = V/m ∧ U%m = V%m) = (U = V) := by
+  apply propext
+  constructor
+  · rintro ⟨h,l⟩
+    rw [← Nat.div_add_mod U m,h,l,Nat.div_add_mod]
+  · rintro rfl; exact ⟨rfl,rfl⟩
+theorem parts_le {m U V : Nat} (pos : 0 < m) : (U/m < V/m ∨ U/m = V/m ∧ U%m ≤ V%m) = (U ≤ V) := by
+  have u := Nat.div_add_mod U m
+  have v := Nat.div_add_mod V m
+  have lt : (U/m < V/m ∨ U/m = V/m ∧ U%m < V%m) = (U < V) := parts_lt pos
+  apply propext
+  constructor
+  · rintro (h | ⟨h,l⟩)
+    · exact Nat.le_of_lt (lt.mp (.inl h))
+    · rw [h] at u; omega
+  · intro h
+    rcases Nat.lt_or_eq_of_le h with h | rfl
+    · rcases lt.mpr h with h | ⟨h,l⟩
+      · exact .inl h
+      · exact .inr ⟨h,Nat.le_of_lt l⟩
+    · exact .inr ⟨rfl,Nat.le_refl _⟩
+
+private theorem middle {m n k : Nat} (h : Nat.beq (m*n) k = true) (U : Nat) :
+    U/m%n = U%k/m ∧ U%m = U%k%m := by
+  rw [← Nat.eq_of_beq_eq_true h,Nat.mod_mul_right_div_self,Nat.mod_mul_right_mod]
+  exact ⟨rfl,rfl⟩
+theorem middle_lt {m n k U V : Nat} (pos : 0 < m) (h : Nat.beq (m*n) k = true) :
+    (U/m%n < V/m%n ∨ U/m%n = V/m%n ∧ U%m < V%m) = (U%k < V%k) := by
+  rw [(middle h U).1,(middle h V).1,(middle h U).2,(middle h V).2,parts_lt pos]
+theorem middle_le {m n k U V : Nat} (pos : 0 < m) (h : Nat.beq (m*n) k = true) :
+    (U/m%n < V/m%n ∨ U/m%n = V/m%n ∧ U%m ≤ V%m) = (U%k ≤ V%k) := by
+  rw [(middle h U).1,(middle h V).1,(middle h U).2,(middle h V).2,parts_le pos]
+theorem middle_eq {m n k U V : Nat} (h : Nat.beq (m*n) k = true) :
+    (U/m%n = V/m%n ∧ U%m = V%m) = (U%k = V%k) := by
+  rw [(middle h U).1,(middle h V).1,(middle h U).2,(middle h V).2,parts_eq]
+
+/-! ### Differences by parts -/
+
+private theorem borrow_le {k a b : Nat} (pos : 0 < k) (le : b ≤ a) : flag (a%k < b%k) ≤ a/k - b/k := by
+  unfold flag
+  split
+  · next lt =>
+    have x := Nat.div_add_mod a k
+    have y := Nat.div_add_mod b k
+    have qp : b/k ≤ a/k := Nat.div_le_div_right le
+    rcases Nat.lt_or_eq_of_le qp with h | h
+    · omega
+    · rw [h] at y; omega
+  · exact Nat.zero_le _
+/-- The word above `k` of a difference, with the borrow from the part below `k`. -/
+theorem sub_part {m k a b : Nat} (pos : 0 < k) (word : 0 < m) (le : b ≤ a) :
+    ((a/k - b/k)%m + m - flag (a%k < b%k))%m = (a-b)/k%m := by
+  rw [low_difference (borrow_le pos le) (Nat.le_trans (hi_flag _) word),high_difference pos le]
+theorem sub_part_small {m k a b : Nat} (word : 0 < m) (hb : b < k) (le : b ≤ a) :
+    (a/k%m + m - flag (a%k < b))%m = (a-b)/k%m := by
+  have := sub_part (m := m) (Nat.zero_lt_of_lt hb) word le
+  rwa [Nat.div_eq_of_lt hb,Nat.mod_eq_of_lt hb,Nat.sub_zero] at this
+/-- The same when the difference of the parts is not reduced. -/
+theorem sub_part_top {m k a b : Nat} (pos : 0 < k) (word : 0 < m) (le : b ≤ a) (h : a/k - b/k < m) :
+    (a/k - b/k + m - flag (a%k < b%k))%m = (a-b)/k%m := by
+  have := sub_part pos word le
+  rwa [Nat.mod_eq_of_lt h] at this
+theorem sub_part_small_top {m k a b : Nat} (word : 0 < m) (hb : b < k) (le : b ≤ a) (h : a/k < m) :
+    (a/k + m - flag (a%k < b))%m = (a-b)/k%m := by
+  have := sub_part_small word hb le
+  rwa [Nat.mod_eq_of_lt h] at this
+
+theorem lt_flag {x : Nat} {p : Prop} [Decidable p] : (x < flag p) = (x = 0 ∧ p) := by
+  unfold flag
+  split <;> simp_all [Nat.lt_one_iff]
+theorem difference_zero {m a b : Nat} (le : b ≤ a) : ((a-b)%m = 0) = (a%m = b%m) := by
+  obtain ⟨c,rfl⟩ := Nat.exists_eq_add_of_le le
+  rw [Nat.add_sub_cancel_left]
+  apply propext
+  constructor
+  · intro h; rw [Nat.add_mod,h,Nat.add_zero,Nat.mod_mod]
+  · intro h
+    have := Nat.sub_mod_eq_zero_of_mod_eq h
+    rwa [Nat.add_sub_cancel_left] at this
 
 end Hence.Core.Tactic

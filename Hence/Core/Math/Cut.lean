@@ -48,6 +48,12 @@ theorem top_start {y : Nat} (form : ∀ x, P x ↔ f.Below x) (shape : Shape f k
   exact ⟨fun z p => top z ((form z).mp p),rank_start (bits := bits) (R := R)
     ⟨shape,top,Nat.le_trans ratio (Nat.mul_le_mul_left R (Nat.succ_le_succ le)),size,count⟩⟩
 
+/-- A start that is less than `c` times too great: `x0` fails and `x0/c` does not. -/
+theorem top_near {c : Nat} (form : ∀ x, P x ↔ f.Below x) (shape : Shape f k K W) (pos : 0 < c)
+    (out : ¬ P x0) (near : P (x0/c)) (size : x0 < 2^bits) (count : covers k K W c bits N = true) :
+    Top P x0 ∧ left f k K W x0 ≤ N+1 :=
+  top_start form shape out near (Nat.le_of_lt (Nat.lt_mul_div_succ x0 pos)) size count
+
 /-- The usual start: `x0` fails and `x0/2` does not. No bound on the solution is needed. -/
 theorem top_half (form : ∀ x, P x ↔ f.Below x) (shape : Shape f k K W) (out : ¬ P x0)
     (near : P (x0/2)) (size : x0 < 2^bits) (count : covers k K W 2 bits N = true) :

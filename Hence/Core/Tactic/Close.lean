@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Nonlinear
+import Hence.Core.Tactic.Normal
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -203,6 +203,7 @@ private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) :
     let s ← ref.get
     let r ← try
         (assume n (to.beta #[h])) ref
+        ref.modify ({· with inside := true})
         -- An assumption without a model does not occur, and nothing is gained under it.
         if !s.models.isEmpty && (← ref.get).models.isEmpty then pure {expr := q} else
         normalizeWith ref q
@@ -217,6 +218,12 @@ end
 def normalize (e : Expr) : M Simp.Result := fun ref => normalizeWith ref e
 
 /-! ### Facts -/
+
+/-- A condition inside a flag or a conditional value, without conditions of its own. -/
+partial def condition? (e : Expr) : Option Expr := Id.run do
+  let isCond (e : Expr) := e.isAppOfArity ``EVM.flag 2 || e.isAppOfArity ``ite 5
+  let found := (heads isCond e).toArray.map fun c => if c.isAppOf ``ite then c.getArg! 1 else c.getArg! 0
+  return found.find? fun p => (heads isCond p).isEmpty
 
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
@@ -299,8 +306,11 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
   let facts := (← get).facts
   let mut g := g
   let mut changed := false
+  -- Definitions are read through the goal only: the facts have them substituted already.
+  let goal ← instantiateMVars (← g.getType)
   for i in [0:(← get).eqs.size] do
     let (v,t,pf) := (← get).eqs[i]!
+    unless (goal.find? (· == v)).isSome do continue
     unless (heads (fun e => (bin? e ``HMod.hMod).isSome) t).isEmpty do
       let r ← normalize t
       if r.expr != t then
@@ -348,7 +358,7 @@ def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
     for l in [1:level+1] do
       let more ← consequences l
       trace[core.arith] "level {l}: {← (facts ++ more).mapM fun e => (inferType e : MetaM Expr)}"
-      if let some p ← omega? (facts ++ more).toList (mkConst ``False) then
+      if let some p ← refute (facts ++ more) then
         g.assign (← mkFalseElim (← g.getType) p)
         return true
     return false
@@ -421,8 +431,14 @@ partial def quickly (k : M Bool) : M Bool := do
   set s
   return ok
 
-partial def contradictionOf (g : MVarId) (level : Nat) : M Bool := g.withContext do
+partial def contradictionOf (g : MVarId) (level : Nat) (focus := false) : M Bool := g.withContext do
   let t ← g.getType
+  if focus then
+    let vs := (collectFVars {} (← instantiateMVars t)).fvarIds.foldl (·.insert ·) ({} : FVarIdSet)
+    -- Nothing is left out: the general attempt does the same.
+    let all := (← useful).size
+    modify ({· with focus := some vs})
+    if (← useful).size = all then return false
   if t.isConstOf ``False then contradiction g level else
   let not := mkNot t
   let m ← mkFreshExprMVar (some (Expr.forallE `h not (mkConst ``False) .default))
@@ -499,12 +515,13 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       return none
   if let some (a,b) := eq? t then
     -- Equal after expansion.
-    let r ← canonical t
-    if let some (a',b') := eq? r.expr then
-      if a' == b' then
-        let eq ← mkEqRefl a'
-        g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
-        return none
+    for apart in [false,true] do
+      let r ← canonical t apart
+      if let some (a',b') := eq? r.expr then
+        if a' == b' then
+          let eq ← mkEqRefl a'
+          g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
+          return none
     for op in [``HDiv.hDiv,``HMod.hMod] do
       if let (some (x,y),some (u,v)) := (bin? a op,bin? b op) then
         let ok ← quickly do
@@ -526,8 +543,8 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
             let some [e] ← applyTo g name h | return false
             return (← solve e 0).isNone
           if ok then return none
-  for level in [1,2,3] do
-    if ← quickly (contradictionOf g level) then return none
+  for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
+    if ← quickly (contradictionOf g level focus) then return none
   return some ⟨g,"no rule applies"⟩
 end
 

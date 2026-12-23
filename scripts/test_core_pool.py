@@ -17,7 +17,7 @@ sys.path[:0] = [str(ROOT), str(ROOT/"scripts"), str(ROOT/"tests/core/spec")]
 import simulate
 from simulate import Revert
 import test_core_stock as single
-from backend.core import chain, codegen, interp, ir, stock
+from backend.core import chain, codegen, interp, ir, placement, stock
 from backend.core.evm import selector
 
 MAX = (1 << 256)-1
@@ -113,6 +113,17 @@ def build(path, library=None):
     return spec, out
 
 
+def apart(w, sender, spec):
+    """The same contract with its shared mathematics in a library, which is deployed first."""
+    options = codegen.Options(packing=False)
+    nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
+    program, _ = stock.lower(spec)
+    out, other = placement.compile(program, interp.create_address(sender, nonce), options)
+    w.pair.deploy(sender, other)
+    print(f"{spec['name']}: {len(out.runtime):,} B with a library of {len(other.runtime):,} B")
+    return spec, out
+
+
 def exchange(node, token, pool):
     """One trade contract, with drained reserves to force a failing second transfer."""
     rng, people, unit = random.Random(7), PEOPLE, [1, 10**12, 10**12]
@@ -159,12 +170,14 @@ def quote(w, a, amount):
         return 0
 
 
-def pool3(node, token, pool, shares, calls):
+def pool3(node, token, pool, shares, calls, scales=(10**18, 10**24, 10**28, 10**14), separate=False):
     """Every method of the three-coin pool in random order."""
     people, unit = PEOPLE, [1, 10**12, 10**12]
-    for seed, scale in enumerate((10**18, 10**24, 10**28, 10**14)):
+    for seed, scale in enumerate(scales):
         rng = random.Random(seed)
         w = Worlds(node, people)
+        if separate:
+            pool = apart(w, people[0], pool[0])
         coins = [w.deploy(people[0], *token, 10**40) for _ in range(3)]
         s = w.deploy(people[0], *shares, single.counted(b"Curve.fi DAI/USDC/USDT"), single.counted(b"3Crv"), 18, 0)
         a = w.deploy(people[0], *pool, people[0], *coins, s, rng.choice([2, 85, 2000, 10**6-1]),
@@ -399,6 +412,45 @@ def answers(node, caller):
     print(f"  {len(table)} kinds of peers are understood correctly")
 
 
+def pots(node, pot, calls):
+    """One source with its mathematics inline and in a library."""
+    w, rng = Worlds(node, PEOPLE), random.Random(7)
+    both = [w.deploy(PEOPLE[0], *pot), w.deploy(PEOPLE[0], *apart(w, PEOPLE[0], pot[0]))]
+    for _ in range(calls):
+        who, name = rng.choice(PEOPLE), rng.choice(["add"]*3+["remove"]*2+["sizeOf", "amounts", "totalUnits", "unitsOf"])
+        units = w.ref.at[both[0]].state.get(("Member.units", (who,)), 0)
+        size = lambda: rng.choice([0, 1, 7, rng.randrange(1 << rng.randrange(1, 101)), 10**30, MAX])
+        args = {"add": (size(), size()), "remove": (rng.choice([units, units//3, units+1, 1, 0]),), "unitsOf": (who,)}.get(name, ())
+        same = {(w.call(who, a, name, *args), w.reply) for a in both}
+        assert len(same) == 1, f"the two packages differ in {name}{args}"
+    # Nothing but the right library lets a computation through.
+    options = codegen.Options(packing=False)
+    program, _ = stock.lower(pot[0])
+    _, asked = placement.split(program, 1)
+    (f,) = [m.name for m in asked.methods]
+    wrong = {"reverts": "{ revert }", "returns nothing": "{ return }",
+             "returns two words": "returns (uint256, uint256) { return 0, 0 }"}
+    bad = {"is missing": 0x123456} | {k: w.pair.deploy(PEOPLE[0], codegen.compile(ir.parse(
+        f"contract Bad\nmethod {f}(uint256 a) {v}"), options))[0] for k, v in wrong.items()}
+    for what, address in bad.items():
+        a, _ = w.pair.deploy(PEOPLE[0], placement.compile(program, address, options)[0])
+        for data in (chain.calldata("sizeOf()"), chain.calldata("add(uint256,uint256)", 5, 5)):
+            ok, reply, _ = w.pair.call(PEOPLE[0], a, data)
+            assert not ok and not reply, f"a library that {what} is trusted"
+    print(f"  a library that {', '.join(bad)} is refused")
+    w.report("Pot", ["Pot."+n for n in ("add", "remove", "sizeOf")])
+
+
+def pairs(node, wide):
+    """Numbers of two words as arguments and results of a call."""
+    w, rng = Worlds(node, PEOPLE), random.Random(3)
+    a, b = w.deploy(PEOPLE[0], *wide), w.deploy(PEOPLE[1], *wide)
+    fine = [w.call(rng.choice(PEOPLE), a, "through", b, x) for x in (
+        0, 1, MAX, MAX+1, (1 << 511)-4, (1 << 511)-3, (1 << 512)-1, *(rng.randrange(1 << rng.randrange(1, 513)) for _ in range(30)))]
+    assert fine[:7] == [True]*5+[False]*2, fine[:7]
+    print(f"  {len(fine)} pairs of words went through a call, {fine.count(False)} were refused")
+
+
 def rounds(node, token, feed):
     """The histories that independent authors wrote for contracts this compiler was not made for."""
     for name in ("Cellar", "Pledge"):
@@ -465,7 +517,7 @@ PEOPLE = [0xa11ce000+i for i in range(3)]
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("tests", nargs="*", default=["exchange", "pool", "market", "lend", "rounds", "answers"])
+    ap.add_argument("tests", nargs="*", default=["exchange", "pool", "library", "market", "lend", "rounds", "answers"])
     ap.add_argument("--calls", type=int, default=150)
     a = ap.parse_args()
     start = time.time()
@@ -475,12 +527,17 @@ def main():
             exchange(node, token, build("examples/core/Exchange.hence"))
         if "pool" in a.tests:
             pool3(node, token, build("examples/core/ThreePool.hence"), build("examples/core/CurveLP.hence"), a.calls)
+        if "library" in a.tests:
+            pots(node, build("examples/core/Pot.hence"), a.calls)
+            pool3(node, token, build("examples/core/ThreePool.hence"), build("examples/core/CurveLP.hence"), a.calls,
+                  (10**18,), separate=True)
         if "market" in a.tests:
             pool = build("examples/core/uniswap/Exchange.hence")
             factory = build("examples/core/uniswap/Factory.hence", library={"Exchange": pool[1]})
             market(node, token, pool, factory, a.calls)
         if "answers" in a.tests:
             answers(node, build("tests/core/Peers.hence"))
+            pairs(node, build("tests/core/Wide.hence"))
         if "rounds" in a.tests:
             rounds(node, token, build("tests/core/Feed.hence"))
         if "lend" in a.tests:
