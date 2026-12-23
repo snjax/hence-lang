@@ -8,7 +8,7 @@ real package and adds a second theorem with the same statement, proved by an axi
 down. The report command must accept the first and refuse the second.
 
 The hints of a package say where each table is stored. A table without a place of its own would be missing
-in the statement, so such hints are refused, whatever the code does.
+in the statement, so such hints are refused, whatever the code does. The same holds for each word of a string.
 The engine has to be compiled before (see scripts/core.py)."""
 import json
 from pathlib import Path
@@ -19,10 +19,14 @@ import unittest
 import unittest.mock
 
 import core
+sys.path.append(str(core.ROOT / "untrusted"))
 from backend.core import codegen, stock
 from backend.core.evm import disassemble
+from core_report import entry, report
 
 SOURCE = core.ROOT / "tests/core/small/RaiseTotal.hence"
+TEXTS = core.ROOT / "tests/core/small/Caption.hence"
+UNPLACED = "layout: the storage layout keeps all entries apart and has a place for every table"
 FORGED = "axiom {name} : type_of% @verified\ntheorem forged : type_of% @verified := {name}\ncore_report forged\nend Certificate\n"
 
 
@@ -34,8 +38,9 @@ class Trust(unittest.TestCase):
         cls.text = cls.certificate(cls.out.hints)
 
     @classmethod
-    def certificate(cls, hints):
-        return core.certificate(core.Part("", core.joined(SOURCE), cls.out.creation, cls.out.runtime, hints), [], core.BLOCK, False)
+    def certificate(cls, hints, source=SOURCE, out=None):
+        out = out or cls.out
+        return core.certificate(core.Part("", core.joined(source), out.creation, out.runtime, hints), [], core.BLOCK, False)
 
     def lean(self, text):
         """The reports and the errors of a certificate."""
@@ -48,7 +53,6 @@ class Trust(unittest.TestCase):
         return reports, [m["data"] for m in said if m["severity"] == "error"], err
 
     def test_forged_answer(self):
-        self.assertIsNone(core.unsolved())
         for name in "_z3.q1_1", "Hence.Core._z3.q1_1", "verified._z3.q12345_67890", "x._native.native_decide.ax_1":
             with self.subTest(name):
                 reports, errors, err = self.lean(self.text.replace("end Certificate\n", FORGED.format(name=name)))
@@ -59,16 +63,33 @@ class Trust(unittest.TestCase):
         self.assertTrue(reports[0]["solvers"])
         self.assertLessEqual(set(reports[0]["axioms"]), {"propext", "Classical.choice", "Quot.sound"})
 
+    def test_shape_of_the_report(self):
+        """Tests that play the driver make up a report. It must not lag behind the real one."""
+        with TemporaryDirectory(dir=core.ROOT / ".work") as tmp:
+            real = core.build(core.ROOT / "tests/core/small/Stuck.hence", Path(tmp) / "package", core.BLOCK)
+        made = report(b"", b"", b"", core.BLOCK, entry("constructor", 1), [entry("f()", 1)])
+        self.assertEqual(real.keys(), made.keys())
+        self.assertEqual(real["constructor"].keys(), made["constructor"].keys())
+        self.assertEqual(real["methods"][0].keys(), made["methods"][0].keys())
+        # A reader sees only the report, so it has to say what a missing example means.
+        self.assertIn("no successful call of reset(). This does not say that there is none", real["uncalled"])
+
     def test_false_result(self):
-        """The form of a result of compiled code is not enough either. It has to be true."""
-        lie = ("axiom x._native.native_decide.ax_1 : (1 == {right} && true) = true\n"
+        """The form of a result of compiled code is not enough either. It has to be true. If nobody can evaluate it
+        here, as with a definition that has no code, the error must not call it false."""
+        lie = ("noncomputable def dark : Nat := 1\n"
+               "axiom x._native.native_decide.ax_1 : (1 == {right} && true) = true\n"
                "theorem forged : type_of% @verified := have _ := x._native.native_decide.ax_1; verified\n"
                "core_report forged\nend Certificate\n")
-        for right, accepted in (1, True), (2, False):
+        for right, said in (1, None), (2, "it evaluates to false:\n  1 == 2 && true"), ("dark", "it cannot be evaluated again"):
             with self.subTest(right):
                 reports, errors, err = self.lean(self.text.replace("end Certificate\n", lie.format(right=right)))
-                self.assertEqual(len(reports), 1 + accepted, errors or err)
-                self.assertEqual(errors, [] if accepted else ["Certificate.forged assumes Certificate.x._native.native_decide.ax_1"])
+                self.assertEqual(len(reports), 2 if said is None else 1, errors or err)
+                self.assertEqual(len(errors), said is not None, errors)
+                for e in errors:
+                    self.assertTrue(e.startswith("Certificate.forged assumes Certificate.x._native.native_decide.ax_1. "), e)
+                    self.assertIn(said, e)
+                    self.assertEqual("dark" in e.split("The reason:")[-1], right == "dark", e)
 
     def test_tables_without_a_place(self):
         places = self.out.hints["places"]
@@ -78,7 +99,23 @@ class Trust(unittest.TestCase):
             with self.subTest(name):
                 reports, errors, err = self.lean(self.certificate(self.out.hints | {"places": other}))
                 self.assertEqual(reports, [], err)
-                self.assertIn("layout: the storage layout keeps all entries apart and has a place for every table", errors)
+                self.assertIn(UNPLACED, errors)
+
+    def test_parts_of_a_string_without_a_place(self):
+        """Each word of a string needs a cell, and no two words the same one. The length alone says little."""
+        out = codegen.compile(stock.lower(json.loads(core.specification(TEXTS)))[0], codegen.Options(packing=False))
+        places = out.hints["places"]
+        self.assertEqual(list(places), ["label.length", "label.0", "label.1"])
+        cases = {"all": places}
+        for name, other in zip(places, ("label.0", "label.1", "label.length")):
+            cases[f"{name} lost"] = {k: v for k, v in places.items() if k != name}
+            cases[f"{name} outside"] = places | {name: {**places[name], "entry": 99}}
+            cases[f"{name} shared"] = places | {name: places[other]}
+        for name, other in cases.items():
+            with self.subTest(name):
+                reports, errors, err = self.lean(self.certificate(out.hints | {"places": other}, TEXTS, out))
+                self.assertEqual(len(reports), name == "all", errors or err)
+                self.assertEqual(UNPLACED in errors, name != "all", errors)
 
     def test_engine_older_than_its_sources(self):
         """The rules of an old engine are not those that the reader finds in the sources."""

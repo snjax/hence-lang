@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--count N] [--seed S] [--jobs J] [--loops | --joins] [--calls C]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins] [--calls C]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -15,8 +15,8 @@ without the joins, and none of these may hide what the change does.
 Half of the sequences start with the calls that the report names as an example of
 some method, and go on with calls like them. Each example has to succeed here too.
 Other contracts are played by partners that answer with one word, fail, say
-nothing or call back once. This does not cover contracts that create others or
-need the package of another one. A rejected mutant that no call tells from the
+nothing or call back once. Contracts that SOURCE creates or calls as certified
+run their own code. Name the source of each with --callee. A rejected mutant that no call tells from the
 original is no error: it may cost more gas, or the calls miss it.
 The first line says how many calls of each method succeeded, so it shows what they miss.
 """
@@ -44,8 +44,11 @@ PARTNERS = {0x57000001: "word", 0x57000002: "word", 0x57000003: "fails", 0x57000
 # that they answer with, and the input of the call back. It pays the ether that they got and `more`.
 Play = namedtuple("Play", "kind word back more", defaults=(None, 1, b"", None))
 GAS = 10**7
-# The balance of the contract stands next to its storage.
-ETHER = -1
+# The balance of the contract and the number of its creations stand next to its storage. The slots of
+# another contract with real code are pairs of its address and the slot, and its code is there too.
+ETHER, BORN, CODE = -1, -2, -3
+# Where the certified callees live.
+PEERS = 0x7E000000
 STEPS = 200_000
 # Instructions that take and give the same number of words. Any of them can stand for any other.
 GROUPS = [("add", "sub", "mul", "div", "mod", "lt", "gt", "slt", "sgt", "eq", "and", "or", "xor", "shl", "shr", "byte", "keccak"),
@@ -57,19 +60,23 @@ class Fault(Exception):
     pass
 
 
-def execute(code, storage, data, caller, value, *rest):
+def execute(code, storage, data, caller, value, *rest, **where):
     """The outcome of one call: status, answer, events and storage. Gas is not counted. The calls to
     others are events too, together with what a call back has seen."""
     storage, events = dict(storage), []
-    status, out = enter(code, (storage, {}, events), data, caller, value, *rest)
+    status, out = enter(code, (storage, {}, events), data, caller, value, *rest, **where)
     return status, out, *((events, storage) if status == "returned" else ([], None))
 
 
-def enter(code, world, data, caller, value, *rest):
+def seat(me, slot):
+    return slot if me == ME else (me, slot)
+
+
+def enter(code, world, data, caller, value, *rest, me=ME):
     """Run one frame on the storage, the transient storage and the events, which a failure restores."""
     before = [copy.copy(x) for x in world]
-    world[0][ETHER] = world[0].get(ETHER, 0) + value
-    status, out = frame(code, *world, data, caller, value, *rest)
+    world[0][seat(me, ETHER)] = world[0].get(seat(me, ETHER), 0) + value
+    status, out = frame(code, *world, data, caller, value, *rest, me=me)
     if status != "returned":
         for x, old in zip(world, before):
             x.clear()
@@ -77,7 +84,7 @@ def enter(code, world, data, caller, value, *rest):
     return status, out
 
 
-def frame(code, storage, transient, events, data, caller, value, time=1, play=Play(), static=False, depth=0):
+def frame(code, storage, transient, events, data, caller, value, time=1, play=Play(), static=False, depth=0, me=ME):
     targets = {pc for pc, name, _ in disassemble(code) if name == "jumpdest"}
     stack, memory, pc, answer = [], bytearray(), 0, b""
 
@@ -102,13 +109,15 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
             raise Fault("ether from a static call")
         events.append(("call", quiet, gas, to, value, data))
         kind = play.kind or PARTNERS.get(to)
-        if storage[ETHER] < value or depth > 20:
+        if storage[seat(me, ETHER)] < value or depth > 20:
             return False, b""
-        if to == ME:
-            storage[ETHER] -= value
-            status, out = enter(code, (storage, transient, events), data, ME, value, time, play, quiet, depth + 1)
-            storage[ETHER] += value * (status != "returned")
+        if to == me or (to, CODE) in storage:
+            storage[seat(me, ETHER)] -= value
+            status, out = enter(storage.get((to, CODE), code), (storage, transient, events), data, me, value, time, play, quiet, depth + 1, me=to)
+            storage[seat(me, ETHER)] += value * (status != "returned")
             return status == "returned", out
+        if me != ME:
+            raise RuntimeError("the interpreter has no calls from the other contracts to anybody else")
         if kind == "fails":
             return False, b"\x01\x02\x03\x04"
         storage[ETHER] -= value
@@ -120,6 +129,25 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                 return False, b""
         return True, play.word.to_bytes(32, "big") * 4 if kind in ("word", "back", "insists") else b""
 
+    def create(value, init):
+        """The address of a new contract, or zero, and the answer."""
+        if static:
+            raise Fault("a creation in a static call")
+        events.append(("create", value, init))
+        if storage[seat(me, ETHER)] < value or depth > 20:
+            return 0, b""
+        born = storage.get(seat(me, BORN), 0)
+        storage[seat(me, BORN)] = born + 1
+        # Any function of these two will do, since the theorem does not name the address.
+        place = int.from_bytes(keccak(me.to_bytes(32, "big") + born.to_bytes(32, "big"))[12:], "big")
+        storage[seat(me, ETHER)] -= value
+        status, out = enter(init, (storage, transient, events), b"", me, value, time, play, False, depth + 1, me=place)
+        if status == "returned":
+            storage[place, CODE] = out
+            return place, b""
+        storage[seat(me, ETHER)] += value
+        return 0, out
+
     signed = lambda x: x - WORD if x >> 255 else x
     binary = {
         "add": lambda a, b: a + b, "sub": lambda a, b: a - b, "mul": lambda a, b: a * b, "div": lambda a, b: a // b if b else 0,
@@ -127,7 +155,7 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         "slt": lambda a, b: signed(a) < signed(b), "sgt": lambda a, b: signed(a) > signed(b), "and": lambda a, b: a & b,
         "or": lambda a, b: a | b, "xor": lambda a, b: a ^ b, "shl": lambda a, b: b << a if a < 256 else 0,
         "shr": lambda a, b: b >> a if a < 256 else 0, "byte": lambda a, b: b >> 8 * (31 - a) & 255 if a < 32 else 0}
-    plain = {"caller": caller, "callvalue": value, "calldatasize": len(data), "timestamp": time, "self": ME, "codesize": len(code),
+    plain = {"caller": caller, "callvalue": value, "calldatasize": len(data), "timestamp": time, "self": me, "codesize": len(code),
              "gas": GAS}
     try:
         for _ in range(STEPS):
@@ -183,13 +211,17 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                 elif name == "keccak":
                     stack.append(int.from_bytes(keccak(read(*a)), "big"))
                 elif name == "sload":
-                    stack.append(storage.get(a[0], 0))
+                    stack.append(storage.get(seat(me, a[0]), 0))
                 elif name == "tload":
-                    stack.append(transient.get(a[0], 0))
+                    stack.append(transient.get(seat(me, a[0]), 0))
                 elif name == "selfbalance":
-                    stack.append(storage[ETHER])
+                    stack.append(storage[seat(me, ETHER)])
                 elif name == "extcodesize":
-                    stack.append(len(code) if a[0] % 2**160 == ME else int(bool(play.kind) or a[0] % 2**160 in PARTNERS))
+                    to = a[0] % 2**160
+                    stack.append(len(storage.get((to, CODE), code)) if to == me or (to, CODE) in storage else int(bool(play.kind) or to in PARTNERS))
+                elif name == "create":
+                    place, answer = create(a[0], read(*a[1:]))
+                    stack.append(place)
                 elif name in ("call", "staticcall"):
                     value_, (start, size, out, most) = a[2] if name == "call" else 0, a[-4:]
                     sent = read(start, size)
@@ -206,9 +238,9 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                 elif static and (name in ("sstore", "tstore") or name.startswith("log")):
                     raise Fault("a change in a static call")
                 elif name in ("sstore", "tstore"):
-                    (storage if name == "sstore" else transient)[a[0]] = a[1]
+                    (storage if name == "sstore" else transient)[seat(me, a[0])] = a[1]
                 elif name.startswith("log"):
-                    events.append((a[2:], read(*a[:2])))
+                    events.append((me, a[2:], read(*a[:2])))
                 elif name in ("pop", "jumpdest"):
                     pass
                 else:
@@ -233,51 +265,104 @@ def number(rng, bits):
     return rng.getrandbits(rng.randrange(1, bits + 1))
 
 
-def arguments(rng, inputs, people=PEOPLE):
-    out = b""
+def kinds(inputs):
+    """The ABI types of all single values, with arrays written out."""
     each = [(m[1], int(m[2])) if (m := re.fullmatch(r"(.*)\[(\d+)\]", x["type"])) else (x["type"], 1) for x in inputs]
-    for kind in (kind for kind, count in each for _ in range(count)):
+    return [kind for kind, count in each for _ in range(count)]
+
+
+def unpacked(n):
+    """The bytes of the string that a report shows as the number N."""
+    out = []
+    while n:
+        n, byte = divmod(n - 1, 256)
+        out.append(byte)
+    return bytes(out[::-1])
+
+
+def encoded(inputs, values, rng=None):
+    """The arguments of a call. A string is a number or its bytes. With RNG the strings often lie in another way than
+    the standard one, or not even inside of the data."""
+    row = list(zip(kinds(inputs), values, strict=True))
+    tails, order = {}, [i for i, (kind, _) in enumerate(row) if kind == "string"]
+    wild = rng is not None and rng.random() < 0.4
+    if wild:
+        rng.shuffle(order)
+    behind = b""
+    for i in order:
+        text = row[i][1] if isinstance(row[i][1], bytes) else unpacked(row[i][1])
+        gap = rng.randbytes(rng.choice([0, 0, 1, 32])) if wild else b""
+        size = max(0, len(text) + rng.choice([0, 0, 0, 0, 1, -1, 2**64, WORD - 32])) % WORD if wild else len(text)
+        fill = rng.randbytes if wild else bytes
+        tails[i] = len(behind) + len(gap)
+        behind += gap + size.to_bytes(32, "big") + text + fill(-len(text) % 32)
+    if wild and rng.random() < 0.3:
+        behind = behind[:max(0, len(behind) - rng.randrange(40))]
+    head = b""
+    for i, (kind, value) in enumerate(row):
+        at = 32 * len(row) + tails.get(i, 0)
+        if wild and kind == "string" and rng.random() < 0.1:
+            at = rng.choice([0, at + 1, 2**64 - 1, 2**64, 2**64 + at, WORD - 4, WORD - 32])
+        head += (at if kind == "string" else value % WORD).to_bytes(32, "big")
+    return head + behind
+
+
+def arguments(rng, inputs, people=PEOPLE, wild=False):
+    def value(kind):
         if kind == "address":
-            word = rng.choice(people)
-        elif kind == "bool":
-            word = rng.randrange(2)
-        elif m := re.fullmatch(r"(u?)int(\d+)", kind):
-            word = number(rng, int(m[2]) - (not m[1]))
-        else:
-            raise SystemExit(f"no random values of the type {kind}")
-        out += word.to_bytes(32, "big")
-    return out
+            return rng.choice(people)
+        if kind == "bool":
+            return rng.randrange(2)
+        if kind == "string":
+            size = rng.choice([0, 1, 31, 32, 33, 64, rng.randrange(100)])
+            return bytes(rng.choice([0, 97, 255, rng.randrange(256)]) for _ in range(size))
+        if m := re.fullmatch(r"(u?)int(\d+)", kind):
+            return number(rng, int(m[2]) - (not m[1]))
+        raise SystemExit(f"no random values of the type {kind}")
+    return encoded(inputs, [value(kind) for kind in kinds(inputs)], rng if wild else None)
+
+
+def surface(package):
+    """The inputs of the constructor, and each method with its selector and its inputs."""
+    hints = json.loads((package / "hints.json").read_text())
+    abi = json.loads((package / "abi.json").read_text())
+    entries = {f["name"]: f["inputs"] for f in abi if f["type"] == "function"}
+    first = next((f["inputs"] for f in abi if f["type"] == "constructor"), [])
+    methods = [(m["signature"], bytes.fromhex(m["selector"][2:]), entries[m["signature"].split("(")[0]]) for m in hints["methods"]]
+    if any(f["type"] == "receive" for f in abi):
+        methods.append(("receive()", b"", []))
+    return first, methods
 
 
 class Calls:
-    """Random histories of the original: every call with the state before it and the outcome."""
-    def __init__(self, package, creation, code, count, seed, report):
-        hints = json.loads((package / "hints.json").read_text())
-        abi = json.loads((package / "abi.json").read_text())
-        entries = {f["name"]: f["inputs"] for f in abi if f["type"] == "function"}
-        first = next((f["inputs"] for f in abi if f["type"] == "constructor"), [])
-        methods = [(m["signature"], bytes.fromhex(m["selector"][2:]), entries[m["signature"].split("(")[0]]) for m in hints["methods"]]
-        if any(f["type"] == "receive" for f in abi):
-            methods.append(("receive()", b"", []))
+    """Random histories of the original: every call with the state before it and the outcome. PEERS are the
+    packages of its certified callees. There are three contracts of each, and people call them too."""
+    def __init__(self, package, creation, code, count, seed, report, peers=()):
+        first, methods = surface(package)
         rng, self.rows, self.passed = random.Random(seed), [], Counter({name: 0 for name, *_ in methods})
         names = {name for _, name, _ in disassemble(code)}
-        if "create" in names:
-            raise SystemExit("the interpreter has no CREATE")
-        people = [*PEOPLE, *PARTNERS] if names & {"call", "staticcall"} else PEOPLE
+        people = [*PEOPLE, *PARTNERS] if names & {"call", "staticcall"} and not peers else PEOPLE
+        born = [(folder, core.read_image(folder / "creation.hex"), *surface(folder)) for folder in peers]
+        crew = {PEERS + n: row for n, row in enumerate(row for row in born for _ in range(3))}
+        clients = [*PEOPLE, ME]
+        people = [*people, *crew, *crew]
 
         def draw():
             name, data, inputs = rng.choice(methods)
-            return name, data + arguments(rng, inputs, people)
+            return name, data + arguments(rng, inputs, people, True)
 
-        words = lambda x: b"".join((n % WORD).to_bytes(32, "big") for n in x["arguments"])
-        selectors = {name: data for name, data, _ in methods}
+        selectors = {name: (data, inputs) for name, data, inputs in methods}
+
+        def given(name, x):
+            data, inputs = selectors[name]
+            return data + encoded(inputs, x["arguments"])
 
         def example(x, name):
             """A call of the report: the method, the input, the caller, the ether, the time and the others."""
             play, back = Play(), (x["others"] or {}).get("callsBack")
             if x["others"]:
-                play = Play("insists" if back else "word", x["others"]["answer"], *((selectors[back["method"]] + words(back), back["pays"]) if back else ()))
-            return name, selectors[name] + words(x), x["sender"], x["value"], x["time"], play
+                play = Play("insists" if back else "word", x["others"]["answer"], *((given(back["method"], back), back["pays"]) if back else ()))
+            return name, given(name, x), x["sender"], x["value"], x["time"], play
 
         def similar(name, data, caller, value, _, play):
             """The same call at another time and often with one change."""
@@ -301,8 +386,28 @@ class Calls:
         told = [(x["creation"] or report["example"], [example(y, y["method"]) for y in x["after"]] + [example(x, m["signature"])] * (not x["inside"]))
                 for m in report["methods"] if (x := m["example"])]
 
+        def world():
+            """The storage of the certified callees after their creation."""
+            storage = {}
+            for place, (folder, init, inputs, _) in crew.items():
+                for _ in range(500):
+                    status, out, _, after = execute(init + arguments(rng, inputs, clients), storage, b"", PEOPLE[0], 0, 1_700_000_000, me=place)
+                    if status == "returned":
+                        break
+                else:
+                    raise SystemExit(f"no random arguments suit the constructor of {folder.name}")
+                storage = after | {(place, CODE): out}
+            return storage
+
+        def visit(storage, time):
+            """The storage after somebody has called a certified callee, for example to approve a payment."""
+            place = rng.choice(list(crew))
+            _, data, inputs = rng.choice(crew[place][3])
+            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients), rng.choice(PEOPLE), 0, time, me=place)[3]
+            return storage if after is None else after
+
         def install(x, args):
-            return execute(creation + args, {}, b"", x["sender"], x["value"], x["time"])
+            return execute(creation + args, world(), b"", x["sender"], x["value"], x["time"])
 
         def follow(storage, steps):
             """The state after the calls of an example."""
@@ -313,13 +418,16 @@ class Calls:
                 self.passed[name] += 1
                 storage = result[3]
             return storage
+        if crew:
+            # The examples of Lean play the callees as partners, which these are not.
+            told = []
         for made, steps in told:
-            follow(install(made, words(made))[3], steps)
+            follow(install(made, encoded(first, made["arguments"]))[3], steps)
         while len(self.rows) < count:
             made, steps = rng.choice(told) if told and rng.random() < 0.5 else (None, [])
             for _ in range(500):
                 time = steps[-1][4] if steps else 1_800_000_000
-                state = (install(made, words(made)) if made else
+                state = (install(made, encoded(first, made["arguments"])) if made else
                          install(dict(sender=PEOPLE[0], value=0, time=time), arguments(rng, first, people)))
                 if state[0] == "returned":
                     break
@@ -327,10 +435,13 @@ class Calls:
                 raise SystemExit("no random arguments suit the constructor")
             assert state[1] == code, "the constructor installs something else"
             storage = state[3]
-            storage = follow(storage, steps[:-1])
+            # A copy, since the state is also the recorded outcome of the last call.
+            storage = dict(follow(storage, steps[:-1]))
             storage[ETHER] += rng.choice([0, 10**6, 10**18])
             for _ in range(25):
                 time += rng.choice([0, 0, 1, 100, 10**5])
+                for _ in range(rng.randrange(8) if crew else 0):
+                    storage = visit(storage, time)
                 if steps and rng.random() < 0.4:
                     name, data, caller, value, play = similar(*steps[-1])
                 else:
@@ -350,7 +461,7 @@ class Calls:
         for name, storage, call, result in self.rows:
             found = execute(other, storage, *call)
             if found != result:
-                return dict(method=name, storage={hex(k): hex(v) for k, v in storage.items()}, data=call[0].hex(), caller=call[1],
+                return dict(method=name, storage={str(k): v.hex() if isinstance(v, bytes) else hex(v) for k, v in storage.items()}, data=call[0].hex(), caller=call[1],
                             value=call[2], time=call[3], others=repr(call[4]), expected=[result[0], result[1].hex()], found=[found[0], found[1].hex()])
         return None
 
@@ -425,6 +536,7 @@ def changes(code, places, rng):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", type=Path)
+    ap.add_argument("--callee", type=Path, action="append", default=[], metavar="SOURCE", help="a contract that SOURCE creates or calls as certified")
     ap.add_argument("--count", type=int, default=24)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=2)
@@ -434,16 +546,19 @@ def main():
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
     args = ap.parse_args()
     # A rejection that a missing solver may have caused says nothing about the mutant.
-    if missing := core.unsolved():
-        raise SystemExit(f"core_mutants: {missing}")
+    core.core_solvers.find()
     core.tactics("compiled", "core_mutants")
     rng, counts, holes = random.Random(args.seed), Counter(), 0
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:
         package = Path(tmp) / "package"
-        report = core.build(args.source.resolve(), package, core.BLOCK)
-        whole = core.member(args.source.resolve(), package)
+        linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
+        for path, folder in linked:
+            core.build(path, folder, core.BLOCK)
+        report = core.build(args.source.resolve(), package, core.BLOCK, linked)
+        whole, others = core.member(args.source.resolve(), package), [core.member(*row) for row in linked]
         creation, runtime, hints = whole.creation, whole.runtime, whole.hints
-        calls = Calls(package, creation, runtime, args.calls, args.seed, report)
+        calls = Calls(package, creation, runtime, args.calls, args.seed, report,
+                      [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers])
         print(json.dumps({"calls": len(calls.rows), "successful": calls.passed}), flush=True)
         places = (inside(runtime, hints) if args.loops else around(runtime, hints) if args.joins else
                   {pc for pc, *_ in disassemble(runtime)})
@@ -458,7 +573,7 @@ def main():
             answers = []
             for told in stories(hints, args.joins):
                 try:
-                    core.check(replace(whole, creation=init, runtime=image, hints=told), [], core.BLOCK, True)
+                    core.check(replace(whole, creation=init, runtime=image, hints=told), others, core.BLOCK, True)
                     return image, "proved", ""
                 except core.Rejected as exc:
                     answers.append(("rejected", f"{exc.reason}, {exc.open[0]['method']}, {exc.open[0].get('path')}"))

@@ -4,6 +4,11 @@ contract Shares {
   state reserve, paid: UInt[Coin]
   state supply: UInt
   invariant each k in Coin { reserve[k] <= 10^30 }
+  constructor(filled: UInt[Coin], shares: UInt) {
+    each k in Coin { require filled[k] <= 10^30 }
+    reserve = filled
+    supply = shares
+  }
   external take(burned: UInt, minima: UInt[Coin]) {
     let amounts = reserve * burned / supply
     each k in Coin { require amounts[k] >= minima[k] else "too few" }

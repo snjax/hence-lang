@@ -5,6 +5,11 @@ Nothing here is trusted: `Package.Founded.of_check` and `Succession.Renewed.of_c
 namespace Hence.Core
 open EVM (Bytes)
 
+/-- The slots of the single fields. The compiler can put them behind a table with addresses as keys, so not even the
+first one has to be small. -/
+def Package.fields (P : Package) : List Nat :=
+  P.layout.entries.flatMap fun | .scalar slots => slots | _ => []
+
 /-- The constants of the code. A condition of the constructor compares with one of them. -/
 partial def pushed (code : ByteArray) (pc : Nat := 0) (found : List Nat := []) : List Nat :=
   if h : pc < code.size then
@@ -13,9 +18,17 @@ partial def pushed (code : ByteArray) (pc : Nat := 0) (found : List Nat := []) :
     pushed code (pc+1+n) (if n = 0 ∨ found.contains v then found else v :: found)
   else found
 
+/-- The `i`-th choice of a round, the same on every machine. Two choices of a round must not depend on each other. Else
+a method that needs both the owner and a late time may never get them together. The steps are those of SplitMix64. -/
+def mixed (round i : Nat) : Nat :=
+  let x := (round * 1024 + i + 1) * 0x9e3779b97f4a7c15 % 2^64
+  let x := (x ^^^ (x >>> 30)) * 0xbf58476d1ce4e5b9 % 2^64
+  let x := (x ^^^ (x >>> 27)) * 0x94d049bb133111eb % 2^64
+  x ^^^ (x >>> 31)
+
 /-- The `k`-th guess. The first ones are simple, so that an example is easy to read. -/
 private def Sample.guess (slots : List Spec.Slot) (paid : Bool) (time : Nat) (numbers times : Array Nat) (k : Nat) : Sample :=
-  let mix (i : Nat) := (k * 2654435761 + i * 40503 + k * k * 97 + 12345) % 4294967291
+  let mix := mixed k
   let simple := [1,0,2,100,10^18][k]?
   let pick (i : Nat) : Nat := simple.getD <|
     if times.size > 0 ∧ mix (i+50) % 4 = 0 then times[mix i % times.size]?.getD 1 else numbers[mix i % numbers.size]?.getD 1
@@ -55,7 +68,7 @@ def Succession.sample (C : Succession) (init : Bytes) (need : Nat) (x : Sample) 
   let order := x.order C.base.whole init need
   match birth (H := EVM.Hash.keccak) order (C.base.whole.initcode init order) with
   | some (.created j) =>
-    let words := (List.range 32).map (j.ledger.state.current Sample.place)
+    let words := C.base.whole.fields.map (j.ledger.state.current Sample.place)
     let stored := words.flatMap fun w => if w = 0 then [] else (List.range 13).map fun k => w >>> (8*k)
     let all := (x.deployer.val :: x.args ++ stored).map (· % 2^160) |>.filter (· ≠ 0) |>.eraseDups
     all.map (Fin.ofNat (2^160)) |>.find? fun who => C.renews init need x who

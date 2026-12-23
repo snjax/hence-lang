@@ -25,6 +25,11 @@ theorem wrap_sub (le : b ≤ a) : (a+m-b)%m = (a-b)%m := by
 theorem word_sub_lit (hk : b ≤ m) (le : m-b ≤ a) (h : a < m) : (a+b)%m = a-(m-b) := by
   have := word_sub m a (m-b) le h
   rwa [show a+m-(m-b) = a+b by omega] at this
+/-- The low word of a longer number less a literal. -/
+theorem low_sub_lit (hk : b ≤ m) (le : m-b ≤ a) : (a+b)%m = (a-(m-b))%m := by
+  rw [show a+b = a-(m-b)+m by omega,Nat.add_mod_right]
+theorem low_sub_lit' (hk : b ≤ m) (le : m-b ≤ a) : (b+a)%m = (a-(m-b))%m := by
+  rw [Nat.add_comm]; exact low_sub_lit m a b hk le
 theorem word_shl (n : Nat) (hn : Nat.blt n 256 = true) :
     (if n < 256 then (a <<< n)%m else 0) = (a*2^n)%m := by
   have : n < 256 := Nat.blt_eq.mp hn

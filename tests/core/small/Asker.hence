@@ -1,0 +1,24 @@
+// VERIFIED
+// Only the owner of another contract may give a name. The report has an example for that: the
+// other contract answers with the caller. Its address is stored behind the table `points`.
+contract Asker {
+  interface Owned { view owner(): address }
+  endpoint Pool using Owned
+  relation points(address): UInt
+  state issuer: Pool
+  state label: String[32]
+
+  constructor() { issuer = caller }
+
+  external name(next: String[32]) {
+    let admin = call issuer.owner()
+    require admin == caller
+    label = next
+    points(caller) = 10
+  }
+
+  external spend(amount: UInt) {
+    require amount != 0 && points(caller) >= amount
+    points(caller) -= amount
+  }
+}

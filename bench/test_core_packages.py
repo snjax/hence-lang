@@ -10,23 +10,20 @@ import core_packages
 from core_packages import auto_compare, core_pools, core_suite, run
 
 DRIVER = '''
-from hashlib import sha256
 import json
 from pathlib import Path
 import sys
 
+sys.path.insert(0, {tools!r})
+from core_report import entry, report
+
 action, source, package = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-image = lambda name: sha256(bytes.fromhex((package / (name + ".hex")).read_text())).hexdigest()
-entry = lambda name, gas: dict(signature=name, gas=gas, calls={calls}, reverts=[], example=None)
+image = lambda name: bytes.fromhex((package / (name + ".hex")).read_text())
 if {reject}:
     print(json.dumps(dict(status="rejected", reason="condition", open=[])))
     raise SystemExit(3)
-print(json.dumps(dict(schema="hence.core.report.v1", status="verified", theorem="Package.verified",
-    sourceSha256=sha256(source.read_bytes()).hexdigest(), creationSha256=image("creation"),
-    runtimeSha256=image("runtime"), blockGasLimit=2**24, constructor=entry("constructor", 1_000_000),
-    methods=[entry("available()", 5_000), entry("allocate(uint256,uint256)", {gas})],
-    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[], tactics="interpreted",
-    histories="foreign code at any point", creations="every creation", example=dict(arguments=[], value=0, time=0))))
+rows = [entry(name, gas, {calls}) for name, gas in (("constructor", 1_000_000), ("available()", 5_000), ("allocate(uint256,uint256)", {gas}))]
+print(json.dumps(report(source.read_bytes(), image("creation"), image("runtime"), 2**24, rows[0], rows[1:])))
 '''
 
 
@@ -51,7 +48,7 @@ class Measurement(unittest.TestCase):
             dict(signature="available()", gas=dict(max=5_000)),
             dict(signature="allocate(uint256,uint256)", gas=dict(max=gas))])))
         driver = self.root / "driver.py"
-        driver.write_text(DRIVER.format(**{"calls": 0, "reject": False, "gas": gas, **faults}))
+        driver.write_text(DRIVER.format(**{"tools": str(core_packages.ROOT / "untrusted"), "calls": 0, "reject": False, "gas": gas, **faults}))
         return core_packages.measure({"allocation": self.package}, verified, (sys.executable, "-B", str(driver)))
 
     def test_report(self):
@@ -69,6 +66,15 @@ class Measurement(unittest.TestCase):
             rows = report["comparison"]
             self.assertEqual(sum(map(len, rows.values())), 9)
             self.assertTrue(all(r["core_minus_best"] > 0 for r in rows["losses"]))
+            self.assertEqual(report["references"], {})
+
+    def test_unequal_references_are_named(self):
+        """A reference that does less than the specification says so in its source, and the report repeats it."""
+        for workload, limit in ("exchange", "2^122"), ("pool", "2^56"):
+            source = {"exchange": "Exchange", "pool": "ThreePool"}[workload]
+            self.assertIn(limit, (core_suite.ROOT / f"bench/core/{source}.sol").read_text())
+            with mock.patch.object(core_packages, workload, lambda *_: {}):
+                self.assertIn(limit, core_packages.measure({workload: Path()}, False)["references"][workload])
 
     def test_a_bound_that_is_too_low(self):
         for verified in (True, False):

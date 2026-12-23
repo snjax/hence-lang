@@ -1,0 +1,27 @@
+// VERIFIED
+// A plain payment costs more than any method.
+import "Purse.hence"
+
+contract PurseV3 {
+  upgrade from Purse {
+    total = old.total
+    part = 0
+  }
+
+  state total: UInt
+  relation part(address, UInt): UInt
+  invariant total <= 10^30
+
+  receive() {
+    part(caller, 0) = paid
+    part(caller, 1) = paid
+    part(caller, 2) = paid
+    part(caller, 3) = paid
+    part(caller, 4) = paid
+    part(caller, 5) = paid
+    part(caller, 6) = paid
+    part(caller, 7) = paid
+    part(caller, 8) = paid
+    part(caller, 9) = paid
+  }
+}

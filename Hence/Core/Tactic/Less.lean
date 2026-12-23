@@ -45,11 +45,8 @@ theorem less_part (hm : 0 < m) (hk : 0 < k) (hx : 0 < x) : (x/k%m + m - flag (x%
   rw [← less_top hm hk hx,Nat.add_sub_assoc small,Nat.add_sub_assoc small,Nat.mod_add_mod]
 
 /-- The low part: the code adds `m - b`. -/
-theorem less_low (hk : Nat.ble k m = true) (h : m-k ≤ x) : (x + k)%m = (x - (m-k))%m := by
-  have := Nat.le_of_ble_eq_true hk
-  rw [show x + k = x - (m-k) + m by omega,Nat.add_mod_right]
-theorem less_low' (hk : Nat.ble k m = true) (h : m-k ≤ x) : (x%m + k)%m = (x - (m-k))%m := by
-  rw [Nat.mod_add_mod]; exact less_low hk h
+theorem less_low (hk : Nat.ble k m = true) (h : m-k ≤ x) : (x%m + k)%m = (x - (m-k))%m := by
+  rw [Nat.mod_add_mod]; exact low_sub_lit m x k (Nat.le_of_ble_eq_true hk) h
 
 /-- All parts are zero. -/
 theorem zero_parts (h : Nat.beq (m*n) K = true) : (x/m%n = 0 ∧ x%m = 0) = (x%K = 0) := by

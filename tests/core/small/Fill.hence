@@ -1,0 +1,16 @@
+// VERIFIED
+// The least amount that covers a share, with a product of two words.
+contract Fill {
+  external need(paid: UInt, reserve: UInt, eth: UInt) {
+    require eth > 0
+    let tokens = min ? { tokens * eth >= paid * reserve }
+    return tokens
+  }
+
+  external within(paid: UInt, reserve: UInt, eth: UInt, limit: UInt) {
+    require eth > 0
+    let tokens = min ? { tokens * eth >= paid * reserve }
+    require tokens <= limit
+    return tokens
+  }
+}

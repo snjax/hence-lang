@@ -26,10 +26,22 @@ def Fact.range (t : W) : Fact → Range
   | .test x false => if x = t then (0,0) else .full
   | _ => .full
 
+/-- The interval without one of its ends. -/
+def Range.skip (r : Range) (n : Nat) : Range :=
+  if r.1 = n then (n+1,r.2) else if r.2 = n then (r.1,n-1) else r
+
+/-- A value that a fact excludes. The path through a loop that counts down to zero excludes one after the other,
+and a bound on the first counter ends it. -/
+def Fact.without (t : W) (r : Range) : Fact → Range
+  | .test (.bin .eq (.lit n) x) false => if x = t then r.skip (n%modulus) else r
+  | .test x true => if x = t then r.skip 0 else r
+  | _ => r
+
 /-- An interval for `x < y` and one for `x = y`. -/
 def Range.less (a b : Range) : Range :=
   if a.2 < b.1 then (1,1) else if b.2 ≤ a.1 then (0,0) else .bit
-def Range.same (a b : Range) : Range := if a.2 < b.1 ∨ b.2 < a.1 then (0,0) else .bit
+def Range.same (a b : Range) : Range :=
+  if a.2 < b.1 ∨ b.2 < a.1 then (0,0) else if a.1 = a.2 ∧ b = a then (1,1) else .bit
 
 def Bin.range : Bin → Range → Range → Range
   | .add, a, b => Range.fits (a.1+b.1,a.2+b.2)
@@ -65,7 +77,7 @@ def W.shape (path : List Fact) (go : W → Range) : W → Range
 
 def W.range (path : List Fact) : Nat → W → Range
   | 0, _ => .full
-  | n+1, t => path.foldl (fun r f => r.meet (f.range t)) (t.shape path (W.range path n))
+  | n+1, t => path.foldr (fun f r => f.without t (r.meet (f.range t))) (t.shape path (W.range path n))
 
 def Range.Has (r : Range) (n : Nat) : Prop := r.1 ≤ n ∧ n ≤ r.2
 
@@ -91,6 +103,10 @@ theorem Range.same_has {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y) :
   unfold same
   split
   · unfold flag; rw [ite_eq_right (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  split
+  · next h =>
+    obtain ⟨h,rfl⟩ := h
+    unfold flag; rw [ite_eq_left (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
   · exact bit_has _
 
 theorem flag_zero (p : Prop) [Decidable p] : flag p = 0 ↔ ¬p := by
@@ -258,6 +274,34 @@ theorem Fact.range_has (wf : ρ.WF) {f : Fact} (h : f.holds ρ) (t : W) :
     · exact all
   · exact all
 
+omit H in
+theorem Range.skip_has {r : Range} {n x : Nat} (h : r.Has x) (ne : x ≠ n) : (r.skip n).Has x := by
+  unfold skip; unfold Has at *
+  split
+  · dsimp only; omega
+  split
+  · dsimp only; omega
+  · exact h
+
+theorem Fact.without_has {f : Fact} (h : f.holds ρ) {t : W} {r : Range} (hr : r.Has (t.den ρ)) :
+    (f.without t r).Has (t.den ρ) := by
+  unfold without
+  split
+  · next n x =>
+    split
+    · next e =>
+      subst e
+      refine Range.skip_has hr fun e => ?_
+      have h := (flag_zero _).mp h
+      simp only [W.den] at h
+      exact h e.symm
+    · exact hr
+  · next x =>
+    split
+    · next e => subst e; exact Range.skip_has hr h
+    · exact hr
+  · exact hr
+
 theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) (n : Nat)
     (t : W) : (t.range path n).Has (t.den ρ) := by
   induction n generalizing t with
@@ -265,14 +309,15 @@ theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
   | succ n ih =>
     have all := Range.full_has (W.den_lt wf t)
     have go : ∀ (fs : List Fact) (r : Range), (∀ f ∈ fs, f.holds ρ) → r.Has (t.den ρ) →
-        (fs.foldl (fun r f => r.meet (f.range t)) r).Has (t.den ρ) := by
+        (fs.foldr (fun f r => f.without t (r.meet (f.range t))) r).Has (t.den ρ) := by
       intro fs
       induction fs with
       | nil => intro r _ h; exact h
       | cons f fs ih =>
         intro r hf h
-        exact ih _ (fun g m => hf g (List.mem_cons_of_mem _ m))
-          (Range.meet_has h (Fact.range_has wf (hf f List.mem_cons_self) t))
+        have hold := hf f List.mem_cons_self
+        exact Fact.without_has hold
+          (Range.meet_has (ih r (fun g m => hf g (List.mem_cons_of_mem _ m)) h) (Fact.range_has wf hold t))
     rw [W.range]
     refine go path _ holds ?_
     unfold W.shape

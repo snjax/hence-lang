@@ -25,11 +25,13 @@ NAMES = {"alice": "0x" + "aa" * 20, "zero": "0x" + "00" * 20}
 
 # Returns the packages prepared by the test. FAULT selects one defect.
 DRIVER = '''
-from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
 import sys
+
+sys.path.insert(0, {tools!r})
+from core_report import entry, report
 
 STORE, FAULT = Path({store!r}), {fault!r}
 action, source, package = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
@@ -42,22 +44,18 @@ if FAULT == "reject":
 if action == "build":
     shutil.copytree(STORE / source.stem, package)
     shutil.copy(source, package / "source.hence")
-digest = lambda name: sha256((package / name).read_bytes()).hexdigest()
-image = lambda name: sha256(bytes.fromhex((package / (name + ".hex")).read_text())).hexdigest()
+image = lambda name: bytes.fromhex((package / (name + ".hex")).read_text())
 abi = json.loads((package / "abi.json").read_text())
-rows = [dict(signature="constructor", gas=2_000_000, calls=0, reverts=[])]
+rows = [entry("constructor", 2_000_000)]
 for item in abi:
     if item["type"] == "function":
         view = item["stateMutability"] == "view"
-        rows.append(dict(signature=item["name"] + "(" + ",".join(x["type"] for x in item["inputs"]) + ")",
-                         gas=(100 if FAULT == "gas" else 5000) if view else 200_000, calls=0 if view else 1,
-                         reverts=[] if view else [dict(kind="external-call", condition="the token fails", line=1)], example=None))
+        rows.append(entry(item["name"] + "(" + ",".join(x["type"] for x in item["inputs"]) + ")",
+                          (100 if FAULT == "gas" else 5000) if view else 200_000, 0 if view else 1,
+                          [] if view else [dict(kind="external-call", condition="the token fails", line=1)]))
 print("Checking", source.name)
-print(json.dumps(dict(schema="hence.core.report.v1", status="verified", theorem="Package.verified",
-    histories="foreign code at any point", example=dict(arguments=[], value=0, time=0, sender=1), creations="with the standard encoding",
-    sourceSha256=digest("source.hence"), creationSha256=image("creation"), runtimeSha256=image("runtime"),
-    blockGasLimit=2**24 + (FAULT == "moved" and action == "verify"), constructor=rows[0], methods=rows[1:],
-    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[], tactics="interpreted")))
+print(json.dumps(report((package / "source.hence").read_bytes(), image("creation"), image("runtime"),
+                        2**24 + (FAULT == "moved" and action == "verify"), rows[0], rows[1:])))
 '''
 
 
@@ -215,7 +213,7 @@ class Replay(unittest.TestCase):
             change(projects)
         with TemporaryDirectory() as tmp:
             driver = Path(tmp) / "driver.py"
-            driver.write_text(DRIVER.format(store=str(self.root / "store"), fault=fault))
+            driver.write_text(DRIVER.format(tools=str(ROOT / "untrusted"), store=str(self.root / "store"), fault=fault))
             out = Path(tmp) / "out"
             passed = core_round.execute(out, digest, projects, lambda: nullcontext(((sys.executable, "-B", str(driver)), None)))
             return passed, json.loads((out / "report.json").read_text())["projects"]

@@ -146,6 +146,10 @@ def Debt.json (d : Debt) : Json := Json.mkObj <| (d.line.toList.map fun n => ("l
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
   ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
 
+/-- The reason that belongs to a message of the executor. -/
+def refusal (e : String) : String :=
+  if e.endsWith Exec.strangeChild then "condition" else if e.endsWith Exec.tooDear then "gas" else "unsupported"
+
 /-- The code refuses without a reason. -/
 private def silent (g : MVarId) : Tactic.TacticM Unit := do
   for g in ← g.applyConst ``And.intro do g.refl
@@ -312,6 +316,10 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   addSimpTheorem ext (name ++ `limits) true false .local 1000
   let cuts := priced P.spec P.code loops needs
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs}
+
+/-- The places of the tables, if the contract stores strings or this method receives some. -/
+private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Place)) :=
+  if s.P.places.any (·.2.part != .whole) || inputs.any (·.wire == .string) then some s.P.places else none
 
 /-- What is known where the code begins. -/
 private def Session.start (s : Session) (w : Exec.Way) : Exec.Sym := Exec.Route.start (w.given s.needs ++ w.route s.P.spec)
@@ -661,8 +669,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         pure (title,some title,mkApp (.const head []) E)
     match walked[i]?.getD (.error "the way is unknown") with
     | .error e =>
-      let reason := if e.endsWith Exec.strangeChild then "condition" else "unsupported"
-      s.owe {reason, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
+      s.owe {reason := refusal e, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
       let (part,names) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
@@ -670,7 +677,8 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
           | some .window, .method m | some .window, .receive m => some <| path {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
-              guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch}
+              guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
+              texts := s.texts m.inputs}
           | some _, _ => some <| arrival {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
@@ -680,7 +688,8 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch
-              limits := if w.doors s.P = [0] then s.P.limits else []}
+              limits := if w.doors s.P = [0] then s.P.limits else []
+              texts := s.texts m.inputs}
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
         (match w with
@@ -728,7 +737,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
   s.cases flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
   match Exec.exec (Exec.Code.ofBytes code) fuel {} with
   | .error e =>
-    s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
+    s.owe {reason := refusal e, method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
     s.settle
   | .ok leaves =>
     let deposit := EVM.Deployment.deposit s.P.runtime
@@ -741,7 +750,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
         founding {
           package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
-          start := code.length} g
+          start := code.length, texts := s.texts s.P.spec.creation.inputs} g
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     s.computed (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
@@ -752,13 +761,13 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
 
 /-- Reasons that a proof may exclude. The others come from outside the contract. -/
 private def implicit : Spec.Cause → Bool
-  | .arguments | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
+  | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
   | _ => true
 
 /-- Proves which of the listed reasons cannot occur. A reason that resists stays
 in the list, so nothing is owed here. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
-  let homes := s.P.places.filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
+  let homes := (s.P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
   let revert := Expr.const ``Spec.Revert []
   let mut skips : List (List Nat) := []
   let mut lits : Array Expr := #[]
@@ -890,7 +899,7 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   s.settle
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
     (← `(by native_decide))
-  s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a fixed length"
+  s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a form that the encoding knows"
   let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
   prove (root ++ `alone) (← mkEq steps (.const ``Bool.true [])) (← `(by native_decide))
 

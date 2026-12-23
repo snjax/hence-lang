@@ -1,0 +1,34 @@
+// VERIFIED
+// Strings of several sizes as arguments, state and results.
+contract Titles {
+  state title: String[70]
+  state mark: String[32]
+  entity User(owner: address) {
+    nick: String[33]
+  }
+
+  constructor(first: String[70], second: String[32]) {
+    title = first
+    mark = second
+  }
+
+  transition visit(u: User, nick: String[33]) {
+    u.nick = nick
+  }
+
+  external both() { return (title, mark) }
+  external view mixed(n: UInt) {
+    require n < 100
+    return (n, title, n + 1)
+  }
+  external rename(before: UInt, text: String[70], flag: bool, short: String[32]) {
+    if flag { title = text } else { mark = short }
+    return before
+  }
+  external sign(nick: String[33]) {
+    visit(User(msg.sender), nick)
+  }
+  external view nickOf(u: User) = u.nick
+  external view same(text: String[70]) = text == title
+  external view constant(flag: bool) = if flag then "a constant that needs more than one word" else mark
+}

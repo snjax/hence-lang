@@ -40,6 +40,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import core_native
+import core_solvers
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -73,7 +74,7 @@ def environment():
     """What Lean and the solver that it starts see."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
-    env.setdefault("HENCE_SOLVER_PYTHON", sys.executable)
+    env["HENCE_SOLVER_PYTHON"] = core_solvers.find()
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
     return env
@@ -86,24 +87,6 @@ def built(program, *modules):
         # 3 is the answer of Lake that something has to be compiled.
         why = "" if run.returncode == 3 else f"\n{(run.stderr or run.stdout).strip()[-1000:]}"
         raise SystemExit(f"{program}: compile the engine first: lake build {' '.join(modules)}{why}")
-
-
-def unsolved():
-    """Why Lean cannot ask Z3, or None. Lean goes on with `omega` alone, and says so only if a goal stays open."""
-    env = environment()
-    try:
-        run = subprocess.run([env["HENCE_SOLVER_PYTHON"], "scripts/solver_server.py"], cwd=ROOT, env=env, text=True,
-                             input="(assert true)\n", capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        reason = str(exc)
-    else:
-        if run.stdout == "sat\n":
-            return None
-        reason = (run.stderr.strip().splitlines() or [f"exit code {run.returncode}"])[-1]
-    return (f"Z3 does not answer: {reason}\n"
-            "Without it proofs take much longer, and a correct package can be rejected.\n"
-            f"Install it with {env['HENCE_SOLVER_PYTHON']} -m pip install -r {ROOT / 'requirements-solvers.txt'}\n"
-            "or let HENCE_SOLVER_PYTHON name a Python that has it.")
 
 
 # The library with the compiled tactics. Without one Lean interprets them.
@@ -234,8 +217,16 @@ def storage(hints):
     layout = hints["layout"]
     return {"layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
                       f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
-            "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
-                           for t, p in hints["places"].items())}
+            "places": rows(place(name, p, hints["places"]) for name, p in hints["places"].items())}
+
+
+def place(name, p, places):
+    """A table and its word. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`."""
+    table, _, last = name.rpartition(".")
+    part = ""
+    if f"{table}.0" in places and (last == "length" or last.isdigit()):
+        name, part = table, ", part := .length" if last == "length" else f", part := .word {number(int(last))}"
+    return f"({quote(name)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}{part}}})"
 
 
 def record(fields):
@@ -382,21 +373,28 @@ def expensive(main, limit):
 
 def endless(part):
     """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
-    The engine would follow such a loop round by round and give no answer."""
+    The engine would follow such a loop round by round and give no answer. The creation code of a child
+    is data here, whatever its bytes look like: nothing jumps into it."""
     code = part.runtime
     known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
     heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
-    after, pc, target = {}, 0, None
-    while pc < len(code):
+    after, todo = {}, [(0, None)]
+    while todo:
+        pc, target = todo.pop()
+        if pc in after or pc >= len(code):
+            continue
         op, size = code[pc], max(0, code[pc] - 0x5f) if code[pc] <= 0x7f else 0
         there = [] if op in (0x00, 0x56, 0xf3, 0xfd, 0xfe, 0xff) else [pc + 1 + size]
         if op in (0x56, 0x57) and target is not None:
             there.append(target)
         after[pc] = [x for x in there if x not in heads]
-        target = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
-        pc += 1 + size
+        pushed = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
+        todo += [(x, pushed) for x in there]
+        # It can also be the place where a shared function returns to.
+        if pushed is not None and code[pushed:pushed + 1] == b"\x5b":
+            todo.append((pushed, None))
     done, open_ = set(), set()
-    for start in after:
+    for start in sorted(after):
         path = [(start, iter(after[start]))] if start not in done else []
         open_.update(pc for pc, _ in path)
         while path:
@@ -585,7 +583,7 @@ def member(source, package):
     return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces)
 
 
-CREATIONS = ("The theorem covers a contract that was created with exactly this creation code, followed by the standard ABI encoding "
+CREATIONS = ("The theorem covers a contract that was created with exactly this creation code{}, followed by the standard ABI encoding "
              "of the arguments. It says nothing about any other creation, for example with arguments that are too short, "
              "too long or outside of their types.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
@@ -598,6 +596,10 @@ LASTING = ("Deploy the new version yourself with the creation code of this packa
            "transaction and put other code there later, and then its creator controls the contract. The certificate cannot see this. The "
            "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
            "or replace itself, so under the rules of Cancun it stays in the two cases above.")
+
+UNCALLED = ("The search found no successful call of {}. This does not say that there is none: the search tries some arguments, senders and "
+            "answers of other contracts, and gives up after a while. But if the conditions of a method contradict each other, it always "
+            "fails, and the theorem says nothing else about it. So try a call yourself.")
 
 
 def verify(source, package, limit, callees=(), first=False, clock=None):
@@ -638,11 +640,13 @@ def verify(source, package, limit, callees=(), first=False, clock=None):
                   for part in family.values() for name in part.peers]
     if main.replaces:
         deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
+    missed = uncalled(found)
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
-            "creations": CREATIONS, "example": found["example"], "methods": found["methods"],
-            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
+            "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
+            "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
@@ -743,25 +747,22 @@ def main():
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
+    core_solvers.find()
     built("core", *MODULES)
     tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"))
-    if missing := unsolved():
-        print(f"core: warning: {missing}", file=sys.stderr, flush=True)
     try:
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example) if args.action == "build" else verify(*shared)
     except Rejected as exc:
         print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
-                          **({"warning": missing} if missing else {}),
                           "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]},
                          ensure_ascii=False))
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"core: {exc}", file=sys.stderr)
         return 1
-    if names := uncalled(report):
-        print(f"core: warning: no successful call of {', '.join(names)} was found. There may be one that the search misses. But if the "
-              "conditions of a method contradict each other, it always fails, and its certificate says nothing else.", file=sys.stderr, flush=True)
+    if report["uncalled"]:
+        print(f"core: warning: {report['uncalled']}", file=sys.stderr, flush=True)
     print(json.dumps(report, ensure_ascii=False))
     return 0
 

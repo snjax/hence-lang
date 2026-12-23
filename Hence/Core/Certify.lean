@@ -32,9 +32,9 @@ def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.R
   (P.entries.zip skip).zipIdx.map fun (((first,m),drop),i) =>
     (keep drop (m.reverts P.spec)).filter fun r =>
       -- the guarantee speaks only about creations whose arguments match
-      if first then !r.cause.later && r.cause != .arguments
+      if first then !r.cause.later && !r.cause.isArguments
       -- `receive` takes no arguments, so its calldata always matches
-      else i ≤ P.spec.methods.length || r.cause != .arguments
+      else i ≤ P.spec.methods.length || !r.cause.isArguments
 
 namespace Exec
 
@@ -97,7 +97,7 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
     owe at_ {reason, method := none, path := "", pc := 0, goal, contract}
     return false
   unless Abi.static P.spec do
-    return ← fault "unsupported" "arguments and answers of other contracts have static types, an array has no texts, and no two methods share a selector"
+    return ← fault "unsupported" "arrays and answers of other contracts hold no texts, and no two methods share a selector"
   -- The code of such a contract hands calls on, and the other certificates do not speak about that.
   if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
     return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"
@@ -303,7 +303,7 @@ private def sampleJson (x : Sample) : Json :=
 
 private def shownJson (x : Shown) : Json :=
   let fields (a : Attempt) := [("arguments",.arr (a.args.map toJson).toArray),("value",toJson a.value),("time",toJson a.time),
-    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),
+    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),("at",.arr (o.places.map toJson).toArray),
       ("callsBack",(o.back.map fun (m,args,pays) => Json.mkObj [("method",.str m),("arguments",.arr (args.map toJson).toArray),("pays",(pays.map toJson).getD .null)]).getD .null)]).getD .null)]
   .mkObj (fields x.call ++ [("creation",(x.creation.map sampleJson).getD .null),("inside",.bool x.inside),("after",.arr (x.before.map fun a => .mkObj (("method",.str a.method) :: fields a)).toArray)])
 
@@ -325,6 +325,18 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
   let digits := String.ofList (Nat.toDigits 16 who.val)
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
     ("sender","0x" ++ String.ofList (List.replicate (40 - digits.length) '0') ++ digits)]
+
+/-- What the first version accepts and the second one does not. -/
+private def removed (old new : Core.Spec) : List String :=
+  ((old.methods.filter fun m => !new.methods.any (·.canonical == m.canonical)).map (·.canonical)) ++
+    if old.receive.isSome && new.receive.isNone then ["receive()"] else []
+
+/-- Methods that both versions have, but the second one refuses their ether or a static call. -/
+private def narrowed (old new : Core.Spec) : List String :=
+  old.methods.flatMap fun m => match new.methods.find? (·.canonical == m.canonical) with
+    | none => []
+    | some n => (if m.payable && !n.payable then [s!"{m.canonical} takes no ether any more"] else []) ++
+        if m.view && !n.view then [s!"{m.canonical} is not a view any more"] else []
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
@@ -399,9 +411,12 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
     ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map sampleJson).getD .null),("idle",P.idle),
+    ("idleAfterUpgrade",if pair.isSome then toJson P.passedIdle else .null),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
-      if bare then entry "receive()" P.bare m.body rs
-      else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
+      -- after an upgrade the call goes through the first version
+      let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row
+      if bare then later P.passedBare (entry "receive()" P.bare m.body rs)
+      else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs)).toArray),
     ("premises",.arr ((P :: others.map (·.2.package)).flatMap premises).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
@@ -413,7 +428,8 @@ elab "core_report " name:ident : command => liftTermElabM do
       ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),("example",first),
       ("trust",s!"until the upgrade {C.upgrade.gate.who.print C.old.spec [] 0} can name any other code instead, and nothing is claimed about the contract after that"),
       ("except",toJson C.upgrade.except),
-      ("removed",toJson ((C.old.spec.methods.filter fun m => !P.spec.methods.any (·.canonical == m.canonical)).map (·.canonical))),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
+      ("removed",toJson (removed C.old.spec P.spec)),("narrowed",toJson (narrowed C.old.spec P.spec)),
+      ("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
 end Verify

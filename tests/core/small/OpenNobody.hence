@@ -1,0 +1,20 @@
+// REFUSED source
+// No method is called tick, so the call would leave nothing open.
+contract OpenNobody {
+  interface Guest { ring() }
+  endpoint Visitor using Guest
+
+  state rings, bumps: UInt
+  invariant rings <= 2^64 && bumps <= 2^64
+
+  external ring(visitor: Visitor) {
+    require rings < 2^64
+    rings += 1
+    call visitor.ring() during (tick)
+  }
+
+  external bump() {
+    require bumps < 2^64
+    bumps += 1
+  }
+}
