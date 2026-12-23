@@ -12,7 +12,7 @@ import random
 
 from .evm import MAX
 from .ir import IRError, Node
-from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mul, rebuild, sub, subterms, term,
+from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, factors, ite, lit, mul, rebuild, sub, subterms, term,
                   value, word)
 
 
@@ -276,16 +276,6 @@ def horner(coefficients, x):
     return out
 
 
-def factors(t):
-    """A product as a literal and a list of factors."""
-    if t.op == "lit":
-        return value(t), []
-    if t.op == "mul":
-        (a, xs), (b, ys) = factors(t.args[0]), factors(t.args[1])
-        return a*b, xs+ys
-    return 1, [t]
-
-
 def ratio(p, a, b):
     """An upper bound of a / b as a fraction, after cancelling common factors."""
     (n, xs), (d, ys) = factors(a), factors(b)
@@ -300,10 +290,13 @@ def ratio(p, a, b):
     return n, d
 
 
+LIMIT = 512         # bits of an unknown that a search may handle
+
+
 def outside(p, P, M):
     """The least E such that no admitted z >= 2^E satisfies P(z) <= M(z)."""
-    best = 256
-    for e in range(256):
+    best = LIMIT+1
+    for e in range(LIMIT+1):
         x = 1 << e
         if sum(p.lo(a)*x**i for i, a in enumerate(P)) > sum(p.hi(a)*x**i for i, a in enumerate(M)):
             best = e
@@ -313,18 +306,18 @@ def outside(p, P, M):
     for i, a in enumerate(M):
         if a is ZERO:
             continue
-        found = 256
+        found = LIMIT+1
         for j in range(i+1, len(P)):
             n, d = ratio(p, a, P[j])
-            if d:
+            if d and n.bit_length() < LIMIT*2:
                 e = 0
                 while d << e*(j-i) < n*share:
                     e += 1
                 found = min(found, e)
         need = max(need, found)
     best = min(best, need)
-    if best > 255:
-        raise IRError(f"line {p.line}: the solution has no bound below a word")
+    if best > LIMIT:
+        raise IRError(f"line {p.line}: the solution has no bound below 2^{LIMIT}")
     return best
 
 
@@ -359,11 +352,11 @@ class Sample:
         return True
 
 
-def candidate(p, P, M):
+def candidate(p, P, M, top):
     """A subterm of the coefficients that seems to be a close start from above. Only a guess."""
     terms = [t for t in (*P, *M) if value(t) is None]
     options = {u for t in terms for u in subterms(t).values()
-               if value(u) is None and u.op not in ("eq", "lt", "le") and p.hi(u) <= MAX}
+               if value(u) is None and u.op not in ("eq", "lt", "le") and p.width(u) <= (top.bit_length()+255)//256}
     options = sorted(options, key=lambda u: u.id)
     scores = {u: 0.0 for u in options}
     good = 0
@@ -408,7 +401,7 @@ def newton(gen, p, P, M, ceiling=None):
         def smaller(q):
             return root(gen, q, trim(P[:-1]), M, ceiling)
         return either(gen, p, compare("eq", P[-1], ZERO), smaller, lambda q: newton(gen, q, P, M, ceiling))
-    if ceiling is not None and p.hi(ceiling) <= MAX >> 1:
+    if ceiling is not None:
         E = p.hi(ceiling).bit_length()
     else:
         E, ceiling = outside(p, P, M), None
@@ -416,10 +409,11 @@ def newton(gen, p, P, M, ceiling=None):
     for t in (*P, *M, *slopes):
         p.words(t)
     top = 1 << E
+    size = p.width(word(("?",), top))
     if ceiling is not None:
-        start, wide = p.one(ceiling), True
+        start, wide = p.words(ceiling, size), True
     else:
-        guess = candidate(p, P, M)
+        guess = candidate(p, P, M, top)
         wide = guess is not None
         if wide:
             # The guess is used only where it violates the constraint.
@@ -427,9 +421,10 @@ def newton(gen, p, P, M, ceiling=None):
             fine = compare("le", horner(P, x), horner(M, x))
             if p.hi(x) > top:
                 fine = ite(compare("lt", lit(top), x), ONE, fine)
-            start = p.one(either(gen, p, fine, lambda q: octave(gen, q, P, M, E), lambda q: word((q.one(x),), top)))
+            start = p.words(either(gen, p, fine, lambda q: octave(gen, q, P, M, E),
+                                   lambda q: word(q.words(x, size), top)), size)
         else:
-            start = p.one(octave(gen, p, P, M, E))
+            start = p.words(octave(gen, p, P, M, E), size)
     return descend(gen, p, P, M, slopes, start, E, 1 << (E+1) if wide else 2)
 
 
@@ -437,64 +432,63 @@ def octave(gen, p, P, M, E):
     """The least violating number among 0, 1, 2, 4, ..., 2^E."""
     lo, hi = gen.fresh("lo"), gen.fresh("hi")
     top = 1 << E
+
+    def number(q, e):
+        # A shift by 256 or more, or by a wrapped negative number, gives zero.
+        return word([q.op("shl", q.op("sub", e, 1+256*i), 1) for i in range(q.width(word(("?",), top)))], top)
     q = Path(gen, p)
     gap = q.op("sub", hi, lo)
     q.out.append(Node("if", (), (q.op("eq", gap, 1),), line=p.line, blocks=([Node("break", (), (hi,))], [Node("yield")])))
     mid = q.op("shr", 1, q.op("add", lo, hi))
-    x = word((q.op("shr", 1, q.op("shl", mid, 1)),), top)
+    x = number(q, mid)
     flag = q.truth(compare("le", horner(P, x), horner(M, x)))
     move = q.op("mul", flag, q.op("xor", hi, mid))
     q.emit("continue", q.op("xor", lo, q.op("mul", flag, q.op("xor", lo, mid))), q.op("xor", mid, move))
     end = gen.fresh()
     p.out.append(Node("loop", (end,), (0, E+1), {"vars": (lo, hi), "bound": E.bit_length(), "solver": "octave",
                       "measure": f"{hi} - {lo}"}, (q.out,), p.line))
-    return word((p.op("shr", 1, p.op("shl", end, 1)),), top)
+    return number(p, end)
 
 
 def descend(gen, p, P, M, slopes, start, E, factor):
     """Newton steps from a start at most `factor` times the first violating number."""
     k, top = len(P)-1, 1 << E
-    xn = gen.fresh("x")
-    x = word((xn,), top)
+    xs = tuple(gen.fresh("x") for _ in start)
+    x = word(xs, top)
     q = Path(gen, p)
     big, small = horner(P, x), horner(M, x)
     done = compare("le", big, small)
-    q.out.append(Node("if", (), (q.truth(done),), line=p.line, blocks=([Node("break", (), (xn,))], [Node("yield")])))
+    q.out.append(Node("if", (), (q.truth(done),), line=p.line, blocks=([Node("break", (), xs)], [Node("yield")])))
     q.assume(done, False)
     q.floor(x, 1)
     gap, slope = sub(big, small), sub(horner(slopes, x), at(M, 1))
     q.floor(slope, 1)
-    precision = 1 << 64
 
-    def exact(r):
-        r.cap(slope, MAX)
-        t = div(gap, slope)
-        r.cap(t, top)
-        return t
+    def quotient(r):
+        """Long slopes lose low bits, never so many that fewer than 64 remain."""
+        bits = r.hi(slope).bit_length()
+        if bits <= 256:
+            t = div(gap, slope)
+            r.cap(t, top)
+            return t
 
-    def scaled(r):
-        s = r.hi(slope).bit_length()-255
-        t = div(div(gap, lit(1 << s)), add(div(slope, lit(1 << s)), ONE))
-        r.cap(t, top)
-        return t
-    if q.hi(slope) > MAX:
-        s = q.hi(slope).bit_length()-255
-        if s >= 256:
-            raise IRError(f"line {p.line}: the slope of the constraint needs more than two words")
-        precision = min(precision, 1 << (256-s))
-        step = either(gen, q, compare("le", slope, lit(MAX)), exact, scaled)
-    else:
-        step = exact(q)
-    d = q.one(step)
-    d = q.op("add", d, q.op("iszero", d))
-    q.emit("continue", q.op("sub", xn, d))
+        def scaled(r):
+            s = lit(1 << (bits-255))
+            t = div(div(gap, s), add(div(slope, s), ONE))
+            r.cap(t, top)
+            return t
+        return either(gen, r, compare("lt", slope, lit(1 << max(256, bits-190))), quotient, scaled)
+    step = quotient(q)
+    ds = q.words(step, len(xs))
+    q.emit("continue", *q.difference(xs, [q.op("add", ds[0], q.op("iszero", any_of(q, ds))), *ds[1:]]))
     order = k-1 if p.leq(at(M, 1), at(P, 1)) else 2*(k-1)
+    precision = 1 << 64
     n = rounds(k, order, precision, factor, E+1)
-    out = gen.fresh()
-    p.out.append(Node("loop", (out,), (start,), {"vars": (xn,), "bound": n+1, "measure": xn, "solver":
+    outs = tuple(gen.fresh() for _ in xs)
+    p.out.append(Node("loop", outs, tuple(start), {"vars": xs, "bound": n+1, "measure": xs[0], "solver":
                       f"newton degree={k} order={order} precision={precision} ratio={factor} bits={E+1} rounds={n}"},
                       (q.out,), p.line))
-    return word((out,), top)
+    return word(outs, top)
 
 
 def root(gen, p, P, M, ceiling=None):
@@ -506,10 +500,8 @@ def root(gen, p, P, M, ceiling=None):
     if len(M) > 2:
         raise Shape("both sides have degree two or more")
     if len(P) == 2:
-        if len(M) == 2:
-            raise Shape("linear on both sides")
-        gen.oblige(p, [("need", compare("lt", ZERO, P[1]))])
-        return div(sub(at(M, 0), P[0]), P[1])
+        gen.oblige(p, [("need", compare("lt", at(M, 1), P[1]))])
+        return div(sub(at(M, 0), P[0]), sub(P[1], at(M, 1)))
     return newton(gen, p, P, M, ceiling)
 
 
@@ -527,9 +519,9 @@ def upper(gen, p, L, R):
 def lower(gen, p, L, R, ceiling=None):
     """The least solution of L(n) <= R(n) with n on the right."""
     zero = compare("le", at(L, 0), at(R, 0))
-    if len(R) == 2 and len(L) <= 1:
-        gen.oblige(p, [("if", p.simplify(zero), [], [("need", compare("lt", ZERO, R[1]))])])
-        return ite(p.simplify(zero), ZERO, add(div(sub(L[0], add(R[0], ONE)), R[1]), ONE))
+    if len(R) == 2 and len(L) <= 2:
+        gen.oblige(p, [("if", p.simplify(zero), [], [("need", compare("lt", at(L, 1), R[1]))])])
+        return ite(p.simplify(zero), ZERO, add(div(sub(L[0], add(R[0], ONE)), sub(R[1], at(L, 1))), ONE))
     if len(L) > 2:
         raise Shape("both sides have degree two or more")
 
@@ -689,9 +681,9 @@ def exactly(gen, p, choice, cs, n, ceiling=None):
     for l, r in pairs:
         if len(l) <= 1 and len(r) <= 1:
             gen.oblige(p, [("need", compare("le", at(l, 0), at(r, 0)))])
-        elif len(l) <= 1 or len(l) == 2 and len(r) > 2:
+        elif len(l) <= 1 or len(l) == 2 and (len(r) > 2 or len(r) == 2 and choice == "least"):
             up.append((l, r))
-        elif len(r) <= 1 or len(r) == 2 and len(l) > 2:
+        elif len(r) <= 1 or len(r) == 2 and (len(l) > 2 or len(l) == 2 and choice == "greatest"):
             down.append((l, r))
         else:
             raise Shape("the unknown grows alike on both sides")

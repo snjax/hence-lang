@@ -1,0 +1,31 @@
+// Shares for pool tests. The address given at deployment issues and burns them.
+contract ShareToken {
+  entity Provider(owner: address) { units: UInt }
+  relation limit(Provider, Provider): UInt
+  state issuer: address
+  state shares: uint256
+  invariant sum(Provider.units) = shares
+
+  event Transfer(indexed address, indexed address, UInt)
+
+  constructor(pool: address) { issuer = pool }
+
+  external view totalSupply() = shares
+  external view balanceOf(owner: Provider) = owner.units
+
+  external mint(to: Provider, amount: UInt) {
+    require msg.sender == issuer && to != zero
+    to.units += amount
+    shares += amount
+    emit Transfer(zero, to, amount)
+    return true
+  }
+
+  external burnFrom(holder: Provider, amount: UInt) {
+    require msg.sender == issuer && holder != zero
+    holder.units -= amount
+    shares -= amount
+    emit Transfer(holder, zero, amount)
+    return true
+  }
+}

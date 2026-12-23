@@ -271,9 +271,9 @@ class Evidence(unittest.TestCase):
                 path.write_text(saved)
 
     def test_core_library_runs_on_every_push(self):
-        self.assertIn("core-library", beta_ci.jobs(False)["checks"])
-        # The first stage builds the modules that the second one imports.
-        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"]],
+        self.assertLessEqual({"core-library", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
+        # One stage builds the modules that the next one imports.
+        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:4]],
                          ["scripts/test_core_library.py", "tests/CoreMath.lean", "scripts/test_core_math.py"])
 
     def test_stable_jobs_cover_every_variant_once(self):

@@ -33,10 +33,10 @@ theorem root_isMax (zero : eval f.p 0 ≤ f.c) (top : ∀ z, f.Below z → z ≤
   largest_isMax (by simpa [Convex.Below] using zero) top
 
 /-- One round, as a verification condition sees it. -/
-theorem body (h : Ready f k K W R bits N x0) (low : f.root x0 ≤ x) (high : x ≤ x0)
+theorem body (h : Shape f k K W) (top : ∀ z, f.Below z → z ≤ x0) (low : f.root x0 ≤ x) (high : x ≤ x0)
     (out : ¬ f.Below x) (good : f.Good W x d) :
     f.root x0 ≤ x-d ∧ x-d ≤ x0 ∧ rank f k K W x0 (x-d) < rank f k K W x0 x := by
-  have max := root_isMax h.zero h.top
+  have max := root_isMax h.zero top
   unfold rank
   generalize f.root x0 = t at *
   have ne : t ≠ x := fun e => out (e ▸ max.1)
@@ -92,11 +92,11 @@ def loop (h : Ready f k K W R bits N x0) (post : Nat → Prop)
   bound := rank_start h
   keep _ _ i out step := by
     obtain ⟨d,good,rfl⟩ := step
-    have b := body h i.1 i.2 out good
+    have b := body h.toShape h.top i.1 i.2 out good
     exact ⟨b.1,b.2.1⟩
   drop _ _ i out step := by
     obtain ⟨d,good,rfl⟩ := step
-    exact (body h i.1 i.2 out good).2.2
+    exact (body h.toShape h.top i.1 i.2 out good).2.2
   exit x i done := use x ⟨done,fun z b => Nat.le_trans ((root_isMax h.zero h.top).2 z b) i.1⟩
 
 /-- Every point outside the constraint is a valid start. -/

@@ -63,7 +63,7 @@ def anvil():
         port = s.getsockname()[1]
     p = subprocess.Popen([ANVIL, "--silent", "--host", "127.0.0.1", "--port", str(port), "--hardfork", "cancun",
                           "--timestamp", str(START), "--threads", "2", "--base-fee", "0", "--gas-price", "0",
-                          "--accounts", "1"], stdin=subprocess.DEVNULL, preexec_fn=lambda: os.nice(5))
+                          "--accounts", "1", "--gas-limit", "100000000", "--disable-code-size-limit"], stdin=subprocess.DEVNULL, preexec_fn=lambda: os.nice(5))
     try:
         for _ in range(400):
             try:

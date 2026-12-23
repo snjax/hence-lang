@@ -46,7 +46,7 @@ contract Escrow {
 }
 ```
 
-A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. Comments start with `//`.
+Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. Comments start with `//`.
 
 ## Values
 

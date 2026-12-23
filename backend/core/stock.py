@@ -338,7 +338,9 @@ class Stock:
     def eval(self, p, st, e):
         t, o = self.expr(p, st, e)
         self.oblige(p, o)
-        return p.simplify(t)
+        t = p.simplify(t)
+        p.refine(t)
+        return t
 
     def need(self, p, st, e, why=None):
         """A requirement. Conjuncts are separate so that later ones know the earlier."""

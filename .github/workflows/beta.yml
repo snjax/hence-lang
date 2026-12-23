@@ -27,26 +27,11 @@ jobs:
         run: |
           python3 -B untrusted/test_beta_ci.py
           python3 -B untrusted/test_core_suite.py
+          python3 -B untrusted/test_core_round.py
           python3 -B untrusted/test_property_pairs.py
           python3 -B untrusted/core_suite.py --check
       - id: jobs
         run: python3 -B untrusted/beta_ci.py jobs ${{ github.event_name == 'workflow_dispatch' && '--candidate' || '' }} >> "$GITHUB_OUTPUT"
-
-  # Progress only. A candidate runs the strict core suite instead.
-  core-progress:
-    if: github.event_name != 'workflow_dispatch'
-    needs: plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 360
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/beta-setup
-      - name: Run the finished Core milestones
-        run: |
-          python3 -m pip install --only-binary=:all: -r requirements-solvers.txt
-          python3 -B untrusted/core_suite.py --ready
 
   check:
     needs: plan
