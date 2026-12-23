@@ -567,14 +567,25 @@ private def Session.limited (s : Session) : MetaM Term := do
   unless (← getEnv).contains (list ++ `proved) do throwErrorAt s.ref "{list} is not the result of core_limits"
   return ⟨global (list ++ `proved)⟩
 
-/-- Proves for any arguments what a function owes, if more than one path comes there. -/
-private def Session.common (s : Session) (code : Exec.Code) (walked : Array (Except String (List Exec.Leaf))) :
-    TermElabM (Array Common) := do
+private def wayName : Exec.Way → String
+  | .brief => "calldata without a selector"
+  | .unknown => "unknown selector"
+  | .receive _ => "receive()"
+  | .method m => m.canonical
+
+/-- Proves for any arguments what a function owes, if more than one path comes there. With the option
+`hence.core.only` it is proved for the chosen paths. -/
+private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.Way × Nat))
+    (walked : Array (Except String (List Exec.Leaf))) : TermElabM (Array Common) := do
   let some back := code.dead | return #[]
   let all := walked.toList.flatMap fun | .ok ls => ls.filter (·.loops) | .error _ => []
   let own := (s.routines.flatMap (·.owes code back fuel)).eraseDups
   let counted := own.map fun g => (g,(all.filter fun l => (l.guess g).isSome).length)
-  let used := (counted.filter (1 < ·.2)).toArray
+  let filter := hence.core.only.get (← getOptions)
+  let chosen := if filter.isEmpty then all else ways.flatMap fun (w,i) => match walked[i]? with
+    | some (.ok ls) => (ls.zipIdx.filter fun (l,j) => l.loops && ((pathName i j (wayName w) l).splitOn filter).length > 1).map (·.1)
+    | _ => []
+  let used := (counted.filter fun (g,n) => 1 < n && (filter.isEmpty || chosen.any fun l => (l.guess g).isSome)).toArray
   let jobs ← used.zipIdx.mapM fun ((g,n),i) => do
     let name := s.root ++ Name.mkSimple s!"shared_{i}"
     let leaf ← define (name ++ `leaf) (.const ``Exec.Leaf []) (toExpr g)
@@ -631,18 +642,19 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let mut proofs : Array Term := .replicate ways.length default
   let known ← s.learnt
   let walked := (ways.map fun (w,_) => Exec.exec code fuel (s.start w)).toArray
-  let common ← s.common code walked
+  let common ← s.common code ways walked
   -- Methods first. Other calldata can run into a faulty method, which should be named.
   for (w,i) in ways.drop 2 ++ ways.take 2 do
     let method := s.root ++ (`method).appendIndexAfter i
     let flow := s.root ++ (`flow).appendIndexAfter i
     let ((label,sig,way) : String × Option String × Expr) ← match w with
-      | .brief => pure ("calldata without a selector",none,.const ``Exec.Way.brief [])
-      | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
+      | .brief => pure (wayName w,none,.const ``Exec.Way.brief [])
+      | .unknown => pure (wayName w,none,.const ``Exec.Way.unknown [])
       | .method m | .receive m => do
-        let (title,head) := match w with
-          | .receive _ => ("receive()",``Exec.Way.receive)
-          | _ => (m.canonical,``Exec.Way.method)
+        let title := wayName w
+        let head := match w with
+          | .receive _ => ``Exec.Way.receive
+          | _ => ``Exec.Way.method
         -- a method without a chosen path needs no normal form
         let filter := hence.core.only.get (← getOptions)
         unless filter.isEmpty do
