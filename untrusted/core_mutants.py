@@ -16,6 +16,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import copy
+from dataclasses import replace
 import json
 from pathlib import Path
 import random
@@ -242,11 +243,16 @@ def main():
     ap.add_argument("--calls", type=int, default=4000, help="calls that compare a proved mutant with the original")
     ap.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
     args = ap.parse_args()
+    # A rejection that a missing solver may have caused says nothing about the mutant.
+    if missing := core.unsolved():
+        raise SystemExit(f"core_mutants: {missing}")
+    core.tactics("compiled", "core_mutants")
     rng, counts, holes = random.Random(args.seed), Counter(), 0
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:
         package = Path(tmp) / "package"
         core.build(args.source.resolve(), package, core.BLOCK)
-        text, creation, runtime, hints = core.member(args.source.resolve(), package)
+        whole = core.member(args.source.resolve(), package)
+        creation, runtime, hints = whole.creation, whole.runtime, whole.hints
         same = compare(package, runtime, runtime, 200, args.seed)
         assert same is None
         places = inside(runtime, hints) if args.loops else {pc for pc, *_ in disassemble(runtime)}
@@ -258,7 +264,7 @@ def main():
             init = creation[:offset] + image + creation[offset + len(runtime):]
             told = copy.deepcopy(hints)
             try:
-                core.check(text, init, image, told, core.BLOCK, True)
+                core.check(replace(whole, creation=init, runtime=image, hints=told), [], core.BLOCK, True)
                 return image, "proved", ""
             except core.Rejected as exc:
                 return image, "rejected", f"{exc.reason}, {exc.open[0]['method']}, {exc.open[0].get('path')}"
