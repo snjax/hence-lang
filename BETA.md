@@ -39,7 +39,7 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `upgrade` | Two versions and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Draft |
 | `reentrancy` | A contract that permits a named reentry | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Draft |
 | `property` | One property, two implementations | The property is proved once and applies to both packages | Draft |
-| `gas` | The contracts above | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Draft |
+| `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Draft |
 
 A draft milestone still needs a specification and an owner. Its acceptance criteria, negative controls and missing test support are in the [milestone file](tests/core/milestones.json). The last six come from the [release criteria](TASK.md#release-criteria). Today the legacy profiles cover parts of them for specific examples: [library placement](scripts/test_placement.py), [migrations](scripts/test_bounded_upgrade.py), [published state](scripts/test_publication.py), [flash loans](scripts/test_land_flash.py), [properties](untrusted/property_pairs.py) and the `gas` suite.
 
@@ -67,7 +67,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 | Suites | What they check |
 | --- | --- |
-| `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending |
+| `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. `core-gas` also [measures the token and Allocation](bench/core_packages.py) with exactly their certified gas |
 | `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |

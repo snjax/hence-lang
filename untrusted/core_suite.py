@@ -29,8 +29,9 @@ The last line of stdout is a JSON object. A verified package reports
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
 "condition": TEXT, "line": N or null}, ...]}. "reverts" omits a condition that
-the proof shows to be impossible. "gas" covers the contract's own frame. The gas
-used inside its "calls" external calls comes on top.
+the proof shows to be impossible. "gas" covers the contract's own frame, for the
+constructor with the deposit of the code. The gas used inside its "calls"
+external calls comes on top.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "premises" lists the stated

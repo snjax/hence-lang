@@ -245,10 +245,42 @@
         "Losses are published next to the gains"
       ],
       "missing": [
-        "measure Core packages with the existing benchmark tools",
-        "compare measured frames with certified bounds"
+        "reference contracts and recorded calls of 3pool and Uniswap V1 with the rounding of the Core specifications"
       ],
-      "cases": []
+      "cases": [
+        {
+          "source": "examples/auto/Allocation.hence",
+          "methods": {
+            "constructor": [],
+            "allocate(uint256,uint256)": ["require", "static-write"],
+            "available()": []
+          },
+          "gasFloor": {
+            "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
+            "allocate(uint256,uint256)": 5000,
+            "available()": 2100
+          },
+          "edits": [
+            {
+              "name": "refuse to allocate 7 units",
+              "expect": "undeclared",
+              "method": "allocate(uint256,uint256)",
+              "replace": ["    require amount <= free\n", "    require amount <= free\n    require amount != 7\n"]
+            },
+            {
+              "name": "forget the fee",
+              "expect": "stale",
+              "replace": ["free -= amount + fee", "free -= amount"]
+            },
+            {
+              "name": "undetermined fees",
+              "expect": "refused",
+              "replace": ["  invariant free + reserved + fees == 10000\n", ""]
+            }
+          ],
+          "opcodes": [["SSTORE", "TSTORE"]]
+        }
+      ]
     }
   ]
 }

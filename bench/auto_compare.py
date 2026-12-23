@@ -223,6 +223,11 @@ def measure(rpc, init, rt, layout, derived, state, tags, cases, *, views=None, u
     assert rpc.call("eth_getCode", address, "latest") == "0x"+rt.hex()
 
     def check(values):
+        if layout is None:
+            # A Core package proves its own layout. Compare the observations only.
+            rpc.check([("eth_call", [{"to": address, "data": "0x"+tags["available"].hex()}, "latest"],
+                        raw(available(values)))], "view")
+            return
         stored = {k: int(rpc.call("eth_getStorageAt", address, raw(i), "latest"), 16)
                   for k, i in layout.items()}
         if unpack:

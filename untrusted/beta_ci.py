@@ -28,6 +28,11 @@ def stable(name, *cases):
 # Each suite is one CI job and must pass from an empty Lake cache.
 SUITES = {
     **{name: [(*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
+    "core-gas": [
+        (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
+        (*PY, "bench/toolchain.py"),
+        (*PY, "bench/core_packages.py", "--build"),
+    ],
     # Finished parts of the Core engine that do not need its driver.
     "core-library": [
         ANVIL,
@@ -36,6 +41,7 @@ SUITES = {
         (*PY, "scripts/test_core_math.py"),
         (*PY, "bench/toolchain.py", "--only", "solc"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
+        (*PY, "bench/test_core_packages.py"),
     ],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),
