@@ -127,7 +127,7 @@ theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own m
     rw [placed_bits h.after,placed_bits h.before]; exact safe
   have full := forwarded h.fronts.real own native code later
   rw [here] at full
-  obtain ⟨a',ran',relay⟩ := full.resolve_right fun ⟨none_,_⟩ => by rw [ran] at none_; cases none_
+  obtain ⟨a',ran',relay⟩ := full.resolve_right fun lost => by have := lost.run; rw [ran] at this; cases this
   obtain rfl : a' = a := Option.some.inj (ran'.symm.trans ran)
   -- The second version has answered.
   have answered {G : Nat} {b : Outcome} (paid : f.gas ≤ G + (moving f.data.length + 2156) + 2600)
@@ -202,16 +202,18 @@ omit H in
 private theorem need_child {gas c m k G : Nat} (paid : gas ≤ G + (c + 39) + 2600) (low : G - G/64 < m) :
     gas < c + 2639 + max (m + m/63 + 1) k := by omega
 
-/-- A call while the first version runs. -/
-theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me f) (sane : Sane j f)
-    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
-    (ran : run j f = some a) (at_ : C.At asked me j (.first s)) :
-    ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.first s) t ∧ C.Does asked j f a (.first s) t := by
-  have whole := at_
+/-- The first version answers by itself, or it arrives at the place where it hands over. -/
+theorem _root_.Hence.Core.Succession.Checked.opening (h : C.Checked) (own : Own me f) (native : precompile me = false)
+    (sane : Sane j f) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (at_ : C.At asked me j (.first s)) :
+    (∃ a t, run j f = some a ∧ C.old.Meets asked j f s a t ∧ (Selects f.data C.sig → a.exit.success = false) ∧
+      C.old.At asked (account me (install me C.old.runtime a.pending)) (.idle t)) ∨
+    ∃ q x, Steps (start j f) q ∧ q.cpu.pc = 59 ∧ q.cpu.stack.length ≤ 1000 ∧ f.gas ≤ q.env.gas + C.cost ∧
+      Selects f.data C.sig ∧ Abi.input C.old.spec f.data = .method C.sig [x.val] ∧ nextWord f.data = x.val ∧
+      36 ≤ f.data.length ∧ C.upgrade.gate.Allows s (ctx j f) ∧ q.journal.ledger.state.logs = j.ledger.state.logs ∧
+      _root_.Hence.Core.Kept f.owner (install me C.old.runtime j) (install me C.old.runtime q.journal) ∧
+      C.old.At asked (account me (install me C.old.runtime q.journal)) (.idle (C.leaving s x)) := by
   obtain ⟨code,tick,at_⟩ := at_
-  have native : precompile me = false := own.2 ▸ run_native ran
-  have time : blockTime a.pending = blockTime j := ran_time ran
-  have codes : a.pending.ledger.code = j.ledger.code := run_code ran
   obtain ⟨steps,arrive⟩ := h.arrives
   have start_ : C.old.Ready asked me (install me C.old.runtime j) s :=
     ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.words,at_.brief,tick.1⟩
@@ -237,17 +239,17 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
   obtain ⟨o,t,meets,ready,ends⟩ := h.fronts.call h.runtime own native sane code tick.1 at_ known safe
   rcases ends with ⟨q,e,left,go,stop,out,honest⟩ | ⟨q,go,pc,go',stop',out⟩
   · -- The first version has answered by itself.
-    have mine : a = close j q e left := Option.some.inj (ran.symm.trans (go.run (by rw [own.2]; exact native) stop))
-    rw [← mine] at out
+    have ran := go.run (by rw [own.2]; exact native) stop
+    generalize mine : close j q e left = a at ran out
     subst out
-    have meets := meets_real own.1 code ((congrFun codes me).trans code) meets
-    refine ⟨.first t,⟨(congrFun codes me).trans code,by rw [time]; exact tick,at_of_ready h.fronts.free ready⟩,
-      .first (meets_moves own.1 sane meets),.first meets fun chosen => ?_⟩
+    have codes : a.pending.ledger.code = j.ledger.code := run_code ran
+    refine .inl ⟨a,t,ran,meets_real own.1 code ((congrFun codes me).trans code) meets,fun chosen => ?_,
+      at_of_ready h.fronts.free ready⟩
     cases good : a.exit.success with
     | false => rfl
     | true =>
       exfalso
-      rw [mine] at good
+      rw [← mine] at good
       have good : e.success = true := good
       obtain ⟨ne,go',stop'⟩ := honest good
       cases e <;> first | cases good | skip
@@ -272,36 +274,75 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
     | failed _ _ exit => cases exit
     | done r flow _ logs _ kept => exact ⟨r,flow,rfl,logs,kept⟩
   obtain ⟨x,input,word,long,allowed,rfl⟩ := upgrade_called arrive h.entry h.who chosen flow
-  have undone (fail : a.exit.success = false) (back : a.pending = j)
-      (why : f.gas < C.need ∨ 1024 ≤ j.depth ∨ f.readOnly = true ∨ j.ledger.code x ≠ C.new.runtime) :
-      ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.first s) t ∧ C.Does asked j f a (.first s) t :=
-    ⟨.first s,by rw [back]; exact whole,.first (.refl _ _),.undone x input allowed fail back why⟩
-  have depth : q.journal.depth = j.depth := go.depth
+  exact .inr ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,logs.trans (by simp),kept,at_of_ready h.fronts.free ready⟩
+
+/-- The second version always answers when the first one hands over to it. -/
+private theorem taken (h : C.Checked) (own : Own me f) (native : precompile me = false) (sane : Sane j f)
+    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (code : j.ledger.code me = C.code) (tick : C.Ticks (blockTime j)) {q : Process} (go : Steps (start j f) q)
+    (chosen : Selects f.data C.sig) (word : nextWord f.data = x.val) (long : 36 ≤ f.data.length)
+    (allowed : C.upgrade.gate.Allows s (ctx j f))
+    (kept : _root_.Hence.Core.Kept f.owner (install me C.old.runtime j) (install me C.old.runtime q.journal))
+    (mine : C.old.At asked (account me (install me C.old.runtime (lentWorld q.journal x))) (.idle (C.leaving s x)))
+    {G : Nat} (good : j.ledger.code x = C.new.runtime) (native' : precompile x = false)
+    (asks : ∀ h ∈ hashed (lentWorld q.journal x) (start (lentWorld q.journal x) (relayed f x (handed f.data) G)),
+      h ∈ hashed j (start j f))
+    (fine : Sane j f → Sane (lentWorld q.journal x) (relayed f x (handed f.data) G)) :
+    ∃ b, run (lentWorld q.journal x) (relayed f x (handed f.data) G) = some b ∧ World.Calls.data b.exit = [] ∧
+      ((b.exit.success = false ∧ (G - G/64 < (C.mover.gas.lookup C.sig).getD 0 ∨ f.readOnly = true)) ∨
+        b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.heritage s x)) ∧
+          b.pending.ledger.state.logs = q.journal.ledger.state.logs ∧
+          _root_.Hence.Core.Kept me (lentWorld q.journal x) b.pending) := by
   have codeK : q.journal.ledger.code = j.ledger.code := go.code
-  have next : (Fin.ofNat (2^160) (nextWord f.data) : Address) = x := by
-    rw [word]; exact Fin.ext (Nat.mod_eq_of_lt x.isLt)
-  have full := handed_over h.fronts.real own native code go pc stack paid
-  rw [next] at full
-  obtain ⟨a',ran',relay⟩ := full.resolve_right fun ⟨none_,_⟩ => by rw [ran] at none_; cases none_
-  obtain rfl : a' = a := Option.some.inj (ran'.symm.trans ran)
-  -- The world in which the other code runs.
-  have mine : C.old.At asked (account me (install me C.old.runtime (lentWorld q.journal x))) (.idle (C.leaving s x)) := by
-    rw [account_ledger (k := lentWorld q.journal x) (j := q.journal) rfl]
-    exact at_of_ready h.fronts.free ready
   have clock : blockTime (lentWorld q.journal x) = blockTime j := congrArg Fin.val kept.time
   have inputs : (C.upgrade.mover C.keep).inputs = [{name := "next", ty := .address, wire := .address}] := rfl
   have ⟨sel,read_,target⟩ := handed_input (p := C.mover.spec) (by rw [h.move]; rfl) h.name inputs chosen long
   rw [word] at read_
   have price : C.mover.claim (handed f.data) = (C.mover.gas.lookup C.sig).getD 0 := by
     unfold Package.claim; rw [target]; dsimp only; rw [h.name]
+  have := h.takes (f := relayed f x (handed f.data) G) own.1 rfl native native' (fine sane)
+    ((congrFun codeK me).trans code) ((congrFun codeK x).trans good) (by rw [clock]; exact tick) mine leaving_seat read_ sel
+    allowed.2 (fun b m => known b (asks b m)) safe
+  rw [show (relayed f x (handed f.data) G).data = handed f.data from rfl,price] at this
+  exact this
+
+/-- A call while the first version runs. -/
+theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me f) (sane : Sane j f)
+    (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (ran : run j f = some a) (at_ : C.At asked me j (.first s)) :
+    ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.first s) t ∧ C.Does asked j f a (.first s) t := by
+  have native : precompile me = false := own.2 ▸ run_native ran
+  have time : blockTime a.pending = blockTime j := ran_time ran
+  have codes : a.pending.ledger.code = j.ledger.code := run_code ran
+  have ⟨code,tick,_⟩ := at_
+  rcases h.opening own native sane known safe at_ with ⟨a',t,ran',meets,honest,after⟩ |
+    ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,logs,kept,mine⟩
+  · obtain rfl : a' = a := Option.some.inj (ran'.symm.trans ran)
+    exact ⟨.first t,⟨(congrFun codes me).trans code,by rw [time]; exact tick,after⟩,
+      .first (meets_moves own.1 sane meets),.first meets honest⟩
+  have undone (fail : a.exit.success = false) (back : a.pending = j)
+      (why : f.gas < C.need ∨ 1024 ≤ j.depth ∨ f.readOnly = true ∨ j.ledger.code x ≠ C.new.runtime) :
+      ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) (.first s) t ∧ C.Does asked j f a (.first s) t :=
+    ⟨.first s,by rw [back]; exact at_,.first (.refl _ _),.undone x input allowed fail back why⟩
+  have depth : q.journal.depth = j.depth := go.depth
+  have codeK : q.journal.ledger.code = j.ledger.code := go.code
+  have next : (Fin.ofNat (2^160) (nextWord f.data) : Address) = x := by
+    rw [word]; exact Fin.ext (Nat.mod_eq_of_lt x.isLt)
+  have full := handed_over h.fronts.real own native code go pc stack paid
+  rw [next] at full
+  obtain ⟨a',ran',relay⟩ := full.resolve_right fun lost => by have := lost.run; rw [ran] at this; cases this
+  obtain rfl : a' = a := Option.some.inj (ran'.symm.trans ran)
+  rw [← account_ledger (k := lentWorld q.journal x) (j := q.journal) rfl] at mine
   have took {G : Nat} {b : Outcome} (good : j.ledger.code x = C.new.runtime)
-      (child : run (lentWorld q.journal x) (relayed f x (handed f.data) G) = some b)
-      (asks : ∀ h ∈ hashed (lentWorld q.journal x) (start (lentWorld q.journal x) (relayed f x (handed f.data) G)),
-        h ∈ hashed j (start j f))
-      (fine : Sane j f → Sane (lentWorld q.journal x) (relayed f x (handed f.data) G)) :=
-    h.takes (f := relayed f x (handed f.data) G) own.1 rfl native (run_native child) (fine sane)
-      ((congrFun codeK me).trans code) ((congrFun codeK x).trans good) (by rw [clock]; exact tick) mine leaving_seat read_ sel
-      allowed.2 (fun b m => known b (asks b m)) safe child
+      (child : run (lentWorld q.journal x) (relayed f x (handed f.data) G) = some b) asks fine :=
+    have ⟨b',ran₂,rest⟩ := taken h own native sane known safe code tick go chosen word long allowed kept mine good
+      (run_native child) asks fine
+    (Option.some.inj (ran₂.symm.trans child) ▸ rest :
+      World.Calls.data b.exit = [] ∧
+      ((b.exit.success = false ∧ (G - G/64 < (C.mover.gas.lookup C.sig).getD 0 ∨ f.readOnly = true)) ∨
+        b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.heritage s x)) ∧
+          b.pending.ledger.state.logs = q.journal.ledger.state.logs ∧
+          _root_.Hence.Core.Kept me (lentWorld q.journal x) b.pending))
   cases relay with
   | short low out => exact undone (by rw [out]; rfl) (by rw [out]) (.inl (need_short low))
   | deep full fail back => exact undone fail back (.inr (.inl (depth ▸ full)))
@@ -319,8 +360,7 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
       · have no : a'.exit.success = false := by rw [exit,bad]; rfl
         refine undone no (failed no) ?_
         rcases why with low | ro
-        · rw [show (relayed f x (handed f.data) G).data = handed f.data from rfl,price] at low
-          exact .inl (need_child paid low)
+        · exact .inl (need_child paid low)
         · exact .inr (.inr (.inl ro))
       · have back : (returned q.journal x b).ledger = b.pending.ledger := by unfold returned; rw [ok]; rfl
         have seat : seatOf (returned q.journal x b) me = Spec.seated (C.upgrade.number+1) x.val := by
@@ -348,7 +388,7 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
           · rw [own.1]
             exact kept'.transient.trans (own.1 ▸ kept.transient)
         · rw [world]
-          exact logs'.trans (logs.trans (by simp))
+          exact logs'.trans logs
     · cases ok : a'.exit.success with
       | false => exact undone ok (failed ok) (.inr (.inr (.inr good)))
       | true =>
@@ -373,5 +413,86 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
           rw [seat,seated_shift x.isLt] at more
           exact Nat.lt_irrefl _ more)] at ok
         cases ok
+
+/-- An own call without an end has named code that is not the second version. Nothing else can keep it waiting. -/
+theorem _root_.Hence.Core.Succession.Checked.waits (h : C.Checked) (own : Own me f) (native : precompile me = false)
+    (sane : Sane j f) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (at_ : C.At asked me j (.first s)) (none_ : run j f = none) :
+    LocalCreate.run j f = none ∧ ∃ x : Address, Abi.input C.old.spec f.data = .method C.sig [x.val] ∧
+      C.upgrade.gate.Allows s (ctx j f) ∧ (j.ledger.code x = C.new.runtime → precompile x = true) := by
+  have ⟨code,tick,_⟩ := at_
+  rcases h.opening own native sane known safe at_ with ⟨a,_,ran,_⟩ |
+    ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,_,kept,mine⟩
+  · rw [ran] at none_; cases none_
+  have next : (Fin.ofNat (2^160) (nextWord f.data) : Address) = x := by
+    rw [word]; exact Fin.ext (Nat.mod_eq_of_lt x.isLt)
+  have full := handed_over h.fronts.real own native code go pc stack paid
+  rw [next] at full
+  have lost := full.resolve_left fun ⟨_,ran,_⟩ => by rw [ran] at none_; cases none_
+  refine ⟨lost.top,x,input,allowed,fun good => ?_⟩
+  cases native' : precompile x with
+  | true => rfl
+  | false =>
+    obtain ⟨G,child,fine,asks⟩ := lost.child
+    rw [← account_ledger (k := lentWorld q.journal x) (j := q.journal) rfl] at mine
+    obtain ⟨_,ran,_⟩ := taken h own native sane known safe code tick go chosen word long allowed kept mine good native'
+      (asks native') fine
+    rw [child] at ran; cases ran
+
+/-- The second version always answers. -/
+theorem _root_.Hence.Core.Succession.Checked.replies (h : C.Checked) (own : Own me f) (native : precompile me = false)
+    (sane : Sane j f) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    (at_ : C.At asked me j (.second x s)) : ∃ a, run j f = some a := by
+  obtain ⟨code,tick,there,native',seat,at_⟩ := at_
+  have word : seatOf j me = Spec.seated (C.upgrade.number+1) x.val := by
+    rw [← seat,← seats_word h.seatAfter at_.phase.2.1]; rfl
+  have later : C.upgrade.number < seatOf j me >>> 160 := by rw [word,seated_shift x.isLt]; exact Nat.lt_succ_self _
+  have here : seated j me = x := by unfold seated; rw [word]; exact seated_address x
+  have full := forwarded h.fronts.real own native code later
+  rw [here] at full
+  rcases full with ⟨a,ran,_⟩ | lost
+  · exact ⟨a,ran⟩
+  obtain ⟨G,child,fine,asks⟩ := lost.child
+  have mine : (lentWorld (glance j me seatSlot) x).ledger = j.ledger := rfl
+  obtain ⟨_,_,ran,_⟩ := guest (me := me) (j := lentWorld (glance j me seatSlot) x)
+    (f := relayed f x f.data G) (sel := fun _ => True) h.alone (serves_all h.next) trivial own.1 rfl native native'
+    (fine sane) (by rw [mine]; exact there) tick.2.1 (by rw [account_ledger mine]; exact at_)
+    (fun b m => known b (asks native' b m)) (by rw [placed_bits h.after,placed_bits h.before]; exact safe)
+  rw [child] at ran; cases ran
+
+/-- All that has to be shown about the frames of the contract. -/
+theorem _root_.Hence.Core.Succession.Checked.staged (h : C.Checked) (safe : ¬ Collides H C.old.layout.fieldBits asked) :
+    Staged me asked (C.At asked me) (C.Later me) (C.Does asked) where
+  refl := fun _ s => by
+    cases s with
+    | first => exact .first (.refl _ _)
+    | second => exact .second (.refl _ _)
+    | astray => exact .astray _
+  trans := fun a b => by
+    cases a with
+    | first m => cases b with
+      | first n => exact .first (m.trans n)
+      | upgrade n r w t => exact .upgrade (m.trans n) r w t
+      | leave n r w => exact .leave (m.trans n) r w
+    | upgrade m r w t => cases b with | second n => exact .upgrade m r w (t.trans n)
+    | second m => cases b with | second n => exact .second (m.trans n)
+    | leave m r w => cases b with | astray => exact .leave m r w
+    | astray => exact b
+  rests := h.rests
+  solid := fun {j s} at_ => by
+    have code : j.ledger.code me = C.code := by
+      cases s with
+      | first | second | astray => exact at_.1
+    rw [code]; exact h.solid
+  frame := fun {j f a s} own sane known ran at_ => by
+    cases s with
+    | first s => exact h.first own sane known safe ran at_
+    | second x s => exact h.second own sane known safe ran at_
+    | astray x =>
+      refine ⟨.astray x,?_,.astray x,.astray x⟩
+      have codes := run_code ran
+      unfold Succession.At at at_ ⊢
+      rw [codes]
+      exact at_
 
 end Hence.Core.Sound

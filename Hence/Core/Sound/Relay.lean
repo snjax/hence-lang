@@ -46,6 +46,14 @@ inductive Relay (j K : State) (f : Frame) (x : Address) (args : Bytes) (before :
       (low : G/64 + b.gasLeft < after (data b.exit).length)
       (exit : a.exit = .exception) (back : a.pending = j)
 
+/-- The other code leaves the supported machine, and the frame waits for ever. -/
+structure Lost (j K : State) (f : Frame) (x : Address) (args : Bytes) : Prop where
+  run : run j f = none
+  top : LocalCreate.run j f = none
+  child : ∃ G, Execution.run (lentWorld K x) (relayed f x args G) = none ∧
+    (Sane j f → Sane (lentWorld K x) (relayed f x args G)) ∧ (precompile x = false →
+      ∀ h ∈ Storage.hashed (lentWorld K x) (start (lentWorld K x) (relayed f x args G)), h ∈ Storage.hashed j (start j f))
+
 /-- What is known about the instructions behind the call. -/
 def Closes (R : Bytes) (me : Address) (pc : Nat) (st : List Nat) (after : Nat → Nat)
     (verdict : Bool → State → Bytes → Exit) (world : State → State) : Prop :=
@@ -78,6 +86,21 @@ theorem Steps.fit {p q : Process} (a : Steps p q) (fit : Fit p) : Fit q := by
   | refl => exact fit
   | next act _ ih => exact ih (fit.next act)
 
+/-- A frame whose call never returns does not return either, also as the outer frame. -/
+theorem Steps.stalled {p q : Process} {t : Call} (a : Steps p q) (act : step q = .enter t)
+    (none_ : Execution.run t.entry t.child = none) {n : Nat} (low : p.env.gas < n) : (stalled n p).isSome := by
+  induction a generalizing n with
+  | refl =>
+    cases n with
+    | zero => omega
+    | succ n => rw [Core.stalled,step_known (by rw [act]; nofun),act]; dsimp only; rw [none_]; rfl
+  | next here _ ih =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      rw [Core.stalled,step_known (by rw [here]; nofun),here]
+      exact ih act (by have := World.Execution.next_lt here; omega)
+
 /-- The frame arrives at the call with the arguments in memory. -/
 theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {verdict : Bool → State → Bytes → Exit}
     {world : State → State} {g pc w len : Nat} {st : List Nat} {m : Bytes} (native : precompile f.codeAt = false)
@@ -87,7 +110,7 @@ theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {v
     (no : ∀ J D, (verdict false J D).success = false) :
     let x : Address := Fin.ofNat (2^160) w
     (∃ a, run j f = some a ∧ Relay j K f x (EVM.slice m 0 len) before after verdict world a) ∨
-      (run j f = none ∧ ∃ G, run (lentWorld K x) (relayed f x (EVM.slice m 0 len) G) = none) := by
+      Lost j K f x (EVM.slice m 0 len) := by
   intro x
   have opened : run j f = eval j (start j f) := by unfold run; exact ite_eq_right (by simp [native])
   have dead (h : ∃ r, Steps (start j f) r ∧ step r = .halt .exception 0) :
@@ -127,7 +150,15 @@ theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {v
       cases ran : run (lentWorld K x) (relayed f x (EVM.slice m 0 len) G) with
       | none =>
         rw [ran] at start_
-        exact .inr ⟨opened.trans start_,G,ran⟩
+        refine .inr ⟨opened.trans start_,?_,G,ran,fun s => ?_,fun other => ?_⟩
+        · rw [LocalCreate.run,ite_eq_right (by simp [native])]
+          exact stalled_none (steps.stalled act (by rw [entry,mine]; exact ran) (Nat.lt_succ_self _))
+        · have := (steps.fit s.start).enter act
+          rwa [entry,mine] at this
+        · have cheap := World.Execution.child_gas came
+          have below := Storage.hashed_child (entry := j) act (by rw [mine]; exact other) cheap
+          rw [entry,mine] at below
+          exact fun h m => steps.asks h (below h m)
       | some b =>
         rw [ran] at start_
         have kept := resume_code act (a := b) (by rw [entry,mine]; exact ran)
@@ -176,7 +207,7 @@ theorem forwarded (F : Fronted R n) (own : Own me f) (native : precompile me = f
     let before := moving f.data.length + 2156
     let after := fun k => moving k + 32
     (∃ a, run j f = some a ∧ Relay j K f (seated j me) f.data before after passed id a) ∨
-      (run j f = none ∧ ∃ G, run (lentWorld K (seated j me)) (relayed f (seated j me) f.data G) = none) := by
+      Lost j K f (seated j me) f.data := by
   intro K before after
   obtain ⟨owner,here⟩ := own
   have code' : j.ledger.code f.codeAt = R := by rw [here]; exact code
@@ -204,7 +235,7 @@ theorem handed_over (F : Fronted R n) (own : Own me f) (native : precompile me =
     let after := fun k => moving k + 2160
     (∃ a, run j f = some a ∧ Relay j q.journal f x (handed f.data) (cost + 39) after (settled n me)
         (glance · me seatSlot) a) ∨
-      (run j f = none ∧ ∃ G, run (lentWorld q.journal x) (relayed f x (handed f.data) G) = none) := by
+      Lost j q.journal f x (handed f.data) := by
   intro x after
   obtain ⟨owner,here⟩ := own
   have code' : j.ledger.code f.codeAt = R := by rw [here]; exact code

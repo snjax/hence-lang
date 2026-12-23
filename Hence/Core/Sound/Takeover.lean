@@ -96,7 +96,7 @@ theorem at_of_ready {P : Package} [H : Hash] {asked : List Bytes} {me : Address}
     (free : P.guard = none) (r : P.Ready asked me J s) : P.At asked (account me J) (.idle s) :=
   ⟨r.code,r.words,r.brief,by unfold Package.lock; rw [free],r.stands,r.valid⟩
 
-variable [H : Hash] {C : Succession} {asked : List Bytes} {me x : Address} {J : State} {f : Frame} {b : Outcome}
+variable [H : Hash] {C : Succession} {asked : List Bytes} {me x : Address} {J : State} {f : Frame}
   {s₁ : Spec.State}
 
 /-- What the second version does when the first one hands over to it. It can only lack gas, or be forbidden to write. -/
@@ -106,9 +106,8 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     (at_ : C.old.At asked (account me (install me C.old.runtime J)) (.idle s₁))
     (turn : s₁ Spec.seat [] = Spec.seated C.upgrade.number x.val)
     (input : Abi.input C.mover.spec f.data = .method C.sig [x.val]) (sel : Selects f.data C.sig) (gift : f.value = 0)
-    (known : ∀ b ∈ hashed J (start J f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
-    (ran : run J f = some b) :
-    World.Calls.data b.exit = [] ∧
+    (known : ∀ b ∈ hashed J (start J f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked) :
+    ∃ b, run J f = some b ∧ World.Calls.data b.exit = [] ∧
       ((b.exit.success = false ∧ (f.gas < C.mover.claim f.data ∨ f.readOnly = true)) ∨
         b.exit.success = true ∧ C.new.At asked (account me (install me C.new.runtime b.pending)) (.idle (C.upgrade.state s₁)) ∧
           b.pending.ledger.state.logs = J.ledger.state.logs ∧ _root_.Hence.Core.Kept me J b.pending) := by
@@ -133,10 +132,10 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     simp only [Package.alone,Bool.and_eq_true] at this ⊢
     rw [h.same,h.unlocked]
     exact ⟨⟨this.1.1,rfl⟩,this.2⟩
-  obtain ⟨b',t,ran',_,_,meets,ready⟩ := guest (sel := fun d => Selects d (C.upgrade.mover C.keep).canonical) closed
+  obtain ⟨b,t,ran,_,_,meets,ready⟩ := guest (sel := fun d => Selects d (C.upgrade.mover C.keep).canonical) closed
     (serves_one h.single) (by rw [h.name]; exact sel) own at_x native native'
     sane (by rw [h.same]; exact code) tick.2.2 there known (by rw [placed_bits h.before]; exact safe)
-  obtain rfl : b' = b := Option.some.inj (ran'.symm.trans ran)
+  refine ⟨b,ran,?_⟩
   have meets := meets_real (f := {f with codeAt := me}) own mine ((congrFun (run_code ran) me).trans mine) meets
   have flow := Spec.Upgrade.move_flow O (s := s₂) (c := ctx J {f with codeAt := me}) x.isLt gift (by
     rw [← same _ O.held,turn]
