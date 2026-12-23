@@ -6,6 +6,7 @@ certificate is computed here. This shows that the premises of
 namespace Hence.Core.Sound.Closed
 open Hence.Core Exec
 open EVM (Hash)
+open Hence.Core.Storage
 
 def spec : Core.Spec := {name := "Closed", creation := {name := "constructor", payable := true, body := .stop}}
 
@@ -65,8 +66,16 @@ theorem kept : Spec.commit spec true .empty [] = .ok .empty := by
   rw [show Spec.State.empty.update [] = .empty from rfl,ite_eq_right (not_not_intro typed)]
   exact ite_eq_left ⟨fun _ _ => rfl,⟨typed,fun _ h => absurd h List.not_mem_nil⟩,.inl rfl⟩
 
+theorem creates (c : Spec.Ctx) : spec.create c [] = .done ⟨.empty,[],[]⟩ := by
+  unfold Core.Spec.create Spec.Method.flow
+  rw [ite_eq_right (by decide),ite_eq_right (fun h => absurd h.2 (by decide))]
+  change Spec.finish spec true [] [] {state := .empty, env := []} = _
+  unfold Spec.finish
+  rw [ite_eq_right (by decide),kept]
+
 /-- Any sender, any value and any world. -/
 theorem build : package.Built init 617 where
+  size := by decide
   deposit := by decide
   explored := by
     refine ⟨20,((exec (Code.ofBytes init) 20 {}).toOption.getD []),rfl,?_⟩
@@ -88,13 +97,91 @@ theorem build : package.Built init 617 where
         simp only [Spec.accepts,Spec.flat,package,spec,Bool.and_eq_true,beq_iff_eq] at this
         exact List.length_eq_zero_iff.mp this.1.symm
       rw [none_]
-      unfold Core.Spec.create Spec.Method.flow
-      rw [ite_eq_right (by decide),ite_eq_right (fun h => absurd h.2 (by decide))]
-      change Spec.finish spec true [] [] {state := .empty, env := []} = _
-      unfold Spec.finish
-      rw [ite_eq_right (by decide),kept]
+      exact creates _
 
-theorem guarantee : package.Guarantee init 617 :=
-  Package.Certificate.guarantee ⟨run,build.constructor⟩
+theorem certificate : package.Certificate init 617 := ⟨run,build.constructor,by decide,by decide⟩
+
+theorem guarantee : package.Guarantee init 617 := certificate.guarantee
+
+/-! ### What cannot be certified
+
+The specification permits every creation, so an initcode that never succeeds
+has no certificate, whatever gas bound it claims. -/
+
+/-- A plain order with the gas of a block. -/
+def order : Order where
+  world := {ledger := {state := {}}}
+  sender := 1
+  me := 2^159
+  gas := 30000000
+
+theorem lawful : order.Lawful where
+  code := rfl
+  nonce := rfl
+  storage := rfl
+  transient := rfl
+  native := by decide
+  funds := Nat.zero_le _
+  ether := by
+    have none_ : ∀ n, total (held fun _ => 0) n = 0 := by
+      intro n
+      induction n with
+      | zero => rfl
+      | succ n ih => rw [total,ih]; unfold held; split <;> rfl
+    unfold supply
+    change total (held fun _ => 0) _ < _
+    rw [none_]; exact Nat.two_pow_pos 256
+  gas := by decide
+
+/-- A certified creation succeeds here. -/
+theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate code need)
+    (same : P.spec = spec) (block : P.block = 30000000)
+    (quiet : (birthGame order code).asked Hash.keccak = []) :
+    ∃ j, birth order code = some (.created j) := by
+  have args : Spec.accepts P.spec.creation.inputs order.args = true := by rw [same]; decide
+  have whole : P.initcode code order = code := by
+    unfold Package.initcode
+    rw [same]
+    exact List.append_nil _
+  obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful args
+    (by rw [whole,quiet]; exact fun _ m => m) (fun ⟨_,m,_⟩ => absurd m List.not_mem_nil)
+  have ends := begins.decided (cert.affordable.enough args rfl (by rw [block]; decide))
+  unfold Package.Settles at ends
+  dsimp only at ends
+  rw [same] at ends
+  rw [show order.args = [] from rfl,creates] at ends
+  obtain ⟨j,rfl,_⟩ := ends
+  exact ⟨j,by rw [←whole]; exact done⟩
+
+/-- PUSH0 PUSH0 REVERT as initcode. -/
+theorem no_revert (need : Nat) : ¬ package.Certificate [0x5f,0x5f,0xfd] need := fun cert => by
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl
+  have : birth order [0x5f,0x5f,0xfd] = some (.failed []) := rfl
+  rw [this] at h
+  cases h
+
+/-- INVALID as initcode. -/
+theorem no_invalid (need : Nat) : ¬ package.Certificate [0xfe] need := fun cert => by
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl
+  have : birth order [0xfe] = some .exhausted := rfl
+  rw [this] at h
+  cases h
+
+/-- A gas bound that no block can pay. -/
+theorem no_claim (need block : Nat) :
+    ¬ Package.Certificate {package with idle := 2^255, block} init need := fun cert => by
+  have limit := cert.affordable.block
+  have idle := cert.affordable.idle
+  change block ≤ 2^32 at limit
+  change 21000 + 2^255 ≤ block at idle
+  omega
+
+theorem no_creation_claim (block : Nat) :
+    ¬ Package.Certificate {package with block} init (2^255) := fun cert => by
+  have limit := cert.affordable.block
+  have creation := cert.affordable.creation
+  change block ≤ 2^32 at limit
+  change _ + 2^255 ≤ block at creation
+  omega
 
 end Hence.Core.Sound.Closed

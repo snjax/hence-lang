@@ -91,10 +91,12 @@ variable (P : Package) (init : Bytes)
 /-- The creation transaction carries the encoded constructor arguments. -/
 def initcode (o : Order) : Bytes := init ++ Abi.encode P.spec.creation.inputs o.args
 
-/-- What a creation may do. There is no other way to fail than those listed. -/
+/-- What a creation may do. There is no other way to fail than those listed.
+    In particular too little gas is the only excuse for `invalid` and
+    `exhausted`, see `Begins.decided`. -/
 inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth → Prop
-  /-- The transaction is malformed and never starts. -/
-  | invalid (why : 49152 < (P.initcode init o).length ∨ o.gas < o.intrinsic (P.initcode init o)) :
+  /-- The gas does not pay for the transaction itself. -/
+  | invalid (low : o.gas < o.intrinsic (P.initcode init o)) :
       Begins asked need o .invalid
   | short (low : o.gas < o.intrinsic (P.initcode init o) + need) : Begins asked need o .exhausted
   | failed (why : Spec.Failure)
@@ -116,10 +118,52 @@ structure Constructor (need : Nat) : Prop where
     ¬ Collides H P.layout.fieldBits asked →
     ∃ b, birth o (P.initcode init o) = some b ∧ P.Begins init asked need o b
 
+/-- The most a creation transaction without access list pays before the
+    initcode runs. No byte costs more than 16. -/
+def creationPrice : Nat :=
+  let n := init.length + 32 * Abi.words P.spec.creation.inputs
+  21000 + 32000 + 2 * EVM.words n + 16 * n
+
+/-- The same for a call of a method with exactly its arguments. -/
+def callPrice (m : Spec.Method) : Nat := 21000 + 16 * (4 + 32 * Abi.words m.inputs)
+
+/-- No chain has larger blocks. This keeps `Package.block` from being set to
+    a number that makes every bound pass. -/
+def ceiling : Nat := 2^32
+
+/-- Every operation fits a block. Without this a contract could be certified
+    that nobody can ever use. -/
+structure Affordable (need : Nat) : Prop where
+  block : P.block ≤ ceiling
+  creation : P.creationPrice init + need ≤ P.block
+  methods : ∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block
+  idle : 21000 + P.idle ≤ P.block
+
+instance (need : Nat) : Decidable (P.Affordable init need) :=
+  decidable_of_iff (P.block ≤ ceiling ∧ P.creationPrice init + need ≤ P.block ∧
+    (∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block) ∧
+    21000 + P.idle ≤ P.block) ⟨fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩,fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩⟩
+
 /-- Everything that is computed for one package. -/
 structure Certificate (need : Nat) : Prop where
   runtime : P.Runtime
   creation : P.Constructor init need
+  affordable : P.Affordable init need
+  /-- The ABI model covers every type in use, and no two methods share a
+      selector. Otherwise the second one could never be called. -/
+  wire : Abi.static P.spec = true
+
+/-- With enough gas the specification alone decides how a creation ends. In
+    the case `call` every answer of the other contract leads to the failure. A
+    constructor that needs an answer to succeed is not certified yet. -/
+def Settles [Hash] (asked : List Bytes) (o : Order) (b : Birth) : Prop :=
+  let c := P.initcode init o
+  match P.spec.create (ctx (o.entry c) (o.frame c)) o.args with
+  | .done r => ∃ j, b = .created j ∧ P.Ready asked o.me j r.state ∧
+      j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val)
+  | .fail why => b = .failed (Abi.failure P.spec why)
+  | .call q w k => ∃ why, (Spec.Flow.call q w k).Fails why ∧ b = .failed (Abi.failure P.spec why)
+  | .stuck => False
 
 /-- A creation in any world and any lawful history after it follow the
     specification. `asked` contains everything the chain hashes on the way. -/
@@ -127,6 +171,7 @@ def Conforms [H : Hash] (need : Nat) (o : Order) (txs : List Transaction) : Prop
   o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true →
     ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.fieldBits asked ∧
       P.Begins init asked need o b ∧
+      (o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
       ∀ j, b = .created j → Core.Lawful o.me txs j →
         (∀ p ∈ hashedRuns Transaction.turn txs j, p ∈ asked) ∧
         ∀ s, P.Ready asked o.me j s → P.Explains asked o.me txs s
@@ -254,6 +299,32 @@ theorem Package.Runtime.explains (cert : P.Runtime) (native : World.Calls.precom
       refine ⟨t,answers,ih answers.ready (later a ran) fun b m => known b (List.mem_append_right _ ?_)⟩
       rw [Transaction.turn,runGame_eval,ran]; exact m
 
+omit H in
+theorem Package.Begins.decided [H : Hash] {init : Bytes} {need : Nat} {o : Order} {b : Birth}
+    (h : P.Begins init asked need o b) (enough : o.intrinsic (P.initcode init o) + need ≤ o.gas) :
+    P.Settles init asked o b := by
+  unfold Package.Settles
+  cases h with
+  | invalid low => omega
+  | short low => omega
+  | failed why flow =>
+    obtain ⟨n,g,e,fails⟩ := flow
+    rw [List.take_nil,Exec.after_nil] at e
+    cases e
+    dsimp only
+    split
+    next eq => rw [eq] at fails; cases fails
+    next eq => rw [eq] at fails; cases fails; rfl
+    next eq => rw [eq] at fails; exact ⟨why,fails,rfl⟩
+    next eq => rw [eq] at fails; cases fails
+  | done j r flow logs ready =>
+    obtain ⟨g,e,done⟩ := flow
+    rw [Exec.after_nil] at e
+    cases e
+    dsimp only
+    rw [done]
+    exact ⟨j,rfl,ready,logs⟩
+
 /-- Without a collision there is no exception, whatever the hash is. -/
 theorem Package.Certificate.conforms {init : Bytes} {need : Nat} (cert : P.Certificate init need)
     (o : Order) (txs : List Transaction)
@@ -263,11 +334,77 @@ theorem Package.Certificate.conforms {init : Bytes} {need : Nat} (cert : P.Certi
     (safe : ¬ Collides H P.layout.fieldBits asked) : P.Conforms init need o txs := by
   intro ok args
   obtain ⟨b,done,begins⟩ := cert.creation.creates ok args made safe
-  refine ⟨asked,b,done,safe,begins,fun j e lawful => ?_⟩
+  refine ⟨asked,b,done,safe,begins,begins.decided,fun j e lawful => ?_⟩
   subst e
   exact ⟨called j done,fun s ready => cert.runtime.explains ok.native safe txs ready lawful (called j done)⟩
 
 end
+
+/-! ### Gas -/
+
+/-- The bound of every input fits a block. -/
+theorem Package.Affordable.claim {init : Bytes} {need : Nat} (h : P.Affordable init need)
+    (data : Bytes) : 21000 + P.claim data ≤ P.block := by
+  unfold Package.claim Abi.target
+  split
+  next m eq =>
+    split at eq
+    · contradiction
+    · have := h.methods m (List.mem_of_find?_eq_some eq)
+      unfold Package.callPrice at this
+      omega
+  next => exact h.idle
+
+private theorem encoded (ss : List Spec.Slot) (vs : List Nat) (same : ss.length = vs.length) :
+    ((ss.zip vs).flatMap fun (s,v) => EVM.write (32 * Abi.Wire.words s.wire) v).length =
+      32 * (ss.map fun s => Abi.Wire.words s.wire).sum := by
+  induction ss generalizing vs with
+  | nil => rfl
+  | cons s ss ih =>
+    cases vs with
+    | nil => cases same
+    | cons v vs =>
+      simp only [List.zip_cons_cons,List.flatMap_cons,List.length_append,EVM.write_length,
+        List.map_cons,List.sum_cons,ih vs (Nat.succ.inj same)]
+      omega
+
+theorem Package.initcode_length {init : Bytes} {o : Order}
+    (args : Spec.accepts P.spec.creation.inputs o.args = true) :
+    (P.initcode init o).length = init.length + 32 * Abi.words P.spec.creation.inputs := by
+  unfold Spec.accepts at args
+  rw [Bool.and_eq_true,beq_iff_eq] at args
+  rw [Package.initcode,List.length_append,Abi.encode,encoded _ _ args.1]
+  rfl
+
+private theorem base_le (c : Bytes) :
+    EVM.Deployment.base c ≤ 21000 + 32000 + 2 * EVM.words c.length + 16 * c.length := by
+  have each : ∀ (n : Nat), c.foldl (fun acc b => acc + if b = 0 then 4 else 16) n ≤
+      n + 16 * c.length := by
+    induction c with
+    | nil => intro n; exact Nat.le_refl _
+    | cons b c ih =>
+      intro n
+      refine Nat.le_trans (ih _) ?_
+      rw [List.length_cons]
+      dsimp only
+      split <;> omega
+  have := each 0
+  unfold EVM.Deployment.base
+  omega
+
+/-- The gas of a block always pays for the creation. -/
+theorem Package.Affordable.enough {init : Bytes} {need : Nat} (h : P.Affordable init need)
+    {o : Order} (args : Spec.accepts P.spec.creation.inputs o.args = true) (plain : o.access = [])
+    (gas : P.block ≤ o.gas) : o.intrinsic (P.initcode init o) + need ≤ o.gas := by
+  have price := base_le (P.initcode init o)
+  have fits := h.creation
+  rw [Package.initcode_length args] at price
+  unfold Order.intrinsic
+  rw [plain]
+  change EVM.Deployment.base _ + 0 + need ≤ _
+  unfold Package.creationPrice at fits
+  dsimp only at fits
+  omega
 
 /-! ### The adversary -/
 
@@ -331,6 +468,10 @@ end Adversary
 
 /-- The meaning of a certificate. Nothing here depends on how it was found. -/
 structure Package.Guarantee (P : Package) (init : Bytes) (need : Nat) : Prop where
+  /-- Every bound of the statement fits a block. -/
+  affordable : P.Affordable init need
+  /-- No two methods share a selector. -/
+  wire : Abi.static P.spec = true
   /-- For every hash function, a creation and a history in which no two
       hashed inputs collide follow the specification. -/
   exact : ∀ [H : Hash] (asked : List Bytes) (o : Order) (txs : List Transaction),
@@ -351,6 +492,8 @@ structure Package.Guarantee (P : Package) (init : Bytes) (need : Nat) : Prop whe
 /-- The one theorem behind every certificate. -/
 theorem Package.Certificate.guarantee {init : Bytes} {need : Nat} (cert : P.Certificate init need) :
     P.Guarantee init need where
+  affordable := cert.affordable
+  wire := cert.wire
   exact _ o txs made called safe := cert.conforms o txs made called safe
   likely A offline gas less cheap domain nodup cover H := by
     have := launch_sound P.layout Transaction.turn (A.launch P init) Adversary.after
