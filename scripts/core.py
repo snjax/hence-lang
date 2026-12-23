@@ -312,9 +312,10 @@ def check(main, others, limit, first, alone=False):
             failures.append(data)
     if found:
         raise opened([r | {"contract": None} for r in found] if alone else found, main.hints)
-    refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
-    if refusal:
-        raise Rejected("source", refusal)
+    for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
+        refusal = next((x for x in failures if x.startswith(start)), None)
+        if refusal:
+            raise Rejected(reason, refusal)
     if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
