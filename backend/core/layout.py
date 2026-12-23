@@ -29,6 +29,7 @@ class Place:
     keys: tuple
     fields: tuple
     transient: bool = False
+    stride: int = 1 << 162  # distance between the banks of a direct record
     joined: bool = False    # the tag occupies the 12 bytes above a first key of 160 bits
 
     def field(self, name):
@@ -40,7 +41,7 @@ class Place:
         if self.kind == "scalar":
             return self.base + f.offset
         if self.kind == "direct":
-            return self.base + STRIDE*f.offset + keys[0]
+            return self.base + self.stride*f.offset + keys[0]
         return (FORCED | hash_words(*self.preimage(keys))) ^ f.offset
 
     def preimage(self, keys):
@@ -53,12 +54,15 @@ class Place:
         if self.kind == "scalar":
             return d | {"slot": self.base}
         if self.kind == "direct":
-            return d | {"base": hex(self.base), "stride": hex(STRIDE), "keyBits": scalar_bits(self.keys[0])}
+            return d | {"base": hex(self.base), "stride": hex(self.stride), "keyBits": scalar_bits(self.keys[0])}
         return d | {"tag": self.base, "keys": list(self.keys), "tagBytes": 12 if self.joined else 32,
                     "widths": [20 if self.joined and i == 0 else 32 for i in range(len(self.keys))]}
 
 
 STRIDE = 1 << 162   # consecutive banks keep bit 161 clear
+
+
+SMALL = 16          # key bits of a bank that lives among the scalars
 
 
 def narrow(type):
@@ -75,6 +79,9 @@ def pack(fields, enabled):
             used.append(0)
         out.append(Field(name, at, used[at], bits))
         used[at] += bits
+    # A field that has a word for itself owns all of it.
+    alone = [sum(f.offset == i for f in out) == 1 for i in range(len(used))]
+    out = [Field(f.name, f.offset, 0, 256) if alone[f.offset] else f for f in out]
     if len(used) > WINDOW:
         raise IRError("record has too many fields")
     return tuple(out), len(used)
@@ -87,7 +94,9 @@ def allocate(families, weights=None, packing=True):
     for transient in (False, True):
         group = [f for f in families if f.transient == transient]
         group.sort(key=lambda f: -weights.get(f.name, 0))
-        direct = [f for f in group if len(f.keys) == 1 and narrow(f.keys[0])]
+        single = [f for f in group if len(f.keys) == 1 and narrow(f.keys[0])]
+        small = [f for f in single if scalar_bits(f.keys[0]) <= SMALL]
+        direct = [f for f in single if f not in small]
         bank = 0
         for f in direct:
             fields, words = pack(f.fields, packing)
@@ -100,13 +109,20 @@ def allocate(families, weights=None, packing=True):
                 fields, words = pack(f.fields, packing)
                 places[f.name] = Place(f.name, "scalar", slot, (), fields, transient)
                 slot += words
+        # An enumeration key adds to a short bank among the scalars.
+        for f in small:
+            fields, words = pack(f.fields, packing)
+            size = 1 << scalar_bits(f.keys[0])
+            slot = (slot+size-1)//size*size     # a key is combined with its bank by OR
+            places[f.name] = Place(f.name, "direct", slot, f.keys, fields, transient, size)
+            slot += size*words
         tag = 0
         hashed = [f for f in group if f.name not in places]
         # The tag width is one choice for all hashed families.
         joined = all(narrow(f.keys[0]) for f in hashed)
         for f in hashed:
             fields, _ = pack(f.fields, packing)
-            places[f.name] = Place(f.name, "hashed", tag, f.keys, fields, transient, joined)
+            places[f.name] = Place(f.name, "hashed", tag, f.keys, fields, transient, joined=joined)
             tag += 1
     check(places.values())
     return places
@@ -128,8 +144,10 @@ def check(places):
                 tags.add(p.base)
             else:
                 size = 1 if p.kind == "scalar" else 1 << scalar_bits(p.keys[0])
-                step = 1 if p.kind == "scalar" else STRIDE
+                step = 1 if p.kind == "scalar" else p.stride
                 spans += [(p.base+step*o, p.base+step*o+size) for o in offsets]
+                if any((p.base+step*o) % size for o in offsets):
+                    raise IRError(f"the bank of {p.name} is not aligned")
         spans.sort()
         for (a, b), (c, _) in zip(spans, spans[1:]):
             if c < b:

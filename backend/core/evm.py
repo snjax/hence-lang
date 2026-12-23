@@ -149,6 +149,24 @@ def assemble(items):
     return bytes(out), labels
 
 
+def effect(code, depth):
+    """Stack depth after straight-line code, or None on underflow."""
+    for _, name, _ in disassemble(code):
+        if name.startswith("push"):
+            depth += 1
+        elif name.startswith(("dup", "swap")):
+            n = int(name[3:] if name[0] == "d" else name[4:]) + (name[0] == "s")
+            if depth < n:
+                return None
+            depth += name[0] == "d"
+        else:
+            _, needs, gives, _ = OPS[name]
+            if depth < needs:
+                return None
+            depth += gives-needs
+    return depth
+
+
 def disassemble(code):
     pc = 0
     while pc < len(code):

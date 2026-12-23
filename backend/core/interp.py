@@ -258,8 +258,8 @@ class Frame:
                 if self.static:
                     raise Halt(False)
                 e = self.p.events[n.attrs["event"]]
-                topics = [e.topic] + [x for x, i in zip(a, e.indexed) if i]
-                w.logs.append((self.me, tuple(topics), encode(*(x for x, i in zip(a, e.indexed) if not i))))
+                topics = [e.topic] + [x for x, i in zip(a, e.flags) if i]
+                w.logs.append((self.me, tuple(topics), encode(*(x for x, i in zip(a, e.flags) if not i))))
                 return []
             case "return":
                 raise Halt(True, encode(*a))

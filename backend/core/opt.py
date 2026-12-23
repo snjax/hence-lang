@@ -4,7 +4,7 @@ from dataclasses import replace
 from .evm import MAX, WORD
 from .interp import arithmetic
 from .ir import ENDS, ENV, PURE, IRError, Node
-from .layout import FORCED, STRIDE
+from .layout import FORCED
 
 COMMUTES = {"add", "mul", "and", "or", "xor", "eq", "ne", "mulhi"}
 LOADS, STORES = ("sload", "tload", "load"), ("sstore", "tstore", "store")
@@ -164,6 +164,11 @@ def fold(op, a, defs):
 FLAGS = {"lt", "gt", "le", "ge", "eq", "ne", "iszero", "slt", "sgt"}
 
 
+def falls(n):
+    """Whether control continues after this node."""
+    return n.op != "if" or any(b[-1].op == "yield" for b in n.blocks)
+
+
 def conflicts(node):
     """Storage families written somewhere in a subtree, or None for all of them."""
     out = set()
@@ -236,8 +241,8 @@ class Simplify:
                 out.append(replace(n, args=args))
             elif n.op == "if":
                 self.conditional(n, args, seen, avail, out)
-                if out and out[-1].op in ENDS:
-                    break
+                if out and (out[-1].op in ENDS or not falls(out[-1])):
+                    break       # the rest is unreachable
             elif n.op == "loop":
                 written = conflicts(n)
                 self.kill(avail, written)
@@ -281,11 +286,10 @@ class Simplify:
             return
         states = [dict(avail), dict(avail)]
         blocks = [self.block(b, dict(seen), s) for b, s in zip(n.blocks, states)]
-        falls = [s for b, s in zip(blocks, states) if b[-1].op == "yield" or (
-            b[-1].op in ("if", "loop"))]
+        ends = [s for b, s in zip(blocks, states) if b[-1].op == "yield"]
         avail.clear()
-        if falls:
-            avail.update({k: v for k, v in falls[0].items() if all(s.get(k) == v for s in falls)})
+        if ends:
+            avail.update({k: v for k, v in ends[0].items() if all(s.get(k) == v for s in ends)})
             local = {o for b in blocks for x in b for o in x.out}
             for k in [k for k, v in avail.items() if v in local or any(a in local for a in k[2])]:
                 del avail[k]
@@ -372,7 +376,7 @@ def lower(nodes, places, names):
             if p.kind == "scalar":
                 slot = p.base + f.offset
             elif p.kind == "direct":
-                base = p.base + STRIDE*f.offset
+                base = p.base + p.stride*f.offset
                 slot = op("or", keys[0], base) if base else keys[0]
             else:
                 if p.joined:
