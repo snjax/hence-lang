@@ -2,8 +2,9 @@
 
 The scheduler works with one price for a byte of code. That is only a guide: it
 sees average paths, while a claim is about the worst one, and a higher price can
-even give longer code. So every routine is compiled at several prices. Linking
-takes little time, so many combinations can be measured as whole contracts.
+even give longer code. So every routine, a method or a shared function, is
+compiled at several prices and gets the form that pays for itself. Linking takes
+little time, so the combinations are measured as whole contracts.
 
 The target is the sum of all claims and the cost of the code, spread over the
 expected calls. The result for fewer calls is always a candidate, and no other
@@ -44,29 +45,39 @@ def routines(build):
 def ladder(build):
     """The best contract and its claims for each rung up to the expected calls. None if no form can be deployed."""
     methods, shares = routines(build)
-    sizes = {m: [size(r) for r in rs] for m, rs in methods.items()}
-    weights = build.options.weights
-    linked = {}
+    parts = {(kind, name): rs for kind, group in (("method", methods), ("share", shares)) for name, rs in group.items()}
+    sizes = {p: [size(r) for r in rs] for p, rs in parts.items()}
+    weight = lambda m: build.options.weights.get(m, 1)
+    forms, linked = range(len(PRICES)), {}
+    build.shortest = float("inf")
 
-    def link(pick, share, runs):
-        """A whole contract: the form of each method, the form of all shared functions and the price for shared tails."""
-        key = tuple(pick[m] for m in methods), share, runs
+    def link(pick, runs):
+        """The contract with these forms and its claims. `runs` sets the price for tails that routines share."""
+        key = tuple(pick.values()), runs
         if key not in linked:
-            out = build.link({m: rs[pick[m]] for m, rs in methods.items()}, {f: rs[share] for f, rs in shares.items()},
-                             replace(build.options, runs=runs).weight)
-            rows = {r["signature"]: r["gas"]["max"] for r in out.hints["methods"]}
+            out = build.link({m: rs[pick["method", m]] for m, rs in methods.items()},
+                             {f: rs[pick["share", f]] for f, rs in shares.items()}, replace(build.options, runs=runs).weight)
+            claims = {r["signature"]: r["gas"]["max"] for r in out.hints["methods"]}
             if "receive" in out.hints:
-                rows["receive"] = out.hints["receive"]["gas"]["max"]
-            linked[key] = out, rows
+                claims["receive"] = out.hints["receive"]["gas"]["max"]
+            build.shortest = min(build.shortest, len(out.runtime))
+            linked[key] = out, claims
         return linked[key]
 
-    forms = range(len(PRICES))
-    whole = {(k, s): link(dict.fromkeys(methods, k), s, PRICES[s]) for k in forms for s in (forms if shares else (k,))}
-    best, build.shortest = None, min(len(out.runtime) for out, _ in whole.values())
+    whole = [link(dict.fromkeys(parts, k), PRICES[k]) for k in forms]
+    # What another form of one part alone changes. The sum of such changes is an estimate, the link then measures.
+    base = dict.fromkeys(parts, 1)
+    start = link(base, PRICES[1])[1]
+    known = [m for m, c in start.items() if c is not None]
+    change = lambda claims: {m: claims[m]-start[m] for m in known if claims[m] is not None}
+    alone = [change(link(base | {p: k for p in parts if p[0] == "method"}, PRICES[1])[1]) for k in forms]
+    gain = {p: [change(link(base | {p: k}, PRICES[1])[1]) if p[0] == "share" else {p[1]: alone[k].get(p[1], 0)}
+                for k in forms] for p in parts}
+    best = None
     for runs in [n for n in RUNGS if n <= max(build.options.runs, RUNGS[0])]:
         def target(x):
             out, claims = x
-            return sum(weights.get(m, 1)*c for m, c in claims.items() if c is not None) + BYTE*len(out.runtime)/runs
+            return sum(weight(m)*c for m, c in claims.items() if c is not None) + BYTE*len(out.runtime)/runs
         found = [best] if best else []
 
         def consider(xs):
@@ -75,17 +86,14 @@ def ladder(build):
             found.extend(x for x in fits if best is None or all(
                 c is None or x[1][m] is not None and x[1][m] <= c for m, c in best[1].items()))
             return fits
-        consider(whole.values())
-        for share in forms:
-            price = BYTE/runs
-            while True:         # a higher price of a byte until the code can be deployed
-                cost = lambda m, k: (weights.get(m, 1)*(whole[k, share if shares else k][1][m] or 0) + price*sizes[m][k], k)
-                pick = {m: min(forms, key=lambda k: cost(m, k)) for m in methods}
-                mixed = [link(pick, share, n) for n in PRICES]
-                build.shortest = min(build.shortest, *(len(out.runtime) for out, _ in mixed))
-                if consider(mixed) or price > 1000:
-                    break
-                price *= 1.5
+        consider(whole)
+        price = BYTE/runs
+        while True:         # a higher price of a byte until the code can be deployed
+            value = lambda p, k: (sum(weight(m)*d for m, d in gain[p][k].items()) + price*sizes[p][k], k)
+            pick = {p: min(forms, key=lambda k: value(p, k)) for p in parts}
+            if consider([link(pick, n) for n in {runs, PRICES[0], PRICES[1]}]) or price > 1000:
+                break
+            price *= 1.2
         if found:
             best = min(found, key=target)
         yield runs, best
