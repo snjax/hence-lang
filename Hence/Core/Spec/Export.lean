@@ -134,6 +134,20 @@ def Spec.assumesJson (p : Spec) : Lean.Json := Spec.list (fun a => .mkObj <|
     | .ok (args,vs) => [("example",Lean.Json.mkObj [("arguments",Spec.list Spec.nat args),("answer",Spec.list Spec.nat vs)])]
     | .error _ => []) p.assumes
 
+/-- A claim in the words of the source. Its exceptions belong to it and are never left out. -/
+def Spec.Claim.print (p : Spec) (c : Spec.Claim) : String :=
+  let text := match c.rule with
+    | .holds e => e.print p [] 0
+    | .every tys e =>
+      let keys := (List.range tys.length).map fun i => s!"k{i+1}"
+      s!"for every {String.intercalate ", " keys}: {e.print p (keys.map (·,none)) 0}"
+    | .sum t e => s!"sum({t}) = {e.print p [] 0}"
+    | .grows a b => s!"nondecreasing({(Spec.Expr.op .div a b).print p [] 0})"
+  if c.except.isEmpty then text else s!"{text} except ({String.intercalate ", " c.except})"
+
+def Spec.Claim.json (p : Spec) (c : Spec.Claim) : Lean.Json := .mkObj
+  [("line",c.line),("text",c.print p),("except",Spec.list Lean.Json.str c.except)]
+
 def Spec.json (p : Spec) : Lean.Json := .mkObj
   [("format","hence-core-spec/1"),("name",p.name),
    ("tables",Spec.list Spec.Table.json p.tables),

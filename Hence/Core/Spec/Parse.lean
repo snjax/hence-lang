@@ -706,24 +706,56 @@ def contract : P Contract := do
     else pure none
   return {line, name, base, decls := ← braces do return (← here, ← declaration)}
 
-private def topLevel : Nat → P (List (Nat × Decl) × List Contract)
-  | 0 => error "too many contracts"
-  | n+1 => do
-    if (← get).isEmpty then return ([],[])
+/-- Claims about a contract that should follow from its specification. -/
+structure Property where
+  line : Nat
+  name : String
+  contract : String
+  /-- The last part names the methods that a claim leaves out. -/
+  claims : List (Nat × Law × List String)
+  deriving Repr, Inhabited
+
+private def property : P Property := do
+  let line ← here
+  expect "property"
+  let name ← ident
+  expect "of"
+  return {line, name, contract := ← ident, claims := ← braces do
+    let line ← here
+    let l ← law
+    let free ← if l matches .grows .. then
+        if ← accept "except" then do expect "("; items ")" ident else pure []
+      else pure []
+    return (line,l,free)}
+
+structure File where
+  shared : List (Nat × Decl) := []
+  contracts : List Contract := []
+  properties : List Property := []
+
+private def topLevel : Nat → File → P File
+  | 0, _ => error "too many contracts"
+  | n+1, f => do
+    if (← get).isEmpty then return f
     if (← sees "interface") || (← sees "assumption") then
-      let d := (← here,← declaration)
-      let (ds,cs) ← topLevel n
-      return (d :: ds,cs)
-    let c ← contract
-    let (ds,cs) ← topLevel n
-    return (ds,c :: cs)
+      topLevel n {f with shared := f.shared ++ [(← here,← declaration)]}
+    else if ← sees "property" then topLevel n {f with properties := f.properties ++ [← property]}
+    else topLevel n {f with contracts := f.contracts ++ [← contract]}
+
+/-- Interfaces outside of all contracts belong to each of them. -/
+def read (source : String) : Except String File := do
+  let last := (source.toList.filter (· == '\n')).length + 1
+  match (topLevel 64 {}).run (← tokens source) with
+  | .ok (f,_) => return {f with contracts := f.contracts.map ({· with shared := f.shared})}
+  | .error e => throw (if e.startsWith "end of file" then s!"line {last}: {e}" else e)
 
 /-- All contracts of a file. The last one is the subject, the others may be
-    extended or created by it. Interfaces outside of them belong to all. -/
+    extended or created by it. A certificate of a contract says nothing about
+    properties, so they cannot stand in its source. -/
 def parse (source : String) : Except String (List Contract) := do
-  let last := (source.toList.filter (· == '\n')).length + 1
-  match (topLevel 64).run (← tokens source) with
-  | .ok ((shared,cs),_) => return cs.map ({· with shared})
-  | .error e => throw (if e.startsWith "end of file" then s!"line {last}: {e}" else e)
+  let f ← read source
+  if let some x := f.properties.head? then
+    throw s!"line {x.line}: a property needs a file of its own that imports {x.contract}"
+  return f.contracts
 
 end Hence.Core.Spec.Surface

@@ -363,7 +363,8 @@ private def creations (all : List Contract) (self : String) :
       | _ => s
     return (c.name,slots,plain,head.payable)
 
-def contract (all : List Contract) (c : Contract) : M Spec := do
+/-- Everything that a contract declares, with its state and constants in scope. -/
+private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) × Built) := do
   let rows ← inherit all c
   unique "name" (rows.flatMap fun (l,d) => (named d).map (l,·))
   unique "event" (rows.filterMap fun | (l,.event x _) => some (l,x) | _ => none)
@@ -373,7 +374,10 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   let mut b : Built := {g := {← types rows with creations := ← creations all c.name}}
   -- Constants and state are visible in every definition, wherever they are declared.
   for (line,d) in rows do b ← locate line (declare b d)
-  b := {b with g := ← assume rows b.g}
+  return (rows,{b with g := ← assume rows b.g})
+
+def contract (all : List Contract) (c : Contract) : M Spec := do
+  let (rows,b) ← built all c
   let invariants ← rows.flatMapM fun
     | (line,.invariant law) => locate line do return (← invariant b law).map (⟨line,·⟩)
     | _ => pure []
@@ -410,6 +414,19 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
     unless known.contains x do throw s!"line {line}: there is no {x}"
   return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive⟩
 
+/-- The claims of a property, with the names of its contract. -/
+def claims (all : List Contract) (c : Contract) (p : Spec) (x : Surface.Property) : M (List Claim) := do
+  let (_,b) ← built all c
+  let cs ← x.claims.flatMapM fun (line,law,free) => locate line do
+    let except ← free.flatMapM fun name => do
+      let ms := p.methods.filter (·.name == name)
+      if ms.isEmpty then throw s!"{c.name} has no method {name}"
+      if ms.all (·.view) then throw s!"{name} is a view and changes nothing"
+      return ms.map (·.canonical)
+    return (← invariant b law).map ({line, rule := ·, except})
+  if cs.isEmpty then throw s!"{x.name} is empty"
+  return cs
+
 end Resolve
 
 /-- Read a source file. The last contract is the subject. -/
@@ -420,5 +437,26 @@ def parse (source : String) : Except String Spec := do
   let p ← Resolve.locate c.line (Resolve.contract all c)
   -- The rules above guarantee this. Theorems about parsed sources use the test and not the rules.
   if p.formed then return p else throw "line 1: internal error, the specification is not well formed"
+
+/-- A property with the specification it speaks about. -/
+structure Property where
+  name : String
+  line : Nat := 0
+  spec : Spec
+  claims : List Claim
+  deriving Repr, DecidableEq
+
+/-- Read the properties of a file. The text contains the contracts too. -/
+def properties (source : String) : Except String (List Property) := do
+  let f ← Surface.read source
+  Resolve.unique "contract" (f.contracts.map fun c => (c.line,c.name))
+  Resolve.unique "property" (f.properties.map fun x => (x.line,x.name))
+  f.properties.mapM fun x => Resolve.locate x.line do
+    let some c := f.contracts.find? (·.name == x.contract) | throw s!"unknown contract {x.contract}"
+    let p ← Resolve.locate c.line (Resolve.contract f.contracts c)
+    let claims ← Resolve.claims f.contracts c p x
+    let rules : List Invariant := claims.map fun c => ⟨c.line,c.rule⟩
+    unless {p with invariants := p.invariants ++ rules : Spec}.formed do throw "internal error, the property is not well formed"
+    return ⟨x.name,x.line,p,claims⟩
 
 end Hence.Core.Spec
