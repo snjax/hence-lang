@@ -248,6 +248,8 @@ structure Ctx.Real (c : Ctx) : Prop where
   value : c.value < 2^256
   balance : c.balance < 2^256
   time : c.time < 2^256
+  /-- The caller pays before the call starts. -/
+  funds : c.value ≤ c.balance
 
 theorem Ctx.Real.limit (real : c.Real) : ∀ a : Ambient, c.get a < a.limit
   | .sender => real.sender

@@ -1,0 +1,11 @@
+// VERIFIED
+// It is called by DELEGATECALL, with the value of the caller. The first version spends nothing before that.
+import "Jar.hence"
+
+contract JarV2 {
+  upgrade from Jar { before = old.before }
+
+  state before: UInt
+
+  external payable put() { before = self.balance - paid }
+}

@@ -38,7 +38,7 @@ theorem Runs.still {ms : List Talk} (run : Runs asked entry p a ms) (ro : p.env.
 /-- What a callee of the machine answers is fair. -/
 theorem Fair.of_run (go : step p = .enter t) (fit : Fit p) (sized : Sized p.journal) (cheap : t.child.gas < f.gas)
     (ran : Execution.run t.entry t.child = some b) (known : ∀ x ∈ hashed t.entry (start t.entry t.child), x ∈ asked)
-    (rely : Rely me asked (P.rules asked me) f.gas) (routed : Routed me t.child) :
+    (rely : Rely me asked (P.rules asked me) f.gas) (routed : Routed me t.entry t.child) :
     Fair me (P.rules asked me) t b := by
   have ⟨_,run⟩ := Runs.of_eval _ (Nat.lt_succ_self _) (run_eval ran) known
   have sized' := enter_sized go sized
@@ -148,7 +148,7 @@ theorem Frames.runs {P : Package} (cert : Frames P) [H : Hash] {asked : List Byt
     (ran : LocalCreate.run j f = some a) : Entry P asked me j f φ ∧ ∃ q e left, Path asked (start j f) (talks (f.gas+1) (start j f)) q ∧
       Fairly me (P.rules asked me) (talks (f.gas+1) (start j f)) ∧ LocalCreate.step q = .halt e left ∧
       a = close j q e left := by
-  have entry : Entry P asked me j f φ := ⟨x.own,x.native,x.sane,sized,x.tick,x.at_,x.safe,past⟩
+  have entry : Entry P asked me j f φ := ⟨x.own,x.funds,x.native,x.sane,sized,x.tick,x.at_,x.safe,past⟩
   have known := x.known
   have native : ¬ precompile f.codeAt = true := by rw [x.own.2,x.native]; nofun
   rw [LocalCreate.run,ite_eq_right native] at ran
@@ -170,7 +170,7 @@ theorem Frames.old_calls {P : Package} (cert : Frames P) [H : Hash] {asked : Lis
     {f : Frame} {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j)
     (past : Past P asked me j) (ran : LocalCreate.run j f = some a) : Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
     ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
-      Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ := by
+      Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ := by
   have ⟨entry,q,e,left,path,fair,_,_⟩ := cert.runs x sized past ran
   refine ⟨cert.feeds entry path fair,fun v m t b e => ?_⟩
   have ⟨ws,r,front,sub,go⟩ := path.before m e

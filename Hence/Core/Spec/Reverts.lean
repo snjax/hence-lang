@@ -325,28 +325,31 @@ def Body.calls : Body → Bool
 
 /- ## Printing -/
 
-private def Expr.isCondition : Expr → Bool
+private def Expr.isCondition (p : Spec) : Expr → Bool
   | .op .eq .. | .op .lt .. | .op .le .. => true
+  | .read t _ => (p.tables.find? (·.name == t)).any (·.value == .bool)
   | .ite _ (.lit 0) (.lit 1) => true
-  | .ite _ (.lit 1) y => y.isCondition
-  | .ite _ x (.lit 0) => x.isCondition
+  | .ite _ (.lit 1) y => y.isCondition p
+  | .ite _ x (.lit 0) => x.isCondition p
+  | .ite _ x y => x.isCondition p && y.isCondition p
   | _ => false
 
-private def number (n : Nat) : String :=
+private def paren (outer inner : Nat) (s : String) : String := if inner < outer then s!"({s})" else s
+
+/-- Powers and differences keep their strength, see `Surface.strength`. -/
+private def number (level n : Nat) : String :=
   let ten := n.log2 * 1233 / 4096
   let ten := if 10^ten < n then ten+1 else ten
-  if n ≥ 10^6 && 10^ten == n then s!"10^{ten}"
-  else if n ≥ 2^64 && 2^n.log2 == n then s!"2^{n.log2}"
-  else if n ≥ 2^64 && 2^(n+1).log2 == n+1 then s!"2^{(n+1).log2} - 1"
+  if n ≥ 10^6 && 10^ten == n then paren level 6 s!"10^{ten}"
+  else if n ≥ 2^64 && 2^n.log2 == n then paren level 6 s!"2^{n.log2}"
+  else if n ≥ 2^64 && 2^(n+1).log2 == n+1 then paren level 4 s!"2^{(n+1).log2} - 1"
   -- Most likely an address.
   else if n.log2 / 10 == 15 then s!"0x{String.ofList ((Nat.toDigits 16 (2^160 + n)).drop 1)}"
   else toString n
 
-private def paren (outer inner : Nat) (s : String) : String := if inner < outer then s!"({s})" else s
-
 mutual
 def Expr.print (p : Spec) (k : Known) (level : Nat) : Expr → String
-  | .lit n => number n
+  | .lit n => number level n
   | .var i => match k[i]? with | some (x,_) => paren level (if x.contains ' ' then 0 else 9) x | none => s!"?{i}"
   | .ctx a => match a with
     | .sender => "msg.sender" | .self => "self" | .value => "msg.value"
@@ -361,12 +364,13 @@ def Expr.print (p : Spec) (k : Known) (level : Nat) : Expr → String
     let (s,n) := match o with
       | .eq => ("==",3) | .lt => ("<",3) | .le => ("<=",3) | .add => ("+",4) | .sub => ("-",4)
       | .mul => ("*",5) | .div => ("/",5) | .mod => ("%",5) | .pow => ("^",6)
-    paren level n s!"{x.print p k n} {s} {y.print p k (n+1)}"
+    -- Only sums and products chain to the left.
+    paren level n s!"{x.print p k (if n == 4 || n == 5 then n else n+1)} {s} {y.print p k (n+1)}"
   | .ite (.op .eq x y) (.lit 0) (.lit 1) => paren level 3 s!"{x.print p k 4} != {y.print p k 4}"
   | .ite c (.lit 0) (.lit 1) => s!"!{c.print p k 9}"
   | .ite c x y =>
-    if x.isCondition && y == .lit 0 then paren level 2 s!"{c.print p k 2} && {x.print p k 3}"
-    else if x == .lit 1 && y.isCondition then paren level 1 s!"{c.print p k 1} || {y.print p k 2}"
+    if x.isCondition p && y == .lit 0 then paren level 2 s!"{c.print p k 2} && {x.print p k 3}"
+    else if x == .lit 1 && y.isCondition p then paren level 1 s!"{c.print p k 1} || {y.print p k 2}"
     else paren level 0 s!"if {c.print p k 1} then {x.print p k 1} else {y.print p k 1}"
 def printAll (p : Spec) (k : Known) : List Expr → List String
   | [] => []
@@ -416,7 +420,7 @@ def Revert.condition (p : Spec) (r : Revert) : String :=
     | .send target => s!"{e target} does not accept the ether, or there is too little of it"
     | .create c => s!"{c} cannot be created"
     | .uncovered t keys v => s!"{place t keys} at entry does not cover all debits, here {e v}"
-    | .outside t keys ty => s!"the new {place t keys} is not below {(ty.bound.map number).getD "its limit"}"
+    | .outside t keys ty => s!"the new {place t keys} is not below {(ty.bound.map (number 0)).getD "its limit"}"
     | .unbalanced t keys _ => s!"no value of {place t keys} satisfies the invariants"
   let path := r.path.map fun b => (if b.taken then b.test else b.test.negation).print p b.known 1
   let data := match r.data with

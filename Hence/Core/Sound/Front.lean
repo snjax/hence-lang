@@ -259,7 +259,7 @@ theorem stop_here (h : (image p)[p.cpu.pc]?.getD 0 = 0) : step p = .halt (.retur
 
 /-- One call of the account, while version `n` runs. -/
 theorem Fronts.call (F : Fronts P R n) (cert : P.Runtime) (own : Own me f) (native : precompile me = false)
-    (sane : Sane j f) (code : j.ledger.code me = R) (tick : P.Ticks (blockTime j))
+    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (code : j.ledger.code me = R) (tick : P.Ticks (blockTime j))
     (at_ : P.At asked (account me (install me P.runtime j)) (.idle s))
     (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H P.layout.fieldBits asked) :
     ∃ o t, P.Meets asked (install me P.runtime j) f s o t ∧ P.Ready asked me o.pending t ∧
@@ -277,7 +277,7 @@ theorem Fronts.call (F : Fronts P R n) (cert : P.Runtime) (own : Own me f) (nati
     ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.words,at_.brief,tick⟩
   have entry : Seen P.runtime (headPlaces ++ bodyPlaces P.runtime) (start j f).cpu.pc :=
     .inl (List.mem_append_left _ List.mem_cons_self)
-  obtain ⟨o,t,ran,meets,after⟩ := cert.call ready ⟨owner,rfl,native,sane.gas,sane.value,sane.data⟩ sane.ether
+  obtain ⟨o,t,ran,meets,after⟩ := cert.call ready ⟨owner,rfl,native,sane.gas,sane.value,sane.data⟩ funds sane.ether
     (twin_hashed F.whole (fun i m => by
       simp only [List.mem_cons,List.not_mem_nil,or_false] at m
       rcases m with rfl | rfl

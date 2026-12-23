@@ -450,6 +450,49 @@ theorem supply_run (done : run j f = some a) :
   · contradiction
   · exact supply_drive done rfl
 
+/-- The receiver of a payment has at least what was paid. -/
+theorem transfer_held {S : Type} (l : Ledger S) {src dst : Address} {v : Nat} (funds : v ≤ l.balance src) :
+    v ≤ (l.transfer src dst v).balance dst := by
+  unfold Ledger.transfer
+  split
+  next none_ =>
+    rcases none_ with rfl | rfl
+    · exact Nat.zero_le _
+    · exact funds
+  next pays =>
+    dsimp only
+    rw [ite_eq_right fun e => pays (.inr e.symm),ite_eq_left rfl]
+    exact Nat.le_add_left _ _
+
+/-- An account that runs its own code after a call has at least the value of the call. This is false
+for a delegate call, which keeps a value that may have been spent. -/
+theorem enter_held (move : step p = .enter t) (plain : t.msg.kind ≠ .delegateCall) :
+    t.child.value ≤ t.entry.ledger.balance t.child.owner := by
+  have e := entered (entered_step move)
+  have route := e.dispatch
+  unfold Frame.child at route
+  split at route
+  next n eq =>
+    split at route <;> try contradiction
+    rw [←Option.some.inj route]
+    have held := transfer_held t.suspended.journal.ledger (src := t.suspended.env.owner) (dst := t.msg.target)
+      (v := t.msg.transfer) (by rw [e.owner,e.touch]; exact e.funds)
+    have same : t.msg.transfer = n := by unfold Message.transfer; rw [eq]
+    rw [same] at held
+    change n ≤ (t.suspended.journal.ledger.transfer _ _ t.msg.transfer).balance _
+    rw [same]; exact held
+  · rw [←Option.some.inj route]; exact Nat.zero_le _
+  next eq => exact absurd eq plain
+
+/-- The same for a call from one account to another, which is never a delegate call. -/
+theorem enter_apart (move : step p = .enter t) (apart : t.child.owner ≠ p.env.owner) :
+    t.child.value ≤ t.entry.ledger.balance t.child.owner := by
+  refine enter_held move fun eq => apart ?_
+  have route := (entered (entered_step move)).dispatch
+  unfold Frame.child at route
+  rw [eq] at route
+  exact (congrArg Frame.owner (Option.some.inj route)).symm
+
 /-- Every frame starts sane, whatever its caller does. -/
 theorem Fit.enter (h : Fit p) (move : step p = .enter t) : Sane t.entry t.child := by
   have came := entered_step move
