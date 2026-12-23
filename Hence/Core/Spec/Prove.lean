@@ -642,7 +642,7 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
   let known (name : Name) : MetaM Expr := g.withContext do
     let some d := (← getLCtx).findFromUserName? name | throwError "no commit"
     return d.toExpr
-  let (keeps,firm) := (← known `keeps,← known `firm)
+  -- a rule about a state at rest has no commit and does not need them
   unless x.job.first do
     for (i,k) in x.job.spec.invariants.zipIdx do
       unless i.rule matches .grows .. do continue
@@ -650,7 +650,7 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
         let list ← mkAppM ``Core.Spec.invariants #[(← inferType (← find g ``Valid x.t).get!).getArg! 0]
         let rhs ← mkAppM ``Option.some #[toExpr i]
         let hit ← mkExpectedTypeHint (← mkEqRefl rhs) (← mkEq (← mkAppM ``GetElem?.getElem? #[list,mkNatLit k]) rhs)
-        mkAppM ``keeps_at #[keeps,← mkEqRefl (.const ``Bool.false []),mkNatLit k,toExpr i,hit])
+        mkAppM ``keeps_at #[← known `keeps,← mkEqRefl (.const ``Bool.false []),mkNatLit k,toExpr i,hit])
   -- the least and the greatest values
   let (change,us) ← updates g
   for (u,i) in us.zipIdx do
@@ -666,7 +666,7 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
       let one ← mkAppM ``Option.some #[mkApp3 (.const ``Update.mk []) (toExpr T) (u.getArg! 1) (mkApp (.const ``Delta.solve []) k)]
       let here ← mkAppM ``List.mem_of_getElem? #[← mkExpectedTypeHint (← mkEqRefl one)
         (← mkEq (← mkAppM ``GetElem?.getElem? #[list,mkNatLit i]) one)]
-      let part ← mkAppM ``firm_next #[firm,change,valid,keeps,toExpr T,u.getArg! 1,k,here,toExpr rs]
+      let part ← mkAppM ``firm_next #[← known `firm,change,valid,← known `keeps,toExpr T,u.getArg! 1,k,here,toExpr rs]
       let all ← mkExpectedTypeHint (← mkEqRefl (toExpr rs)) (← inferType part).bindingDomain!
       let types ← mkExpectedTypeHint (← mkEqRefl (.const ``Bool.true []))
         ((← inferType (mkAppN part #[all,toExpr table.value])).bindingDomain!)
