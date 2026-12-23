@@ -1,7 +1,8 @@
 """Find single calls of a Core specification that end in a wanted way, for tests only.
 
 A certificate covers every call that starts in a state allowed by the types and
-the invariants, at any block time and with any answers that match the ABI. The
+the invariants, at any block time and with any answers that match the ABI and
+the assumptions of the source. The
 search draws such calls at random, with a preference for limits, equal numbers
 and the constants of the source. It never proves that something is impossible.
 """
@@ -56,11 +57,13 @@ class Entry(Run):
         self.asked.append((op, target, value, label(s)[1], args))
         if k == len(self.answers):
             self.answers.append(None)
-        elif fits(self.answers[k], s):
+        elif fits(self.answers[k], s, args):
             fresh = False
         # An answer recorded for another call does not count.
         if fresh:
-            self.answers[k] = self.reply(s)
+            # Nothing is claimed after an answer that breaks an assumption.
+            tries = (self.reply(s) for _ in range(200))
+            self.answers[k] = next((x for x in tries if fits(x, s, args)), None)
         answer = self.answers[k]
         if value > self.purse:
             answer = self.answers[k] = None
@@ -313,11 +316,23 @@ def plain(s):
     return [5] if s["op"] == "create" else []
 
 
-def fits(answer, s):
+def fits(answer, s, args):
+    """Can another contract answer this request like that? A call can always fail."""
     values = answer["results"] if isinstance(answer, dict) else answer
     if values is None or s["op"] == "send":
         return not values
-    return accepts(s["method"]["outputs"], values) if s["op"] == "call" else len(values) == 1 and values[0] < 2**160
+    if s["op"] == "create":
+        return len(values) == 1 and values[0] < 2**160
+    return accepts(s["method"]["outputs"], values) and lawful(s["trust"], args, values)
+
+
+def lawful(trust, args, values):
+    if trust[0] != "assumed":
+        return True
+    try:
+        return Run(World(), type("C", (), {"state": {}})(), 0, ME, 0).eval(trust[2], [*args, *values], {}) == 1
+    except Revert:
+        return False
 
 
 def label(s):

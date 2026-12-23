@@ -20,6 +20,10 @@ INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
 PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
+# scripts/core.py starts only with a compiled engine.
+ENGINE = "lake", "build", "Hence.Core.Certify", "Hence.Core.Spec.Import"
+
+
 def stable(name, *cases):
     """Prove, replay and execute some of the eight Stable variants in their own cache."""
     return [ANVIL, (*PY, "scripts/beta_pools.py", "--full", "--out", f".work/beta-full/{name}", "--only", *cases)]
@@ -27,8 +31,9 @@ def stable(name, *cases):
 
 # Each suite is one CI job and must pass from an empty Lake cache.
 SUITES = {
-    **{name: [(*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
+    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
     "core-gas": [
+        ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
         (*PY, "bench/toolchain.py"),
         (*PY, "bench/core_packages.py", "--build"),
@@ -38,7 +43,10 @@ SUITES = {
         ANVIL,
         (*PY, "scripts/test_core_library.py"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreMath.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreArith.lean"),
         (*PY, "scripts/test_core_math.py"),
+        ENGINE,
+        (*PY, "untrusted/core_small.py"),
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),

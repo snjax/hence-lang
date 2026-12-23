@@ -1,0 +1,13 @@
+// VERIFIED
+// The twin of TotalAbove.hence, with the condition written out.
+contract RaiseTotal {
+  entity Member(owner: address) { points: UInt }
+  state total: UInt
+  invariant sum(Member.points) = total
+  invariant total <= 10^30
+  external grant(to: Member, points: UInt) {
+    require total + points <= 10^30
+    to.points += points
+    total += points
+  }
+}

@@ -15,6 +15,12 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
+/-! A price that must not fall, where the new number of shares is known only through a sum. -/
+
+example (H I J u a b : Nat) (g : a*(I+1) < (b+1)*(H+1)) (h : b*(H+1) ≤ a*(I+1)) (e : I + (u+b) = J + u)
+  (h1 : H < modulus) (h2 : I < modulus) (h3 : H + a < modulus) (h4 : J < modulus) (e1 : u + b ≤ J) (e2 : u ≤ I) :
+  (H+1)*(J+1) ≤ (H+a+1)*(I+1) := by core_arith
+
 /-! Checks, fees, shares and packed fields. -/
 
 -- token

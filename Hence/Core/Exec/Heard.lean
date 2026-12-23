@@ -96,6 +96,25 @@ def Leaf.held (guard : Option Nat) (l : Leaf) : Bool :=
   | none => false
   | some g => g < modulus && l.state.lock g = some true
 
+/-- Checked by computation. The path has found the lock open. -/
+def Leaf.free (guard : Option Nat) (l : Leaf) : Bool :=
+  match guard with
+  | none => true
+  | some g => g < modulus && l.state.lock g = some false
+
+/-- What is to be shown about a path that ends at the head of a loop. -/
+def Leaf.Owes (P : Package) (l : Leaf) (g : Owed) : Prop :=
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ → g.holds σ
+
+def Leaf.Proved (P : Package) (l : Leaf) : Prop :=
+  match l.owed with | none => l.Fine P | some g => l.Owes P g
+
+/-- What a certificate says about a path besides its price. -/
+def Leaf.Settled (P : Package) (l : Leaf) : Prop :=
+  match l.owed with
+  | none => l.locked P.guard = true ∧ (l.held P.guard = true ∨ l.Fine P)
+  | some g => l.free P.guard = true ∧ l.Owes P g
+
 /-! ### A path without calls -/
 
 variable [H : Hash] {P : Package} {l : Leaf} {σ : Val} {s : Spec.State}
