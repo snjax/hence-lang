@@ -1,4 +1,5 @@
 import Hence.Core.Sound.Isolation
+import Hence.Core.Sound.Birth
 import Hence.Core.Exec.Package
 import Hence.Core.Storage.Gas
 
@@ -84,62 +85,51 @@ def Package.Explains (P : Package) [Hash] (asked : List Bytes) (me : Address) :
     ∀ a, run i.world i.frame = some a →
       ∃ t, P.Answers asked me i.world i.frame a s t ∧ Explains P asked me rest t
 
-/-- What the deployer chooses. -/
-structure Order where
-  request : Creation.Request
-  args : List Nat
-
 namespace Package
 variable (P : Package) (init : Bytes)
 
 /-- The creation transaction carries the encoded constructor arguments. -/
 def initcode (o : Order) : Bytes := init ++ Abi.encode P.spec.creation.inputs o.args
 
-/-- The account a successful creation leaves behind. -/
-def newborn (me : Address) (code : Bytes) (post : EVM.Storage.State) : State :=
-  {ledger := {
-    state := {current := fun a => if a = me then post.current else fun _ => 0}
-    code := fun a => if a = me then code else []}}
+/-- What a creation may do. There is no other way to fail than those listed. -/
+inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth → Prop
+  /-- The transaction is malformed and never starts. -/
+  | invalid (why : 49152 < (P.initcode init o).length ∨ o.gas < o.intrinsic (P.initcode init o)) :
+      Begins asked need o .invalid
+  | short (low : o.gas < o.intrinsic (P.initcode init o) + need) : Begins asked need o .exhausted
+  | failed (why : Spec.Failure)
+      (flow : (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
+        o.args).Permits [] (.failure why)) :
+      Begins asked need o (.failed (Abi.failure P.spec why))
+  | done (j : State) (r : Spec.Outcome)
+      (flow : (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
+        o.args).Permits [] (.success r))
+      (logs : j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val))
+      (ready : P.Ready asked o.me j r.state) : Begins asked need o (.created j)
 
-/-- The state a specification prescribes for a new contract. The constructor
-    must not depend on the balance, which the creation model does not supply. -/
-structure Born (o : Order) (logs : List EVM.Storage.Log) (s : Spec.State) : Prop where
-  flow : ∀ balance, ∃ r, (P.spec.create ⟨o.request.sender.val,o.request.addr.val,o.request.value,
-    balance,o.request.now.val⟩ o.args).Permits [] (.success r) ∧ r.state = s ∧
-    logs = r.logs.map (Abi.log P.spec o.request.addr.val)
-
-/-- Requests the network and the ABI allow. -/
-structure Order.Lawful (o : Order) : Prop where
-  native : World.Calls.precompile o.request.addr = false
-  value : o.request.value < modulus
-  gas : o.request.gas < modulus
-  args : Spec.accepts P.spec.creation.inputs o.args = true
-
-/-- The certificate of the initcode. -/
-structure Constructor : Prop where
-  creates : ∀ [H : Hash] {asked : List Bytes} {o : Order} {code : Bytes}
-    {post : EVM.Storage.State} {used : Nat}, Order.Lawful P o →
-    (∀ b ∈ (createGame (P.initcode init o) o.request).asked H, b ∈ asked) →
+/-- The certificate of the initcode. `need` is the gas that always suffices
+    after the intrinsic price, the deposit of the code included. -/
+structure Constructor (need : Nat) : Prop where
+  creates : ∀ [H : Hash] {asked : List Bytes} {o : Order},
+    o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true →
+    (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
     ¬ Collides H P.layout.fieldBits asked →
-    Creation.run (P.initcode init o) o.request = .created code post used →
-    ∃ s, P.Born o post.logs s ∧ P.Ready asked o.request.addr (newborn o.request.addr code post) s
+    ∃ b, birth o (P.initcode init o) = some b ∧ P.Begins init asked need o b
 
 /-- Everything that is computed for one package. -/
-structure Certificate : Prop where
+structure Certificate (need : Nat) : Prop where
   runtime : P.Runtime
-  creation : P.Constructor init
+  creation : P.Constructor init need
 
-/-- A creation and any lawful history after it follow the specification.
-    `asked` has to contain everything the chain hashes on the way. -/
-def Conforms [H : Hash] (o : Order) (receipt : EVM.Deployment.Receipt) (txs : List Transaction) : Prop :=
-  match receipt with
-  | .created code post _ =>
-    let me := o.request.addr
-    Order.Lawful P o → Core.Lawful me txs (newborn me code post) →
-      ∃ asked s, ¬ Collides H P.layout.fieldBits asked ∧
-        (∀ b ∈ hashedRuns Transaction.turn txs (newborn me code post), b ∈ asked) ∧
-        P.Born o post.logs s ∧ P.Ready asked me (newborn me code post) s ∧ P.Explains asked me txs s
-  | _ => True
+/-- A creation in any world and any lawful history after it follow the
+    specification. `asked` contains everything the chain hashes on the way. -/
+def Conforms [H : Hash] (need : Nat) (o : Order) (txs : List Transaction) : Prop :=
+  o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true →
+    ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.fieldBits asked ∧
+      P.Begins init asked need o b ∧
+      ∀ j, b = .created j → Core.Lawful o.me txs j →
+        (∀ p ∈ hashedRuns Transaction.turn txs j, p ∈ asked) ∧
+        ∀ s, P.Ready asked o.me j s → P.Explains asked o.me txs s
 
 end Package
 
@@ -265,21 +255,17 @@ theorem Package.Runtime.explains (cert : P.Runtime) (native : World.Calls.precom
       rw [Transaction.turn,runGame_eval,ran]; exact m
 
 /-- Without a collision there is no exception, whatever the hash is. -/
-theorem Package.Certificate.conforms {init : Bytes} (cert : P.Certificate init) (o : Order)
-    (txs : List Transaction)
-    (created : ∀ b ∈ (createGame (P.initcode init o) o.request).asked H, b ∈ asked)
-    (called : ∀ code post used, Creation.run (P.initcode init o) o.request = .created code post used →
-      ∀ b ∈ hashedRuns Transaction.turn txs (Package.newborn o.request.addr code post), b ∈ asked)
-    (safe : ¬ Collides H P.layout.fieldBits asked) :
-    P.Conforms o (Creation.run (P.initcode init o) o.request) txs := by
-  unfold Package.Conforms
-  split
-  next code post used done =>
-    intro me ok lawful
-    obtain ⟨s,born,ready⟩ := cert.creation.creates ok created safe done
-    have known := called code post used done
-    exact ⟨asked,s,safe,known,born,ready,cert.runtime.explains ok.native safe txs ready lawful known⟩
-  · trivial
+theorem Package.Certificate.conforms {init : Bytes} {need : Nat} (cert : P.Certificate init need)
+    (o : Order) (txs : List Transaction)
+    (made : ∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked)
+    (called : ∀ j, birth o (P.initcode init o) = some (.created j) →
+      ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked)
+    (safe : ¬ Collides H P.layout.fieldBits asked) : P.Conforms init need o txs := by
+  intro ok args
+  obtain ⟨b,done,begins⟩ := cert.creation.creates ok args made safe
+  refine ⟨asked,b,done,safe,begins,fun j e lawful => ?_⟩
+  subst e
+  exact ⟨called j done,fun s ready => cert.runtime.explains ok.native safe txs ready lawful (called j done)⟩
 
 end
 
@@ -289,21 +275,21 @@ end
     and chooses every step from what it saw. -/
 structure Adversary where
   order : Game Order
-  player : Order → EVM.Deployment.Receipt → Player Transaction
+  player : Order → Option Birth → Player Transaction
   /-- The most transactions it sends. -/
   rounds : Nat
 
 namespace Adversary
 variable (A : Adversary) (P : Package) (init : Bytes)
 
-def launch : Game (Order × EVM.Deployment.Receipt) :=
-  A.order.bind fun o => (createGame (P.initcode init o) o.request).bind fun r => .done (o,r)
+def launch : Game (Order × Option Birth) :=
+  A.order.bind fun o => (birthGame o (P.initcode init o)).bind fun r => .done (o,r)
 
 /-- The world after the creation. -/
-def after (b : Order × EVM.Deployment.Receipt) : State :=
+def after (b : Order × Option Birth) : State :=
   match b.2 with
-  | .created code post _ => Package.newborn b.1.request.addr code post
-  | _ => {ledger := {state := {}}}
+  | some (.created j) => j
+  | _ => b.1.world
 
 def game : Game (List Transaction × Option (List Outcome × State)) :=
   (A.launch P init).bind fun b => play Transaction.turn (A.player b.1 b.2) A.rounds [] (after b)
@@ -316,20 +302,20 @@ def offline (H : Hash) : Nat :=
 
 /-- The gas limits of the creation and of all transactions it sent. -/
 def gas (H : Hash) : Nat :=
-  ((A.launch P init).eval H).1.request.gas + (((A.game P init).eval H).1.map Transaction.limit).sum
+  ((A.launch P init).eval H).1.gas + (((A.game P init).eval H).1.map Transaction.limit).sum
 
 theorem launch_eval (H : Hash) : (A.launch P init).eval H = (A.order.eval H,
-    Creation.run (H := H) (P.initcode init (A.order.eval H)) (A.order.eval H).request) := by
-  simp only [launch,Game.eval_bind,createGame_eval,Game.eval]
+    birth (H := H) (A.order.eval H) (P.initcode init (A.order.eval H))) := by
+  simp only [launch,Game.eval_bind,birthGame_eval,Game.eval]
 
 theorem launch_asked (H : Hash) : (A.launch P init).asked H = A.order.asked H ++
-    (createGame (P.initcode init (A.order.eval H)) (A.order.eval H).request).asked H := by
+    (birthGame (A.order.eval H) (P.initcode init (A.order.eval H))).asked H := by
   simp only [launch,Game.asked_bind,Game.asked,List.append_nil]
 
 /-- Thirty gas buy one hash, so gas limits the hashes made on chain. -/
 theorem hashes (H : Hash) :
     ((A.game P init).asked H).length ≤ A.offline P init H + A.gas P init H / 30 := by
-  have made := createGame_count (H := H) (P.initcode init (A.order.eval H)) (A.order.eval H).request
+  have made := birthGame_count (H := H) (A.order.eval H) (P.initcode init (A.order.eval H))
   have played := play_count (H := H) Transaction.turn Transaction.limit
     (fun i _ => Nat.le_trans (runGame_count i.world i.frame) (Nat.add_le_add_left (by decide) _))
     (A.player ((A.launch P init).eval H).1 ((A.launch P init).eval H).2) A.rounds []
@@ -344,40 +330,38 @@ theorem hashes (H : Hash) :
 end Adversary
 
 /-- The meaning of a certificate. Nothing here depends on how it was found. -/
-structure Package.Guarantee (P : Package) (init : Bytes) : Prop where
+structure Package.Guarantee (P : Package) (init : Bytes) (need : Nat) : Prop where
   /-- For every hash function, a creation and a history in which no two
       hashed inputs collide follow the specification. -/
   exact : ∀ [H : Hash] (asked : List Bytes) (o : Order) (txs : List Transaction),
-    (∀ b ∈ (createGame (P.initcode init o) o.request).asked H, b ∈ asked) →
-    (∀ code post used, Creation.run (P.initcode init o) o.request = .created code post used →
-      ∀ b ∈ hashedRuns Transaction.turn txs (newborn o.request.addr code post), b ∈ asked) →
-    ¬ Collides H P.layout.fieldBits asked →
-    P.Conforms o (Creation.run (P.initcode init o) o.request) txs
+    (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
+    (∀ j, birth o (P.initcode init o) = some (.created j) →
+      ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) →
+    ¬ Collides H P.layout.fieldBits asked → P.Conforms init need o txs
   /-- For a random hash, an adversary that computes at most `offline` hashes
       and pays for at most `gas` gas almost never sees anything else. -/
   likely : ∀ (A : Adversary) (offline gas : Nat),
     (∀ H, A.offline P init H ≤ offline) → (∀ H, A.gas P init H ≤ gas) →
     ∀ {domain : List Bytes}, domain.Nodup → (∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) →
     ∀ H, Pr domain H (fun K =>
-        let b := (A.launch P init).eval K
-        ¬ P.Conforms (H := K) b.1 b.2 ((A.game P init).eval K).1) ≤
+        ¬ P.Conforms (H := K) init need (A.order.eval K) ((A.game P init).eval K).1) ≤
       (((offline + gas/30) * (offline + gas/30 - 1) * 2^P.layout.fieldBits : Nat) : Rat) /
         (2^256 : Nat)
 
 /-- The one theorem behind every certificate. -/
-theorem Package.Certificate.guarantee {init : Bytes} (cert : P.Certificate init) :
-    P.Guarantee init where
-  exact _ o txs created called safe := cert.conforms o txs created called safe
+theorem Package.Certificate.guarantee {init : Bytes} {need : Nat} (cert : P.Certificate init need) :
+    P.Guarantee init need where
+  exact _ o txs made called safe := cert.conforms o txs made called safe
   likely A offline gas less cheap domain nodup cover H := by
     have := launch_sound P.layout Transaction.turn (A.launch P init) Adversary.after
-      (fun K b txs _ => P.Conforms (H := K) b.1 b.2 txs)
+      (fun K b txs _ => P.Conforms (H := K) init need b.1 txs)
       (by
         intro K txs safe
         rw [Adversary.launch_eval] at safe ⊢
         rw [Adversary.launch_asked] at safe
         refine cert.conforms (H := K) _ txs
           (fun b m => List.mem_append_left _ (List.mem_append_right _ m)) ?_ safe
-        intro code post used done b m
+        intro j done b m
         refine List.mem_append_right _ ?_
         rw [Adversary.after]
         simp only [done]
@@ -385,6 +369,6 @@ theorem Package.Certificate.guarantee {init : Bytes} (cert : P.Certificate init)
       (fun b => A.player b.1 b.2) A.rounds (offline + gas/30)
       (fun K => Nat.le_trans (A.hashes P init K)
         (Nat.add_le_add (less K) (Nat.div_le_div_right (cheap K)))) nodup cover H
-    simpa only [Adversary.game,Game.eval_bind] using this
+    simpa only [Adversary.game,Game.eval_bind,Adversary.launch_eval] using this
 
 end Hence.Core
