@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Compare
 import Hence.Core.Tactic.Rules
+import Hence.Core.Tactic.Digit
 
 /-! Normal form of facts and goals, and the table of facts. -/
 namespace Hence.Core.Tactic
@@ -43,9 +44,13 @@ def modulusPred (k : Expr) : Bool :=
   | some (a,b) => lit? a == some EVM.modulus && lit? b == some 1
   | none => false
 
-/-- `x%m = x'%m` where `x'` has no reduction modulo `m` in its sums and products. -/
+/-- `x%m = x'%m` where `x'` has no reduction modulo `m` in its sums and products, and no number from `m` on: a
+difference with nothing subtracted leaves `a+m`. -/
 partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
   let refl (x : Expr) := mkEqRefl (mkNatMod x m)
+  if let (some k,some n) := (lit? x,lit? m) then
+    unless 0 < n && n ≤ k do return none
+    return some (L (k%n),C ``mod_lit #[m,x,L (k%n),yes])
   if let some (y,k) := bin? x ``HMod.hMod then
     unless k == m do return none
     match ← strip m y with
@@ -635,6 +640,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
   if (bin? e ``HAdd.hAdd).isSome then
     if let some r ← recompose e then return r
     if let some r ← rejoin e then return r
+    if let some r ← digits? e then return r
     return ← rejoinCarry e
   if let some (p,_) := flag? e then
     if let some (k,x) := rel? p ``LE.le then
@@ -647,6 +653,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     return none
   if let some (x,m) := bin? e ``HMod.hMod then
     let some N := lit? m | do
+      if let some p ← proveLeCheap (mkNatAdd x (L 1)) m then return ← done x (C ``Nat.mod_eq_of_lt #[x,m,p])
       let p ← ordered x false
       let q ← orderedDivisor m
       if p.isNone && q.isNone then return none
@@ -655,6 +662,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
       return ← done (mkNatMod x' m') (C ``same_mod #[x,m,x',m',p,q])
     if N = 0 then return none
     if let some lt ← under x m then return ← done x (C ``word_small #[m,x,lt])
+    if let some r ← lastDigit? x m then return some r
     if let some (a,k) := bin? x ``HAdd.hAdd then
       if let some K := lit? k then
         -- A literal was subtracted.
@@ -700,6 +708,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
               if let some le ← proveLe (L k) n then
                 let r ← mkAppM ``HPow.hPow #[L 2,mkNatSub n (L k)]
                 return ← done r (← mkExpectedTypeHint (C ``two_div #[n,L k,le]) (mkNatEq e r))
+    if (lit? d).isNone then
+      if let some p ← proveLeCheap (mkNatAdd x (L 1)) d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,p])
+    if let some r ← digit? x d then return some r
     let p ← ordered x (lit? d).isSome
     let q ← orderedDivisor d
     if p.isNone && q.isNone then return none
@@ -841,6 +852,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
         else
           let (l,p) ← lo d
           if 0 < l then return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,C ``pos_of_lo #[d,L l,p,yes]])
+          if let some p ← proveLe (L 1) d then return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,p])
     if let some (x,d) := bin? a ``HDiv.hDiv then
       if let some (z,m) := bin? x ``HMod.hMod then
         if let some (u,v) := bin? z ``HMul.hMul then

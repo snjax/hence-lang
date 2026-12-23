@@ -281,6 +281,7 @@ theorem mod_add {m a b c d : Nat} (h : a%m = c%m) (g : b%m = d%m) : (a+b)%m = (c
   rw [Nat.add_mod,h,g,← Nat.add_mod]
 theorem mod_mul {m a b c d : Nat} (h : a%m = c%m) (g : b%m = d%m) : (a*b)%m = (c*d)%m := by
   rw [Nat.mul_mod,h,g,← Nat.mul_mod]
+theorem mod_lit {m k r : Nat} (h : Nat.beq (k%m) (r%m) = true) : k%m = r%m := Nat.eq_of_beq_eq_true h
 theorem mod_drop {m a b : Nat} (h : a%m = b%m) : (a%m)%m = b%m := by rw [Nat.mod_mod,h]
 
 /-- A choice between two words without a jump. -/

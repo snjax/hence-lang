@@ -159,6 +159,29 @@ private def negation (p : Expr) : Expr × Expr :=
 /-- The reason when values of the unknowns contradict a goal. -/
 def falsifiedReason : String := "false for some values"
 
+private theorem lt_offset {a b c : Nat} (h : a+1 = c) : (a < b) = (c ≤ b) := h ▸ rfl
+
+/-- Takes the same constant from both sides of an inequality. The rules for `n+1` would take it away
+one by one, and for an offset such as the seconds of a day they do not come to an end. -/
+private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
+  let offset? (e : Expr) : Option (Expr × Nat) := do
+    let (a,k) ← bin? e ``HAdd.hAdd
+    return (a,← lit? k)
+  let far (e : Expr) := (offset? e).any (·.2 > 1)
+  let some (a,b) := rel? e ``LE.le <|> rel? e ``LT.lt | return none
+  unless far a && ((offset? b).isSome || (lit? b).isSome) || far b && ((offset? a).isSome || (lit? a).isSome) do return none
+  let mut r : Simp.Result := {expr := e}
+  if e.isAppOf ``LT.lt then
+    let some (c,h) := (match offset? a, lit? a with
+      | some (x,k),_ => some (mkNatAdd x (mkNatLit (k+1)),mkApp3 (.const ``Nat.add_assoc []) x (mkNatLit k) (mkNatLit 1))
+      | _,some k => some (mkNatLit (k+1),mkApp2 (.const ``Eq.refl [1]) Nat.mkType (mkNatLit (k+1)))
+      | _,_ => none) | return none
+    let h ← mkExpectedTypeHint h (mkNatEq (mkNatAdd a (mkNatLit 1)) c)
+    r := {expr := mkNatLE c b, proof? := mkApp4 (.const ``lt_offset []) a b c h}
+  match ← Nat.reduceLeDiff r.expr with
+  | .done r' | .visit r' | .continue (some r') => return some (← r.mkEqTrans r')
+  | .continue none => return none
+
 mutual
 private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) : MetaM Simp.Result := do
   let some ext ← getSimpExtension? `word_simp | throwError "word_simp is not registered"
@@ -171,6 +194,7 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
       if let some r ← carry e ref then return .visit r
       base.pre e
     post := fun e => do
+      if let some r ← cancelled e then return .visit r
       if let some r ← step e ref then return .visit r
       if let some r ← exactQuotient e ref then return .visit r
       match ← base.post e with

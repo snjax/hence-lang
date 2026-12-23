@@ -1,4 +1,4 @@
-import Hence.Core.Math.Basic
+import Hence.Core.Math.Shift
 
 /-! The loop of a long division. `r` is what is left of the dividend and `b` the divisor.
 Each round takes away `e*b` for an estimate `e` of the quotient from below. -/
@@ -121,5 +121,40 @@ theorem round' {a q q' r' e : Nat} (h : Inv a b q r) (more : b ≤ r) (pos : 0 <
   have := guess_fits pos more
   unfold Inv at h ⊢
   rw [Nat.add_mul]; omega
+
+section
+/-! A round in the code. It shifts both numbers by the bit length of the divisor's high word `x`, so `P` is the
+power of two above `x`. The halves of the shifted numbers give the estimate `e`. -/
+variable {a q q' r' P x s e : Nat} (L : Shift.Length x s P) (high : x*EVM.modulus ≤ b) (more : b ≤ r)
+  (he : e = EVM.flag (r/P/2/(b/P/2+1) = 0) + r/P/2/(b/P/2+1))
+include L more he
+
+omit L more in
+theorem estimate : e = guess b r (P*2) := by
+  rw [he,Nat.div_div_eq_div_mul b,Nat.div_div_eq_div_mul r]
+  unfold guess EVM.flag
+  generalize r/(P*2)/(b/(P*2)+1) = n
+  by_cases z : n = 0
+  · subst z; rfl
+  · rw [ite_eq_right z,Nat.zero_add]; exact (Nat.max_eq_right (by omega)).symm
+
+theorem estimate_fits : e*b ≤ r := by
+  have := L.two
+  rw [estimate he]; exact guess_fits (by omega) more
+
+theorem estimate_total (h : Inv a b q r) : (q+e)*b ≤ a := by
+  have := estimate_fits L more he
+  unfold Inv at h
+  rw [Nat.add_mul]; omega
+
+include high in
+theorem round_words (h : Inv a b q r) (hr : r' = r-e*b) (hq : q' = q+e) : Inv a b q' r' ∧ left b r' < left b r := by
+  have := L.two
+  refine round' h more (by omega) (Nat.le_trans ?_ high) (estimate he) hr hq
+  rw [show EVM.modulus = 2^255*2 from rfl]
+  calc 2^254*(P*2) = 2^255*P := by rw [Nat.mul_comm P,← Nat.mul_assoc]
+    _ ≤ 2^255*(2*x) := Nat.mul_le_mul_left _ L.near
+    _ = x*(2^255*2) := by rw [Nat.mul_comm x,Nat.mul_assoc]
+end
 
 end Hence.Core.Math.Division

@@ -261,7 +261,7 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (e
 
 def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
-  logErrorAt s.ref report
+  logErrorAt s.ref (← if d.reason == "condition" then Tactic.Solver.noting report else pure report)
   logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
   if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
@@ -667,16 +667,16 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
-              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch}
           | some _, _ => some <| arrival {
-              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
-              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch
               limits := if w.doors s.P = [0] then s.P.limits else []}
@@ -738,7 +738,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
         if l.kind == .returned && !l.carries s.P code then
           throwError "the constructor does not return the runtime"
         founding {
-          package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+          package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
           start := code.length} g
     s.settle
@@ -805,12 +805,16 @@ syntax loopsFrom := " loops " ident
 private def textOf (text : Ident) : MetaM String := do
   evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])
 
-/-- The loops of a package, read from the text of a hint file. -/
-def loopsOf (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
+/-- The loops of the code, read from the text of a hint file. A cut that no jump can reach would leave
+its loop to be followed round by round, which does not end. -/
+def loopsOf (code : EVM.Bytes) (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
   let some x := x | return []
   let `(loopsFrom| loops $text:ident) := x | throwUnsupportedSyntax
   match Exec.Hint.cuts (← textOf text) with
-  | .ok cs => return cs
+  | .ok cs =>
+    if let some c := cs.find? fun c => (code[c.pc]?).all (·.toNat != 0x5b) then
+      throwErrorAt x "the loop annotations cannot be read: there is no jump destination at pc {c.pc}"
+    return cs
   | .error e => throwErrorAt x "the loop annotations cannot be read: {e}"
 
 /-- The functions of the code, read from the same text. -/
@@ -821,14 +825,19 @@ private def Session.calling (s : Session) (x : Option (TSyntax ``loopsFrom)) : M
   | .ok rs => return {s with routines := rs}
   | .error e => throwErrorAt x "the functions cannot be read: {e}"
 
+private def session (root : Name) (ref pkg : Ident) (hints : Option (TSyntax ``loopsFrom)) (needs : Exec.Needs := []) :
+    MetaM Session := do
+  let package ← realizeGlobalConstNoOverloadWithInfo pkg
+  let P ← evalAs Package (.const ``Package []) (.const package [])
+  (← Session.open_ root ref package (← loopsOf P.runtime hints) needs).calling hints
+
 /-- `core_runtime c for p` proves `c : p.Runtime`, or `c : p.Checked` if the
 contract calls others. Every path that stays open is
 reported with its method, program counter and assumptions. -/
 elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let root := (← getCurrNamespace) ++ name.getId
-  let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
-  let s ← s.calling hints
+  let s ← session root name pkg hints
   s.runtime root s.calls
   audit root
 
@@ -841,8 +850,7 @@ elab "core_library " name:ident " for " pkg:ident " requires " text:ident hints:
   let needs ← match Exec.Hint.needs hint with
     | .ok ns => pure ns
     | .error e => throwErrorAt text "the bounds of the arguments cannot be read: {e}"
-  let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints) needs
-  let s ← s.calling hints
+  let s ← session root name pkg hints needs
   let s := {s with contract := some s.P.spec.name}
   unless s.P.computes do
     s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "a library has no state and calls nobody"}
@@ -906,8 +914,7 @@ contracts. The result is a fact about `m.child`. -/
 elab "core_member " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
     let root := (← getCurrNamespace) ++ name.getId
-    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
-    let s ← s.calling hints
+    let s ← session root name pkg hints
     let s := {s with contract := some s.P.spec.name}
     let init ← realizeGlobalConstNoOverloadWithInfo init
     let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
@@ -961,8 +968,7 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
     others:(membersWith)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
     let root := (← getCurrNamespace) ++ name.getId
-    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
-    let s ← s.calling hints
+    let s ← session root name pkg hints
     let init ← realizeGlobalConstNoOverloadWithInfo init
     let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
     let need := need.getNat

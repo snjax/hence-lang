@@ -81,7 +81,7 @@ elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)?
   liftTermElabM do
     let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const spec [])
     let code ← bytes runtime
-    let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf hints)
+    let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf code hints)
     discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
 
 /-- `core_laws spec` is the list of the assumptions about others that this specification states and
@@ -212,6 +212,15 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
   let start (P : Package) (x : Ident) : CommandElabM Nat := do
     return Exec.startGas P.runtime (← liftTermElabM (bytes (← resolve x))) fuel
   let (need,need') := (← start P init,← start P' init')
+  let parsed (x : Ident) : CommandElabM Spec.Version := do
+    let n ← resolve x
+    liftTermElabM <| evalAs Spec.Version (.const ``Spec.Version []) (.const n [])
+  let (v,v') := (← parsed version,← parsed version')
+  -- the text of the second version contains the first one
+  unless v'.host.wider v.blank = P'.spec ∧ v'.upgradeable = v.upgrade.map (·.gate) ∧ some v'.number = v.upgrade.map (·.number) do
+    let goal := s!"the package of {P'.spec.name} has the source that {P.spec.name} replaces"
+    owe name {reason := "callee", method := none, path := "", pc := 0, goal}
+    return
   unless ← sound name P (← liftTermElabM (bytes (← resolve init))) need (replaceable := true) do return
   unless ← sound name P' (← liftTermElabM (bytes (← resolve init'))) need' (some P'.spec.name) (replaceable := true) do return
   -- what the specifications have to satisfy

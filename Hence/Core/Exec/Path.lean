@@ -684,6 +684,7 @@ inductive Turn (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase
         step p = .next (finishCall (ticket p m) b) ∧ beginCall p = .refused (finishCall (ticket p m) b))
       (sent : t.sent = x :: s.sent) (made : x.made = none) (scope : x.within t.vars = true) (id : x.id = s.vars) (vars : t.vars = s.vars+2)
       (outer : t.outer = s.vars)
+      (plain : m.kind ≠ .delegateCall)
       (kind : (ticket p m).child.owner = (ticket p m).child.codeAt)
       (target : (ticket p m).child.codeAt = m.target)
       (asks : ∀ e, (Talk.mk p e).asks = some (x.asks ρ))
@@ -724,8 +725,8 @@ theorem Turn.back {f : Fact} (h : Turn P asked me φ flow c K U all ρ (s.assume
   | short a b => exact .short a b
   | stop b x e f g h => exact .stop b x e f ⟨g.sent,g.outer,g.epoch,g.brief⟩ h
   | go a b d g h => exact .go a b d ⟨g.sent,g.outer,g.epoch,g.brief⟩ h
-  | call a b r d e f g i j k l m n o q =>
-    exact .call a b r d e f g i j k l m n o q
+  | call a b r d e f g i j k l m n o p' q =>
+    exact .call a b r d e f g i j k l m n o p' q
   | make a b c d e f g' g h i j k l m n => exact .make a b c d e f g' g h i j k l m n
 
 /-- An ordinary instruction is not a call. -/
@@ -932,7 +933,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
           (p.env.gas - overhead p (pl.message ρ))/64 + stipend (pl.message ρ) := rfl
       have used : s.cost + cost ≤ K + slack ρ hs := by omega
       refine .call (t := s.pay cost t) (x := pl.sent) (m := pl.message ρ) (hot := false) (hs := hs) ?_ ?_ rfl scope rfl vars ?_
-        rfl rfl ?_ ?_ ?_ ?_ ?_ ?_
+        (by unfold Placed.message; cases o.static <;> nofun) rfl rfl ?_ ?_ ?_ ?_ ?_ ?_
       · by_cases no : p.journal.depth + 1 > 1024 ∨ p.journal.ledger.balance p.env.owner < (pl.message ρ).transfer
         · rw [ite_eq_left no] at begins
           rw [begins] at steps
@@ -1513,7 +1514,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
         · rfl
       rw [note] at fair ⊢
       exact (ih stage (at_.agree ag) (shown.agree ag) (by rw [same.sent]; exact ag.past h.sents past) fair).first ag ⟨h.outer,h.sents⟩ same
-    | @call t x m _ _ e sent made scope id vars outer owner target asks' keep phase share logs after =>
+    | @call t x m _ _ e sent made scope id vars outer plain owner target asks' keep phase share logs after =>
       rcases e with e | ⟨b,eb,e,refused⟩
       · rw [Sound.step_known (by rw [e]; nofun),e] at act; contradiction
       rw [Sound.step_known (by rw [e]; nofun),e] at act
@@ -1573,7 +1574,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
     | make x => rw [act] at x; contradiction
     | stop _ _ _ _ _ x => rw [e] at x; contradiction
     | go x => rw [e] at x; contradiction
-    | @call t x m _ _ e' sent made scope id vars outer owner target asks' keep phase share logs after =>
+    | @call t x m _ _ e' sent made scope id vars outer plain owner target asks' keep phase share logs after =>
       have e' : Action.enter T = .enter (ticket p m) := by
         rcases e' with e' | ⟨b,_,e',_⟩
         · exact e.symm.trans e'
