@@ -138,6 +138,12 @@ theorem yes_none : Yes none ↔ False := by simp [Yes]
 theorem yes_ite {q : Prop} [Decidable q] {a b : Option Nat} :
     Yes (if q then a else b) ↔ q ∧ Yes a ∨ ¬ q ∧ Yes b := by by_cases h : q <;> simp [h]
 
+/-- A choice between false and a condition, as in the value of `and`, holds if both of its parts do. -/
+theorem off_one {q : Prop} [Decidable q] {v : Nat} : ((if q then 0 else v) = 1) ↔ ¬ q ∧ v = 1 := by
+  by_cases h : q <;> simp [h]
+theorem on_one {q : Prop} [Decidable q] {v : Nat} : ((if q then v else 0) = 1) ↔ q ∧ v = 1 := by
+  by_cases h : q <;> simp [h]
+
 theorem unpaid {q : Prop} {payable : Bool} (h : q ∨ payable = true) (no : payable = false) : q :=
   h.resolve_right (by simp [no])
 

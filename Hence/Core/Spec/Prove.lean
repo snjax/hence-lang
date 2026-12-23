@@ -58,7 +58,7 @@ private def put (g : MVarId) (proof : Expr) (name : Name := `raw) : MetaM MVarId
 
 private def more : List Name := lists ++ [``Frame.eval,``Frame.evalAll,``Change.eval,``Slot.accepts,
   ``Wire.carries,``Rule.Holds,``State.empty,``lawful,``Trust.Obeyed,``Choice.Picks,
-  ``keysFit,``yes_some,``yes_none,``yes_ite]
+  ``keysFit,``yes_some,``yes_none,``yes_ite,``off_one,``on_one]
 
 /-- Decided equations between keys. They compute which updates meet. -/
 private def keyFacts (g : MVarId) : MetaM (Array Expr) := g.withContext do
