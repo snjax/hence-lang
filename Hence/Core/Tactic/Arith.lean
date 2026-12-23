@@ -29,6 +29,8 @@ structure State where
   /-- Concrete values that satisfy every fact, and the conditions for more of them. -/
   problem : Option Refute.Problem := none
   models : Array Refute.Env := #[]
+  /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
+  eqs : Array (Expr × Expr × Expr) := #[]
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -372,6 +374,13 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
 its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+
+
+
+
+
+
+
 
 
 /-- Terms that a linear solver treats as unknowns. -/

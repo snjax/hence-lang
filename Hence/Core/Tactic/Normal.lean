@@ -132,44 +132,45 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
   for i in [0:S.size] do
     let some (V,m) := bin? S[i]! ``HMod.hMod | continue
     if (lit? m).isNone then continue
-    let q := mkNatDiv V m
+    -- The normal form of `W/k/m` is `W/(k*m)`.
+    let q := match bin? V ``HDiv.hDiv, lit? m with
+      | some (W,k), some M => match lit? k with
+        | some K => mkNatDiv W (L (K*M))
+        | none => mkNatDiv V m
+      | _, _ => mkNatDiv V m
     if let some j := S.findIdx? fun t => t == mkNatMul m q || t == mkNatMul q m then
       let r := total (#[V] ++ (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1))
       if let some p ← omega? [] (mkNatEq e r) then return ← done r p
   for i in [0:S.size] do
     let some (T,m) := bin? S[i]! ``HDiv.hDiv | continue
-    if (lit? m).isNone then continue
-    let mut rest := (S.eraseIdxIfInBounds i)
-    let mut items := #[]
-    let mut facts := #[]
-    for t in summands T do
-      let low (x : Expr) : Option Expr := match bin? x ``HMod.hMod with
-        | some (A,k) => if k == m then some A else none
-        | none => none
-      let mut item := t
-      let mut found : Option (Expr × Array Expr × Expr × Option Expr) := none
-      if let some A := low t then
-        found := some (A,#[mkNatDiv A m],A,none)
-      else if let some (x,y) := bin? t ``HMul.hMul then
-        for (u,w) in [(x,y),(y,x)] do
-          if found.isNone then
-            if let some A := low u then
-              found := some (A,#[mkNatMul (mkNatDiv A m) w,mkNatMul w (mkNatDiv A m)],mkNatMul A w,some w)
-      if let some (A,partners,whole,w) := found then
-        if let some j := rest.findIdx? partners.contains then
-          let partner := rest[j]!
-          rest := rest.eraseIdxIfInBounds j
-          item := whole
-          if let some w := w then
-            facts := facts.push (C ``parts #[A,m,w])
-            if partner == partners[1]! then
-              facts := facts.push (C ``Nat.mul_comm #[w,mkNatDiv A m])
-            if bin? t ``HMul.hMul == some (w,mkNatMod A m) then
-              facts := facts.push (C ``Nat.mul_comm #[w,mkNatMod A m])
-      items := items.push item
-    if rest.size + 1 == S.size then continue
-    let r := total (#[mkNatDiv (total items) m] ++ rest)
-    if let some p ← omega? facts.toList (mkNatEq e r) then return ← done r p
+    let some M := lit? m | continue
+    if M = 0 then continue
+    let rest := S.eraseIdxIfInBounds i
+    for P in ← Mono.atomsOf T do
+      let some (A,k) := bin? P ``HMod.hMod | continue
+      unless k == m do continue
+      let Q := mkNatDiv A m
+      let mut high : Array Expr := #[]
+      let mut others : Array Expr := #[]
+      for t in rest do
+        if (← Mono.atomsOf t).contains Q then high := high.push t else others := others.push t
+      if high.isEmpty then continue
+      let r := total high
+      let F := .lam `n (mkConst ``Nat) (Mono.swap P (.bvar 0) T) .default
+      let whole := mkNatAdd P (mkNatMul m Q)
+      let some p ← Mono.equal? (mkNatAdd T (mkNatMul m r)) (Mono.swap P whole T) | continue
+      let front := mkNatAdd S[i]! r
+      let new := mkNatDiv (Mono.swap P A T) m
+      let p := C ``join #[m,T,r,A,F,C ``lit_lt #[L 0,m,yes],p]
+      let p ← mkExpectedTypeHint p (mkNatEq front new)
+      if others.isEmpty then
+        let some q ← Mono.equal? e front | continue
+        return ← done new (← mkEqTrans q p)
+      let o := total others
+      let some q ← Mono.equal? e (mkNatAdd front o) | continue
+      let add := .lam `n (mkConst ``Nat) (mkNatAdd (.bvar 0) o) .default
+      return ← done (mkNatAdd new o) (← mkEqTrans q (← mkExpectedTypeHint (← mkCongrArg add p)
+        (mkNatEq (mkNatAdd front o) (mkNatAdd new o))))
   return none
 
 /-- The carry of a sum as a compiler computes it, before the sum itself is rewritten. -/
@@ -186,6 +187,26 @@ def carry (e : Expr) : M (Option Simp.Result) := do
   let r := mkNatDiv t m
   done r (← mkExpectedTypeHint (C (if x == a then ``carry_left else ``carry_right) #[m,a,b,ha,hb]) (mkNatEq e r))
 
+/-- The carry `flag (S%m < B)` of a sum in normal form: `B` is a part of the polynomial `S`. -/
+def carryOf (e u v : Expr) : M (Option Simp.Result) := do
+  let some (S,m) := bin? u ``HMod.hMod | return none
+  let some N := lit? m | return none
+  if N = 0 || (lit? v).isSome then return none
+  let part := match bin? v ``HMod.hMod with
+    | some (B,k) => if k == m then some B else none
+    | none => none
+  let some A ← Mono.minus? S (part.getD v) | return none
+  if (lit? A) == some 0 then return none
+  let r := mkNatDiv (mkNatAdd (mkNatMod A m) v) m
+  match part with
+  | some B =>
+    let some h ← Mono.equal? S (mkNatAdd A B) | return none
+    done r (← mkExpectedTypeHint (C ``carry_low #[m,S,A,B,C ``lit_lt #[L 0,m,yes],h]) (mkNatEq e r))
+  | none =>
+    let some lt ← under v m | return none
+    let some h ← Mono.equal? S (mkNatAdd A v) | return none
+    done r (← mkExpectedTypeHint (C ``carry_word #[m,S,A,v,lt,h]) (mkNatEq e r))
+
 /-- One rewriting step at the root of a term whose parts are already normal. -/
 def step (e : Expr) : M (Option Simp.Result) := do
   if e.hasLooseBVars then return none
@@ -201,6 +222,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
           if let some lt ← under x (L (2*K)) then
             return ← done (mkNatDiv x k) (← mkExpectedTypeHint
               (← mkAppM ``carry_bit #[C ``lit_lt #[L 0,k,yes],lt]) (mkNatEq e (mkNatDiv x k)))
+    if let some (u,v) := rel? p ``LT.lt then return ← carryOf e u v
     return none
   if let some (x,m) := bin? e ``HMod.hMod then
     let some N := lit? m | do
@@ -285,6 +307,26 @@ def step (e : Expr) : M (Option Simp.Result) := do
       if (← bit a) && (← bit b) then
         if let some h ← proveLe (mkNatAdd a b) (L 1) then
           return ← done (mkNatAdd a b) (C ``bit_or #[a,b,h])
+    for (x,y,flip) in [(a,b,false),(b,a,true)] do
+      -- `D%m/p ||| D/m*2^s`, or the low word of the second part.
+      let some (l,p) := bin? x ``HDiv.hDiv | continue
+      let some (D,m) := bin? l ``HMod.hMod | continue
+      let (some P,some M) := (lit? p,lit? m) | continue
+      let (z,low) := match bin? y ``HMod.hMod with
+        | some (z,k) => if k == m then (z,true) else (y,false)
+        | none => (y,false)
+      let some (h,q) := bin? z ``HMul.hMul | continue
+      let left := (lit? h).isSome
+      let (h,q) := if left then (q,h) else (h,q)
+      let some s := (lit? q).bind two | continue
+      unless h == mkNatDiv D m && 0 < P && P*2^s = M do continue
+      let r := if low then mkNatMod (mkNatDiv D p) m else mkNatDiv D p
+      let pf := C (match low, left with
+        | true, true => ``funnel_low' | true, false => ``funnel_low
+        | false, true => ``funnel' | false, false => ``funnel) #[m,p,L s,D,C ``lit_lt #[L 0,p,yes],yes]
+      let pf ← if flip then mkEqTrans (C ``Nat.or_comm #[a,b]) (← mkExpectedTypeHint pf (mkNatEq (← mkAppM ``HOr.hOr #[b,a]) r))
+        else pure pf
+      return ← done r (← mkExpectedTypeHint pf (mkNatEq e r))
     for (n,x,y) in [(``or_field,a,b),(``or_field',b,a)] do
       if let some (z,k) := bin? y ``HMul.hMul then
         if let some s := (lit? k).bind two then
