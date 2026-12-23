@@ -85,7 +85,7 @@ under "runtime" and "creation" in hints.json (design/CoreHints.md). From each
 row of "methods" it reads "signature", "entry" and "gas", and the last two also
 from "receive". "gas.max" is the
 bound the certificate states. The checker proves it or rejects with "gas". The
-suite also reads the "pc" and "kind" of each row of "calls", and "fail". For a library it
+suite also reads the "pc" of each row of "calls", and "fail". For a library it
 updates the hashes under "placement" and in library/hints.json.
 
 A case names the kinds of revert of each method, except "abi" and "gas", which
@@ -148,6 +148,7 @@ OPCODES = {"ADD": 0x01, "SUB": 0x03, "LT": 0x10, "GT": 0x11, "OR": 0x17, "XOR": 
            "POP": 0x50, "SSTORE": 0x55, "TSTORE": 0x5d}
 JUMPI = 0x57
 JUMPDEST = 0x5b
+CALLS = {0xf1, 0xf2, 0xf4, 0xf5, 0xfa}  # every instruction that runs other code, except CREATE
 INVALID = b"\xfe"
 REVERT = bytes.fromhex("5f5ffd")  # PUSH0 PUSH0 REVERT
 STOP = b"\x00"
@@ -392,9 +393,9 @@ def unlocked(code, lock, calls=True):
     """Name images that treat the lock wrongly. LOCK is what the hints say about it.
 
     A store of a known value V is PUSH1 V, or PUSH0 for zero, then the slot, then TSTORE. All images
-    keep the place of every instruction and the height of the stack. CALLS says that the code calls other
-    contracts and does not only create them. A constructor that was certified as a part of this contract
-    calls nobody, so a lock that is open while it runs is no fault."""
+    keep the place of every instruction and the height of the stack. CALLS says that the lock
+    has something to guard. It has nothing if the code only creates contracts whose constructors are
+    proved to call nobody."""
     need(lock["slot"] == 0, "the lock is not in slot 0")
     skipped, images = bytearray(code), {}
 
@@ -691,7 +692,10 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         own = min((at for code in others_code if (at := runtime.find(code)) >= 0), default=len(runtime))
         for before, after in case["opcodes"]:
             image(f"{before} replaced by {after}", swap(runtime[:own], before, after) + runtime[own:], reasons=BEHAVIOR | {"layout"})
-        calls = any(row["kind"] != "create" for row in hints["calls"])
+        # The verified theorem says of every contract that this one creates that its constructor calls
+        # nobody (`Package.Checked.kids`). So only code without any call may run it with an open lock.
+        proved = case.get("creates", {}).keys() <= {row["contract"] for row in said["callees"]}
+        calls = not proved or any(runtime[pc] in CALLS for pc in instructions(runtime[:own]))
         for name, code in unlocked(runtime, hints["lock"], calls).items() if "lock" in hints else ():
             # The checker follows no external call while the lock is open, and says so.
             image(name, code, reasons={"condition", "unsupported"})

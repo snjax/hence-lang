@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Run
 import Hence.Core.Exec.Statement
 import Hence.Core.Exec.Preserve
+import Hence.Core.Sound.Machine
 
 /-! From verified leaves to the statement about one entry. -/
 namespace Hence.Core
@@ -74,9 +75,10 @@ variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {a : Address} {j : St
   {f : World.Frame} {s : Spec.State}
 
 omit H in
-theorem entry_wf [H : Hash] (ready : P.Ready asked a j s) (phys : Physical a f)
+theorem entry_wf [H : Hash] (ready : P.Ready asked a j s) (phys : Physical a f) (ether : Sound.supply j.ledger.balance < modulus)
     (size : P.runtime.length < modulus) : (entryVal asked j f).WF := by
-  refine ⟨phys.gas,phys.value,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_⟩
+  refine ⟨phys.gas,phys.value,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
+    fun _ => Nat.lt_of_le_of_lt (Sound.le_supply _ _) ether⟩
   · cases b with
     | data => exact phys.data
     | code =>
@@ -99,7 +101,7 @@ omit H in
 theorem after_nil (g : Spec.Flow) : g.after [] = some g := by cases g <;> rfl
 
 /-- One entry through one route. -/
-theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
+theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f) (ether : Sound.supply j.ledger.balance < modulus)
     (size : P.runtime.length < modulus) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For P.runtime)
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked)
@@ -108,7 +110,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
     (good : ∀ l ∈ ls, l.Good P) (plain : ∀ l ∈ ls, l.plain = true)
     (bound : ∀ l ∈ ls, l.Void ∨ l.state.need ≤ P.claim f.data) :
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t := by
-  have wf := entry_wf (f := f) ready phys size
+  have wf := entry_wf (f := f) ready phys ether size
   have native : World.Calls.precompile f.codeAt = false := by rw [phys.code]; exact phys.native
   have open_ : run j f = eval j (start j f) := by
     unfold Execution.run; rw [ite_eq_right (by rw [native]; decide)]; rfl

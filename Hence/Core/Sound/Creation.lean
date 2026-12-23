@@ -19,7 +19,8 @@ theorem Order.Lawful.wf [Hash] {o : Order} {c : Bytes} {asked : List Bytes} (ok 
     (small : c.length < modulus) : (Exec.entryVal asked (o.entry c) (o.frame c)).WF := by
   refine ⟨Nat.lt_of_le_of_lt (Nat.sub_le ..) ok.gas,
     Nat.lt_of_le_of_lt (Nat.le_trans ok.funds (le_supply _ _)) ok.ether,fun b => ?_,
-    fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => ?_⟩
+    fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => ?_,
+    fun _ => Nat.lt_of_le_of_lt (le_supply _ _) (supply_transfer _ ok.funds ▸ ok.ether)⟩
   · cases b with
     | data => exact Nat.two_pow_pos 256
     | code =>

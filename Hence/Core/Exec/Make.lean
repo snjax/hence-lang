@@ -175,7 +175,7 @@ theorem make_some (act : symStep c s = .make cost t) (scope : s.within s.vars = 
   obtain ⟨o,_,v,i,n,r,_,_,_,_,run⟩ := symStep_make act
   obtain ⟨k,_,rfl⟩ := symMake_crafted run
   have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 0 [] []) := Val.hears_agree pos
-  refine ⟨_,agree,wf.hears pos (by decide) (by decide) (by decide) (by decide) (wf.store 0) (wf.tstore 0),?_,Nat.le_add_right _ 2⟩
+  refine ⟨_,agree,wf.hears pos (by decide) (by decide) (by decide) (by decide) (wf.store 0) (wf.tstore 0) (wf.rich 0),?_,Nat.le_add_right _ 2⟩
   intro f m
   rcases List.mem_cons.mp m with rfl | m
   · change Bin.eval .lt (W.den _ (.var s.vars)) (W.den _ (.lit (2^160))) ≠ 0

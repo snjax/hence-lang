@@ -58,6 +58,8 @@ SUITES = {
         (*PY, "scripts/test_core_text.py"),
         (*PY, "scripts/test_core_callees.py"),
         (*PY, "tests/core/machine/test_model.py"),
+        (*PY, "scripts/test_core_balance.py"),
+        (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
@@ -69,6 +71,8 @@ SUITES = {
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300", *MIGRATED),
     ],
     "spec-properties": [ENGINE, (*PY, "tests/core/spec/test_properties.py")],
+    # Every invariant of the examples as a property. This takes long, so a push does not run it.
+    "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
     "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [

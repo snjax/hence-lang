@@ -177,7 +177,7 @@ theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own
   have phys : Physical me f := ⟨own.1,own.2,native,sane.gas,sane.value,sane.data⟩
   have arrived {q : Process} {d : Bytes} {left : Nat} (go : Steps (start (install me B.old.runtime j) f) (host me B.old.runtime q))
       (stop : step (host me B.old.runtime q) = .halt (.returned d) left) :=
-    arrives_sound arrive h.runtime.size start_ phys hashes go stop
+    arrives_sound arrive h.runtime.size start_ phys sane.ether hashes go stop
   obtain ⟨o,t,meets,ready,ends⟩ := h.fronts.call h.runtime own native sane code tick at_ known safe
   rcases ends with ⟨q,e,left,go,stop,out,honest⟩ | ⟨q,go,pc,go',stop',out⟩
   · -- The first version has answered by itself.

@@ -1,0 +1,27 @@
+// VERIFIED
+// The balance is the one at entry, with the payment. Calls change it, the value stays.
+contract Till {
+  interface ERC20 { view balanceOf(owner: address): UInt }
+  endpoint Token using ERC20
+
+  state token: Token
+  state seen: UInt
+
+  constructor(t: Token) { token = t }
+
+  external payable put() {
+    seen = self.balance
+    return self.balance - paid
+  }
+
+  external worth() {
+    let units = call token.balanceOf(self)
+    return (units, self.balance)
+  }
+
+  external take(to: address, amount: UInt) {
+    require amount <= self.balance
+    send(to, amount)
+    seen = self.balance - amount
+  }
+}
