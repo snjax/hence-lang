@@ -292,16 +292,18 @@ theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.
         have act : step p = .next (next p paid cpu k) := act
         have at' : At ρ (s.charge cost guard t) (next p paid cpu k) :=
           at'.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-        obtain ⟨τ,ag',wf'',l,mem,ok,done⟩ := ih run wf' path' pos''
-          (p := next p paid cpu k) (by rw [at'.image,← h.image]; exact img)
-          ⟨same _ at',?_,?_,?_⟩
-        · exact ⟨τ,ag.trans ag' mono,wf'',l,mem,ok,done.back (eval_next act j) rfl⟩
-        · rw [ag.frame,cost_]
-          change ρ.frame.gas ≤ p.env.gas-paid + (s.cost+cost)
-          omega
-        · rw [ag.frame]
-          change p.env.gas-paid ≤ ρ.frame.gas
-          omega
-        · omega
+        have rep : Rep σ u (next p paid cpu k) := by
+          refine ⟨same _ at',?_,?_,?_⟩
+          · rw [ag.frame,cost_]
+            change ρ.frame.gas ≤ p.env.gas-paid + (s.cost+cost)
+            omega
+          · rw [ag.frame]
+            change p.env.gas-paid ≤ ρ.frame.gas
+            omega
+          · omega
+        have img' : c.For (Execution.image (next p paid cpu k)) := by
+          rw [at'.image,← h.image]; exact img
+        obtain ⟨τ,ag',wf'',l,mem,ok,done⟩ := ih run wf' path' pos'' img' rep
+        exact ⟨τ,ag.trans ag' mono,wf'',l,mem,ok,done.back (eval_next act j) rfl⟩
 
 end Hence.Core.Exec
