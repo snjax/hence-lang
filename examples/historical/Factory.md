@@ -66,17 +66,19 @@ The `scope` field contains `Market.ModelDelivery+AtomicFactory.AllCreates+Factor
 
 ### From deployment to trades
 
-[FactoryHistory.Supports](../../Hence/Market/FactoryHistory.lean) composes three checks. Each check receives the ledger returned by the previous one.
+Every [factory certificate](../../Hence/Market/FactoryHistory.lean) includes two theorems. `FactoryHistory.SupportsStart` covers the first two steps below, before the trader addresses and requests are known. `FactoryHistory.Supports` includes the third step. Each check receives the ledger returned by the previous one.
 
 1. [FactoryStart](../../Hence/IR/Auto/FactoryStart.lean) checks the deployment receipts of one or more Hence tokens and the factory, in that order. One creator starts at nonce zero. Constructors take no arguments or ETH. The opening balances are inputs. The token implementation establishes balances and allowances over all keys.
 2. [FactorySeries](../../Hence/IR/Auto/FactorySeries.lean) checks a sequence of successful registrations. The token and pool addresses must be distinct within their respective lists. The factory installs the selected pool image and initializes the token, factory, metadata, zero supply, zero balances and zero allowances. Later registrations preserve these initializations. The registry, factory balance and creation nonce are tracked throughout.
 3. [Book](../../Hence/Market/Book.lean) validates subsequent requests at the tokens and pools. The factory can service nested lookups. More registrations require a new deployment prefix. For every continuation accepted from this state with the same participant set, Lean relates the journal to the pool models and accounts for the tracked token cells.
 
-The general Lean theorem accepts an empty trading list for publication alone. The CLI requires at least one trading request. From that same ledger, `FactoryHistory.Progress` lets you choose a different participant set and new requests. Use `Book.preflight` or `Book.budgeted` for free or paid local calls. For a mixed workload, [Next.checkCovered](../../Hence/Market/NextSeries.lean) checks participants through the last nested call and yields the joint audit. It takes no observed receipts. The check may execute complete frames and can reject executable workloads.
+To verify publication alone in Lean, pass a `FactoryHistory.Start` to `acceptsStart`. A successful check gives `Started`, which includes the deployment ledger, publication ledger and `FactoryHistory.Progress`. No trading journal or participant set is required. From that ledger, `Progress.journal` applies to every later choice of participants and requests that passes `Book.ready` and `Book.check`. The CLI option `--requests` still requires at least one trading request.
+
+Use `Book.preflight` or `Book.budgeted` for free or paid local calls. For a mixed workload, [Next.checkCovered](../../Hence/Market/NextSeries.lean) checks participants through the last nested call and yields the joint audit. It takes no observed receipts. The check may execute complete frames and can reject executable workloads.
 
 When a trading list is supplied, `Book.check` also runs that journal and checks all reached frames, including children that revert. The trading result uses the [Exchange assumptions](Exchange.md#all-34-methods-and-eth-reception), including key separation and the linked token models. Native evaluation is trusted.
 
-Run `python3 -B scripts/test_market_factory_history.py` to instantiate the packaged theorem with two tokens, two pools and ten trading requests on a private Cancun chain. The regression also checks the raw receipts, gas and balances against Anvil. The optional `--history` input below covers factory transactions only.
+Run `python3 -B scripts/test_market_factory_history.py` to verify deployment of two tokens and publication of two pools before choosing trades, then verify ten trading requests on a private Cancun chain. The regression also checks the raw receipts, gas and balances against Anvil. The optional `--history` input below covers factory transactions only.
 
 ### Supply inputs without receipts
 

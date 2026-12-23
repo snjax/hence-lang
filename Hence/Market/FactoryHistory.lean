@@ -24,7 +24,7 @@ def initial (net : Profile) (d : Bundle.Item) :=
   DSL.Exchange.installed DSL.empty net.owner.val (d.post.current 0)
 
 variable {net : Profile} {j k : State} {xs : List Issue} {tokens : List Address}
-  {creator : Address} {lp base actions who : List Nat} {trades : Option (List Request)}
+  {creator : Address} {lp base actions : List Nat}
 
 theorem installed (k : State) (xs : List Issue) (tokens : List Address) :
     Bundle.Installed (plan k xs tokens) k := by
@@ -55,15 +55,41 @@ theorem kept (published : Published net j xs k) (apart : net.owner ∉ tokens)
   obtain ⟨nz,native,code,state⟩ := origins x mem
   exact ⟨nz,native,same.code.trans code,same.current.trans state⟩
 
-def afterSetup (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
-    (creator : Address) (who : List Nat) (next : State → Bool) : Bool :=
-  Funds.noDelegate net.runtime && xs.all (fun x => decide (x.asset.val ≠ 0 ∧ x.asset ∈ tokens)) &&
-    Book.ready who creator && FactorySeries.check net j xs next
+open Batch.ValueReplay
 
-def check (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
-    (creator : Address) (who : List Nat) (trades : Option (List Request)) : Bool :=
-  afterSetup net j xs tokens creator who fun k =>
-    trades.any (Book.check who (roots k xs) (plan k xs tokens) tokens k)
+/-- Only the two certified images may be chosen for the initial deployments. -/
+def images (boot : EVM.Bytes) (net : Profile) : Images :=
+  [(Token.init,Token.code),(boot,net.code)]
+
+/-- All inputs known before choosing participants or trades. -/
+structure Start where
+  opening : Balances
+  launches : List Transaction
+  creator : Address
+  tokens : List Address
+  issues : List Issue
+
+structure Input extends Start where
+  participants : List Nat
+  requests : Option (List Request)
+
+/-- Pass the computed ledger directly to any subsequent checks. -/
+def withStart (boot : EVM.Bytes) (net : Profile) (i : Start) (next : State → Bool) :=
+  FactoryStart.check (images boot net) i.opening i.launches i.creator i.tokens net.owner net.code
+    fun j => Funds.noDelegate net.runtime &&
+      i.issues.all (fun x => decide (x.asset.val ≠ 0 ∧ x.asset ∈ i.tokens)) &&
+      FactorySeries.check net j i.issues next
+
+def acceptsStart (boot : EVM.Bytes) (net : Profile) (i : Start) :=
+  withStart boot net i fun _ => true
+
+def withTrades (boot : EVM.Bytes) (net : Profile) (i : Input) (next : State → List Request → Bool) :=
+  withStart boot net i.toStart fun k =>
+    Book.ready i.participants i.creator && i.requests.any (next k)
+
+def accepts (boot : EVM.Bytes) (net : Profile) (i : Input) :=
+  withTrades boot net i fun k =>
+    Book.check i.participants (roots k i.issues) (plan k i.issues i.tokens) i.tokens k
 
 /-- A fresh participant set and a new input sequence may be chosen after
     publication. The schedule needs only the proper prefixes to forecast
@@ -80,25 +106,35 @@ structure Progress (net : Profile) (k : State) (xs : List Issue)
   schedule : Next.Schedule (roots k xs) (plan k xs tokens) creator tokens k
   covered : Next.Covered (serviceSpecAt (initial net)).result
     (roots k xs) (plan k xs tokens) creator tokens k
-
-def Result (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
-    (creator : Address) (who : List Nat) (trades : Option (List Request)) : Prop :=
-  (∀ x ∈ xs, x.asset ∈ tokens) ∧
-  ∃ k, FactorySeries.run net j xs = some k ∧ Published net j xs k ∧
-    Progress net k xs tokens creator ∧
+  journal : ∀ who (trades : Option (List Request)), Book.ready who creator = true →
+    trades.any (Book.check who (roots k xs) (plan k xs tokens) tokens k) = true →
     Book.Certified (serviceSpecAt (initial net)).result (roots k xs) (plan k xs tokens)
       creator tokens k who trades
 
-theorem certify (h : Delivery lp base actions net.boot net.runtime)
-    (cert : FactorySeries.Valid net) (apart : net.owner ∉ tokens)
+def FromStart (boot : EVM.Bytes) (net : Profile) (i : Start) (post : State → Prop) : Prop :=
+  ∃ j, FactoryStart.run (images boot net) i.opening i.launches i.creator i.tokens
+      net.owner net.code = some j ∧
+    FactoryStart.Ready (images boot net) i.opening i.launches i.creator i.tokens net.owner net.code j ∧
+    (∀ x ∈ i.issues, x.asset ∈ i.tokens) ∧
+    ∃ k, FactorySeries.run net j i.issues = some k ∧ Published net j i.issues k ∧
+      Progress net k i.issues i.tokens i.creator ∧ post k
+
+def Started (boot : EVM.Bytes) (net : Profile) (i : Start) :=
+  FromStart boot net i fun _ => True
+
+def Verified (boot : EVM.Bytes) (net : Profile) (i : Input) :=
+  FromStart boot net i.toStart fun k =>
+    Book.Certified (serviceSpecAt (initial net)).result (roots k i.issues)
+      (plan k i.issues i.tokens) i.creator i.tokens k i.participants i.requests
+
+private theorem progress (h : Delivery lp base actions net.boot net.runtime)
+    (apart : net.owner ∉ tokens)
     (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
     (live : ∀ x ∈ tokens, j.ledger.code x ≠ [])
     (small : Funds.total j.ledger.balance < EVM.modulus)
-    (ok : check net j xs tokens creator who trades = true) :
-    Result net j xs tokens creator who trades := by
-  simp only [check,afterSetup,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨safe,assets⟩,ready⟩,pass⟩ := ok
-  obtain ⟨k,ran,published,used⟩ := FactorySeries.certify cert pass
+    (safe : Funds.noDelegate net.runtime = true)
+    (nz : ∀ x ∈ xs, x.asset.val ≠ 0)
+    (published : Published net j xs k) : Progress net k xs tokens creator := by
   have subset : roots k xs ⊆ plan k xs tokens := fun _ mem => List.mem_append_left _ mem
   have start : ∀ d ∈ roots k xs, k.ledger.state.current d.target = d.post.current := by
     intro d mem
@@ -112,7 +148,7 @@ theorem certify (h : Delivery lp base actions net.boot net.runtime)
     intro d mem
     obtain ⟨x,hx,rfl⟩ := List.mem_map.mp mem
     exact (published.pools x hx).1
-  have atRoot := models h published (fun x hx => (assets x hx).1)
+  have atRoot := models h published nz
   have atToken := kept published apart origins live
   have audit := Book.executedAt (result := (serviceSpecAt (initial net)).result)
     (installed k xs tokens) start subset atRoot atToken (published.small small)
@@ -129,34 +165,27 @@ theorem certify (h : Delivery lp base actions net.boot net.runtime)
   have after := Next.afterPrefixesAt (initial := initial net) ordinary subset
     (fun d hd => (image d hd).trans h.image.2) atToken audit
   have series := Next.installSeriesAt subset after audit
-  exact ⟨fun x hx => (assets x hx).2,k,ran,published,
-    ⟨participants,after,series.1,series.2,after.schedule,after.schedule.covered audit⟩,
-    Book.certifyAt (installed k xs tokens) start subset atRoot atToken ready used⟩
+  exact ⟨participants,after,series.1,series.2,after.schedule,after.schedule.covered audit,
+    fun _ _ => Book.certifyAt (installed k xs tokens) start subset atRoot atToken⟩
 
-open Batch.ValueReplay
+private theorem certify {boot : EVM.Bytes} {i : Start} {next : State → Bool}
+    (h : Delivery lp base actions net.boot net.runtime) (cert : FactorySeries.Valid net)
+    (ok : withStart boot net i next = true) :
+    FromStart boot net i (fun k => next k = true) := by
+  obtain ⟨j,created,r,pass⟩ := FactoryStart.certify ok
+  simp only [Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at pass
+  obtain ⟨⟨safe,assets⟩,more⟩ := pass
+  obtain ⟨k,ran,published,used⟩ := FactorySeries.certify cert more
+  exact ⟨j,created,r,fun x hx => (assets x hx).2,k,ran,published,
+    progress h r.apart r.origins r.live r.small safe (fun x hx => (assets x hx).1) published,used⟩
 
-/-- Only the two certified images may be chosen for the initial deployments. -/
-def images (boot : EVM.Bytes) (net : Profile) : Images :=
-  [(Token.init,Token.code),(boot,net.code)]
-
-structure Input where
-  opening : Balances
-  launches : List Transaction
-  creator : Address
-  tokens : List Address
-  issues : List Issue
-  participants : List Nat
-  requests : Option (List Request)
-
-def accepts (boot : EVM.Bytes) (net : Profile) (i : Input) :=
-  FactoryStart.check (images boot net) i.opening i.launches i.creator i.tokens net.owner net.code
-    fun j => check net j i.issues i.tokens i.creator i.participants i.requests
-
-def Verified (boot : EVM.Bytes) (net : Profile) (i : Input) :=
-  ∃ j, FactoryStart.run (images boot net) i.opening i.launches i.creator i.tokens
-      net.owner net.code = some j ∧
-    FactoryStart.Ready (images boot net) i.opening i.launches i.creator i.tokens net.owner net.code j ∧
-    Result net j i.issues i.tokens i.creator i.participants i.requests
+/-- Deployment and publication establish progress for future workloads.
+    No participants, requests or sample journal are prerequisites. -/
+def SupportsStart (boot : EVM.Bytes) (cfg : DSL.AtomicFactory.Config)
+    (factory poolBoot poolRuntime : EVM.Bytes) (make : FactoryEntry.Site) : Prop :=
+  ∀ (owner : Address) (i : Start),
+    let profile : Profile := ⟨cfg,factory,poolBoot,poolRuntime,make,owner⟩
+    acceptsStart boot profile i = true → Started boot profile i
 
 /-- An arbitrary number of tokens, successful registrations and subsequent
     requests. The result includes replay for every accepted continuation. -/
@@ -166,12 +195,21 @@ def Supports (boot : EVM.Bytes) (cfg : DSL.AtomicFactory.Config)
     let profile : Profile := ⟨cfg,factory,poolBoot,poolRuntime,make,owner⟩
     accepts boot profile i = true → Verified boot profile i
 
-theorem supports {boot factory poolBoot poolRuntime : EVM.Bytes} {make : FactoryEntry.Site}
+variable {boot factory poolBoot poolRuntime : EVM.Bytes} {make : FactoryEntry.Site}
     {cfg : DSL.AtomicFactory.Config} (h : Delivery lp base actions poolBoot poolRuntime)
-    (cert : FactoryLink.Refines cfg factory poolBoot poolRuntime make) :
-    Supports boot cfg factory poolBoot poolRuntime make := by
+    (cert : FactoryLink.Refines cfg factory poolBoot poolRuntime make)
+
+include h cert in
+theorem supportsStart : SupportsStart boot cfg factory poolBoot poolRuntime make := by
   intro owner i profile ok
-  obtain ⟨j,ran,r,pass⟩ := FactoryStart.certify ok
-  exact ⟨j,ran,r,certify (net := profile) h cert r.apart r.origins r.live r.small pass⟩
+  simpa only [Started,eq_self] using certify (net := profile) (next := fun _ => true) h cert ok
+
+include h cert in
+theorem supports : Supports boot cfg factory poolBoot poolRuntime make := by
+  intro owner i profile ok
+  unfold accepts withTrades at ok
+  obtain ⟨j,created,r,assets,k,ran,published,p,used⟩ := certify (net := profile) h cert ok
+  obtain ⟨ready,checked⟩ := Bool.and_eq_true_iff.mp used
+  exact ⟨j,created,r,assets,k,ran,published,p,p.journal _ _ ready checked⟩
 
 end Hence.Market.FactoryHistory

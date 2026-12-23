@@ -153,7 +153,7 @@ def request(files, boot, code, report=None, *, plan=None, selected=None, cover=F
         history = f" ∧\n  Market.FactoryHistory.Selected {args}"
         concrete = f""",
       Market.FactoryHistory.selected {args}
-        (Market.FactoryHistory.supports service.certified link) (by native_decide)"""
+        support (by native_decide)"""
         diagnostics = factory_requests.diagnostics(make)
         if cover:
             history += f" ∧\n  Market.FactoryHistory.Covered {args}"
@@ -197,6 +197,7 @@ def Required : Prop :=
   Registry.Setup.Adapter.Creates net.cfg codeFactory boot {make} ∧
   IR.Auto.FactoryLink.Refines net.cfg codeFactory boot body {make} ∧
   Market.FactoryHistory.Supports initFactory net.cfg codeFactory boot body {make} ∧
+  Market.FactoryHistory.SupportsStart initFactory net.cfg codeFactory boot body {make} ∧
   {market.TAIL}{history}
 
 #eval IO.println ("ABI " ++ (Lean.Json.mkObj [
@@ -227,11 +228,12 @@ theorem delivered : Required :=
     have service : Market.ModelDelivery shares base actions boot body := MODEL_PROOF
 STATIC_PROOF
     have link := IR.Auto.FactoryLink.refines allCreates Registry.setupSelector notEmpty
+    have support := Market.FactoryHistory.supports (boot := initFactory) service.certified link
     exact ⟨by native_decide,rfl,service,IR.Auto.CreateBoot.deploy parent,install child,
       dispatch,dispatch.rejects,dispatch.lookup (by native_decide) (by native_decide),
       dispatch.duplicate guardOK,toCreate,
       allCreates,Registry.Setup.Adapter.creates creates Registry.setupSelector,
-      link,Market.FactoryHistory.supports service.certified link,tailsCONCRETE⟩
+      link,support,Market.FactoryHistory.supportsStart service.certified link,tailsCONCRETE⟩
 #print axioms delivered
 end Hence.Request
 """

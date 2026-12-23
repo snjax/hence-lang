@@ -332,9 +332,9 @@ Success requires a sender distinct from the pool. A successful sale also needs a
 
 ### Start trading after factory deployment
 
-The `market-factory` certificate includes [FactoryHistory.Supports](../Hence/Market/FactoryHistory.lean). Supply the creator, opening balances, deployment receipts, token addresses, successful registrations, participant addresses and requests in `FactoryHistory.Input`. The checker takes the factory address separately. It recovers the initial token and LP states directly from execution. [The factory guide](../examples/historical/Factory.md#from-deployment-to-trades) gives the exact scope and an executable example.
+Every `market-factory` certificate includes two [Lean guarantees](../Hence/Market/FactoryHistory.lean). For `FactoryHistory.SupportsStart`, supply the creator, opening balances, deployment receipts, token addresses and registrations in `FactoryHistory.Start`. The checker takes the factory address separately and recovers the initial token and LP states from execution. You can then choose participants and requests. For `FactoryHistory.Supports`, include both in `FactoryHistory.Input` to check a specific trading journal. [The factory guide](../examples/historical/Factory.md#from-deployment-to-trades) gives the exact scope and an executable example.
 
-An accepted workload also establishes the audit rule for all continuations that pass `Book.check` from the same post-registration ledger with the same participants. These checks can execute entire frames. A live factory contains CREATE, so the separate whole-image coverage test for read-only registries does not apply.
+From the same post-registration ledger, `Progress.journal` covers every choice of participants that passes `Book.ready` and every workload that passes `Book.check` for those participants. These checks can execute entire frames. A live factory contains CREATE, so the separate whole-image coverage test for read-only registries does not apply.
 
 ### Check a trade through two pools
 

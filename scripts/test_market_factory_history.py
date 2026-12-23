@@ -309,34 +309,47 @@ open IR.Auto IR.Auto.Batch IR.Auto.ServiceReplay Market.FactoryHistory
 
 def profile : FactorySeries.Profile := ⟨net.cfg,codeFactory,boot,body,factoryEntry,factorySite⟩
 
-def scenario : Option Market.FactoryHistory.Input := do
+def publication : Option Market.FactoryHistory.Start := do
   guard (registrations.length = pools.length ∧ pools.length = tokenSites.length)
   let issues ← (registrations.zip (tokenSites.zip pools)).mapM fun (r,a,p) => do
     let i ← AtomicFactory.request factorySite r
     return (⟨a,p,i⟩ : FactorySeries.Issue)
+  return ⟨initial,launches,creator,tokenSites,issues⟩
+
+theorem deployedBeforeTrades :
+    ∃ i, publication = some i ∧ Started initFactory profile i := by
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,linked,_⟩ := delivered
+  have accepted : publication.any (acceptsStart initFactory profile) = true := by native_decide
+  obtain ⟨i,eq,ok⟩ := (Option.any_eq_true _ _).mp accepted
+  exact ⟨i,eq,linked factorySite i ok⟩
+
+def scenario : Option Market.FactoryHistory.Input := do
+  let i ← publication
   let xs ← FundedInputs.requests activity
-  let who := Market.Replay.Book.fromAddresses creator (issues.map (·.pool) ++ tokenSites) xs
-  return ⟨initial,launches,creator,tokenSites,issues,who,some xs⟩
+  let who := Market.Replay.Book.fromAddresses i.creator (i.issues.map (·.pool) ++ i.tokens) xs
+  return ⟨i,who,some xs⟩
 
 theorem deployedAndTraded :
     ∃ i, scenario = some i ∧ InputAudit initFactory profile i := by
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,linked,_⟩ := delivered
   have accepted : scenario.any (admitsInputs initFactory profile) = true := by native_decide
-  cases s : scenario with
-  | none => rw [s] at accepted; exact (Bool.false_ne_true accepted).elim
-  | some i =>
-    rw [s] at accepted
-    exact ⟨i,rfl,inputAudit (boot := initFactory) (net := profile) (i := i) linked accepted⟩
+  obtain ⟨i,eq,ok⟩ := (Option.any_eq_true _ _).mp accepted
+  exact ⟨i,eq,inputAudit (boot := initFactory) (net := profile) (i := i) linked ok⟩
 
 def controls : Bool := Id.run do
   let some i := scenario | return false
   let a :: b :: _ := i.issues | return false
+  let publish := acceptsStart initFactory profile
   let test := accepts initFactory profile
   let extra := {i with participants := factorySite.val :: i.participants}
   let audit := admitsInputs initFactory profile
   let some (x :: xs) := i.requests | return false
   let wrong := {x with frame := {x.frame with codeAt := factorySite, owner := factorySite}}
-  return test extra && !audit extra &&
+  return publish {i.toStart with issues := [a]} &&
+    !publish {i.toStart with issues := [{a with pool := b.pool}]} &&
+    !publish {i.toStart with issues := [a,a]} &&
+    !publish {i.toStart with opening := []} &&
+    test extra && !audit extra &&
     !audit {i with requests := some (wrong :: xs)} &&
     !test {i with issues := [{a with pool := b.pool},b]} &&
     !test {i with issues := [a,{b with asset := a.asset}]} &&
@@ -344,6 +357,7 @@ def controls : Bool := Id.run do
     !test {i with requests := none}
 
 example : controls = true := by native_decide
+#print axioms deployedBeforeTrades
 #print axioms deployedAndTraded
 end Hence.Request
 """

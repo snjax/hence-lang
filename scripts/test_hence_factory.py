@@ -28,7 +28,8 @@ def package(work, folder, history=None):
     assert b"IR.Auto.FactoryRun.AllCreates" in files[PROOF]
     assert b"Registry.Setup.Adapter.Creates" in files[PROOF]
     assert b"IR.Auto.FactoryLink.Refines" in files[PROOF]
-    assert b"Market.FactoryHistory.Supports" in files[PROOF]
+    assert b"Market.FactoryHistory.Supports initFactory" in files[PROOF]
+    assert b"Market.FactoryHistory.SupportsStart initFactory" in files[PROOF]
     assert b"IR.GatedService.TailIndependent body DSL.Exchange.Full.program" in files[PROOF]
     assert (b"checked net " in files[PROOF]) == bool(history)
     assert built["sha256"] == {name: sha256(data).hexdigest() for name, data in files.items()}

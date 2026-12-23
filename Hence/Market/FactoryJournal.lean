@@ -42,7 +42,7 @@ def materialize : Option Input := do
     if h : n < 2^160 then return (⟨⟨n,h⟩,pool,i⟩ : FactorySeries.Issue) else none
   let xs ← raw.trades.mapM id
   let who := Replay.Book.fromAddresses last.sender (issues.map (·.pool) ++ assets) xs
-  return ⟨raw.opening,rows.reverse,last.sender,assets,issues,who,some xs⟩
+  return ⟨⟨raw.opening,rows.reverse,last.sender,assets,issues⟩,who,some xs⟩
 
 def Selected : Prop :=
   ∃ i, materialize boot net raw = some i ∧ InputAudit boot net i

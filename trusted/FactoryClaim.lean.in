@@ -20,6 +20,10 @@
   unless body.isAppOfArity `And 2 && body.appFn!.appArg! == support do
     throwError "wrong factory support claim"
   body := body.appArg!
+  let start := mkAppN (mkConst `Hence.Market.FactoryHistory.SupportsStart) support.getAppArgs
+  unless body.isAppOfArity `And 2 && body.appFn!.appArg! == start do
+    throwError "wrong factory start claim"
+  body := body.appArg!
   let tail := mkApp2 (mkConst `Hence.IR.GatedService.TailIndependent)
     (mkConst `Hence.Request.body) (mkConst `Hence.DSL.Exchange.Full.program)
   if @SELECTED@ then

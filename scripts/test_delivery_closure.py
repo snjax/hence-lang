@@ -354,6 +354,7 @@ class Inventories(unittest.TestCase):
             roots = closure.policy(profile)
             for key, name in ((claim, "Hence.Market.FactoryHistory"), (claim, "Hence.IR.Auto.FactoryLink"),
                               (claim, "Hence.IR.Auto.FactoryStart"), (claim, "Hence.IR.Auto.FactorySeries"),
+                              (claim, "Hence.Market.Route.InputProgress"), (claim, "Hence.Market.RouteInputProgress"),
                               (claim, "Hence.IR.GatedServiceTail"), (claim, "Hence.Market.BookFrames"),
                               (claim, "Hence.IR.Auto.ServiceAdmits"), (claim, "Hence.IR.Auto.ServiceLocalInputs"),
                               (claim, "Hence.IR.Auto.JournalBudget"),
@@ -382,6 +383,7 @@ def DSL.Exchange.Full.program : Nat := 0
 def IR.GatedService.TailIndependent (_ _ : Nat) : Prop := True
 def IR.Auto.FactoryLink.Refines (_ _ _ _ _ : Nat) : Prop := True
 def Market.FactoryHistory.Supports (_ _ _ _ _ _ : Nat) : Prop := True
+def Market.FactoryHistory.SupportsStart (_ _ _ _ _ _ : Nat) : Prop := True
 def IR.Auto.FactorySeries.Profile.mk (_ _ _ _ _ _ : Nat) := 0
 def IR.Auto.AtomicFactory.Network.factory (_ : Nat) := 0
 def Market.FactoryHistory.Selected (_ _ _ : Nat) : Prop := True
@@ -398,7 +400,9 @@ def Required : Prop := 0 = 0 ∧ 0 = 0 ∧ """ + " ∧ ".join(atoms) + """ ∧
 end Hence.Request
 """
         support = "Market.FactoryHistory.Supports initFactory net codeFactory boot body 0"
-        complete = support + " ∧ IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
+        start = "Market.FactoryHistory.SupportsStart initFactory net codeFactory boot body 0"
+        both = support + " ∧ " + start
+        complete = both + " ∧ IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
         history = complete + """ ∧
   EVM.Deployment.run initFactory 0 0 0 0 0 = EVM.Deployment.Receipt.created codeFactory 0 0 ∧
   IR.Auto.AtomicFactory.checked net 0 boot records = true"""
@@ -421,8 +425,11 @@ end Hence.Request
                  (cover, covered.replace("body 0 (", "body 1 ("), wrong),
                  (plain, complete.replace(support, "True"), "wrong factory support claim"),
                  (plain, complete.replace("boot body", "body boot"), "wrong factory support claim"),
+                 (plain, complete.replace(both, support), "wrong factory start claim"),
+                 (plain, complete.replace(start, "True"), "wrong factory start claim"),
+                 (plain, complete.replace(start, start.replace("body 0", "body 1")), "wrong factory start claim"),
                  (plain, complete.replace("Independent body", "Independent codeFactory"), "wrong exchange tail claim"),
-                 (extended, history.replace(complete, support), "wrong factory history claim"),
+                 (extended, history.replace(complete, both), "wrong factory history claim"),
                  (extended, complete, "wrong factory history claim"),
                  (extended, history.replace("records", "0"), "wrong factory history inputs"),
                  (extended, history.replace("created codeFactory", "created initFactory"),

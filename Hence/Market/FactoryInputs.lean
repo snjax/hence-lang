@@ -7,14 +7,12 @@ namespace Hence.Market.FactoryHistory
 open IR.Auto IR.Auto.ServiceReplay Replay World World.Execution
 
 def admitsInputs (boot : EVM.Bytes) (net : FactorySeries.Profile) (i : Input) : Bool :=
-  FactoryStart.check (images boot net) i.opening i.launches i.creator i.tokens net.owner net.code
-    fun j => afterSetup net j i.issues i.tokens i.creator i.participants fun k =>
-      let rs := roots k i.issues
-      let ps := plan k i.issues i.tokens
-      i.requests.any fun xs =>
-        i.participants == Book.fromInputs i.creator ps xs &&
-        Book.check i.participants rs ps i.tokens k xs &&
-        Book.admitsInputs rs ps i.creator i.tokens k xs
+  withTrades boot net i fun k xs =>
+    let rs := roots k i.issues
+    let ps := plan k i.issues i.tokens
+    i.participants == Book.fromInputs i.creator ps xs &&
+    Book.check i.participants rs ps i.tokens k xs &&
+    Book.admitsInputs rs ps i.creator i.tokens k xs
 
 def InputAudit (boot : EVM.Bytes) (net : FactorySeries.Profile) (i : Input) : Prop :=
   Verified boot net i ∧
@@ -30,17 +28,17 @@ theorem inputAudit {boot : EVM.Bytes} {net : FactorySeries.Profile} {i : Input}
     (h : Supports boot net.cfg net.code net.boot net.runtime net.make)
     (ok : admitsInputs boot net i = true) : InputAudit boot net i := by
   obtain ⟨j,ran,_,pass⟩ := FactoryStart.certify ok
-  simp only [afterSetup,Bool.and_eq_true] at pass
-  obtain ⟨⟨⟨safe,assets⟩,ready⟩,more⟩ := pass
+  obtain ⟨base,more⟩ := Bool.and_eq_true_iff.mp pass
   unfold FactorySeries.check at more
   split at more <;> try contradiction
   rename_i k post
-  obtain ⟨xs,eq,checks⟩ := (Option.any_eq_true _ _).mp more
+  obtain ⟨ready,used⟩ := Bool.and_eq_true_iff.mp more
+  obtain ⟨xs,eq,checks⟩ := (Option.any_eq_true _ _).mp used
   simp only [Bool.and_eq_true,beq_iff_eq] at checks
   obtain ⟨⟨same,book⟩,admitted⟩ := checks
   have v : Verified boot net i := h net.owner i (by
     change accepts boot net i = true
-    simp only [accepts,FactoryStart.check,ran,check,afterSetup,safe,assets,ready,
+    simp only [accepts,withTrades,withStart,FactoryStart.check,ran,base,ready,
       FactorySeries.check,post,eq,Option.any,book,Bool.and_self])
   refine ⟨v,j,k,ran,post,by rw [eq,same]; rfl,?_⟩
   obtain ⟨j',r,_,_,k',p,_,progress,_⟩ := v

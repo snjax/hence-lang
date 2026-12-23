@@ -284,9 +284,11 @@ Hence.Market.Route.Exact.Reserve
 Hence.Market.Route.Factory
 Hence.Market.Route.Front
 Hence.Market.Route.Guard
+Hence.Market.Route.InputProgress
 Hence.Market.Route.Order
 Hence.Market.Route.Payment
 Hence.Market.Route.Run
+Hence.Market.RouteInputProgress
 Hence.Market.RouteOrderProgress
 Hence.Market.RouteProgress
 Hence.Market.SaleProgress

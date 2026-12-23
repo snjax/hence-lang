@@ -82,8 +82,11 @@ the predicates, authenticate the input declarations or review extra claims
 such as a gas comparison total. Those remain separate checks.
 
 For `market-factory`, the [claim check](FactoryClaim.lean.in) also inspects
-the ordered conjuncts of `Required`. It requires `FactoryHistory.Supports`
-on the same configuration, images and entry site as `FactoryLink.Refines`.
+the ordered conjuncts of `Required`. Both `FactoryHistory.SupportsStart`
+and `FactoryHistory.Supports` must refer to the same creation code and to the
+configuration, images and entry site of `FactoryLink.Refines`. The first claim
+establishes progress before selecting any trading participants or requests.
+The second checks the selected journal against that ledger.
 The exchange runtime must also satisfy `GatedService.TailIndependent`
 for the full exchange program. This covers trailing bytes on complete static
 exchange requests at equal frame gas. With `--history` the theorem must
