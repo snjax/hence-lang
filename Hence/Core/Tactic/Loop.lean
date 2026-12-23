@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Machine
+import Hence.Core.Tactic.Pairs
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -279,10 +279,23 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
 
 private def variables (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
 
+/-- The variables that a loop invariant is about. -/
+private def loopVariables (p : Expr) : Array FVarId := Id.run do
+  let mut out := #[]
+  let mut todo := [p]
+  while !todo.isEmpty do
+    let e := todo.head!
+    todo := todo.tail!
+    if e.isAppOfArity ``And 2 then todo := e.getArg! 0 :: e.getArg! 1 :: todo
+    else if e.isAppOfArity ``Top 2 then out := out ++ variables (e.getArg! 1)
+    else if e.isAppOfArity ``Octave.Inv 4 || e.isAppOfArity ``Halving.Inv 4 then
+      out := out ++ variables (e.getArg! 2) ++ variables (e.getArg! 3)
+  return out
+
 /-- The facts that a goal depends on, or `none` if all of them may matter. A path can hold long
 computations that end in a condition and are not used later, such as the test of a rejected guess.
-Such a condition is left out if it does not mention all of the state of the goal: it speaks about
-values from before that state. -/
+Such a condition is left out if the goal is about the variables of a loop and the condition does not
+depend on any of them: it speaks about values from before the loop. -/
 def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × Expr)) := Id.run do
   let mut defs : Std.HashMap FVarId (Array FVarId) := {}
   let mut defines : Std.HashSet Nat := {}
@@ -304,13 +317,14 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
       todo := (defs.getD v #[]).toList ++ todo
     return seen
   let mut used := cone (variables goal)
-  let state := used.toList.filter (!defs.contains ·)
+  let state := (hyps.flatMap fun (p,_) => loopVariables p).filter used.contains
+  if state.isEmpty then return none
   let mut kept : Std.HashSet Nat := {}
   for ((p,_),i) in hyps.zipIdx do
     if defines.contains i then continue
     let behind := cone (variables p)
     let own := behind.toList.filter fun v => defs.contains v && !used.contains v
-    if own.length ≤ 8 || state.all behind.contains then
+    if own.length ≤ 8 || state.any behind.contains then
       kept := kept.insert i
       used := cone (variables p) used
   let out := hyps.zipIdx.filterMap fun ((p,h),i) =>
@@ -320,7 +334,9 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
 
 /-- Proves the goal from the local context, or returns what stays open. -/
 def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
-  withOptions (exponentiation.threshold.set · 4096) <| g.withContext do
+  withOptions (exponentiation.threshold.set · 4096) do
+  let g ← joinWords g
+  g.withContext do
     let mut hyps := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do

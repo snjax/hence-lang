@@ -65,7 +65,7 @@ private def Reason.json : Reason → Json
 
 def Trust.json : Trust → Json
   | .abi => tag "abi" []
-  | .assumed x => tag "assumed" [x]
+  | .assumed x law => tag "assumed" [x,law.json]
   | .certified x => tag "certified" [x]
 
 def Signature.json (s : Signature) : Json := .mkObj
@@ -118,11 +118,42 @@ private def ErrorDecl.json (e : ErrorDecl) : Json := .mkObj
 
 end Spec
 
+/-- The condition as in the source, with the names of the interface. -/
+def Spec.Assumption.print (p : Spec) (a : Spec.Assumption) : String :=
+  let members (x : String) (s : Spec.Slot) := match s.count with
+    | none => [x]
+    | some n => (List.range n).map fun i => s!"{x}[{i}]"
+  let inputs := a.method.inputs.zipIdx.map fun (s,i) => (if s.name.isEmpty then s!"x{i+1}" else s.name,s)
+  let call := s!"{a.method.name}({String.intercalate "," (inputs.map (·.1))})"
+  a.law.print p ((inputs.flatMap (fun (x,s) => members x s) ++ a.method.outputs.flatMap (members call)).map (·,none)) 0
+
+/-- What a certificate has to say about the assumptions it uses. An example shows that they are not empty. -/
+def Spec.assumesJson (p : Spec) : Lean.Json := Spec.list (fun a => .mkObj <|
+  [("name",Lean.Json.str a.name),("method",a.method.canonical),("condition",a.print p),("law",a.law.json)] ++
+  match Spec.example? a.method a.law with
+    | .ok (args,vs) => [("example",Lean.Json.mkObj [("arguments",Spec.list Spec.nat args),("answer",Spec.list Spec.nat vs)])]
+    | .error _ => []) p.assumes
+
+/-- A claim in the words of the source. Its exceptions belong to it and are never left out. -/
+def Spec.Claim.print (p : Spec) (c : Spec.Claim) : String :=
+  let text := match c.rule with
+    | .holds e => e.print p [] 0
+    | .every tys e =>
+      let keys := (List.range tys.length).map fun i => s!"k{i+1}"
+      s!"for every {String.intercalate ", " keys}: {e.print p (keys.map (·,none)) 0}"
+    | .sum t e => s!"sum({t}) = {e.print p [] 0}"
+    | .grows a b => s!"nondecreasing({(Spec.Expr.op .div a b).print p [] 0})"
+  if c.except.isEmpty then text else s!"{text} except ({String.intercalate ", " c.except})"
+
+def Spec.Claim.json (p : Spec) (c : Spec.Claim) : Lean.Json := .mkObj
+  [("line",c.line),("text",c.print p),("except",Spec.list Lean.Json.str c.except)]
+
 def Spec.json (p : Spec) : Lean.Json := .mkObj
   [("format","hence-core-spec/1"),("name",p.name),
    ("tables",Spec.list Spec.Table.json p.tables),
    -- Tables that only count, and the most that one entry adds to one of their values.
    ("counters",Spec.list (fun (t,n) => .mkObj [("table",t),("step",Spec.nat n)]) p.counters),
+   ("assumptions",p.assumesJson),
    ("invariants",Spec.list (fun i => .mkObj [("line",Spec.nat i.line),("rule",i.rule.json)]) p.invariants),
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),

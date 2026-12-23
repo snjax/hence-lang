@@ -111,6 +111,20 @@ def notePositive (a b : Expr) : M Unit := do
       facts := s.facts.push pf, hi := {}, lo := {}
       below := s.below.insert d ((s.below.getD d #[]).push (L 1,pf))}
 
+/-- Settles the sign of the differences in a term. The rules for products need it, and the linear
+solver has no cases to distinguish then. -/
+def orderDifferences (t : Expr) : M Unit := do
+  for d in (heads (fun e => (bin? e ``HSub.hSub).isSome) t).toArray do
+    if d.hasLooseBVars then continue
+    let some (a,b) := bin? d ``HSub.hSub | continue
+    notePositive a b
+    if (← quickLe b a).isSome then continue
+    if let some le ← proveLe b a then
+      modify fun s => {s with
+        facts := s.facts.push le, hi := {}, lo := {}
+        below := s.below.insert a ((s.below.getD a #[]).push (b,le))
+        above := s.above.insert b ((s.above.getD b #[]).push (a,le))}
+
 /-- A word of a difference of two numbers held in limbs: `x - flag borrow` modulo `m`, where the
 borrow comes from the parts below `k`. -/
 def partDifference (x b m : Expr) : M (Option Simp.Result) := do
@@ -473,6 +487,11 @@ def step (e : Expr) : M (Option Simp.Result) := do
       return ← done (mkConst ``True) (mkApp2 (mkConst ``eq_true) e p)
     if let some p ← proveLeCheap b a then
       return ← done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e (C ``Nat.not_lt_of_le #[b,a,p]))
+    -- A positive difference is a comparison, which may follow from products.
+    if lit? a == some 0 then
+      if let some (x,y) := bin? b ``HSub.hSub then
+        if let some p ← proveLt y x then
+          return ← done (mkConst ``True) (mkApp2 (mkConst ``eq_true) e (C ``Nat.sub_pos_of_lt #[y,x,p]))
     return ← overflow a b ``test_add ``test_add'
   if let some (a,b) := rel? e ``LE.le then
     if let some p ← proveLeCheap a b then
