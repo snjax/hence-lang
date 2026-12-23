@@ -60,6 +60,7 @@ def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
+    env.setdefault("HENCE_SOLVER_PYTHON", sys.executable)
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
     run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
@@ -306,7 +307,8 @@ def verify(source, package, limit, callees=(), first=False):
             "sourceSha256": digest(text), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],
-            "axioms": found["axioms"], "native": found["native"], "solvers": []}
+            "axioms": found["axioms"], "native": found["native"],
+            "solvers": found["solvers"]}
 
 
 def build(source, package, limit, callees=(), first=False, runs=None, address=None):

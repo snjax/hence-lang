@@ -139,6 +139,9 @@ end Hence.Bridge.Pure.{name}
 
 def verify(path, paths, dirs, packages, token=False):
     toolchain = (EXTERNAL / "lean-toolchain").read_text().strip()
+    # `lean +VERSION` downloads a missing version without asking.
+    if toolchain not in subprocess.run(["elan", "toolchain", "list"], capture_output=True, text=True, check=True).stdout.split():
+        raise SystemExit(f"This check uses another Lean version. Install it first: elan toolchain install {toolchain}")
     lean = ["lean", "+" + toolchain]
     env = {**ENV, "LEAN_PATH": os.pathsep.join([str(path), *paths])}
 

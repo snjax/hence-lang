@@ -743,7 +743,9 @@ private def define (name : Name) (type value : Expr) : MetaM Expr := do
 private def add (name : Name) (type value : Expr) : MetaM Expr := do
   let (type,value) := (← instantiateMVars type,← instantiateMVars value)
   if type.hasMVar || value.hasMVar || value.hasSorry then throwError "the proof of {name} is not complete"
-  withOptions (Elab.async.set · false) do addDecl (.thmDecl {name, levelParams := [], type, value})
+  withOptions (Elab.async.set · false) do
+    Tactic.Solver.restore value
+    addDecl (.thmDecl {name, levelParams := [], type, value})
   return .const name []
 
 register_option hence.property.effort : Nat := {
@@ -927,9 +929,12 @@ elab "core_properties " name:ident " := " source:ident : command => do
     unless rest.isEmpty do throwError "the source is not read as expected"
     a.assign (← instantiateMVars read)
     discard <| add full (← mkAppM ``Proved #[.const src [],list]) goal
-    let logic := (← collectAxioms full).toList.filter fun a =>
-      !(a.components.contains `_native && a.components.contains `native_decide)
+    let assumed := (← collectAxioms full).toList
+    let solved ← assumed.filterM (Tactic.Solver.justified ·)
+    let logic := assumed.filter fun a =>
+      !(a.components.contains `_native && a.components.contains `native_decide) && !solved.contains a
     unless logic.all [``propext,``Classical.choice,``Quot.sound].contains do throwError "{full} assumes {logic}"
     logInfoAt name m!"hence-proved {full}"
+    unless solved.isEmpty do logInfoAt name m!"hence-solvers {(toJson (solved.map (·.toString))).compress}"
 
 end Hence.Core.Prove

@@ -39,6 +39,7 @@ private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let value ← instantiateMVars value
   if type.hasMVar || value.hasMVar then throwError "the proof of {name} has holes"
   if value.hasSyntheticSorry || value.hasSorry then throwError "open"
+  Tactic.Solver.restore value
   admit (.thmDecl {name, levelParams := [], type, value})
 
 def define (name : Name) (type value : Expr) : MetaM Expr := do
@@ -84,6 +85,8 @@ def audit (root : Name) : MetaM Unit := do
     if [``propext,``Classical.choice,``Quot.sound].contains a then continue
     -- names like `x._native.native_decide.ax_1`, whose statement was evaluated
     if a.components.contains `_native && a.components.contains `native_decide then continue
+    -- statements that the solver has proved in this very run
+    if ← Tactic.Solver.justified a then continue
     throwError "{root} assumes {a}"
 
 /-- Proves a statement by one run of the prover. -/

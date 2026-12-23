@@ -1,6 +1,6 @@
 # Core language
 
-**Pending.** This page describes the source language of the [beta engine](beta.md). So far the engine has built and verified four contracts of the repository: [Limits](../examples/auto/Limits.hence), [Token](../examples/fixed/Token.hence), [Allocation](../examples/auto/Allocation.hence) and [ShareLedger](../examples/auto/ShareLedger.hence). For alpha.3, use the [language guide](language.md).
+**Pending.** This page describes the source language of the [beta engine](beta.md). So far the engine has built and verified a few small contracts of the repository, among them [Limits](../examples/auto/Limits.hence), [Token](../examples/fixed/Token.hence) and [ShareLedger](../examples/auto/ShareLedger.hence). For alpha.3, use the [language guide](language.md).
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 

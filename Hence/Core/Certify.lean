@@ -130,8 +130,10 @@ elab "core_report " name:ident : command => liftTermElabM do
   let source ← evalAs String (.const ``String []) sourceE
   let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
   audit root
-  let (native,logic) := (← collectAxioms root).toList.partition fun a =>
+  let (native,rest) := (← collectAxioms root).toList.partition fun a =>
     a.components.contains `_native && a.components.contains `native_decide
+  let mut (solved,logic) := (([] : List Name),([] : List Name))
+  for a in rest do if ← Tactic.Solver.justified a then solved := a :: solved else logic := a :: logic
   let entry := fun (title : String) (gas : Nat) (rows : List Spec.Revert) =>
     Json.mkObj [("signature",title),("gas",gas),("calls",(0 : Nat)),("reverts",
       .arr ((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)).eraseDups.map fun (kind,condition,line) =>
@@ -148,7 +150,7 @@ elab "core_report " name:ident : command => liftTermElabM do
       entry m.canonical ((P.gas.lookup m.canonical).getD 0) rs).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{P.layout.fieldBits} / 2^256")]),
     ("clock",P.clock.map toJson |>.getD .null),
-    ("axioms",names logic),("native",names native)]).compress}"
+    ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
 end Verify
 end Hence.Core
