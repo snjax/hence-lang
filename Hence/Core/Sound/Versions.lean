@@ -15,6 +15,64 @@ open EVM (Bytes Hash modulus)
 open World hiding Bytes
 open World.Calls World.Execution Storage Sound
 
+/-- A version that can be replaced, whatever comes next. -/
+structure Replaceable where
+  /-- The version with the code that the checker has read. -/
+  old : Package
+  /-- Its real code. -/
+  code : Bytes
+  gate : Spec.Upgradeable
+  number : Nat
+  /-- The price of a call that upgrades, up to the hand-over. -/
+  cost : Nat
+
+namespace Replaceable
+variable (B : Replaceable)
+
+def sig : String := B.gate.signature
+
+/-- Where the contract stands, if nothing is known about the next version. -/
+inductive Stage where
+  | first (s : Spec.State)
+  /-- The code `c` at the address `x` has taken over. -/
+  | left (x : Address) (c : Bytes)
+
+/-- What the world looks like in a stage. -/
+def At [Hash] (asked : List Bytes) (me : Address) (j : State) : Stage → Prop
+  | .first s => j.ledger.code me = B.code ∧ B.old.Ticks (blockTime j) ∧
+      B.old.At asked (account me (install me B.old.runtime j)) (.idle s)
+  | .left _ _ => j.ledger.code me = B.code
+
+/-- How the stage changes within one transaction. Only the authority can end the first one. -/
+inductive Later (me : Address) (now : Nat) : Stage → Stage → Prop
+  | first {s t : Spec.State} (moves : B.old.Moves me now none s t) : Later me now (.first s) (.first t)
+  | leave {s u : Spec.State} {x : Address} {code : Bytes} {c : Spec.Ctx} (before : B.old.Moves me now none s u)
+      (real : Genuine me now c) (allowed : B.gate.Allows u c) (some_ : code ≠ []) : Later me now (.first s) (.left x code)
+  | left (x : Address) (c : Bytes) : Later me now (.left x c) (.left x c)
+
+/-- Everything that a call into the contract can do. -/
+inductive Does [Hash] (asked : List Bytes) (j : State) (f : Frame) (a : Outcome) : Stage → Stage → Prop
+  /-- The version does what it says. It never reports an upgrade that did not happen. -/
+  | first {s t : Spec.State} (meets : B.old.Meets asked j f s a t) (honest : Selects f.data B.sig → a.exit.success = false) :
+      Does asked j f a (.first s) (.first t)
+  /-- The authority has called for an upgrade, and the next code has not taken over. Nothing has changed. -/
+  | undone {s : Spec.State} (x : Address) (named : Abi.input B.old.spec f.data = .method B.sig [x.val])
+      (allowed : B.gate.Allows s (ctx j f)) (fail : a.exit.success = false) (back : a.pending = j) :
+      Does asked j f a (.first s) (.first s)
+  | leave {s : Spec.State} (x : Address) (named : Abi.input B.old.spec f.data = .method B.sig [x.val])
+      (allowed : B.gate.Allows s (ctx j f)) (some_ : j.ledger.code x ≠ []) : Does asked j f a (.first s) (.left x (j.ledger.code x))
+  | left (x : Address) (c : Bytes) : Does asked j f a (.left x c) (.left x c)
+
+/-- What the checker has proved, all of it computed. -/
+structure Checked : Prop where
+  fronts : Fronts B.old B.code B.number
+  runtime : B.old.Runtime
+  arrives : ∃ steps, arrives B.old B.sig 59 B.cost steps = true
+  entry : B.old.spec.methods.find? (·.canonical == B.sig) = some (B.gate.entry B.number)
+  who : B.gate.who.within (B.old.spec.tables.map (·.name)) = true
+
+end Replaceable
+
 /-- What the certificate of the second version speaks about. -/
 structure Succession where
   /-- The first version, with the code that the checker has read. -/
@@ -37,10 +95,13 @@ inductive Stage where
   | first (s : Spec.State)
   /-- The second version at the address `x` runs. -/
   | second (x : Address) (s : Spec.State)
-  /-- The authority has named the address `x`, and the code there is not the second version. -/
-  | astray (x : Address)
+  /-- The authority has named the address `x` when its code was `c` and not the second version. -/
+  | astray (x : Address) (c : Bytes)
 
 variable (C : Succession)
+
+/-- The first version without its successor. -/
+def base : Replaceable := ⟨C.old,C.code,C.upgrade.gate,C.upgrade.number,C.cost⟩
 
 def sig : String := C.upgrade.gate.signature
 
@@ -60,7 +121,7 @@ def At [Hash] (asked : List Bytes) (me : Address) (j : State) : Stage → Prop
   | .second x s => j.ledger.code me = C.code ∧ C.Ticks (blockTime j) ∧ j.ledger.code x = C.new.runtime ∧ precompile x = false ∧
       s Spec.seat [] = Spec.seated (C.upgrade.number+1) x.val ∧
       C.new.At asked (account me (install me C.new.runtime j)) (.idle s)
-  | .astray x => j.ledger.code me = C.code ∧ j.ledger.code x ≠ [] ∧ j.ledger.code x ≠ C.new.runtime
+  | .astray _ _ => j.ledger.code me = C.code
 
 /-- How the stage changes within one transaction. An upgrade happens once, and only the authority can do it. -/
 inductive Later (me : Address) (now : Nat) : Stage → Stage → Prop
@@ -69,9 +130,10 @@ inductive Later (me : Address) (now : Nat) : Stage → Stage → Prop
       (allowed : C.upgrade.gate.Allows u c) (after : C.new.Moves me now none (C.heritage u x) t) :
       Later me now (.first s) (.second x t)
   | second {x : Address} {s t : Spec.State} (moves : C.new.Moves me now none s t) : Later me now (.second x s) (.second x t)
-  | leave {s u : Spec.State} {x : Address} {c : Spec.Ctx} (before : C.old.Moves me now none s u) (real : Genuine me now c)
-      (allowed : C.upgrade.gate.Allows u c) : Later me now (.first s) (.astray x)
-  | astray (x : Address) : Later me now (.astray x) (.astray x)
+  | leave {s u : Spec.State} {x : Address} {code : Bytes} {c : Spec.Ctx} (before : C.old.Moves me now none s u)
+      (real : Genuine me now c) (allowed : C.upgrade.gate.Allows u c) (some_ : code ≠ []) (other : code ≠ C.new.runtime) :
+      Later me now (.first s) (.astray x code)
+  | astray (x : Address) (c : Bytes) : Later me now (.astray x c) (.astray x c)
 
 /-- With this gas an upgrade to the second version cannot fail for lack of gas. -/
 def need : Nat :=
@@ -93,20 +155,16 @@ inductive Does [Hash] (asked : List Bytes) (j : State) (f : Frame) (a : Outcome)
       (why : f.gas < C.need ∨ 1024 ≤ j.depth ∨ f.readOnly = true ∨ j.ledger.code x ≠ C.new.runtime) :
       Does asked j f a (.first s) (.first s)
   | leave {s : Spec.State} (x : Address) (named : Abi.input C.old.spec f.data = .method C.sig [x.val])
-      (allowed : C.upgrade.gate.Allows s (ctx j f)) (other : j.ledger.code x ≠ C.new.runtime) :
-      Does asked j f a (.first s) (.astray x)
+      (allowed : C.upgrade.gate.Allows s (ctx j f)) (some_ : j.ledger.code x ≠ []) (other : j.ledger.code x ≠ C.new.runtime) :
+      Does asked j f a (.first s) (.astray x (j.ledger.code x))
   | second {x : Address} {s t : Spec.State} (passes : C.new.Passes asked j f s a t) :
       Does asked j f a (.second x s) (.second x t)
-  | astray (x : Address) : Does asked j f a (.astray x) (.astray x)
+  | astray (x : Address) (c : Bytes) : Does asked j f a (.astray x c) (.astray x c)
 
 /-- What the checker has proved. All but `sound` is computed. -/
 structure Checked : Prop where
-  fronts : Fronts C.old C.code C.upgrade.number
-  runtime : C.old.Runtime
-  arrives : ∃ steps, arrives C.old C.sig 59 C.cost steps = true
-  entry : C.old.spec.methods.find? (·.canonical == C.sig) = some (C.upgrade.gate.entry C.upgrade.number)
+  base : C.base.Checked
   was : C.upgrade.old = C.old.spec
-  who : C.upgrade.gate.who.within (C.old.spec.tables.map (·.name)) = true
   next : C.new.Runtime
   alone : C.new.alone = true
   other : C.new.runtime ≠ C.code

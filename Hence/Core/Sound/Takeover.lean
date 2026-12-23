@@ -1,4 +1,4 @@
-import Hence.Core.Sound.Versions
+import Hence.Core.Sound.Leaving
 
 /-! The call that upgrades, from its calldata to the state that the second version finds. -/
 namespace Hence.Core
@@ -7,56 +7,6 @@ open World hiding Bytes
 open World.Calls World.Execution Storage Sound
 
 namespace Sound
-
-theorem find_same {α : Type} {p q : α → Bool} : ∀ {xs : List α}, (∀ x ∈ xs, p x = q x) → xs.find? p = xs.find? q
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.find?_cons,List.find?_cons,h x List.mem_cons_self,find_same fun y m => h y (List.mem_cons_of_mem _ m)]
-
-/-- The arguments of a method that takes one address. -/
-theorem address_args {ins : List Spec.Slot} (e : ins = [{name := "next", ty := .address, wire := .address}]) (data : Bytes) :
-    Abi.values (Spec.flat ins) (Abi.head data 1) = [EVM.read 32 (data.drop 4)] := by
-  subst e; rfl
-
-/-- A successful call of the method that upgrades names one address, and its caller is the authority. -/
-theorem upgrade_called {P : Package} {g : Spec.Upgradeable} {n cost steps at_ : Nat} {ts : List String}
-    (ok : arrives P g.signature at_ cost steps = true)
-    (entry : P.spec.methods.find? (·.canonical == g.signature) = some (g.entry n)) (closed : g.who.within ts = true)
-    {data : Bytes} {c : Spec.Ctx} {s : Spec.State} {r : Spec.Outcome} (chosen : Selects data g.signature)
-    (flow : (P.spec.enter s c (Abi.input P.spec data)).Permits [] (.success r)) :
-    ∃ x : Address, Abi.input P.spec data = .method g.signature [x.val] ∧ nextWord data = x.val ∧ 36 ≤ data.length ∧
-      g.Allows s c ∧ r = ⟨s.update [⟨Spec.seat,[],.set (Spec.seated n x.val)⟩],[],[]⟩ := by
-  simp only [arrives,Bool.and_eq_true,List.all_eq_true,beq_iff_eq,Bool.or_eq_true,bne_iff_ne] at ok
-  have apart_ := ok.1.2
-  have name : (g.entry n).canonical = g.signature := by simpa using List.find?_some entry
-  have target : Abi.target P.spec data = some (g.entry n) := by
-    unfold Abi.target
-    rw [ite_eq_right chosen.1,← entry]
-    refine find_same fun m mem => ?_
-    rw [← chosen.2]
-    by_cases e : m.canonical = g.signature
-    · simp [e]
-    · have := (apart_ m mem).resolve_left e
-      simp [e,this]
-  obtain ⟨g',eq,done⟩ := flow
-  rw [Exec.after_nil] at eq
-  cases eq
-  have some_ : data ≠ [] := by rintro rfl; exact chosen.1 (by decide)
-  unfold Abi.input at done ⊢
-  rw [ite_eq_right some_,target] at done ⊢
-  dsimp only at done ⊢
-  have words : Abi.words (g.entry n).inputs = 1 := rfl
-  rw [words] at done ⊢
-  split at done
-  · contradiction
-  next long =>
-  rw [ite_eq_right long]
-  have args : Abi.values (Spec.flat (g.entry n).inputs) (Abi.head data 1) = [nextWord data] := address_args rfl data
-  rw [args,name] at done ⊢
-  generalize nextWord data = w at done ⊢
-  obtain ⟨x,e,small,allowed,result⟩ := Spec.entry_success entry closed done
-  obtain rfl : w = x := List.head_eq_of_cons_eq e
-  exact ⟨⟨w,small⟩,rfl,rfl,by omega,allowed,result⟩
 
 /-- The next code reads the same address in the call that it gets. -/
 theorem handed_input {p : Core.Spec} {m : Spec.Method} {sig : String} {data : Bytes} (only : p.methods = [m])
@@ -91,10 +41,6 @@ theorem lookup_self {ts : List String} {x y : String} (h : (ts.map fun t => (t,t
     cases e : x == t with
     | true => rw [e] at h; cases h; exact (beq_iff_eq.mp e).symm
     | false => rw [e] at h; exact ih h
-
-theorem at_of_ready {P : Package} [H : Hash] {asked : List Bytes} {me : Address} {J : State} {s : Spec.State}
-    (free : P.guard = none) (r : P.Ready asked me J s) : P.At asked (account me J) (.idle s) :=
-  ⟨r.code,r.words,r.brief,by unfold Package.lock; rw [free],r.stands,r.valid⟩
 
 variable [H : Hash] {C : Succession} {asked : List Bytes} {me x : Address} {J : State} {f : Frame}
   {s₁ : Spec.State}
