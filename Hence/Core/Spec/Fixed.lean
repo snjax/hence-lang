@@ -11,6 +11,7 @@ namespace Spec
 /-- Both states have the same table `T`. -/
 def Same (T : String) (s t : State) : Prop := ∀ ks, t T ks = s T ks
 
+/-- Nothing in the body writes the table. -/
 def Body.spares (T : String) (b : Body) : Bool := b.writes.all (·.1 != T)
 
 end Spec
