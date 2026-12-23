@@ -21,7 +21,7 @@ inductive Ty where
   | bytes32
   /-- A string of at most `max` bytes, numbered by `pack`. -/
   | text (max : Nat)
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Byte strings and natural numbers correspond one to one. The empty string is zero. -/
 def pack (bytes : List Nat) : Nat := bytes.foldl (fun n b => 256 * n + b + 1) 0
@@ -53,7 +53,7 @@ inductive Wire where
   | string
   /-- A return value of a peer. Empty return data counts as `true`. -/
   | ack
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def Wire.abi : Wire → String
   | .uint bits => s!"uint{bits}"
@@ -81,7 +81,7 @@ structure Slot where
   ty : Ty
   wire : Wire
   count : Option Nat := none
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def Slot.abi (s : Slot) : String :=
   s.wire.abi ++ match s.count with | none => "" | some n => s!"[{n}]"
@@ -102,12 +102,12 @@ def canonical (name : String) (slots : List Slot) : String :=
     this contract and includes `value`. -/
 inductive Ambient where
   | sender | self | value | balance | time
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Op where
   | add | sub | mul | div | mod | pow
   | eq | lt | le
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Expressions denote numbers. Conditions denote one or zero. -/
 inductive Expr where
@@ -119,7 +119,47 @@ inductive Expr where
   | op (o : Op) (x y : Expr)
   /-- Only the selected branch has to be defined. -/
   | ite (c x y : Expr)
-  deriving Repr, BEq
+  deriving Repr
+
+-- Lean cannot derive equality for a type nested in `List`.
+mutual
+def Expr.same : Expr → Expr → Bool
+  | .lit a, .lit b => a == b
+  | .var a, .var b => a == b
+  | .ctx a, .ctx b => a == b
+  | .read t ks, .read t' ks' => t == t' && sameAll ks ks'
+  | .op o x y, .op o' x' y' => o == o' && x.same x' && y.same y'
+  | .ite c x y, .ite c' x' y' => c.same c' && x.same x' && y.same y'
+  | _, _ => false
+def sameAll : List Expr → List Expr → Bool
+  | [], [] => true
+  | a :: as, b :: bs => a.same b && sameAll as bs
+  | _, _ => false
+end
+
+mutual
+theorem Expr.same_iff : ∀ a b : Expr, a.same b = true ↔ a = b
+  | .lit _, b | .var _, b | .ctx _, b => by cases b <;> simp [Expr.same]
+  | .read t ks, b => by
+    cases b <;> simp [Expr.same]
+    rw [sameAll_iff]
+    simp
+  | .op o x y, b => by
+    cases b <;> simp [Expr.same]
+    rw [Expr.same_iff x,Expr.same_iff y]
+    simp [and_assoc]
+  | .ite c x y, b => by
+    cases b <;> simp [Expr.same]
+    rw [Expr.same_iff c,Expr.same_iff x,Expr.same_iff y]
+    simp [and_assoc]
+theorem sameAll_iff : ∀ as bs : List Expr, sameAll as bs = true ↔ as = bs
+  | [], bs => by cases bs <;> simp [sameAll]
+  | a :: as, bs => by
+    cases bs <;> simp [sameAll]
+    rw [Expr.same_iff a,sameAll_iff as]
+end
+
+instance : DecidableEq Expr := fun a b => decidable_of_iff _ (Expr.same_iff a b)
 
 namespace Expr
 def ne (x y : Expr) : Expr := .ite (.op .eq x y) (.lit 0) (.lit 1)
@@ -131,7 +171,7 @@ end Expr
 /-- What `= ?`, `min ?` and `max ?` ask for. -/
 inductive Choice where
   | only | least | greatest
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Change where
   | set (value : Expr)
@@ -139,13 +179,13 @@ inductive Change where
   | sub (value : Expr)
   /-- The invariants determine the final value. -/
   | solve (choice : Choice)
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
 
 inductive Reason where
   | empty
   | text (message : String)
   | error (name : String) (args : List Expr)
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
 
 /-- What is known about the code behind an address. The meaning of a call never
     depends on it. A proof about several contracts does. -/
@@ -153,7 +193,7 @@ inductive Trust where
   | abi
   | assumed (name : String)
   | certified (name : String)
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 structure Signature where
   name : String
@@ -161,7 +201,7 @@ structure Signature where
   outputs : List Slot
   view : Bool
   payable : Bool := false
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def Signature.canonical (s : Signature) : String := Spec.canonical s.name s.inputs
 
@@ -181,7 +221,7 @@ inductive Step where
   | send (target value : Expr)
   /-- Deploy a contract of this package. Its address becomes the next variable. -/
   | create (contract : String) (inputs : List Slot) (args : List Expr) (value : Expr)
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
 
 /-- `line` is the source line, for diagnostics only. -/
 inductive Body where
@@ -194,7 +234,7 @@ inductive Body where
   /-- A transition used by another one. `body` sees only `args`. Its results
       become the next variables of `rest`. -/
   | inline (line : Nat) (name : String) (args : List Expr) (body rest : Body)
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
 
 structure Method where
   name : String
@@ -204,7 +244,7 @@ structure Method where
   payable : Bool := false
   body : Body
   line : Nat := 0
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
 
 def Method.canonical (m : Method) : String := Spec.canonical m.name m.inputs
 
@@ -215,7 +255,7 @@ structure Table where
   group : String := name
   keys : List Ty := []
   value : Ty
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 inductive Rule where
   | holds (test : Expr)
@@ -225,24 +265,24 @@ inductive Rule where
   | sum (table : String) (total : Expr)
   /-- The fraction never decreases. Compared exactly, without rounding. -/
   | grows (num den : Expr)
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
 
 structure Invariant where
   line : Nat := 0
   rule : Rule
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
 
 structure Event where
   name : String
   inputs : List (Slot × Bool)
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def Event.canonical (e : Event) : String := Spec.canonical e.name (e.inputs.map Prod.fst)
 
 structure ErrorDecl where
   name : String
   inputs : List Slot
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def ErrorDecl.canonical (e : ErrorDecl) : String := Spec.canonical e.name e.inputs
 
@@ -259,4 +299,4 @@ structure Hence.Core.Spec where
   methods : List Spec.Method := []
   /-- Plain ether transfers, with empty calldata. -/
   receive : Option Spec.Method := none
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
