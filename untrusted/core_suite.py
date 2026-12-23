@@ -3,7 +3,9 @@
 Without options every milestone must be ready and pass. --milestone ID does the
 same for one of them, and a release needs all. --ready runs the finished ones
 during development. --check validates the manifest without starting the engine.
-The controls of a case run in parallel, at most --jobs at a time.
+The checks of a case run in parallel, at most --jobs at a time. --part K/N takes
+every N-th check of a milestone, so that N calls on several machines share the
+work. Such calls do not count as a passed milestone, not even all N together.
 
 The suite starts one program, scripts/core.py, with these commands.
 
@@ -105,6 +107,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -532,7 +535,21 @@ def disprove(name, folder, contract, claims):
     print(f"Rejected '{name}' (claim)\n", end="", flush=True)
 
 
-def run_case(case, data, driver=DRIVER, jobs=JOBS):
+def once(make):
+    """MAKE runs for the first of several threads that need its result."""
+    lock, made = threading.Lock(), []
+
+    def get():
+        with lock:
+            if not made:
+                made.append(make())
+            return made[0]
+    return get
+
+
+def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
+    """Run every check of a case, or those that belong to PART of the list. START counts the checks
+    of earlier cases. Returns how many checks the case has and how many ran."""
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
     clock = ("--clock", case["clock"]) if "clock" in case else ()
@@ -558,11 +575,9 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
         package = root / "moved/package"
         package.parent.mkdir()
         built.rename(package)
-        report = confirm(driver, said, source, package, *linked)
-        check_report(report, package, case, limit, others)
 
-        # Prepare every control first, then run them in parallel.
-        controls = []
+        # Prepare the list of all checks first, then run them in parallel. The list must not depend on PART.
+        controls = [lambda: check_report(confirm(driver, said, source, package, *linked), package, case, limit, others)]
 
         def rejects(name, *args, options=linked, **kwargs):
             first = ("--first", *FAST) if args[0] == "verify" else ()
@@ -643,7 +658,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             folder = altered(f"gas-{name}")
             lower_gas(folder, name, case["gasFloor"][name] - 1)
             rejects(f"{name} claims too little gas", "verify", source, folder, reasons={"gas"}, methods=[name])
-        rows = {"constructor": report["constructor"]["gas"], **{r["signature"]: r["gas"] for r in report["methods"]}}
+        rows = {"constructor": said["constructor"]["gas"], **{r["signature"]: r["gas"] for r in said["methods"]}}
         # A transaction pays 21,000 before the code runs, so a limit equal to the bound is still too low.
         most = max(rows.values())
         rejects("gas limit below a stated bound", "verify", source, package, reasons={"gas"},
@@ -678,63 +693,95 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             rejects(f"callee {name} differs from its source", "verify", source, package,
                     options=replaced((name, changed, folder)), reasons={"callee"})
 
-        seen, packages = {runtime}, [package]
-        for i, variant in enumerate(case.get("variants", ()), 1):
-            name = ", ".join(f"{k} {v}" for k, v in variant.items())
-            folder = root / f"variant{i}"
-            # Only build knows the option. The package has to say the rest.
-            said = accept(driver, "build", source, folder, *linked, *(x for k, v in variant.items() for x in (f"--{k}", v)))
-            report = confirm(driver, said, source, folder, *linked, what=f"reports for {name}")
-            check_report(report, folder, case, limit, others)
-            code = read_hex(folder / "runtime.hex")
-            need(code not in seen, f"{name} did not change the code")
-            seen.add(code)
-            packages.append(folder)
+        def variant(i, row):
+            """Checks of another package of the same source. The package is built for the first of them."""
+            name, folder = ", ".join(f"{k} {v}" for k, v in row.items()), root / f"variant{i}"
+
+            @once
+            def made():
+                # Only build knows the option. The package has to say the rest.
+                said = accept(driver, "build", source, folder, *linked, *(x for k, v in row.items() for x in (f"--{k}", v)))
+                need((folder / "library").exists() == ("library" in row), f"{name} has the wrong files")
+                return said, read_hex(folder / "runtime.hex")
+
+            def honest():
+                said, code = made()
+                need(code not in [runtime, *(other()[1] for other in builds[:i - 1])], f"{name} did not change the code")
+                report = confirm(driver, said, source, folder, *linked, what=f"reports for {name}")
+                check_report(report, folder, case, limit, others)
+                need("library" not in row or [int(x["address"], 16) for x in report["libraries"]] == [int(row["library"], 16)],
+                     f"{name} is bound to another address")
+
+            def bad(word, change, **kwargs):
+                """A copy of the package after CHANGE, which may return another source."""
+                def check():
+                    made()
+                    copy = altered(f"variant{i}-{word}".replace(" ", "-"), folder)
+                    reject(driver, word, "verify", change(copy) or source, copy, *linked, "--first", *FAST, **kwargs)
+                return check
+
+            def stale(copy):
+                changed = root / f"variant{i}.hence"
+                changed.write_text(edited(joined(source), item))
+                shutil.copy(changed, copy / "source.hence")
+                return changed
+
+            def elsewhere(copy):
+                hints = json.loads((copy / "hints.json").read_text())
+                hints["placement"]["address"] = f"{int(row['library'], 16) ^ 1:#042x}"
+                (copy / "hints.json").write_text(json.dumps(hints))
+
+            def ignored():
+                code, hints = made()[1], json.loads((folder / "hints.json").read_text())
+                images = [unchecked(code, call["pc"], hints["fail"]) for call in hints["calls"]]
+                images = list(dict.fromkeys(x for x in images if x))
+                need(images, "found no check of a library call in the runtime")
+                for j, new in enumerate(images, 1):
+                    bad(f"failed library call {j} is ignored", lambda copy: write_image(
+                        copy, runtime=new, creation=read_hex(copy / "creation.hex").replace(code, new)),
+                        reasons=BEHAVIOR, methods=anywhere)()
+
+            def shared(change):
+                return lambda copy: write_library(copy, change(read_hex(copy / "library/runtime.hex")))
+
             item = next(e for e in case["edits"] if e["expect"] == "stale")
-            changed, copy = root / f"variant{i}.hence", altered(f"variant{i}-stale", folder)
-            changed.write_text(edited(joined(source), item))
-            shutil.copy(changed, copy / "source.hence")
-            rejects(f"{item['name']}, {name}", "verify", changed, copy, reasons=BEHAVIOR, methods=anywhere)
-            need((folder / "library").exists() == ("library" in variant), f"{name} has the wrong files")
-            if "library" not in variant:
-                continue
-            need([int(x["address"], 16) for x in report["libraries"]] == [int(variant["library"], 16)], f"{name} is bound to another address")
-            shared = read_hex(folder / "library/runtime.hex")
-            for word, new in (("stops", whole(shared, STOP)), ("reverts", whole(shared, REVERT)),
-                              ("is invalid", whole(shared, INVALID)), ("subtracts instead of adding", swap(shared, "ADD", "SUB"))):
-                copy = altered(f"variant{i}-library-{word}".replace(" ", "-"), folder)
-                write_library(copy, new)
-                rejects(f"library {word}", "verify", source, copy, reasons=BEHAVIOR, methods=anywhere)
-            copy = altered(f"variant{i}-elsewhere", folder)
-            hints = json.loads((copy / "hints.json").read_text())
-            hints["placement"]["address"] = f"{int(variant['library'], 16) ^ 1:#042x}"
-            (copy / "hints.json").write_text(json.dumps(hints))
-            rejects("library at another address", "verify", source, copy)
-            copy = altered(f"variant{i}-missing", folder)
-            shutil.rmtree(copy / "library")
-            rejects("library is missing", "verify", source, copy, reasons=FOUND | {"callee"})
-            images = [unchecked(code, row["pc"], hints["fail"]) for row in hints["calls"]]
-            images = list(dict.fromkeys(x for x in images if x))
-            need(images, "found no check of a library call in the runtime")
-            for j, new in enumerate(images, 1):
-                copy = altered(f"variant{i}-ignored{j}", folder)
-                write_image(copy, runtime=new, creation=read_hex(copy / "creation.hex").replace(code, new))
-                rejects(f"failed library call {j} is ignored", "verify", source, copy, reasons=BEHAVIOR, methods=anywhere)
+            builds.append(made)
+            controls.extend([honest, bad(f"{item['name']}, {name}", stale, reasons=BEHAVIOR, methods=anywhere)])
+            if "library" in row:
+                for word, body in ("stops", STOP), ("reverts", REVERT), ("is invalid", INVALID):
+                    controls.append(bad(f"library {word}", shared(partial(whole, body=body)), reasons=BEHAVIOR, methods=anywhere))
+                controls.extend([
+                    bad("library subtracts instead of adding", shared(lambda code: swap(code, "ADD", "SUB")), reasons=BEHAVIOR,
+                        methods=anywhere),
+                    bad("library at another address", elsewhere),
+                    bad("library is missing", lambda copy: shutil.rmtree(copy / "library"), reasons=FOUND | {"callee"}),
+                    ignored])
+            return made, folder
+
+        builds, packages = [], [(lambda: None, None), (lambda: None, package)]
+        for i, row in enumerate(case.get("variants", ()), 1):
+            packages.append(variant(i, row))
 
         if row := case.get("properties"):
             path = ROOT / row["source"]
-            for one in (None, *packages):
+
+            def proved(made, one):
+                made()
                 need(prove(path, case.get("premises", ()), one, limit), f"{row['source']} is not proved")
+
+            controls.extend(partial(proved, *x) for x in packages)
             claims, text = path.read_text(), joined(source)
             for i, item in enumerate(row["false"]):
                 controls.append(partial(disprove, item["name"], root / f"claim{i}", text, edited(claims, item)))
             for i, item in enumerate(e for e in case["edits"] if e["name"] in row["broken"]):
                 controls.append(partial(disprove, f"property after '{item['name']}'", root / f"broken{i}", edited(text, item), claims))
 
-        parallel(controls, jobs)
+        chosen = [x for i, x in enumerate(controls, start) if part is None or i % part[1] == part[0] - 1]
+        parallel(chosen, jobs)
+        return len(controls), len(chosen)
 
 
-def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS):
+def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None):
     rows = [row for row in data["milestones"] if only in (None, row["id"])]
     need(rows, f"unknown milestone {only}")
     pending = [row["id"] for row in rows if not row["ready"]]
@@ -743,10 +790,16 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS):
         need(ready_only, "the Core gate stays closed while a milestone is pending")
     (ROOT / ".work").mkdir(exist_ok=True)
     for row in rows:
+        total = ran = 0
         for case in row["cases"] if row["ready"] else ():
             print(f"Milestone {row['id']}  {case['source']}", flush=True)
-            run_case(case, data, driver, jobs)
-            print(f"Passed {row['id']}  {case['source']}", flush=True)
+            count, chosen = run_case(case, data, driver, jobs, part, total)
+            total, ran = total + count, ran + chosen
+            if part is None:
+                print(f"Passed {row['id']}  {case['source']}", flush=True)
+        if part is not None:
+            print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {total} checks succeeded. "
+                  "Only a run without --part decides about the milestone.", flush=True)
 
 
 def main():
@@ -757,13 +810,21 @@ def main():
     mode.add_argument("--milestone", metavar="ID", help="require one milestone to be ready and to pass")
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
+    parser.add_argument("--part", metavar="K/N",
+                        help="with --milestone: run every N-th check, from the K-th on. No part and no set of parts passes a milestone")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    part = None
+    if args.part is not None:
+        found = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", args.part)
+        part = tuple(map(int, found.groups())) if found else (1, 0)
+        if part[0] > part[1] or not args.milestone:
+            parser.error("--part takes K/N with K from 1 to N, and needs --milestone")
     try:
         data = load()
         if not args.check:
-            run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs)
+            run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part)
     except (Failure, OSError, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"core suite: {type(exc).__name__}: {exc}") from exc
 
