@@ -224,15 +224,15 @@ def record(fields):
     return "{\n  " + ",\n  ".join(f"{k} := {v}" for k, v in fields.items()) + "}"
 
 
-def data(part, limit, initcode, specs):
+def data(part, limit, initcode, specs, other={}):
     """The definitions of one contract and the names of its loops. Everything specific to the package
-    is data. `initcode` and `specs` say by name what the others of the family are."""
+    is data. `initcode` and `specs` say by name what the others of the family are. `other` replaces fields."""
     creation, runtime, hints = part.creation, part.runtime, part.hints
     fields = {
         "spec": "spec", "runtime": "runtime", **storage(hints),
         "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
-        "idle": "idle", "block": str(limit), "laws": "core_laws spec", "limits": "limits"}
+        "idle": "idle", "block": str(limit), "laws": "core_laws spec", "limits": "limits"} | other
     limits = "core_limits limits for spec\n"
     if part.version or part.replaces:
         # Only the certificates of other contracts speak about whole histories inside of a call.
@@ -266,7 +266,14 @@ def succession(main, old, limit, first):
     price = next(m["gas"]["max"] for m in main.hints["methods"] if m["signature"] == move["method"])
     mover = {"spec": "move", "runtime": "runtime", **storage(move), "gas": rows([f"({quote(move['method'])}, {number(price)})"]),
              "idle": "0", "block": str(limit)}
-    texts = [f"{approved(part.source)}core_version version := source\n{data(part, limit, {}, {})[0]}" for part in (old, main)]
+    # The new tables with keys have places from the start. The proof shows that they are empty.
+    layout, places = old.hints["layout"], dict(old.hints["places"])
+    entries = list(layout["entries"])
+    for name in move["blank"]:
+        places[name] = move["places"][name] | {"entry": len(entries)}
+        entries.append(move["layout"]["entries"][move["places"][name]["entry"]])
+    wide = {"spec": "_root_.Certificate.move.old", **storage({"layout": layout | {"entries": entries}, "places": places})}
+    texts = [f"{approved(part.source)}core_version version := source\n" for part in (old, main)]
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
@@ -275,9 +282,12 @@ open Hence Hence.Core
 namespace Before
 {texts[0]}end Before
 
-{texts[1]}core_move move := version
+{texts[1]}{data(main, limit, {}, {})[0]}core_move move := version
 
 def mover : Package := {record(mover)}
+
+namespace Before
+{data(old, limit, {}, {}, wide)[0]}end Before
 
 core_succession verified : source version package creation move mover from
   Before.source Before.version Before.package Before.code Before.creation
@@ -550,7 +560,8 @@ def verify(source, package, limit, callees=(), first=False):
                   for part in family.values() for name in part.peers]
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
-            "blockGasLimit": limit, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"], "example": found["example"], "methods": found["methods"],
+            "blockGasLimit": limit, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
+            "example": found["example"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}

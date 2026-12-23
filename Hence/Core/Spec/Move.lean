@@ -11,9 +11,6 @@ wants that. So the method writes a fixed number of words.
 -/
 namespace Hence.Core.Spec
 
-/-- The place of a new number. No source can use this name. -/
-def freshName (t : String) : String := "$new." ++ t
-
 /-- Where the new version finds the field of a line. `keep` names the numbers that stay in place. -/
 def placeOf (keep : List String) : String × Carried → String
   | (_,.table t') => t'

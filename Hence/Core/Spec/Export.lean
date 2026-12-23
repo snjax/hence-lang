@@ -172,11 +172,13 @@ def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj
    ("except",Spec.list Lean.Json.str u.except),("dropped",Spec.list Lean.Json.str u.dropped)]
 
 /-- What the compiler needs to change the storage, see `Spec.Upgrade.move`. `places` names for every table of the
-    hosted new version the table of the changed storage at the same place. -/
-def Spec.Upgrade.moving (u : Spec.Upgrade) : Lean.Json :=
-  let u := u.host
+    hosted new version the table of the changed storage at the same place. The tables in `blank` have no place in the
+    storage of the old version. -/
+def Spec.Upgrade.moving (u : Spec.Upgrade) (blank : List Spec.Table) : Lean.Json :=
+  let u := u.host blank
   let keep := u.keeps
   .mkObj [("spec",(u.move keep).json),("keep",Spec.list Lean.Json.str keep),("new",Spec.list Lean.Json.str (u.fresh keep)),
+    ("blank",Spec.list Lean.Json.str (blank.map (·.name))),
     ("places",.mkObj ((u.carry keep).map fun (t,x) => (t,Lean.Json.str x)))]
 
 def Spec.Version.json (v : Spec.Version) : Lean.Json := .mkObj
@@ -185,7 +187,7 @@ def Spec.Version.json (v : Spec.Version) : Lean.Json := .mkObj
      | some x => .mkObj [("by",.str (x.who.print v.spec [] 0)),("who",x.who.json),("method",.str x.signature)]
      | none => .null),
    ("upgrade",match v.upgrade with | some u => u.json | none => .null),
-   ("move",match v.upgrade with | some u => u.moving | none => .null)]
+   ("move",match v.upgrade with | some u => u.moving v.blank | none => .null)]
 
 /-- The method hands the contract over to the next version. -/
 def Spec.Body.hands : Spec.Body → Bool

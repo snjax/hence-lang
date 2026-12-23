@@ -38,7 +38,8 @@ The last line of stdout is a JSON object. A verified package reports
    "blockGasLimit": N, "clock": N or null,
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
-               "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...]} or null,
+               "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
+               "example": as below} or null,
    "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N} or null,
    "methods": [ENTRY, ...],
    "storage": {"queries": Q, "bound": B},
@@ -59,18 +60,20 @@ constructor with the deposit of the code. The gas used inside its "calls"
 external calls comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
 
+"upgradeable" says which method replaces the code and who can call it. "upgrade" is
+about the version that the contract replaces. Its package is passed with --callee
+too, and the theorem then covers both, from the creation of the first one on.
+"gas" bounds the whole upgrade. "except" lists the views whose answer changes,
+"removed" the methods that the new version does not have, and "dropped" the old
+fields that none of its lines reads. "trust" says what the authority can do. Its
+"example" is a creation of the first version.
+
 "histories" says that other code may run before, between and during the calls, and
 that this code is not limited to instructions which the model of the EVM knows.
 
 "example" is one creation that succeeds, run on the model of the EVM as a part of the
 verification. Without it the theorem can be empty: if no creation succeeds, no history
 contains the contract. null says that none was found. Every case needs an example.
-"upgradeable" says which method replaces the code and who can call it. "upgrade" is
-about the version that the contract replaces. Its package is passed with --callee
-too, and the theorem then covers both, from the creation of the first one on.
-"gas" bounds the whole upgrade. "except" lists the views whose answer changes,
-"removed" the methods that the new version does not have, and "dropped" the old
-fields that none of its lines reads. "trust" says what the authority can do.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "libraries" says the same
@@ -598,8 +601,9 @@ def check_report(report, package, case, limit, others=()):
     need(found.keys() == case["methods"].keys(), "report lists different methods")
     need(report.get("clock") == case.get("clock"), f"theorem limits block times to {report.get('clock')} bits, expected {case.get('clock')}")
     for key in "upgradeable", "upgrade":
-        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust")}
-        need(not report.get(key) or report[key].get("trust" if key == "upgradeable" else "gas"), f"the report about '{key}' is incomplete")
+        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example")}
+        need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["gas", "example"])),
+             f"the report about '{key}' is incomplete")
         need(said == case.get(key, {}), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
     for name, row in found.items():
         kinds = {r["kind"] for r in row["reverts"]}
