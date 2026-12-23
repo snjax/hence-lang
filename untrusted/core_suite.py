@@ -590,6 +590,10 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
         folder = altered("no-hints")
         (folder / "hints.json").write_text("{}\n")
         rejects("missing hints", "verify", source, folder)
+        folder = altered("interface")
+        entry = {"type": "function", "name": "undeclared", "inputs": [], "outputs": [], "stateMutability": "view"}
+        (folder / "abi.json").write_text(json.dumps([*json.loads((folder / "abi.json").read_text()), entry]))
+        rejects("abi.json lists another function", "verify", source, folder, reasons={"bytes"})
 
         for i, (name, src, path) in enumerate(others):
             def replaced(*row):
