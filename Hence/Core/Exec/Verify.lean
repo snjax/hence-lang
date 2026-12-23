@@ -1,5 +1,5 @@
 import Hence.Core.Exec.Tactic
-import Hence.Core.Exec.CheckCalls
+import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 
 /-! Commands of a generated certificate. Everything computed here is only a
@@ -494,18 +494,33 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
       (← `(by native_decide))
     prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
       (← `(by native_decide))
-    if calls then
-      prove (root ++ `frames) (.app (.const ``Open.Frames []) s.package)
-        (← `(Package.Checked.frames $(global (root ++ `runtime))))
-      audit (root ++ `frames)
-      s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "calls to other contracts"}
-        m!"every path is verified, but the theorem about histories with external calls is not proved yet"
-      s.settle
     s.explain (root ++ `reasons)
-    prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
-      (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
-        Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
-        $(global (root ++ `wire)),by native_decide⟩))
+    if calls then
+      -- foreign code can run between the calls of this contract and in the middle of them
+      let decided := fun (part : Name) (type : Expr) => do
+        try prove (root ++ part) type (← `(by native_decide)); return true
+        catch _ => return false
+      unless ← decided `childless (← mkEq (← mkAppM ``Package.children #[s.package]) (toExpr ([] : List (String × EVM.Bytes)))) do
+        s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "the contract creates others"}
+          m!"a contract that creates others needs the certificates of its children"
+        s.settle
+      let steps := mkAppN (.const ``Exec.isolated []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
+      unless ← decided `apart (← mkEq steps (.const ``Bool.true [])) do
+        s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := "the constructor runs under CREATE as well"}
+          m!"the constructor uses an instruction that is not modelled under CREATE"
+        s.settle
+      let family ← mkAppM ``Package.alone #[s.package,.const init [],mkNatLit need]
+      prove (root ++ `endowed) (← mkAppM ``Package.Endowed #[s.package,.const init [],mkNatLit need,family])
+        (← `(by native_decide))
+      prove root (← mkAppM ``Open.Guarantee #[family])
+        (← `(Package.Checked.whole $(global (root ++ `runtime)) $(global (root ++ `built))
+          (Package.Isolated.of_check $(global (root ++ `apart))) $(global (root ++ `affordable))
+          $(global (root ++ `endowed)) $(global (root ++ `wire)) (by native_decide) $(global (root ++ `childless))))
+    else
+      prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
+        (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
+          Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
+          $(global (root ++ `wire)),by native_decide⟩))
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/
