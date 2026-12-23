@@ -43,7 +43,7 @@ class Routine:
         # is the full width worth its time.
         self.params = base
         while True:
-            self.g = spill(graph, self.spilled)
+            self.g = touch(spill(graph, self.spilled))
             if RET in base:
                 self.enter()
             try:
@@ -242,6 +242,43 @@ def spill(graph, spilled):
             term = "jump", term[1], tuple(temps.get(x, x) for p, x in zip(params, term[2]) if p not in spilled)
         g.blocks[name] = replace(b, params=tuple(p for p in b.params if p not in spilled), insts=insts, term=term)
     return g
+
+
+def touch(graph):
+    """Let every memory word that a loop changes exist before the loop.
+
+    Otherwise the first round grows the memory, so it costs more than the others and starts
+    from another state. A word that needs this holds nothing: storing a value would have
+    grown the memory already.
+    """
+    heads = [b for b in graph.order() if graph.blocks[b].loop is not None]
+    if not heads:
+        return graph
+    g = copy(graph)
+    g.blocks = dict(graph.blocks)
+    for head in heads:
+        inside = g.natural(head)
+        top = max((i.write[1] for b in inside for i in g.blocks[b].insts if i.write), default=0)
+        size = grown(g)
+        for p in g.preds()[head]:
+            if p not in inside and size[p] < top:
+                at = (top+31)//32*32 - 32
+                b = g.blocks[p]
+                g.blocks[p] = replace(b, insts=[*b.insts, cfg.Inst("mstore", None, (at, 0), write=(at, at+32))])
+    return g
+
+
+def grown(g):
+    """The memory that certainly exists at the end of every block."""
+    order, preds = g.order(), g.preds()
+    own = {b: max((i.args[0]+32 for i in g.blocks[b].insts if i.op == "mstore" and isinstance(i.args[0], int)),
+                  default=0) for b in order}
+    size = dict.fromkeys(order, float("inf"))
+    while True:
+        new = {b: max(own[b], 0 if b == g.entry else min((size[p] for p in preds[b]), default=0)) for b in order}
+        if new == size:
+            return size
+        size = new
 
 
 def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
