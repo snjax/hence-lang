@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Package
 import Hence.Core.Sound.Calls
+import Hence.Core.Sound.Says
 
 /-! What is to be shown about a path that calls other contracts. The calls that
 the code made must be the requests of the specification, in the same order, and
@@ -44,6 +45,16 @@ inductive Follows : Spec.Flow → List Heard → Spec.Flow → Prop
       {g : Spec.Flow} (s : Spec.State) (sends : Abi.sent q = some x.asks)
       (tail : Follows (k s (x.reply q)) xs g) : Follows (.call q none k) (x :: xs) g
 
+/-- Along the flow, `says` is true of each answer, as the code sees them. -/
+def Kept (says : Says) : Spec.Flow → List Heard → Prop
+  | .call q none k, x :: xs => Abi.sent q = some x.asks → says q (x.reply q) ∧ ∀ s, Kept says (k s (x.reply q)) xs
+  | _, _ => True
+
+theorem Kept.nil {says : Says} (f : Spec.Flow) : Kept says f [] := by
+  cases f with
+  | call q w k => cases w <;> trivial
+  | done | fail | stuck => trivial
+
 /-- The calls of a leaf in order. -/
 def Leaf.calls (l : Leaf) : List Sent := l.state.sent.reverse
 
@@ -67,10 +78,14 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
 /-- The lock is open when the frame starts. -/
 def _root_.Hence.Core.Package.Free (P : Package) (σ : Val) : Prop := ∀ g, P.guard = some g → σ.tstore 0 g = 0
 
+/-- What is known about the answers that the path received. -/
+def Leaf.Told (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
+  Kept P.says (P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data)) (l.heard σ)
+
 /-- What is to be shown about a path of an entry between two calls of the
 contract. Then the lock is open. -/
 def Leaf.Fine (P : Package) (l : Leaf) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ → l.Obeys P σ s
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ → l.Told P σ s → l.Obeys P σ s
 
 /-- The path knows the lock: `some true` if it is taken. -/
 def Sym.lock (g : Nat) (s : Sym) : Option Bool :=
@@ -121,9 +136,10 @@ variable [H : Hash] {P : Package} {l : Leaf} {σ : Val} {s : Spec.State}
 
 theorem Leaf.Fine.good (fine : l.Fine P) (none_ : P.guard = none) (alone : l.state.sent = []) : l.Good P := by
   intro H σ s h
-  have := fine σ s h fun g e => by rw [none_] at e; contradiction
+  have empty : l.heard σ = [] := by unfold Leaf.heard Leaf.calls; rw [alone]; rfl
+  have := fine σ s h (fun g e => by rw [none_] at e; contradiction) (by unfold Leaf.Told; rw [empty]; exact .nil _)
   have none_ : l.calls = [] := by unfold Leaf.calls; rw [alone]; rfl
-  have quiet : l.heard σ = [] := by unfold Leaf.heard; rw [none_]; rfl
+  have quiet : l.heard σ = [] := empty
   unfold Leaf.Obeys at this
   unfold Leaf.Fulfills
   dsimp only at this ⊢

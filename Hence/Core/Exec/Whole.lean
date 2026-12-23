@@ -36,11 +36,11 @@ and between whose calls. -/
 theorem Package.Checked.whole {P : Package} {init : Bytes} {need : Nat} (cert : P.Checked)
     (built : P.Built init need) (isolated : P.Isolated init) (affordable : P.Affordable init need)
     (endowed : P.Endowed init need (P.alone init need)) (wire : Abi.static P.spec = true) (code : P.runtime ≠ [])
-    (childless : P.children = []) : Open.Guarantee (P.alone init need) := by
+    (childless : P.children = []) (alone : P.peers = []) : Open.Guarantee (P.alone init need) := by
   have one {Q : Child → Prop} (h : Q ⟨P.spec.name,P,init,need⟩) : ∀ C ∈ P.alone init need, Q C := fun C m => by
     rw [List.mem_singleton.mp m]; exact h
   refine Open.Certificate.guarantee ⟨by simp [Package.alone],one cert.frames,one built.constructor,one isolated,
-    one affordable,one endowed,one wire,one code,one ?_⟩ (one cert.steady)
+    one affordable,one endowed,one wire,one code,one ?_,one alone⟩ (one cert.steady)
   intro x m
   dsimp only at m
   rw [childless] at m

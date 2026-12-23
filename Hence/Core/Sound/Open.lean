@@ -1,4 +1,5 @@
 import Hence.Core.Sound.System
+import Hence.Core.Sound.Says
 
 /-! Our contracts in an open world.
 
@@ -446,10 +447,12 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   at_ : P.At asked (account me j) φ
   safe : ¬ Collides H P.layout.fieldBits asked
 
-/-- The certificate of the runtime, proved from its bytes. -/
+/-- The certificate of the runtime, proved from its bytes. What the package says about the answers of
+    certified callees is a premise of `acts`, and of nothing else. -/
 structure Frames (P : Package) : Prop where
   acts : ∀ [Hash] {asked me j f φ vs p e left}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → LocalCreate.step p = .halt e left →
+    Fairly me (P.rules asked me) vs → P.Honest P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs →
+    LocalCreate.step p = .halt e left →
     ∃ ψ, P.Acts asked j f φ vs (close j p e left) ψ ∧ P.At asked (account me (close j p e left).pending) ψ
   /-- Every call is made in a phase, and never runs other code for the account. -/
   calls : ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
@@ -475,6 +478,8 @@ structure Certificate (cs : List Child) : Prop where
   code : ∀ C ∈ cs, C.package.runtime ≠ []
   /-- Whatever they create belongs to the family. -/
   children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
+  /-- No proof used what a certified callee says about its answers. -/
+  alone : ∀ C ∈ cs, C.package.peers = []
 
 /-- The widest storage record of the family. -/
 def width (cs : List Child) : Nat := cs.foldr (fun C n => max C.package.layout.fieldBits n) 0

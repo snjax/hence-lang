@@ -15,12 +15,6 @@ namespace Abi
 open EVM
 open Spec (Wire Slot)
 
-/-- Every value of this wire type fits the words that carry it. -/
-def fits : Wire → Bool
-  | .uint bits | .int bits => bits ≤ 256
-  | .string => false
-  | _ => true
-
 /-- The first `n` pieces of `w` bytes. -/
 def split (w n : Nat) (data : Bytes) : List Nat :=
   (List.range n).map fun i => read w (data.drop (w*i))

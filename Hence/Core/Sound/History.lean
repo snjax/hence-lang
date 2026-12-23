@@ -820,7 +820,7 @@ theorem Answered.ours (cert : Certificate K.cs) (safe : ¬ Collides H (width K.c
       ⟨good.one,fun a D h _ => good.each a D h id,good.ticks,good.sized⟩⟩
   rw [List.nil_append] at fin
   have acts (φ) (at_ : C.package.At asked (account f.owner j) φ) :=
-    (cert.runtime C fine.known).acts (entry φ at_) fin.path fin.fair stop
+    (cert.runtime C fine.known).acts (entry φ at_) fin.path fin.fair (.alone (cert.alone C fine.known)) stop
   have visit : (Deed.visit ⟨C,j,f,vs,true,close j q e left⟩).Fits K asked :=
     ⟨⟨rfl,⟨φ,at_,fun s e => K.reached (past s e)⟩,acts⟩,⟨φ,at_,past⟩⟩
   have told : Told K asked Nobody r j [] (l ++ [.visit ⟨C,j,f,vs,true,close j q e left⟩]) := by

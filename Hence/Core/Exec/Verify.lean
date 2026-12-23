@@ -611,7 +611,7 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
       prove root (← mkAppM ``Open.Guarantee #[family])
         (← `(Package.Checked.whole $(global (root ++ `runtime)) $(global (root ++ `built))
           (Package.Isolated.of_check $(global (root ++ `apart))) $(global (root ++ `affordable))
-          $(global (root ++ `endowed)) $(global (root ++ `wire)) (by native_decide) $(global (root ++ `childless))))
+          $(global (root ++ `endowed)) $(global (root ++ `wire)) (by native_decide) $(global (root ++ `childless)) rfl))
     else
       prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
         (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,

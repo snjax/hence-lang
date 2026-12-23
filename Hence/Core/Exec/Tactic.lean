@@ -1657,6 +1657,9 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM U
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  -- without certified callees nothing is known about the answers
+  let (told,g) ← g.intro `told
+  let g ← g.clear told
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
   let more ← match k.guard with
     | none => pure #[]

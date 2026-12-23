@@ -1,5 +1,5 @@
 import Hence.Core.Sound.Open
-import Hence.Core.Spec.Assume
+import Hence.Core.Sound.Says
 import Hence.Core.Exec.Build
 
 /-! What the certificate of one contract says about its answers to another one.
@@ -139,10 +139,6 @@ namespace Abi
 /- A selector is a concrete Keccak hash. Nothing here depends on its value. -/
 attribute [local irreducible] EVM.methodID
 
-/-- Computed: an answer with these types can be read back without loss. -/
-def plain (outs : List Spec.Slot) : Bool :=
-  outs.all Slot.static && (Spec.flat outs).all fun s => fits s.wire
-
 omit H in
 private theorem encoded_length {ss : List Spec.Slot} {vs : List Nat} (len : ss.length = vs.length) :
     ((ss.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) v).length =
@@ -223,22 +219,6 @@ end Abi
 /-! ### One call from both sides -/
 
 namespace Abi
-
-/-- The same types on the wire. Names do not matter, and a caller may take a truth value for an
-    acknowledgement. -/
-def Slot.like (mine theirs : Spec.Slot) : Bool :=
-  mine.ty == theirs.ty && mine.count == theirs.count &&
-    (mine.wire == theirs.wire || mine.wire == .ack && theirs.wire == .bool)
-
-def alike : List Spec.Slot → List Spec.Slot → Bool
-  | [], [] => true
-  | a :: as, b :: bs => Slot.like a b && alike as bs
-  | _, _ => false
-
-/-- Computed: this contract has the method that an interface describes. -/
-def offers (p : Core.Spec) (sig : Spec.Signature) : Bool :=
-  p.methods.any fun m => m.canonical == sig.canonical && m.view == sig.view && alike sig.inputs m.inputs &&
-    alike sig.outputs m.outputs && plain m.inputs && plain m.outputs
 
 omit H in
 private theorem alike_flat {as bs : List Spec.Slot} (h : alike as bs = true) :
@@ -452,5 +432,62 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
     · rw [Abi.alike_results outs plainOut typed]
       exact .inr ⟨values,rfl,name ▸ answer⟩
   | reverted | exception | refused => exact .inl rfl
+
+/-! ### Contracts that call each other -/
+
+namespace Open
+
+/-- The address of a certified call is a contract of ours that was created from the package with
+    this name. This is a condition on who deploys the caller, not on what the callee does. -/
+def bound (r : Ours) : Says
+  | .call to _ _ _ (.certified n), _ => ∃ a D, a.val = to ∧ (a,D) ∈ r ∧ D.name = n
+  | _, _ => True
+
+/-- What the certificates of the callees say about a call that a frame made. -/
+def Spoken (asked : List Bytes) (r : Ours) (v : Talk) : Prop :=
+  ∀ t b, v.result = .called t b → LocalCreate.step v.parent = .enter t ∧
+    ∀ D, (t.child.owner,D) ∈ r → ∃ φ ψ vs, D.package.At asked (account t.child.owner t.entry) φ ∧
+      D.package.Acts asked t.entry t.child φ vs b ψ
+
+/-- Computed: the specifications that `P` names are those of the packages in the family. -/
+structure Linked (P : Package) (cs : List Child) : Prop where
+  known : ∀ n p, P.peers.lookup n = some p → ∀ D ∈ cs, D.name = n → D.package.spec = p
+  wire : ∀ D ∈ cs, Abi.static D.package.spec = true
+
+/-- Calls to contracts of the family get answers that their specifications give. -/
+theorem honest_of_bound {P : Package} {cs : List Child} {r : Ours} (linked : Linked P cs)
+    (ours : ∀ a D, (a,D) ∈ r → D ∈ cs) {vs : List Talk} {f : Spec.Flow} (spoken : ∀ v ∈ vs, Spoken asked r v)
+    (h : P.Honest (bound r) f vs) : P.Honest P.says f vs := by
+  induction h with
+  | nil f => exact .nil f
+  | over ends => exact .over ends
+  | @call q k v vs here rest ih =>
+    refine .call (fun sends => ?_) fun sends s => ih sends s fun u m => spoken u (List.mem_cons_of_mem _ m)
+    have placed := here sends
+    unfold Package.says
+    split
+    · next to value sig args n values reply =>
+      intro p look offers typed
+      obtain ⟨a,D,same,mem,name⟩ := placed
+      have spec := linked.known n p look D (ours a D mem) name
+      subst spec
+      obtain ⟨parent,result⟩ := v
+      cases result with
+      | refused => cases reply
+      | created => cases reply
+      | called t b =>
+        have ⟨act,says⟩ := spoken _ List.mem_cons_self t b rfl
+        have go := top_enter act
+        have sends : (Talk.mk parent (.called t b)).asks = Abi.sent (.call to value sig args (.certified n)) := sends
+        have ⟨owner,_,_⟩ := asked_frame go (k := if sig.view then .staticCall else .call value) sends (by split <;> nofun)
+        have : a = t.child.owner := Fin.ext (same.trans owner.symm)
+        subst this
+        obtain ⟨φ,ψ,ws,at_,acts⟩ := says D mem
+        rcases acts.replies go sends typed offers (linked.wire D (ours _ D mem)) at_ with e | ⟨us,e,answer⟩
+        · rw [e] at reply; cases reply
+        · rw [e] at reply; cases reply; exact answer
+    · trivial
+
+end Open
 
 end Hence.Core

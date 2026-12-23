@@ -338,6 +338,10 @@ def tooShort (n : Nat) (σ : Val) : Prop := σ.frame.data.length < n
 instance (n : Nat) (σ : Val) : Decidable (tooShort n σ) :=
   inferInstanceAs (Decidable (_ < _))
 
+/-- What is known about the answers on a path of this method. Shorter calldata fails before any call. -/
+def Leaf.Heeds (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
+  ¬ tooShort low σ → Kept P.says (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)) (l.heard σ)
+
 /-- The condition of one leaf of one method that needs `low` bytes of calldata. -/
 def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : List Row) (σ : Val)
     (s : Spec.State) : Prop :=
@@ -386,12 +390,15 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free σ → l.Asks P m (least m) L.writes σ s) : l.Fine P := by
-  intro H σ s h free
+      L.Holds σ s → P.Free σ → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) : l.Fine P := by
+  intro H σ s h free told
   have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
-  have ask := vc σ s h.wf h.valid h.path eqs free
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
     (h.path _ (route _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+  have ask := vc σ s h.wf h.valid h.path eqs free fun long => by
+    unfold Leaf.Told at told
+    rw [inp,ite_eq_right long] at told
+    simpa only [Spec.enter,find] using told
   unfold Leaf.Asks at ask
   unfold Leaf.Obeys
   dsimp only at ask ⊢
@@ -417,21 +424,23 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
     (inputs : m.inputs = []) (outputs : m.outputs = []) {L : Lowered} (ok : l.lower P = .ok L)
     (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free σ → l.Asks P m 0 L.writes σ s) : l.Fine P := by
-  intro H σ s h free
+      L.Holds σ s → P.Free σ → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P := by
+  intro H σ s h free told
   have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
-  have ask := vc σ s h.wf h.valid h.path eqs free
   have none_ := of_decide_eq_true ((empty_test true).mp (h.path _ (route _ List.mem_cons_self)))
   have inp : Abi.input P.spec σ.frame.data = .plain := by unfold Abi.input; rw [ite_eq_left none_]
   have long : ¬ tooShort 0 σ := Nat.not_lt_zero _
   have args : called m σ = [] := by unfold called; rw [inputs]; unfold Abi.values; rfl
+  have enter : P.spec.enter s (ctx σ.base σ.frame) .plain = m.flow P.spec false s (ctx σ.base σ.frame) [] := by
+    simp only [Spec.enter,mem]
+  have ask := vc σ s h.wf h.valid h.path eqs free fun _ => by
+    unfold Leaf.Told at told
+    rwa [inp,enter,← args] at told
   unfold Leaf.Asks at ask
   unfold Leaf.Obeys
   dsimp only at ask ⊢
   rw [args] at ask
   rw [inp]
-  have enter : P.spec.enter s (ctx σ.base σ.frame) .plain = m.flow P.spec false s (ctx σ.base σ.frame) [] := by
-    simp only [Spec.enter,mem]
   rw [enter]
   cases k : l.kind <;> rw [k] at ask <;> dsimp only at ask ⊢
   · obtain ⟨_,r,flow,data,logs,state⟩ := ask
@@ -448,7 +457,7 @@ theorem Leaf.fine_other {w : Way}
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
     (vc : l.kind = .reverted ∧ l.data = []) : l.Fine P := by
-  intro H σ s h _
+  intro H σ s h _ _
   obtain ⟨kind,data⟩ := vc
   · have fails : P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data) = .fail .empty := by
       unfold Abi.input
