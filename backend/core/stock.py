@@ -203,7 +203,13 @@ class Stock:
         self.notes = []             # what a certificate still has to prove
         self.solvers, self.functions = {}, {}
         # A first pass counts what occurs several times and with which operands.
-        self.uses, self.once = {}, plan and plan.uses
+        self.uses, self.once = {}, None
+        if plan:
+            from .solve import merge_shapes
+            merged, count = merge_shapes(plan.uses), {}
+            for k, n in plan.uses.items():
+                count[merged[k]] = count.get(merged[k], 0)+n
+            self.once = merged, count
         self.sites, self.plan = {}, plan and plan.sites
         self.transitions = {}
         self.first = False

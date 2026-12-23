@@ -297,4 +297,18 @@ theorem holds_sum {T : String} {e : Expr} {v : Nat} (eval : e.eval s nobody [] =
 theorem solution_facts {t : State} (sol : Solution p first us s t) (xs : List (String × List Nat)) :
     ∀ x ∈ xs, Reaches us s t x := fun x _ => sol.1 x.1 x.2
 
+/-! ### Before the constructor -/
+
+/-- Every table is empty. -/
+def State.Blank (s : State) : Prop := ∀ t ks, s t ks = 0
+
+theorem State.Blank.total (h : s.Blank) (T : String) : Total s T 0 := by
+  have : s = State.empty := funext fun t => funext fun ks => h t ks
+  rw [this]; exact .empty T
+
+theorem State.Blank.typed (h : s.Blank) {tables : List Table}
+    (zero : ∀ t ∈ tables, t.value.has 0 = true) : Typed tables s := by
+  intro t m ks
+  rw [h]; exact zero t m
+
 end Hence.Core.Spec
