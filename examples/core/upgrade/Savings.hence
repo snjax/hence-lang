@@ -1,0 +1,33 @@
+// First version. Members save points that the manager hands out.
+contract Savings {
+  entity Member(owner: address) { points: UInt }
+  state total: UInt
+  state manager: address
+  state percent: UInt
+  invariant sum(Member.points) = total
+  invariant percent <= 100
+  // The programme ends after 10^30 points.
+  invariant total <= 10^30
+
+  constructor(bonus: UInt) {
+    require bonus <= 100
+    manager = msg.sender
+    percent = bonus
+  }
+
+  external grant(to: Member, points: UInt) {
+    require msg.sender == manager
+    to.points += points + points * percent / 100
+    total = ?
+  }
+
+  external spend(points: UInt) {
+    Member(msg.sender).points -= points
+    total = ?
+  }
+
+  external view pointsOf(member: Member) = member.points
+  external view totalPoints() = total
+  external view bonus() = percent
+  external view owner() = manager
+}
