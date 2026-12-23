@@ -16,6 +16,14 @@ structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Na
   guarantee : P.Guarantee init need
   reasons : P.Reasons skip
 
+/-- The same for a contract that calls others or has loops. Its guarantee speaks about every history
+in which foreign code runs before, between and during the calls of the contract. -/
+structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
+    (skip : List (List Nat)) : Prop where
+  source : Spec.parse source = .ok P.spec
+  guarantee : Open.Guarantee (P.alone init need)
+  reasons : P.Reasons skip
+
 /-- The reasons to revert that a verified package leaves, for the constructor
 and every method. Nobody can call a contract statically or a second time before
 it exists. -/
@@ -98,7 +106,9 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
   let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
   let parsed := mkIdent (spec.getId ++ `parsed)
-  elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
+  let some main := (← getEnv).find? (full ++ `guarantee) | throwErrorAt name "the guarantee is missing"
+  let says := mkIdent (if main.type.isAppOf ``Open.Guarantee then ``VerifiedOpen else ``Verified)
+  elabCommand (← `(theorem $name : $says $source $pkg $init $(quote need) $(quote skip) :=
     ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
 
@@ -111,8 +121,9 @@ read off the type of `c`, so the driver can compare it with the files. -/
 elab "core_report " name:ident : command => liftTermElabM do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
-  let (``Verified,#[sourceE,pkgE,initE,needE,skipE]) := info.type.getAppFnArgs
+  let (says,#[sourceE,pkgE,initE,needE,skipE]) := info.type.getAppFnArgs
     | throwError "{root} does not state that a package is verified"
+  unless [``Verified,``VerifiedOpen].contains says do throwError "{root} does not state that a package is verified"
   let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
   let P ← package pkg
   let need ← evalAs Nat (.const ``Nat []) needE
@@ -129,7 +140,8 @@ elab "core_report " name:ident : command => liftTermElabM do
   let first :: rows := P.remaining skip | throwError "no entries"
   let q := "(hashes + gas/30)"
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
-  logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),("source",source),
+  logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
+    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else "transactions"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
     ("constructor",entry "constructor" need first),("idle",P.idle),
     ("methods",.arr ((P.spec.methods.zip rows).map fun (m,rs) =>

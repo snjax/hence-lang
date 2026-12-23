@@ -11,7 +11,6 @@ equation per operation. The goals are the loop rules of Hence/Core/Tactic/Loop.l
 import argparse
 import os
 import re
-import signal
 import subprocess
 import sys
 import tempfile
@@ -20,8 +19,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parent.parent
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--backend", type=Path, default=Path(__file__).resolve().parent.parent)
+ap.add_argument("--backend", type=Path, default=ROOT)
 ap.add_argument("--shared", action="store_true", help="solvers as functions that know the sizes of operands only")
 ap.add_argument("--check", action="store_true", help="run Lean on every condition")
 ap.add_argument("--effort", type=int, default=1000000, help="maxHeartbeats for one condition")
@@ -333,16 +333,12 @@ def prove(job):
     path = Path(folder)/f"c{i}.lean"
     path.write_text(f"{HEAD}\n{text}\n{TAIL}\n")
     start = time.monotonic()
-    # A group of its own: `lake` starts `lean`, which has to stop with it.
-    p = subprocess.Popen(["lake", "env", "lean", f"-DmaxHeartbeats={opts.effort}", str(path)], text=True,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
-                         cwd=Path(__file__).resolve().parent.parent)
+    # Lean is started directly and stops with this program, however that ends.
     try:
-        said, _ = p.communicate(timeout=opts.time)
-        state = "ok" if p.returncode == 0 else "FAIL"
+        r = subprocess.run(["setpriv", "--pdeathsig", "KILL", "lean", f"-DmaxHeartbeats={opts.effort}", str(path)],
+                           capture_output=True, text=True, timeout=opts.time, env=paths)
+        state, said = "ok" if r.returncode == 0 else "FAIL", r.stdout+r.stderr
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.communicate()
         state, said = "TIME", ""
     return state, time.monotonic()-start, text.split("\n")[0][4:-3], said
 
@@ -355,6 +351,9 @@ if not opts.check:
     print("\n".join([HEAD, *texts, TAIL]))
 else:
     bad = 0
+    # What `lake env` sets, without its process in between.
+    paths = dict(line.split("=", 1) for line in subprocess.run(
+        ["lake", "env", "printenv"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines() if "=" in line)
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(opts.jobs) as pool:
         for state, took, title, said in pool.map(prove, [(i, t, folder) for i, t in enumerate(texts)]):
             print(f"{state:5}{took:6.1f}s  {title}", flush=True)

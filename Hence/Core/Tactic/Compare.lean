@@ -71,6 +71,21 @@ def cancel (a b : Expr) : M (Option Expr) := do
         return some (C ``Nat.le_of_mul_le_mul_right #[a,b,k,h,pos])
   return none
 
+/-- A monomial that divides every monomial of both sides, and the sides without it. -/
+def commonFactor? (a b : Expr) : M (Option (Expr × Expr × Expr)) := do
+  let run {α : Type} (k : Mono.R α) : M α := do
+    let (r,as) ← k.run (← get).atoms
+    modify ({· with atoms := as})
+    return r
+  let (p,q) := ((← run (Mono.reify a)).norm,(← run (Mono.reify b)).norm)
+  let first :: more := (p ++ q).map (·.2) | return none
+  let meet (l m : List Nat) : List Nat := (l.foldl (fun (out,m) i => if m.contains i then (i :: out,m.erase i) else (out,m)) ([],m)).1.reverse
+  let c := more.foldl meet first
+  if c.isEmpty || p.isEmpty || q.isEmpty then return none
+  let as := (← get).atoms
+  let part (p : Mono.P) := Mono.build as (p.map fun (k,l) => (k,c.foldl List.erase l))
+  return some (Mono.monomial as c,part p,part q)
+
 /-- Proves `a ≤ b` from the products of the facts about its variables. -/
 def multiplied (a b : Expr) : M (Option Expr) := do
   let goal := mkNatLE a b
@@ -109,6 +124,15 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
           if k == k' then return ← note goal ((← proveLe A B).map fun h => C ``Nat.div_le_div_right #[A,B,k,h])
           cancel a b
         | _, _ => cancel a b
+  let r ← match r with
+    | some p => pure (some p)
+    | none => match ← commonFactor? a b with
+      | some (g,x,y) => do
+        let some h ← proveLe x y | pure none
+        let some ea ← Mono.equal? a (mkNatMul g x) | pure none
+        let some eb ← Mono.equal? b (mkNatMul g y) | pure none
+        pure (some (C ``common_factor #[a,b,g,x,y,ea,eb,h]))
+      | none => pure none
   let r ← if r.isNone then do
       if (← falsified goal true) || (← get).inside then pure none else multiplied a b
     else pure r

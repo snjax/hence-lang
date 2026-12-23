@@ -1,5 +1,5 @@
 import Hence.Core.Exec.Tactic
-import Hence.Core.Exec.CheckCalls
+import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 
 /-! Commands of a generated certificate. Everything computed here is only a
@@ -101,10 +101,14 @@ private def kindName (l : Exec.Leaf) : String :=
   | none, .reverted => "revert"
   | none, .fault => "exception"
 
+/-- How deep the terms of a long method may be. -/
+private def depth : Nat := 20000
+
 /-- Every path has its own budget, so a long contract needs no larger one. -/
 private def budget {α : Type} (x : TermElabM α) : TermElabM α := do
   let max := hence.core.effort.get (← getOptions) * 1000
-  let x := withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := max}) x
+  let x := withCurrHeartbeats <| withTheReader Core.Context (fun c =>
+    {c with maxHeartbeats := max, maxRecDepth := Nat.max c.maxRecDepth depth}) x
   -- an exhausted budget is an open condition like any other
   tryCatchRuntimeEx x fun e =>
     if e.isRuntime then throwError "the search ran out of its budget: {e.toMessageData}" else throw e
@@ -204,12 +208,16 @@ private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr)
     let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
     let id := mkIdent (`_root_ ++ method)
     -- a long method is a deep term
-    let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth 20000}) <|
+    let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth depth}) <|
       Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
     unless left.isEmpty do throwError "{method}: the specification has no normal form"
     let normal ← instantiateMVars rhs
     theorem_ name (← mkForallFVars #[inst,σ,st] (← mkEq lhs normal))
       (← mkLambdaFVars #[inst,σ,st] (← instantiateMVars goal))
+
+/-- How the option `hence.core.only` names a path. -/
+private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :=
+  s!"{index}.{j} {label}, {kindName l} at pc {l.state.pc}"
 
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 names of the proofs. `bad` says what a path does that it must not. -/
@@ -228,7 +236,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
     let entry := fun (e : Expr) => mkAppM ``Prod.mk #[leaf,e]
     names := names.push (tag "path")
-    unless filter.isEmpty || (s!"{index}.{j} {at_}".splitOn filter).length > 1 do
+    unless filter.isEmpty || ((pathName index j label l).splitOn filter).length > 1 do
       s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
       continue
     let start ← IO.monoMsNow
@@ -315,6 +323,14 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
       | .brief => pure ("calldata without a selector",none,.const ``Exec.Way.brief [])
       | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
       | .method m => do
+        -- a method without a chosen path needs no normal form
+        let filter := hence.core.only.get (← getOptions)
+        unless filter.isEmpty do
+          if let .ok leaves := Exec.exec code fuel (w.route s.P.spec).start then
+            unless leaves.zipIdx.any fun (l,j) => ((pathName i j m.canonical l).splitOn filter).length > 1 do
+              s.owe {reason := "condition", method := some m.canonical, path := "", pc := 0, goal := "skipped"}
+                m!"{m.canonical}: skipped"
+              continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
         try s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
         catch e =>
@@ -475,18 +491,33 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
       (← `(by native_decide))
     prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
       (← `(by native_decide))
-    if calls then
-      prove (root ++ `frames) (.app (.const ``Open.Frames []) s.package)
-        (← `(Package.Checked.frames $(global (root ++ `runtime))))
-      audit (root ++ `frames)
-      s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "calls to other contracts"}
-        m!"every path is verified, but the theorem about histories with external calls is not proved yet"
-      s.settle
     s.explain (root ++ `reasons)
-    prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
-      (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
-        Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
-        $(global (root ++ `wire)),by native_decide⟩))
+    if calls then
+      -- foreign code can run between the calls of this contract and in the middle of them
+      let decided := fun (part : Name) (type : Expr) => do
+        try prove (root ++ part) type (← `(by native_decide)); return true
+        catch _ => return false
+      unless ← decided `childless (← mkEq (← mkAppM ``Package.children #[s.package]) (toExpr ([] : List (String × EVM.Bytes)))) do
+        s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "the contract creates others"}
+          m!"a contract that creates others needs the certificates of its children"
+        s.settle
+      let steps := mkAppN (.const ``Exec.isolated []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
+      unless ← decided `apart (← mkEq steps (.const ``Bool.true [])) do
+        s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := "the constructor runs under CREATE as well"}
+          m!"the constructor uses an instruction that is not modelled under CREATE"
+        s.settle
+      let family ← mkAppM ``Package.alone #[s.package,.const init [],mkNatLit need]
+      prove (root ++ `endowed) (← mkAppM ``Package.Endowed #[s.package,.const init [],mkNatLit need,family])
+        (← `(by native_decide))
+      prove root (← mkAppM ``Open.Guarantee #[family])
+        (← `(Package.Checked.whole $(global (root ++ `runtime)) $(global (root ++ `built))
+          (Package.Isolated.of_check $(global (root ++ `apart))) $(global (root ++ `affordable))
+          $(global (root ++ `endowed)) $(global (root ++ `wire)) (by native_decide) $(global (root ++ `childless))))
+    else
+      prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
+        (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
+          Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
+          $(global (root ++ `wire)),by native_decide⟩))
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/

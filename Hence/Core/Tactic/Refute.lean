@@ -10,21 +10,28 @@ structure Example where
   values : Array (Expr × Nat)
   sampled : Bool
 
-/-- A smallest example found within the given number of runs. -/
-def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) : MetaM (Option Example) := do
+/-- A smallest example found within the given number of runs. The work is limited by the number of
+values that are chosen, and it ends when many choices satisfy all facts and the goal as well, unless
+it is `known` that there is an example. -/
+def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) : MetaM (Option Example) := do
   let p ← try setup hyps goal catch _ => return none
   if p.atoms.size ≥ frame || p.order.size < p.atoms.size then return none
   let mut best : Option (Nat × Env) := none
   let mut found := 0
-  for seed in [0:runs] do
+  let mut agree := 0
+  for seed in [0:min runs (runs*8/(p.order.size+1)+1)] do
     if seed % 64 == 0 then Core.checkInterrupted
-    if let some ρ := sample p seed then
+    if let some ρ := Refute.attempt p seed then
+      if p.goal.run ρ then
+        agree := agree+1
+        if !known && agree ≥ runs/20 then break
+        continue
       let some ρ := valid p ρ | continue
       let ρ := shrink p ρ
       let size := ρ.foldl (fun a v => a+v.log2+min v 3) 0
       if best.all (size < ·.1) then best := some (size,ρ)
       found := found+1
-      if found ≥ 6 then break
+      if found ≥ 2 then break
   let some (_,ρ) := best | return none
   return some {values := p.atoms.mapIdx (fun i a => (a,ρ[i]!)), sampled := p.sampled}
 

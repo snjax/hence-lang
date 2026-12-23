@@ -222,6 +222,18 @@ theorem lo_weaken (h : A ≤ a) (e : Nat.ble C A = true) : C ≤ a :=
 
 theorem lt_of_hi (h : a ≤ A) (e : Nat.blt A m = true) : a < m :=
   Nat.lt_of_le_of_lt h (Nat.blt_eq.mp e)
+theorem hi_share (n M : Nat) (h : a+1 ≤ M*b) (e : Nat.beq M (n+1) = true) : a/b ≤ n := by
+  have e := Nat.eq_of_beq_eq_true e
+  subst e
+  exact Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; exact h))
+theorem hi_share' (n M : Nat) (h : a+1 ≤ b*M) (e : Nat.beq M (n+1) = true) : a/b ≤ n :=
+  hi_share a b n M (by rw [Nat.mul_comm]; exact h) e
+/-- The high word below the divisor. -/
+theorem hi_double (n M : Nat) (h : a/M+1 ≤ b) (e : Nat.beq M (n+1) = true) : a/b ≤ n := by
+  refine hi_share' a b n M ?_ e
+  have e := Nat.eq_of_beq_eq_true e
+  subst e
+  exact (Nat.div_lt_iff_lt_mul (Nat.succ_pos n)).mp h
 theorem lit_lt (e : Nat.blt a b = true) : a < b := Nat.blt_eq.mp e
 theorem le_of_ends (h : a ≤ A) (g : B ≤ b) (e : Nat.ble A B = true) : a ≤ b :=
   Nat.le_trans h (Nat.le_trans (Nat.le_of_ble_eq_true e) g)
@@ -236,6 +248,22 @@ theorem mul_div_le_right (h : a ≤ c) : a*b/c ≤ b := by
   · exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right b h)
 theorem mul_div_le_left (h : b ≤ c) : a*b/c ≤ a := by
   rw [Nat.mul_comm]; exact mul_div_le_right b a c h
+/-- Roots compare like the powers. -/
+theorem root_lt {X : Nat} (k : Nat) (h : a^k ≤ X) (g : X < b^k) : a < b :=
+  Nat.lt_of_not_le fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le g (Nat.le_trans (Nat.pow_le_pow_left le k) h))
+theorem root_lt_square {X : Nat} (h : a*a ≤ X) (g : X < b*b) : a < b :=
+  Nat.lt_of_not_le fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le g (Nat.le_trans (Nat.mul_le_mul le le) h))
+theorem common_factor {g x y : Nat} (ea : a = g*x) (eb : b = g*y) (h : x ≤ y) : a ≤ b := by
+  rw [ea,eb]; exact Nat.mul_le_mul_left g h
+/-- What is left after a rounded share is at least the exact rest. -/
+theorem rest_of_share {x n t u : Nat} (e : n = x*u) : x*(t-u) ≤ (x-n/t)*t := by
+  rw [Nat.sub_mul,Nat.mul_sub,e]
+  exact Nat.sub_le_sub_left (Nat.div_mul_le_self _ _) _
+theorem rests_of_shares {x y n m t u v L : Nat} (e : n = x*u) (f : m = y*v) (pos : 0 < t)
+    (h : L*(t*t) ≤ (x*(t-u))*(y*(t-v))) : L ≤ (x-n/t)*(y-m/t) := by
+  refine Nat.le_of_mul_le_mul_right (Nat.le_trans h ?_) (Nat.mul_pos pos pos)
+  have := Nat.mul_le_mul (rest_of_share (t := t) e) (rest_of_share (t := t) f)
+  rwa [Nat.mul_mul_mul_comm (x-n/t) t (y-m/t) t] at this
 theorem mod_parts : a/b*b + a%b = a := by rw [Nat.mul_comm]; exact Nat.div_add_mod a b
 theorem mod_below (pos : 0 < b) : a%b < b := Nat.mod_lt a pos
 theorem div_floor : a/b*b ≤ a := Nat.div_mul_le_self a b

@@ -127,11 +127,13 @@ def Spec.Assumption.print (p : Spec) (a : Spec.Assumption) : String :=
   let call := s!"{a.method.name}({String.intercalate "," (inputs.map (·.1))})"
   a.law.print p ((inputs.flatMap (fun (x,s) => members x s) ++ a.method.outputs.flatMap (members call)).map (·,none)) 0
 
-/-- What a certificate has to say about the assumptions it uses. An example shows that they are not empty. -/
+/-- What a certificate has to say about the assumptions it uses. For a method without arguments the answer is a
+    witness: it proves that the assumption can be met. With arguments it is only a sample, because nobody
+    checked all other arguments. -/
 def Spec.assumesJson (p : Spec) : Lean.Json := Spec.list (fun a => .mkObj <|
   [("name",Lean.Json.str a.name),("method",a.method.canonical),("condition",a.print p),("law",a.law.json)] ++
   match Spec.example? a.method a.law with
-    | .ok (args,vs) => [("example",Lean.Json.mkObj [("arguments",Spec.list Spec.nat args),("answer",Spec.list Spec.nat vs)])]
+    | .ok (args,vs) => [(if a.method.inputs.isEmpty then "witness" else "sample",Lean.Json.mkObj [("arguments",Spec.list Spec.nat args),("answer",Spec.list Spec.nat vs)])]
     | .error _ => []) p.assumes
 
 /-- A claim in the words of the source. Its exceptions belong to it and are never left out. -/
@@ -142,6 +144,7 @@ def Spec.Claim.print (p : Spec) (c : Spec.Claim) : String :=
       let keys := (List.range tys.length).map fun i => s!"k{i+1}"
       s!"for every {String.intercalate ", " keys}: {e.print p (keys.map (·,none)) 0}"
     | .sum t e => s!"sum({t}) = {e.print p [] 0}"
+    | .grows a (.lit 1) => s!"nondecreasing({a.print p [] 0})"
     | .grows a b => s!"nondecreasing({(Spec.Expr.op .div a b).print p [] 0})"
   if c.except.isEmpty then text else s!"{text} except ({String.intercalate ", " c.except})"
 
@@ -158,6 +161,21 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
    ("receive",match p.receive with | some m => m.json | none => .null)]
+
+/-- The old specification comes whole, because the lines of the upgrade speak about its state. -/
+def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj
+  [("from",u.old.name),("old",u.old.json),
+   ("fields",Spec.list (fun (x,c) => .mkObj (("field",Lean.Json.str x) :: match c with
+     | .value e => [("text",.str (e.print u.old [] 0)),("value",e.json)]
+     | .table t => [("text",.str t),("table",.str t)])) u.fields),
+   ("except",Spec.list Lean.Json.str u.except),("dropped",Spec.list Lean.Json.str u.dropped)]
+
+def Spec.Version.json (v : Spec.Version) : Lean.Json := .mkObj
+  [("format","hence-core-version/1"),("spec",v.spec.json),
+   ("upgradeable",match v.upgradeable with
+     | some x => .mkObj [("by",.str (x.who.print v.spec [] 0)),("who",x.who.json),("method",.str x.signature)]
+     | none => .null),
+   ("upgrade",match v.upgrade with | some u => u.json | none => .null)]
 
 /-- For `hence explain`. The list is complete for valid states whose entries fit
     into one word. It can contain conditions that never occur. `place` gives a line of the source. A file is named if it is not the main one. -/

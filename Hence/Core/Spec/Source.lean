@@ -1,4 +1,5 @@
 import Hence.Core.Spec.Resolve
+import Hence.Core.Spec.Upgrade
 
 /-!
 The specification of a whole source file. `Spec.parse` is the only entry point
@@ -408,11 +409,120 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   let known := (creation :: methods).map (fun m => key false m.name m.inputs.length) ++
     b.events.map (fun e => key true e.name e.inputs.length) ++
     rows.flatMap fun | (_,.interface x hs) => hs.map (fun h => key false s!"{x}.{h.name}" h.params.length) | _ => []
-  let lines := b.g.abi.map fun x => (x.line,key x.event x.name x.inputs.length)
+  let replacing := b.g.abi.filter (·.upgrade)
+  unique "method" (replacing.map fun x => (x.line,"upgrade"))
+  for x in replacing do
+    unless rows.any (·.2 matches .upgradeable _) do throw s!"line {x.line}: nothing says who may upgrade {c.name}"
+    unless !x.event && x.inputs.map (·.2) == ["address"] && x.outputs.all (·.isEmpty) do
+      throw s!"line {x.line}: the method that upgrades takes one address and returns nothing"
+  let lines := (b.g.abi.filter (!·.upgrade)).map fun x => (x.line,key x.event x.name x.inputs.length)
   unique "abi line" lines
   for (line,x) in lines do
     unless known.contains x do throw s!"line {line}: there is no {x}"
   return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive⟩
+
+/- ## Upgrades -/
+
+/-- In a line of an upgrade `old.x` is one name. -/
+private def oldNames : Nat → Term → Term
+  | 0, t => t
+  | n+1, t =>
+    let go := oldNames n
+    match t with
+    | .field (.name "old") x => .name s!"old.{x}"
+    | .field t x => .field (go t) x
+    | .at t i => .at (go t) (go i)
+    | .app f xs => .app f (xs.map go)
+    | .bin o x y => .bin o (go x) (go y)
+    | .not x => .not (go x)
+    | .ite c x y => .ite (go c) (go x) (go y)
+    | .over how x set t => .over how x set (go t)
+    | t => t
+
+/-- Reads of `old.x` become reads of `x` in the old state. -/
+private def aged : Nat → Expr → Expr
+  | 0, e => e
+  | n+1, e => match e with
+    | .read t ks => .read (t.dropPrefix "old.").toString (ks.map (aged n))
+    | .op o x y => .op o (aged n x) (aged n y)
+    | .ite c x y => .ite (aged n c) (aged n x) (aged n y)
+    | e => e
+
+/-- `x`, or `E.x` for a field of an entity or a relation. -/
+private def fieldName : Term → Option String
+  | .name x => some x
+  | .field (.name e) x => some s!"{e}.{x}"
+  | _ => none
+
+private def upgrade (all : List Contract) (new : Contract) (b : Built) (p : Spec) (old : String)
+    (except : List String) (lines : List (Nat × Term × Term)) : M Upgrade := do
+  if old == new.name then throw s!"{old} cannot be its own old version"
+  let some c := all.find? (·.name == old) | throw s!"unknown contract {old}"
+  let (rows,o) ← built all c
+  unless rows.any (·.2 matches .upgradeable _) do throw s!"{old} does not say who may upgrade it"
+  let first ← locate c.line (contract all c)
+  -- Members are stored as numbers, so the old ones have to keep theirs.
+  for (x,members) in o.g.enums do
+    if let some now := b.g.enums.lookup x then
+      unless members.isPrefixOf now do throw s!"{x} has to begin with the members it has in {old}"
+  -- A line sees the definitions of the new version, but only the old state.
+  let g : Globals := {b.g with tables := o.g.tables.map fun (x,t) => (s!"old.{x}",t)}
+  let fields ← lines.mapM fun (line,place,t) => locate line do
+    let some name := fieldName place | throw "expected a field"
+    let some row := p.tables.find? (·.name == name) | throw s!"unknown field {name}"
+    let some info := b.g.tables.lookup name | throw s!"unknown field {name}"
+    let t := oldNames fuel t
+    if row.keys.isEmpty then
+      let e ← (← g.cast info.toShape (← g.expr {} t)).one
+      unless callerFree fuel e do throw "an upgrade cannot depend on the caller or the time"
+      return (line,name,Carried.value (aged fuel e))
+    if t matches .num 0 then return (line,name,.value (.lit 0))
+    -- Nothing runs over all accounts, so what they have stays as it is.
+    let whole := s!"{name} has a value for each key, so it starts with a whole field old.x or with 0"
+    let some source := fieldName t | throw whole
+    unless source.startsWith "old." do throw whole
+    let source := (source.dropPrefix "old.").toString
+    let some was := first.tables.find? (·.name == source) | throw s!"{old} has no field {source}"
+    unless was.keys == row.keys && was.value == row.value && (o.g.tables.lookup source).any (g.fits info.kind ·.kind) do
+      throw s!"{source} has another type in {old} than {name} has here"
+    return (line,name,.table source)
+  unique "line of the upgrade for" (fields.map fun (l,x,_) => (l,x))
+  for t in p.tables do
+    unless fields.any (·.2.1 == t.name) do throw s!"the upgrade does not say what {t.name} starts with"
+  let except ← except.flatMapM fun name => do
+    let ms := first.methods.filter fun m => m.name == name && m.view && p.methods.any fun m' => m'.view && m'.canonical == m.canonical
+    if ms.isEmpty then throw s!"{name} is not a view of both versions"
+    return ms.map (·.canonical)
+  return {old := first, fields := fields.map (·.2), except}
+
+/-- A contract together with the declarations about replacing its code. -/
+def version (all : List Contract) (c : Contract) : M Version := do
+  let spec ← contract all c
+  let (rows,b) ← built all c
+  let mut v : Version := {spec}
+  for (line,d) in rows do
+    match d with
+    | .upgradeable who =>
+      if v.upgradeable.isSome then throw s!"line {line}: second upgradeable"
+      let who ← locate line do
+        let e ← (← b.g.cast ⟨.address,none⟩ (← b.g.expr {} who)).one
+        unless callerFree fuel e do throw "who may upgrade cannot depend on the caller or the time"
+        return e
+      let method := ((b.g.abi.find? (·.upgrade)).map (·.name)).getD "upgradeTo"
+      let x : Upgradeable := {who, method}
+      if spec.methods.any (·.canonical == x.signature) then throw s!"line {line}: {x.signature} is declared twice"
+      v := {v with upgradeable := some x}
+    | .upgrade old except lines =>
+      if v.upgrade.isSome then throw s!"line {line}: second upgrade"
+      v := {v with upgrade := some (← locate line (upgrade all c b spec old except lines))}
+    | _ => pure ()
+  return v
+
+/-- A certificate says nothing about replacing the code yet, so a contract that allows it gets none. -/
+def fixed (all : List Contract) (c : Contract) : M Unit := locate c.line do
+  for (line,d) in ← inherit all c do
+    if d matches .upgradeable _ | .upgrade .. then
+      throw s!"line {line}: contracts with upgrades cannot be certified yet"
 
 /-- The claims of a property, with the names of its contract. -/
 def claims (all : List Contract) (c : Contract) (p : Spec) (x : Surface.Property) : M (List Claim) := do
@@ -434,9 +544,19 @@ def parse (source : String) : Except String Spec := do
   let all ← Surface.parse source
   let some c := all.getLast? | throw "line 1: expected a contract"
   Resolve.unique "contract" (all.map fun c => (c.line,c.name))
+  Resolve.fixed all c
   let p ← Resolve.locate c.line (Resolve.contract all c)
   -- The rules above guarantee this. Theorems about parsed sources use the test and not the rules.
   if p.formed then return p else throw "line 1: internal error, the specification is not well formed"
+
+/-- Read a contract with its upgrade. This is only the meaning, nothing is proved about it yet. -/
+def version (source : String) : Except String Version := do
+  let all ← Surface.parse source
+  let some c := all.getLast? | throw "line 1: expected a contract"
+  Resolve.unique "contract" (all.map fun c => (c.line,c.name))
+  let v ← Resolve.locate c.line (Resolve.version all c)
+  if v.spec.formed && v.upgrade.all (·.old.formed) then return v
+  throw "line 1: internal error, the specification is not well formed"
 
 /-- A property with the specification it speaks about. -/
 structure Property where
@@ -453,6 +573,7 @@ def properties (source : String) : Except String (List Property) := do
   Resolve.unique "property" (f.properties.map fun x => (x.line,x.name))
   f.properties.mapM fun x => Resolve.locate x.line do
     let some c := f.contracts.find? (·.name == x.contract) | throw s!"unknown contract {x.contract}"
+    Resolve.fixed f.contracts c
     let p ← Resolve.locate c.line (Resolve.contract f.contracts c)
     let claims ← Resolve.claims f.contracts c p x
     let rules : List Invariant := claims.map fun c => ⟨c.line,c.rule⟩

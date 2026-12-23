@@ -37,7 +37,21 @@ structure Job where
   /-- Whether answers obey the assumptions about the contracts that give them. -/
   laws : Bool
 
-abbrev M := StateRefT (Array Open) TacticM
+/-- One claim after one commit: `s` is the state before it and `t` the state after it. -/
+structure Commit where
+  job : Job
+  line : Nat
+  claim : Claim
+  s : Expr
+  t : Expr
+
+/-- What is known about an entry after a walk through it. -/
+structure Found where
+  opens : Array Open := #[]
+  /-- Conditions without a counterexample so far. Proving them can take long, so it comes last. -/
+  later : Array (Commit × MVarId) := #[]
+
+abbrev M := StateRefT Found TacticM
 
 private def put (g : MVarId) (proof : Expr) (name : Name := `raw) : MetaM MVarId := g.withContext do
   return (← (← g.assert name (← instantiateMVars (← inferType proof)) proof).intro1P).2
@@ -63,7 +77,8 @@ private def find (g : MVarId) (head : Name) (arg? : Option Expr := none) : MetaM
       if arg?.all d.type.getAppArgs.contains then return some d.toExpr
   return none
 
-/-- An equation with a variable on one side removes the variable. -/
+/-- An equation with a variable on one side removes the variable. Only a number that is longer than
+    a name keeps its own, so that it is written once and not at each of its uses. -/
 private partial def merge (g : MVarId) : MetaM MVarId := g.withContext do
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
@@ -72,6 +87,7 @@ private partial def merge (g : MVarId) : MetaM MVarId := g.withContext do
       let .fvar id := x | continue
       if y.containsFVar id then continue
       let type ← id.getType
+      if type.isConstOf ``Nat && !brief y then continue
       if type.isConstOf ``Ctx || (← whnf type).isForall then continue
       if let some (_,g) ← observing? (substCore g d.fvarId (symm := symm) (clearH := true)) then
         return ← merge g
@@ -240,14 +256,6 @@ private def undecided (g : MVarId) (xs : Array Place) : MetaM (Option (Expr × E
       if let some r := pairs.find? fun (a,b) => a != b then return some r
   return none
 
-/-- What is known about one commit. -/
-private structure Commit where
-  job : Job
-  line : Nat
-  claim : Claim
-  s : Expr
-  t : Expr
-
 /-- `Rule.Holds` in a state for all rules that are known there. -/
 private def Commit.rules (x : Commit) (g : MVarId) (state : Expr) : MetaM (List (Rule × Expr)) := g.withContext do
   let hit (list : Expr) (i : Nat) (e : Expr) : MetaM Expr := do
@@ -304,7 +312,8 @@ private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Exam
   let show_ (e : Expr) : MetaM String := do
     if let some a := ambient e then return a
     return toString (← ppExpr e)
-  let some e := example? | modify (·.push ⟨x.job.entry,x.claim.line,x.line,none,← text.toString⟩)
+  let add (o : Open) : M Unit := modify fun f => {f with opens := f.opens.push o}
+  let some e := example? | add ⟨x.job.entry,x.claim.line,x.line,none,← text.toString⟩
   let mut values := []
   let mut before := []
   let mut after := []
@@ -317,7 +326,7 @@ private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Exam
     else unless n == 0 && (ambient a).any (· != "caller") do values := values ++ [(← show_ a,n)]
   let changes := (before.map (·.1) ++ after.map (·.1)).eraseDups.map fun name =>
     (name,before.lookup name,after.lookup name)
-  modify (·.push ⟨x.job.entry,x.claim.line,x.line,some (values,changes),← text.toString⟩)
+  add ⟨x.job.entry,x.claim.line,x.line,some (values,changes),← text.toString⟩
 
 /-- Without the bounds of numbers that nothing else mentions. They only slow down the search. -/
 private def relevant (g : MVarId) : MetaM MVarId := g.withContext do
@@ -332,23 +341,87 @@ private def relevant (g : MVarId) : MetaM MVarId := g.withContext do
     unless facts.any (fun (h',t') => h' != h && (t'.find? (· == x)).isSome) do g ← g.tryClear h
   return g
 
+/-- The facts for a search, if it can evaluate all of them. It would leave out the others, and numbers
+    that violate a fact are no example. -/
+private def facts? (g : MVarId) : MetaM (Option (Array Expr)) := g.withContext do
+  let mut hyps := #[]
+  if (← getLCtx).any (·.userName == `lost) then return none
+  for d in ← getLCtx do
+    if d.userName.eraseMacroScopes == `h && !d.isImplementationDetail then
+      for h in ← Tactic.Refute.conjuncts (← instantiateMVars d.type) do
+        try discard <| (Tactic.Refute.prop h [] 60).run {} catch _ => return none
+        hyps := hyps.push h
+  return some hyps
+
+/-- Numbers that satisfy the facts and break the condition. -/
+private def search (g : MVarId) (runs : Nat) : MetaM (Option Tactic.Refute.Example) := g.withContext do
+  let some hyps ← facts? g | return none
+  Tactic.Refute.search hyps (← instantiateMVars (← g.getType)) runs
+
+/-- A sum with differences, as terms and how often each of them occurs. -/
+private partial def summands (e : Expr) (k : Int) (out : List (Expr × Int)) : List (Expr × Int) :=
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd,#[_,_,_,_,a,b]) => summands b k (summands a k out)
+  | (``HSub.hSub,#[_,_,_,_,a,b]) => summands b (-k) (summands a k out)
+  | _ => match out.lookup e with
+    | some n => (out.filter (·.1 != e)) ++ [(e,n+k)]
+    | none => out ++ [(e,k)]
+
+/-- An invariant can say what an entry has become only together with other entries. Solves such
+    equations for the entries after the commit that no fact defines. -/
+private def solved (x : Commit) (g : MVarId) : MetaM MVarId := g.withContext do
+  let isNew := fun (e : Expr) => e.getAppFn == x.t
+  let mut equations := []
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    if let some (type,a,b) := (← instantiateMVars d.type).eq? then
+      if type.isConstOf ``Nat then equations := equations ++ [(a,b)]
+  let mut known : List (Expr × List (Expr × Int)) := []
+  for (a,b) in equations do
+    let rest := summands b 1 []
+    if isNew a && (known.lookup a).isNone && !rest.any (isNew ·.1) then known := known ++ [(a,rest)]
+  let mut g := g
+  for (a,b) in equations do
+    let mut row := []
+    for (e,k) in summands b (-1) (summands a 1 []) do
+      for (e',k') in (known.lookup e).getD [(e,1)] do
+        row := (row.filter (·.1 != e')) ++ [(e',k*k' + (row.lookup e').getD 0)]
+    row := row.filter (·.2 != 0)
+    let [(e,k)] := row.filter (isNew ·.1) | continue
+    unless k.natAbs == 1 do continue
+    let rest := (row.filter (·.1 != e)).map fun (e',n) => (e',-(k*n))
+    let total (xs : List (Expr × Int)) : MetaM Expr := do
+      let xs ← xs.mapM fun (e,n) => if n.natAbs == 1 then pure e else mkAppM ``HMul.hMul #[mkNatLit n.natAbs,e]
+      match xs with
+      | [] => return mkNatLit 0
+      | y :: ys => ys.foldlM (fun a b => mkAppM ``HAdd.hAdd #[a,b]) y
+    let (plus,minus) := rest.partition (·.2 > 0)
+    let value ← if minus.isEmpty then total plus else mkAppM ``HSub.hSub #[← total plus,← total minus]
+    let proof ← g.withContext do mkFreshExprSyntheticOpaqueMVar (← mkEq e value)
+    unless ← linear proof.mvarId! do continue
+    known := known ++ [(e,rest)]
+    g ← put g proof `h
+  return g
+
 /-- The arithmetic that is left. -/
 private def close (x : Commit) (g : MVarId) : M Unit := do
   let some g ← simpAll g | return
-  let g ← relevant g
+  let g ← solved x (← relevant g)
   for g in ← pieces g do
     if ← linear g then continue
-    match ← Core.Tactic.attempt g with
-    | .proved => pure ()
-    | .refuted e text => note x g e text
-    | .stuck text =>
-      -- A search among more values than the prover has time for. An open claim should have an example.
-      let found ← g.withContext do
-        let mut hyps := #[]
-        for d in ← getLCtx do
-          if d.userName.eraseMacroScopes == `h && !d.isImplementationDetail then hyps := hyps.push (← instantiateMVars d.type)
-        Tactic.Refute.search hyps (← instantiateMVars (← g.getType)) 10000
-      note x g found text
+    match ← search g 400 with
+    | some e => note x g e "false"
+    | none => modify fun f => {f with later := f.later.push (x,g)}
+
+/-- Proves a condition that was set aside. -/
+private def settled (x : Commit) (g : MVarId) : M Unit := do
+  match ← Core.Tactic.attempt g with
+  | .proved => pure ()
+  | .refuted e text =>
+    if (← facts? g).isSome then note x g e text
+    else note x g none m!"the search cannot evaluate a condition of the method\n{← ppGoal g}"
+  -- A search among more values than the prover has time for. An open claim should have an example.
+  | .stuck text => note x g (← search g 10000) text
 
 mutual
 
@@ -673,13 +746,45 @@ private def add (name : Name) (type value : Expr) : MetaM Expr := do
   withOptions (Elab.async.set · false) do addDecl (.thmDecl {name, levelParams := [], type, value})
   return .const name []
 
-/-- One entry: the constructor or a method. Returns what stays open. -/
-private def one (name : Name) (k : Job) (m : Method) (p cs : Expr) : TermElabM (Except (Array Open) Expr) := do
+register_option hence.property.effort : Nat := {
+  defValue := 2000000
+  descr := "heartbeats, in thousands, that one method may take"
+}
+
+/-- Every method has its own budget. A limit that stops the search leaves the claims open.
+    `stopped` gets the reason, because time is not the only limit. -/
+private def budget {α} (x : TermElabM α) (stopped : String → TermElabM α) : TermElabM α := do
+  let most := hence.property.effort.get (← getOptions) * 1000
+  tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := most}) x) fun e => do
+    unless e.isRuntime do throw e
+    -- `simp` puts a line of its own before the reason.
+    let lines := (← e.toMessageData.toString).splitOn "\n" |>.map (·.trimAscii.toString)
+    let some reason := lines.find? fun l => !l.isEmpty && !l.endsWith ":" | stopped "the search hit a limit"
+    stopped s!"the search hit a limit: {reason}"
+
+/-- An entry, the constructor or a method, whose steps were followed. -/
+private structure Walked where
+  job : Job
+  name : Name
+  line : Nat
+  /-- The statement about the entry, and its proof without the conditions in `found.later`. -/
+  type : Expr
+  proof : Expr
+  found : Found
+
+/-- Claims that stay open for a reason of the search and not of the protocol. -/
+private def Job.stopped (k : Job) (line : Nat) (text : String) : Found :=
+  {opens := k.claims.toArray.map fun c => ⟨k.entry,c.line,line,none,text⟩}
+
+private def Found.refuted (f : Found) : Array Open := f.opens.filter (·.example?.isSome)
+
+/-- Follows the steps of an entry up to its commits. -/
+private def follow (name : Name) (k : Job) (m : Method) (p cs : Expr) : TermElabM Walked := do
   let m' ← define (name ++ `method) (.const ``Method []) (toExpr m)
   let type ← if k.first then mkAppM ``Method.Starts #[p,cs,m']
     else mkAppM ``Method.Safe #[p,cs,toExpr k.entry,m']
   let goal ← mkFreshExprSyntheticOpaqueMVar type
-  let run : TacticM (Array Open) := do
+  let run : TacticM Found := do
     let mut g ← getMainGoal
     unless k.first do g := (← g.intro `s).2
     g := (← g.intro `c).2
@@ -695,72 +800,89 @@ private def one (name : Name) (k : Job) (m : Method) (p cs : Expr) : TermElabM (
         mkAppM ``unpaid #[.fvar pays,no])
     if m.payable then g := g'
     g ← g.clear pays
-    let (_,opens) ← (do walk k m.line [] g : M Unit).run #[]
+    let old ← Tactic.saveState
+    let found ← try pure (← (do walk k m.line [] g : M Unit).run {}).2 catch e =>
+      -- Without a fact that was set aside, the next step of the method can be unreadable.
+      let text ← e.toMessageData.toString
+      old.restore
+      pure (k.stopped m.line s!"the search stopped: {text}")
     setGoals []
-    return opens
-  let opens ← IO.mkRef #[]
-  discard <| Tactic.run goal.mvarId! do opens.set (← run)
-  if (← opens.get).isEmpty then return .ok (← add name type goal) else return .error (← opens.get)
+    return found
+  let found ← IO.mkRef {}
+  budget (stopped := fun text => found.set (k.stopped m.line text)) do
+    discard <| Tactic.run goal.mvarId! do found.set (← run)
+  return ⟨k,name,m.line,type,goal,← found.get⟩
 
-register_option hence.property.effort : Nat := {
-  defValue := 2000000
-  descr := "heartbeats, in thousands, that one method may take"
-}
+/-- Proves the conditions that `follow` has set aside. -/
+private def Walked.finish (w : Walked) : TermElabM (Except (Array Open) Expr) := do
+  let found ← IO.mkRef {w.found with later := #[]}
+  let limit? ← budget (stopped := fun text => return some text) do
+    for (x,g) in w.found.later do
+      -- One example is enough. Proofs that fail can take long.
+      unless (← found.get).refuted.isEmpty do break
+      discard <| Tactic.run g do
+        found.set (← (settled x g : M Unit).run (← found.get)).2
+        setGoals []
+    return none
+  let f ← found.get
+  unless f.refuted.isEmpty do return .error f.refuted
+  if let some text := limit? then return .error (w.job.stopped w.line text).opens
+  if f.opens.isEmpty then return .ok (← add w.name w.type w.proof) else return .error f.opens
 
-/-- Every method has its own budget. An exhausted one leaves the claims open. -/
-private def budget (k : Job) (line : Nat) (x : TermElabM (Except (Array Open) Expr)) :
-    TermElabM (Except (Array Open) Expr) := do
-  let most := hence.property.effort.get (← getOptions) * 1000
-  tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := most}) x) fun e => do
-    unless e.isRuntime do throw e
-    return .error (k.claims.toArray.map fun c => ⟨k.entry,c.line,line,none,"the search ran out of its budget"⟩)
+/-- Follows all entries of the specification `p`. The first one is the constructor. -/
+private def followAll (root : Name) (x : Spec.Property) (p cs : Expr) (laws : Bool) : TermElabM (Array Walked) := do
+  let one (name : Name) (entry : String) (first : Bool) (m : Method) :=
+    follow (root ++ name) {spec := x.spec, claims := x.claims, entry, first, laws} m p cs
+  let mut ws := #[← one `constructor "constructor" true x.spec.creation]
+  for (m,i) in x.spec.methods.zipIdx do ws := ws.push (← one (.mkSimple s!"method{i}") m.canonical false m)
+  if let some m := x.spec.receive then ws := ws.push (← one `receive "receive()" false m)
+  return ws
 
-/-- Proves the claims `cs` about the specification `p`, which are constants. -/
-private def proveWith (root : Name) (x : Spec.Property) (p cs : Expr) (laws : Bool) :
+private def refuted (ws : Array Walked) : Array Open := ws.flatMap (·.found.refuted)
+
+/-- The theorem about all entries together. -/
+private def conclude (root : Name) (x : Spec.Property) (p cs : Expr) (ws : Array Walked) :
     TermElabM (Except (Array Open) Expr) := do
   let mut opens := #[]
   let mut proofs := #[]
-  let mut start? := none
-  let one (name : Name) (entry : String) (first : Bool) (m : Method) := do
-    let k : Job := {spec := x.spec, claims := x.claims, entry, first, laws}
-    budget k m.line (Prove.one (root ++ name) k m p cs)
-  match ← one `constructor "constructor" true x.spec.creation with
-  | .ok e => start? := some e
-  | .error os => opens := opens ++ os
-  for (m,i) in x.spec.methods.zipIdx do
-    match ← one (.mkSimple s!"method{i}") m.canonical false m with
+  for w in ws do
+    match ← w.finish with
     | .ok e => proofs := proofs.push e
-    | .error os => opens := opens ++ os
-  let mut pay? := none
-  if let some m := x.spec.receive then
-    match ← one `receive "receive()" false m with
-    | .ok e => pay? := some e
-    | .error os => opens := opens ++ os
-  let some start := start? | return .error opens
+    | .error os =>
+      opens := opens ++ os
+      if os.any (·.example?.isSome) then return .error (opens.filter (·.example?.isSome))
   unless opens.isEmpty do return .error opens
   let type ← mkAppM ``Core.Spec.Fulfils #[p,cs]
   let goal ← mkFreshExprSyntheticOpaqueMVar type
   let [a,b,c] ← goal.mvarId!.applyConst ``fulfils | throwError "fulfils"
-  a.assign (← mkExpectedTypeHint start (← a.getType))
+  a.assign (← mkExpectedTypeHint proofs[0]! (← a.getType))
+  let methods := x.spec.methods.length
   let mut g := b
-  for h in proofs do
+  for h in proofs[1:methods+1] do
     let [one,rest] ← g.applyConst ``all_cons | throwError "methods"
     one.assign (← mkExpectedTypeHint h (← one.getType))
     g := rest
   for _ in ← g.applyConst ``all_nil do throwError "methods"
-  match pay? with
+  match proofs[methods+1]? with
   | none => for _ in ← c.applyConst ``none_nil do throwError "receive"
   | some h => for c in ← c.applyConst ``some_one do c.assign (← mkExpectedTypeHint h (← c.getType))
   return .ok (← add (root ++ `holds) type goal)
 
 /-- Proves one property, if possible without the assumptions about other contracts. The flag
-    tells whether they were needed. -/
+    tells whether they were needed. All entries are followed first. If numbers break a claim
+    there, no proof is tried, because it can take long to fail. -/
 def prove (root : Name) (x : Spec.Property) : TermElabM (Except (Array Open) Expr × Bool) := do
   let p ← define (root ++ `spec) (.const ``Core.Spec []) (toExpr x.spec)
   let cs ← define (root ++ `claims) (toTypeExpr (List Claim)) (toExpr x.claims)
-  let r ← proveWith (root ++ `alone) x p cs false
-  if r.isOk || x.spec.assumes.isEmpty then return (r,false)
-  return (← proveWith root x p cs true,true)
+  let assumes := !x.spec.assumes.isEmpty
+  let ws ← followAll root x p cs assumes
+  unless (refuted ws).isEmpty do return (.error (refuted ws),assumes)
+  if assumes then
+    let alone ← followAll (root ++ `alone) x p cs false
+    if (refuted alone).isEmpty then
+      let r ← conclude (root ++ `alone) x p cs alone
+      if r.isOk then return (r,false)
+  return (← conclude root x p cs ws,assumes)
 
 private def Open.json (o : Open) : Json := .mkObj [("entry",o.entry),("claim",o.claim),("line",o.line),
   ("example",match o.example? with
@@ -774,7 +896,8 @@ private def Open.json (o : Open) : Json := .mkObj [("entry",o.entry),("claim",o.
     theorem exists only if nothing stays open. -/
 elab "core_properties " name:ident " := " source:ident : command => do
   let full := (← getCurrNamespace) ++ name.getId
-  Command.liftTermElabM do
+  -- Each method has a budget of its own, so the command as a whole needs none.
+  Command.liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
     let src ← realizeGlobalConstNoOverloadWithInfo source
     let text ← unsafe evalExpr String (.const ``String []) (.const src [])
     let xs ← match Spec.properties text with

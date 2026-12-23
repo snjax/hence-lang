@@ -170,6 +170,16 @@ def compare(op, a, b):
         return ZERO
     if op == "eq" and x is not None:
         a, b = b, a
+    # Constant factors and summands move to the constant side: t*c <= n is t <= n/c.
+    # A limit at the edge of a word stays, since only the high words of the product count there.
+    if op != "eq" and y is not None and (y+(op == "le"))%WORD and a.op in ("mul", "add") and (c := value(a.args[1])):
+        most = y-(op == "lt")
+        if a.op == "add" and c > most:
+            return ZERO
+        return compare("le", a.args[0], lit(most//c if a.op == "mul" else most-c))
+    if op != "eq" and x is not None and (x+(op == "lt"))%WORD and b.op in ("mul", "add") and (c := value(b.args[1])):
+        least = x+(op == "lt")
+        return compare("le", lit(-(-least//c) if b.op == "mul" else max(least-c, 0)), b.args[0])
     return term(op, a, b)
 
 
@@ -231,6 +241,13 @@ def rebuild(t, f):
     if t.op == "sat":
         return term("sat", f(t.args[0]), t.args[1])
     return t
+
+
+# Gas of an operation with its operands, and the most that two arms may cost to run both of
+# them instead of branching. A branch costs about 30 gas itself and doubles the paths that
+# the prover follows. Values of the arms are often needed again, so the measured claims fall.
+PRICES = {"add": 6, "sub": 6, "mul": 8, "eq": 6, "lt": 6, "le": 9, "ite": 20}
+LIMIT = 90
 
 
 class Path:
@@ -338,6 +355,9 @@ class Path:
             self.cap(a[0], (v+1)*value(a[1])-1)
         elif t.op == "sub":
             self.cap(a[0], v+self.hi(a[1]))
+        # A bound passes along a chain such as a <= b && b <= limit, in either order.
+        for x in self.below.get(t, ()):
+            self.cap(x, v)
 
     def floor(self, t, v):
         """Learn v <= t."""
@@ -450,6 +470,15 @@ class Path:
             if lo == hi:
                 memo[t.id] = lit(lo)
                 return memo[t.id]
+            x, y = t.args
+            if t.op != "eq" and self.below:
+                # A comparison that earlier conditions decide
+                if t.op == "le" and self.leq(x, y):
+                    memo[t.id] = ONE
+                    return ONE
+                if t.op == "lt" and self.leq(y, x):
+                    memo[t.id] = ZERO
+                    return ZERO
         memo[t.id] = t
         r = rebuild(t, lambda x: self.simplify(x, memo=memo))
         memo[t.id] = r
@@ -669,6 +698,11 @@ class Path:
             a = term("sat", a, lit(self.hi(b)))
         elif b.op == "pow" and self.width(b) > 4 >= self.width(a):
             b = term("sat", b, lit(self.hi(a)))
+        if op != "eq" and a.op == "add" and self.width(a) > self.width(b):
+            # A sum that may exceed a word is not needed if a part of it can change sides.
+            for p, q in (a.args, a.args[::-1]):
+                if self.leq(p, b):
+                    return self.test(op, q, sub(b, p))
         k = max(self.width(a), self.width(b))
         x, y = self.words(a, k), self.words(b, k)
         if op == "eq":
@@ -685,20 +719,27 @@ class Path:
             less = self.op("or", self.op("lt", p, q), self.op("and", self.op("eq", p, q), less))
         return self.op("iszero", less) if op == "le" else less
 
-    def cheap(self, t, budget=4):
-        """A total term of few operations over evaluated words."""
-        if budget <= 0:
-            return -100
-        if t.op in ("lit", "word", "ctx") or self.done.get(t):
-            return budget-1
-        if t.op in ("add", "sub", "mul", "eq", "lt", "le") and self.width(t) == 1 and all(self.width(x) == 1 for x in t.args):
-            for a in t.args:
-                budget = self.cheap(a, budget-1)
-            return budget
-        return -100
+    def price(self, *ts):
+        """The gas to evaluate terms without a branch, or infinity. They must be total and fit a word."""
+        seen, total = set(), 0
+        todo = list(ts)
+        while todo:
+            t = todo.pop()
+            if t.op in ("lit", "word", "ctx") or self.done.get(t) or t in seen:
+                continue
+            seen.add(t)
+            if t.op not in PRICES or self.width(t) > 1 or any(self.width(x) > 1 for x in t.args):
+                return INF
+            total += PRICES[t.op]
+            todo += t.args
+        return total
+
+    def cheap(self, *ts):
+        """Is a branch that avoids these terms not worth its own cost?"""
+        return self.price(*ts) <= LIMIT
 
     def select(self, c, x, y, k):
-        if self.cheap(x) >= 0 and self.cheap(y) >= 0:
+        if self.cheap(x, y):
             flag = self.truth(c)
             p, q = self.words(x, k), self.words(y, k)
             return [self.op("xor", v, self.op("mul", flag, self.op("xor", u, v))) if v != 0 else self.op("mul", flag, u)
@@ -729,13 +770,13 @@ class Path:
             t, x, y = c.args
             if x is ZERO and y is ONE:
                 return self.op("iszero", self.truth(t))
-            if y is ZERO and self.cheap(x) >= 0:
+            if y is ZERO and self.cheap(x):
                 return self.op("and", self.truth(t), self.truth(x))
-            if x is ONE and self.cheap(y) >= 0:
+            if x is ONE and self.cheap(y):
                 return self.op("or", self.truth(t), self.truth(y))
-            if y is ONE and self.cheap(x) >= 0:
+            if y is ONE and self.cheap(x):
                 return self.op("or", self.op("iszero", self.truth(t)), self.truth(x))
-            if x is ZERO and self.cheap(y) >= 0:
+            if x is ZERO and self.cheap(y):
                 return self.op("and", self.op("iszero", self.truth(t)), self.truth(y))
         w = self.words(c)
         if boolean(c) or self.hi(c) <= 1:

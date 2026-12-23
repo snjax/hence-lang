@@ -121,6 +121,17 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
             if let some le ← quickLe x b then
               let (u,v) := if n == ``mul_div_le_right then (x,y) else (y,x)
               best := some (Y,C ``hi_trans #[e,y,L Y,C n #[u,v,b,le],p])
+    -- A dividend below a multiple of the divisor.
+    if (lit? b).isNone then
+      let offer (M : Nat) (r : Name) (pf : Expr) (best : Option (Nat × Expr)) :=
+        if 0 < M && best.all (M-1 < ·.1) then some (M-1,C r #[a,b,L (M-1),L M,pf,yes]) else best
+      for (t,pf) in (← get).above.getD (mkNatAdd a (L 1)) #[] do
+        if let some (x,y) := bin? t ``HMul.hMul then
+          if let some M := lit? x then if y == b then best := offer M ``hi_share pf best
+          if let some M := lit? y then if x == b then best := offer M ``hi_share' pf best
+      let M := EVM.modulus
+      for (t,pf) in (← get).above.getD (mkNatAdd (mkNatDiv a (L M)) (L 1)) #[] do
+        if t == b then best := offer M ``hi_double pf best
     return best
   if let some (a,b) := bin? e ``HMod.hMod then
     let mut best := none
@@ -350,12 +361,13 @@ partial def linearAtoms (e : Expr) (acc : ExprSet := {}) (whole := false) : Expr
 
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or
-quotients by computing with them, which does not end for literals of this size. -/
+quotients by computing with them, which does not end for literals of this size. Local variables are
+replaced too: a caller may later put a term in the place of one. -/
 def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let mut terms := #[]
   let mut vars : ExprMap Expr := {}
   for t in linearAtoms goal (whole := true) do
-    unless t.isFVar || t.hasLooseBVars do
+    unless t.hasLooseBVars do
       if (← whnfR (← inferType t)).isConstOf ``Nat then
         vars := vars.insert t (mkFVar (← mkFreshFVarId))
         terms := terms.push t
@@ -363,15 +375,11 @@ def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let body := (goal.replace fun t => vars.get? t).abstract fvars
   return (terms.foldr (fun _ t => .forallE `v (mkConst ``Nat) t .default) body,terms)
 
-/-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
-def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) := do
-  let mut ctx ← getLCtx
-  for d in ctx do
-    if ← isProp d.type then ctx := ctx.erase d.fvarId
-  -- A quotient by a number is an unknown with two inequalities. The kernel would compute with it.
-  let mut facts := facts
-  let mut types ← facts.mapM fun f => do instantiateMVars (← inferType f)
-  let mut todo := target :: types
+/-- What defines the quotients and remainders by a number in the given propositions, and those in
+these facts in turn. -/
+def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
+  let mut facts := #[]
+  let mut todo := props
   let mut seen : ExprSet := {}
   while !todo.isEmpty do
     let p := todo.head!
@@ -387,36 +395,47 @@ def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) := do
         else [C ``mod_parts #[a,b],C ``mod_below #[a,b,pos]]
       for f in more do
         let q ← inferType f
-        facts := facts ++ [f]
-        types := types ++ [q]
+        facts := facts.push (f,q)
         todo := q :: todo
+  return facts
+
+/-- Proves `target` from `facts` by a statement about all values of the unknowns. A quotient by a
+number is an unknown with two inequalities, since the kernel would compute with it. The solver gets
+the goal with the variables and the facts introduced and no other hypotheses. -/
+private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
+  let mut ctx ← getLCtx
+  for d in ctx do
+    if ← isProp d.type then ctx := ctx.erase d.fvarId
+  let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  let more ← quotientFacts (target :: types)
+  let facts := facts.toArray ++ more.map (·.1)
+  let types := types.toArray ++ more.map (·.2)
   let (goal,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) target)
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
-    let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
-    let params ← Grind.mkParams config (← Grind.getLiaExtensions)
-    let (_,m) ← g.mvarId!.introNP (terms.size + facts.length)
-    let r ← m.withContext <| Grind.main m params
-    if r.hasFailed then throwError "open"
+    let (_,m) ← g.mvarId!.introNP (terms.size + facts.size)
+    m.withContext (solve m)
     instantiateMVars g
-  return r.map fun p => mkAppN p (terms ++ facts.toArray)
+  return r.map fun p => mkAppN p (terms ++ facts)
 
-/-- Runs `omega` on `goal` with the given proofs. The local context is not used: it still
-has the facts in their original form, and those cost the solver far more than they tell it. -/
-def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
-  let r ← limited 20000 do
-    let g ← mkFreshExprMVar goal
-    let before ← getLCtx
-    match ← g.mvarId!.falseOrByContra with
-    | none => pure ()
-    | some g => g.withContext do
+/-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
+def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=
+  abstractly facts target fun m => do
+    let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
+    let r ← Grind.main m (← Grind.mkParams config (← Grind.getLiaExtensions))
+    if r.hasFailed then throwError "open"
+
+/-- Runs `omega` on `goal` with the given proofs. The other facts of the context are not used: they
+are in their original form there, and cost the solver far more than they tell it. -/
+def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
+  abstractly facts goal fun m => do
+    let some m ← m.falseOrByContra | return
+    m.withContext do
       let mut own := #[]
       for d in ← getLCtx do
-        unless d.isImplementationDetail || before.contains d.fvarId do
+        unless d.isImplementationDetail do
           if ← isProp d.type then own := own.push d.toExpr
-      Elab.Tactic.Omega.omega (facts ++ own.toList) g
-    instantiateMVars g
-  return r
+      Elab.Tactic.Omega.omega own.toList m
 
 /-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
 a remainder, a difference or a logical term are `mixed`: nothing is concluded about them. -/
@@ -479,9 +498,20 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
     if n > 8 then return false
   return true
 
+/-- Whether a proposition compares numbers somewhere under its connectives. -/
+partial def numeric (p : Expr) : Bool :=
+  match p with
+  | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b
+  | .app (.app (.const ``Iff _) a) b => numeric a || numeric b
+  | .app (.const ``Not _) a => numeric a
+  | .forallE _ a b _ => !b.hasLooseBVars && (numeric a || numeric b)
+  | _ => p.isConstOf ``False || (rel? p ``LE.le <|> rel? p ``LT.lt <|> eq? p).isSome
+
 /-- Runs a linear solver on `goal` with the given proofs. `omega` is faster on small problems, but
 its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
+  -- Other facts cost much and tell nothing: a solver may even unfold them.
+  let facts ← facts.filterM fun f => return numeric (← instantiateMVars (← inferType f))
   if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
 
 
@@ -584,7 +614,7 @@ def falsified (e : Expr) (look := false) : M Bool := do
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
   unless look do return false
-  let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000
+  let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
   modify fun s => {s with models := s.models ++ found}
   return !found.isEmpty
 
@@ -592,7 +622,7 @@ def falsified (e : Expr) (look := false) : M Bool := do
 def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
     let p := p.extend x
-    modify fun s => {s with problem := some p, models := p.models 3 30 3000}
+    modify fun s => {s with problem := some p, models := p.models 3 30 3000 (quick := true)}
 
 /-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
 need no such step. -/
@@ -604,7 +634,7 @@ def restrict (e : Expr) : M Unit := do
   | some c =>
     let p := p.add c
     let left := s.models.filter c.run
-    let left := if left.isEmpty then p.models 1 30 2000 else left
+    let left := if left.isEmpty then p.models 1 30 2000 (quick := true) else left
     modify fun s => {s with problem := some p, models := left}
 
 /-- Answers of the solver after a new fact. Proofs stay. An open question stays open if the fact

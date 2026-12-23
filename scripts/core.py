@@ -130,11 +130,11 @@ def opcodes(code):
 
 
 def annotations(hints):
-    """The loops of the code. The prover checks every word of them."""
+    """The loops of the code and the values it names. The prover checks every word of them."""
     loops = hints.get("loops", [])
-    if not loops:
+    heads = [c for c in hints.get("cuts", []) if c["kind"] == "loop" or c.get("law")]
+    if not heads:
         return "", ""
-    heads = [c for c in hints["cuts"] if c["kind"] == "loop"]
     return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops)))}\n", " loops hints"
 
 
@@ -302,7 +302,7 @@ def verify(source, package, limit, callees=(), first=False):
     said = found["source"].encode(), found["creation"], found["runtime"], found["blockGasLimit"]
     if said != (text, creation.hex(), runtime.hex(), limit):
         raise RuntimeError("the theorem is about a different package")
-    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"],
+    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(text), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],

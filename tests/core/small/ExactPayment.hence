@@ -1,0 +1,11 @@
+// VERIFIED
+// The product has two words, and the payment has to equal it.
+contract ExactPayment {
+  state income: UInt
+  invariant income <= 10^27
+  external payable buy(count: UInt, price: UInt) {
+    require paid == count * price
+    require income + paid <= 10^27 else "sold out"
+    income += paid
+  }
+}

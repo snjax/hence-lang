@@ -123,6 +123,10 @@ def readProperties (files : List File) : Except Fault (List Property × Joined) 
   if xs.isEmpty then throw ((files.head?.map (·.name)).getD "",1,"expected a property")
   return (xs,j)
 
+/-- Read a protocol with its upgrade, see `version`. -/
+def readVersion (files : List File) : Except Fault (Version × Joined) :=
+  reading files fun text => do let v ← version text; others text; return v
+
 /-- The main file and all files it needs, with names seen from its folder. -/
 partial def readFiles (path : System.FilePath) : IO (List File) := do
   let folder := path.parent.getD "."

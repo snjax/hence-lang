@@ -1,0 +1,12 @@
+// OPEN
+// Ask another contract for one number and multiply it.
+contract AskPrice {
+  interface Feed { view price(): UInt }
+  endpoint Oracle using Feed
+  state feed: Oracle
+  constructor(source: Oracle) { feed = source }
+  external cost(count: UInt) {
+    let p = call feed.price()
+    return count * p
+  }
+}

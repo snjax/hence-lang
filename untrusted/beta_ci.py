@@ -17,7 +17,15 @@ CORE = {f"core-{row['id']}": row["ready"]
         for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
 # Every push runs these and the ready Core milestones. A release candidate runs all suites.
-PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "core-corpus", "spec-properties",
+        "spec-upgrades", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+
+
+# scripts/core.py and scripts/core_property.py start only with a compiled engine.
+ENGINE = "lake", "build", "Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Carry"
+
+
+MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migrated").rglob("*.hence"))]
 
 
 def stable(name, *cases):
@@ -27,8 +35,9 @@ def stable(name, *cases):
 
 # Each suite is one CI job and must pass from an empty Lake cache.
 SUITES = {
-    **{name: [(*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
+    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
     "core-gas": [
+        ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
         (*PY, "bench/toolchain.py"),
         (*PY, "bench/core_packages.py", "--build"),
@@ -38,10 +47,24 @@ SUITES = {
         ANVIL,
         (*PY, "scripts/test_core_library.py"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreMath.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreArith.lean"),
         (*PY, "scripts/test_core_math.py"),
+        ENGINE,
+        (*PY, "untrusted/core_small.py"),
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
+    ],
+    # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
+    "core-corpus": [
+        ENGINE,
+        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
+        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300", *MIGRATED),
+    ],
+    "spec-properties": [ENGINE, (*PY, "tests/core/spec/test_properties.py")],
+    "spec-upgrades": [
+        ("lake", "build", "Hence.Core.Spec.Import", "Hence.Core.Spec.Export"),
+        (*PY, "tests/core/spec/test_upgrades.py"),
     ],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [

@@ -381,10 +381,8 @@ def step (e : Expr) : M (Option Simp.Result) := do
           if let some r ← highHalf e then return r
           let some lt ← under a m | return none
           if let some r ← partDifference a b m then return r
-          if let some le ← proveLe b a then
-            notePositive a b
-            return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
-          -- The low word of a difference of longer numbers.
+          -- The low word of a difference of longer numbers. It comes first: the rules for the other
+          -- words need the whole difference, also when the low words do not borrow.
           if let some (A,k) := bin? a ``HMod.hMod then
             if k == m then
               if let some (B,k) := bin? b ``HMod.hMod then
@@ -394,6 +392,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
               if let some small ← under b m then
                 if let some le ← proveLe b A then
                   return ← done (mkNatMod (mkNatSub A b) m) (C ``low_difference #[m,A,b,le,C ``Nat.le_of_lt #[b,m,small]])
+          if let some le ← proveLe b a then
+            notePositive a b
+            return ← done (mkNatSub a b) (C ``word_sub #[m,a,b,le,lt])
           return none
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
@@ -532,6 +533,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
         if let some D := lit? d then
           if 0 < D then
             return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,C ``lit_lt #[L 0,d,yes]])
+        else
+          let (l,p) ← lo d
+          if 0 < l then return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,C ``pos_of_lo #[d,L l,p,yes]])
     if let some (x,d) := bin? a ``HDiv.hDiv then
       if let some (z,m) := bin? x ``HMod.hMod then
         if let some (u,v) := bin? z ``HMul.hMul then

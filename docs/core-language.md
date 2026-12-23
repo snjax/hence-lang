@@ -1,6 +1,6 @@
 # Core language
 
-**Pending.** This page describes the source language of the [beta engine](beta.md). So far the engine has built and verified two contracts of the repository, [Limits](../examples/auto/Limits.hence) and [Token](../examples/fixed/Token.hence). For alpha.3, use the [language guide](language.md).
+**Pending.** This page describes the source language of the [beta engine](beta.md). So far the engine has built and verified four contracts of the repository: [Limits](../examples/auto/Limits.hence), [Token](../examples/fixed/Token.hence), [Allocation](../examples/auto/Allocation.hence) and [ShareLedger](../examples/auto/ShareLedger.hence). For alpha.3, use the [language guide](language.md).
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 
@@ -177,11 +177,11 @@ contract Tickets {
 
 Without the assumption a price of zero would break `sold <= income`, and the build would fail. An assumption can be declared next to an interface or inside a contract. Each of its conditions speaks about one answer. Names in the call stand for its arguments, as in `quote(n) <= 2 * n`. The source is rejected if no answer that fits is found. For a method with arguments this is a search over sample arguments, not a proof.
 
-The certificate lists every assumption it uses, with an example of an answer. From the first answer that breaks one it promises nothing. Everything before that answer stays guaranteed.
+The certificate lists every assumption it uses. For a method without arguments it adds an answer that fits, as a `witness` that the assumption can be met. For other methods it adds a `sample`: arguments that were tried and an answer that fits them. From the first answer that breaks one it promises nothing. Everything before that answer stays guaranteed.
 
 The engine does not certify contracts with assumed or certified endpoints yet.
 
-While a call is running, every entry to your contract reverts, views included. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
+While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
 
 `send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`.
 
@@ -234,7 +234,16 @@ property Backed of ShareLedger {
 }
 ```
 
-A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `scripts/core_property.py FILE.hence` proves it from the specification alone, without any bytecode. The proof covers every sequence of calls by any callers, including failed calls and calls that arrive while another one is waiting for an answer.
+A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `scripts/core_property.py FILE.hence` proves it from the specification alone, without any bytecode. The proof covers:
+
+* the state right after the constructor;
+* the state after every change that a method stores, whoever calls it, whatever other contracts answer, and in every state that the invariants and the property allow;
+* the state that a method stores before a call with `during`, and every entry that arrives during that call;
+* for `nondecreasing`, every single one of these changes, compared with the state just before it.
+
+The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel. Only the step from the text of the file to the specification runs as compiled code, and the parser is trusted.
+
+With `--package PACKAGE` the property is also stated for the bytecode of a package that `scripts/core.py build` made. The script verifies the package again and joins both results in one theorem: the claims hold for the state in the storage of the deployed contract, after its creation, before and after every transaction, and whenever a transaction to another contract calls it. The conditions are those of the certificate itself, including its bound on colliding hashes. The contract has to be the same in both, and it cannot have assumptions about other contracts yet. For a claim with `except` the theorem about the bytecode says nothing about single changes; the proof from the specification does.
 
 If the proof fails, the report names the method. If it finds numbers that break the claim, it prints them:
 
@@ -242,13 +251,54 @@ If the proof fails, the report names the method. If it finds numbers that break 
 Reversed of ShareLedger: open
   nondecreasing(issued / assets)
     fails in mint(uint256,uint256), ShareLedger.hence, line 24
-      n = 1, limit = 1, due = 1, caller = 0
-      assets 1 → 2, issued 2 → 3, Member.units[caller] 0 → 1
+      caller = 0, n = 1, limit = 1, due = 1
+      issued 2 → 3, assets 1 → 2, Member.units[caller] 0 → 1
 ```
 
-The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
+After the first example the script tries no more proofs, so other methods can break the claim too. The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
 
 `nondecreasing(assets / issued) except (spoil)` leaves out the changes made by the method `spoil`. The report always prints the exceptions with the claim. It also lists the assumptions about other contracts that the proof needed.
+
+## Upgrades
+
+The engine reads these declarations and checks their form, but proves nothing about them yet. A contract that contains one gets no certificate, and no property of it can be proved. `lake env lean --run scripts/core_spec.lean --version FILE.hence` prints what an upgrade means.
+
+`upgradeable by manager` in the first version `Savings` says that the address in its field `manager` may replace the code. The second version says what every state of the first one becomes. `old.x` is the field `x` of the first version:
+
+```hence
+import "Savings.hence"
+
+contract SavingsV2 {
+  upgrade from Savings {
+    Member.points = old.Member.points
+    supply = old.total
+    basisPoints = 100 * old.percent
+    admin = old.manager
+    successor = zero
+  }
+  …
+}
+```
+
+Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost.
+
+An upgrade is correct if three things hold for every state that the old invariants allow:
+
+- every line has a value, so nothing is divided by zero and no subtraction falls below zero;
+- the new state satisfies the new invariants;
+- every view that both versions have gives the same answer before and after.
+
+`upgrade from Savings except (bonus)` allows the answer of `bonus` to change.
+
+The manager calls `upgradeTo(address)` with the address of the new code. The `abi` section can give this method another name:
+
+```hence
+abi {
+  setImplementation(address) = upgrade
+}
+```
+
+If the new version does not say `upgradeable by` itself, this upgrade is the last one.
 
 ## When a call reverts
 

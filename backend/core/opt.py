@@ -1,9 +1,10 @@
 """Passes over the structured IR: inlining, simplification, storage lowering."""
+import re
 from dataclasses import replace
 
 from .evm import MAX, WORD
 from .interp import arithmetic
-from .ir import ENDS, ENV, PURE, IRError, Node
+from .ir import ENDS, ENV, NOTES, PURE, IRError, Node
 from .layout import FORCED
 
 COMMUTES = {"add", "mul", "and", "or", "xor", "eq", "ne", "mulhi"}
@@ -95,7 +96,7 @@ def rename(nodes, env, names):
         if n.op == "loop":
             inner = env | {v: names(v) for v in attrs["vars"]}
             attrs["vars"] = tuple(inner[v] for v in attrs["vars"])
-            attrs["scope"] = {**attrs.get("scope", {}), **{k: v for k, v in inner.items()}}
+            attrs["scope"] = inner | {k: inner.get(v, v) for k, v in attrs.get("scope", {}).items()}
         if "array" in attrs:
             if n.op == "array":
                 env["array "+attrs["array"]] = names(attrs["array"])
@@ -298,8 +299,13 @@ class Simplify:
             else:
                 out.append(last)
             return
-        states = [dict(avail), dict(avail)]
-        blocks = [self.block(b, dict(seen), s) for b, s in zip(n.blocks, states)]
+        states, blocks = [dict(avail), dict(avail)], []
+        flag = self.defs.get(cond, (None,))[0] in FLAGS
+        for b, s, known in zip(n.blocks, states, (1 if flag else None, 0)):
+            if known is not None:
+                self.sub[cond] = known
+            blocks.append(self.block(b, dict(seen), s))
+            self.sub.pop(cond, None)
         ends = [s for b, s in zip(blocks, states) if b[-1].op == "yield"]
         avail.clear()
         if ends:
@@ -331,16 +337,101 @@ def simplify(nodes, names):
     return clean(finish(nodes, s))
 
 
+def mentioned(attrs):
+    """The names in the annotations of a loop."""
+    texts = [v for k, v in attrs.items() if k in NOTES and isinstance(v, str)]
+    return {x for t in texts for x in re.findall(r"[A-Za-z_$][\w$.'~]*", t)}
+
+
 def finish(nodes, s):
     """Loop variables may be renamed after a node was emitted. Substitute once more."""
     out = []
     for n in nodes:
         attrs = n.attrs
-        if n.op == "loop" and "scope" in attrs:
-            attrs = attrs | {"scope": {k: s.atom(v) for k, v in attrs["scope"].items()}}
+        if n.op == "loop":
+            scope = {x: x for x in mentioned(attrs)} | attrs.get("scope", {})
+            attrs = attrs | {"scope": {k: s.atom(v) for k, v in scope.items()}}
         out.append(replace(n, args=tuple(s.atom(a) for a in n.args), attrs=attrs,
                            blocks=tuple(finish(b, s) for b in n.blocks)))
     return out
+
+
+ROOM = 14       # operations between two conditionals that a merge may copy
+OPPOSITE = {"lt": "ge", "ge": "lt", "gt": "le", "le": "gt", "eq": "ne", "ne": "eq"}
+
+
+def thread(nodes, names, merged, defs=None):
+    """Merge conditionals that test the same condition one after the other.
+
+    What stands between them is copied into both arms, where it often becomes trivial.
+    Every merge halves the paths behind it. `merged` lists the lines of the merges.
+    """
+    defs = {} if defs is None else defs
+    out = []
+    for n in nodes:
+        if n.out and n.op in PURE:
+            defs[n.out[0]] = n.op, n.args
+        out.append(replace(n, blocks=tuple(thread(b, names, merged, defs) for b in n.blocks)))
+    i = 0
+    while i < len(out):
+        j = partner(out, i, defs)
+        if j is None:
+            i += 1
+        else:
+            merged.append(out[j].line)
+            out[i:j+1] = [merge(out[i], out[i+1:j], out[j], names, defs)]
+    return out
+
+
+def alike(a, b, defs):
+    """1 if two flags are equal, -1 if they are opposite, else 0."""
+    if a == b:
+        return 1
+    (f, x), (g, y) = defs.get(a, (None, ())), defs.get(b, (None, ()))
+    if g == "iszero" and y == (a,) or f == "iszero" and x == (b,) or f in OPPOSITE and OPPOSITE[f] == g and x == y:
+        return -1
+    return 0
+
+
+def partner(nodes, i, defs):
+    """The next conditional with the same condition, if little stands in between."""
+    n, room = nodes[i], ROOM
+    if n.op != "if" or not all(b[-1].op == "yield" for b in n.blocks):
+        return None
+    for j in range(i+1, len(nodes)):
+        m = nodes[j]
+        if m.op == "if" and alike(n.args[0], m.args[0], defs):
+            return j
+        guard = m.op == "if" and not m.out and sorted(b[-1].op for b in m.blocks) == ["revert", "yield"]
+        room -= 1 + (sum(map(len, m.blocks)) - 2 if guard else 0)
+        if room < 0 or not (guard or m.op in PURE or m.op in ENV or m.op in LOADS):
+            return None
+    return None
+
+
+def merge(n, middle, m, names, defs):
+    arms = m.blocks if alike(n.args[0], m.args[0], defs) > 0 else m.blocks[::-1]
+    blocks = []
+    for first, second in zip(n.blocks, arms):
+        env = dict(zip(n.out, first[-1].args))
+        copy = rename(middle, env, names)
+        inner = {v: w for x, y in zip(middle, copy) for v, w in zip(x.out, y.out)}
+        second = rename(second, env | inner, names)
+        last = second.pop()
+        if last.op == "yield":
+            last = replace(last, args=(*first[-1].args, *inner.values(), *last.args))
+        blocks.append([*first[:-1], *copy, *second, last])
+    outs = (*n.out, *(v for x in middle for v in x.out), *m.out)
+    return replace(n, out=outs, blocks=tuple(blocks))
+
+
+def optimize(nodes, names):
+    """Simplify and merge conditionals until nothing changes."""
+    while True:
+        nodes, merged = simplify(nodes, names), []
+        nodes = thread(nodes, names, merged)
+        if not merged:
+            return nodes
 
 
 def clean(nodes):

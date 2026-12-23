@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Properties that follow from a specification, and claims that must stay open.
 Usage: test_properties.py"""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,6 +12,9 @@ import tempfile
 from simulate import World, load
 
 ROOT = Path(__file__).resolve().parents[3]
+# Cases at the same time, and seconds for each command. Nothing outlives this script.
+WORKERS, LIMIT = 4, 600
+BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 LEDGER, CELLAR = "examples/auto/ShareLedger.hence", "tests/core/round/Cellar/Cellar.hence"
 LENDER, POT = "examples/core/Lender.hence", "examples/core/Pot.hence"
 FILES = ["examples/core/properties/ShareLedger.hence"]
@@ -69,6 +74,16 @@ CLAIMS = [
     (WINDOW.replace("STEP", "2").replace("DOWN", "1"), "Window", "n == m", set()),
     (WINDOW.replace("STEP", "2").replace("DOWN", "0"), "Window", "n == m", {"leave()"}),
 ]
+# Contracts for which packages are built. They differ in one number.
+METER = """contract Meter {
+  state total, used: uint256
+  external add(n: UInt) { total += n }
+  external use(n: UInt) { require used + n <= total used += STEP * n }
+}
+"""
+PACKAGES = {"Meter": METER.replace("STEP", "1"), "Other": METER.replace("STEP", "0")}
+# How the report prints a claim.
+NAMES = [("nondecreasing(issued)", "nondecreasing(issued)"), ("nondecreasing(assets / issued)", "nondecreasing(assets / issued)")]
 # Property, and a part of the message.
 REJECTED = [
     ("property P of Nobody { issued > 0 }", "unknown contract Nobody"),
@@ -84,48 +99,88 @@ REJECTED = [
 ]
 
 
-def prove(path):
-    run = subprocess.run([sys.executable, ROOT / "scripts/core_property.py", "--json", path], cwd=ROOT,
-                         capture_output=True, text=True)
+def command(*parts):
+    return subprocess.run([*BOUND, *parts], cwd=ROOT, capture_output=True, text=True, timeout=LIMIT)
+
+
+def prove(path, *options):
+    run = command(sys.executable, ROOT / "scripts/core_property.py", "--json", *options, path)
     return run, json.loads(run.stdout) if run.stdout else []
 
 
-def main():
-    failures = []
-    for file in FILES:
-        run, reports = prove(file)
-        if run.returncode or any(r["status"] != "proved" for r in reports):
-            failures.append(f"{file}: {run.stderr or [r['open'] for r in reports]}")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "Property.hence"
-        for source, contract, claims, expected in CLAIMS:
-            base = (ROOT / source).read_text() if source.endswith(".hence") else source
-            (Path(tmp) / "Source.hence").write_text(base)
-            path.write_text(f'import "Source.hence"\nproperty P of {contract} {{ {claims} }}\n')
-            run, reports = prove(path)
-            got = {o["entry"] for r in reports for o in r["open"]}
-            # A false claim comes with numbers, and only the assumed price is listed as assumed.
-            shown = all(o["example"] for r in reports for o in r["open"])
-            assumed = [a["name"] for r in reports for a in r["assumptions"]]
-            if not reports or got != expected or (run.returncode == 0) != (not expected) or not shown or (
-                    assumed != (["PositivePrice"] if "assumed PositivePrice" in base else [])):
-                failures.append(f"{claims}\n    expected: {expected or 'proved'}\n    got: {got or run.stderr or reports}")
-            if "except" in claims and "except (spoil(uint256))" not in reports[0]["claims"][0]["text"]:
-                failures.append("the report leaves out the exceptions")
-        (Path(tmp) / "Source.hence").write_text((ROOT / LEDGER).read_text())
-        for text, expected in REJECTED:
-            path.write_text(f'import "Source.hence"\n{text}\n')
-            run, _ = prove(path)
-            if run.returncode != 3 or "Property.hence: line 2: " not in run.stderr or expected not in run.stderr:
-                failures.append(f"{text}\n    expected: {expected}\n    got: {run.stderr or run.stdout}")
-        # The certificate of a contract would not mention a property in its source.
-        path.write_text((ROOT / LEDGER).read_text() + "\nproperty P of ShareLedger { issued > 0 }\n")
-        run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", path], cwd=ROOT,
-                             capture_output=True, text=True)
-        if run.returncode != 1 or "a property needs a file of its own" not in run.stderr:
-            failures.append(f"a property beside a contract\n    got: {run.stderr or run.stdout}")
-    # What `nondecreasing(assets / issued)` does not promise. The price of 17 / 5 ends with the
-    # last share, and the next five shares can be bought for nothing.
+def importing(tmp, source, text):
+    """A file with `text` in its second line, about the contract in `source`."""
+    (tmp / "Source.hence").write_text((ROOT / source).read_text() if source.endswith(".hence") else source)
+    path = tmp / "Property.hence"
+    path.write_text(f'import "Source.hence"\n{text}\n')
+    return path
+
+
+# Each case has a directory of its own and yields what went wrong.
+
+def whole_file(tmp, file):
+    run, reports = prove(file)
+    if run.returncode or any(r["status"] != "proved" for r in reports):
+        yield f"{file}: {run.stderr or [r['open'] for r in reports]}"
+
+
+def claim(tmp, source, contract, claims, expected):
+    run, reports = prove(importing(tmp, source, f"property P of {contract} {{ {claims} }}"))
+    got = {o["entry"] for r in reports for o in r["open"]}
+    # A false claim comes with numbers, and only the assumed price is listed as assumed.
+    shown = all(o["example"] for r in reports for o in r["open"])
+    assumed = [a["name"] for r in reports for a in r["assumptions"]]
+    # After the first example no proof is tried, so other methods that break the claim can be missing.
+    if not reports or not got <= expected or bool(got) != bool(expected) or (run.returncode == 0) != (not expected) or not shown or (
+            assumed != (["PositivePrice"] if "assumed PositivePrice" in (tmp / "Source.hence").read_text() else [])):
+        yield f"{claims}\n    expected: {expected or 'proved'}\n    got: {got or run.stderr or reports}"
+    elif "except" in claims and "except (spoil(uint256))" not in reports[0]["claims"][0]["text"]:
+        yield "the report leaves out the exceptions"
+
+
+def rejected(tmp, text, expected):
+    run, _ = prove(importing(tmp, LEDGER, text))
+    if run.returncode != 3 or "Property.hence: line 2: " not in run.stderr or expected not in run.stderr:
+        yield f"{text}\n    expected: {expected}\n    got: {run.stderr or run.stdout}"
+
+
+def named(tmp, text, expected):
+    """The report repeats a claim as it was written."""
+    _, reports = prove(importing(tmp, LEDGER, f"property P of ShareLedger {{ {text} }}"))
+    if [c["text"] for r in reports for c in r["claims"]] != [expected]:
+        yield f"{text}\n    got: {reports}"
+
+
+def packaged(tmp, name):
+    """The same claims about bytecode, and a package of another contract."""
+    for contract in {"Meter", name}:
+        (tmp / f"{contract}.hence").write_text(PACKAGES[contract])
+    run = command(sys.executable, ROOT / "scripts/core.py", "build", tmp / f"{name}.hence", tmp / name)
+    if run.returncode:
+        yield f"package {name}: {run.stdout}{run.stderr}"
+        return
+    path = tmp / "Property.hence"
+    path.write_text('import "Meter.hence"\nproperty P of Meter { nondecreasing(total) used <= total }\n')
+    run, reports = prove(path, "--package", tmp / name)
+    if name == "Meter":
+        if run.returncode or [r["status"] for r in reports] != ["proved"] or "package" not in reports[0]:
+            yield f"a property of a package\n    got: {run.stderr or reports}"
+    elif run.returncode != 3 or reports or "is not a package of the contract" not in run.stderr:
+        yield f"a package of another contract\n    got: {run.stderr or reports}"
+
+
+def beside(tmp):
+    """The certificate of a contract would not mention a property in its source."""
+    path = tmp / "Property.hence"
+    path.write_text((ROOT / LEDGER).read_text() + "\nproperty P of ShareLedger { issued > 0 }\n")
+    run = command("lake", "env", "lean", "--run", "scripts/core_spec.lean", path)
+    if run.returncode != 1 or "a property needs a file of its own" not in run.stderr:
+        yield f"a property beside a contract\n    got: {run.stderr or run.stdout}"
+
+
+def shares(tmp):
+    """What `nondecreasing(assets / issued)` does not promise. The price of 17 / 5 ends with the
+    last share, and the next five shares can be bought for nothing."""
     w = World()
     a = w.deploy(load(LEDGER), 1)
     price = lambda: (w.call(1, a, "totalAssets"), w.call(1, a, "totalUnits"))
@@ -134,7 +189,23 @@ def main():
         w.call(1, a, *call)
         seen.append(price())
     if seen != [(17, 5), (0, 0), (0, 5)]:
-        failures.append(f"five shares: {seen}")
+        yield f"five shares: {seen}"
+
+
+def check(case):
+    test, *about = case
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            return list(test(Path(tmp), *about))
+    except subprocess.TimeoutExpired:
+        return [f"{test.__name__} {about}: no result within {LIMIT} s"]
+
+
+def main():
+    cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
+        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (shares,)]
+    with ThreadPoolExecutor(WORKERS) as pool:
+        failures = [x for found in pool.map(check, cases) for x in found]
     for x in failures:
         print("FAIL", x)
     print(f"{len(FILES)} files, {len(CLAIMS)} claims, {len(REJECTED) + 1} rejected sources, {len(failures)} failures")

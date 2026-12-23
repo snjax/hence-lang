@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. Its [engine](../design/Core.md) has verified two small contracts in development, but no milestone has passed yet. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. In development two of the eleven milestones of its [engine](../design/Core.md) pass, a set of limits and a token. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What you can do now
 
