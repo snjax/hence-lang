@@ -43,38 +43,6 @@ def modulusPred (k : Expr) : Bool :=
   | some (a,b) => lit? a == some EVM.modulus && lit? b == some 1
   | none => false
 
-/-- The high half of a product as computed with MULMOD. -/
-def high? (e : Expr) : MetaM (Option (Expr × Expr)) := do
-  let some (x,m) := bin? e ``HMod.hMod | return none
-  unless lit? m == some EVM.modulus do return none
-  let some (x,f) := bin? x ``HSub.hSub | return none
-  let some (x,_) := bin? x ``HAdd.hAdd | return none
-  let some (p,_) := flag? f | return none
-  let some (mm,lo) := rel? p ``LT.lt | return none
-  let some (n,k) := bin? mm ``HMod.hMod | return none
-  unless lit? k == some (EVM.modulus-1) || modulusPred k do return none
-  let some (n',k') := bin? lo ``HMod.hMod | return none
-  unless lit? k' == some EVM.modulus && n == n' do return none
-  let some (a,b) := bin? n ``HMul.hMul | return none
-  let some (y,_) := bin? x ``HMod.hMod | return none
-  let some (y,l) := bin? y ``HSub.hSub | return none
-  let some (y,_) := bin? y ``HAdd.hAdd | return none
-  unless l == lo && y == mm do return none
-  return some (a,b)
-
-def under (e m : Expr) : M (Option Expr) := do
-  let some M := lit? m | return none
-  let some (A,p) ← hi e | return none
-  return if A < M then some (C ``lt_of_hi #[m,e,L A,p,yes]) else none
-
-/-- The high word of a product, once both factors are words. -/
-def highHalf (e : Expr) : M (Option Simp.Result) := do
-  let some (a,b) ← high? e | return none
-  let some p ← under a (L EVM.modulus) | return none
-  let some q ← under b (L EVM.modulus) | return none
-  let r := mkNatDiv (mkNatMul a b) (L EVM.modulus)
-  return some {expr := r, proof? := ← mkExpectedTypeHint (C ``word_high #[a,b,p,q]) (mkNatEq e r)}
-
 /-- `x%m = x'%m` where `x'` has no reduction modulo `m` in its sums and products. -/
 partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
   let refl (x : Expr) := mkEqRefl (mkNatMod x m)
@@ -91,6 +59,55 @@ partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
       let (b',q) ← match q with | some r => pure r | none => pure (b,← refl b)
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   return none
+
+/-- `a*b%m = n%m`, also when one side is already free of inner reductions or has the
+factors in the other order. -/
+private def sameLow (m a b n : Expr) : MetaM (Option Expr) := do
+  let ab := mkNatMul a b
+  let e := mkNatMod ab m
+  if ab == n then return some (← mkEqRefl e)
+  let bare (x : Expr) : MetaM (Expr × Expr) := do
+    return (← strip m x).getD (x,← mkEqRefl (mkNatMod x m))
+  let (n',q) ← bare n
+  for swap in [false,true] do
+    let (x,p) ← if swap then pure (mkNatMul b a,mkApp3 (.const ``mod_mul_comm []) m a b) else pure (ab,← mkEqRefl e)
+    let (x',p') ← bare x
+    if x' == n' then return some (← mkEqTrans p (← mkEqTrans p' (← mkEqSymm q)))
+  return none
+
+/-- The high half of a product as computed with MULMOD: the factors, the low half and why
+it is one. -/
+def high? (e : Expr) : MetaM (Option (Expr × Expr × Expr × Expr)) := do
+  let some (x,m) := bin? e ``HMod.hMod | return none
+  unless lit? m == some EVM.modulus do return none
+  let some (x,f) := bin? x ``HSub.hSub | return none
+  let some (x,_) := bin? x ``HAdd.hAdd | return none
+  let some (p,_) := flag? f | return none
+  let some (mm,lo) := rel? p ``LT.lt | return none
+  let some (n,k) := bin? mm ``HMod.hMod | return none
+  unless lit? k == some (EVM.modulus-1) || modulusPred k do return none
+  let some (n',k') := bin? lo ``HMod.hMod | return none
+  unless lit? k' == some EVM.modulus do return none
+  let some (a,b) := bin? n ``HMul.hMul | return none
+  let some same ← sameLow k' a b n' | return none
+  let some (y,_) := bin? x ``HMod.hMod | return none
+  let some (y,l) := bin? y ``HSub.hSub | return none
+  let some (y,_) := bin? y ``HAdd.hAdd | return none
+  unless l == lo && y == mm do return none
+  return some (a,b,lo,same)
+
+def under (e m : Expr) : M (Option Expr) := do
+  let some M := lit? m | return none
+  let some (A,p) ← hi e | return none
+  return if A < M then some (C ``lt_of_hi #[m,e,L A,p,yes]) else none
+
+/-- The high word of a product, once both factors are words. -/
+def highHalf (e : Expr) : M (Option Simp.Result) := do
+  let some (a,b,lo,same) ← high? e | return none
+  let some p ← under a (L EVM.modulus) | return none
+  let some q ← under b (L EVM.modulus) | return none
+  let r := mkNatDiv (mkNatMul a b) (L EVM.modulus)
+  return some {expr := r, proof? := ← mkExpectedTypeHint (C ``word_high' #[a,b,lo,p,q,same]) (mkNatEq e r)}
 
 /-- Remembers a bound that needed the solver, for the bounds of larger terms. -/
 def noteBound (x m lt : Expr) : M Unit := do
