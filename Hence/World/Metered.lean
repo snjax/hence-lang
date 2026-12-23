@@ -5,6 +5,8 @@ import Hence.World.ExecutionCall
 namespace Hence.World.Execution
 open Calls
 
+variable [H : EVM.Hash]
+
 private theorem storage_static {c i e f s g guard cpu out}
     (h : EVM.Storage.step c i e f s = .next g guard cpu out)
     (ro : e.static = true) :
@@ -28,6 +30,7 @@ private def Safe (p : Process) : Action → Prop
   | .halt _ left => left ≤ p.env.gas
   | .unsupported => True
 
+omit H in
 private theorem advance_safe (p : Process) (g guard : Nat) (cpu : EVM.Frame) (j : State)
     (same : p.env.readOnly = true → j.ledger = p.journal.ledger) :
     Safe p (advance p g guard cpu j) := by
@@ -36,6 +39,7 @@ private theorem advance_safe (p : Process) (g guard : Nat) (cpu : EVM.Frame) (j 
   · exact Nat.zero_le _
   · exact ⟨Nat.sub_le .., rfl, fun ro => ⟨ro, same ro⟩⟩
 
+omit H in
 private theorem copy_safe (p : Process) (bs dst off size rest) {mem : Bool} :
     Safe p (copy p bs dst off size rest mem) := by
   unfold copy
@@ -44,6 +48,7 @@ private theorem copy_safe (p : Process) (bs dst off size rest) {mem : Bool} :
   · exact Nat.zero_le _
   · exact advance_safe _ _ _ _ _ (fun _ => rfl)
 
+omit H in
 private theorem call_safe (p : Process) {b} (h : beginCall p = b) :
     match b with
     | .refused q => Safe p (.next q)
@@ -71,6 +76,7 @@ private theorem call_safe (p : Process) {b} (h : beginCall p = b) :
       omega
     · cases h; rfl
 
+omit H in
 private theorem extra_safe (p : Process) : Safe p (extra p) := by
   unfold extra
   dsimp only

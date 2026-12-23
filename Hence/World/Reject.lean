@@ -6,6 +6,8 @@ namespace Hence.World.Execution.Gate
 set_option maxRecDepth 8000
 set_option maxHeartbeats 500000
 
+variable [H : EVM.Hash]
+
 variable {p q : Process} {s : List Nat} {m : Bytes} {cost d pc : Nat}
 
 def rejected (j : State) (p : Process) (cost : Nat) : Option Outcome :=

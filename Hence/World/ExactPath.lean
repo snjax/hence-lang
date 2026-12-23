@@ -6,6 +6,8 @@ import Hence.World.ExecutionOps
     through the prefix, even when the frame ends in an unsupported subcall. -/
 namespace Hence.World.Execution
 
+variable [H : EVM.Hash]
+
 variable {p : Process} {cost need guard : Nat} {b : EVM.Frame} {s : EVM.Storage.State}
 
 theorem eval_advance {state : State} (h : step p = advance p cost guard b state)
