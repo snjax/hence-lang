@@ -66,12 +66,15 @@ def exchanges():
                                      external(), amplification())
 
 
-def exchange():
-    """All price() uses in the DSL share one quote implementation."""
-    plans = exchanges()
-    if len({(p.denominator, p.precision, p.scale) for p in plans}) != 1:
+def shared_quote(plans):
+    """All price() uses share both the quote units and the rounding rule."""
+    if len({(p.denominator, p.bias, p.precision, p.scale) for p in plans}) != 1:
         raise ValueError("inconsistent quote units across exchange methods")
     return plans[0]
+
+
+def exchange():
+    return shared_quote(exchanges())
 
 
 @_plans.plan

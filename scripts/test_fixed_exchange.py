@@ -100,6 +100,14 @@ def proposals(helpers, ramp):
     data = json.loads(rows[0])
     plan = fixed_exchange.Exchange.parse(data, helpers, ramp)
     assert plan.bias == 0
+    assert three_pool.shared_quote([policy, policy]) is policy
+    assert three_pool.shared_quote([plan, plan]) is plan
+    try:
+        three_pool.shared_quote([plan, policy])
+    except ValueError as exc:
+        assert "inconsistent quote units" in str(exc), exc
+    else:
+        raise AssertionError("one quote was used for incompatible rounding rules")
     # Even one altered lane cannot share the other five payout branches.
     test, = [args[0] for name, args in data["cases"][-1]["steps"] if name == "limit"]
     test[0] = "lt"
