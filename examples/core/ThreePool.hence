@@ -55,8 +55,8 @@ contract ThreePool {
   event RampA(UInt, UInt, UInt, UInt)
   event StopRampA(UInt, UInt)
 
-  // StableSwap. S is the sum and P the product of the balances, A is the
-  // amplification times two: 27 A S / 9 + D = 27 A D / 9 + D^4 / (27 P).
+  // StableSwap: 27 A S + D = 27 A D + D^4 / (27 P), where the contract stores 9 A.
+  // S is the sum and P the product of the balances.
   curve level(x: UInt[Coin], A: UInt) = D {
     let S = sum k in Coin { x[k] }
     let Q = 27 * product k in Coin { x[k] }
