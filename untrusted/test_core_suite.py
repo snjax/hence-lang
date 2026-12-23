@@ -3,8 +3,10 @@ import contextlib
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -301,7 +303,7 @@ class Gate(unittest.TestCase):
         self.data["milestones"][-1]["cases"].reverse()
         # Leave out the controls of Coin, a case of its own.
         with patch.object(core_suite, "run_case", side_effect=lambda case, *args, run=core_suite.run_case:
-                          run(case, *args) if case["source"] == "Shop.hence" else (0, 0)):
+                          run(case, *args) if case["source"] == "Shop.hence" else ([], 0)):
             self.every_control([
                 *self.common("constructor", "sell(uint256)", "open()"), "give away", "sell(uint256) claims too little gas",
                 "failed call 1 is ignored",
@@ -342,11 +344,23 @@ class Gate(unittest.TestCase):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(only=name)
 
-    def test_parts(self):
-        """The parts of a milestone cover each of its checks once, and none of them says that it passed."""
+    def long_milestone(self):
         self.add_shop()
         self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]
         self.data["milestones"][0]["cases"].append(self.data["milestones"].pop()["cases"][0])
+
+    def test_parts_of_other_processes(self):
+        """Parts run on their own. Each must list the checks in the same order, whatever its hash seed is."""
+        code = ("import test_core_suite as t; g = t.Gate('test_parts'); g.setUp(); g.long_milestone(); "
+                "g.run_suite(only='sample', part=(1, 1000)); text = g.log.getvalue(); g.doCleanups(); print(text)")
+        said = {re.search(r"^Part 1/1000 .*, list \w{16}\.", subprocess.run(
+            [sys.executable, "-B", "-c", code], cwd=Path(__file__).parent, env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            capture_output=True, text=True, check=True).stdout, re.M)[0] for seed in range(6)}
+        self.assertEqual(len(said), 1, said)
+
+    def test_parts(self):
+        """The parts of a milestone cover each of its checks once, and none of them says that it passed."""
+        self.long_milestone()
         real, seen = core_suite.parallel, []
         # The first check of each package prints nothing, so count the calls as well.
         with patch.object(core_suite, "parallel", lambda tasks, jobs: (seen.append(len(tasks)), real(tasks, jobs))):

@@ -1,3 +1,4 @@
+// VERIFIED
 // Two kinds of calls leave different methods open. accept() is open during an
 // offer and calls the buyer itself, who can still ask for the price then.
 contract NestedOffer {

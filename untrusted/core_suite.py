@@ -5,7 +5,8 @@ same for one of them, and a release needs all. --ready runs the finished ones
 during development. --check validates the manifest without starting the engine.
 The checks of a case run in parallel, at most --jobs at a time. --part K/N takes
 every N-th check of a milestone, so that N calls on several machines share the
-work. Such calls do not count as a passed milestone, not even all N together.
+work. All of them have to print the same digest of the whole list. Such calls do
+not count as a passed milestone, not even all N together.
 
 The suite starts one program, scripts/core.py, with these commands.
 
@@ -507,7 +508,7 @@ def once(make):
 
 def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
     """Run every check of a case, or those that belong to PART of the list. START counts the checks
-    of earlier cases. Returns how many checks the case has and how many ran."""
+    of earlier cases. Returns the names of all checks and how many of them ran."""
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
     clock = ("--clock", case["clock"]) if "clock" in case else ()
@@ -534,12 +535,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         package.parent.mkdir()
         built.rename(package)
 
-        # Prepare the list of all checks first, then run them in parallel. The list must not depend on PART.
-        controls = [lambda: check_report(confirm(driver, said, source, package, *linked), package, case, limit, others)]
+        # Prepare the list of all checks first, then run them in parallel. Every process has to list the
+        # same names in the same order, whatever its PART is. So the order may not come from a set.
+        controls = [("the package", lambda: check_report(confirm(driver, said, source, package, *linked), package, case, limit, others))]
 
         def rejects(name, *args, options=linked, **kwargs):
             first = ("--first", *FAST) if args[0] == "verify" else ()
-            controls.append(partial(reject, driver, name, *args, *options, *first, **kwargs))
+            controls.append((name, partial(reject, driver, name, *args, *options, *first, **kwargs)))
 
         creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
         need(creation.count(runtime) == 1, "creation code does not contain the runtime exactly once")
@@ -577,7 +579,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                 shutil.copy(changed, folder / "source.hence")
                 rejects(item["name"], "verify", changed, folder, reasons=BEHAVIOR, methods=anywhere)
             else:
-                controls.append(partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder))
+                controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
         def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime):
             """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
@@ -609,7 +611,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
             need(images, "found no check of an external call in the runtime")
             for i, code in enumerate(images, 1):
                 image(f"failed call {i} is ignored", code, methods=calling)
-        for name in case["gasFloor"].keys() - {"comment"}:
+        for name in (x for x in case["gasFloor"] if x != "comment"):
             folder = altered(f"gas-{name}")
             lower_gas(folder, name, case["gasFloor"][name] - 1)
             rejects(f"{name} claims too little gas", "verify", source, folder, reasons={"gas"}, methods=[name])
@@ -673,7 +675,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                     made()
                     copy = altered(f"variant{i}-{word}".replace(" ", "-"), folder)
                     reject(driver, word, "verify", change(copy) or source, copy, *linked, "--first", *FAST, **kwargs)
-                return check
+                return word, check
 
             def stale(copy):
                 changed = root / f"variant{i}.hence"
@@ -694,14 +696,14 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                 for j, new in enumerate(images, 1):
                     bad(f"failed library call {j} is ignored", lambda copy: write_image(
                         copy, runtime=new, creation=read_hex(copy / "creation.hex").replace(code, new)),
-                        reasons=BEHAVIOR, methods=anywhere)()
+                        reasons=BEHAVIOR, methods=anywhere)[1]()
 
             def shared(change):
                 return lambda copy: write_library(copy, change(read_hex(copy / "library/runtime.hex")))
 
             item = next(e for e in case["edits"] if e["expect"] == "stale")
             builds.append(made)
-            controls.extend([honest, bad(f"{item['name']}, {name}", stale, reasons=BEHAVIOR, methods=anywhere)])
+            controls.extend([(f"the package, {name}", honest), bad(f"{item['name']}, {name}", stale, reasons=BEHAVIOR, methods=anywhere)])
             if "library" in row:
                 for word, body in ("stops", STOP), ("reverts", REVERT), ("is invalid", INVALID):
                     controls.append(bad(f"library {word}", shared(partial(whole, body=body)), reasons=BEHAVIOR, methods=anywhere))
@@ -710,10 +712,10 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                         methods=anywhere),
                     bad("library at another address", elsewhere),
                     bad("library is missing", lambda copy: shutil.rmtree(copy / "library"), reasons=FOUND | {"callee"}),
-                    ignored])
-            return made, folder
+                    ("failed library calls are ignored", ignored)])
+            return f" of the package, {name}", made, folder
 
-        builds, packages = [], [(lambda: None, None), (lambda: None, package)]
+        builds, packages = [], [("", lambda: None, None), (" of the package", lambda: None, package)]
         for i, row in enumerate(case.get("variants", ()), 1):
             packages.append(variant(i, row))
 
@@ -724,16 +726,19 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                 made()
                 need(prove(path, case.get("premises", ()), one, limit), f"{row['source']} is not proved")
 
-            controls.extend(partial(proved, *x) for x in packages)
+            controls.extend((f"properties{name}", partial(proved, *x)) for name, *x in packages)
             claims, text = path.read_text(), joined(source)
             for i, item in enumerate(row["false"]):
-                controls.append(partial(disprove, item["name"], root / f"claim{i}", text, edited(claims, item)))
+                controls.append((item["name"], partial(disprove, item["name"], root / f"claim{i}", text, edited(claims, item))))
             for i, item in enumerate(e for e in case["edits"] if e["name"] in row["broken"]):
-                controls.append(partial(disprove, f"property after '{item['name']}'", root / f"broken{i}", edited(text, item), claims))
+                name = f"property after '{item['name']}'"
+                controls.append((name, partial(disprove, name, root / f"broken{i}", edited(text, item), claims)))
 
-        chosen = [x for i, x in enumerate(controls, start) if part is None or i % part[1] == part[0] - 1]
+        names = [name for name, _ in controls]
+        need(len(set(names)) == len(names), "two checks have the same name")
+        chosen = [x for i, (_, x) in enumerate(controls, start) if part is None or i % part[1] == part[0] - 1]
         parallel(chosen, jobs)
-        return len(controls), len(chosen)
+        return names, len(chosen)
 
 
 def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None):
@@ -745,15 +750,17 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
         need(ready_only, "the Core gate stays closed while a milestone is pending")
     (ROOT / ".work").mkdir(exist_ok=True)
     for row in rows:
-        total = ran = 0
+        listed, ran = [], 0
         for case in row["cases"] if row["ready"] else ():
             print(f"Milestone {row['id']}  {case['source']}", flush=True)
-            count, chosen = run_case(case, data, driver, jobs, part, total)
-            total, ran = total + count, ran + chosen
+            names, count = run_case(case, data, driver, jobs, part, len(listed))
+            listed, ran = listed + [[case["source"], name] for name in names], ran + count
             if part is None:
                 print(f"Passed {row['id']}  {case['source']}", flush=True)
         if part is not None:
-            print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {total} checks succeeded. "
+            # Parts belong together only if they divide the same list.
+            digest = sha256(json.dumps(listed).encode()).hexdigest()[:16]
+            print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {len(listed)} checks succeeded, list {digest}. "
                   "Only a run without --part decides about the milestone.", flush=True)
 
 
