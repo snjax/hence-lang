@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Sound
+import Hence.Core.Exec.Call
 
 /-! The executor walks every path of the literal code and returns its leaves.
 `exec_sound` is the only link to the machine: every real execution, at every
@@ -49,7 +49,11 @@ def Sym.assume (s : Sym) (f : Fact) : Sym := {s with path := f :: (f.parts ++ s.
 /-- A gas reading is an arbitrary word. -/
 def Sym.reading (s : Sym) : Sym :=
   {s.step (.var s.vars :: s.stack) with
-    vars := s.vars+1, cost := s.cost+2, need := max s.need (s.cost+2)}
+    vars := s.vars+1, cost := s.cost+2, need := max s.need (s.cost+2), fuel := some s.vars}
+
+/-- The price of a call. What the other contract uses is counted apart. -/
+def Sym.pay (s : Sym) (cost : Nat) (t : Sym) : Sym :=
+  {t with cost := s.cost+cost, need := max s.need (s.cost+cost)}
 
 def exec (c : Code) : Nat → Sym → Except String (List Leaf)
   | 0, s => .error s!"pc {s.pc}: step limit"
@@ -65,6 +69,9 @@ def exec (c : Code) : Nat → Sym → Except String (List Leaf)
     | .gas =>
       if s.stack.length < 1024 ∧ s.within s.vars then exec c n s.reading
       else .error s!"pc {s.pc}: stack limit"
+    | .call cost t =>
+      if s.within s.vars ∧ t.within t.vars then exec c n (s.pay cost t)
+      else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
       if t.stack.length ≤ 1024 then exec c n (s.charge cost guard t).tidy
       else .error s!"pc {s.pc}: stack limit"
@@ -154,7 +161,7 @@ theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
       have top : t.within s.vars = true := by
         have all := ok.2
         simp only [Sym.within,Bool.and_eq_true] at all
-        exact List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1 t (by rw [st]; exact List.mem_cons_self)
+        exact List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1.1 t (by rw [st]; exact List.mem_cons_self)
       have var : (ρ.with s.vars (t.den ρ)).var s.vars = t.den ρ := ite_eq_left rfl
       refine ⟨ρ.with s.vars (t.den ρ),agree,wf.with (W.den_lt wf t),?_,Nat.succ_pos _,
         Nat.le_succ _,rfl,rfl,fun p h => ?_⟩
@@ -184,9 +191,10 @@ theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
 theorem At.keep (h : At ρ s p) (pc : t.pc = s.pc) (stack : t.stack = s.stack)
     (mem : t.mem = s.mem) (ret : t.ret = s.ret) (a : t.writes = s.writes)
     (b : t.twrites = s.twrites) (d : t.warm = s.warm) (e : t.logs = s.logs)
-    (f : t.epoch = s.epoch) (g : t.outer = s.outer) (k : t.asks = s.asks := by rfl) : At ρ t p :=
+    (f : t.epoch = s.epoch) (g : t.outer = s.outer) (k : t.asks = s.asks := by rfl)
+    (l : t.sent = s.sent := by rfl) : At ρ t p :=
   ⟨h.env,by rw [pc]; exact h.pc,by rw [stack]; exact h.stack,by rw [mem]; exact h.mem,
-    by simp only [Sym.returned,ret]; exact h.ret,h.links.same a b d e f g k⟩
+    by simp only [Sym.returned,ret]; exact h.ret,h.links.same a b d e f g k l⟩
 
 theorem Leaf.Ends.back {σ : Val} {j : Journal} {l : Leaf} (same : eval j p = eval j q)
     (seen : q.observations = p.observations) (h : l.Ends σ j q) : l.Ends σ j p := by
@@ -195,6 +203,25 @@ theorem Leaf.Ends.back {σ : Val} {j : Journal} {l : Leaf} (same : eval j p = ev
   | fault r at_ kind out => exact .fault r at_ kind (same.trans (by rw [out,seen]))
   | done r left at_ s kind out paid =>
     exact .done r left at_ (s.trans seen) kind (same.trans out) paid
+
+/-- Some answer to a call is always possible, for example a failure. -/
+theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.within s.vars = true)
+    (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ (s.pay cost t).holds σ ∧ s.vars ≤ t.vars := by
+  obtain ⟨o,_,_,_,_,_,run⟩ := symStep_call act
+  obtain ⟨p,_,after⟩ := Operands.placed run
+  have vars : s.vars ≤ t.vars := by rw [after]; exact Nat.le_add_right _ 2
+  have path_ : t.path = .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path := by rw [after]; rfl
+  have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 0 [] []) := Val.hears_agree pos
+  refine ⟨_,agree,wf.hears pos (by decide) (by decide) (by decide) (by decide) (wf.store 0) (wf.tstore 0),?_,vars⟩
+  intro f m
+  change f ∈ t.path at m
+  rw [path_] at m
+  rcases List.mem_cons.mp m with rfl | m
+  · change Bin.eval .lt (W.den _ (.var s.vars)) (W.den _ (.lit 2)) ≠ 0
+    rw [W.den,W.den,show (ρ.hears s.vars ρ.base 0 0 [] []).var s.vars = 0 from ite_eq_left rfl]
+    decide
+  · exact agree.holds scope path f m
 
 /-- Purely symbolic: some leaf below a reachable state is itself reachable and
 its price dominates the price so far. This turns an early exhaustion into a
@@ -227,6 +254,13 @@ theorem exec_leaf {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.h
         (have h := agree.holds ok.2 path; h) (Nat.succ_pos s.vars)
       exact ⟨σ,agree.trans ag (Nat.le_succ s.vars),wf,l,mem,ok,
         Nat.le_trans (Nat.le_max_left _ _) le⟩
+    · next cost t act =>
+      split at run
+      · next ok =>
+        obtain ⟨σ,ag,wf',path',le⟩ := answer_some act ok.1 wf path pos
+        obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' (Nat.lt_of_lt_of_le pos le)
+        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,Nat.le_trans (Nat.le_max_left _ _) le'⟩
+      · contradiction
     · next cost guard t act =>
       split at run
       · obtain ⟨σ,ag,wf',path',pos',le,_,need,_⟩ := tidy_step (s := s.charge cost guard t) wf
@@ -237,7 +271,8 @@ theorem exec_leaf {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.h
       · contradiction
 
 set_option maxHeartbeats 800000 in
-theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
+/-- For code that calls nobody. -/
+theorem exec_sound {n : Nat} (closed : c.outside = none) (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
     (pos : 0 < s.vars) (img : c.For (Execution.image p)) (h : Rep ρ s p) (j : Journal)
     (asked : ∀ b ∈ Storage.hashed j p, b ∈ ρ.asked) :
     Covers ρ s.vars j p ls := by
@@ -327,6 +362,8 @@ theorem exec_sound {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.
         have le : s.vars ≤ s.reading.vars := Nat.le_succ s.vars
         refine ⟨σ,agree.trans ag le,wf,l,mem,ok,Leaf.Ends.back same ?_ done⟩
         rfl
+    · obtain ⟨_,_,_,open_,_⟩ := symStep_call act
+      rw [closed] at open_; contradiction
     · -- an ordinary instruction
       rename_i cost guard t
       split at run <;> try contradiction
