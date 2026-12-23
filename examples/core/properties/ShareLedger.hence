@@ -1,0 +1,11 @@
+import "../../auto/ShareLedger.hence"
+
+property FairPrice of ShareLedger {
+  // No call lowers the price of a share. Without shares there is no price, so
+  // after the last share is redeemed the price starts anew.
+  nondecreasing(assets / issued)
+}
+
+property Backed of ShareLedger {
+  each member: Member, member.units <= issued
+}

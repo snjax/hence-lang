@@ -273,6 +273,14 @@ structure Invariant where
   rule : Rule
   deriving Repr, DecidableEq
 
+/-- A rule that should follow from the specification without being a part of it. -/
+structure Claim where
+  line : Nat := 0
+  rule : Rule
+  /-- The methods, by signature, that may lower the fraction of `Rule.grows`. -/
+  except : List String := []
+  deriving Repr, DecidableEq
+
 structure Event where
   name : String
   inputs : List (Slot × Bool)
