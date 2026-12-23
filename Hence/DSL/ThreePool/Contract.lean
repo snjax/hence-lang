@@ -229,7 +229,7 @@ elab "local_endpoints% " table:term : term => do
       (whnf e)
     if row.isAppOf ``DSL.Fixed.IndexedAction.endpoint then
       let keep := [``DSL.Fixed.action, ``DSL.Fixed.require, ``DSL.Fixed.insist, ``DSL.Fixed.index,
-        ``Bind.bind, ``Pure.pure, ``liftM, ``Eq, ``Ne, ``GE.ge, ``Bool.not,
+        ``Bind.bind, ``Pure.pure, ``liftM, ``Eq, ``Ne, ``GE.ge, ``LT.lt, ``Bool.not,
         ``DSL.Fixed.Context.sender, ``DSL.Fixed.Context.time, ``Pool.killed, ``Pool.amp,
         ``Pool.collect, ``Pool.one, ``Pool.pay, ``Pool.redeem, ``Pool.balances,
         ``Pool.adminFee, ``Pool.fee, ``Math.Triple.get, ``Math.Triple.set,

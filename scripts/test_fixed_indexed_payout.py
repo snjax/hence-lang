@@ -15,6 +15,7 @@ def integrated(helpers, linked):
     plan = payout.load(MODULE, "Hence.DSL.ThreePool.methods", [9, 10], "Hence.ThreePool.storage",
                        kernels, helpers)
     assert plan.reason == "Not enough coins removed" and plan.base == 3
+    assert plan.comparison.value == "le"
     assert [target for target, _ in plan.sends] == ["redeem", None]
     pair = plan.shared
     assert plan == three_pool.single()
@@ -128,14 +129,15 @@ def execute(variants):
                 values = [*targets, *([2, 90, 90, 90] if changed else [90, 90, 90, 2]), 0, 0, issuer]
                 init = creation(code, [], [(i, "lit", v) for i, v in enumerate(values)])
                 client = create(rpc, sender, code, init)
-                for i, n, least in [(1, 21, 10), (1, 25, 13), (2, 17, 7), (0, 9, 0),
+                for i, n, least in [(1, 21, 10), (1, 21, 9), (1, 21, 11), (1, 25, 13),
+                                    (2, 17, 7), (0, 9, 0),
                                     (0, 400, 12), (3, 19, 0), (0, 2**256-1, 0)]:
                     paid = n//2
                     charged = paid + ((n-paid)*2)//denominator
                     tx = {"from": sender, "to": client, "gas": hex(500000),
                           "data": "0x00000001" + encode([i, n, least])}
                     valid = i < (3 if changed else 2)
-                    slip = valid and paid < least
+                    slip = valid and (paid <= least if changed else paid < least)
                     calls = []
                     if valid and not slip and charged <= values[base+i]:
                         calls = [issuer, targets[i]]
@@ -165,6 +167,7 @@ def execute(variants):
 
 def synthetic(helpers, linked, anvil):
     changed = (SOURCE.replace("index i 2", "index i 3").replace("too low", "below limit")
+               .replace("paid ≥ least", "least < paid")
                .replace("s.coins.z,s.balances", "s.coins.z,s.fee,s.balances")
                .replace("s.fee,s.adminFee,", "s.adminFee,").replace("s.fee) 10", "s.fee) 5")
                .replace("s.redeem msg n\n    s.pay msg k paid", "s.pay msg k paid\n    s.redeem msg n")
@@ -178,6 +181,7 @@ def synthetic(helpers, linked, anvil):
     variants = [variant(data, helpers, linked) for data in (a, b)]
     (first, x), (second, y) = variants
     assert first != second and (x.base, y.base, x.reason, y.reason) == (3, 4, "too low", "below limit")
+    assert (x.comparison.value, y.comparison.value) == ("le", "lt")
     assert x.calculations[1][-1] == ("lit", 10) and y.calculations[1][-1] == ("lit", 5)
     assert [label for label, _ in y.sends] == [None, "redeem"]
     rejected(lambda: payout.Plan.parse(bad_update, {}, helpers), "checked result")
@@ -187,6 +191,9 @@ def synthetic(helpers, linked, anvil):
         for i, (_, post) in enumerate(invalid["tails"]):
             post["writes"][0][0] = value+i
         rejected(lambda: payout.Plan.parse(invalid, {}, helpers), "change a call target")
+    invalid = deepcopy(a)
+    invalid["tails"][1][0][0][1][0][0] = "lt"
+    rejected(lambda: payout.Plan.parse(invalid, {}, helpers), "divergent indexed effects")
     invalid = deepcopy(a)
     invalid["tails"][1][0][2][1][2][1] += 1
     rejected(lambda: payout.Plan.parse(invalid, {}, helpers), "divergent indexed effects")

@@ -95,6 +95,7 @@ class Exchange:
     base: int
     amount: int
     minimum: int
+    comparison: fixed_updates.Minimum
     fee: int
     admin: int
     denominator: int
@@ -136,9 +137,10 @@ class Exchange:
             charge, p, r = ops.ratio(retained)
             if unit != denominator or p != precision or r != rate or rates.setdefault(j, rate) != rate:
                 raise ValueError("inconsistent fee or payout units")
-            test, reason = ops.take("limit")
+            (op, lower, payout), reason = ops.take("limit")
             minimum = 5 - data["amount"]
-            if test != ["le", ["arg", minimum], paid] or type(reason) is not str:
+            comparison = fixed_updates.Minimum(op)
+            if lower != ["arg", minimum] or payout != paid or type(reason) is not str:
                 raise ValueError("expected a minimum on final payout with a constant reason")
             incoming, _ = ops.calc("add", reserves[i], ops.received)
             net_balance, _ = ops.calc("sub", reserves[j], paid)
@@ -156,8 +158,8 @@ class Exchange:
             if log["args"] != [[True, ["caller", 0]], *[[False, w] for w in words]]:
                 raise ValueError("expected the pair, input and actual payout in the event")
             plans.add(cls(post["name"], post["selector"], data["flag"], n, base,
-                          data["amount"], minimum, _slot(factor), _slot(admin), denominator,
-                          _positive(precision), 0, reason, log["tag"]))
+                          data["amount"], minimum, comparison, _slot(factor), _slot(admin),
+                          denominator, _positive(precision), 0, reason, log["tag"]))
         if len(plans) != 1:
             raise ValueError("different settlements across pairs")
         plan, = plans
@@ -190,7 +192,7 @@ class Exchange:
         emit(f"{self.denominator} {gross} MLOAD {self.fee} SLOAD MUL! DIV {fees} STORE")
         emit(f"{rate} {fees} MLOAD {gross} MLOAD SUB! {self.precision} MUL! DIV {offset+32} STORE")
         emit(f"{rate} {self.denominator} {fees} MLOAD {self.admin} SLOAD MUL! DIV "
-             f"{self.precision} MUL! DIV {minimum} {paid} LT @{slip} JUMPI")
+             f"{self.precision} MUL! DIV {self.comparison.jump(minimum, paid, slip)}")
         emit(f"{received} {i} {self.base} ADD SLOAD ADD! {i} {self.base} ADD SSTORE")
         emit(f"{paid} {j} {self.base} ADD SLOAD SUB! SUB! {j} {self.base} ADD SSTORE")
         emit(call(pay, send, j, paid))

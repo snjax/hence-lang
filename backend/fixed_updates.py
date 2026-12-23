@@ -135,6 +135,19 @@ def _scale(a, b, depth, resolve, positive=()):
             return scale_word(x, k, depth, resolve)
 
 
+class Minimum(Enum):
+    """Indexed payouts push the lower bound first and the final amount second."""
+
+    INCLUSIVE = "le"
+    STRICT = "lt"
+
+    def jump(self, lower, paid, failure):
+        # At JUMPI the stack contains the rejection bit. Test paid <= lower
+        # directly for a strict bound, even when lower is the largest word.
+        reject = "GT ISZERO" if self is Minimum.STRICT else "LT"
+        return f"{lower} {paid} {reject} @{failure} JUMPI"
+
+
 def requirements(tests, reject, depth=0, *, resolve=source_word, flip_mul=True, scale=True, positive=None,
                  consume=None, zero_guard=False, retained=None, compact_debits=False, funded=()):
     def known(x):

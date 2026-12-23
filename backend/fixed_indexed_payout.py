@@ -89,6 +89,7 @@ class Plan:
     shared: pair.Plan
     selector: int
     limit: tuple
+    comparison: fixed_updates.Minimum
     reason: str | None
     calculations: tuple
     base: int
@@ -120,7 +121,8 @@ class Plan:
 
         first, *rest = zip(*steps, strict=True)
         match _same(first):
-            case ["limit", [["le", lower, upper], why]] if why is None or isinstance(why, str):
+            case ["limit", [[op, lower, upper], why]] if why is None or isinstance(why, str):
+                comparison = fixed_updates.Minimum(op)
                 limit = (pure.operand(lower, width, 2), pure.operand(upper, width, 2))
             case _:
                 raise ValueError("expected a lower limit and optional reason")
@@ -155,8 +157,8 @@ class Plan:
         if indexed > 3 or len(event["args"])-indexed > 4:
             raise ValueError("event does not fit topics or scratch window")
         pure._nat(event["tag"])
-        return cls(p, pure._nat(post["selector"], 2**32), limit, why, tuple(calculations),
-                   base, tuple(sends), event)
+        return cls(p, pure._nat(post["selector"], 2**32), limit, comparison, why,
+                   tuple(calculations), base, tuple(sends), event)
 
     def emit(self, arm, emit, *, call, pay, done, failure=None, send_sites=None, reject="reject", **options):
         sites = send_sites if send_sites is not None else [f"{self.shared.action}Pay{i}" for i in range(len(self.sends))]
@@ -181,7 +183,7 @@ class Plan:
                 return fixed_updates.source_word(x)
 
             low, high = map(leaf, self.limit)
-            emit(f"{low} {high} LT @{failure or reject} JUMPI")
+            emit(self.comparison.jump(low, high, failure or reject))
             for op, a, b in self.calculations:
                 left, right = leaf(a), leaf(b)
                 if op in ("add", "mul"):

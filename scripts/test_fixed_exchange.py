@@ -43,6 +43,7 @@ def proposals(helpers, ramp):
         ("collect msg i", "collect msg j"),
         ("pay msg j", "pay msg i"),
         ("dy ≥ minimum", "dy ≥ dx"),
+        ("dy ≥ minimum", "dy < minimum"),
         ("add (s.balances.get i) received", "add (s.balances.get i) dx"),
         ("dy) admin", "dy) dy"),
         ("set j outgoing", "set j incoming"),
@@ -55,7 +56,17 @@ def proposals(helpers, ramp):
         source += f"namespace Test{k}\n" + VARIANT.replace(old, new) + INFER + f"end Test{k}\n"
     rows = fixed._lake("env", "lean", "--stdin", source=source).splitlines()
     assert len(rows) == 1 + len(changes)
-    plan = fixed_exchange.Exchange.parse(json.loads(rows[0]), helpers, ramp)
+    data = json.loads(rows[0])
+    plan = fixed_exchange.Exchange.parse(data, helpers, ramp)
+    # Even one altered lane cannot share the other five payout branches.
+    test, = [args[0] for name, args in data["cases"][-1]["steps"] if name == "limit"]
+    test[0] = "lt"
+    try:
+        fixed_exchange.Exchange.parse(data, helpers, ramp)
+    except ValueError as exc:
+        assert "different settlements" in str(exc), exc
+    else:
+        raise AssertionError("accepted a single strict pair")
     for row, change in zip(rows[1:], changes, strict=True):
         try:
             fixed_exchange.Exchange.parse(json.loads(row), helpers, ramp)
@@ -187,7 +198,7 @@ def main():
         replay(changed)
     if args.anvil:
         simulate(alternate)
-    print("Fixed exchanges: exact bytes and trace, all pairs inferred, variant and eight negative controls")
+    print("Fixed exchanges: exact bytes and trace, all pairs inferred, variant and ten negative controls")
 
 
 if __name__ == "__main__":

@@ -55,4 +55,14 @@ def exampleSource := "external release(q: UInt, key: Int@int128) {
 #guard go exampleSource [5,1] arrays [⟨"frozen",.bool,fun _ => true,none⟩] == none
 #guard go (exampleSource.replace "split" "if") [5,1] arrays schema
   {slots with calls := slots.calls.map fun f => {f with name := "if"}} == none
+
+-- The result of split(4) meets an inclusive minimum, while split(5)
+-- also meets the strict one. Keys cannot become amounts through a guard.
+def guarded (test : String) := exampleSource.replace "stock[key]"
+  ("require " ++ test ++ " else \"small\"\n stock[key]")
+#guard go (guarded "second >= first") [4,1] == some ((2,6),[[9,2]])
+#guard go (guarded "second > first") [4,1] == none
+#guard go (guarded "second > first") [5,1] == some ((2,5),[[9,2]])
+#guard go (guarded "second == first") [4,1] == none
+#guard go (guarded "second > key") [5,1] == none
 end IxTier

@@ -201,10 +201,16 @@ private def body (lib : Library σ) (env : Source.Bindings) (events : List Event
         if i == j then throw "contradictory index guard"
         let op := bindResult (σ := σ) .unit fun s _ vs => require (l s vs ≠ r s vs)
         pure (op,{scope with apart := (i,j) :: (j,i) :: scope.apart},ts)
-      | "require" :: a :: ">=" :: b :: "else" :: "\"" :: message :: ts => do
+      | "require" :: a :: cmp :: b :: "else" :: "\"" :: message :: ts => do
         let (.amount,l) ← value lib ls a | throw "expected amount"
         let (.amount,r) ← value lib ls b | throw "expected amount"
-        let op := bindResult (σ := σ) .unit fun s _ vs => insist (l s vs ≥ r s vs) message
+        -- Keep the strict comparison even at the largest ABI word.
+        -- Increasing the minimum by one would add a spurious overflow case.
+        let check : Nat → Nat → Flow Unit ← match cmp with
+          | ">=" => pure fun x y => insist (x ≥ y) message
+          | ">" => pure fun x y => insist (y < x) message
+          | _ => throw "expected >= or > for an indexed minimum"
+        let op := bindResult (σ := σ) .unit fun s _ vs => check (l s vs) (r s vs)
         pure (op,scope,ts)
       | col :: "[" :: i :: "]" :: op :: ts => do
         unless col == lib.column do throw s!"unknown writable column {col}"

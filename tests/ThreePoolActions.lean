@@ -279,12 +279,16 @@ def ok (flow : Flow (Result Pool)) (newBalances : Hence.DSL.ThreePool.Math.Tripl
 #guard ok (edited trade [0,1,5,6]) ⟨15,12,30⟩ 101
 #guard ok (edited (trade.replace " - admin" "") [0,1,5,6]) ⟨15,14,30⟩ 101
 #guard ok (edited (trade.replace "pay(j, dy)" "pay(i, dy)") [0,1,5,6]) ⟨15,12,30⟩ 100
-#guard match edited trade [0,1,5,7] with
+def slipped (src : String) (minimum : Nat) : Bool :=
+  match edited src [0,1,5,minimum] with
   | .call _ k => match k (.returned [1]) with
     | .reason (.text message) => message == "Exchange resulted in fewer coins than expected"
     | _ => false
   | _ => false
 
+def strict := trade.replace "dy >= minimum else \"Exchange" "dy > minimum else \"Exchange"
+#guard ok (edited strict [0,1,5,5]) ⟨15,12,30⟩ 101
+#guard slipped trade 7 && slipped strict 6 && slipped strict 7 && slipped strict (2^256-1)
 #guard [[0,0,5,0],[3,1,5,0],[1,3,5,0],[2^256-1,1,5,0],[0,2^256-1,5,0]].all fun args =>
   match edited trade args with
   | .fail => true
