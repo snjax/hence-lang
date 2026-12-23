@@ -8,6 +8,8 @@ import Hence.EVM.Deployment
 namespace Hence.World.Execution.Creation
 open EVM.Deployment
 
+variable [H : EVM.Hash]
+
 structure Request where
   now : Fin EVM.modulus
   sender : Address
@@ -45,6 +47,7 @@ def Segment (c : Bytes) (r : Request) (cost : Nat) (cpu : EVM.Frame) :=
 variable {c rt m : Bytes} {r : Request} {k g pc need : Nat} {a b : EVM.Frame}
   {s : EVM.Storage.State} {xs : List Nat}
 
+omit H in
 theorem image_eq (c : Bytes) (r : Request) : image (beginFrame c r) = c := by
   change (if r.addr = r.addr then c else []) = c
   simp

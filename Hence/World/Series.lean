@@ -2,6 +2,8 @@ import Hence.World.Execution
 
 namespace Hence.World.Execution
 
+variable [H : EVM.Hash]
+
 /-- The transaction dispatcher supplies the initial access lists. A new
     transaction snapshots persistent storage and clears transaction-local
     observations, refunds and transient storage. -/

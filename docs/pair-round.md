@@ -1,6 +1,6 @@
 # Run an independent Auto round
 
-The [beta generality check](../BETA.md#independent-specifications) asks a separate author for a share vault and a collateralized lending market after the engine is frozen. The [runner](../untrusted/pair_round.py) checks two external directories without adding their files to Git. It can also reproduce the third known pair.
+The [beta generality check](../BETA.md#unseen-projects) asks a separate author for a share vault and a collateralized lending market after the engine is frozen. The [runner](../untrusted/pair_round.py) checks two external directories without adding their files to Git. It can also reproduce the third known pair.
 
 ## Record the order outside the runner
 
