@@ -14,7 +14,7 @@ PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
 # Every push runs these. A release candidate runs all suites.
-PUSH = ("compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+PUSH = ("core-library", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
 def stable(name, *cases):
@@ -26,6 +26,12 @@ def stable(name, *cases):
 SUITES = {
     # Fails until every Core milestone is ready and passes.
     "core": [(*PY, "untrusted/core_suite.py")],
+    # Finished parts of the Core engine that do not need its driver.
+    "core-library": [
+        (*PY, "scripts/test_core_library.py"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreMath.lean"),
+        (*PY, "scripts/test_core_math.py"),
+    ],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),
         (*PY, "scripts/check_alpha_closure.py"),
