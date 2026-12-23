@@ -259,6 +259,15 @@ theorem eq_ite {α : Type} {q : Prop} [Decidable q] {a x y : α} (yes : q → a 
 @[core_flow] theorem either_not (q : Prop) [Decidable q] (x : Option Nat) :
     ((if q then x else some 1) = some 1) ↔ ¬ q ∨ x = some 1 := by split <;> simp_all
 
+@[core_flow] theorem num_both_not (q : Prop) [Decidable q] (x : Nat) :
+    ((if q then 0 else x) = 1) ↔ ¬ q ∧ x = 1 := by split <;> simp_all
+@[core_flow] theorem num_both_yes (q : Prop) [Decidable q] (x : Nat) :
+    ((if q then x else 0) = 1) ↔ q ∧ x = 1 := by split <;> simp_all
+@[core_flow] theorem num_either_yes (q : Prop) [Decidable q] (x : Nat) :
+    ((if q then 1 else x) = 1) ↔ q ∨ x = 1 := by split <;> simp_all
+@[core_flow] theorem num_either_not (q : Prop) [Decidable q] (x : Nat) :
+    ((if q then x else 1) = 1) ↔ ¬ q ∨ x = 1 := by split <;> simp_all
+
 theorem both_num (p q : Prop) [Decidable p] [Decidable q] :
     (((if p then 1 else 0) &&& (if q then 1 else 0)) = 0) ↔ ¬ (p ∧ q) := by
   by_cases p <;> by_cases q <;> simp_all

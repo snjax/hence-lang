@@ -27,6 +27,22 @@ same failure. -/
 def Failed (P : Package) (data : Bytes) (f : Flow) : Prop :=
   ∃ why, f.Fails why ∧ data = Abi.failure P.spec why
 
+/-- A call fails if it fails with every number that the specification can pick. -/
+theorem Failed.greatest {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
+    (none_ : Failed P data (.fail .empty)) (all : ∀ n, Math.IsMax Q n → Failed P data (next n)) :
+    Failed P data (Spec.choice .greatest Q next) := by
+  by_cases h : ∃ n, Math.IsMax Q n
+  · obtain ⟨n,h⟩ := h
+    rw [Spec.choice_max h]; exact all n h
+  · rw [Spec.choice_none (k := .greatest) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_
+theorem Failed.least {P : Package} {data : Bytes} {Q : Nat → Prop} {next : Nat → Flow}
+    (none_ : Failed P data (.fail .empty)) (all : ∀ n, Math.IsMin Q n → Failed P data (next n)) :
+    Failed P data (Spec.choice .least Q next) := by
+  by_cases h : ∃ n, Math.IsMin Q n
+  · obtain ⟨n,h⟩ := h
+    rw [Spec.choice_min h]; exact all n h
+  · rw [Spec.choice_none (k := .least) (P := Q) (fun n hn => h ⟨n,hn⟩) (by decide)]; exact none_
+
 section
 variable {P : Package} {outs : List Slot} {self : Nat} {data : Bytes} {logs : List Storage.Log}
   {t : State}
@@ -260,7 +276,8 @@ def wire : List Name := [``Spec.flat,``Abi.Wire.words,``Abi.encode]
 
 /-- Conjunctions, membership and bit tests of a path. -/
 def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_implies,
-  ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``Spec.both_num,``ne_eq,
+  ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``Spec.both_num,
+  ``Spec.num_both_not,``Spec.num_both_yes,``Spec.num_either_yes,``Spec.num_either_not,``ne_eq,
   ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
   ``List.drop_zero]
 
@@ -514,7 +531,9 @@ private def nearby (g : MVarId) : MetaM (Option MVarId) := g.withContext do
 private partial def search (g : MVarId) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
-  if t.isAppOfArity ``And 2 then
+  -- the invariant of a solver and its measure are one statement
+  let solver := fun (e : Expr) => e.isConstOf ``Math.Top || e.isConstOf ``Math.Octave.Inv || e.isConstOf ``Math.Halving.Inv
+  if t.isAppOfArity ``And 2 && (t.find? solver).isNone then
     for g in ← g.applyConst ``And.intro do search g
     return
   g.withContext do
@@ -528,7 +547,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
   -- selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut ended : Array Nat := #[]
-  for (part,selections) in [(24,[0,40,200,1]),(4,[0,40,200])] do
+  for (part,selections) in [(24,[0,40,200,1]),(10,[40,200,1,0]),(4,[40,200,0])] do
     let mut before := 0
     for selection in selections do
       if ended.contains selection then continue
@@ -545,10 +564,15 @@ private partial def search (g : MVarId) : TacticM Unit := do
       let run := withTheReader Core.Context ({· with maxHeartbeats := effort/part}) <| withCurrHeartbeats do
         return (← Core.Tactic.attempt small) matches .proved
       let out ← IO.mkRef false
+      let start ← IO.monoMsNow
       let done ← tryCatchRuntimeEx run fun e => do
         if e.isInterrupt then throw e
         out.set e.isRuntime
         return false
+      if hence.core.steps.get (← getOptions) then
+        let stopped ← out.get
+        let how := if done then "found" else if stopped then "stopped" else "ended"
+        say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms"
       if done then return
       saved.restore
       -- a complete search finds nothing new the second time
@@ -1179,9 +1203,24 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
     let [g] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
     for g in ← compute g failure do same g
   else if f.isAppOfArity ``Spec.choice 3 then
-    let next ← try choose g f catch e =>
-      g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
-    follow k next valid s
+    let saved ← saveState
+    let found ← try pure (Except.ok (← choose g f)) catch e => pure (Except.error e)
+    match found with
+    | .ok next => follow k next valid s
+    | .error e =>
+      saved.restore
+      let kind := f.getArg! 0
+      let greatest := kind.isConstOf ``Spec.Choice.greatest
+      unless !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least) do
+        g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
+      -- the code reverts first: either no call comes here, or every number leads to this failure
+      let some_ ← g.withContext <| observing? do arith (← lastly (← g.exfalso) true)
+      if some_.isSome then return
+      let [no,all] ← g.applyConst (if greatest then ``Exec.Failed.greatest else ``Exec.Failed.least)
+        | throwError "choice"
+      follow k no valid s
+      let (_,all) ← all.introN 2 [`number,`picked]
+      follow k all valid s
   else
     let context ← g.getDecl
     let g ← g.exfalso
