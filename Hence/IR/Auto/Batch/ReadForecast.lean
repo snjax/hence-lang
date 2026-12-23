@@ -91,12 +91,12 @@ def request (reader : Reader P) (k : World.Execution.State) (s : σ)
     (d : Endpoint σ) (b : ReadEstimate) (i : ServiceReplay.Request) :=
   (predict reader b.methods (Remote.program d s (i.credit k) i.frame)).map Prediction.out
 
-theorem certified {owner : World.Address} {k : World.Execution.State} {s : σ}
+theorem certified {encode : σ → List Nat} {owner : World.Address} {k : World.Execution.State} {s : σ}
     {d : Endpoint σ} {b : ReadEstimate} {Q : ServiceReplay.Request → Path σ}
     (reader : ∀ i, Reader (Q i))
-    (ok : NextFrame owner k d b fun i r => Q i r
+    (ok : NextFrame encode owner k d b fun i r => Q i r
       (Remote.program d s (i.credit k) i.frame) b.methods) :
-    NextFrame owner k d b fun i r => request (reader i) k s d b i = some r := by
+    NextFrame encode owner k d b fun i r => request (reader i) k s d b i = some r := by
   intro i r direct opened paid mutable hit full gas h
   obtain ⟨p,_,rfl⟩ := Option.map_eq_some_iff.mp h
   exact ok i p.out direct opened paid mutable hit full gas p.proof

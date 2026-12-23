@@ -78,8 +78,8 @@ def After (peers : Images) (txs : List Transaction) (roots : List Root)
           ∃ ledger, Extended l (CurveLP.Accepts .set_name) (Authored CurveLP.textSource)
               initial qs ledger ∧ mix.Ready owner k book ledger ∧
             ∃ xs ys, bs = xs ++ ys ∧
-              obligations (Moves.Next false mix owner book ledger k s) (pick methods coinRows) xs ∧
-              obligations (Moves.Next true mix owner book ledger k s) (pick methods mixedRows) ys
+              obligations (Moves.Next storage false mix owner book ledger k s) (pick methods coinRows) xs ∧
+              obligations (Moves.Next storage true mix owner book ledger k s) (pick methods mixedRows) ys
 
 theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : DSL.State}
     {peers : Images} {txs : List Transaction} {roots : List Root}

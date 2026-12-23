@@ -13,6 +13,16 @@ open World World.Execution IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed.Calls
 open JournalReplay FrameProof DSL.ThreePool ThreePool.MoveForecast
 open Timed.Calls.MoveForecast
 
+-- Keep the public forecast theorem strong enough to rule out a return
+-- with the right ABI data and a different value at any persistent key.
+open JournalReplay.Participants in
+example {σ : Type} {encode : σ → List Nat} {account : Address} {j : State}
+    {r : DSL.Fixed.Result σ} {o : Outcome} (slot : Nat)
+    (ok : PredictedExit encode account j (.done r) o) :
+    o.pending.ledger.state.current account slot =
+      (encode r.state)[slot]?.getD (j.ledger.state.current account slot) :=
+  congrFun ok.2 slot
+
 def user : Address := 77
 def stranger : Address := 78
 def owner : Address := 99

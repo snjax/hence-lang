@@ -57,7 +57,7 @@ def PricedFrame (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pr
     FundedReads j f (!d.header.view) rate r (Remote.program d a j f) methods →
     priceSchedule rate methods tr = some budget →
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget + r.padding)
-      (Disposition.matchesOutcome j (Remote.Agrees encode d.header (project j f.owner)) r) r.success
+      (Disposition.matchesOutcome f.owner j (Remote.Agrees encode d.header (project j f.owner)) r) r.success
 
 /-- Full-frame liveness for view methods and for actions using only reads.
     Requires only the book at entry and a predicted specification path. -/
@@ -74,7 +74,7 @@ def ReadFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
     PredictedReads hs peers keys book r (Remote.program d a j f) methods →
     readEstimate methods tr = some budget →
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget + r.padding)
-      (Disposition.matchesOutcome j (Remote.Agrees encode d.header (project j f.owner)) r) r.success
+      (Disposition.matchesOutcome f.owner j (Remote.Agrees encode d.header (project j f.owner)) r) r.success
 
 /-- Full-frame liveness for actions with a checked sequence of ERC-20 moves. -/
 def MoveFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
@@ -90,7 +90,7 @@ def MoveFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
     PredictedMoves peers keys f.owner r book (Remote.program d a j f) methods →
     pricing.quote methods tr = some budget →
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget)
-      (Disposition.matchesOutcome j (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) r.success
+      (Disposition.matchesOutcome f.owner j (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) r.success
 
 theorem pricedFrameRuns {tr : Remote.Trace} (ok : FixedEntry.Checked c p headers rows)
     (_mem : d.header ∈ headers) (scan : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)

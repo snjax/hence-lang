@@ -410,7 +410,7 @@ For the other 11 methods, [NextResolved](../Hence/IR/Auto/Batch/JournalFunding.l
 | [lpReads](../Hence/IR/Auto/Batch/JournalLeaf.lean) | Reads of LP `totalSupply()` | 5 |
 | [moveFrames](../Hence/ThreePool/MoveFrames.lean) | Coin and LP reads, transfers, minting and burning | 0 |
 
-The verifier checks that these tables and `localFrames` cover every ABI index exactly once. Use the peer state after all earlier calls in the frame to predict each subsequent call. If the coin or LP specification rules out success, the pool reverts with empty data even when the child returns a typed error. The resulting receipt carries the exact return or revert bytes. Rejection restores the entire credited state before fee settlement, undoing earlier transfers. Skipped calls need no predictions.
+The verifier checks that these tables and `localFrames` cover every ABI index exactly once. Use the peer state after all earlier calls in the frame to predict each subsequent call. If the coin or LP specification rules out success, the pool reverts with empty data even when the child returns a typed error. The receipt carries the exact return or revert bytes. On success the encoded DSL state determines the new values of the pool's declared slots. Every other persistent slot of the pool keeps its value at entry. Rejection restores the entire credited state before fee settlement, undoing earlier transfers. Skipped calls need no predictions.
 
 To predict a call in Lean, use [quoteCoins or quoteShares](../Hence/ThreePool/ReadForecast.lean) for the read schedules, and [quoteRequest](../Hence/ThreePool/MoveQuote.lean) for a flow with transfers. Supply the certified gas table, the pool and the logical peer state at the end of the prefix. The functions follow the DSL and use each peer specification to compute the next answer. They do not consult the new receipt.
 
@@ -418,7 +418,7 @@ To predict a call in Lean, use [quoteCoins or quoteShares](../Hence/ThreePool/Re
 * `some (.denied bytes)` predicts a revert with those bytes and rollback before settlement.
 * `none` leaves the outcome open. This can indicate a missing participant, an unsupported schedule or a frame budget below the sufficient bound.
 
-The theorems `ReadForecast.afterCoins`, `ReadForecast.afterShares` and `MoveForecast.after` derive these guarantees from the prefix certificates above. They establish that matching logical states exist. For an executable example, [ThreePoolForecast](../tests/ThreePoolForecast.lean) constructs them from deployment, approvals and LP handoff. It also compares successful storage updates and the actual child dialogue with the model. Those comparisons are regression tests beyond the exit guarantee.
+The theorems `ReadForecast.afterCoins`, `ReadForecast.afterShares` and `MoveForecast.after` derive these guarantees from the prefix certificates above. They establish that matching logical states exist. For an executable example, [ThreePoolForecast](../tests/ThreePoolForecast.lean) constructs them from deployment, approvals and LP handoff. The test also compares the balances and allowances of the participating tokens and the sequence of child calls with the model. These checks extend beyond the guarantee about pool storage.
 
 For a read below the sufficient budget, use [targetCoins or targetShares](../Hence/ThreePool/ReadBudgets.lean) with the same logical state. The DSL supplies the schedule. For each accepted target, `everyBudget` establishes that the transaction settles and at least one of three cases holds.
 

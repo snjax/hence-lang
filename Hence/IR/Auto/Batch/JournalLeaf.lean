@@ -93,10 +93,10 @@ theorem LeafReads.predict {r : Timed.Calls.Disposition σ} {prog methods}
   | blocked addr called enough disabled =>
     exact .blocked addr called native away ((congrFun (i.images k) token).trans code) ready enough disabled
 
-def NextLeaf (peer : Timed.Calls.ReadPeer Scope) (token owner : Address)
+def NextLeaf (encode : σ → List Nat) (peer : Timed.Calls.ReadPeer Scope) (token owner : Address)
     (ledger : DSL.State) (k : State) (s : σ)
     (d : DSL.Fixed.Endpoint σ) (b : Timed.Calls.ReadEstimate) :=
-  NextFrame owner k d b fun i r => LeafReads peer token i.frame.owner ledger r
+  NextFrame encode owner k d b fun i r => LeafReads peer token i.frame.owner ledger r
     (Remote.program d s (i.credit k) i.frame) b.methods
 
 private theorem nextLeafRows {selected : List (DSL.Fixed.Endpoint σ)}
@@ -109,7 +109,7 @@ private theorem nextLeafRows {selected : List (DSL.Fixed.Endpoint σ)}
       Timed.Calls.PricedFrame rt router pre encode d hint.2 ∧
       Timed.Calls.priceReadWith (Timed.Calls.priceSchedule peer.rate) router peer.headers
         d.header hint = some b) selected bs) :
-    obligations (NextLeaf peer token owner ledger k s) selected bs := by
+    obligations (NextLeaf encode peer token owner ledger k s) selected bs := by
   induction selected generalizing bs with
   | nil => cases bs <;> exact rows
   | cons _ _ ih =>
@@ -139,7 +139,7 @@ def LeafAfter (init rt : Bytes) (router : Bucket.Plan) (ds : List (DSL.Fixed.End
       (catalog dom).profile = peer.profile.atScope (live dom) ∧
       let l := Leaf.Ledger.peerWithMiss (catalog dom) token () (rejection dom)
       ∃ t, Extended l accepts (Authored p) initial qs t ∧ l.ready k t ∧
-        obligations (NextLeaf peer token owner t k s) (pick ds indices) bs
+        obligations (NextLeaf encode peer token owner t k s) (pick ds indices) bs
 
 variable {textScope : Type} {catalog : Catalogs} {initial : DSL.State}
   {p : Dynamic.TextSource textScope} {accepts : ExceptionSet} {rejection : Rejects catalog accepts}

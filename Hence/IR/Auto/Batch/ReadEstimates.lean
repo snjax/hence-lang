@@ -137,7 +137,7 @@ theorem ReadEstimate.runs {σ : Type} {pre : σ → Storage.State → Prop}
     (effects : TokenPeer.Effects hs Token.code)
     (prediction : PredictedReads hs peers keys book r (Remote.program d a j f) b.methods) :
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (b.frame + r.padding)
-      (Disposition.matchesOutcome j (Remote.Agrees encode d.header (project j f.owner)) r) r.success := by
+      (Disposition.matchesOutcome f.owner j (Remote.Agrees encode d.header (project j f.owner)) r) r.success := by
   simp only [priceRead,priceReadWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at computed
   obtain ⟨_,_,_,_,_,_,_,actual,rfl⟩ := computed
   exact funded img native hit allow ready rep initial depth effects prediction actual

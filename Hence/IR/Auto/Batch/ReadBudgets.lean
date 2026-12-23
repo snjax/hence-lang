@@ -51,11 +51,11 @@ def allGas (reader : ∀ i, Reader (Q i)) (owner : World.Address) (k : State) (s
 
 /-- The journal settles a normal DSL outcome, a parent shortfall with its
 tariff witness or an empty revert following a demonstrably underfunded child. -/
-def ReceiptsAt (rate : Header → Nat) (k : State) (i : ServiceReplay.Request) (r : Disposition σ) :=
+def ReceiptsAt (encode : σ → List Nat) (rate : Header → Nat) (k : State) (i : ServiceReplay.Request) (r : Disposition σ) :=
   let j := i.credit k
   let f := i.frame
   ∃ o, ServiceReplay.driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
-    ((o.exit.success = r.success ∧ PredictedExit j r o) ∨
+    ((o.exit.success = r.success ∧ PredictedExit encode f.owner j r o) ∨
        (o.pending = j ∧ o.exit = .exception ∧ o.gasLeft = 0 ∧
          ∃ held, Remote.Short j f held (fun gas => World.Execution.run j {f with gas}) f.gas) ∨
        (o.pending = j ∧ o.exit = .reverted [] ∧ ∃ held, ChildGap rate j f held o))
@@ -69,7 +69,7 @@ theorem replay (reader : ∀ i, Reader (Q i)) (complete : Coverage.Complete rt r
         (i.credit k).depth + 1 ≤ 1024 → ∀ {r prog hs}, Q i r (strict prog) hs →
           Route rate (i.credit k) i.frame r prog)
     (checked : allGas reader owner k s ds ids i = some r) :
-    ReceiptsAt rate k i r := by
+    ReceiptsAt encode rate k i r := by
   unfold allGas at checked
   obtain ⟨index,_,ans⟩ := Option.bind_eq_some_iff.mp checked
   obtain ⟨d,method,ans⟩ := Option.bind_eq_some_iff.mp ans
@@ -85,11 +85,11 @@ theorem replay (reader : ∀ i, Reader (Q i)) (complete : Coverage.Complete rt r
   change World.Execution.run (i.credit k) i.frame = some o at ran
   refine ⟨o, by simp [ServiceReplay.driveJournal,pay,ran],?_⟩
   rcases classified with expected|⟨rolled,ex,gas⟩|⟨rolled,rev,gap⟩
-  · have wire := predictedExit_of expected (fun h => h.2.1)
+  · have wire := predictedExit_of (encode:=encode) expected (fun h => h.2.1) (fun h => h.2.2.2.2)
     refine .inl ⟨?_,wire⟩
     generalize p.out = r at wire ⊢
     cases r with
-    | done => rw [show o.exit = .returned _ from wire];rfl
+    | done => rw [show o.exit = .returned _ from wire.1];rfl
     | denied => rw [show o.exit = .reverted _ from wire.2];rfl
   · rcases receipt.exception ran ex with ⟨held,ro⟩|low
     · exact Bool.false_ne_true ((write held).symm.trans ro) |>.elim

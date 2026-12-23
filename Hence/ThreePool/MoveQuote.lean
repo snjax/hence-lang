@@ -32,7 +32,7 @@ theorem after {bs : List MoveEstimate} {token : World.Address} {initial : DSL.St
           (roles dom.live token books who).Ready owner k s.book s.ledger ∧
           ∀ i r, quoteRequest s owner k a bs i = some r →
             ∃ o, ServiceReplay.driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
-              o.exit.success = r.success ∧ PredictedExit (i.credit k) r o := by
+              o.exit.success = r.success ∧ PredictedExit storage i.frame.owner (i.credit k) r o := by
   obtain ⟨dep,trace,last,image,ran,ready,direct,inside,all⟩ := ok.2
   refine ⟨dep,trace,last,image,ran,ready,direct,inside,?_⟩
   intro who admitted xs roots covered

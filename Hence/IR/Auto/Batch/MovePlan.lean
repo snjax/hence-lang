@@ -178,7 +178,7 @@ theorem Declined.send {entry : State} {mode : AbiCall.Ack} {ret d : Nat}
     (ready : Remote.Ready j f true) (pt : Point j f true pc xs ws t p)
     (site : Remote.Token.Site p req mode pc d ret stack scratch) :
     Remote.Reserve.Runs (payment entry p) (writeBill rate mode budget)
-      (Disposition.matchesOutcome entry Q (.denied [])) false := by
+      (Disposition.matchesOutcome f.owner entry Q (.denied [])) false := by
   rw [Remote.Sequence.moveBill.eq entry site,show (⟨req.target,site.bound⟩ : World.Address) = target
     from Fin.ext rule.address]
   intro gas paid
@@ -284,7 +284,7 @@ private theorem atBoundary {edge : Trace} (mem : edge ∈ tr.frontier) : boundar
 
 private theorem finishRuns (ready : Remote.Ready j f true)
     (edge : tr.AtEdge j f Q (.done r) p) :
-    Remote.Reserve.Runs (payment entry p) 104 (Returned Q r) := by
+    Remote.Reserve.Runs (payment entry p) 104 (Returned f.owner Q r) := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
   have valid := atBoundary mem
   have ended : edge = .done ∨ edge = .reply := by
@@ -298,7 +298,7 @@ private theorem finishRuns (ready : Remote.Ready j f true)
     split at model <;> try contradiction
     next room =>
       rw [pt.billDone entry ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.stop ok.2.2.2) room]
-      exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model.2⟩)
+      exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,congrArg Storage.State.current pt.slots,model.2⟩)
   · rcases xs with _|⟨off,_|⟨len,xs⟩⟩ <;> try contradiction
     rcases ws with _|⟨v,ws⟩ <;> try contradiction
     simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
@@ -308,10 +308,10 @@ private theorem finishRuns (ready : Remote.Ready j f true)
     next h =>
       obtain ⟨rfl,rfl,room⟩ := h
       rw [pt.billDone entry ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.word ok.2.2.2) (by simp; omega)]
-      exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model.2⟩)
+      exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,congrArg Storage.State.current pt.slots,model.2⟩)
 
 private theorem rejectRuns (edge : tr.AtEdge j f Q .fail p) :
-    Remote.Reserve.Runs (payment entry p) 104 (Disposition.matchesOutcome entry Q (.denied [])) false := by
+    Remote.Reserve.Runs (payment entry p) 104 (Disposition.matchesOutcome f.owner entry Q (.denied [])) false := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
   have valid := atBoundary mem
   unfold Remote.Sequence.Models at model
@@ -326,7 +326,7 @@ private theorem rejectRuns (edge : tr.AtEdge j f Q .fail p) :
 /-- The reason payload has already been built and paid for by the local
     trace. The REVERT itself uses zero gas and restores the entry journal. -/
 private theorem explainRuns {msg : Reason} (edge : tr.AtEdge j f Q (.reason msg) p) :
-    Remote.Reserve.Runs (payment entry p) 104 (Disposition.matchesOutcome entry Q (.denied msg.encode)) false := by
+    Remote.Reserve.Runs (payment entry p) 104 (Disposition.matchesOutcome f.owner entry Q (.denied msg.encode)) false := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
   have valid := atBoundary mem
   unfold Remote.Sequence.Models at model
@@ -349,7 +349,7 @@ theorem runCalls {rate : Header → Nat} {limit : Nat}
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (model : Remote.Sequence.Models j f Q tr xs t ws prog)
     (pt : Point j f true pc xs ws t p) (plan : CoversBy rate limit methods tr budget) :
-    Remote.Reserve.Runs (payment entry p) budget (Disposition.matchesOutcome entry Q r) r.success := by
+    Remote.Reserve.Runs (payment entry p) budget (Disposition.matchesOutcome f.owner entry Q r) r.success := by
   induction prediction generalizing budget tr pc xs t ws p with
   | done =>
     obtain ⟨n,nval,limit⟩ := plan
@@ -453,7 +453,7 @@ theorem runMoves
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (model : Remote.Sequence.Models j f Q tr xs t ws prog)
     (pt : Point j f true pc xs ws t p) (plan : Covers methods tr budget) :
-    Remote.Reserve.Runs (payment entry p) budget (Disposition.matchesOutcome entry Q r) r.success := by
+    Remote.Reserve.Runs (payment entry p) budget (Disposition.matchesOutcome f.owner entry Q r) r.success := by
   suffices funded : FundedCalls f queryCost Token.MaxGas.reserve r j prog methods from
     runCalls ready funded ok model pt plan
   clear ok model pt plan ready
@@ -484,7 +484,7 @@ theorem moveEstimateRuns
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (model : Remote.Sequence.Models j f Q tr xs t ws prog)
     (pt : Point j f true pc xs ws t p) (computed : moveEstimate methods tr = some budget) :
-    Remote.Reserve.Runs (payment j p) budget (Disposition.matchesOutcome j Q r) r.success := by
+    Remote.Reserve.Runs (payment j p) budget (Disposition.matchesOutcome f.owner j Q r) r.success := by
   exact runMoves ready initial depth sender prediction ok model pt (orderedMoves.sound computed)
 
 end Hence.IR.Auto.Batch.Timed.Calls

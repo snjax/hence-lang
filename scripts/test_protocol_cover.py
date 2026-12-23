@@ -196,6 +196,7 @@ def run(work, out, linked, engine, source, replay, scenarios):
                            "the peer model covers completed calls and may exclude success at the final call")
                 assert premise in group["requires"]
                 assert "revert bytes" in group["result"]
+                assert "every pool storage slot" in group["result"]
         execution = actual["execution"]
         calls = [t["summary"] for t in execution] if engine == "market" else execution["calls"]
         for tx, call in zip(sample, calls, strict=True):

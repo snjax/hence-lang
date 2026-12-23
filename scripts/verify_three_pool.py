@@ -595,8 +595,8 @@ def frame_guarantee(rows, theorem, rule, prediction=None, *, namespace="JournalR
                   "the peer model covers completed calls and may exclude success at the final call"
                   if rule in ("afterPrefix", "NextLeaf") else "each executed coin getter returns the specified word"],
         gas=dict(externalCalls=True, denialExtra=READ_DENIAL_EXTRA if rule in ("NextRead", "NextLeaf") else 0),
-        result="journal receipt with exact return or revert bytes, restoring the credited state "
-               "before settlement on client denial")
+        result="journal receipt with exact return or revert bytes, every pool storage slot matches "
+               "the DSL on success, client denial restores the credited state before settlement")
 
 
 def trace_binding(history, requests=None, *, image=literal):

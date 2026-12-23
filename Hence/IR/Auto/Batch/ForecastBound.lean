@@ -29,7 +29,7 @@ theorem ofRead {tr : Remote.Hint} (effects : TokenPeer.Effects catalog Token.cod
     (funded : ReadFunded c p pre encode d tr.2) (price : readEstimate hs tr.2 = some n) :
     Bound c pre true d hs (frameEstimate p d.header n) := by
   intro j f a ns l pred img native hit allow ready rep peers depth _ sep gas enough
-  obtain ⟨o,run,success,_,_,exit,_,rfl,_⟩ :=
+  obtain ⟨o,run,success,_,_,exit,_,_,rfl,_⟩ :=
     funded img native hit allow ready rep peers depth effects
       (pred.proof _ (includes sep)) price gas enough
   exact ⟨o,run,success,exit⟩
@@ -38,7 +38,7 @@ theorem ofMove {tr : Remote.Sequence.Trace}
     (funded : MoveFunded c p pre encode d tr) (price : moveEstimate hs tr = some n) :
     Bound c pre false d hs (frameEstimate p d.header n) := by
   intro j f a ns l pred img native hit allow ready rep peers depth nz sep gas enough
-  obtain ⟨o,run,success,_,_,exit,_,rfl,_⟩ :=
+  obtain ⟨o,run,success,_,_,exit,_,_,rfl,_⟩ :=
     funded img native hit allow ready rep peers depth nz
       (pred.proof _ (includes sep)) price gas enough
   exact ⟨o,run,success,exit⟩

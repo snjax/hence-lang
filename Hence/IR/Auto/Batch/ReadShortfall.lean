@@ -66,7 +66,7 @@ inductive Route (rate : Header → Nat) (j : State) (f : World.Frame) : Disposit
 
 def Classified (rate : Header → Nat) (j : State) (f : World.Frame) (held : Bool) (Q : Remote.Postcondition σ)
     (r : Disposition σ) (o : Outcome) :=
-  Disposition.matchesOutcome j Q r o ∨
+  Disposition.matchesOutcome f.owner j Q r o ∨
     (o.pending = j ∧ o.exit = .exception ∧ o.gasLeft = 0) ∨
     (o.pending = j ∧ o.exit = .reverted [] ∧ ChildGap rate j f held o)
 
@@ -80,7 +80,8 @@ theorem Route.complete {rate : Header → Nat} (h : Route rate j f r prog) (dept
   | done =>
     cases actual with
     | exhausted => exact ⟨_,rfl,.inr (.inl ⟨rfl,rfl,rfl⟩)⟩
-    | returned _ _ h => exact ⟨_,rfl,.inl ⟨_,_,rfl,h⟩⟩
+    | returned _ state h =>
+      exact ⟨_,rfl,.inl ⟨_,_,rfl,by simp [state,patch],h⟩⟩
   | fail =>
     cases actual with
     | exhausted => exact ⟨_,rfl,.inr (.inl ⟨rfl,rfl,rfl⟩)⟩

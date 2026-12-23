@@ -22,7 +22,7 @@ def targetShares (token : World.Address) (ledger : DSL.State) (valid : DSL.Curve
 
 def Budgets (rate : DSL.Fixed.Header → Nat) (k : World.Execution.State)
     (target : ServiceReplay.Request → Option (Disposition Pool)) :=
-  ∀ i r, target i = some r → ReceiptsAt rate k i r
+  ∀ i r, target i = some r → ReceiptsAt storage rate k i r
 
 theorem eligible :
     remoteRows.all (Coverage.remoteEligible groups) = true ∧

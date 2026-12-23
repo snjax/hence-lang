@@ -44,7 +44,7 @@ theorem MoveEstimate.runs {d : Endpoint σ} {b : MoveEstimate}
     (sender : f.owner.val ≠ 0)
     (prediction : PredictedMoves peers keys f.owner r book (Remote.program d a j f) methods) :
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) b.frame
-      (Disposition.matchesOutcome j (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) r.success := by
+      (Disposition.matchesOutcome f.owner j (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) r.success := by
   obtain ⟨tr,funded,eq⟩ := certificate
   simp only [priceMove,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at eq
   obtain ⟨n,ok,rfl⟩ := eq

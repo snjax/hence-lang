@@ -68,8 +68,10 @@ variable {σ : Type} {j : State} {f : World.Frame} {held : Bool}
   {budget : Nat} {hs methods : List Header} {book : Books} {peers : Peers} {keys : Keys}
   {req : Request} {n : Nat}
 
-def Returned (Q : Remote.Postcondition σ) (r : DSL.Fixed.Result σ) (o : Outcome) :=
-  ∃ t raw, o.exit = .returned raw ∧ Q r t raw
+/-- The postcondition refers to the local slots in the actual EVM outcome.
+Releasing a transient lock preserves the full persistent projection. -/
+def Returned (owner : World.Address) (Q : Remote.Postcondition σ) (r : DSL.Fixed.Result σ) (o : Outcome) :=
+  ∃ t raw, o.exit = .returned raw ∧ o.pending.ledger.state.current owner = t.current ∧ Q r t raw
 
 /-- A terminal of the client DSL. A denial rolls back to the original entry,
     even when intermediate token calls have updated a different state. -/
@@ -83,8 +85,8 @@ def Disposition.success : Disposition σ → Bool
   | .done _ => true
   | .denied _ => false
 
-def Disposition.matchesOutcome (j : State) (Q : Remote.Postcondition σ) : Disposition σ → Outcome → Prop
-  | .done r => Returned Q r
+def Disposition.matchesOutcome (owner : World.Address) (j : State) (Q : Remote.Postcondition σ) : Disposition σ → Outcome → Prop
+  | .done r => Returned owner Q r
   | .denied raw => fun o => o.pending = j ∧ o.exit = .reverted raw
 
 /-- Extra gas on fixed read schedules only. A variable move schedule
@@ -119,7 +121,7 @@ private theorem memberOfBoundary {edge : Trace} (mem : edge ∈ tr.frontier)
 
 private theorem lastRuns (ready : Remote.Ready j f held)
     (edge : tr.AtEdge j f held Q (.done r) p) (fee : commonPlan (boundaries tr) terminal = some budget) :
-    Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
+    Remote.Reserve.Runs (payment j p) budget (Returned f.owner Q r) := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
   have mem := memberOfBoundary mem model (fun h => nomatch h)
   unfold Remote.Models at model
@@ -136,7 +138,7 @@ private theorem lastRuns (ready : Remote.Ready j f held)
       next h =>
         obtain ⟨rfl,rfl,rfl⟩ := h
         exact fun gas _ => ⟨_,halt (halt_pure ((pt.fund gas).replyStep ok) (Nat.zero_le _)) j,
-          rfl,t,_,rfl,model⟩
+          rfl,t,_,rfl,congrArg Storage.State.current pt.slots,model⟩
   · next eq =>
       cases Option.some.inj fee
       simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
@@ -145,7 +147,7 @@ private theorem lastRuns (ready : Remote.Ready j f held)
       next h =>
         obtain ⟨rfl,room⟩ := h
         rw [pt.billDone j ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.stop ok.2.2.2) room]
-        exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model⟩)
+        exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,congrArg Storage.State.current pt.slots,model⟩)
 
 /-- The peer adapter must derive the actual EVM return bytes and remaining
 gas at every admissible checkpoint, for every budget above its tariff. -/
@@ -204,7 +206,7 @@ theorem Declined.read {entry : State} {ret : StaticRead.Resume} {stack : List Na
     (rule : Declined j f req target) (minimum : 2048 ≤ rate)
     (pt : Point j f held pc xs ws t p) (point : Remote.Checkpoint j f held p target req ret stack) :
     Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 rate rate ret.cost budget)
-      (Disposition.matchesOutcome entry Q (.denied [])) false := by
+      (Disposition.matchesOutcome f.owner entry Q (.denied [])) false := by
   rw [point.bill entry]
   intro gas paid
   let q := Remote.fund p gas
@@ -288,8 +290,8 @@ theorem atReadBy {out : Disposition σ} {resume : Prop} {rate : Header → Nat} 
     (small : ret.fits (32 * (Remote.encoded req ++ scratch).length)) (room : xs.length ≤ 1017)
     (next : resume → n < 2^256 → ∀ warm q,
       Point j f held ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} q →
-      Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Disposition.matchesOutcome entry Q out) out.success) :
-    Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 (rate req.method) (rate req.method) ret.cost budget) (Disposition.matchesOutcome entry Q out) out.success := by
+      Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Disposition.matchesOutcome f.owner entry Q out) out.success) :
+    Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 (rate req.method) (rate req.method) ret.cost budget) (Disposition.matchesOutcome f.owner entry Q out) out.success := by
   have eq : target = ⟨req.target,abi.2.2.2⟩ := Fin.ext address.symm
   obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
   have point : Remote.Checkpoint j f held p target req ret xs := by
@@ -313,7 +315,7 @@ theorem atReadBy {out : Disposition σ} {resume : Prop} {rate : Header → Nat} 
     rw [word] at newPt newStage
     rw [point.bill entry, ans.bill]
     let q := Remote.resumed (Remote.fund p gas) target req ret xs a
-    have tailRun : Remote.Reserve.Runs (payment entry q) budget (Disposition.matchesOutcome entry Q out) out.success := by
+    have tailRun : Remote.Reserve.Runs (payment entry q) budget (Disposition.matchesOutcome f.owner entry Q out) out.success := by
       unfold q Remote.resumed
       rw [word]
       exact next trivial fits warm _ newPt newStage
@@ -332,8 +334,8 @@ theorem atRead {entry : State} {ret : StaticRead.Resume} {d : Nat}
     (small : ret.fits (32 * (Remote.encoded req ++ scratch).length)) (room : xs.length ≤ 1017)
     (next : n < 2^256 → ∀ warm q,
       Point j f held ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} q →
-      Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Returned Q r)) :
-    Remote.Reserve.Runs (payment entry p) (queryBudget req.method ret budget) (Returned Q r) := by
+      Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Returned f.owner Q r)) :
+    Remote.Reserve.Runs (payment entry p) (queryBudget req.method ret budget) (Returned f.owner Q r) := by
   exact atReadBy (rate:=queryCost) (out:=.done r) (Q:=Q) ready address
     (.word (tokenRule effects initial depth listed member seen read)) pt stage abi ok small room (fun _ => next)
 
@@ -343,7 +345,7 @@ theorem atRead {entry : State} {ret : StaticRead.Resume} {d : Nat}
 theorem deniedRuns {entry : State}
     (pt : Point j f held pc xs ws t p)
     (op : Gate.Deny (j.ledger.code f.codeAt) pc) (room : xs.length ≤ 1022) :
-    Remote.Reserve.Runs (payment entry p) 5 (Disposition.matchesOutcome entry Q (.denied [])) false := by
+    Remote.Reserve.Runs (payment entry p) 5 (Disposition.matchesOutcome f.owner entry Q (.denied [])) false := by
   rw [pt.billRevert entry op room]
   intro gas enough
   exact ⟨_,ite_eq_right (Nat.not_lt.mpr enough),rfl,rfl,rfl⟩
@@ -361,7 +363,7 @@ private theorem readBoundary {edge : Trace} (mem : edge ∈ tr.frontier) : isRea
     | rcases mem with rfl|mem <;> first | trivial | apply_assumption; exact mem
 
 private theorem lastDenied (edge : tr.AtEdge j f held Q .fail p) :
-    Remote.Reserve.Runs (payment j p) 5 (Disposition.matchesOutcome j Q (.denied [])) false := by
+    Remote.Reserve.Runs (payment j p) 5 (Disposition.matchesOutcome f.owner j Q (.denied [])) false := by
   obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
   have denied : edge = .revert := by
     have valid := readBoundary mem
@@ -395,7 +397,7 @@ theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
     (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
     (plan : readPlanWith (beforeRead rate) methods tr = some steps) :
     Remote.Reserve.Runs (payment j p) (steps.foldr (beforeRead rate) 0 + r.padding)
-      (Disposition.matchesOutcome j Q r) r.success := by
+      (Disposition.matchesOutcome f.owner j Q r) r.success := by
   induction prediction generalizing steps tr pc xs t ws p with
   | done =>
     simp only [readPlanWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
@@ -454,7 +456,7 @@ theorem priceScheduleRuns {rate : Header → Nat}
     (model : Remote.Models j f held Q tr xs t ws prog)
     (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
     (computed : priceSchedule rate methods tr = some budget) :
-    Remote.Reserve.Runs (payment j p) (budget + r.padding) (Disposition.matchesOutcome j Q r) r.success := by
+    Remote.Reserve.Runs (payment j p) (budget + r.padding) (Disposition.matchesOutcome f.owner j Q r) r.success := by
   obtain ⟨steps,plan,rfl⟩ := Option.map_eq_some_iff.mp computed
   exact runPricedPlan ready prediction ok model pt stage plan
 
@@ -469,7 +471,7 @@ theorem readEstimateRuns
     (model : Remote.Models j f held Q tr xs t ws prog)
     (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
     (computed : readEstimate methods tr = some budget) :
-    Remote.Reserve.Runs (payment j p) (budget + r.padding) (Disposition.matchesOutcome j Q r) r.success := by
+    Remote.Reserve.Runs (payment j p) (budget + r.padding) (Disposition.matchesOutcome f.owner j Q r) r.success := by
   obtain ⟨steps,plan,h⟩ := Option.bind_eq_some_iff.mp computed
   unfold estimate at h
   split at h <;> try contradiction

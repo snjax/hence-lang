@@ -159,7 +159,7 @@ example {σ : Type} {p : Process} {j entry : State} {f : World.Frame} {held : Bo
     (pt : Remote.Point j f held pc xs ws t p)
     (op : Gate.Deny (j.ledger.code f.codeAt) pc) (room : xs.length ≤ 1022) :
     let paid := fun n => Remote.Reserve.Runs (Remote.payment entry p) n
-      (Calls.Disposition.matchesOutcome entry Q (.denied [])) false
+      (Calls.Disposition.matchesOutcome f.owner entry Q (.denied [])) false
     paid 5 ∧ ¬ paid 4 := by
   refine ⟨Calls.deniedRuns pt op room,?_⟩
   dsimp only

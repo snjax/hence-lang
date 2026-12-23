@@ -45,14 +45,14 @@ private theorem group {multi : Bool} {P : Bool → Endpoint σ → MoveEstimate 
         · exact ok.1
         · exact more _ h⟩
 
-theorem estimated (dom : Domain mix) (s : Snapshot mix oracle)
+theorem estimated {encode : σ → List Nat} (dom : Domain mix) (s : Snapshot mix oracle)
     (split : bs = xs ++ ys)
-    (coins : obligations (Moves.Next false mix owner s.book s.ledger k a) single xs)
-    (mixed : obligations (Moves.Next true mix owner s.book s.ledger k a) both ys)
+    (coins : obligations (Moves.Next encode false mix owner s.book s.ledger k a) single xs)
+    (mixed : obligations (Moves.Next encode true mix owner s.book s.ledger k a) both ys)
     (checked : estimate dom s owner k a single both bs i = some r) :
     ∃ o, ServiceReplay.driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
-      o.exit.success = r.success ∧ PredictedExit (i.credit k) r o := by
-  let P := fun m => Moves.Next m mix owner s.book s.ledger k a
+      o.exit.success = r.success ∧ PredictedExit encode i.frame.owner (i.credit k) r o := by
+  let P := fun m => Moves.Next encode m mix owner s.book s.ledger k a
   obtain ⟨len,left⟩ := group (P:=P) coins
   have right := (group (P:=P) mixed).2
   unfold estimate at checked

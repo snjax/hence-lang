@@ -21,12 +21,12 @@ def estimate (reader : ∀ i, Reader (Q i)) (owner : World.Address) (k : State) 
   NextResolved.check owner k d (fun out => b.frame + out.padding) i
     (request (reader i) k s d b i)
 
-theorem estimated (reader : ∀ i, Reader (Q i))
-    (rows : obligations (fun d b => NextFrame owner k d b fun j out =>
+theorem estimated {encode : σ → List Nat} (reader : ∀ i, Reader (Q i))
+    (rows : obligations (fun d b => NextFrame encode owner k d b fun j out =>
       Q j out (Remote.program d s (j.credit k) j.frame) b.methods) ds bs)
     (checked : estimate reader owner k s ds bs i = some r) :
     ∃ o, ServiceReplay.driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
-      o.exit.success = r.success ∧ PredictedExit (i.credit k) r o := by
+      o.exit.success = r.success ∧ PredictedExit encode i.frame.owner (i.credit k) r o := by
   unfold estimate at checked
   obtain ⟨index,_,ans⟩ := Option.bind_eq_some_iff.mp checked
   obtain ⟨d,method,ans⟩ := Option.bind_eq_some_iff.mp ans

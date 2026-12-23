@@ -163,10 +163,10 @@ def request (dom : Domain mix) (multi : Bool) (s : Snapshot mix oracle) (k : Sta
 
 /-- A successful forecast discharges the entire logical path premise of
 a funded journal request. The remaining checks are on its envelope. -/
-theorem certified {k : State} {a : σ} {d : Endpoint σ} {b : MoveEstimate}
+theorem certified {encode : σ → List Nat} {k : State} {a : σ} {d : Endpoint σ} {b : MoveEstimate}
     (dom : Domain mix) (s : Snapshot mix oracle)
-    (ok : Moves.Next multi mix owner s.book s.ledger k a d b) :
-    NextResolved owner k d (fun _ => b.frame) fun i r =>
+    (ok : Moves.Next encode multi mix owner s.book s.ledger k a d b) :
+    NextResolved encode owner k d (fun _ => b.frame) fun i r =>
       (request dom multi s k a d i).map Prediction.out = some r := by
   intro i r direct opened paid mutable hit full gas h
   obtain ⟨p,_,rfl⟩ := Option.map_eq_some_iff.mp h

@@ -36,7 +36,7 @@ def Receipts (k : World.Execution.State)
     (quote : ServiceReplay.Request → Option (Disposition Pool)) :=
   ∀ i r, quote i = some r →
     ∃ o, ServiceReplay.driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
-      o.exit.success = r.success ∧ PredictedExit (i.credit k) r o
+      o.exit.success = r.success ∧ PredictedExit storage i.frame.owner (i.credit k) r o
 
 variable {bs : List ReadEstimate} {token : World.Address} {initial : DSL.State}
     {peers : Images} {txs : List Transaction} {roots : List Root}

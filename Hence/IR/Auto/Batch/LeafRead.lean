@@ -207,7 +207,7 @@ theorem ReadPeer.runs (peer : ReadPeer Scope) {pre : σ → Storage.State → Pr
     (depth : j.depth + 1 ≤ 1024)
     (prediction : peer.Predict j f r (Remote.program d a j f) b.methods) :
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (b.frame + r.padding)
-      (Disposition.matchesOutcome j (Remote.Agrees encode d.header (project j f.owner)) r) r.success := by
+      (Disposition.matchesOutcome f.owner j (Remote.Agrees encode d.header (project j f.owner)) r) r.success := by
   simp only [priceReadWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at computed
   obtain ⟨_,_,_,_,_,_,_,actual,rfl⟩ := computed
   exact funded img native hit allow ready rep (prediction.funded depth) actual

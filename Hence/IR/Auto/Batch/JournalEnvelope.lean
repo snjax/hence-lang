@@ -26,11 +26,11 @@ def check (owner : Address) (k : State) (d : DSL.Fixed.Endpoint σ)
     (limit : Disposition σ → Nat) (i : Request) (p : Option (Disposition σ)) :=
   p.filter fun r => decide (envelope owner k d i (limit r))
 
-theorem replay {forecast : Request → Option (Disposition σ)}
-    (ok : NextResolved owner k d limit fun i r => forecast i = some r)
+theorem replay {encode : σ → List Nat} {forecast : Request → Option (Disposition σ)}
+    (ok : NextResolved encode owner k d limit fun i r => forecast i = some r)
     (checked : check owner k d limit i (forecast i) = some r) :
     ∃ o, driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
-      o.exit.success = r.success ∧ PredictedExit (i.credit k) r o := by
+      o.exit.success = r.success ∧ PredictedExit encode i.frame.owner (i.credit k) r o := by
   obtain ⟨h,test⟩ := Option.filter_eq_some_iff.mp checked
   obtain ⟨direct,opened,paid,mutable,hit,full,gas⟩ := of_decide_eq_true test
   exact ok i r direct opened paid mutable hit full gas h
