@@ -1,0 +1,18 @@
+contract Rebate {
+  state gross, fee, rebate: UInt
+  invariant gross <= 50000
+  invariant fee * 11 <= gross
+  invariant gross < (fee + 1) * 11
+  invariant rebate * 3 <= fee
+  invariant fee < (rebate + 1) * 3
+
+  external collect(amount: UInt) {
+    require amount <= 50000 - gross
+    gross += amount
+    rebate = ?
+    fee = ?
+  }
+
+  external view earned() = rebate
+  external view charge() = fee
+}

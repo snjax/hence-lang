@@ -41,12 +41,30 @@ Think of the updates as constraints on one transition. The compiler chooses the 
 
 For `= ?`, write enough constraints to determine a single result. In [Allocation](../examples/auto/Allocation.hence), `free + reserved + fees == 10000` determines the missing value. If you replace `==` with `<=`, the first call to `allocate(0, 1)` leaves `free = 9999` and `reserved = 0`. Both `fees = 0` and `fees = 1` now satisfy the invariant. The Auto verifier rejects a package that picks either answer.
 
-To reproduce this case, edit a copy of `Allocation.hence` as above and run `hence explain Allocation.hence`. The diagnostic includes the call and the two values.
+To reproduce the ambiguous case, edit a copy of `Allocation.hence` as above and run `hence explain Allocation.hence`. The diagnostic includes the call and the two values.
 
 ```text
 Ambiguous specification. Lean confirmed two valid states after allocate(0, 1) as the first call by the deployer (0x10000).
   fees = 0 or fees = 1
 ```
+
+One rounded result can determine another in the same transition. In [Rebate](../examples/auto/affine/Rebate.hence), the fee is one eleventh of the gross amount, rounded down. The rebate is one third of that fee, also rounded down. The order of the two `?` lines has no effect.
+
+```hence
+invariant fee * 11 <= gross
+invariant gross < (fee + 1) * 11
+invariant rebate * 3 <= fee
+invariant fee < (rebate + 1) * 3
+
+external collect(amount: UInt) {
+  require amount <= 50000 - gross
+  gross += amount
+  rebate = ?
+  fee = ?
+}
+```
+
+At a gross amount of 32 the fee is 2 and the rebate is 0. One more unit raises them to 3 and 1. For these positive constant divisors Auto can reconstruct both fields from `gross` alone. The compiler combines the two divisions when their product fits one word. For larger products it keeps both divisions. The verifier checks the original bounds and uniqueness on every successful transition.
 
 A different mistake can leave no solution. In [Sharing](../examples/auto/affine/Sharing.hence), remove the guard that requires a multiple of three. The first call to `distribute(1)` passes the remaining guards. It sets `received` to one, while the invariant requires `fee * 3 == received`. No unsigned integer fee works.
 

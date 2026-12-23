@@ -194,9 +194,15 @@ invariant tranches * width <= issued
 invariant issued < (tranches + 1) * width
 ```
 
-In all these cases, it is enough to store one meter. The number of complete groups is calculated when reading. For a fixed placement, the same restrictions set the values to be written down. The generator recognizes linear equalitys with constant coefficients, the remainder with the unit coefficient and the opposite boundaries of one linear form. For an ambiguous remainder, such as `loose <= size`, these rules do not select one of several values. A too narrow range may give a candidate, but checking all transitions to Lean will reject him.
+One stored counter suffices for these examples. The getter computes a quotient or remainder when needed. With a fixed layout the same constraints determine the stored fields. A loose bound such as `loose <= size` can allow two answers. A tighter bound can leave some inputs without an answer. The verifier checks uniqueness and existence separately.
 
-`python3 scripts/test_affine_ranges.py --linked --gas` checks for both placements in all three examples, divisor swaps in bytecode and DSL edits, including rounding up and replacing `received += count` accumulation with `received = count` assignment. On Anvil, the test checks the results of calls and the values of physical slots after each transaction.
+Run `python3 scripts/test_affine_ranges.py --linked --gas` to compare both layouts, test changes to rounding and updates, and check that Lean rejects a modified divisor. Anvil checks return values and physical storage after each transaction.
+
+### Rounding a rounded value
+
+[Rebate](affine/Rebate.hence) uses four bounds to determine two results. For every 11 gross units the protocol charges one fee unit. For every three fee units it credits one rebate unit. Both amounts depend on the new gross total, so splitting a deposit does not change the rebate. The first rebate appears at 33 units.
+
+Run `python3 scripts/test_affine_chain.py --linked --gas` with the pinned Anvil. On the 27-call Rebate workload, storing only `gross` used 89 runtime bytes, 72,477 deployment gas and 664,360 call gas. Storing all three fields used 102 bytes, 75,291 deployment gas and 751,893 call gas. Each getter costs seven more gas in the compact layout. The test also covers a third rounding step, a different ordering and a combined divisor of 2²⁵⁶.
 
 ### Variable divider rounding
 

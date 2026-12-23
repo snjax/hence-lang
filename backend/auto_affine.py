@@ -150,12 +150,23 @@ def bounds(invariants, writes):
 
 def paired(limits, keys):
     """d*q <= F and F <= d*q+k, with 0 <= k < d, determine q
-    whenever F mentions no other target. Look up the opposite plane
-    directly rather than comparing all pairs of constraints."""
+    whenever F mentions no other target. Use these known quotients
+    to resolve chains of dependent fields in the same transition."""
+    floors = {}
+    edges = {}
     for plane, offset in limits.items():
         # Hash order must never influence generated arithmetic or bytecode.
         row = dict(sorted(plane))
         unknown = keys.intersection(row)
+        if len(row) == len(unknown) == 2 and not offset:
+            # d*dst <= src < d*(dst+1). Neither field is an entry read.
+            src, dst = sorted(row, key=row.get)
+            d = row[dst]
+            if row[src] == -1 and 1 < d <= MAX:
+                opposite = frozenset(((src, 1), (dst, -d)))
+                if limits.get(opposite) == 1 - d:
+                    edges.setdefault(src, []).append((dst, d))
+            continue
         if len(unknown) != 1:
             continue
         q, = unknown
@@ -171,7 +182,27 @@ def paired(limits, keys):
             yield row
         else:
             numerator = render({k: -n for k, n in row.items() if k != q})
+            floors.setdefault(q, (numerator, d))
             yield {q: 1, ("div", numerator, ("lit", d)): -1}
+
+    # floor(floor(n/a)/b) = floor(n/(a*b)) for positive integer widths.
+    # Only start at independently determined fields. Each new pivot has
+    # physical inputs only, so projection needs no recursive decoder.
+    pending = list(floors)
+    while pending:
+        src = pending.pop()
+        numerator, width = floors[src]
+        for dst, d in edges.get(src, ()):
+            if dst in floors:
+                continue
+            # A combined denominator may exceed the width of a PUSH32.
+            if width * d > MAX:
+                term, factor = ("div", numerator, ("lit", width)), d
+            else:
+                term, factor = numerator, width * d
+            floors[dst] = term, factor
+            pending.append(dst)
+            yield {dst: 1, ("div", term, ("lit", factor)): -1}
 
 
 def complete(rows, targets, invariants, writes=None):
