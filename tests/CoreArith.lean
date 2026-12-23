@@ -335,6 +335,16 @@ example (i : Nat) (r : Nat → Nat) (_ : i ≤ 1) (_ : r 0 ≤ 10^30) (_ : r 1 �
 #guard_msgs (error, substring := true) in
 example (i : Nat) (r : Nat → Nat) (_ : r 0 = 0) (_ : i ≤ 1) (_ : r i ≤ 1) : r i = 0 := by core_arith
 
+/-! ### Large offsets -/
+
+example (t d : Nat) (_ : t < 2^64) (_ : d ≤ 5184000) : (t + 5184000 - d) % 2^256 + d = t + 5184000 := by core_arith
+example (t s : Nat) (_ : t + 86400 ≤ s + 5184000) : t ≤ s + 5097600 := by core_arith
+example (t s : Nat) (_ : t + 5184000 ≤ s + 86400) (_ : s < 6000000) : t < 902400 := by core_arith
+example (s : Nat) (_ : 5184000 < s + 86400) : 5097600 < s := by core_arith
+/-- error: core_arith: the condition is false for t = -/
+#guard_msgs (error, substring := true) in
+example (t : Nat) (_ : t < 2^256) : t + 5184000 < 2^256 := by core_arith
+
 /-! ### Problems that `omega` does not finish -/
 
 open Lean Meta in
