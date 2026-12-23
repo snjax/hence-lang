@@ -48,18 +48,18 @@ def Condition (P : Package) (w : Way) (l : Leaf) : Basis → Prop
   | .table L => match l.owed with
   | some .window => match w with
     | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-        l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → L.Later P σ s → l.Offers P m (least m) L.writes σ s
+        l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Offers P m (least m) L.writes σ s
     | .receive m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-        l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → L.Later P σ s → l.Offers P m 0 L.writes σ s
+        l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Offers P m 0 L.writes σ s
     | _ => False
   | some g => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → g.holds σ
+      l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → g.holds σ
   | none => match w with
   | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → L.Later P σ s → l.Heeds P m (least m) σ s →
+      l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Heeds P m (least m) σ s →
         l.Asks P m (least m) L.writes σ s
   | .receive m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → L.Later P σ s → l.Heeds P m 0 σ s →
+      l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → L.Later P σ s → l.Heeds P m 0 σ s →
         l.Asks P m 0 L.writes σ s
   | _ => l.kind = .reverted ∧ l.data = []
 
@@ -179,7 +179,7 @@ open Exec in
 /-- The computed part of a contract that calls nobody. -/
 def Package.check (P : Package) (fuel : Nat) (parts : List Part) : Bool :=
   P.covers (Code.ofBytes P.runtime) fuel parts && decide (P.runtime.length < modulus) &&
-  P.guard.isNone && parts.all (·.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone)
+  P.guard.isNone && P.limits.isEmpty && parts.all (·.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone)
 
 open Exec in
 theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
@@ -187,7 +187,7 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
     (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) : P.Runtime := by
   simp only [check,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,
     List.isEmpty_iff] at ok
-  obtain ⟨⟨⟨ok,size⟩,free⟩,simple⟩ := ok
+  obtain ⟨⟨⟨⟨ok,size⟩,free⟩,any⟩,simple⟩ := ok
   refine ⟨size,fun w mem => ?_⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
   have simple := simple part (List.of_mem_zip my).2
@@ -204,6 +204,6 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
       rw [ends] at this
       unfold Leaf.plain at plain
       simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
-      intro H; exact Leaf.Fine.good this free alone plain.1.1
+      intro H; exact Leaf.Fine.good this free any alone plain.1.1
 
 end Hence.Core

@@ -487,11 +487,21 @@ private def Form.add (f : Form) (c : Int) (g : Form) : Form :=
     if n = 0 then m.erase t else m.insert t n
   {coeffs, const := f.const + c*g.const}
 
-/-- Collects the equations `f = 0` and the inequalities `0 ≤ f` that `omega` sees in a proposition. -/
+/-- One case of a proposition or of a term: comparisons, each with whether it is negated, equations and bounds. -/
+private structure Case where
+  props : List (Expr × Bool) := []
+  equations : List Form := []
+  bounds : List Form := []
+
+/-- Collects the equations `f = 0` and the inequalities `0 ≤ f` that `omega` sees in a proposition,
+and the choices between cases that it leaves for later. -/
 private structure System where
   equations : Array Form := #[]
   bounds : Array Form := #[]
   seen : ExprSet := {}
+  splits : List (List Case) := []
+
+private def Form.atom (e : Expr) : Form := {coeffs := ({} : ExprMap Int).insert e 1}
 
 private partial def Form.of (e : Expr) : StateM System Form := do
   if let some n := lit? e then return {const := n}
@@ -513,44 +523,113 @@ private partial def Form.of (e : Expr) : StateM System Form := do
     if let some K := lit? k then if K > 0 then return (← quotient V k K).1
   if let some (V,k) := bin? e ``HMod.hMod then
     if let some K := lit? k then if K > 0 then return (← quotient V k K).2
-  return {coeffs := ({} : ExprMap Int).insert e 1}
+  -- a difference and a conditional have a value in each of two cases
+  if let some (a,b) := bin? e ``HSub.hSub then
+    unless (← get).seen.contains e do
+      modify fun s => {s with seen := s.seen.insert e}
+      let gap := (← Form.of a).add (-1) (← Form.of b)
+      let split : List Case := [{equations := [(Form.atom e).add (-1) gap], bounds := [gap]},
+        {equations := [Form.atom e], bounds := [({const := -1} : Form).add (-1) gap]}]
+      modify fun s => {s with splits := s.splits ++ [split]}
+  if let .app (.app (.app (.app (.app (.const ``ite _) _) c) _) a) b := e then
+    unless (← get).seen.contains e do
+      modify fun s => {s with seen := s.seen.insert e}
+      let (x,y) := (← Form.of a,← Form.of b)
+      let split : List Case := [{props := [(c,false)], equations := [(Form.atom e).add (-1) x]},
+        {props := [(c,true)], equations := [(Form.atom e).add (-1) y]}]
+      modify fun s => {s with splits := s.splits ++ [split]}
+  return Form.atom e
 
-private def System.fact (p : Expr) : StateM System Unit := do
+private partial def System.fact (p : Expr) (neg := false) : StateM System Unit := do
   let less (a b : Expr) (gap : Int) : StateM System Unit := do
     let f := ((← Form.of b).add (-1) (← Form.of a)).add 1 {const := -gap}
     modify fun s => {s with bounds := s.bounds.push f}
-  if let some (a,b) := rel? p ``LE.le then less a b 0
-  else if let some (a,b) := rel? p ``LT.lt then less a b 1
+  let split (cases : List (List (Expr × Bool))) : StateM System Unit :=
+    modify fun s => {s with splits := s.splits ++ [cases.map ({props := ·})]}
+  if let some (a,b) := rel? p ``LE.le then if neg then less b a 1 else less a b 0
+  else if let some (a,b) := rel? p ``LT.lt then if neg then less b a 0 else less a b 1
   else if let some (a,b) := eq? p then
-    let f := (← Form.of a).add (-1) (← Form.of b)
-    modify fun s => {s with equations := s.equations.push f}
+    if neg then split [[(mkNatLT a b,false)],[(mkNatLT b a,false)]]
+    else
+      let f := (← Form.of a).add (-1) (← Form.of b)
+      modify fun s => {s with equations := s.equations.push f}
+  else match p with
+    | .app (.const ``Not _) a => System.fact a !neg
+    | .app (.app (.const ``And _) a) b =>
+      if neg then split [[(a,true)],[(b,true)]] else System.fact a; System.fact b
+    | .app (.app (.const ``Or _) a) b =>
+      if neg then System.fact a true; System.fact b true else split [[(a,false)],[(b,false)]]
+    | .app (.app (.const ``Iff _) a) b => split [[(a,false),(b,neg)],[(a,true),(b,!neg)]]
+    | .forallE _ a b _ => unless b.hasLooseBVars do
+      if neg then System.fact a; System.fact b true else split [[(a,true)],[(b,false)]]
+    | _ => pure ()
 
-/-- Whether an equation between unknowns with long coefficients is left once those with a unit
-coefficient are used up. For such an equation `omega` puts all unknowns into a new one, again and
-again, and Lean compares the nested terms without counting the work. -/
-private def System.hard (s : System) : Bool := Id.run do
+/-- Whether `omega` needs many rounds for the equations. If no unknown has a unit coefficient, it
+takes the least one and puts all unknowns into a new one, which divides the other coefficients by
+about as much. So `3*x = 2^256*q` takes 128 rounds. The terms of the new unknowns are nested, and
+Lean compares them without counting the work. No answer is a contradiction. -/
+private def System.hard? (s : System) : Option Bool := Id.run do
+  let content (f : Form) : Nat := f.coeffs.fold (fun g _ k => Nat.gcd g k.natAbs) 0
   let shrink (f : Form) (round : Int → Nat → Int) : Form :=
-    let g := f.coeffs.fold (fun g _ k => Nat.gcd g k.natAbs) 0
+    let g := content f
     if g ≤ 1 then f else {coeffs := f.coeffs.map fun _ k => k / g, const := round f.const g}
   let mut eqs := s.equations
   let mut bounds := s.bounds
-  for _ in [0:s.equations.size + s.bounds.size] do
+  let mut rounds := 0
+  for _ in [0:2*(s.equations.size + s.bounds.size) + 16] do
     -- two bounds that meet are an equation
     let tight := bounds.map fun f => shrink f fun c g => c.fdiv g
+    if tight.any fun f => f.coeffs.isEmpty && f.const < 0 then return none
     for i in [0:tight.size] do
       for j in [i+1:tight.size] do
         let f := tight[i]!
-        if f.coeffs.size > 0 && f.const == -tight[j]!.const && (f.add 1 tight[j]!).coeffs.isEmpty then eqs := eqs.push f
+        if f.coeffs.size > 0 && f.coeffs.size = tight[j]!.coeffs.size then
+          let sum := f.add 1 tight[j]!
+          if sum.coeffs.isEmpty then
+            if sum.const < 0 then return none
+            if sum.const = 0 then eqs := eqs.push f
+    if eqs.any fun f => if f.coeffs.isEmpty then f.const != 0 else f.const % content f != 0 then return none
     eqs := (eqs.map fun f => shrink f fun c g => c / g).filter (!·.coeffs.isEmpty)
-    if eqs.isEmpty then return false
+    -- a bound can exclude the value that an equation gives to the same sum
+    for e in eqs do
+      for f in tight do
+        if f.coeffs.size = e.coeffs.size then
+          for sign in [1,-1] do
+            let sum := f.add sign e
+            if sum.coeffs.isEmpty && sum.const < 0 then return none
+    if eqs.isEmpty then return some false
     let unit := eqs.findSome? fun f =>
       f.coeffs.fold (fun r t k => if k.natAbs = 1 then some (f,t,k) else r) none
     let some (f,t,k) := unit
-      | return eqs.any fun f => f.coeffs.fold (fun least _ k => min least k.natAbs) (2^256) > 64
+      | rounds := rounds + 1
+        if rounds > 8 then return some true
+        let least (f : Form) : Nat := f.coeffs.fold (fun n _ k => if n = 0 then k.natAbs else min n k.natAbs) 0
+        let f := eqs.foldl (fun f g => if least g < least f then g else f) eqs[0]!
+        let m := least f + 1
+        let rest := f.coeffs.fold (init := ({const := f.const.bmod m} : Form)) fun r t k => r.add (k.bmod m) (Form.atom t)
+        eqs := eqs.push (rest.add (-m) (Form.atom (.bvar rounds)))
+        continue
     let use (g : Form) : Form := g.add (-(k * g.coeffs.getD t 0)) f
     eqs := eqs.map use
     bounds := bounds.map use
-  return false
+  return some false
+
+/-- Whether `omega` meets such an equation in one of the cases that it distinguishes. The state
+is the number of cases that may still be looked at. -/
+private partial def System.hard (s : System) : StateM Nat Bool := do
+  if (← get) = 0 then return false
+  modify (· - 1)
+  match s.hard? with
+  | none => return false
+  | some true => return true
+  | some false =>
+    let split :: rest := s.splits | return false
+    split.anyM fun c =>
+      let s := {s with
+        splits := rest
+        equations := s.equations ++ c.equations.toArray
+        bounds := s.bounds ++ c.bounds.toArray}
+      ((c.props.forM fun (p,neg) => System.fact p neg).run s).2.hard
 
 /-- Whether `omega` should be tried. Its time grows with the number of cases (differences,
 disjunctions, inequations), and it does not end in practice with two large moduli. -/
@@ -560,7 +639,7 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let links := types.filter fun p => let r := Row.of p; r.coeffs.size + r.mixed.size > 1
   if links.length > 6 then return false
-  if ((goal :: types).forM System.fact |>.run {}).2.hard then return false
+  if ((((types.forM (System.fact ·)) *> System.fact goal true).run {}).2.hard.run 300).1 then return false
   let mut seen : ExprSet := {}
   let mut n := 0
   let mut moduli : List Nat := []

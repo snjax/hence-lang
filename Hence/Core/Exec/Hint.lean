@@ -16,6 +16,9 @@ abbrev M := StateT Env (Except String)
 def site : Json → Except String Site
   | .arr #[.str "stack",i] => return .stack (← i.getNat?)
   | .arr #[.str "memory",i] => return .memory (← i.getNat?)
+  | .arr #[.str "split",.arr #[.str "stack",i]] => return .oldStack (← i.getNat?)
+  | .arr #[.str "split",.arr #[.str "memory",i]] => return .oldMemory (← i.getNat?)
+  | .arr #[.str "split",.arr #[.str "store",i]] => return .oldStore (← i.getNat?)
   | .arr #[.str "arg",i] => return .word (.word .data (4+32*(← i.getNat?)))
   | .arr #[.str "callvalue"] => return .word .value
   | .arr #[.str "caller"] => return .word .caller
@@ -54,7 +57,7 @@ partial def num (j : Json) : M Num := do
   | .arr xs =>
     let some h := xs[0]?.bind (·.getStr?.toOption) | throw s!"no number: {j.compress}"
     let rest := xs.toList.drop 1
-    if ["stack","memory","arg","callvalue","caller","self","timestamp"].contains h then return ← arg (← site j)
+    if ["stack","memory","split","arg","callvalue","caller","self","timestamp"].contains h then return ← arg (← site j)
     if h == "ite" then
       let [c,a,b] := rest | throw "ite"
       let (.rel r x y) ← law c | throw "a choice needs one comparison"
@@ -97,14 +100,23 @@ def options (s : String) : String × List (String × Nat) :=
     | [k,v] => v.toNat?.map ((k,·))
     | _ => none)
 
-/-- The annotated head of one loop. Its price is still to be found. -/
-def head (cut loop : Json) : Except String Cut := do
-  let vars ← (list cut "vars").mapM fun v => return (← v.getObjValAs? String "name",← v.getObjVal? "at")
-  let mut sites ← vars.mapM fun (_,p) => site p
-  for r in list cut "clobbers" do
+/-- Words of memory that change on the way to a cut. -/
+def clobbers (cut : Json) : Except String (List Site) :=
+  return (← (list cut "clobbers").mapM fun r => do
     let .arr #[a,b] := r | throw "clobbers"
     let (a,b) := (← a.getNat?,← b.getNat?)
-    for i in List.range ((b-a+31)/32) do sites := sites ++ [.memory (a+32*i)]
+    return (List.range ((b-a+31)/32)).map fun i => Site.memory (a+32*i)).flatten
+
+/-- The branch whose paths go on as one from the cut, and the gas that they use up to there. -/
+def split (cut : Json) (c : Cut) : Cut :=
+  match cut.getObjValAs? Nat "split", cut.getObjValAs? Nat "arms" with
+  | .ok pc, .ok arms => {c with split := some pc, arms}
+  | _, _ => c
+
+/-- The annotated head of one loop. Without a price in the hints it is still to be found. -/
+def head (cut loop : Json) : Except String Cut := do
+  let vars ← (list cut "vars").mapM fun v => return (← v.getObjValAs? String "name",← v.getObjVal? "at")
+  let sites := (← vars.mapM fun (_,p) => site p) ++ (← clobbers cut)
   let where_ := match loop.getObjVal? "where" with
     | .ok (.obj o) => o.toList
     | _ => []
@@ -166,7 +178,8 @@ def head (cut loop : Json) : Except String Cut := do
       let some n := bound | throw "a loop needs a bound"
       return (own,.num (← num (← loop.getObjVal? "measure")),n)
   let ((law,rank,bound),env) ← main.run {known := vars ++ where_}
-  return {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank, bound, price := 0}
+  return split cut {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank, bound,
+                    price := (loop.getObjValAs? Nat "price").toOption.getD 0}
 
 /-- A join that names what the code has computed. Control never returns to it, so
 it costs nothing and its law is shown once. Later conditions see only the law. -/
@@ -175,18 +188,19 @@ def value (cut : Json) : Except String Cut := do
   let where_ := match cut.getObjVal? "where" with
     | .ok (.obj o) => o.toList
     | _ => []
-  let sites ← vars.mapM fun (_,p) => site p
+  let sites := (← vars.mapM fun (_,p) => site p) ++ (← clobbers cut)
   let main : M Law := (list cut "law").foldlM (init := .yes) fun own i => do
     let l ← law i
     return if own = .yes then l else .and own l
   let (law,env) ← main.run {known := vars ++ where_}
-  return {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank := .num (.lit 0),
-          bound := 0, price := 0}
+  return split cut {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank := .num (.lit 0),
+                    bound := 0, price := 0}
 
 /-- All loops of a hint file. -/
 def cuts (text : String) : Except String (List Cut) := do
   let j ← Json.parse text
-  let joins := (list j "cuts").filter fun c => (c.getObjValAs? String "kind").toOption == some "join" && !(list c "law").isEmpty
+  let joins := (list j "cuts").filter fun c => (c.getObjValAs? String "kind").toOption == some "join" &&
+    (!(list c "law").isEmpty || (c.getObjVal? "arms").toOption.isSome)
   let values ← joins.mapM value
   let loops ← (list j "loops").mapM fun l => do
     let id ← l.getObjValAs? String "cut"

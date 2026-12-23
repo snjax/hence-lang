@@ -110,10 +110,14 @@ theorem guarantee : package.Guarantee init 617 := certificate.guarantee
 /-! ### Created by others -/
 
 /-- CREATE can run this constructor. -/
-theorem isolated : package.Isolated init := Package.Isolated.of_check (n := 20) (by decide)
+example : Exec.isolated (Code.ofBytes init) 20 {} = true := by decide
 
-/-- Reading the clock is not possible under the modelled CREATE. -/
-example : Exec.isolated (Code.ofBytes [0x42,0x5f,0x5f,0xf3]) 20 {} = false := by decide
+/-- Reading the clock is not possible under the modelled CREATE, but in a transaction. -/
+example : Exec.isolated (Code.ofBytes [0x42,0x5f,0x5f,0xf3]) 20 {} = false ∧
+    Exec.alone (Code.ofBytes [0x42,0x5f,0x5f,0xf3]) 20 {} = true := by decide
+
+/-- A constructor that calls is refused by both. -/
+example : Exec.alone (Code.ofBytes [0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5a,0xf1,0x5f,0x5f,0xf3]) 20 {} = false := by decide
 
 def child : Child := ⟨"Closed",package,init,617⟩
 
@@ -123,7 +127,7 @@ theorem system : package.Assurance init 617 [child] :=
   Package.System.assurance
     { main := certificate
       names := rfl
-      each := fun _ m => by rw [List.mem_singleton.mp m]; exact ⟨certificate,isolated⟩
+      each := fun _ m => by rw [List.mem_singleton.mp m]; exact certificate
       endowed := by decide }
 
 /-- One of two branches creates a contract, then both create another one. -/

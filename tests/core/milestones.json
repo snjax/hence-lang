@@ -89,10 +89,11 @@
         "If the second transfer fails, the first one and all storage changes are undone"
       ],
       "missing": {
-        "core-checker": [
-          "Prove the loop that solves for the level (tests/core/small/LevelOfThree)",
-          "Accept --callee and bind its address to its bytes",
-          "Reach a verdict. A trial was stopped after 300 seconds"
+        "core-storage": [
+          "Prove the loop that solves for the level (tests/core/small/LevelOfThree, no answer in 200 seconds)"
+        ],
+        "core-paths": [
+          "Reach a verdict about all paths. A trial was stopped after 900 seconds"
         ]
       },
       "cases": [
@@ -137,11 +138,14 @@
         "The pool and its LP token are deployed and verified together"
       ],
       "missing": {
+        "core-backend": [
+          "Certify String[N] in the constructor, in arguments and in storage of a contract that calls others (CurveLP). Texts in answers are done"
+        ],
         "core-checker": [
-          "Everything that slice needs",
-          "Certify String[N] in the constructor, in arguments and in storage together with calls to other contracts (CurveLP). Texts in answers are done",
-          "Reach a verdict. A trial was stopped after 300 seconds",
-          "Accept --clock and print it in the report, also for histories. ThreePool stores now + 60 days"
+          "Accept --clock and print it in the report. The certificate can already state it. ThreePool stores now + 60 days"
+        ],
+        "core-paths": [
+          "Everything that slice needs, then a first verdict about ThreePool. It needs the package of CurveLP"
         ]
       },
       "cases": [
@@ -266,14 +270,16 @@
       ],
       "missing": {
         "core-backend": [
-          "Give the answer of a call a place at the head of a later loop, or leave it out of the loop's invariant. The hint of getEthToTokenInputPrice names it as v49, and the engine stops with \"no place for v49\" (Exchange)"
+          "Name every word of a loop's invariant at its head. The engine stops with \"no place for v49\" in getEthToTokenInputPrice (Exchange)"
         ],
         "core-checker": [
-          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)",
-          "Accept --callee and bind its address to its bytes",
-          "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)",
-          "Certify create of a verified package (Factory)",
-          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)"
+          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)"
+        ],
+        "core-create": [
+          "Certify the factory together with the exchange that it creates. Small contracts that create others verify (tests/core/small/Maker)"
+        ],
+        "core-storage": [
+          "Report no \"undefined\" for self.balance - paid, since the balance already includes the ether of the call (Exchange). In tests/core/small/Till all paths verify without this, and only the report needs it. Decision of the lead, of core-spec and of core-upgrade: (1) Ctx.Real and Genuine get value <= balance, (2) Open.Entry and Package.Entry get the same for the frame, (3) Open.Frames.calls concludes it for every child frame of the own account, (4) Sound/History proves it for frames of foreign code from the transfer. Then the backend may leave out its test"
         ]
       },
       "cases": [
@@ -376,19 +382,13 @@
     {
       "id": "external",
       "title": "Callees known by ABI, by assumption and by bytecode",
-      "ready": false,
+      "ready": true,
       "shows": [
         "One caller verifies against a callee known only by its ABI, against one with stated behavior and against a verified package",
         "The certificate lists exactly the assumptions it uses, and a verified package adds none",
         "A callee that reverts, returns malformed data or burns the forwarded gas leaves the caller's state unchanged",
         "Control: removing a needed assumption or changing the bytes of the verified callee is rejected"
       ],
-      "missing": {
-        "core-checker": [
-          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop). One condition is open without it",
-          "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop). One condition is open without them"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/external/PriceFeed.hence",
@@ -486,8 +486,11 @@
         "Control: a missing library, a library that always reverts and one with a wrong result are rejected"
       ],
       "missing": {
-        "core-checker": [
-          "Prove the start of the loop for the square root of a sum (tests/core/small/RootOfSums). It is the only open condition of Pot",
+        "core-storage": [
+          "Prove the start of the loop for the square root of a sum (tests/core/small/RootOfSums). It is the only open condition of Pot"
+        ],
+        "core-callee": [
+          "Certify a package with its library. Six conditions of Pot are open: the engine does not know what the library answers",
           "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report"
         ]
       },
@@ -537,9 +540,11 @@
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
       "missing": {
+        "core-upgrade": [
+          "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version. Both versions verify without the migration"
+        ],
         "core-checker": [
-          "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
-          "Leave \"no-solution\" out of the report for spend(uint256). The sum of the points falls, so it stays within the invariants. This was the only superfluous kind when both versions verified"
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Left are \"no-solution\" of spend(uint256) in both versions"
         ],
         "core-backend": [
           "Compile `upgradeable by` and `upgrade from`"
@@ -613,21 +618,13 @@
     {
       "id": "reentrancy",
       "title": "Permitted reentry and no visible intermediate state",
-      "ready": false,
+      "ready": true,
       "shows": [
         "A source names the entries that may run during one of its external calls, and the certificate covers every nested history",
         "Every other entry reverts with kind reentry, also when the call arrives through a third contract",
         "A view called during an external call never returns an intermediate state",
         "Control: an image without the lock, with an early release or with an unprotected view is rejected"
       ],
-      "missing": {
-        "core-checker": [
-          "Certify a call with an open window, for every sequence of permitted entries. In a trial of Lender eleven conditions stay open: three about borrow, eight about the lock"
-        ],
-        "core-release": [
-          "Altered images that remove the lock, release it early or leave a view open, once the hints name its instructions"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/Lender.hence",
@@ -745,12 +742,12 @@
         "core-storage": [
           "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,262 gas in the recorded calls because of it"
         ],
-        "core-backend": [
+        "core-gas": [
           "Keep a field that only the constructor writes in the code. The market reads token and factory from storage, 2,100 gas for each cold read",
           "Derive the width of a field from the invariants, so that fields share a slot. Packing changes no byte of 3pool or the market today",
           "Find why the code of the market is three times as long as Solar's shortest"
         ],
-        "core-checker": [
+        "core-paths": [
           "Verify the market and 3pool. Their packages are measured without a proof so far"
         ]
       },

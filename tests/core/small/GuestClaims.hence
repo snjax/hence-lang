@@ -1,0 +1,22 @@
+// OPEN
+// The method that counts new names is open during a call. The count is bounded by the names in this
+// state too, but the engine knows such bounds only for a contract that rests.
+contract GuestClaims {
+  interface Guest { ring() }
+  endpoint Visitor using Guest
+
+  relation owner(address): address
+  state count: UInt
+
+  external claim(name: address) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    count += 1
+  }
+
+  external ring(visitor: Visitor) {
+    call visitor.ring() during (claim)
+  }
+
+  abi { view ownerOf = owner, claimed = count }
+}

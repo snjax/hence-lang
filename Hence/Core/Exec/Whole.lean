@@ -13,15 +13,15 @@ open EVM World.Execution Sound Exec
 structure _root_.Hence.Core.Child.Holds (C : Child) : Prop where
   runtime : C.package.Checked
   built : C.package.Built C.init C.need
-  isolated : C.package.Isolated C.init
+  alone : C.package.Alone C.init
   affordable : C.package.Affordable C.init C.need
   wire : Abi.static C.package.spec = true
   code : C.package.runtime ≠ []
 
 theorem _root_.Hence.Core.Child.Holds.of {name : String} {P : Package} {init : Bytes} {need n : Nat} (runtime : P.Checked)
-    (built : P.Built init need) (apart : isolated (Code.ofBytes init) n {} = true) (affordable : P.Affordable init need)
+    (built : P.Built init need) (alone : alone (Code.ofBytes init) n {} = true) (affordable : P.Affordable init need)
     (wire : Abi.static P.spec = true) (code : P.runtime.isEmpty = false) : Child.Holds ⟨name,P,init,need⟩ :=
-  ⟨runtime,built,Package.Isolated.of_check apart,affordable,wire,fun e : P.runtime = [] => by simp [e] at code⟩
+  ⟨runtime,built,Package.Alone.of_check alone,affordable,wire,fun e : P.runtime = [] => by simp [e] at code⟩
 
 /-- Computed: whatever a member creates is a member with the same initcode. -/
 def _root_.Hence.Core.Child.raised (C : Child) (cs : List Child) : Bool :=
@@ -31,9 +31,9 @@ def _root_.Hence.Core.Child.raised (C : Child) (cs : List Child) : Bool :=
 def _root_.Hence.Core.Child.backed (C : Child) (cs : List Child) : Bool :=
   C.package.peers.all fun x => cs.any fun D => decide (D.name = x.1) && decide (D.package.spec = x.2)
 
-/-- Computed: a contract with such callees stays inside the modelled instructions, even if it was
-deployed with a wrong one. -/
-def _root_.Hence.Core.Child.confined (C : Child) : Bool := C.package.peers.isEmpty || C.package.contained
+/-- Computed: a contract that relies on others stays inside the modelled instructions, even if it was
+deployed with a wrong callee or got an answer that breaks an assumption. -/
+def _root_.Hence.Core.Child.confined (C : Child) : Bool := decide C.package.Unaided || C.package.contained
 
 /-- Computed: names differ, whatever a member creates or relies on is a member too, and every
 operation has room for the constructors of the children. -/
@@ -48,10 +48,10 @@ follows its specification while these belong to the family, see `Open.Explained`
 theorem _root_.Hence.Core.Child.family {cs : List Child} (each : ∀ C ∈ cs, C.Holds)
     (related : Child.related cs = true) : Open.Guarantee cs := by
   simp only [Child.related,Child.raised,Child.backed,Child.confined,Bool.and_eq_true,Bool.or_eq_true,
-    List.all_eq_true,List.any_eq_true,decide_eq_true_eq,List.isEmpty_iff] at related
+    List.all_eq_true,List.any_eq_true,decide_eq_true_eq] at related
   obtain ⟨names,related⟩ := related
   exact Open.whole _ ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
-    fun C m => (each C m).isolated,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
+    fun C m => (each C m).alone,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
     fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (related C m).1.1.2,
     fun C m => (related C m).1.2,fun C m => (related C m).2⟩
 

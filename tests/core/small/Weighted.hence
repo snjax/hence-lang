@@ -1,0 +1,12 @@
+// REFUSED unrepresentable
+// A new name counts as often as the caller says, so the names do not bound the count.
+contract Weighted {
+  relation owner(address): address
+  state count: UInt
+  external claim(name: address, weight: UInt) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    count += weight
+  }
+  abi { view ownerOf = owner, claimed = count }
+}

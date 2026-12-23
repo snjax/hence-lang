@@ -238,8 +238,8 @@ private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM 
   logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
   if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
-/-- The gas of one round of every loop. A round is explored with a price that
-exceeds everything else. A loop inside of another one is priced first. -/
+/-- The gas of one round of every loop whose hints do not name it. A round is explored with a price
+that exceeds everything else. A loop inside of another one is priced first. -/
 def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec.Cut :=
   let starts := (Exec.ways p).map fun w => (w.route p).start
   let huge := 2^64
@@ -251,9 +251,9 @@ def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec
       | .error _ => []
     cuts.map fun c =>
       let most := rounds.foldl (fun m (pc,spent) => if pc = c.pc then max m spent else m) 0
-      if most < huge then {c with price := most} else c
+      if c.price = huge && most < huge then {c with price := most} else c
   (List.range (cuts.length+1)).foldl (fun cs _ => if cs.any (·.price = huge) then step cs else cs)
-    (cuts.map ({· with price := huge}))
+    (cuts.map fun c => if c.bound > 0 && c.price = 0 then {c with price := huge} else c)
 
 /-- The parts of a specification that conditions mention. -/
 private def exposed (name : Name) (spec : Expr) (p : Core.Spec) : MetaM Unit := do
@@ -277,6 +277,10 @@ private def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops :
   let P ← evalAs Package (.const ``Package []) E
   let spec ← mkAppM ``Package.spec #[E]
   exposed name spec P.spec
+  let limits := toExpr P.limits
+  theorem_ (name ++ `limits) (← mkEq (← mkAppM ``Package.limits #[E]) limits) (← mkEqRefl limits)
+  let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
+  addSimpTheorem ext (name ++ `limits) true false .local 1000
   let cuts := priced P.spec P.code loops
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[]}
 
@@ -467,16 +471,38 @@ private def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
   if n > 0 then throwErrorAt s.ref "{n} open conditions"
 
-/-- A contract that calls others or has loops is explored with its lock. -/
+/-- Proves `claim` by computing it. If that fails the package is rejected and not the run. -/
+private def Session.computed (s : Session) (name : Name) (claim : Expr) (goal : String) : TermElabM Unit := do
+  try prove name claim (← `(by native_decide))
+  catch e =>
+    s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal} m!"{goal}: the check fails{indentD e.toMessageData}"
+    s.settle
+
+/-- A contract that calls others or has loops is explored with its lock. Limits are facts about
+whole histories, and only these certificates speak about them inside of an entry. -/
 private def Session.calls (s : Session) : Bool :=
-  s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || (Exec.ways s.P.spec).any fun w =>
+  s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || !s.P.limits.isEmpty || (Exec.ways s.P.spec).any fun w =>
     match Exec.exec s.P.code fuel (w.route s.P.spec).start with
     | .ok ls => ls.any (!·.state.sent.isEmpty)
     | .error _ => false
 
+/-- Why the limits of the package hold. `core_limits` has proved it for the list that the package names. -/
+private def Session.limited (s : Session) : MetaM Term := do
+  if s.P.limits.isEmpty then return ← `(.inl rfl)
+  let some value := (← getConstInfo s.package.constName!).value? | throwErrorAt s.ref "the package has no definition"
+  let names := getStructureFields (← getEnv) ``Package
+  let some i := names.idxOf? `limits | throwErrorAt s.ref "limits"
+  let some list := (value.getArg! i).constName? | throwErrorAt s.ref "the limits of a package are the result of core_limits"
+  unless (← getEnv).contains (list ++ `proved) do throwErrorAt s.ref "{list} is not the result of core_limits"
+  return ⟨global (list ++ `proved)⟩
+
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. -/
 private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit := do
   let ways := (Exec.ways s.P.spec).zipIdx
+  for l in s.P.limits do
+    unless s.P.houses l do
+      s.owe {reason := "layout", method := none, path := "", pc := 0, goal := s!"every value of {l.table} has a place in the storage"}
+        m!"the layout has no place for some keys of {l.table}"
   let code := if calls then s.P.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
   let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
     if calls then
@@ -517,7 +543,9 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
           continue
         pure (title,some title,mkApp (.const head []) E)
     match Exec.exec code fuel (w.route s.P.spec).start with
-    | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
+    | .error e =>
+      let reason := if e.endsWith Exec.strangeChild then "condition" else "unsupported"
+      s.owe {reason, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
       let (part,names) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
@@ -528,13 +556,14 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch}
           | some _, _ => some <| arrival {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, words := s.P.words
+              flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
-              guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch}
+              guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch
+              limits := if w.doors s.P = [0] then s.P.limits else []}
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
       parts := parts.set! i part
@@ -542,16 +571,25 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
   s.settle
   let table ← define (name ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
     (← mkListLit (.const ``Exec.Part []) parts.toList)
+  if calls then
+    for (child,code) in s.P.children do
+      unless Exec.isolated (Exec.Code.ofBytes code) fuel {} do
+        s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"the constructor of {child} runs under CREATE"}
+          m!"the constructor of {child} uses an instruction that is not modelled under CREATE"
+    s.settle
   let checked ← if calls then do
       let cuts ← define (name ++ `loops) (← mkAppM ``List #[.const ``Exec.Cut []]) (toExpr s.cuts)
       mkAppM ``Package.checkCalls #[s.package,cuts,mkNatLit fuel,table]
     else mkAppM ``Package.check #[s.package,mkNatLit fuel,table]
-  prove (name ++ `checked) (← mkEq checked (.const ``Bool.true [])) (← `(by native_decide))
+  s.computed (name ++ `checked) (← mkEq checked (.const ``Bool.true [])) "the paths of the code fit together"
   let paths ← each proofs
-  let (goal,sound) := if calls then (``Package.Checked,``Package.checkCalls_sound)
-    else (``Package.Runtime,``Package.check_sound)
-  prove name (mkApp (.const goal []) s.package)
-    (← `($(global sound) $(global (name ++ `checked)) $paths))
+  if calls then
+    let limited ← s.limited
+    prove name (mkApp (.const ``Package.Checked []) s.package)
+      (← `($(global ``Package.checkCalls_sound) $(global (name ++ `checked)) $limited $paths))
+  else
+    prove name (mkApp (.const ``Package.Runtime []) s.package)
+      (← `($(global ``Package.check_sound) $(global (name ++ `checked)) $paths))
 
 /-- Proves `P.Built init need`. -/
 private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
@@ -578,8 +616,8 @@ private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes)
           start := code.length} g
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
-    prove (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
-      mkNatLit code.length,mkNatLit need,mkNatLit fuel,part]) (.const ``Bool.true [])) (← `(by native_decide))
+    s.computed (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
+      mkNatLit code.length,mkNatLit need,mkNatLit fuel,part]) (.const ``Bool.true [])) "the paths of the constructor fit together"
     prove name (← mkAppM ``Package.Built #[s.package,.const init [],mkNatLit need])
       (← `(Package.checkInit_sound $(global (name ++ `checked))
         $(← each (names.map fun n => ⟨global n⟩))))
@@ -615,7 +653,8 @@ private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
         budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
           package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
           method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
-          first := first, homes := homes} row
+          first := first, homes := homes
+          limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} row
         skip := skip ++ [j]
         mine := mine.push R
         here := here.push ⟨global never_⟩
@@ -668,9 +707,9 @@ private def Session.demands (s : Session) : TermElabM Unit := do
       m!"{name} relies on certified callees, but its bytes contain CREATE, DELEGATECALL or an instruction that is not modelled"
   s.settle
 
-/-- What the bytes of one contract prove by themselves. `apart` says that its constructor can run
-under CREATE, which only histories with foreign code need. -/
-private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) (calls apart : Bool) : TermElabM Unit := do
+/-- What the bytes of one contract prove by themselves. `alone` says that its constructor makes no
+calls. -/
+private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) : TermElabM Unit := do
   let root := s.root
   s.demands
   unless decide (s.P.Affordable code need) do
@@ -679,19 +718,13 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   -- both halves report before one of them stops
   try s.creation (root ++ `built) init code need catch e =>
     if hence.core.first.get (← getOptions) then throw e else logException e
-  s.runtime (root ++ `runtime) calls
+  s.runtime (root ++ `runtime) true
   s.settle
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
     (← `(by native_decide))
-  prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
-    (← `(by native_decide))
-  if apart then
-    unless Exec.isolated (Exec.Code.ofBytes code) fuel {} do
-      s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := "the constructor runs under CREATE as well"}
-        m!"the constructor uses an instruction that is not modelled under CREATE"
-      s.settle
-    let steps := mkAppN (.const ``Exec.isolated []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
-    prove (root ++ `apart) (← mkEq steps (.const ``Bool.true [])) (← `(by native_decide))
+  s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a fixed length"
+  let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
+  prove (root ++ `alone) (← mkEq steps (.const ``Bool.true [])) (← `(by native_decide))
 
 /-- The parts as one fact about a member of a family. -/
 private def Session.holds (s : Session) (init : Name) (need : Nat) : TermElabM Unit := do
@@ -702,7 +735,7 @@ private def Session.holds (s : Session) (init : Name) (need : Nat) : TermElabM U
   let child ← mkAppM ``Child.mk #[← mkAppM ``Core.Spec.name #[← mkAppM ``Package.spec #[s.package]],s.package,.const init [],mkNatLit need]
   theorem_ (root ++ `holds) (.app (.const ``Child.Holds []) child) <| mkAppN (.const ``Child.Holds.of [])
     #[child.appFn!.appFn!.appFn!.appArg!,s.package,.const init [],mkNatLit need,mkNatLit fuel,
-      part `runtime,part `built,part `apart,part `affordable,part `wire,part `code]
+      part `runtime,part `built,part `alone,part `affordable,part `wire,part `code]
 
 /-- What a contract proves for every family that it belongs to. The source binds its specification. -/
 structure Member (source : String) (C : Child) : Prop where
@@ -720,16 +753,17 @@ elab "core_member " name:ident " for " pkg:ident " from " init:ident " within " 
     let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
     discard <| define (root ++ `child) (.const ``Child []) (← mkAppM ``Child.mk
       #[← mkAppM ``Core.Spec.name #[← mkAppM ``Package.spec #[s.package]],s.package,.const init [],mkNatLit need.getNat])
-    s.parts init code need.getNat true true
+    s.parts init code need.getNat
     s.holds init need.getNat
     audit (root ++ `holds)
 
 syntax membersWith := " with " ident+
 
-/-- `core_certificate c for p from init within need` proves the final guarantee
-`c : p.Guarantee init need` of a package without external calls. A contract that calls or creates
-others gets a guarantee about all histories with foreign code. `with a b` names the other contracts
-of the family, each proved by `core_member`. -/
+/-- `core_certificate c for p from init within need` proves the final guarantee about all histories in
+which foreign code runs before, between and during the calls of the contract. A contract without calls
+needs it as well: foreign code may use instructions that the model of the EVM lacks, and only
+`Open.Guarantee` leaves it abstract. `with a b` names the other contracts of the family, each proved by
+`core_member`. -/
 elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)?
     others:(membersWith)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
@@ -743,42 +777,34 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
       | some x => match x with
         | `(membersWith| with $xs*) => xs.mapM fun x => realizeGlobalConstNoOverloadWithInfo x
         | _ => throwUnsupportedSyntax
-    let calls := s.calls || !members.isEmpty
-    s.parts init code need calls calls
+    s.parts init code need
     s.explain (root ++ `reasons)
-    if calls then
-      -- foreign code can run between the calls of this contract and in the middle of them
-      s.holds init need
-      let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
-      let rows ← members.mapM fun m => do
-        let some info := (← getEnv).find? m | throwError "{m} is missing"
-        let (``Member,#[source,child]) := info.type.getAppFnArgs | throwError "{m} is not about a member of a family"
-        mkAppM ``Prod.mk #[source,child]
-      let others ← define (root ++ `others) (← mkAppM ``List #[pair]) (← mkListLit pair rows.toList)
-      let family ← mkAppM ``HAppend.hAppend #[← mkAppM ``Package.alone #[s.package,.const init [],mkNatLit need],
-        ← mkAppM ``List.map #[← mkAppOptM ``Prod.snd #[some (.const ``String []),some (.const ``Child [])],others]]
-      let all ← evalAs (List Child) (.app (.const ``List [0]) (.const ``Child [])) family
-      for C in all do
-        for (n,code) in C.package.children do
-          unless all.any fun D => D.name = n ∧ D.init = code do
-            s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{C.name} creates {n}, so its package is needed"}
-              m!"{C.name} creates {n}, whose certificate is missing"
-        unless C.backed all do
-          s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"the certified callees of {C.name} are verified with it"}
-            m!"{C.name} relies on a contract whose certificate is missing"
-        unless decide (C.package.Endowed C.init C.need all) do
-          s.owe {reason := "gas", method := none, path := "", pc := 0, goal := s!"{C.name} can pay for the contracts that it creates"}
-            m!"the gas for the contracts that {C.name} creates does not fit the limit of {C.package.block}"
-      s.settle
-      prove (root ++ `related) (← mkEq (.app (.const ``Child.related []) family) (.const ``Bool.true [])) (← `(by native_decide))
-      let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($(global m)).holds,$rest⟩)
-      prove root (← mkAppM ``Open.Guarantee #[family])
-        (← `(Child.with_others $(global (root ++ `holds)) $each $(global (root ++ `related))))
-    else
-      prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
-        (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
-          Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
-          $(global (root ++ `wire)),by native_decide⟩))
+    s.holds init need
+    let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
+    let rows ← members.mapM fun m => do
+      let some info := (← getEnv).find? m | throwError "{m} is missing"
+      let (``Member,#[source,child]) := info.type.getAppFnArgs | throwError "{m} is not about a member of a family"
+      mkAppM ``Prod.mk #[source,child]
+    let others ← define (root ++ `others) (← mkAppM ``List #[pair]) (← mkListLit pair rows.toList)
+    let family ← mkAppM ``HAppend.hAppend #[← mkAppM ``Package.alone #[s.package,.const init [],mkNatLit need],
+      ← mkAppM ``List.map #[← mkAppOptM ``Prod.snd #[some (.const ``String []),some (.const ``Child [])],others]]
+    let all ← evalAs (List Child) (.app (.const ``List [0]) (.const ``Child [])) family
+    for C in all do
+      for (n,code) in C.package.children do
+        unless all.any fun D => D.name = n ∧ D.init = code do
+          s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{C.name} creates {n}, so its package is needed"}
+            m!"{C.name} creates {n}, whose certificate is missing"
+      unless C.backed all do
+        s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"the certified callees of {C.name} are verified with it"}
+          m!"{C.name} relies on a contract whose certificate is missing"
+      unless decide (C.package.Endowed C.init C.need all) do
+        s.owe {reason := "gas", method := none, path := "", pc := 0, goal := s!"{C.name} can pay for the contracts that it creates"}
+          m!"the gas for the contracts that {C.name} creates does not fit the limit of {C.package.block}"
+    s.settle
+    s.computed (root ++ `related) (← mkEq (.app (.const ``Child.related []) family) (.const ``Bool.true [])) "the packages fit together"
+    let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($(global m)).holds,$rest⟩)
+    prove root (← mkAppM ``Open.Guarantee #[family])
+      (← `(Child.with_others $(global (root ++ `holds)) $each $(global (root ++ `related))))
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/

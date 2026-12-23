@@ -1,0 +1,24 @@
+// OPEN
+// A search for a root starts after a call that left a method open. Its loop reads the
+// storage of that moment, and the engine only follows loops that read the state at entry.
+contract RootAfter {
+  interface Hook { fill() }
+  endpoint Keeper using Hook
+
+  state pool, root: UInt
+
+  invariant pool <= 2^100 && root <= 2^50
+
+  external sync(keeper: Keeper) {
+    root = 0
+    call keeper.fill() during (add)
+    root = max ? { root * root <= pool }
+  }
+
+  external add(amount: UInt) {
+    require pool + amount <= 2^100
+    pool += amount
+  }
+
+  abi { view size = pool, rootOf = root }
+}

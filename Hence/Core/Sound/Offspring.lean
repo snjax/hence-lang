@@ -277,26 +277,102 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
         cases h
         exact .inl (.short (spent (Option.some.inj made).symm))
 
-/-- A creator runs code, so it is not at an address without code. -/
-private theorem creator_apart (creates : Creates p) (routed : p.env.codeAt = p.env.owner)
-    (empty : p.journal.ledger.code me = []) : p.env.owner ≠ me := by
-  intro e
+/-- The world of such a transaction. Only the creator and the new address differ from the world of the CREATE. -/
+def Talk.site (v : Talk) : State :=
+  let j := LocalCreate.attempt v.parent.journal v.parent.env.owner v.fresh
+  let a := j.ledger.state
+  {j with ledger := {j.ledger with state := {a with
+    current := fun b => if b = v.fresh then fun _ => 0 else a.current b
+    original := fun b => if b = v.fresh then fun _ => 0 else a.original b}}}
+
+/-- Both ways to create a contract leave the same world. -/
+private theorem install_deposited {code : Bytes} {post : EVM.Storage.State} :
+    LocalCreate.install (LocalCreate.attempt p.journal p.env.owner me) p.env.owner me value code post =
+      deposited me code (patch ((order p me value gas c args).entry c) me post) := by
+  unfold LocalCreate.install deposited patch Order.entry order Ledger.transfer
+  dsimp only
+  by_cases pays : value = 0 ∨ p.env.owner = me
+  · simp only [ite_eq_left pays]
+    congr 1
+    congr 1
+    · congr 1 <;> funext b <;> split <;> simp_all
+    · funext b; split <;> simp_all
+  · simp only [ite_eq_right pays]
+    congr 1
+    congr 1
+    · congr 1 <;> funext b <;> split <;> simp_all
+    · funext b; split <;> simp_all
+
+/-- If the CREATE makes a contract, then so does the transaction. -/
+private theorem finish_born [H : Hash] {paused : Process} {out : EVM.Storage.Outcome}
+    (owner : paused.env.owner = p.env.owner) (known : out.1 ≠ .unsupported)
+    (ran : localRun ((order p me value gas c args).entry c) ((order p me value gas c args).frame c) = out)
+    (native : precompile me = false) (paid : c.length ≤ 49152)
+    (h : LocalCreate.finish paused (LocalCreate.attempt p.journal p.env.owner me) me value out = .next q)
+    (made : (match q.cpu.stack with | [] | 0 :: _ => Spec.Reply.failed | a :: _ => .returned [a]) ≠ .failed) :
+    birth (order p me value gas c args) c = some (.created q.journal) := by
+  let o := order p me value gas c args
+  have run_ : eval (o.entry c) (start (o.entry c) (o.frame c)) = observe (o.entry c) me out := by
+    have := Execution.run_storage (j := o.entry c) (f := o.frame c) native (by rw [ran]; exact known)
+    rw [Execution.run,ran] at this
+    refine Eq.trans (Eq.symm ?_) this
+    exact ite_eq_right (show ¬ precompile me = true by rw [native]; nofun)
+  have enough : ¬ (49152 < c.length ∨ o.gas < o.intrinsic c) := by
+    change ¬ (_ ∨ gas + EVM.Deployment.base c < EVM.Deployment.base c + 0)
+    omega
+  unfold birth
+  rw [ite_eq_right enough,run_]
+  obtain ⟨res,post⟩ := out
+  cases res with
+  | unsupported => exact absurd rfl known
+  | exception => cases h; exact absurd rfl made
+  | done rev data left =>
+    cases rev with
+    | true => cases h; exact absurd rfl made
+    | false =>
+      unfold LocalCreate.finish at h
+      dsimp only at h
+      split at h
+      next ok =>
+        cases h
+        change (if _ then _ else _) = _
+        rw [ite_eq_left ok]
+        refine congrArg (some ∘ Birth.created) (Eq.symm ?_)
+        exact (by rw [owner] : _ = LocalCreate.install _ p.env.owner me value data post).trans install_deposited
+      · cases h; exact absurd rfl made
+
+/-- A creator runs code of its own account. -/
+theorem creator_alive (creates : Creates p) (routed : p.env.codeAt = p.env.owner) :
+    p.journal.ledger.code p.env.owner ≠ [] := by
+  intro empty
   unfold Creates Execution.image at creates
-  rw [routed,e,empty] at creates
+  rw [routed,empty] at creates
   rw [List.getElem?_nil] at creates
   exact absurd creates (by decide)
 
-/-- One CREATE with the initcode of a certified package. -/
+/-- CREATE has an answer only if the initcode stayed on the interpreter of CREATE. -/
+private theorem finish_known {paused : Process} {j : State} {out : EVM.Storage.Outcome}
+    (h : LocalCreate.finish paused j me value out = .next q) : out.1 ≠ .unsupported := by
+  obtain ⟨res,post⟩ := out
+  intro e
+  cases e
+  cases h
+
+/-- One CREATE with the initcode of a certified package, by any code. If it makes a contract, the
+    transaction `o` makes the same one. -/
 theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Constructor init need)
-    (iso : C.Isolated init) (safe : ¬ Collides H C.layout.fieldBits asked) (fit : Fit p)
-    (routed : p.env.codeAt = p.env.owner) {v : Talk} (here : v = ⟨p,.created q⟩)
+    (safe : ¬ Collides H C.layout.fieldBits asked) (fit : Fit p)
+    (alive : p.journal.ledger.code p.env.owner ≠ []) {v : Talk} (here : v = ⟨p,.created q⟩)
     (clean : Vacant (account v.fresh p.journal))
     (odd : ¬ v.Odd) (creates : Creates p) (go : LocalCreate.step p = .next q)
     (sent : v.makes = some (value,init ++ Abi.encode C.spec.creation.inputs args))
     (accepts : Spec.accepts C.spec.creation.inputs args = true) (tick : C.Ticks (blockTime p.journal))
     (known : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) {name : String} :
     let answer := v.reply (.create name C.spec.creation.inputs args value)
-    C.Raised asked need args value v answer ∧ (answer ≠ .failed → p.env.owner ≠ v.fresh) := by
+    C.Raised asked need args value v answer ∧ (answer ≠ .failed → p.env.owner ≠ v.fresh) ∧
+      (answer ≠ .failed → p.env.readOnly = false ∧ ∃ o : Order, o.world = v.site ∧ o.me = v.fresh ∧ o.args = args ∧
+        o.Lawful ∧ (∀ b ∈ (birthGame o (C.initcode init o)).asked H, b ∈ asked) ∧
+        birth o (C.initcode init o) = some (.created q.journal)) := by
   subst here
   have native : precompile (Talk.mk p (.created q)).fresh = false :=
     Bool.eq_false_iff.mpr fun h => odd (.inr h)
@@ -323,7 +399,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   split at go
   next busy =>
     cases go
-    refine ⟨.barred ?_,fun h => absurd rfl h⟩
+    refine ⟨.barred ?_,fun h => absurd rfl h,fun h => absurd rfl h⟩
     rcases busy with h | h | h
     · exact .inl h
     · exact .inr (.inl h)
@@ -333,7 +409,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   split at go
   next taken =>
     cases go
-    exact ⟨.barred (.inr (.inr (.inr taken))),fun h => absurd rfl h⟩
+    exact ⟨.barred (.inr (.inr (.inr taken))),fun h => absurd rfl h,fun h => absurd rfl h⟩
   next free =>
   rw [ite_eq_right free,Game.asked_bind] at known
   have free' : p.journal.ledger.nonce (Talk.mk p (.created q)).fresh = 0 ∧
@@ -343,7 +419,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   generalize at_ : (Talk.mk p (.created q)).fresh = me at free' clean native
   have at' : EVM.Create.address p.env.owner (p.journal.ledger.nonce p.env.owner) = me := at_
   rw [at'] at go known
-  have apart := creator_apart creates routed free'.2
+  have apart : p.env.owner ≠ me := fun e => alive (e ▸ free'.2)
   have size_ : (EVM.slice p.cpu.memory off size).length = size := slice_length ..
   have fee : 32000 ≤ LocalCreate.cost p.cpu.memory off size := by unfold LocalCreate.cost; omega
   have given : (Talk.mk p (.created q)).given = p.env.gas - LocalCreate.cost p.cpu.memory off size -
@@ -359,16 +435,19 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   have same : C.initcode init (order p me value' (p.env.gas - LocalCreate.cost p.cpu.memory off size -
       (p.env.gas - LocalCreate.cost p.cpu.memory off size) / 64) (EVM.slice p.cpu.memory off size) args) =
       EVM.slice p.cpu.memory off size := code.symm
-  have runs := iso lawful accepts (by rw [same,size_]; omega)
-  rw [same] at runs
-  have begins := cert.creates lawful accepts (by exact tick) (by
-    rw [same]
-    exact order_asks runs fun b m => known b (List.mem_append_left _ m)) safe
+  have runs := finish_known go
+  rw [← order_run (args := args)] at runs
+  have asks := order_asks runs fun b m => known b (List.mem_append_left _ m)
+  have begins := cert.creates lawful accepts (by exact tick) (by rw [same]; exact asks) safe
   rw [same] at begins
   have := finish_raised (v := ⟨p,.created q⟩) apart at_ rfl rfl (by exact rfl) given
     (by rw [← order_run]; exact runs) order_run native begins same (by rw [size_]; omega) (h := go)
   rcases this with done | zero
-  · exact ⟨done,fun _ => apart⟩
+  · refine ⟨done,fun _ => apart,fun made => ⟨Bool.eq_false_iff.mpr fun h => stop (.inl h),_,?_,rfl,rfl,lawful,?_,?_⟩⟩
+    · unfold Talk.site; rw [at_]; rfl
+    · rw [same]; exact asks
+    · rw [same]
+      exact finish_born (by exact rfl) (by rw [← order_run]; exact runs) order_run native (by rw [size_]; omega) go made
   · exact absurd (.inl (by rw [at_]; exact zero)) odd
 
 end
@@ -414,7 +493,7 @@ section
 variable {C : Package} {init : Bytes} {need : Nat} [H : Hash] {asked : List Bytes}
 
 /-- The certificate of a package covers the contracts that others create. -/
-theorem Package.Certificate.grows (cert : C.Certificate init need) (iso : C.Isolated init)
+theorem Package.Certificate.grows (cert : C.Certificate init need)
     (safe : ¬ Collides H C.layout.fieldBits asked) (txs : List Transaction) (j : State)
     (known : ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) : C.Grows init need asked txs := by
   induction txs generalizing j with
@@ -436,7 +515,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need) (iso : C.Isol
       have plain := point.stays.plain proper.plain
       have here : blockTime x.journal = i.time := point.time
       have same : blockTime q.journal = i.time := (top_time point.step).trans here
-      have ⟨raised,apart⟩ := cert.creation.raises iso safe point.fit plain rfl
+      have ⟨raised,apart,_⟩ := cert.creation.raises safe point.fit (creator_alive point.creates plain) rfl
         (point.vacant _ fun me _ _ => proper.empty me) odd point.creates point.step sent accepts
         (by rw [here]; exact tick) point.asks (name := name)
       refine ⟨raised,fun real s ready => ?_⟩

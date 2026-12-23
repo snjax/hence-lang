@@ -28,7 +28,8 @@ theorem Quiet.of_check {init : EVM.Bytes} {n : Nat} (ok : isolated (Code.ofBytes
   let j : State := {ledger := {state := a, code := fun _ => init ++ tail}, warmSlot := fun _ => s.warm}
   let f : World.Frame := ⟨self,self,caller,value,[],gas,false⟩
   have wf : (entryVal (Storage.hashed j (start j f)) j f).WF := by
-    refine ⟨small,paid,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => Nat.two_pow_pos 256⟩
+    refine ⟨small,paid,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => Nat.two_pow_pos 256,
+      fun _ => Nat.two_pow_pos 256⟩
     · cases b with
       | code => exact size
       | data | reply => exact Nat.two_pow_pos 256
@@ -144,7 +145,7 @@ def Crafted.answer (ρ : Val) (s : Sym) (q : Process) (w : Nat) : Val := ρ.hear
 theorem Crafted.returns (h : Crafted c o s i n) {v : W} {r : List W} (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     (pos : 0 < s.vars) (st : s.stack = v :: i :: n :: r) (scope : s.within s.vars = true)
     (own : ρ.frame.codeAt = ρ.frame.owner) {left w : Nat}
-    (done : Crafts p q left h.off h.size (r.map (W.den ρ)) w) :
+    (done : Crafts p q left h.off h.size (r.map (W.den ρ)) w) (rich : q.journal.ledger.balance ρ.frame.owner < modulus) :
     Agree s.vars ρ (Crafted.answer ρ s q w) ∧ (Crafted.answer ρ s q w).WF ∧
       (h.after v r).holds (Crafted.answer ρ s q w) ∧ At (Crafted.answer ρ s q w) (h.after v r) q := by
   have calm : Calm ρ.frame.owner [] p.journal q.journal := at_.owner ▸ done.calm
@@ -163,7 +164,7 @@ theorem Crafted.returns (h : Crafted c o s i n) {v : W} {r : List W} (at_ : At �
   have frame : σ.frame = ρ.frame := agree.frame
   refine ⟨agree,?_,?_,?_⟩
   · rw [← e]
-    refine wf.hears pos (Nat.lt_trans done.small (by decide)) (by decide) done.size (by decide) ?_ ?_
+    refine wf.hears pos (Nat.lt_trans done.small (by decide)) (by decide) done.size (by decide) ?_ ?_ rich
     · rw [calm.store rfl,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
     · rw [calm.brief,at_.links.tstore]; exact over_lt wf (wf.tstore s.epoch) _
   · intro f m

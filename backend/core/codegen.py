@@ -172,6 +172,7 @@ class Routine:
             if block.term[0] == "jump":
                 self.layouts.setdefault(block.term[1], final)
             elif block.term[0] == "branch":
+                self.layouts["end", b] = final
                 for t in block.term[2:]:
                     keep = s.live[t]
                     self.layouts[t] = tuple(x if x in keep or x == SELECTOR else None for x in final)
@@ -291,7 +292,7 @@ def touch(graph):
     grown the memory already.
     """
     heads = [b for b in graph.order() if graph.blocks[b].loop is not None]
-    if not heads:
+    if not heads and not graph.meets:
         return graph
     g = copy(graph)
     g.blocks = dict(graph.blocks)
@@ -307,9 +308,9 @@ def touch(graph):
     for head in heads:
         inside = g.natural(head)
         fill([p for p in g.preds()[head] if p not in inside], inside)
-    # Paths that meet go on from one state, so they must have grown the memory alike.
-    for split, between, ends in g.shared().values():
-        fill(ends, between)
+    # Paths that meet go on from one state, so the memory grows before they part.
+    for split, between, _ in g.shared().values():
+        fill([split], between)
     return g
 
 
@@ -326,13 +327,36 @@ def grown(g):
         size = new
 
 
+PATHS = 40          # a routine with more paths shares some of them
+
+
+def choose_meets(graph):
+    """Joins whose paths should go on as one: those that save most, until the routine has few paths."""
+    told = graph.told()
+    left = graph.paths(frozenset())
+    while left > PATHS and told:
+        best, b = min((graph.paths(graph.meets | {b}), b) for b in told)
+        if best >= left:
+            break
+        graph.meets |= {b}
+        left = best
+        told.remove(b)
+        if b not in graph.shared():
+            graph.meets -= {b}
+            left = graph.paths(graph.meets)
+
+
 def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
     nodes = opt.inline(program, method.body, names, shared=frames.keys())
     nodes = opt.simplify(nodes, names)
     nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
+    from .hints import missing, unsaid
+    choose_meets(graph)
     routine = Routine(graph, prefix, options, base)
-    from .hints import missing
+    while graph.meets and (lost := unsaid(routine)):
+        graph.meets -= lost
+        routine = Routine(graph, prefix, options, base)
     while lost := missing(routine):
         new = {b: tuple(sorted({*graph.blocks[b].keeps, *(x for x in xs if x not in graph.leaves)})) for b, xs in lost.items()}
         if all(xs == graph.blocks[b].keeps for b, xs in new.items()):

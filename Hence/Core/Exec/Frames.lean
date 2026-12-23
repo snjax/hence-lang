@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Path
+import Hence.Core.Exec.Bounded
 
 /-! From verified leaves to the certificate of a contract that calls others. -/
 namespace Hence.Core
@@ -305,6 +306,9 @@ structure Package.Checked (P : Package) : Prop where
     (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Settled P (w.doors P)
   /-- The constructors of the contracts that it creates can run under CREATE. -/
   kids : ∀ x ∈ P.children, Exec.Quiet x.2
+  /-- The limits follow from the specification, and every value that they bound has a place in storage. -/
+  limited : P.spec.Limited P.limits
+  housed : ∀ l ∈ P.limits, P.houses l = true
 
 namespace Exec
 open EVM World World.Execution
@@ -315,7 +319,8 @@ variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {me : Address} {φ : 
 
 omit H in
 theorem open_wf [H : Hash] (e : Open.Entry P asked me j f φ) : (entryVal asked j f).WF := by
-  refine ⟨e.sane.gas,e.sane.value,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_⟩
+  refine ⟨e.sane.gas,e.sane.value,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
+    fun _ => Nat.lt_of_le_of_lt (Sound.le_supply _ _) e.sane.ether⟩
   · cases b with
     | data => exact e.sane.data
     | code => exact e.sized _
@@ -336,9 +341,9 @@ theorem lock_eq {σ : Val} (frame : σ.frame = f) (base : σ.base = j) (own : f.
 
 /-- An entry either finds its way open and does what the specification says of
 its tables, or it fails without a reason. -/
-theorem entry_doors {w : Way} (e : Open.Entry P asked me j f φ) {σ : Val} (frame : σ.frame = f) (base : σ.base = j)
+theorem entry_doors (cert : P.Checked) {w : Way} (e : Open.Entry P asked me j f φ) {σ : Val} (frame : σ.frame = f) (base : σ.base = j)
     (target : Abi.target P.spec f.data = w.method?) :
-    (P.Opens (w.doors P) σ ∧ φ ≠ .busy none ∧ ∃ s, P.flow (ctx j f) (Abi.input P.spec f.data) φ = P.entered σ s ∧
+    (φ ≠ .busy none ∧ ∃ s, P.Free (w.doors P) σ s ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = P.entered σ s ∧
       Storage.Represents P.layout asked (σ.store 0) (P.cells s) ∧ Spec.Valid P.spec s) ∨
     (¬ P.Opens (w.doors P) σ ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = .fail .empty) := by
   have store : σ.store 0 = (account me j).storage := by
@@ -348,7 +353,7 @@ theorem entry_doors {w : Way} (e : Open.Entry P asked me j f φ) {σ : Val} (fra
   have here := e.at_.phase
   match φ with
   | .idle s =>
-    refine .inl ⟨fun g guard => ?_,nofun,s,rfl,here.2⟩
+    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_⟩,rfl,here.2⟩
     rw [← lock_eq frame base e.own.1 guard,here.1]; exact List.mem_cons_self
   | .busy none =>
     refine .inr ⟨fun opens => ?_,rfl⟩
@@ -370,7 +375,7 @@ theorem entry_doors {w : Way} (e : Open.Entry P asked me j f φ) {σ : Val} (fra
       rw [lock_eq frame base e.own.1 guard] at here
       rcases doors_flow (σ := σ) (c := ctx j f) (by rw [frame]; exact target) guard here.1 here.2.1 with ⟨o,h⟩ | ⟨o,h⟩ <;>
         rw [frame] at h
-      · exact .inl ⟨o,nofun,W.state,h,here.2.2⟩
+      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1⟩,h,here.2.2⟩
       · exact .inr ⟨o,h⟩
 
 /-- What a leaf needs to know when its way is open. -/
@@ -382,7 +387,7 @@ theorem assumes (e : Open.Entry P asked me j f φ) {σ : Val} {l : Leaf} {s : Sp
   ⟨⟨wf,holds,asks,by rw [same]; exact e.safe,by rw [same]; exact stands,by rw [base]; exact e.tick⟩,valid⟩
 
 /-- In every phase, a path that found its way closed owes nothing. -/
-theorem owes {w : Way} (e : Open.Entry P asked me j f φ) (target : Abi.target P.spec f.data = w.method?)
+theorem owes (cert : P.Checked) {w : Way} (e : Open.Entry P asked me j f φ) (target : Abi.target P.spec f.data = w.method?)
     {ls : List Leaf} (settled : ∀ l ∈ ls, l.Settled P (w.doors P)) :
     Pays ls (entryVal asked j f) ∧
       Shown P (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ls (entryVal asked j f) := by
@@ -390,14 +395,14 @@ theorem owes {w : Way} (e : Open.Entry P asked me j f φ) (target : Abi.target P
       (ag : Agree 1 (entryVal asked j f) σ) (wf : σ.WF) (holds : l.state.holds σ)
       (asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked) :
       ∃ s, P.flow (ctx j f) (Abi.input P.spec f.data) φ = P.entered σ s ∧ l.Assumes P σ s ∧
-        P.Opens (w.doors P) σ ∧ l.Owes P (w.doors P) g := by
+        P.Free (w.doors P) σ s ∧ l.Owes P (w.doors P) g := by
     have this := settled l mem
     unfold Leaf.Settled at this
     rw [owed] at this
     obtain ⟨open_,owes⟩ := this.resolve_left fun v => v σ wf holds
     have opens := l.free_opens open_ holds
-    rcases entry_doors e ag.frame ag.base target with ⟨_,_,s,flow,stands,valid⟩ | ⟨no,_⟩
-    · exact ⟨s,flow,assumes e ag.frame ag.base ag.asked wf holds asks stands valid,opens,owes⟩
+    rcases entry_doors cert e ag.frame ag.base target with ⟨_,s,free,flow,stands,valid⟩ | ⟨no,_⟩
+    · exact ⟨s,flow,assumes e ag.frame ag.base ag.asked wf holds asks stands valid,free,owes⟩
     · exact absurd opens no
   constructor
   · intro l mem g owed σ ag wf holds asks
@@ -431,11 +436,11 @@ theorem reaches (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Op
   have start_ := entry_rep (asked := asked) (j := j) (f := f) (w.route P.spec)
   have set : Setting P asked me φ (P.code.cutting cuts) (entryVal asked j f) :=
     ⟨⟨e.own.1,e.own.2,e.at_,e.tick⟩,rfl,((Code.ofWhole_self _).facing _).cutting _,rfl,cert.kids⟩
-  obtain ⟨pays,shown⟩ := owes e target settled
+  obtain ⟨pays,shown⟩ := owes cert e target settled
   have stage : Stage (P.code.cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (w.route P.spec).start (start j f)
       false [] :=
     ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,facts,Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
-      Nat.succ_pos 0,.inl rfl,e.sized,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays⟩
+      Nat.succ_pos 0,.inl rfl,e.sized,e.sane.ether,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays⟩
   obtain ⟨⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,past,threads⟩,fed⟩ := follow path stage set shown trivial fair
   obtain ⟨m,τ,u,hot,hs,ag',told,same,none_,stage⟩ := stage.land
   have sent' : u.sent = new.reverse := by rw [same.sent,sent]; exact List.append_nil _
@@ -499,7 +504,7 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
     ⟨w,σ,l,target,frame,base,asks,wf,holds,at_,kept,rfl,tells,past,threads,time,locked,good⟩
   · exact ⟨φ,.short low rfl (undone rfl),e.at_⟩
   have now : blockTime σ.base = blockTime j := by rw [base]
-  rcases entry_doors e frame base target with ⟨opens,phase,s,flow,stands,valid⟩ | ⟨shut,flow⟩
+  rcases entry_doors cert e frame base target with ⟨phase,s,free,flow,stands,valid⟩ | ⟨shut,flow⟩
   case inr =>
     unfold Leaf.locked at locked
     cases guard : P.guard with
@@ -512,8 +517,8 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
       · rw [kind] at undone act ⊢
         refine ⟨_,.failed .empty 0 _ (.nil _) (by rw [flow]; exact .now) ?_ (undone rfl),by rw [undone rfl]; exact e.at_⟩
         rw [List.isEmpty_iff.mp empty]; rfl
-  have obeys := (good.resolve_left fun held => l.held_shut held holds opens) σ s
-    (assumes e frame base asks wf holds at_.links.asks stands valid) opens (flow ▸ past)
+  have obeys := (good.resolve_left fun held => l.held_shut held holds free.opens) σ s
+    (assumes e frame base asks wf holds at_.links.asks stands valid) free (flow ▸ past)
     (by rw [← flow]; exact tells.sincere (.nil _) honest)
   have walk {n : Nat} {g : Spec.Flow} (h : Follows (P.entered σ s) ((l.heard σ).take n) g) :
       P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (vs.take n) g := by
@@ -551,7 +556,7 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
       | some g =>
         rw [guard] at locked
         simp only [Bool.and_eq_true,Bool.or_eq_true,kind,decide_eq_true_eq] at locked
-        exact l.restores_sound (locked.1.2.resolve_left (by decide)) locked.1.1 guard holds opens
+        exact l.restores_sound (locked.1.2.resolve_left (by decide)) locked.1.1 guard holds free.opens
     have stored : p.journal.ledger.state.current me = l.state.writes.over σ (σ.store l.state.epoch) := by
       have t := links.store
       rwa [own] at t

@@ -12,6 +12,7 @@ import json
 from . import excess, ir, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
+from .meet import needs_note
 from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, negate, power, rebuild,
                   sub, subterms, term, value, word)
 
@@ -446,6 +447,7 @@ class Stock:
                     flag = p.truth(c)
                     p.out.append(Node("if", (), (flag,), line=p.line,
                                       blocks=tuple(q.out + [Node("yield")] for q in arms)))
+                    needs_note(p, p, [o])
 
     def eval(self, p, st, e):
         t, o = self.expr(p, st, e)
@@ -629,7 +631,7 @@ class Stock:
             self.flush(p, st)
         if body.calls and self.locked and not self.view and not st.lock:
             # The caller sets the lock, so that views can use the same code.
-            p.emit("tstore", 1, family="lock", field="")
+            p.emit("tstore", 1, family=ir.LOCK, field="")
             st.lock = 1
         if key not in self.transitions:
             q = Path(self)
@@ -845,7 +847,7 @@ class Stock:
             top = max(t.lock for t in states)
             for q, t in zip(paths, states):
                 if t.lock != top:
-                    q.emit("tstore", top, family="lock", field="")
+                    q.emit("tstore", top, family=ir.LOCK, field="")
                     t.lock = top
         words = [[], []]
         widths = []
@@ -930,7 +932,7 @@ class Stock:
         self.flush(p, st)
         lock = self.windows[tuple(during)] if during else 1
         if self.locked and not self.view and not self.first and st.lock != lock:
-            p.emit("tstore", lock, family="lock", field="")
+            p.emit("tstore", lock, family=ir.LOCK, field="")
             st.lock = lock
         return bool(during)
 
@@ -1031,7 +1033,7 @@ class Stock:
                 parts += wires(p, [values.pop(0)], one)
         self.commit(p, st)
         if st.lock:
-            p.emit("tstore", self.held, family="lock", field="")
+            p.emit("tstore", self.held, family=ir.LOCK, field="")
         self.reply(p, parts, [])
 
     def reply(self, p, parts, sizes):
@@ -1195,7 +1197,7 @@ class Stock:
         self.held = 0
         if self.locked and not self.first:
             held = self.fresh()
-            p.emit("tload", out=(held,), family="lock", field="")
+            p.emit("tload", out=(held,), family=ir.LOCK, field="")
             if any(m["name"] in w for w in self.windows):
                 self.held = held
             free = p.op("iszero", held)
@@ -1219,7 +1221,7 @@ class Stock:
             fields = tuple((t["name"], (bound_of(t["value"]) or MAX).bit_length()) for t in ts)
             out.families[name] = ir.Family(name, tuple(self.key_type(k) for k in ts[0]["keys"]), fields)
         if self.locked:
-            out.families["lock"] = ir.Family("lock", (), (("", 256),), True)
+            out.families[ir.LOCK] = ir.Family(ir.LOCK, (), (("", 256),), True)
         for e in spec["events"]:
             out.events[e["name"]] = ir.Event(e["name"], tuple(abi_type(s) for s in e["inputs"]),
                                              tuple(s["indexed"] for s in e["inputs"]))

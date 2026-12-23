@@ -1,0 +1,15 @@
+// REFUSED unrepresentable
+// The constructor starts the count at any number, so the names do not bound it.
+contract Preset {
+  relation owner(address): address
+  state count: UInt
+  constructor(first: UInt) {
+    count = first
+  }
+  external claim(name: address) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    count += 1
+  }
+  abi { view ownerOf = owner, claimed = count }
+}

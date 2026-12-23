@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Three of eleven Core milestones pass in development, `limits`, `token` and `property`, together with all their negative controls. Three contracts of other milestones also pass with their controls: [PriceFeed](examples/core/external/PriceFeed.hence), [OpenShop](examples/core/external/OpenShop.hence) and [Allocation](examples/auto/Allocation.hence). Both versions of [Savings](examples/core/upgrade/Savings.hence) verify without the migration between them. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** Five of eleven Core milestones pass in development, `limits`, `token`, `external`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. Both versions of [Savings](examples/core/upgrade/Savings.hence) verify without the migration between them. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 
@@ -34,10 +34,10 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `slice` | [Exchange.hence](examples/core/Exchange.hence), one 3pool `exchange` with two verified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Pending |
 | `three-pool` | [ThreePool.hence](examples/core/ThreePool.hence) and its LP token [CurveLP.hence](examples/core/CurveLP.hence) | All methods, entirely in `.hence` | Pending |
 | `uniswap-v1` | Uniswap V1 [exchange](examples/core/uniswap/Exchange.hence) and [factory](examples/core/uniswap/Factory.hence) | All methods, entirely in `.hence` | Pending |
-| `external` | One [shop](examples/core/external/Shop.hence), three kinds of callee: known [by its ABI](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) and [verified](examples/core/external/BoundShop.hence) | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Pending |
+| `external` | One [shop](examples/core/external/Shop.hence), three kinds of callee: known [by its ABI](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) and [verified](examples/core/external/BoundShop.hence) | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Passes |
 | `libraries` | [Pot.hence](examples/core/Pot.hence), one source with two placements | Shared mathematics inline and in a separate contract, under the same theorem | Pending |
 | `upgrade` | [Savings.hence](examples/core/upgrade/Savings.hence), its [second version](examples/core/upgrade/SavingsV2.hence) and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Draft |
-| `reentrancy` | [Lender.hence](examples/core/Lender.hence), a flash loan that can only be repaid while it is open | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Pending |
+| `reentrancy` | [Lender.hence](examples/core/Lender.hence), a flash loan that can only be repaid while it is open, and [NestedOffer.hence](tests/core/small/NestedOffer.hence), where an entry allowed during a call makes a call itself | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Passes |
 | `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once from the source and hold for the bytecode of every package | Passes |
 | `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Pending |
 
@@ -54,6 +54,7 @@ The suite checks each case as follows. It builds the package, moves it to anothe
 * the source changes, or an opcode changes in both images
 * a claimed gas bound is lower than the storage accesses it must pay for, or the transaction gas limit leaves no room for a stated bound
 * the runtime ignores that an external call failed
+* the runtime tests no lock, takes or releases it at the wrong time, or leaves other methods open during a call
 * the runtime differs from the installed code, or the hints are missing
 * a verified callee is missing, always reverts or does not match its source
 * a contract that the case creates always reverts or hits an invalid opcode
@@ -75,9 +76,10 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | Suites | What they check |
 | --- | --- |
 | `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. `core-gas` also [measures](bench/core_packages.py) the token, Allocation, the Uniswap V1 market and 3pool against solc, Solar and Lithe. The first two run with exactly their certified gas. The other two call further contracts, so the trace of each frame is compared with its bound |
-| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
+| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. A package with one [altered instruction](untrusted/core_mutants.py) is rejected, or random calls find no difference to the original. The [EVM model](tests/core/machine/test_model.py) agrees with Anvil on random programs. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
 | `core-corpus` | [Counts the specifications](scripts/core_corpus.py) that the engine proves without help. A report without a threshold |
 | `spec-properties`, `spec-upgrades` | True properties are proved and false ones stay open. Faulty declarations of an upgrade are refused |
+| `spec-claims` | Each invariant of the examples, tried as a property of the other rules, gets its recorded result or a better one. Too long for every push |
 | `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
@@ -87,6 +89,8 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `protocols`, `holdouts`, `holdouts-third`, `properties` | The same archive, installed outside the checkout |
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
+
+During development, `python3 -B scripts/core_native.py` compiles the engine and a library of its tactics. Builds, the corpus and the negative controls then run faster. `untrusted/core_suite.py --milestone ID --part K/N` runs every N-th check of a milestone, so that several machines can share it. Neither counts for a release: the suites above interpret the tactics, and only a run without `--part` passes a milestone. All of them need Z3 from [requirements-solvers.txt](requirements-solvers.txt).
 
 A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `core-corpus`, `spec-properties`, `spec-upgrades`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
 

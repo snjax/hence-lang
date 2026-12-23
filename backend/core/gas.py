@@ -4,6 +4,10 @@ Prices follow the checker: a slot is warm only after an access with the same
 symbolic key on this path, and every SSTORE costs 20,000 more than its access.
 Loops need a bound on the number of iterations. Memory expansion is charged
 once, for the largest size on any path.
+
+One price holds for the rounds of a loop and one for the ways from a branch to
+the place where they meet, wherever the code is used. So the walk is repeated
+until these prices grow no more.
 """
 import sys
 from dataclasses import dataclass, field
@@ -74,6 +78,11 @@ class Walk:
                 self.dests.add(pc)
             pc += 1 + (code[pc]-0x5f if 0x60 <= code[pc] <= 0x7f else 0)
         self.paths = 0
+        self.rounds, self.arms = {}, {}     # the prices so far: head pc -> gas, pc of a branch -> gas
+
+    def price(self, table, pc, gas):
+        table[pc] = max(table.get(pc, 0), gas)
+        return table[pc]
 
     def unknown(self):
         self.fresh += 1
@@ -145,6 +154,7 @@ class Walk:
                     stack[i] = self.unknown()
                 inner = self.visit(pc, stack, warm, (*heads, (pc, "open"), (pc, "entered"))).after(0)
                 g, c = inner.back.pop(pc, (0, 0))
+                g = self.price(self.rounds, pc, g)
                 return inner.after(gas + bound*g, calls + bound*c, size)
             if heads and heads[-1] == (pc, "entered"):
                 heads = heads[:-1]
@@ -186,10 +196,12 @@ class Walk:
                 inner = heads if meet is None else (*heads, ("until", meet))
                 both = self.visit(to, stack, warm, inner).join(self.visit(pc+1, stack, warm, inner))
                 if meet in both.leave:
-                    g, c, seen, at = both.leave[meet]
+                    # The checker goes on with what was known at the branch, so with the slots that were warm there.
+                    g, c, _, at = both.leave[meet]
+                    g = self.price(self.arms, pc, g+10)-10
                     rest = {k: v for k, v in both.leave.items() if k != meet}
                     both = Cost(both.gas, both.calls, both.back, both.size, rest)
-                    both = both.join(self.visit(meet, list(at), seen, heads).after(g, c))
+                    both = both.join(self.visit(meet, list(at), warm, heads).after(g, c))
                 return both.after(gas, calls, size)
             else:
                 _, needs, gives, price = OPS[name]
@@ -266,9 +278,18 @@ class Walk:
 
 
 def claims(runtime, program, loops, tops, joins=None, functions=None, splits=None):
-    """Bounds per method signature and for all other inputs."""
+    """Bounds per method signature and for all other inputs, with the prices of rounds and of ways that meet."""
     w = Walk(runtime, loops, joins or {}, functions or {}, splits or {})
+    while True:
+        before = dict(w.rounds), dict(w.arms)
+        found = bounds(w, program, tops)
+        if (w.rounds, w.arms) == before:
+            return *found, w.rounds, w.arms
+
+
+def bounds(w, program, tops):
     out = {}
+    w.summaries = {}
 
     def bound(selector, top):
         w.top = top
