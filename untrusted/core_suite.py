@@ -82,9 +82,10 @@ contains the contract. So the reason "example" rejects a package for which none 
 CALL is one successful call of the method, run in the same way. It is {"arguments": [N, ...],
 "value": N, "time": N, "sender": N, "others": OTHERS, "inside": BOOL, "creation": like "example",
 or null if it is the one of the report, "after": [CALL with "method", ...]}. "after" are the calls
-before it. OTHERS is what every contract does that is called, {"answer": N, "callsBack": {"method": S,
-"arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. With "inside" the
-call is the one that a called contract makes during the last one of "after". If the search finds no
+before it. OTHERS is what every contract does that is called, {"answer": N, "at": [A, ...], "callsBack":
+{"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "at" has
+their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
+too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
 call, the example is null. This is no error: the method may be hard to call, or it always fails.
 
 "callees" lists every contract passed with --callee. The theorem relies on such a

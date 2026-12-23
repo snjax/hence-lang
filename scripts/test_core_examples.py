@@ -7,7 +7,8 @@ A reader takes two things from a report without looking at the theorem: that the
 and that the gas bound of a method is enough. So a client has to agree. The creation gets its bound and
 the cost of the transaction. A call also gets what the called contracts used, since the bound does not
 cover them. Those run the same code as in the search of Lean (Hence/Core/Exec/Tries.lean), written here
-once more. Without arguments: contracts with calls back, loans, tables, times, children and strings.
+once more. Without arguments: contracts with calls back, loans, tables, times, children and strings, and
+three whose callee has to answer with the caller or with the contract itself.
 """
 import json
 from pathlib import Path
@@ -17,12 +18,12 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "untrusted")]
-from backend.core import chain
+from backend.core import chain, texts
 from core_small import MARKS, build
 
 SOURCES = [ROOT / f"{x}.hence" for x in (
     "tests/core/small/NestedOffer", "tests/core/small/Season", "tests/core/small/Shapes", "tests/core/small/Pause",
-    "tests/core/small/DeskVisits", "examples/core/Lender", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
+    "tests/core/small/DeskVisits", "tests/core/small/NotSelf", "tests/core/small/Asker", "examples/core/CurveLP", "examples/core/Lender", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
 # Where Lean puts the contract. Here the sender and its nonce decide about that.
 PLACE = 0xc0de00000000000000000001
 MOST = 2**24
@@ -31,6 +32,21 @@ WORD = 2**256
 
 def words(numbers):
     return b"".join((n % WORD).to_bytes(32, "big") for n in numbers)
+
+
+def encode(inputs, numbers):
+    """The standard encoding of arguments. The report has one number for each, also for a string and for each part of an array."""
+    kinds = [m[1] for x in inputs for m in [re.fullmatch(r"(.*?)(?:\[(\d+)\])?", x["type"])] for _ in range(int(m[2] or 1))]
+    assert len(kinds) == len(numbers), (kinds, numbers)
+    head, tail = [], b""
+    for kind, n in zip(kinds, numbers):
+        if kind == "string":
+            text = bytes(texts.unpack(n))
+            head.append(32 * len(kinds) + len(tail))
+            tail += words([len(text)]) + text + bytes(-len(text) % 32)
+        else:
+            head.append(n)
+    return words(head) + tail
 
 
 def push(data):
@@ -78,13 +94,13 @@ class Chain:
         return sum(int(x["gasUsed"], 16) for x in top.get("calls", ()) if x["type"] != "CREATE")
 
 
-def replay(node, report, creation):
+def replay(node, report, creation, founding):
     """Every example of a report on a new chain. How many calls ran, and what went wrong."""
     client, methods, wrong, ran = Chain(node), {m["signature"]: m for m in report["methods"]}, [], 0
 
     def inputs(x, name, me):
         selector = bytes.fromhex(methods[name]["selector"][2:]) if name != "receive()" else b""
-        return selector + words(me if n == PLACE else n for n in x["arguments"])
+        return selector + encode(methods[name]["inputs"], [me if n == PLACE else n for n in x["arguments"]])
 
     def install(places, code):
         if places:
@@ -96,7 +112,7 @@ def replay(node, report, creation):
             continue
         start = node.rpc("evm_snapshot")
         made = x["creation"] or report["example"]
-        init = creation + words(made["arguments"])
+        init = creation + encode(founding, made["arguments"])
         base = 53000 + calldata(init) + 2 * ((len(init) + 31) // 32)
         receipt = client.send(made["sender"], None, init, made["value"], made["time"], max(floor(init), base + report["constructor"]["gas"]))
         if receipt is None:
@@ -107,13 +123,9 @@ def replay(node, report, creation):
                 ran += 1
                 data, others = inputs(call, name, me), []
                 if call["others"]:
-                    # Lean gives this code to all addresses that the call or the storage names.
-                    back = call["others"]["callsBack"]
-                    code = partner(call["others"]["answer"], back and (inputs(back, back["method"], me), back["pays"]))
-                    slots = node.many([("eth_getStorageAt", chain.address(me), hex(i), "latest") for i in range(32)])
-                    near = {int(w, 16) >> 8 * k & 2**160 - 1 for w in slots for k in range(13)}
-                    near |= {n for y in (made, call, *x["after"]) for n in (*y["arguments"], y["sender"])}
-                    others = [a for a in near if 2**16 <= a < 2**160 and a != me]
+                    back, answer = call["others"]["callsBack"], call["others"]["answer"]
+                    code = partner(me if answer == PLACE else answer, back and (inputs(back, back["method"], me), back["pays"]))
+                    others = call["others"]["at"]
                     install(others, code)
                 bound = 21000 + calldata(data) + methods[name]["gas"]
                 before = node.rpc("evm_snapshot")
@@ -144,10 +156,13 @@ def main():
                 raise SystemExit(f"{source.stem} is rejected: {report['reason']}")
             creation = bytes.fromhex((linked[source] / "creation.hex").read_text().strip().removeprefix("0x"))
             selectors = {m["signature"]: m["selector"] for m in json.loads((linked[source] / "hints.json").read_text())["methods"]}
+            abi = json.loads((linked[source] / "abi.json").read_text())
+        entries = {f["name"]: f["inputs"] for f in abi if f["type"] == "function"}
+        founding = next((f["inputs"] for f in abi if f["type"] == "constructor"), [])
         for m in report["methods"]:
-            m["selector"] = selectors.get(m["signature"])
+            m["selector"], m["inputs"] = selectors.get(m["signature"]), entries.get(m["signature"].split("(")[0], [])
         with chain.anvil() as node:
-            ran, wrong = replay(node, report, creation)
+            ran, wrong = replay(node, report, creation, founding)
         total, bad = total + ran, bad + len(wrong)
         print(f"{source.stem}: {ran} calls", *wrong, sep="\n  ", flush=True)
         if not ran:
