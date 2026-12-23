@@ -6,3 +6,7 @@ register_simp_attr core_flow
 register_simp_attr core_word
 /-- Runs of a literal method that remember where they fail. -/
 register_simp_attr core_trace
+
+initialize
+  Lean.registerTraceClass `Hence.core
+  Lean.registerTraceClass `Hence.core.goal
