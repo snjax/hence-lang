@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Normal
+import Hence.Core.Tactic.Inverse
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -172,6 +172,7 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
       base.pre e
     post := fun e => do
       if let some r ← step e ref then return .visit r
+      if let some r ← exactQuotient e ref then return .visit r
       match ← base.post e with
       | .done r => if r.expr != e then return .done r
       | .visit r => if r.expr != e then return .visit r
