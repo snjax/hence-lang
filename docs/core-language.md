@@ -177,7 +177,7 @@ contract Tickets {
 
 Without the assumption a price of zero would break `sold <= income`, and the build would fail. An assumption can be declared next to an interface or inside a contract. Each of its conditions speaks about one answer. Names in the call stand for its arguments, as in `quote(n) <= 2 * n`. The source is rejected if no answer that fits is found. For a method with arguments this is a search over sample arguments, not a proof.
 
-The certificate lists every assumption it uses, with an example of an answer. From the first answer that breaks one it promises nothing. Everything before that answer stays guaranteed.
+The certificate lists every assumption it uses. For a method without arguments it adds an answer that fits, as a `witness` that the assumption can be met. For other methods it adds a `sample`: arguments that were tried and an answer that fits them. From the first answer that breaks one it promises nothing. Everything before that answer stays guaranteed.
 
 The engine does not certify contracts with assumed or certified endpoints yet.
 

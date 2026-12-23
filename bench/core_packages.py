@@ -12,6 +12,10 @@ The token references leave out the extra TSTORE of the "strict" series, which
 only makes them fail earlier in a static call. Core has no such rule, so prices
 of that series would favor Core. The plain series is in results/token_compilers/call.
 
+The strict history of the token contains transfers of zero. The best references
+skip the storage for them and Core does not, by decision, so most of its loss in
+that total comes from these calls. The positive history has the usual calls.
+
 Every history is then repeated with exactly the certified gas for each call. The
 report lists losses next to gains. --unverified skips the verifier and takes the
 gas claims from hints.json. Such numbers are for development only.
@@ -141,6 +145,7 @@ def token(folder, verified, driver=core_suite.DRIVER):
         with bench.chain.anvil() as rpc:
             bounds = exact_limits(rpc, actor, init + bytes.fromhex(bench.word(bench.SUPPLY)), runtime, history, gas)
         result[name] = dict(totals(costs), bounds=bounds, competitors=cheapest(totals(costs), prices[name]))
+    result["strict"]["note"] = "includes transfers of zero, for which the best references skip the storage"
     return result
 
 

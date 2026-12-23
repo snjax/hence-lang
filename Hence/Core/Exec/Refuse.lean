@@ -107,6 +107,61 @@ variable {next : Track → Trace}
     cases commit p first t.state t.updates <;> rfl
   · rw [ite_eq_left k,ite_eq_right k]
 
+/-- A choice goes on with every value that it can pick, and fails where there is none. -/
+@[core_trace] theorem avoids_choose (k : Choice) (test : Expr) :
+    ((Step.choose k test).trace p first c h t next).Avoids p Q ↔
+      (∀ n, k.Picks (fun n => test.eval t.state c (t.env ++ [n]) = some 1) n → (next (t.bind [n])).Avoids p Q) ∧
+      ((¬ ∃ n, k.Picks (fun n => test.eval t.state c (t.env ++ [n]) = some 1) n) →
+        ¬ (k = .only ∧ ∃ n, test.eval t.state c (t.env ++ [n]) = some 1) → Q (h.point t.toFrame)) := by
+  unfold Step.trace Expr.True; dsimp only
+  split
+  · next e =>
+    refine ⟨fun a => ⟨fun n picks => ?_,fun no => absurd e no⟩,fun a => a.1 _ e.choose_spec⟩
+    rw [picks.unique e.choose_spec]; exact a
+  · next e =>
+    refine ⟨fun a => ⟨fun n picks => absurd ⟨n,picks⟩ e,fun _ many => ?_⟩,fun a => ?_⟩
+    · rw [ite_eq_right many] at a
+      exact (avoids_fail _ _).mp a _ (List.mem_singleton.mpr rfl)
+    · split
+      · exact avoids_stuck.mpr trivial
+      · next many =>
+        exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ a.2 e many
+
+/-! The value of a choice with a linear constraint. -/
+
+@[core_trace] theorem picks_max (b n : Nat) : Choice.greatest.Picks (fun n => n ≤ b) n ↔ n = b :=
+  ⟨fun h => h.unique ⟨Nat.le_refl _,fun _ h => h⟩,fun h => h ▸ ⟨Nat.le_refl _,fun _ h => h⟩⟩
+@[core_trace] theorem picks_min (b n : Nat) : Choice.least.Picks (fun n => b ≤ n) n ↔ n = b :=
+  ⟨fun h => h.unique ⟨Nat.le_refl _,fun _ h => h⟩,fun h => h ▸ ⟨Nat.le_refl _,fun _ h => h⟩⟩
+@[core_trace] theorem picks_max_mul (a b n : Nat) :
+    Choice.greatest.Picks (fun n => n * a ≤ b) n ↔ a ≠ 0 ∧ n = b / a := by
+  by_cases z : a = 0
+  · subst z
+    exact ⟨fun h => by have := h.2 (n+1) (by simp); omega,fun h => absurd rfl h.1⟩
+  · have picks : Choice.greatest.Picks (fun n => n * a ≤ b) (b / a) :=
+      ⟨Nat.div_mul_le_self _ _,fun m k => (Nat.le_div_iff_mul_le (by omega)).mpr k⟩
+    exact ⟨fun h => ⟨z,h.unique picks⟩,fun h => h.2 ▸ picks⟩
+@[core_trace] theorem picks_max_mul' (a b n : Nat) :
+    Choice.greatest.Picks (fun n => a * n ≤ b) n ↔ a ≠ 0 ∧ n = b / a := by
+  simp only [Nat.mul_comm a,picks_max_mul]
+@[core_trace] theorem picks_min_mul (a b n : Nat) :
+    Choice.least.Picks (fun n => b ≤ n * a) n ↔ (b ≠ 0 → a ≠ 0) ∧ n = if b = 0 then 0 else 1 + (b - 1) / a := by
+  by_cases e : b = 0
+  · rw [ite_eq_left e]
+    have picks : Choice.least.Picks (fun n => b ≤ n * a) 0 := ⟨by simp [e],fun _ _ => Nat.zero_le _⟩
+    exact ⟨fun h => ⟨fun x => absurd e x,h.unique picks⟩,fun h => h.2 ▸ picks⟩
+  · rw [ite_eq_right e]
+    by_cases z : a = 0
+    · subst z
+      exact ⟨fun h => by have := h.1; simp at this; omega,fun h => absurd rfl (h.1 e)⟩
+    · have picks : Choice.least.Picks (fun n => b ≤ n * a) (1 + (b - 1) / a) := by
+        rw [← ceil_pred z e]
+        exact ⟨(Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),fun m k => (Math.Rounding.ceil_le (by omega)).mpr k⟩
+      exact ⟨fun h => ⟨fun _ => z,h.unique picks⟩,fun h => h.2 ▸ picks⟩
+@[core_trace] theorem picks_min_mul' (a b n : Nat) :
+    Choice.least.Picks (fun n => b ≤ a * n) n ↔ (b ≠ 0 → a ≠ 0) ∧ n = if b = 0 then 0 else 1 + (b - 1) / a := by
+  simp only [Nat.mul_comm a,picks_min_mul]
+
 /-- `Q` for every list of `n` numbers, one variable each. -/
 def Spread : Nat → (List Nat → Prop) → Prop
   | 0, Q => Q []

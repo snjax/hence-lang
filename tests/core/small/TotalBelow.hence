@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // Lower a total through its invariant. LowerTotal.hence says the same with `total -= points`.
 contract TotalBelow {
   entity Member(owner: address) { points: UInt }

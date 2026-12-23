@@ -114,6 +114,29 @@ def knownLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
   return ((← get).asked[mkNatLE a b]?).join
 
+/-- `a^k ≤ X` and `X < b^k` compare `a` with `b`. -/
+private def roots : M (Array Expr) := do
+  let power (e : Expr) : Option (Expr × Nat) := match bin? e ``HPow.hPow, bin? e ``HMul.hMul with
+    | some (x,k), _ => (lit? k).map (x,·)
+    | _, some (x,y) => if x == y then some (x,0) else none
+    | _, _ => none
+  let mut low := #[]
+  let mut high := #[]
+  for f in ← useful do
+    let t ← inferType f
+    if let some (a,b) := rel? t ``LE.le then
+      if let some (x,k) := power a then low := low.push (x,k,b,f)
+      if let some (X,one) := bin? a ``HAdd.hAdd then
+        if let (some 1,some (y,k)) := (lit? one,power b) then high := high.push (y,k,X,f)
+    if let some (a,b) := rel? t ``LT.lt then
+      if let some (y,k) := power b then high := high.push (y,k,a,f)
+  let mut out := #[]
+  for (x,k,X,f) in low do
+    for (y,l,Y,g) in high do
+      if k == l && X == Y && (lit? x).isNone then
+        out := out.push (if k = 0 then C ``root_lt_square #[x,y,X,f,g] else C ``root_lt #[x,y,X,L k,f,g])
+  return out
+
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
 def consequences (level : Nat) : M (Array Expr) := do
   let mut types := #[]
@@ -138,6 +161,7 @@ def consequences (level : Nat) : M (Array Expr) := do
       if let some (x,y) := bin? m ``HMul.hMul then
         if 4 < n && (lit? x).isNone && (lit? y).isNone then
           out := out.push (C ``sum_of_product #[x,y,L n,L (root (4*n-1)),f,yes])
+  out := out ++ (← roots)
   let mut atoms := (← get).atoms
   let mut pairs : Array (Expr × Expr) := #[]
   let mut seen : ExprSet := {}

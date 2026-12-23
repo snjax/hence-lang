@@ -77,7 +77,8 @@ private def find (g : MVarId) (head : Name) (arg? : Option Expr := none) : MetaM
       if arg?.all d.type.getAppArgs.contains then return some d.toExpr
   return none
 
-/-- An equation with a variable on one side removes the variable. -/
+/-- An equation with a variable on one side removes the variable. Only a number that is longer than
+    a name keeps its own, so that it is written once and not at each of its uses. -/
 private partial def merge (g : MVarId) : MetaM MVarId := g.withContext do
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
@@ -86,6 +87,7 @@ private partial def merge (g : MVarId) : MetaM MVarId := g.withContext do
       let .fvar id := x | continue
       if y.containsFVar id then continue
       let type ← id.getType
+      if type.isConstOf ``Nat && !brief y then continue
       if type.isConstOf ``Ctx || (← whnf type).isForall then continue
       if let some (_,g) ← observing? (substCore g d.fvarId (symm := symm) (clearH := true)) then
         return ← merge g
@@ -339,12 +341,21 @@ private def relevant (g : MVarId) : MetaM MVarId := g.withContext do
     unless facts.any (fun (h',t') => h' != h && (t'.find? (· == x)).isSome) do g ← g.tryClear h
   return g
 
-/-- Numbers that satisfy the facts and break the condition. -/
-private def search (g : MVarId) (runs : Nat) : MetaM (Option Tactic.Refute.Example) := g.withContext do
+/-- The facts for a search, if it can evaluate all of them. It would leave out the others, and numbers
+    that violate a fact are no example. -/
+private def facts? (g : MVarId) : MetaM (Option (Array Expr)) := g.withContext do
   let mut hyps := #[]
   if (← getLCtx).any (·.userName == `lost) then return none
   for d in ← getLCtx do
-    if d.userName.eraseMacroScopes == `h && !d.isImplementationDetail then hyps := hyps.push (← instantiateMVars d.type)
+    if d.userName.eraseMacroScopes == `h && !d.isImplementationDetail then
+      for h in ← Tactic.Refute.conjuncts (← instantiateMVars d.type) do
+        try discard <| (Tactic.Refute.prop h [] 60).run {} catch _ => return none
+        hyps := hyps.push h
+  return some hyps
+
+/-- Numbers that satisfy the facts and break the condition. -/
+private def search (g : MVarId) (runs : Nat) : MetaM (Option Tactic.Refute.Example) := g.withContext do
+  let some hyps ← facts? g | return none
   Tactic.Refute.search hyps (← instantiateMVars (← g.getType)) runs
 
 /-- A sum with differences, as terms and how often each of them occurs. -/
@@ -406,7 +417,9 @@ private def close (x : Commit) (g : MVarId) : M Unit := do
 private def settled (x : Commit) (g : MVarId) : M Unit := do
   match ← Core.Tactic.attempt g with
   | .proved => pure ()
-  | .refuted e text => note x g e text
+  | .refuted e text =>
+    if (← facts? g).isSome then note x g e text
+    else note x g none m!"the search cannot evaluate a condition of the method\n{← ppGoal g}"
   -- A search among more values than the prover has time for. An open claim should have an example.
   | .stuck text => note x g (← search g 10000) text
 
@@ -738,12 +751,16 @@ register_option hence.property.effort : Nat := {
   descr := "heartbeats, in thousands, that one method may take"
 }
 
-/-- Every method has its own budget. An exhausted one leaves the claims open. -/
-private def budget {α} (x : TermElabM α) (exhausted : α) : TermElabM α := do
+/-- Every method has its own budget. A limit that stops the search leaves the claims open.
+    `stopped` gets the reason, because time is not the only limit. -/
+private def budget {α} (x : TermElabM α) (stopped : String → TermElabM α) : TermElabM α := do
   let most := hence.property.effort.get (← getOptions) * 1000
   tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := most}) x) fun e => do
     unless e.isRuntime do throw e
-    return exhausted
+    -- `simp` puts a line of its own before the reason.
+    let lines := (← e.toMessageData.toString).splitOn "\n" |>.map (·.trimAscii.toString)
+    let some reason := lines.find? fun l => !l.isEmpty && !l.endsWith ":" | stopped "the search hit a limit"
+    stopped s!"the search hit a limit: {reason}"
 
 /-- An entry, the constructor or a method, whose steps were followed. -/
 private structure Walked where
@@ -760,8 +777,6 @@ private def Job.stopped (k : Job) (line : Nat) (text : String) : Found :=
   {opens := k.claims.toArray.map fun c => ⟨k.entry,c.line,line,none,text⟩}
 
 private def Found.refuted (f : Found) : Array Open := f.opens.filter (·.example?.isSome)
-
-private def exhausted : String := "the search ran out of its budget"
 
 /-- Follows the steps of an entry up to its commits. -/
 private def follow (name : Name) (k : Job) (m : Method) (p cs : Expr) : TermElabM Walked := do
@@ -793,24 +808,25 @@ private def follow (name : Name) (k : Job) (m : Method) (p cs : Expr) : TermElab
       pure (k.stopped m.line s!"the search stopped: {text}")
     setGoals []
     return found
-  let found ← IO.mkRef (k.stopped m.line exhausted)
-  budget (exhausted := ()) do discard <| Tactic.run goal.mvarId! do found.set (← run)
+  let found ← IO.mkRef {}
+  budget (stopped := fun text => found.set (k.stopped m.line text)) do
+    discard <| Tactic.run goal.mvarId! do found.set (← run)
   return ⟨k,name,m.line,type,goal,← found.get⟩
 
 /-- Proves the conditions that `follow` has set aside. -/
 private def Walked.finish (w : Walked) : TermElabM (Except (Array Open) Expr) := do
   let found ← IO.mkRef {w.found with later := #[]}
-  let done ← budget (exhausted := false) do
+  let limit? ← budget (stopped := fun text => return some text) do
     for (x,g) in w.found.later do
       -- One example is enough. Proofs that fail can take long.
       unless (← found.get).refuted.isEmpty do break
       discard <| Tactic.run g do
         found.set (← (settled x g : M Unit).run (← found.get)).2
         setGoals []
-    return true
+    return none
   let f ← found.get
   unless f.refuted.isEmpty do return .error f.refuted
-  unless done do return .error (w.job.stopped w.line exhausted).opens
+  if let some text := limit? then return .error (w.job.stopped w.line text).opens
   if f.opens.isEmpty then return .ok (← add w.name w.type w.proof) else return .error f.opens
 
 /-- Follows all entries of the specification `p`. The first one is the constructor. -/
