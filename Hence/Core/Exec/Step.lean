@@ -1,0 +1,202 @@
+import Hence.Core.Exec.Code
+import Hence.Core.Exec.State
+
+/-! One symbolic instruction. `symStep` is total: whatever it cannot model
+exactly is `stuck`, which no certificate accepts. -/
+namespace Hence.Core.Exec
+open EVM World World.Execution
+
+inductive Kind where
+  | returned | reverted
+  /-- An exceptional halt that no amount of gas avoids. -/
+  | fault
+  deriving DecidableEq, Repr, Hashable
+
+def Kind.exit (k : Kind) (data : EVM.Bytes) : Exit :=
+  match k with
+  | .returned => .returned data
+  | .reverted => .reverted data
+  | .fault => .exception
+
+inductive Move where
+  | go (cost guard : Nat) (s : Sym)
+  /-- Case distinction without a machine step. One of both facts holds. -/
+  | ask (yes no : Fact)
+  | gas (stack : List W)
+  | stop (cost : Nat) (kind : Kind) (data : Mem)
+  | stuck (why : String)
+  deriving Repr
+
+def W.num? : W → Option Nat
+  | .lit n => some (n % modulus)
+  | _ => none
+
+def binOp : Nat → Option (Bin × Nat)
+  | 0x01 => some (.add,3)
+  | 0x02 => some (.mul,5)
+  | 0x03 => some (.sub,3)
+  | 0x04 => some (.div,5)
+  | 0x06 => some (.mod,5)
+  | 0x10 => some (.lt,3)
+  | 0x11 => some (.gt,3)
+  | 0x12 => some (.slt,3)
+  | 0x13 => some (.sgt,3)
+  | 0x14 => some (.eq,3)
+  | 0x16 => some (.and,3)
+  | 0x17 => some (.or,3)
+  | 0x18 => some (.xor,3)
+  | 0x1a => some (.byte,3)
+  | 0x1b => some (.shl,3)
+  | 0x1c => some (.shr,3)
+  | _ => none
+
+def Sym.sizeOf (s : Sym) : W :=
+  match s.ret with
+  | none => .lit 0
+  | some i => .size (.reply i)
+
+/-- Instructions that push a word and read no operand. -/
+def nullary (s : Sym) : Nat → Option (W × Nat)
+  | 0x30 => some (.self,2)
+  | 0x33 => some (.caller,2)
+  | 0x34 => some (.value,2)
+  | 0x36 => some (.size .data,2)
+  | 0x38 => some (.size .code,2)
+  | 0x3d => some (s.sizeOf,2)
+  | 0x42 => some (.time,2)
+  | 0x58 => if s.pc < modulus then some (.lit s.pc,2) else none
+  | 0x59 => if 32*words s.mem.size < modulus then some (.lit (32*words s.mem.size),2) else none
+  | 0x5f => some (.lit 0,2)
+  | _ => none
+
+def grow (s : Sym) (off n : Nat) : Nat :=
+  if n = 0 then 0 else memCost (off+n) - memCost s.mem.size
+
+def Sym.step (s : Sym) (stack : List W) : Sym := {s with pc := s.pc+1, stack}
+
+/-- Copy from a read-only buffer. -/
+def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
+  match dst.num?, src.num?, n.num? with
+  | some d, some o, some k =>
+    .go (3+3*words k+grow s d k) 0
+      {s.step rest with mem := s.mem.put d (Mem.slice [⟨.buf b,o,k⟩] 0 k)}
+  | _, _, _ => .stuck "symbolic copy range"
+
+def symLog (s : Sym) (count : Nat) (off n : W) (rest : List W) : Move :=
+  if rest.length < count then .stuck "log underflow" else
+  if .readOnly true ∈ s.path then .stop 0 .fault [] else
+  if .readOnly false ∈ s.path then
+    match off.num?, n.num? with
+    | some o, some k =>
+      .go (375+375*count+8*k+grow s o k) 0
+        {s.step (rest.drop count) with
+          mem := s.mem.extend o k
+          logs := ⟨rest.take count,s.mem.slice o k⟩ :: s.logs}
+    | _, _ => .stuck "symbolic log range"
+  else .ask (.readOnly true) (.readOnly false)
+
+def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
+  if .readOnly true ∈ s.path then .stop 0 .fault [] else
+  if .readOnly false ∈ s.path then
+    .go ((if k ∈ s.warm then 0 else 2100) + 20000) 2301
+      {s.step rest with writes := (k,v) :: s.writes, warm := k :: s.warm}
+  else .ask (.readOnly true) (.readOnly false)
+
+def symHalt (s : Sym) (k : Kind) (off n : W) : Move :=
+  match off.num?, n.num? with
+  | some o, some m => .stop (grow s o m) k (s.mem.slice o m)
+  | _, _ => .stuck "symbolic return range"
+
+def symJump (c : Code) (s : Sym) (cost : Nat) (d : W) (rest : List W) : Move :=
+  match d.num? with
+  | some t => if c.jumps t then .go cost 0 {s with pc := t, stack := rest} else .stuck "jump outside the table"
+  | none => .stuck "symbolic jump target"
+
+/-- Instructions with a fixed operand shape other than the binary ones. -/
+def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
+  | 0x00, _ => .stop 0 .returned []
+  | 0x09, a :: b :: m :: r => .go 8 0 (s.step (.mulmod a b m :: r))
+  | 0x15, a :: r => .go 3 0 (s.step (.mkUn .iszero a :: r))
+  | 0x19, a :: r => .go 3 0 (s.step (.mkUn .not a :: r))
+  | 0x20, off :: n :: r =>
+    match off.num?, n.num? with
+    | some o, some k =>
+      match Mem.toArgs (k/32) (s.mem.slice o k) with
+      | some args =>
+        .go (30+6*words k+grow s o k) 0 {s.step (.hash args :: r) with mem := s.mem.extend o k}
+      | none => .stuck "hash of partial words"
+    | _, _ => .stuck "symbolic hash range"
+  | 0x35, off :: r =>
+    match off.num? with
+    | some o => .go 3 0 (s.step (.word .data o :: r))
+    | none => .stuck "symbolic calldata offset"
+  | 0x37, dst :: src :: n :: r => symCopy s .data dst src n r
+  | 0x39, dst :: src :: n :: r => symCopy s .code dst src n r
+  | 0x50, _ :: r => .go 2 0 (s.step r)
+  | 0x51, off :: r =>
+    match off.num? with
+    | some o =>
+      match (s.mem.slice o 32).toWord with
+      | some w => .go (3+grow s o 32) 0 {s.step (w :: r) with mem := s.mem.extend o 32}
+      | none => .stuck "load of a partial word"
+    | none => .stuck "symbolic memory offset"
+  | 0x52, off :: v :: r =>
+    match off.num? with
+    | some o => .go (3+grow s o 32) 0 {s.step r with mem := s.mem.put o [⟨.word v,0,32⟩]}
+    | none => .stuck "symbolic memory offset"
+  | 0x54, k :: r =>
+    .go (if k ∈ s.warm then 100 else 2100) 0
+      {s.step (s.writes.load (.sel s.epoch) k :: r) with warm := k :: s.warm}
+  | 0x55, k :: v :: r => symStore s k v r
+  | 0x56, d :: r => symJump c s 8 d r
+  | 0x57, d :: w :: r =>
+    match w.num? with
+    | some 0 => .go 10 0 (s.step r)
+    | some _ => symJump c s 10 d r
+    | none =>
+      if .test w true ∈ s.path then symJump c s 10 d r
+      else if .test w false ∈ s.path then .go 10 0 (s.step r)
+      else .ask (.test w true) (.test w false)
+  | 0x5a, r => .gas r
+  | 0x5b, r => .go 1 0 (s.step r)
+  | 0x5c, k :: r => .go 100 0 (s.step (s.twrites.load (.tsel s.epoch) k :: r))
+  | 0x5d, k :: v :: r =>
+    if .readOnly true ∈ s.path then .stop 0 .fault [] else
+    if .readOnly false ∈ s.path then
+      .go 100 0 {s.step r with twrites := (k,v) :: s.twrites}
+    else .ask (.readOnly true) (.readOnly false)
+  | 0xf3, off :: n :: _ => symHalt s .returned off n
+  | 0xfd, off :: n :: _ => symHalt s .reverted off n
+  | 0xfe, _ => .stop 0 .fault []
+  | _, _ => .stuck "unsupported instruction or short stack"
+
+def symStep (c : Code) (s : Sym) : Move :=
+  match c.bytes[s.pc]? with
+  | none => .stuck "execution leaves the checked code"
+  | some b =>
+    let op := b.toNat
+    if let some (o,g) := binOp op then
+      match s.stack with
+      | x :: y :: r => .go g 0 (s.step (.mkBin o x y :: r))
+      | _ => .stuck "short stack"
+    else if let some (w,g) := nullary s op then .go g 0 (s.step (w :: s.stack))
+    else if 0x60 ≤ op ∧ op ≤ 0x7f then
+      let w := op-0x5f
+      if s.pc+1+w ≤ c.bytes.size then
+        .go 3 0 {s with pc := s.pc+1+w, stack := .lit (c.fetch (s.pc+1) w) :: s.stack}
+      else .stuck "truncated push"
+    else if 0x80 ≤ op ∧ op ≤ 0x8f then
+      match s.stack[op-0x80]? with
+      | some x => .go 3 0 (s.step (x :: s.stack))
+      | none => .stuck "short stack"
+    else if 0x90 ≤ op ∧ op ≤ 0x9f then
+      match s.stack, s.stack[op-0x8f]? with
+      | x :: _, some y => .go 3 0 (s.step ((s.stack.set 0 y).set (op-0x8f) x))
+      | _, _ => .stuck "short stack"
+    else if 0xa0 ≤ op ∧ op ≤ 0xa4 then
+      match s.stack with
+      | off :: n :: rest => symLog s (op-0xa0) off n rest
+      | _ => .stuck "short stack"
+    else symSpecial c s op s.stack
+
+end Hence.Core.Exec

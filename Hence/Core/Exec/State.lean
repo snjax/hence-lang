@@ -79,15 +79,18 @@ structure Links (ρ : Val) (s : Sym) (j : Journal) : Prop where
     (ρ.world s.outer).ledger.state.logs ++ (s.logs.reverse.map (SLog.den ρ))
   warm : ∀ k ∈ s.warm, j.warmSlot ρ.frame.owner (k.den ρ) = true
 
-structure Rep (ρ : Val) (s : Sym) (p : Process) : Prop where
+/-- Everything but the gas. -/
+structure At (ρ : Val) (s : Sym) (p : Process) : Prop where
   env : p.env = {ρ.frame with gas := p.env.gas}
-  gas : ρ.frame.gas ≤ p.env.gas + s.cost
-  need : s.cost ≤ s.need
   pc : p.cpu.pc = s.pc
   stack : p.cpu.stack = s.stack.map (W.den ρ)
   mem : p.cpu.memory = s.mem.den ρ
   ret : p.returnData = s.returned ρ
   links : Links ρ s p.journal
+
+structure Rep (ρ : Val) (s : Sym) (p : Process) : Prop extends At ρ s p where
+  gas : ρ.frame.gas ≤ p.env.gas + s.cost
+  need : s.cost ≤ s.need
 
 def Sym.holds (ρ : Val) (s : Sym) : Prop := ∀ f ∈ s.path, f.holds ρ
 
@@ -238,14 +241,12 @@ theorem Agree.links (h : Agree n ρ σ) (ok : s.within n = true) {j : Journal}
     rw [h.den (List.all_eq_true.mp wm k mem),h.frame]
     exact l.warm k mem
 
-theorem Agree.rep (h : Agree n ρ σ) (ok : s.within n = true) (r : Rep ρ s p) : Rep σ s p := by
+theorem Agree.at_ (h : Agree n ρ σ) (ok : s.within n = true) (r : At ρ s p) : At σ s p := by
   have all := ok
   simp only [Sym.within,Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨st,mm⟩,_⟩,_⟩,_⟩,_⟩,_⟩,rt⟩,_⟩,_⟩ := ok
   constructor
   · rw [h.frame]; exact r.env
-  · rw [h.frame]; exact r.gas
-  · exact r.need
   · exact r.pc
   · rw [h.words st]; exact r.stack
   · rw [h.mem mm]; exact r.mem
@@ -255,5 +256,8 @@ theorem Agree.rep (h : Agree n ρ σ) (ok : s.within n = true) (r : Rep ρ s p) 
     · rfl
     · next i e => rw [e] at rt; exact (h.reply i (of_decide_eq_true rt)).symm
   · exact h.links all r.links
+
+theorem Agree.rep (h : Agree n ρ σ) (ok : s.within n = true) (r : Rep ρ s p) : Rep σ s p :=
+  ⟨h.at_ ok r.toAt,by rw [h.frame]; exact r.gas,r.need⟩
 
 end Hence.Core.Exec
