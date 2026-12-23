@@ -620,14 +620,15 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
     let fits := if max then y == x else mkNatAdd y (L 1) == x
     if fits && !known then
       let q ← mkFreshExprSyntheticOpaqueMVar (Q.beta #[y])
-      if ← quickly (return (← solve q.mvarId! 1).isNone) then
+      -- its condition can depend on the same cases as the goal
+      if ← quickly (return (← solve q.mvarId! (Nat.max 1 splits)).isNone) then
         let m ← mkAppM ``Math.Top.max #[h,← instantiateMVars q]
         if max then modify fun s => {s with optima := s.optima.push (true,Q,y,m)}
         else
           let ok ← quickly do
             let some gs ← applyTo g ``Math.Newton.least_of m | return false
             for g in gs do
-              unless (← solve g 1).isNone do return false
+              unless (← solve g (Nat.max 1 splits)).isNone do return false
             return true
           if ok then return none
   for (max',Q,y,h) in (← get).optima do
@@ -678,6 +679,7 @@ partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
+    if let some p ← partsLe a b then g.assign p; return none
     if let some p ← known? a b then g.assign p; return none
   if let some (a,b) := rel? t ``LT.lt then
     if let some p ← known? (mkNatAdd a (L 1)) b then g.assign (← mkExpectedTypeHint p t); return none

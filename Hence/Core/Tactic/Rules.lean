@@ -168,6 +168,18 @@ theorem carry_low {m S A B : Nat} (pos : 0 < m) (h : S = A+B) : flag (S%m < B%m)
 theorem carry_word {m S A B : Nat} (hb : B < m) (h : S = A+B) : flag (S%m < B) = (A%m + B)/m := by
   have := carry_low (Nat.zero_lt_of_lt hb) h
   rwa [Nat.mod_eq_of_lt hb] at this
+/-- The high part of a number `R` in limbs times `c`, by the parts of `R`. -/
+theorem product_high {m N B c R : Nat} (pos : 0 < m) (hN : N = c*R) (hB : B = c*(R/m)) :
+    N/m = c*(R%m)/m + B := by
+  subst hN hB
+  have e : c*R = c*(R%m) + m*(c*(R/m)) := by
+    rw [Nat.mul_left_comm m,← Nat.mul_add,Nat.mod_add_div]
+  rw [e,Nat.add_mul_div_left _ _ pos]
+/-- The high part of a sum `A+R` in limbs, by the parts of `R`. -/
+theorem sum_high {m N R A : Nat} (pos : 0 < m) (h : N = A+R) : N/m = (A + R%m)/m + R/m := by
+  subst h
+  have e : A+R = A + R%m + m*(R/m) := by rw [Nat.add_assoc,Nat.mod_add_div]
+  rw [e,Nat.add_mul_div_left _ _ pos]
 /-- A borrow. -/
 theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(m-1)-p)/m := by
   rw [← carry_bit (by omega) (by omega)]

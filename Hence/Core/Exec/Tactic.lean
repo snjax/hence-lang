@@ -571,10 +571,12 @@ private def nearby (g : MVarId) : MetaM (Option MVarId) := g.withContext do
     for xs in found do
       if xs.any near.contains then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
     if near.size == before then break
-  -- one more unknown may come in, such as the other part of a bounded sum
+  -- one more unknown may come in, such as the other part of a bounded sum, with its own bounds
+  let outside (xs : Array Expr) := xs.filter fun x => !near.contains x
+  let more := all.flatMap fun (_,xs,_) => let out := outside xs; if out.size = 1 && 1 < xs.size then out else #[]
   let far := all.filterMap fun (h,xs,_) =>
-    let out := (xs.filter fun x => !near.contains x).size
-    if out < xs.size && out ≤ 1 then none else some h
+    let out := outside xs
+    if out.size < xs.size && out.size ≤ 1 || xs.size = 1 && xs.all more.contains then none else some h
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
@@ -596,7 +598,10 @@ private partial def search (g : MVarId) : TacticM Unit := do
   -- selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut ended : Array Nat := #[]
-  for (part,selections) in [(24,[0,40,200,1]),(10,[40,200,1,0]),(4,[40,200,0])] do
+  -- the result of a solver needs the whole description of that solver, which a small part only begins
+  let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
+  let plan := if optimum then [(4,[0,1,200])] else [(24,[0,40,200,1]),(10,[40,200,1,0]),(4,[40,200,0])]
+  for (part,selections) in plan do
     let mut before := 0
     for selection in selections do
       if ended.contains selection then continue
@@ -611,7 +616,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
         before := dropped
         small := g'
       let run := withTheReader Core.Context ({· with maxHeartbeats := effort/part}) <| withCurrHeartbeats do
-        return (← Core.Tactic.attempt small) matches .proved
+        Core.Tactic.closes small
       let out ← IO.mkRef false
       let start ← IO.monoMsNow
       let done ← tryCatchRuntimeEx run fun e => do
@@ -1633,9 +1638,13 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
   let y ← y.withContext <| y.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
   numbered y (σ.get valid).fvarId! (σ.get s).fvarId! next
 
-/-- The facts of the path in normal form, so that no goal has to find it again. A path that is too long
-for that stays as it is. -/
+/-- The facts of the path in normal form, so that no goal has to find it again. It pays for a path with a
+solver or with many operations: a goal about a short one learns what it needs faster than this step. A
+path that is too long for it stays as it is. -/
 private def condensed (g : MVarId) : TacticM (Option MVarId) := do
+  let facts ← g.withContext factsOf
+  let operations := facts.filter fun (_,t) => (Core.Tactic.eq? t).any fun (a,b) => a.isFVar && !b.isFVar
+  unless operations.size > 32 || facts.any (·.2.isAppOf ``Math.Top) do return some g
   let saved ← saveState
   let skip := fun t => foreign t || t.isAppOf ``Package.Free
   tryCatchRuntimeEx (withCurrHeartbeats <| Core.Tactic.condense g skip) fun e => do

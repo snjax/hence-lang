@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Nonlinear
+import Hence.Core.Tactic.Limbs
 import Hence.Core.Tactic.Report
 
 /-! Comparisons as side conditions of the normal form. -/
@@ -106,6 +106,7 @@ def multiplied (a b : Expr) : M (Option Expr) := do
 /-- `a ≤ b`, by the cheap rules first. -/
 partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
+  if let some p ← partsLe a b then return some p
   let goal := mkNatLE a b
   if let some r := (← get).asked[goal]? then return r
   let route ← IO.mkRef "start"

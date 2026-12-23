@@ -122,6 +122,30 @@ example (x y u v : Nat) (h0 : x < modulus) (h1 : y < modulus) (h2 : u < modulus)
 example (x y z A D : Nat) (h0 : x ≤ 10^24) (h1 : y ≤ 10^24) (h2 : z ≤ 10^24) (h3 : A ≤ 10^6) (h4 : D ≤ 3*10^24) :
   (flag (((flag ((((((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) + modulus - ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) + modulus - (flag ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) < ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)))) % modulus) < (((((((((((((((D * D) % modulus) * D) % modulus) * D % (modulus-1)) + modulus - ((((((D * D) % modulus) * D) % modulus) * D) % modulus)) % modulus) + modulus - (flag ((((((D * D) % modulus) * D) % modulus) * D % (modulus-1)) < ((((((D * D) % modulus) * D) % modulus) * D) % modulus)))) % modulus) + (((((((((D * D) % modulus) * D % (modulus-1)) + modulus - ((((D * D) % modulus) * D) % modulus)) % modulus) + modulus - (flag ((((D * D) % modulus) * D % (modulus-1)) < ((((D * D) % modulus) * D) % modulus)))) % modulus) * D) % modulus)) % modulus) + (((((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) + modulus - ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) + modulus - (flag ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) < ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)))) % modulus)) % modulus) + (flag (((((((((D * D) % modulus) * D) % modulus) * D) % modulus) + ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) < ((((((D * D) % modulus) * D) % modulus) * D) % modulus)))) % modulus))) ||| ((flag ((((((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) + modulus - ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) + modulus - (flag ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) < ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)))) % modulus) = (((((((((((((((D * D) % modulus) * D) % modulus) * D % (modulus-1)) + modulus - ((((((D * D) % modulus) * D) % modulus) * D) % modulus)) % modulus) + modulus - (flag ((((((D * D) % modulus) * D) % modulus) * D % (modulus-1)) < ((((((D * D) % modulus) * D) % modulus) * D) % modulus)))) % modulus) + (((((((((D * D) % modulus) * D % (modulus-1)) + modulus - ((((D * D) % modulus) * D) % modulus)) % modulus) + modulus - (flag ((((D * D) % modulus) * D % (modulus-1)) < ((((D * D) % modulus) * D) % modulus)))) % modulus) * D) % modulus)) % modulus) + (((((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) + modulus - ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) + modulus - (flag ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) < ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)))) % modulus)) % modulus) + (flag (((((((((D * D) % modulus) * D) % modulus) * D) % modulus) + ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) < ((((((D * D) % modulus) * D) % modulus) * D) % modulus)))) % modulus))) &&& (flag (((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus) < ((((((((D * D) % modulus) * D) % modulus) * D) % modulus) + ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus))))) = 0)) ≠ 0 ↔ D^4 + 3*A*D*(27*(x*y*z)) ≤ (3*A*(x+y+z)+D)*(27*(x*y*z)) := by core_arith
 
+-- the upper two of three words of a product, and a carry that cannot happen
+example (y R : Nat) (_ : y < modulus) :
+    flag (y*R/modulus % modulus < y*(R/modulus) % modulus) + y*(R/modulus)/modulus = y*R/modulus/modulus := by core_arith
+example (y R : Nat) (_ : y*(R/modulus) < modulus) (_ : y*R/modulus < modulus) :
+    flag (y*R/modulus < y*(R/modulus)) = 0 := by core_arith
+-- the low part of a power is expanded and its high part is a product
+example (a d q v : Nat) (_ : q*((3*a + (1+2*d+d*d) % modulus)/modulus + (1+d)*(1+d)/modulus) ≤ v) :
+    q*((3*a + (1+d)*(1+d))/modulus) ≤ v := by core_arith
+example (a d q v : Nat)
+    (_ : q*((3*a + (1+3*d+3*(d*d)+d*(d*d)) % modulus)/modulus + (1+d)*((1+d)*(1+d))/modulus) ≤ v) :
+    q*((3*a + (1+d)^3)/modulus) ≤ v := by core_arith
+-- a room below a limit, computed as a literal less a number
+example (d n p : Nat) (_ : d ≤ 3000) (_ : n*p ≤ (modulus + 3000 - d) % modulus * p) :
+    n*p + d*p ≤ 3000*p := by core_arith
+
+/-! A solver's result in a description with other cases than the specification. -/
+
+open Math in
+example (j a b c r y : Nat) (_ : j ≤ 2) (_ : ¬j = 1) (_ : r ≤ 2^40) (_ : a ≤ 2^40) (_ : c ≤ 2^90)
+    (_ : Top ({ p := [0,(if j = 0 then a else b)+1], c := c } : Convex).Below y)
+    (_ : ((if j = 0 then a else b)+1)*y ≤ c) :
+    IsMin (fun n => ¬ (if ¬0 = j then if ¬1 = j then if ¬2 = j then a*n+n ≤ c else b*n+n ≤ c
+      else r*n ≤ c else a*n+n ≤ c)) (y+1) := by core_arith
+
 /-! Division of a double word, one equation for each operation of the code. -/
 
 example (h l d r_1 r_2 r_3 r_4 r_5 r_6 r_7 r_8 r_9 r : Nat) (h0 : l < modulus) (h1 : d < modulus) (h2 : h < d) (h3 : r_1 = if d = 0 then 0 else 115792089237316195423570985008687907853269984665640564039457584007913129639935 % d) (h4 : r_2 = if d = 0 then 0 else (r_1 + 1) % modulus % d) (h5 : r_3 = if d = 0 then 0 else h * r_2 % d) (h6 : r_4 = if d = 0 then 0 else l % d) (h7 : r_5 = (d + modulus - r_3) % modulus) (h8 : r_6 = (r_3 + r_4) % modulus) (h9 : r_7 = flag (r_4 < r_5)) (h10 : r_8 = flag (r_7 = 0)) (h11 : r_9 = (d * r_8) % modulus) (h12 : r = (r_6 + modulus - r_9) % modulus) :
@@ -179,6 +203,19 @@ example (q a : Nat) (hq : q < modulus) (ha : a < modulus) : (q + modulus - a) % 
 #guard_msgs (error, substring := true) in
 example (c b p w : Nat) (hb : b ≤ 10^30) (hp : p ≤ 10^30) (hw : w = (flag (c = 0) * (b ^^^ p)) ^^^ p) :
   w = b := by core_arith
+-- a carry between the lower words is possible
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b : Nat) : (a+b)/modulus ≤ a/modulus + b/modulus := by core_arith
+-- the low part of another number
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b d q v : Nat) (_ : q*((3*a + (b+d*b) % modulus)/modulus + b*(1+d)/modulus) ≤ v) :
+  q*((4*a + (1+d)*b)/modulus) ≤ v := by core_arith
+-- no limit on the number subtracted
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (d n x : Nat) (_ : n ≤ (modulus + 3000 - d) % modulus) (_ : x ≤ d) : x + n ≤ 3000 := by core_arith
 -- 512 bits are not enough
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
