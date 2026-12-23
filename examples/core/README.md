@@ -5,10 +5,15 @@
 | `Exchange.hence` | One trade of a three-asset pool (milestone 3) |
 | `ThreePool.hence`, `CurveLP.hence` | The whole pool and its share token (milestone 4) |
 | `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory imports the exchange |
+| `external/` | One ticket shop three times: it asks any contract for the price, one with a stated assumption, or the verified `PriceFeed.hence` |
+| `Pot.hence` | Two assets shared by their geometric mean, for the placement of shared mathematics |
+| `upgrade/` | A savings programme and its second version with other fields. The migration cannot be written yet |
+| `Lender.hence` | A flash loan of ether. While it is open, only `repay` and `owed` answer |
 | `tokens/` | ERC-20 events and errors, and a token with a fixed supply, to be extended |
 | `migrated/` | Sources of the older engines, written by `scripts/core_migrate.py` |
 
-These files parse and pass the tests below. None of them is compiled or proved yet. `FixedToken.hence`
+These files parse and pass the tests below. None of them is proved yet. `tests/core/milestones.json` says
+what a certificate of each has to state and what is still missing for it. `FixedToken.hence`
 is valid only together with the constants that a token declares.
 
 ```
@@ -18,6 +23,7 @@ python3 tests/core/spec/compare_stable.py   # exact curve against the old intege
 python3 tests/core/spec/test_pools.py       # random scenarios of all four contracts
 python3 tests/core/spec/test_migrate.py     # converted sources of the older engines
 python3 tests/core/spec/test_replay.py      # the runs of these scenarios against the Lean semantics
+python3 untrusted/core_cases.py             # recorded calls for every expected revert and every changed source
 ```
 
 The tests use a Python interpreter of the exported specification and a hand port of the old

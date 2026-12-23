@@ -1,6 +1,6 @@
 # Core language
 
-**Pending.** This page describes the source language of the [beta engine](beta.md). A parser for it exists, but no contract has been built with the engine yet. For alpha.3, use the [language guide](language.md).
+**Pending.** This page describes the source language of the [beta engine](beta.md). In development the engine has verified two small contracts, a [set of limits](../examples/auto/Limits.hence) and a [token](../examples/fixed/Token.hence). It is not released. For alpha.3, use the [language guide](language.md).
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 
@@ -18,10 +18,12 @@ contract Escrow {
 
   entity Buyer(owner: address) { deposit: UInt }
   state asset: Asset
-  state held: uint256
+  state held: UInt
   invariant sum(Buyer.deposit) = held
+  // The escrow accepts at most 10^30 units.
+  invariant held <= 10^30
 
-  event Paid(indexed address, UInt)
+  event Paid(address, UInt)
   error NotEnough(UInt)
 
   constructor(token: Asset) { asset = token }
@@ -46,7 +48,7 @@ contract Escrow {
 }
 ```
 
-Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
+Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`. `import "Token.hence"` at the top of a file makes the contracts of another file available. The path is relative to the file with the import. A contract that you create has to be valid too. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
 
 ## Values
 
@@ -59,8 +61,8 @@ Put each field of an `entity` on its own line if there are several. A file can h
 | `UInt[Side]` | One value for each member of a finite set |
 
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
-* A `UInt` travels as `uint256`. A result that does not fit reverts. `UInt@{uint256, uint256}` uses two words, the high one first, and `x: Side@int128` uses another ABI type.
-* If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants. For a field of type `uint256`, a change above the limit reverts.
+* A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#external-signatures) changes the external type.
+* If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`.
 * `msg.sender`, `self` (this contract), `zero` (the zero address) and `block.timestamp` can be used in every method.
 * `const`, `function` and `enum` give names to values and formulas. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
@@ -120,7 +122,7 @@ contract Quotes {
 ```
 
 * `let n = max ? { ... }` is the greatest number that satisfies the condition, and `min ?` the least. Here `side(10)` is 4. If there is no such number, as for a zero price, the call reverts. State the condition without a rounded division where you can, such as `n * price <= budget` instead of `n <= budget / price`. The compiler solves this form directly.
-* `field = ?` is the only value that the invariants allow. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
+* `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
 ## Calls to other contracts
@@ -135,6 +137,34 @@ An `endpoint` says what is known about the other contract:
 While a call is running, every entry to your contract reverts, views included. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
 
 `send(to, n)` pays ether. `self.balance` is the balance at entry, including `msg.value`.
+
+## External signatures
+
+The types of the protocol give every method and event an external signature. Numbers and members of a finite set travel as `uint256`. The first three addresses of an event are indexed. To match an interface that already exists, write the difference in an `abi` section at the end of the contract:
+
+```hence
+contract Trades {
+  enum Coin { DAI, USDC, USDT }
+  state sold: UInt[Coin]
+  invariant each k in Coin { sold[k] <= 10^30 }
+  event Trade(address, Coin, UInt)
+
+  external sell(i: Coin, amount: UInt) {
+    require sold[i] + amount <= 10^30
+    sold[i] += amount
+    emit Trade(msg.sender, i, amount)
+  }
+  external view decimals() = 18
+
+  abi {
+    sell(int128, uint256)
+    decimals(): uint8
+    event Trade(indexed address, int128, uint256)
+  }
+}
+```
+
+A line names a method, `constructor`, an event or a method `Name.method` of an interface, with the type of every value. For an event it also decides which values are indexed. A number of type `(uint256, uint256)` uses two words, the high one first.
 
 ## When a call reverts
 
