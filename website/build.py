@@ -73,6 +73,7 @@ def check_examples(docs):
         "index": ["auto/Allocation.hence", "core/properties/Allocation.hence"],
         "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.hence"],
         "amm": ["core/ExactOut.hence"],
+        "core-language": ["core/Vault.hence"],
         "incidents": ["auto/incidents/" + name + ".hence" for name in ("Solvency", "ShareBurn", "Ballot", "Exercise")],
     }
     for name, sources in examples.items():

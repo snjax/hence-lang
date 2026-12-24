@@ -1,0 +1,46 @@
+// VERIFIED
+// What stands inside of branches, and which error a caller sees if the token refuses. See "The data of a revert" in
+// docs/core-language.md and tests/core/spec/test_guide.py, which plays these calls.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract Refusals {
+  endpoint Asset using ERC20
+  endpoint Coupon using ERC20
+
+  state asset: Asset
+  state coupon: Coupon
+  state sales: uint256
+
+  event Sold(address, UInt)
+  error SameToken()
+  error NotPaid(UInt)
+
+  constructor(token: Asset, second: Coupon) {
+    require token != second && token != self else SameToken()
+    asset = token
+    coupon = second
+  }
+
+  external buy(count: UInt, discount: bool) {
+    if discount {
+      let price = 9 * count
+      require call asset.transferFrom(caller, self, price) else NotPaid(price)
+      receive 1 of coupon
+      sales += price
+      emit Sold(caller, price)
+      return price
+    } else if count > 100 {
+      receive 8 * count of asset
+      sales += 8 * count
+      return 8 * count
+    }
+    receive 10 * count of asset
+    sales += 10 * count
+    return 10 * count
+  }
+
+  abi { view asset, coupon }
+}
