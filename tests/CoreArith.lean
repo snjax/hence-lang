@@ -853,6 +853,21 @@ example (x y d a1 a2 a3 a4 a5 lo1 hi1 b1 b2 b3 b4 b5 lo2 hi2 c1 c2 c3 c4 c5 z : 
     (guess : ¬c5*c5 ≤ x)
     (_ : Math.Top (fun n => n*n ≤ y) z) : True := by leaves_out guess; trivial
 
+-- Between two solvers the code tests that a fee is at most the reserve `r`. It computes the fee for the test in another
+-- way than for the subtraction, so the test shares no number with what follows. But without it nothing says that the
+-- subtraction does not wrap.
+example (x y r d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 c z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (fee : b5 ≤ r) (_ : c = (r + modulus - y*d/7) % modulus)
+    (_ : Math.Top (fun n => n*n ≤ c) z) : c = c := by leaves_out; rfl
+
+-- Two solvers with the same condition find the same number, here the value of a pool before and after a fee of zero.
+example (x y fee a b : Nat) (_ : fee = 0) (_ : y = x - fee) (_ : Math.Top (fun n => n*n ≤ x) a) (_ : a*a ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) b) (_ : b*b ≤ y) : b = a := by condensed; assumption
+
 -- The code compares the result of the last solver with a number from before it. This is no test of a guess for this
 -- solver, since it names the result: here it says that nothing is paid. The same test of a guess is left out.
 example (x y d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 z : Nat)

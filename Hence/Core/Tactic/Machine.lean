@@ -167,8 +167,10 @@ where
 def accept (f : Found) : M Bool := do
   let types ← f.sides.toArray.mapM fun g => do instantiateMVars (← g.getType)
   let used := (types.push f.value).foldl collectFVars {}
+  -- the definitions and the conditions need everything that the facts say
+  renewed
   renew fun v => v.isFVar && used.visitedExpr.contains v
-  let s ← get
+  let s := {← get with gathering := false}
   let divisor ← IO.mkRef none
   let ok ← quickly do
     let mut before : Array (Expr × Expr) := #[]
@@ -189,7 +191,8 @@ def accept (f : Found) : M Bool := do
   trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
   if ok then
     let pf ← instantiateMVars f.proof
-    modify fun s => {s with normal := {}, fruitless := {}, known := s.known.insert f.term (f.value,pf)}
+    modify fun s => {s with known := s.known.insert f.term (f.value,pf), touched := (s.touched.push (true,f.term)).push (false,f.term)}
+    reread
   else if let some d ← divisor.get then modify fun s => {s with divisors := s.divisors.insert d}
   return ok
 
@@ -320,6 +323,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
         if let some (e,h) := code.get? v then
           todo := todo.push (short found.flatten e)
           for f in (uses.get? h).getD #[] do todo := (todo.push f.value).push (← mkSides f)
+  modify ({· with gathering := true})
   let mut g := g
   let mut waiting := #[]
   for (p,h) in hyps, fs in found do
@@ -336,6 +340,9 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
       if single then g'.withContext (arrives p)
       g := g'
     else waiting := waiting.push (p,h,fs)
+  -- now with everything that the other facts say
+  modify ({· with gathering := false})
+  renewed
   for (p,h,fs) in waiting do
     arrives p
     for f in fs do
