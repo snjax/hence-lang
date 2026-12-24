@@ -95,6 +95,10 @@ A field written with `= ?` has to be determined by the invariants. If several va
 
 Only `require` with `else` gives a reason. A failed call to another contract, a subtraction below zero and a number that does not fit give none, and what the other contract said is lost. See [the data of a revert](core-language.md#the-data-of-a-revert). `hence explain` lists every reason with its line.
 
+## The report lists a reason that you did not expect
+
+The list has every reason that can occur, and also those that the engine could not prove impossible. So first ask whether a call can get there. If one can and should not revert, change the statement in that line. If you are sure that none can, the source often lacks the fact that you have in mind. Write it as an `invariant`: every method has to keep it, and the engine then uses it to leave the reason out. If the reason stays, the package is still correct. The list is only longer than necessary.
+
 ## The reader refuses a statement
 
 | Message | What to do |
