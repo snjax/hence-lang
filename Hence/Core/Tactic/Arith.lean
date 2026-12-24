@@ -985,10 +985,11 @@ def falsified (e : Expr) (look := false) : M Bool := do
   -- The unknowns are raised from a few of the choices: the others mostly lead to the same place.
   let n := s.models.size
   let starts := if n ≤ 3 then s.models else #[0,n/2,n-1].filterMap (s.models[·]?)
-  let found := match p.escape c starts with
+  let (found,p) := p.escape c starts
+  let found := match found with
     | some ρ => #[ρ]
     | none => (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
-  modify fun s => {s with models := s.models ++ found}
+  modify fun s => {s with models := s.models ++ found, problem := some p}
   return !found.isEmpty
 
 /-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it
