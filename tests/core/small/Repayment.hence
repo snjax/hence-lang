@@ -1,0 +1,39 @@
+// VERIFIED
+// A payment goes to the interest first and then to the principal, and a tenth of the interest is a fee. Two of the three
+// roundings depend on an earlier one. The proof once had no answer in minutes and took more than ten gigabytes.
+contract Repayment {
+  entity Loan(owner: address) { principal: uint256  interest: uint256  since: uint256  warned: uint256 }
+  state rate: UInt
+  state cash, lent, fees: uint256
+  invariant rate <= 3000
+  invariant sum(Loan.principal) = lent
+  function newInterest(b: Loan) = (b.principal * rate * (now - b.since) + 315359999999) / 315360000000
+
+  external borrow(amount: UInt) {
+    require Loan(caller).principal + Loan(caller).interest == 0 && amount <= cash
+    Loan(caller).principal = amount
+    Loan(caller).since = now
+    cash -= amount
+    lent += amount
+  }
+
+  external fund(amount: UInt) { cash += amount }
+
+  external repay(b: Loan, amount: UInt) {
+    require amount > 0
+    let debt = b.principal + b.interest + newInterest(b)
+    require debt > 0
+    let payment = max ? { payment <= amount && payment <= debt }
+    let interest = b.interest + newInterest(b)
+    let served = max ? { served <= payment && served <= interest }
+    b.since = now
+    b.interest = interest - served
+    b.principal -= payment - served
+    lent -= payment - served
+    let fee = max ? { 10 * fee <= served }
+    cash += payment - fee
+    fees += fee
+    if payment == debt { b.warned = 0 }
+    return payment
+  }
+}

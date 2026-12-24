@@ -565,6 +565,10 @@
  "tests/core/small/RelayedFee.hence": [
   "7 open"
  ],
+ "tests/core/small/Repayment.hence": [
+  "8 proved",
+  "9 proved"
+ ],
  "tests/core/small/Ringing.hence": [
   "0 proved"
  ],
@@ -673,6 +677,10 @@
  "tests/core/small/Vat.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/WriteOff.hence": [
+  "15 proved",
+  "16 proved"
  ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",
