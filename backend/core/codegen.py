@@ -356,6 +356,7 @@ def compile_body(program, places, method, names, options, prefix, base, guard_va
     nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
     from .hints import missing, unsaid
+    graph.apart = graph.differing()
     choose_meets(graph)
     routine = Routine(graph, prefix, options, base)
     while graph.meets and (lost := unsaid(routine)):
@@ -367,6 +368,7 @@ def compile_body(program, places, method, names, options, prefix, base, guard_va
             break
         for b, xs in new.items():
             graph.blocks[b].keeps = xs
+        graph.apart = graph.differing()
         routine = Routine(graph, prefix, options, base)
     return routine
 

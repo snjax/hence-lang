@@ -415,6 +415,7 @@ class Graph:
         self.method, self.names, self.function = b.m, b.names, b.function
         self.entry = next(iter(b.blocks))
         self.meets = frozenset()    # joins whose paths go on as one
+        self.apart = frozenset()    # heads of loops whose paths differ in more than the first round, see `differing`
         self.arrays, at = {}, b.scratch
         for a, size in b.arrays.items():
             self.arrays[a] = at, at+32*size
@@ -511,6 +512,33 @@ class Graph:
             above[b] = d
         return above, came
 
+    def ahead(self, head, came):
+        """The blocks that lead to a loop and compute nothing, from the head to the place where paths meet."""
+        out = [head]
+        while len(came[out[-1]]) == 1:
+            b = self.blocks[came[out[-1]][0]]
+            if b.term[0] != "jump" or any(i.op != "mstore" for i in b.insts):
+                break
+            out.append(b.id)
+        return out
+
+    def differing(self):
+        """Heads of loops where paths cannot go on as one: a word that was chosen on the way there is needed after
+        the first round began. The annotation of the loop does not say what it is, but the notes of the join can."""
+        came, out, used = self.above()[1], set(), {}
+        for name, b in self.blocks.items():
+            t = b.term
+            end = t[2] if t[0] == "jump" else t[1:2] if t[0] == "branch" else t[1] if t[0] == "leave" else ()
+            for x in {*b.keeps, *(a for i in b.insts for a in i.args), *end}:
+                if isinstance(x, str):
+                    used.setdefault(x, set()).add(name)
+        for head, b in self.blocks.items():
+            if b.loop is not None:
+                way = self.ahead(head, came)[1:]
+                if any(used.get(x, set()) - set(way) for w in way for x in self.blocks[w].params):
+                    out.add(head)
+        return frozenset(out)
+
     def shared(self):
         """Places where paths meet and can go on as one: block -> (where they part, the blocks between, the last ones).
 
@@ -523,14 +551,9 @@ class Graph:
         above, came = self.above()
         out = {}
         for head in order:
-            if self.blocks[head].loop is None and head not in self.meets:
+            if self.blocks[head].loop is None and head not in self.meets or head in self.apart:
                 continue
-            meet = head         # or a block before it that computes nothing
-            while self.blocks[head].loop is not None and len(came[meet]) == 1:
-                b = self.blocks[came[meet][0]]
-                if b.term[0] != "jump" or any(i.op != "mstore" for i in b.insts):
-                    break
-                meet = b.id
+            meet = self.ahead(head, came)[-1] if self.blocks[head].loop is not None else head
             if len(came[meet]) < 2:
                 continue
             split, between, todo = above[meet], {meet} - {head}, list(came[meet])
@@ -557,7 +580,7 @@ class Graph:
         came[self.entry] = 1
         for b in order:
             block, n = self.blocks[b], came[b]
-            if block.loop is not None or b in meets and n > 1:
+            if block.loop is not None and b not in self.apart or b in meets and n > 1:
                 total, n = total+n, 1
             total += n*sum(1 if i.op == "guard" else inner(i.attrs["function"]) if i.op in ("invoke", "perform") else 0
                            for i in block.insts)

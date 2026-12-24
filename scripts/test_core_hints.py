@@ -164,6 +164,30 @@ class Hints(unittest.TestCase):
         self.assertTrue(seen, "no branch of this source tests a word in memory any more")
         self.assertTrue(all(seen))
 
+    def test_a_word_that_differs_where_paths_meet_is_named(self):
+        """A chain of caps before a root. The last cap was chosen on the way to the loop and is needed in each round, so the
+        head of the loop cannot stand for both ways. Any other word on the stack has to be older than the branch."""
+        real, wrong, seen = hints.cut, [], []
+
+        def cut(routine, b, marks, selector, split=None, found=None, branch=None):
+            d, loop = real(routine, b, marks, selector, split, found, branch)
+            if split and found is None:
+                blocks = [routine.source.blocks[x] for x in split[1]]
+                new = {p for x in blocks for p in x.params} | {i.out for x in blocks for i in x.insts if i.out}
+                seen.append(d["id"])
+                wrong.extend((d["id"], x) for x in routine.layouts[b] if x in new and x not in {v["name"] for v in d["vars"]})
+            return d, loop
+        with tempfile.TemporaryDirectory() as folder, patch.object(hints, "cut", cut):
+            for steps in range(4, 11):
+                caps = "".join(f"let v{i+1} = if v{i} > {5000-i} then {5000-i} else v{i} " if i % 2 == 0 else
+                               f"let v{i+1} = if v{i} < b then v{i} else b " for i in range(steps))
+                path = pathlib.Path(folder, f"Caps{steps}.hence")
+                path.write_text("contract Caps%d { external view root(a: UInt, b: UInt) { require a <= 2^60 && b <= 2^60 "
+                                "let v0 = a %slet s = max ? { s * s <= v%d } return s } }" % (steps, caps, steps))
+                compiled(path)
+        self.assertTrue(seen, "no paths meet in these sources any more")
+        self.assertEqual(wrong, [])
+
     def test_a_long_product_compiles_at_once(self):
         """It uses each of its words several times, so to follow every use would double the work with each step."""
         def late(*_):
