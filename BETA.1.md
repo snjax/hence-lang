@@ -10,7 +10,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 * A call that succeeds returns, stores and logs what the specification says.
 * A call reverts only for a reason in the specification, and the report lists these reasons for each method.
-* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called contracts use comes on top. A call after an upgrade needs more, and the report states that number as well.
+* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called and created contracts use comes on top. A call after an upgrade needs more, and the report states that number as well.
 * Two table entries share a storage slot only if two hashes collide. The report states a bound for the probability.
 * An entry that the source does not allow during an external call reverts, views included.
 
@@ -75,7 +75,9 @@ Measured with all packages verified, against the cheapest result of solc, Solar 
 
 Allocation has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state). Most of Core's loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
 
-The market of Uniswap V1 and 3pool are not in this table yet. Packages of earlier versions cost clearly more than the references. **Open:** the numbers for the final packages.
+The market of Uniswap V1, its factory and 3pool are not in this table, because they are not verified. The packages of the market and of 3pool cost clearly more than the references so far. The factory has no reference, so its row will show only its own price and bound.
+
+First task after the beta: write large functions into the code once. The code of 3pool has 16,925 bytes, and the shortest reference has 6,459. Two causes make up 6,849 of the 10,466 additional bytes: the solver for the balance of a coin is there three times, and `amplification()` is written out at each of its ten uses. Sharing both could save about 1.1 million gas at deployment, for a slightly higher price of each call. The sizes come from packages that were not verified, and the saving is an estimate. Sharing changes the hardest paths of the proof, so 3pool has to verify first.
 
 ## Changes since alpha.3
 

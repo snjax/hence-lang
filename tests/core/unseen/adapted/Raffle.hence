@@ -1,0 +1,57 @@
+// Tickets for one prize. The organiser commits to a secret number before the sale and reveals it after
+// it, so neither the buyers nor the organiser can choose the winner. If the organiser never reveals it,
+// the buyers get their money back.
+// Another contract computes the hash, since the language has none. Buyers have to trust its code.
+interface Hasher { view hash(x: UInt): bytes32 }
+
+contract Raffle {
+  endpoint Hash using Hasher
+  entity Ticket(id: UInt) {
+    owner: address
+    refunded: bool
+  }
+  state organiser: address
+  state hasher: Hash
+  state commitment: bytes32
+  state price, end: UInt
+  state tickets: uint256
+  state done: bool
+
+  event Bought(address, UInt)
+  event Won(address, UInt)
+
+  constructor(sealing: Hash, sealed: bytes32, cost: UInt, length: UInt) {
+    organiser = caller
+    hasher = sealing
+    commitment = sealed
+    price = cost
+    end = now + length
+  }
+
+  external payable buy() {
+    require now < end else "the sale is over"
+    require paid == price
+    Ticket(tickets).owner = caller
+    tickets += 1
+    emit Bought(caller, tickets)
+  }
+
+  external reveal(secret: UInt) {
+    require now >= end && now < end + 86400
+    require !done && tickets > 0
+    let seal = call hasher.hash(secret)
+    require seal == commitment else "not the secret"
+    let winner = Ticket(secret % tickets).owner
+    done = true
+    send(winner, tickets * price)
+    emit Won(winner, tickets * price)
+  }
+
+  external refund(id: UInt) {
+    let t = Ticket(id)
+    require now >= end + 86400 && !done
+    require id < tickets && !t.refunded
+    t.refunded = true
+    send(t.owner, price)
+  }
+}

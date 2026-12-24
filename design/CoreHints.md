@@ -110,6 +110,7 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
 | `fail` | PC of the shared empty revert |
 | `example` | `{arguments, value, time, sender}` of a creation that succeeds. Lean runs it, and searches for another one if it fails |
+| `examples` | One successful call for each method by `signature`, in the form of `example` of a method in the report. `build` searches them after the proof. `verify` runs each of them again and shows only those that do exactly what they say. It does not search for others |
 
 ### Layout
 

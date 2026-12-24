@@ -1,0 +1,14 @@
+// An invariant determines the total, and in the same method a time may not fit its type. With refunds += n it verifies.
+contract TotalAndEnd {
+  entity Bidder(owner: address) { refund: UInt }
+  state refunds: UInt
+  state end: uint256
+  invariant sum(Bidder.refund) = refunds
+  invariant refunds <= 2^128
+  external bid(n: UInt) {
+    require refunds + n <= 2^128
+    Bidder(caller).refund += n
+    refunds = ?
+    end = now + 600
+  }
+}
