@@ -32,7 +32,7 @@ The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its me
 
 How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
 
-Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. At ecefb085 eleven verified, four of them after a few lines were changed that the language refused. The loan did not. Since then the vault fell back, and this is being repaired.
+Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now eleven verify, four of them after a few lines were changed that the language refused. The loan does not verify yet.
 
 ## What you have to trust
 
@@ -111,7 +111,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, in two parts | db163ef9 |
 | 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | db163ef9 |
-| Eleven of twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and ecefb085 |
+| Eleven of twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and b4475166 |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
 | Faulty variants of the exchange of 3pool, 44 rejected | **Open**. `untrusted/core_suite.py --milestone slice` passed as a whole at 4b3c8f70, but the hints and the engine changed since. The exchange itself verified at db163ef9 | |
