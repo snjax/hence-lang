@@ -226,6 +226,8 @@ args = parser.parse_args()
 path = args.source
 hashes = {{f"{{k}}Sha256": sha256(bytes.fromhex((args.package / f"{{k}}.hex").read_text().strip()[2:])).hexdigest()
           for k in ("creation", "runtime")}} if args.package and FAULT != "unbound" else None
+if hashes:
+    hashes |= dict(blockGasLimit=args.block_gas_limit + (FAULT == "more-gas"), clock=64 if FAULT == "timed" else None)
 claims = path.read_text()
 source = (path.parent / re.match('import "(.*)"', claims)[1]).read_text()
 good = FAULT == "gullible" or "limit += amount" in claims and "give: limit += amount" in source
@@ -430,7 +432,8 @@ class Gate(unittest.TestCase):
         suite(None)
         self.assertLessEqual({"it falls", "property after 'debit twice'"}, set(self.rejected()))
         for fault, message in (("gullible", "'it falls' was accepted"), ("premise", "under other premises"),
-                               ("unbound", "not proved for the bytes")):
+                               ("unbound", "not proved for the bytes"), ("more-gas", "not proved for the bytes"),
+                               ("timed", "not proved for the bytes")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
                 suite(fault)
         (self.root / "Claims.hence").write_text('import "Coin.hence"\nproperty Grows of Coin { limit += amount }\n')
