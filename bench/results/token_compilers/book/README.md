@@ -40,7 +40,7 @@ Run `python3 -B bench/beta_performance.py --alpha-token .work/alpha-token` after
 
 Install the [pinned tools](../../../toolchain.py) with `python3 bench/toolchain.py`. Run the following from the repository root. The first comparison recompiles all 57 reference images and checks their hashes and gas rows on both histories. Subsequent comparisons use the archived receipts.
 
-`--lean` also replays Default and every reference in [ProjectReplay](../../../../Hence/IR/Auto/Batch/ProjectReplay.lean). Each history has a separate Lean proof and native trust report. The proof checks the creation and runtime bytes, every transaction's result, logs, child calls and gas, then compares deployment and call totals. The [Default receipts](receipts.tsv) include both deployments and all 94 calls. See [gas targets](../../../../docs/gas.md#independent-gas-targets) for the model limits and pool comparison.
+`--lean` also replays Default and every reference in [ProjectReplay](../../../../Hence/IR/Auto/Batch/ProjectReplay.lean). Each history has a separate Lean proof and native trust report. The proof checks the creation and runtime bytes, every transaction's result, logs, child calls and gas, then compares deployment and call totals. The [Default receipts](receipts.tsv) include both deployments and all 94 calls. See [gas targets](../../../../docs/gas.md) for the model limits and pool comparison.
 
 ```sh
 set -eu
