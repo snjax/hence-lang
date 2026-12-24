@@ -267,15 +267,18 @@ def _root_.Hence.Core.Package.bound (P : Package) (G : Group) (r : Ours) : Says
   | .call _ _ _ args (.assumed n law), .returned vs => n ∈ P.laws → Spec.lawful law args vs = true
   | _, _ => True
 
-/-- All requests and answers of this visit are like this. -/
+/-- All requests and answers of this visit are like this. Its libraries were there, or their accounts were empty. -/
 def Visit.Bound [Hash] (asked : List Bytes) (G : Group) (v : Visit) : Prop :=
-  ∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
+  (∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
     v.contract.package.Honest asked v.frame.owner (v.contract.package.bound G v.ours)
-      (v.contract.package.flow (ctx v.world v.frame) (Abi.input v.contract.package.spec v.frame.data) φ) v.talks
+      (v.contract.package.flow (ctx v.world v.frame) (Abi.input v.contract.package.spec v.frame.data) φ)
+      (v.contract.package.foreign v.talks)) ∧
+  v.contract.package.Served v.talks
 
 /-- The contracts of the group find all their callees in the group. This is a condition on who
-    deploys and configures them. And the group got only answers that obey its assumptions, up to the
-    end of this log. A contract without certified callees and assumptions always fulfils both.
+    deploys and configures them. The group got only answers that obey its assumptions. Whenever it
+    asked a library, that account had the code of the library or none, up to the end of this log. A contract without certified callees,
+    assumptions and libraries always fulfils all of it.
 
     One answer that breaks an assumption takes the contract out of every closed group for the rest of
     the history. The history before that transaction has a log of its own, so its claims stay. -/
@@ -492,10 +495,12 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   past : Past P asked me j
 
 /-- The certificate of the runtime, proved from its bytes. What the package says about the answers of
-    certified and assumed callees is a premise of `acts`, and of nothing else. -/
+    certified and assumed callees is a premise of `acts`, and of nothing else. That the libraries were
+    there is a premise everywhere. -/
 structure Frames (P : Package) : Prop where
   acts : ∀ [Hash] {asked me j f φ vs p e left}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → P.Honest asked me P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs →
+    Fairly me (P.rules asked me) vs → P.Served vs →
+    P.Honest asked me P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (P.foreign vs) →
     LocalCreate.step p = .halt e left →
     ∃ ψ, P.Acts asked j f φ vs (close j p e left) ψ ∧ P.At asked (account me (close j p e left).pending) ψ
   /-- Every call is made in a phase, and never runs other code for the account.
@@ -505,14 +510,14 @@ structure Frames (P : Package) : Prop where
       specification never reaches, call somebody without a lock, and fail.
       `acts` allows that, but whoever enters during the call sees this state. -/
   calls : ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → LocalCreate.step p = .enter t →
+    Fairly me (P.rules asked me) vs → P.Served vs → LocalCreate.step p = .enter t →
     Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s
   /-- No instruction outside the machine is ever reached. -/
   known : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → LocalCreate.step p ≠ .unsupported
+    Fairly me (P.rules asked me) vs → P.Served vs → LocalCreate.step p ≠ .unsupported
   /-- Every call gets the gas that the frame itself does not need. -/
   feeds : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → Fed f.gas (P.claim f.data) vs
+    Fairly me (P.rules asked me) vs → P.Served vs → Fed f.gas (P.claim f.data) (P.foreign vs)
 
 /-- Everything that is computed for a family of contracts. A single contract is
     a family of one. -/

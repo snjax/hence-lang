@@ -13,6 +13,14 @@ structure Place where
   field : Nat := 0
   deriving DecidableEq, Repr
 
+/-- Mathematics of this contract that stands in a contract of its own. `calls` are the places of the
+STATICCALL instructions that ask it. The code was built for this address. -/
+structure LibraryAt where
+  address : Nat
+  runtime : EVM.Bytes
+  calls : List Nat
+  deriving DecidableEq
+
 /-- The approved specification, the candidate bytes and the compiler's choice
 of a storage layout and gas bounds. -/
 structure Package where
@@ -47,12 +55,15 @@ structure Package where
   laws : List String := []
   /-- Bounds of tables that the proof may use. The certificate proves that every history keeps them. -/
   limits : List Spec.Limit := []
+  /-- The libraries that the code asks. That their bytes are there is a premise of the guarantee, see
+  `Package.Served`. What they compute is not. The gas bounds include their gas. -/
+  libraries : List LibraryAt := []
 
 namespace Package
 variable (P : Package)
 
 /-- No proof used anything about the answers of other contracts. -/
-def Unaided : Prop := P.peers = [] ∧ P.laws = []
+def Unaided : Prop := P.peers = [] ∧ P.laws = [] ∧ P.libraries = []
 
 instance : Decidable P.Unaided := inferInstanceAs (Decidable (_ ∧ _))
 

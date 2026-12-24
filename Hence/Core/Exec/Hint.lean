@@ -238,4 +238,18 @@ def needs (text : String) : Except String (List (String × Law)) := do
     if env.sites.size ≠ words then throw "a library knows only its arguments"
     return (← m.getObjValAs? String "signature",l)
 
+/-- For each method of a library a number above every result, in the arguments. -/
+def beyond (text : String) : Except String (List (String × Num)) := do
+  let j ← Json.parse text
+  (list j "requires").mapM fun m => do
+    let words ← m.getObjValAs? Nat "words"
+    let sites := (Array.range words).map fun i => Site.word (.word .data (4+32*i))
+    let (n,env) ← (num (← m.getObjVal? "beyond")).run {known := [], sites}
+    if env.sites.size ≠ words then throw "a library knows only its arguments"
+    return (← m.getObjValAs? String "signature",n)
+
+/-- The places in the code that ask a library, each with the method. -/
+def asks (text : String) : Except String (List (Nat × String)) := do
+  (list (← Json.parse text) "asks").mapM fun c => return (← c.getObjValAs? Nat "pc",← c.getObjValAs? String "signature")
+
 end Hence.Core.Exec.Hint

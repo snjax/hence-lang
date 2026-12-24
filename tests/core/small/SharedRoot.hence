@@ -1,0 +1,34 @@
+// VERIFIED
+// A root in the constructor and in two methods, one of which also asks another contract. With `--library` the
+// methods ask a contract of its own for the root, and the constructor keeps its copy.
+contract SharedRoot {
+  interface Feed {
+    worth(): UInt
+  }
+  endpoint Source using Feed
+
+  state source: Source
+  state root: UInt
+  invariant root <= 10^15
+
+  transition rootOf(a: UInt) {
+    let r = max ? { r^2 <= a }
+    return r
+  }
+
+  constructor(from: Source) {
+    source = from
+    root = rootOf(10^12)
+  }
+
+  external view of(a: UInt) {
+    require a <= 10^30
+    return rootOf(a)
+  }
+
+  external update() {
+    let a = call source.worth()
+    require a <= 10^30
+    root = rootOf(a)
+  }
+}

@@ -95,9 +95,20 @@ theorem must {P : Package} {init : EVM.Bytes} {need : Nat} (cert : P.Certificate
     change 2^32 < P.bare + 0 at low
     change P.block ≤ 2^32 at limit
     omega
+  | unhelped _ why =>
+    -- too little gas, the depth 1024 or a library without code, and there is nothing of this
+    have limit := cert.affordable.block
+    have bare := cert.affordable.bare
+    have claim : P.claim frame.data = P.bare := rfl
+    rw [claim] at why
+    change P.block ≤ 2^32 at limit
+    rcases why with low | deep | ⟨_,none_,_⟩
+    · change 2^32 < P.bare + 0 at low; omega
+    · change 1024 ≤ 0 at deep; omega
+    · cases none_
   | static ro => cases ro
   | failed why n g walk fails =>
-    rw [flow,List.take_nil] at walk
+    rw [flow,show P.foreign [] = [] from rfl,List.take_nil] at walk
     cases walk
     cases fails
   | done r walk exit =>

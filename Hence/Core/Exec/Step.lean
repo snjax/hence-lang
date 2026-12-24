@@ -40,6 +40,9 @@ inductive Move where
   | call (cost : Nat) (s : Sym)
   /-- The creation of a contract, described in the same way. -/
   | make (cost : Nat) (s : Sym)
+  /-- A call of a library. The arguments have to obey the law. The price includes the gas of the library, and
+  `guard` is what has to be there so that it gets this gas. -/
+  | aid (cost guard : Nat) (law : Law) (args : List W) (s : Sym)
   | stuck (why : String)
   deriving Repr
 
@@ -162,10 +165,51 @@ def heard (id words : Nat) : Mem :=
   (List.range words).map fun i => ⟨.word (.ite (.mkBin .lt (.size (.reply id)) (.lit (32*(i+1))))
     (.word (.reply (id+1)) (32*i)) (.word (.reply id) (32*i))),0,32⟩
 
+/-- The arguments of the method, if this is its input. -/
+def Help.args (h : Help) (m : Mem) : Option (List W) :=
+  match m.slice 0 4 with
+  | [⟨.word w,off,4⟩] =>
+    if off ≤ 28 ∧ w.num?.any (· / 256^(28-off) % 256^4 = h.selector) then (List.range h.inputs).mapM fun i => (m.slice (4+32*i) 32).toWord else none
+  | _ => none
+
+/-- The words of the answer number `id`, from which the fact about it speaks. -/
+def Help.words (h : Help) (id : Nat) (args : List W) : List W :=
+  .var id :: .size (.reply id) :: ((List.range h.outputs).map fun i => .word (.reply id) (32*i)) ++ args
+
+def strangeAddress : String := "a library is asked at another address"
+def strangeMethod : String := "a library is asked for another method"
+def strangeLength : String := "a library is asked with input or output of another length"
+
+/-- STATICCALL of a library. It has no state and calls nobody, so nothing changes but the memory and what
+is warm. Like any other call it is only made in a phase. -/
+def symAid (o : Outside) (h : Help) (s : Sym) (static : Bool) (gas target i n out m : W) (rest : List W) : Move :=
+  if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
+  if static = false then .stuck "a library is asked by CALL" else
+  if h.outputs = 0 then .stuck "a library is asked for nothing" else
+  if target.num? ≠ some h.address then .stuck strangeAddress else
+  if !(o.shut s || s.still) then .stuck "a library is asked while other methods are open" else
+  match i.num?, n.num?, out.num?, m.num? with
+  | some i, some n, some out, some m =>
+    if n ≠ 4+32*h.inputs ∨ m ≠ 32*h.outputs then .stuck strangeLength else
+    let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
+    let mem := s.mem.slice 0 size
+    let id := s.vars
+    match h.args (mem.slice i n) with
+    | none => .stuck strangeMethod
+    | some args =>
+      let own := memCost size - memCost s.mem.size + 2600
+      .aid (own+h.gas) (own+h.gas+h.gas/63+1) h.law args
+        {s.step (.var id :: rest) with
+          mem := mem.put out (heard id h.outputs)
+          ret := some id, vars := id+2, fuel := none, aids := id :: s.aids
+          path := .law h.fact (h.words id args) :: .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
+  | _, _, _, _ => .stuck "symbolic range of a call"
+
 /-- CALL, or STATICCALL with the value zero. A static call is harmless as long
 as the frame has changed nothing: only views can come back. If methods stay open,
 storage is unknown afterwards, and the writes so far belong to the time before. -/
 def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m : W) (rest : List W) : Move :=
+  if let some h := o.help s.pc then symAid o h s static gas target i n out m rest else
   if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
   if !(o.shut s || (static && s.still) || !(o.open_ s).isEmpty) then .stuck "a call while other methods are open" else
   if !(static || value.num? = some 0 || .readOnly false ∈ s.path) then .stuck "ether from a static call" else
@@ -197,6 +241,9 @@ def Code.kid (c : Code) (kids : List (String × EVM.Bytes)) (m : Mem) : Option (
 /-- What is wrong when the code creates a contract that nobody verified. This is a fault of the code and
 not something that the engine cannot follow. -/
 def strangeChild : String := "a creation from initcode that is not one of a known contract"
+
+/-- These stop the engine as well, but the code is at fault: it does something else than the package says. -/
+def mistakes : List String := [strangeChild,strangeAddress,strangeMethod,strangeLength]
 
 /-- CREATE of a contract whose initcode is a part of this one. Its constructor
 calls nobody, so the lock does not matter. -/

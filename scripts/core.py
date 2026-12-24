@@ -48,6 +48,7 @@ LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
 MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
+LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
 # If several conditions are open, the first of these names the reason.
 ORDER = ("condition", "gas", "layout", "callee", "unsupported")
@@ -204,6 +205,7 @@ class Part:
     peers: list = field(default_factory=list)
     version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
     replaces: str = ""          # the name of the version before
+    library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
 
     def said(self):
         return self.source, self.creation.hex(), self.runtime.hex()
@@ -248,6 +250,9 @@ def data(part, limit, clock, initcode, specs, other={}):
             fields["windows"] = rows(f"({number(v)}, {rows(map(quote, names))})" for v, names in lock["windows"])
     if part.children:
         fields["children"] = rows(f"({quote(name)}, hex \"{initcode[name].hex()}\")" for name in part.children)
+    if part.library:
+        calls = [number(c["pc"]) for c in hints["calls"] if c.get("library")]
+        fields["libraries"] = rows([f"{{address := {number(hints['placement']['address'])}, runtime := Shared.runtime, calls := {rows(calls)}}}"])
     if part.peers:
         fields["peers"] = rows(f"({quote(name)}, {specs[name]})" for name in part.peers)
     text, loops = annotations(hints)
@@ -299,6 +304,20 @@ end Certificate
 """
 
 
+def shared(part, limit):
+    """The library of a contract in a namespace of its own, before the package that names it."""
+    return f"namespace Shared\n{library(part.library, limit)}end Shared\n\n" if part.library else ""
+
+
+def helped(part):
+    """What the contract learns from the bytes of its library, and how its certificate refers to it."""
+    if not part.library:
+        return "", ""
+    asks = dict(asks=[dict(pc=c["pc"], signature=c["signature"]) for c in part.hints["calls"] if c.get("library")],
+                requires=part.library.hints["requires"])
+    return (f"def asks : String := {quote(json.dumps(asks))}\ncore_helps helps for package from Shared.verified at asks\n", " using helps")
+
+
 def library(part, limit):
     """What the bytes of a library prove, as part of a Lean file. The library tests no bounds of its arguments. It is
     right for those that its hints name, and every contract that asks it has to show them."""
@@ -306,8 +325,9 @@ def library(part, limit):
     return f"""{approved(part.source)}
 {text}
 def bounds : String := {quote(json.dumps(dict(requires=part.hints["requires"])))}
-core_library proof for package requires bounds{loops}
+core_library proof for package from creation requires bounds{loops}
 theorem verified : Library source package proof.needs := ⟨spec.parsed,proof,proof.computes⟩
+theorem created : package.Built creation proof.need := proof.built
 """
 
 
@@ -324,7 +344,9 @@ def certificate(main, others, limit, first, clock=None, alone=False):
     texts.append(approved(main.source) + "\n")
     for part in () if alone else others:
         text, loops = data(part, limit, clock, initcode, specs)
-        texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
+        help_, using = helped(part)
+        texts.append(f"namespace {spaces[part.name]}\n{shared(part, limit)}{text}{help_}\n"
+                     f"core_member member : source spec package creation{loops}{using}\n"
                      f"end {spaces[part.name]}\n\n")
     text, loops = data(main, limit, clock, initcode, specs)
     if main.version:
@@ -339,15 +361,20 @@ core_replaceable verified : source version package code creation
 core_report verified
 end Certificate
 """
+    help_, using = helped(main)
+    texts.append(shared(main, limit))
     names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
-    goal = (f"core_member member : source spec package creation{loops}" if alone else
-            f"core_verified verified : source spec package creation{loops}{names}\ncore_report verified")
+    libraries = [f"{space}Shared.verified" for space, part in
+                 [("", main), *((spaces[part.name]+".", part) for part in others)] if part.library]
+    goal = (f"core_member member : source spec package creation{loops}{using}" if alone else
+            f"core_verified verified : source spec package creation{loops}{using}{names}\ncore_report verified"
+            + (" using " + " ".join(libraries) if libraries else ""))
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
 open Hence Hence.Core
 
-{"".join(texts)}{text}
+{"".join(texts)}{text}{help_}
 {goal}
 end Certificate
 """
@@ -515,8 +542,8 @@ def read_image(path):
     return bytes.fromhex(text.strip()[2:])
 
 
-def read(package):
-    missing = [f for f in FILES if not (package / f).is_file()]
+def read(package, files=FILES):
+    missing = [f for f in files if not (package / f).is_file()]
     if missing:
         raise Rejected("hints" if missing == ["hints.json"] else "bytes", f"the package lacks {', '.join(missing)}")
     creation, runtime = read_image(package / "creation.hex"), read_image(package / "runtime.hex")
@@ -566,7 +593,21 @@ def member(source, package):
     if number and len(runtime) < upgrade.BEGIN:
         raise Rejected("bytes", "the code is shorter than its prologue")
     replaces = version["upgrade"]["from"] if version["upgrade"] else ""
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces)
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, asked(package, spec["name"], hints))
+
+
+def asked(package, name, hints):
+    """The library in a package. Its bytes were compiled with the contract, and nobody else should ask it."""
+    if not hints.get("placement"):
+        return None
+    folder = package / "library"
+    if not (folder / "source.hence").is_file():
+        raise Rejected("callee", f"{name} asks a library, so its package is needed in {package.name}/library")
+    try:
+        creation, runtime, own = read(folder, LIBRARY_FILES)
+    except Rejected as exc:
+        raise Rejected("callee", f"the library of {name}: {exc.open[0]['goal']}") from exc
+    return Part(own["name"], (folder / "source.hence").read_text(), creation, runtime, own)
 
 
 EMPTY = ("no arguments were found with which the contract can be created. If there are none, the theorem says nothing.\n"
@@ -574,6 +615,20 @@ EMPTY = ("no arguments were found with which the contract can be created. If the
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
               "of this package. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
+
+SILENT = ("no call was found in which the library answers. If there is none, the theorem says nothing about the methods that ask it.")
+
+# What the certificate says about a library and cannot see for itself. Lasts in Hence/Core/Sound/Ages.lean is the reason.
+STANDING = ("The code of {caller} asks this library at {address} and nowhere else. The theorem covers {caller} as long as that account has the "
+            "runtime code of the library or no code at all. While it has none, a method that asks the library can revert without effect, but "
+            "it never does anything wrong. Nothing is claimed once the account has other code. The code of the library cannot remove or replace itself. So under the rules of Cancun "
+            "it stays, if the account was created with the creation code of this package or in an earlier transaction. Otherwise its creator "
+            "may be able to delete it and put other code there. The certificate cannot see this, so check the transaction that created that "
+            "account.")
+SINGLE = ("The library was proved only for arguments within these bounds, and {caller} shows them at each call. It does not test them itself, so "
+          "no other contract should ask it.")
+DEEPEST = ("The EVM allows 1024 calls inside of each other. A method that asks the library and is called at that depth can revert without "
+           "effect, whatever its gas.")
 
 LASTING = ("Deploy the new version yourself with the creation code of this package, or check before the upgrade that its account has had this "
            "code since an earlier transaction. Other creation code can install the same bytes, delete the account at the end of the "
@@ -614,19 +669,29 @@ def verify(source, package, limit, callees=(), first=False, clock=None):
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]
     also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
-    if said != (*main.said(), limit, clock) or also != [part.said() for part in others]:
+    served = [(m["contract"], m["source"], m["creation"], m["runtime"]) for m in found["libraries"]]
+    if said != (*main.said(), limit, clock) or also != [part.said() for part in others] or served != [
+            (part.name, *part.library.said()) for part in family.values() if part.library]:
         raise RuntimeError("the theorem is about a different package")
     bound = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
                   runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
     deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))
                   for part in family.values() for name in part.peers]
+    libraries = []
+    for row in found["libraries"]:
+        caller, address = row["contract"], f"0x{row['address']}"
+        condition = STANDING.format(caller=caller, address=address)
+        libraries.append(dict(contract=caller, name=row["name"], address=address, sourceSha256=digest(row["source"].encode()),
+                              creationSha256=digest(bytes.fromhex(row["creation"])), runtimeSha256=digest(bytes.fromhex(row["runtime"])), calls=row["calls"], methods=row["methods"],
+                              bounds=SINGLE.format(caller=caller), depth=DEEPEST))
+        deployment.append(dict(contract=caller, callee=row["name"], condition=condition))
     if main.replaces:
         deployment.append(dict(contract=main.replaces, callee=main.name, condition=LASTING))
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "example": found["example"], "methods": found["methods"],
-            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "storage": found["storage"], "callees": bound, "libraries": libraries, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
@@ -698,8 +763,8 @@ def main():
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
                         help="default: compiled for build if there is a library, interpreted for verify")
     args = parser.parse_args()
-    if args.library is not None and (args.action != "build" or not 0 < args.library < 2**160):
-        parser.error("--library is an address for build")
+    if args.library is not None and (args.action != "build" or not 0xFFFF < args.library < 2**160):
+        parser.error("--library is an address for build. The first ones are kept for precompiled contracts")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
     if args.clock is not None and args.clock < 1:
@@ -723,6 +788,8 @@ def main():
         return 1
     if report["example"] is None:
         print(f"core: warning: {EMPTY}", file=sys.stderr, flush=True)
+    elif report["example"].get("asks", True) is None:
+        print(f"core: warning: {SILENT}", file=sys.stderr, flush=True)
     print(json.dumps(report, ensure_ascii=False))
     return 0
 
