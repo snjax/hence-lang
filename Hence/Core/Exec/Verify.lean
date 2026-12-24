@@ -780,12 +780,41 @@ decided and stays in the list, so nothing is owed here. The reasons are independ
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := (s.P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
   let revert := Expr.const ``Spec.Revert []
+  -- the methods come after the two ways without one
+  let method := fun (first : Bool) (i : Nat) => s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
+  let known := fun (first : Bool) (m : Spec.Method) (i : Nat) => ({
+    package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
+    method := method first i, flow := .anonymous, kind := .reverted, inputs := m.inputs
+    first := first, homes := homes
+    limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} : Known)
+  let cases := fun (i : Nat) => name ++ Name.mkSimple s!"cases_{i}"
+  let written := fun (i : Nat) => name ++ Name.mkSimple s!"written_{i}"
+  -- The cases of a method are the same for all of its reasons.
+  let first := s.P.entries.toArray.zipIdx.map fun ((first,m),i) => show TermElabM Outcome from do
+    unless (m.reverts s.P.spec).any fun r => implicit r.cause do return {void := true}
+    let base ← getEnv
+    let start ← IO.monoMsNow
+    try
+      budget do
+        let (X,proof) ← casesOf (known first m i)
+        let X ← define (cases i) (← inferType X) X
+        let E := if first then .app (.const ``Spec.creation []) s.spec else .const (method first i) []
+        theorem_ (written i) (← mkAppM ``Package.Cases #[s.package,toExpr first,E,mkNatLit (Spec.flat m.inputs).length,X]) proof
+      let decls ← match beyond base (← getEnv) (written i) with
+        | .ok ds => pure ds
+        | .error e => throwError "the cases cannot be kept: {e}"
+      say s!"{m.canonical}, the cases of all reasons\n  written after {(← IO.monoMsNow) - start} ms"
+      return {decls}
+    catch e =>
+      setEnv base
+      say m!"{m.canonical}, the cases of all reasons\n  each reason writes its own, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
+      return {void := true}
+  together first (fun _ => false) fun _ out => adoptAll out.decls
   let mut jobs : Array (TermElabM Outcome) := #[]
   let mut places : Array (Nat × Nat) := #[]
   for ((first,m),i) in s.P.entries.zipIdx do
-    -- the methods come after the two ways without one
-    let method := s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
-    let E := if first then .app (.const ``Spec.creation []) s.spec else .const method []
+    let E := if first then .app (.const ``Spec.creation []) s.spec else .const (method first i) []
+    let once := if (← getEnv).contains (written i) then some (written i) else none
     for (r,j) in (m.reverts s.P.spec).zipIdx do
       unless implicit r.cause do continue
       places := places.push (i,j)
@@ -798,11 +827,8 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
         let start ← IO.monoMsNow
         try
           let R ← define row revert (toExpr r)
-          budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
-            package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
-            method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
-            first := first, homes := homes
-            limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} row
+          budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <|
+            never (known first m i) row once
           let decls ← match beyond base (← getEnv) never_ with
             | .ok ds => pure ds
             | .error e => throwError "the proof cannot be kept: {e}"
