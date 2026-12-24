@@ -162,11 +162,35 @@ theorem asks_fault (kind : l.kind = .fault) (long : ¬ lacks m low σ) (ro : σ.
     (view : m.view = false) : l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro _; unfold Leaf.Asks; rw [kind]; exact ⟨long,ro,view⟩
 
+/-- An entry of a table that no open method can write is after the call what the commit before the call made of it. -/
+theorem opened_reaches {p : Core.Spec} {ms : List String} {us : List Update} {s st : State}
+    {t : State} (ok : commit p false s us = .ok t) (still : p.Stills ms t st) (T : String) (ks : List Nat)
+    (shut : p.sealed ms T = true) : Reaches us s st (T,ks) := by
+  have same : st T ks = t T ks := still T shut ks
+  suffices Reaches us s t (T,ks) by unfold Reaches at this ⊢; dsimp only at this ⊢; rwa [same]
+  unfold commit at ok
+  split at ok
+  · next e => cases ok; rw [e.1]; rfl
+  split at ok
+  · contradiction
+  split at ok
+  · contradiction
+  split at ok
+  · split at ok
+    · next e => cases ok; exact e.choose_spec.1.1 T ks
+    · split at ok <;> contradiction
+  · dsimp only at ok
+    split at ok
+    · contradiction
+    split at ok
+    · next sol => cases ok; exact sol.1 T ks
+    · contradiction
+
 /-- `os` are the calls up to the last one that left methods open, `cs` those after it. -/
 theorem asks_reverted {data : Bytes} {os cs : List Heard} (kind : l.kind = .reverted) (is : l.data.den σ = data)
     (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs)
     (short : lacks m low σ → data = [])
-    (fails : ¬ lacks m low σ → ∀ w, passed (fun f => Failed w P data (play P.says w cs f)) os
+    (fails : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Failed w P data (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
@@ -174,9 +198,9 @@ theorem asks_reverted {data : Bytes} {os cs : List Heard} (kind : l.kind = .reve
   unfold Leaf.Asks; rw [kind]
   by_cases h : lacks m low σ
   · exact .inl ⟨h,short h⟩
-  · refine .inr ⟨h,fun e to => ?_⟩
+  · refine .inr ⟨h,fun e to stays => ?_⟩
     have told := (told h).after to
-    obtain ⟨why,f,same⟩ := play_spared told fun w => passed_sound (fails h w) e to
+    obtain ⟨why,f,same⟩ := play_spared told fun w => passed_sound (fails h w) e to stays
     obtain ⟨n,g,to,f⟩ := play_fails told f
     exact ⟨why,n,g,to,f,same⟩
 
@@ -187,15 +211,15 @@ theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (Strin
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
     (long : ¬ lacks m low σ)
-    (agree : ∀ w, passed (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts ps) (play P.says w cs f)) os
+    (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts ps) (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
   subst is old hs tables ls rs
   unfold Leaf.Asks; rw [kind]
-  refine ⟨long,fun g to => ?_⟩
+  refine ⟨long,fun g to stays => ?_⟩
   have told := (told long).after to
-  obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree w) g to
+  obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree w) g to stays
   exact ⟨r,play_done told flow,data,logs,state.trans (post_puts rows _) ▸ wrote_plain single⟩
 
 /-- The state also has values for tables without a place. The storage shows nothing of them. -/
@@ -220,15 +244,15 @@ theorem asks_computed {data : Bytes} {logs : List Storage.Log} {ps gs : List (St
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
     (apart : (P.places.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
-    (agree : ∀ w, passed (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts (gs ++ ps)) (play P.says w cs f)) os
+    (agree : ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (· = u.puts (gs ++ ps)) (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
   subst is old hs tables ls rs
   unfold Leaf.Asks; rw [kind]
-  refine ⟨long,fun g to => ?_⟩
+  refine ⟨long,fun g to stays => ?_⟩
   have told := (told long).after to
-  obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree w) g to
+  obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree w) g to stays
   exact ⟨r,play_done told flow,data,logs,(state.trans (puts_append ..)).trans (congrArg (State.puts · gs) (post_puts rows _)) ▸
     wrote_computed single apart⟩
 
@@ -238,7 +262,7 @@ theorem asks_offered {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes
     (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
     (long : ¬ lacks m low σ)
-    (agree : passed (fun f => Offered P a ms (· = u.puts ps) (play nothing .stuck cs f)) os
+    (agree : passed P.spec (fun f => Offered P a ms (· = u.puts ps) (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Offers P m low rows σ s :=
   offers_open sent is open_ old hs tables (fun t h => by
@@ -250,7 +274,7 @@ theorem offered_computed {x : Sent} {xs : List Sent} {a : World.Kind × Nat × B
     (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
     (apart : (P.places.all fun x => gs.all fun g => x.1 != g.1) = true) (long : ¬ lacks m low σ)
-    (agree : passed (fun f => Offered P a ms (· = u.puts (gs ++ ps)) (play nothing .stuck cs f)) os
+    (agree : passed P.spec (fun f => Offered P a ms (· = u.puts (gs ++ ps)) (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Offers P m low rows σ s :=
   offers_open sent is open_ old hs tables (fun t h => by
@@ -347,15 +371,15 @@ theorem asks_written {data : Bytes} {logs : List Storage.Log} {ps : List ((Strin
     (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => ((r.table,r.part),r.keys.map (W.den σ),r.value.den σ)) = ps)
     (long : ¬ lacks m low σ)
-    (agree : ¬ lacks m low σ → ∀ w, passed (fun f => Ended w P m.outputs σ.frame.owner.val data logs (Fills P u ps) (play P.says w cs f)) os
+    (agree : ¬ lacks m low σ → ∀ w, passed P.spec (fun f => Ended w P m.outputs σ.frame.owner.val data logs (Fills P u ps) (play P.says w cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Heeds P m low σ s → l.Asks P m low rows σ s := by
   intro told
   subst is old hs tables ls rs
   unfold Leaf.Asks; rw [kind]
-  refine ⟨long,fun g to => ?_⟩
+  refine ⟨long,fun g to stays => ?_⟩
   have told := (told long).after to
-  obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree long w) g to
+  obtain ⟨r,flow,data,logs,state⟩ := play_spared told fun w => passed_sound (agree long w) g to stays
   refine ⟨r,play_done told flow,data,logs,?_⟩
   unfold Fills at state; rwa [written_put] at state
 
@@ -365,7 +389,7 @@ theorem offers_written {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Byt
     (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : (rows.map fun r => ((r.table,r.part),r.keys.map (W.den σ),r.value.den σ)) = ps)
     (long : ¬ lacks m low σ)
-    (agree : ¬ lacks m low σ → passed (fun f => Offered P a ms (Fills P u ps) (play nothing .stuck cs f)) os
+    (agree : ¬ lacks m low σ → passed P.spec (fun f => Offered P a ms (Fills P u ps) (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Offers P m low rows σ s :=
   offers_open sent is open_ old hs tables (fun t h => by
@@ -1793,6 +1817,22 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
     let (h,g') ← note goal proof `moved
     let some g' ← simplify g' h [] #[.fvar out] | return
     goal := g'
+  -- a fraction that may not fall excludes some of the values
+  unless k.first do
+    for i in k.spec.invariants do
+      let .grows x y := i.rule | continue
+      let some proof ← observing? (do
+          let (_,n) ← evalIn goal (toExpr x) s
+          let (_,d) ← evalIn goal (toExpr y) s
+          let (_,n') ← evalIn goal (toExpr x) (.fvar other)
+          let (_,d') ← evalIn goal (toExpr y) (.fvar other)
+          goal.withContext do
+            let mem ← member k i
+            mkAppM ``Spec.solution_grows #[.fvar sol,← mkEqRefl (toExpr false),toExpr i,mem,← mkEqRefl (toExpr i.rule),n,d,n',d'])
+        | continue
+      let (h,g') ← note goal proof `ratio
+      let some g' ← simplify g' h [] #[.fvar out] | return
+      goal := g'
   for g in ← compute goal [] #[.fvar out] do for g in ← pieces g do arith g
 
 /-- The side conditions of `Spec.commit_reaches` and `Spec.solution_is`. -/
@@ -2786,9 +2826,9 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
     ``Exec.born_returned,``Exec.ack_zero,
     ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
     ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire
-  if goal.isAppOfArity ``Exec.passed 3 then
-    if (goal.getArg! 1).isAppOf ``List.nil then
-      goal := (goal.getArg! 0).beta #[goal.getArg! 2]
+  if goal.isAppOfArity ``Exec.passed 4 then
+    if (goal.getArg! 2).isAppOf ``List.nil then
+      goal := (goal.getArg! 1).beta #[goal.getArg! 3]
       g ← g.replaceTargetDefEq goal
     else
       let (e,proof) ← simpTerm goal true ([``Exec.passed_nil,``Exec.passed_fail,``Exec.passed_settle,``Exec.passed_ite,
@@ -2802,25 +2842,62 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
     else simpTerm f true rules
   g.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
 
+/-- What a commit before a call with open methods says about the tables after it. `h` proves `Spec.Stills` for the
+tables that this commit left. Only the tables count that the open methods cannot write. -/
+private def opened (k : Known) (g : MVarId) (h : FVarId) : TacticM (Option MVarId) := do
+  let mut commit := none
+  for (f,t) in ← g.withContext factsOf do
+    if let some (_,a,b) := t.eq? then
+      if a.isAppOfArity ``Spec.commit 4 && b.isAppOfArity ``Spec.Commit.ok 1 then
+        if ← g.withContext do return b.appArg! == (← instantiateMVars (← h.getType)).getArg! 2 then commit := some f
+  let some ok := commit | return some g
+  let found ← g.withContext do
+    let still ← instantiateMVars (← h.getType)
+    let st := still.getArg! 3
+    let some ms := (← listLit? (still.getArg! 1)).bind (·.mapM fun | .lit (.strVal n) => some n | _ => none) | return #[]
+    let hits ← IO.mkRef (#[] : Array (Expr × Expr))
+    let visit := fun (e : Expr) => e.forEach fun e => do
+      if e.hasLooseBVars then return
+      let place := if e.isApp && e.appFn!.isApp && e.appFn!.appFn! == st then some (e.appFn!.appArg!,e.appArg!)
+        else if e.isAppOfArity ``Spec.Update.mk 3 then some (e.getArg! 0,e.getArg! 1) else none
+      let some (T,ks) := place | return
+      let .lit (.strVal n) := T | return
+      if k.spec.sealed ms n && !(← hits.get).contains (T,ks) then hits.modify (·.push (T,ks))
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do visit (← instantiateMVars d.type)
+    visit (← instantiateMVars (← g.getType))
+    (← hits.get).mapM fun (T,ks) => do
+      let shut ← mkEq (mkApp3 (.const ``Spec.sealed []) (still.getArg! 0) (still.getArg! 1) T) (.const ``Bool.true [])
+      mkAppM ``Exec.opened_reaches #[.fvar ok,.fvar h,T,ks,← mkExpectedTypeHint (← mkEqRefl (.const ``Bool.true [])) shut]
+  let mut g := g
+  for proof in found do
+    let (h,g') ← note g proof `reach
+    let some g' ← simplify g' h | return none
+    g := g'
+  return some (← g.tryClear h)
+
 /-- Goes on behind the last call that left methods open. What the specification tested
 before it becomes a fact. -/
-private partial def after (g : MVarId) (next : MVarId → TacticM Unit) : TacticM Unit := do
+private partial def after (k : Known) (g : MVarId) (next : MVarId → TacticM Unit) : TacticM Unit := do
   let t ← g.withContext do return (← instantiateMVars (← g.getType)).headBeta
   if t.isConstOf ``True then g.assign (.const ``True.intro [])
   else if t.isAppOfArity ``And 2 then
-    for g in ← g.applyConst ``And.intro do after g next
+    for g in ← g.applyConst ``And.intro do after k g next
   else if t.isAppOfArity ``Spec.named 3 then
     let [g] ← g.applyConst ``Exec.named_intro | throwError "named"
     let (_,g) ← g.introN 2 [`value,`is]
-    after g next
+    after k g next
   else if t.isForall then
     let (h,g) ← g.intro1
     let fact ← g.withContext do instantiateMVars (← h.getType)
-    if fact.isAppOf ``Exists then after (← g.tryClear h) next
+    if fact.isAppOf ``Exists then after k (← g.tryClear h) next
+    else if fact.isAppOfArity ``Spec.Stills 4 then
+      let some g ← opened k g h | return
+      after k g next
     else if ← g.withContext <| isProp fact then
       let some g ← scatter g h | return
-      unless ← dead? g do after g next
-    else after g next
+      unless ← dead? g do after k g next
+    else after k g next
   else next (← g.replaceTargetDefEq t)
 
 /-- The tables after a call that left methods open, by a name of their own. -/
@@ -3074,7 +3151,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   let g ← strings k g
   let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
   let g ← stage "pinned" <| pinned g
-  after g fun g => do
+  after k g fun g => do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let g? ← match free with
     | some free => stage "limits" <| limited k g (rests free) first
