@@ -135,6 +135,15 @@ class Mutants(unittest.TestCase):
         self.assertGreaterEqual(last["skipped"].get("not checked", 0), 1)
         self.assertNotIn("not checked", last)
 
+    def test_a_part_of_the_paths_decides_nothing(self):
+        # Every path to the end is proved here, but the ones that revert are not checked.
+        method, change = "allocate(uint256,uint256)", every("or", "add")
+        for options, word in ((), "equal"), (("--paths", "success"), "equal so far"):
+            code, _, last = self.run_with(change, "--only", method, *options)
+            self.assertEqual(code, 0)
+            self.assertGreaterEqual(last.get(word, 0), 1, last)
+            self.assertNotIn("equal" if options else "equal so far", last)
+
     def test_the_original_passes_the_same_check(self):
         method, real, seen = "allocate(uint256,uint256)", core_mutants.restricted, []
 

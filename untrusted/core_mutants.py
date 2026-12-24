@@ -35,6 +35,8 @@ If the loops of the method have no proof yet, `--paths success,revert` checks on
 instructions that such a call comes to after its last loop. Other KINDS are parts of the names of paths in a rejection, for example
 `round of the loop at pc 8338`. A mutant is `not checked` if none of the chosen paths is different, so it says nothing. A proved
 mutant that differs is marked LOOK and not HOLE: the difference can come from a path of another kind. Check that kind for it.
+Without a difference it is only `equal so far`. The calls seldom have very large numbers or a rare state, so check the other
+kinds here too.
 A rejection says little if the engine only cannot follow the changed code. With --supported the changes are other numbers and
 other words in a computation, and a mutant counts only if the engine follows it and a chosen path is different. The last line
 says how many others were skipped, and why.
@@ -883,7 +885,7 @@ def run():
                     continue
                 image, verdict, why = answer
                 found = calls.born(image) if args.creation else calls.differ(whole.runtime, image) if inner else calls.differ(image)
-                result = verdict if verdict != "proved" else "equal" if found is None else "LOOK" if args.paths else "HOLE"
+                result = verdict if verdict != "proved" else ("equal so far" if args.paths else "equal") if found is None else "LOOK" if args.paths else "HOLE"
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"
                 counts[result] += 1
