@@ -119,7 +119,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Four more: two of four on the first run, all four after repairs | The same page, by the vault stream | 88ba5a00 and 5e17d070 |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
-| Faulty variants of the exchange of 3pool, 44 rejected | **Open**. `untrusted/core_suite.py --milestone slice` passed as a whole at 4b3c8f70, but the hints and the engine changed since. The exchange itself verified at db163ef9 | |
+| Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` | 8fb2c0cd |
 | The Uniswap market and its factory | **Open**, the run has no name yet. The complete test is missing | |
 | 3pool as a whole | **Open**, no proof yet | |
 | Gas of the market and of 3pool | **Open**, no final packages yet | |

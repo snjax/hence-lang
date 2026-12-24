@@ -259,15 +259,15 @@ class Evidence(unittest.TestCase):
         self.assertLessEqual(set(beta_ci.jobs()["checks"]), set(night["checks"]))
 
     def cache(self, workflow, setup):
-        """Checks that only a push can start with a stored engine, and returns the key."""
+        """Checks that only a push and a pull request can start with a stored engine, and returns the key."""
         self.assertNotRegex(setup, r"(?i)\bcache\b")
         steps = re.split(r"^ +- ", workflow, flags=re.M)
         step, = (x for x in steps if re.search(r"(?i)uses:.*cache|\bcache:|restore-keys", x))
-        found = re.fullmatch(r"if: github\.event_name == 'push'\n +uses: actions/cache@v\d+\n +with:\n +path: \.lake/build\n +key: (.*)\n(?: +#.*\n)*", step)
+        found = re.fullmatch(r"if: github\.event_name == 'push' \|\| github\.event_name == 'pull_request'\n +uses: actions/cache@v\d+\n +with:\n +path: \.lake/build\n +key: (.*)\n(?: +#.*\n)*", step)
         self.assertIsNotNone(found, step)
         return found[1]
 
-    def test_only_a_push_takes_the_engine_from_a_cache(self):
+    def test_no_candidate_takes_the_engine_from_a_cache(self):
         workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
         setup = (beta_ci.ROOT / ".github/actions/beta-setup/action.yml").read_text()
         key = self.cache(workflow, setup)
@@ -281,13 +281,14 @@ class Evidence(unittest.TestCase):
         for file in (beta_ci.ROOT / "Hence/Core").rglob("*.lean"):
             self.assertNotIn("include_str", file.read_text(), file)
         # The check above notices each way in which a release candidate could get a stored engine.
-        only = "if: github.event_name == 'push'\n"
+        only = "if: github.event_name == 'push' || github.event_name == 'pull_request'\n"
         self.assertEqual(workflow.count(only), 1)
         native = "      - run: python3 -B scripts/core_native.py\n"
         self.assertEqual(workflow.count(native), 1)
         restore = "      - uses: actions/cache/restore@v6\n        with:\n          path: .lake/build\n          key: any\n"
         for name, text, action in (
                 ("a candidate too", workflow.replace(only, only[:-1] + " || github.event_name == 'workflow_dispatch'\n"), setup),
+                ("the nightly run beside them", workflow.replace(only, only[:-1] + " || github.event_name == 'schedule'\n"), setup),
                 ("the nightly run too", workflow.replace(only, "if: github.event_name != 'workflow_dispatch'\n"), setup),
                 ("always", workflow.replace("- " + only + " " * 8, "- "), setup),
                 ("a second step", workflow.replace(native, restore + native), setup),
