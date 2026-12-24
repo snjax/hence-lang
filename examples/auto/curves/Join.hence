@@ -12,7 +12,7 @@ contract Join {
   invariant nondecreasing(x * y / s^2)
 
   external mint(dx: UInt, m: UInt)
-    where dx * s <= x * m
+    where dx * s <= x * m && dx <= cap - x && m <= cap - s
   {
     x += dx
     s += m

@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Learn
 import Hence.Core.Exec.Always
+import Hence.Core.Exec.Crowded
 import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 import Hence.Core.Exec.Library
@@ -22,13 +23,13 @@ def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat)
   let others := (p.methods.map fun m => EVM.methodID m.canonical).filter (· % 256 ≠ 0)
   let void (l : Leaf) := others.any fun k => l.state.path.contains (.test (isSelector k) true)
   let gas (w : Way) := most (fun l => if void l then 0 else l.state.need)
-    (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
+    (listed ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
   max (gas .brief) (gas .unknown)
 
 /-- The gas of a constructor with the deposit of the code. -/
 def startGas (runtime init : EVM.Bytes) (fuel : Nat) : Nat :=
   most (fun l => max l.state.need (l.state.cost + EVM.Deployment.deposit runtime))
-    (exec (Code.ofBytes init) fuel {})
+    (listed (Code.ofBytes init) fuel {})
 
 end Exec
 
@@ -172,6 +173,10 @@ def budget {α : Type} (x : TermElabM α) (part : Nat := 1) : TermElabM α := do
   -- an exhausted budget is an open condition like any other
   tryCatchRuntimeEx x fun e =>
     if e.isRuntime then throwError "the search ran out of its budget: {e.toMessageData}" else throw e
+
+/-- A whole certificate has no budget of its own, only its paths have. The list of the paths is a deep term. -/
+def unhurried {α : Type} (x : TermElabM α) : TermElabM α :=
+  withTheReader Core.Context (fun c => {c with maxHeartbeats := 0, maxRecDepth := Nat.max c.maxRecDepth depth}) x
 
 def fuel : Nat := 1000000
 
@@ -334,7 +339,7 @@ def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) (needs : Ex
   let starts := (Exec.ways p).map fun w => Exec.Route.start (w.given needs ++ w.route p)
   let huge := 2^64
   let step (cuts : List Exec.Cut) : List Exec.Cut :=
-    let rounds := starts.flatMap fun s => match Exec.exec (code.cutting cuts) fuel s with
+    let rounds := starts.flatMap fun s => match Exec.listed (code.cutting cuts) fuel s with
       | .ok ls => ls.filterMap fun l => match l.owed with
         | some (.round c _ _ spent) => some (c.pc,spent)
         | _ => none
@@ -390,6 +395,18 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
 /-- The places of the tables, if the contract stores strings or this method receives some. -/
 private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Place)) :=
   if s.P.places.any (·.2.part != .whole) || inputs.any (·.wire == .string) then some s.P.places else none
+
+def Session.settle (s : Session) : MetaM Unit := do
+  let n := (← s.debts.get).size
+  if n > 0 then throwErrorAt s.ref "{n} open conditions"
+
+/-- Stops if there are too many ways through one of these methods. Otherwise nothing happens, also if something is open, since
+a partial check leaves out paths and goes on. -/
+private def Session.crowded (s : Session) (ms : List (String × Spec.Method)) : MetaM Unit := do
+  let found := ms.filterMap fun (title,m) => m.crowded.map (title,·)
+  for (title,line,goal) in found do
+    s.owe {reason := "unsupported", method := some title, path := "", pc := 0, goal, line := some line} m!"{title}: {goal}"
+  unless found.isEmpty do s.settle
 
 /-- What is known where the code begins. -/
 private def Session.start (s : Session) (w : Exec.Way) : Exec.Sym := Exec.Route.start (w.given s.needs ++ w.route s.P.spec)
@@ -611,18 +628,12 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
   let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]) entries.toList
   return (list,names)
 
-/-- `∀ x ∈ list, …` from one proof per element. The steps follow each other: one term inside of another one for each
-element would be too deep for a method with some hundred paths. -/
+/-- `∀ x ∈ list, …` from one proof per element. -/
 def each (ns : Array Term) : TermElabM Term := do
-  let steps ← ns.mapM fun n => `(tactic| refine List.forall_mem_cons.mpr ⟨$n,?_⟩)
-  let steps := steps.push (← `(tactic| exact fun _ h => nomatch h))
-  `(by $[$steps:tactic]*)
+  let done ← `(fun _ h => nomatch h)
+  ns.foldrM (init := done) fun n rest => `(List.forall_mem_cons.mpr ⟨$n,$rest⟩)
 
 def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
-
-def Session.settle (s : Session) : MetaM Unit := do
-  let n := (← s.debts.get).size
-  if n > 0 then throwErrorAt s.ref "{n} open conditions"
 
 /-- Proves `claim` by computing it. If that fails the package is rejected and not the run. -/
 private def Session.computed (s : Session) (name : Name) (claim : Expr) (goal : String) : TermElabM Unit := do
@@ -636,7 +647,7 @@ whole histories, and only these certificates speak about them inside of an entry
 def Session.calls (s : Session) : Bool :=
   s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || !s.P.limits.isEmpty || !s.P.libraries.isEmpty ||
       (Exec.ways s.P.spec).any fun w =>
-    match Exec.exec s.code fuel (s.start w) with
+    match Exec.listed s.code fuel (s.start w) with
     | .ok ls => ls.any (!·.state.sent.isEmpty)
     | .error _ => false
 
@@ -720,6 +731,10 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
       s.owe {reason := "callee", method := none, path := "", pc := L.calls.headD 0, goal}
         m!"{s.P.spec.name} asks a library whose certificate is missing"
     s.settle
+  -- Before anything else, since short calldata can also run into such a method.
+  s.crowded <| ways.filterMap fun (w,_) => match w with
+    | .method m | .receive m => some (wayName w,m)
+    | _ => none
   for l in s.P.limits do
     unless s.P.houses l do
       s.owe {reason := "layout", method := none, path := "", pc := 0, goal := s!"every value of {l.table} has a place in the storage"}
@@ -738,13 +753,13 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let mut parts : Array Expr := .replicate ways.length default
   let mut proofs : Array Term := .replicate ways.length default
   let known ← s.learnt
-  let walked := (ways.map fun (w,_) => Exec.exec code fuel (s.start w)).toArray
+  let walked := (ways.map fun (w,_) => Exec.listed code fuel (s.start w)).toArray
   let since := hence.core.since.get (← getOptions)
   let before ← if since.isEmpty then pure #[] else do
     unless hexOk since do throwError "hence.core.since is no hexadecimal number"
     let old := Core.hex since
     let old := if calls then {s.P with runtime := old}.code.cutting s.cuts else Exec.Code.ofBytes old
-    pure (ways.map fun (w,_) => match Exec.exec old fuel (s.start w) with | .ok ls => ls | .error _ => []).toArray
+    pure (ways.map fun (w,_) => match Exec.listed old fuel (s.start w) with | .ok ls => ls | .error _ => []).toArray
   let common ← s.common code ways walked before
   -- Methods first. Other calldata can run into a faulty method, which should be named.
   for (w,i) in ways.drop 2 ++ ways.take 2 do
@@ -842,11 +857,12 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
 /-- Proves `P.Built init need`. -/
 def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
     TermElabM Unit := do
+  s.crowded [("constructor",s.P.spec.creation)]
   let method := s.root ++ `constructor
   let flow := s.root ++ `constructor_flow
   discard <| define method (.const ``Spec.Method []) (toExpr s.P.spec.creation)
   s.cases flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
-  match Exec.exec (Exec.Code.ofBytes code) Exec.startFuel {} with
+  match Exec.listed (Exec.Code.ofBytes code) Exec.startFuel {} with
   | .error e =>
     let e := if e.endsWith "step limit" then s!"{e}, a path takes more than {Exec.startFuel} steps. The loops of a constructor are followed round by round" else e
     s.owe {reason := refusal e, method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
@@ -998,7 +1014,7 @@ private def session (root : Name) (ref pkg : Ident) (hints : Option (TSyntax ``l
 contract calls others. Every path that stays open is
 reported with its method, program counter and assumptions. -/
 elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? helps:(helpsFrom)? : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
   let root := (← getCurrNamespace) ++ name.getId
   let s ← session root name pkg hints helps
   s.runtime root s.calls
@@ -1008,7 +1024,7 @@ elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? helps:(help
 says that the creation code `init` installs these bytes. `text` names a hint file that says which arguments the methods
 may expect. -/
 elab "core_library " name:ident " for " pkg:ident " from " init:ident " requires " text:ident hints:(loopsFrom)? : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
   let root := (← getCurrNamespace) ++ name.getId
   let hint ← evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])
   let needs ← match Exec.Hint.needs hint with
@@ -1085,7 +1101,7 @@ structure Member (source : String) (C : Child) : Prop where
 contracts. The result is a fact about `m.child`. -/
 elab "core_member " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)?
     helps:(helpsFrom)? : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
     let root := (← getCurrNamespace) ++ name.getId
     let s ← session root name pkg hints helps
     let s := {s with contract := some s.P.spec.name}
@@ -1139,7 +1155,7 @@ needs it as well: foreign code may use instructions that the model of the EVM la
 `core_member`. -/
 elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)?
     helps:(helpsFrom)? others:(membersWith)? : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
     let root := (← getCurrNamespace) ++ name.getId
     let s ← session root name pkg hints helps
     let init ← realizeGlobalConstNoOverloadWithInfo init
@@ -1155,7 +1171,7 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/
 elab "core_audit " name:ident : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
   audit (← realizeGlobalConstNoOverloadWithInfo name)
 
 end Hence.Core.Verify

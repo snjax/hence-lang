@@ -10,6 +10,7 @@ The exit tests are exact, so no result is checked afterwards.
 import math
 import random
 
+from . import kept
 from .evm import MAX
 from .ir import IRError, Node
 from .meet import value_note
@@ -1107,6 +1108,7 @@ def complete(gen, p, st):
     rules = [i["rule"] for i in gen.spec["invariants"]]
     names = {u.table for u in unknown}
     constraints, sums = [], []
+    # A condition without the unknown determines nothing. It has to hold anyway, see kept.py.
     for rule in rules:
         if rule[0] == "sum":
             if rule[1] in names or tables_of(rule[2]) & names:
@@ -1127,7 +1129,7 @@ def complete(gen, p, st):
                             env[k[1]] = x
                     if None in env:
                         raise IRError(f"{line}: a rule relates the unknown value to every place")
-                    constraints += [equation(gen, p, after, c, env) for c in gen.conjuncts(rule[2])]
+                    constraints += [equation(gen, p, after, c, env) for c in gen.conjuncts(rule[2]) if tables_of(c) & names]
         elif rule[0] == "grows" and not gen.first:
             (n1, o1), (d1, o2) = (after.expr(e) for e in rule[1:])
             old = State([], base=st.base)
@@ -1187,6 +1189,7 @@ def complete(gen, p, st):
                 raise IRError(f"{line}: an unknown value at a place with other updates")
             out.append(Update(u.table, u.keys, "set", values[symbols[id(u)]]))
     st.updates = out
+    kept.duties(gen, p, st, names)
 
 
 def equation(gen, p, after, c, env):

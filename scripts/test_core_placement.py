@@ -158,10 +158,16 @@ def main():
     root = ROOT / "tests/core/small/SharedRoot.hence"
     whole = asking(root)
     calls = {c["signature"]: c["pc"] for c in whole.hints["calls"]}
-    # The token's address may be that of the library. The place decides what is a call of the library.
+    # The token's address may be that of the library, but a call of the library also has its place. From that place only a
+    # STATICCALL to the address of the library is one. Anything else counts as foreign and has to be in the specification.
     apart = f"""
-example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library v = none := by
-  unfold Package.library; rw [h]; rfl
+example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library v = none :=
+  Package.library_none (by rw [h]; rfl)
+example (v : Talk) (target : Nat) (input : EVM.Bytes) (other : ∀ L ∈ package.libraries, target ≠ L.place.val)
+    (h : v.asks = some (.staticCall,target,input)) : package.foreign [v] = [v] :=
+  Package.foreign_keep (by unfold Package.library; rw [h]; exact List.find?_eq_none.mpr fun L m => by simp [other L m]) []
+example (v : Talk) (value target : Nat) (input : EVM.Bytes) (h : v.asks = some (.call value,target,input)) : package.foreign [v] = [v] :=
+  Package.foreign_keep (by unfold Package.library; rw [h]) []
 """
 
     def priced(more):
@@ -178,6 +184,15 @@ example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library 
         cubes = split(cube)
     assert cubes.hints["requires"][0]["signature"] == whole.library.hints["requires"][0]["signature"]
     changed = lambda **changes: core.Part(**{**vars(whole), **changes})
+
+    def bytes_at(pc, old, new):
+        """The code of the contract differs in one place, and all hints stay."""
+        assert whole.runtime[pc:pc+len(old)] == old and len(old) == len(new) and whole.creation.count(whole.runtime) == 1
+        runtime = whole.runtime[:pc] + new + whole.runtime[pc+len(new):]
+        return changed(runtime=runtime, creation=whole.creation.replace(whole.runtime, runtime))
+    asked = next(c["pc"] for c in whole.hints["calls"] if c.get("library"))
+    there = lambda address: address.to_bytes(3, "big")
+    named = whole.runtime.rindex(there(ADDRESS), 0, asked)
     good["a contract with a library that also calls another contract"] = dict(part=whole, more=apart)
     bad |= {
         # An account without code answers a call with success and no data.
@@ -186,6 +201,14 @@ example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library 
         "the library computes another number, and proves it": (changed(library=cubes, hints=priced(5000)), "condition"),
         "the library is proved for fewer arguments than it gets": (changed(library=narrow(whole.library, 10**29)), "condition"),
         "the bound leaves out the gas of the library": (changed(hints=priced(-1500)), "gas"),
+        # The same code would run on the storage of the contract. The arguments on the stack are the same.
+        "the contract lends its storage to the library": (bytes_at(asked, b"\xfa", b"\xf4"), "callee"),
+        "the contract asks another address than the package says": (bytes_at(named, there(ADDRESS), there(ADDRESS-1)), "condition"),
+        "the package names another address than the contract asks": (changed(hints=whole.hints | {
+            "placement": whole.hints["placement"] | {"address": ADDRESS-1}}), "condition"),
+        "the call of another contract is named as one of the library": (changed(hints=whole.hints | {
+            "calls": [c if c.get("library") else c | {"library": True, "signature": whole.library.hints["requires"][0]["signature"]}
+                      for c in whole.hints["calls"]]}), "callee"),
         "the library is asked at a place without a name": (changed(hints=whole.hints | {
             "calls": [c | {"pc": c["pc"]+1} if c.get("library") else c for c in whole.hints["calls"]]}), None),
     }
@@ -199,10 +222,14 @@ example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library 
         far = lambda address: rooted("Far", 2, "Near", "of", address=address)
         good["a contract and its callee have a library each"] = dict(part=far(ADDRESS+1), others=[near])
         bad["both libraries have the same address"] = far(ADDRESS), "callee", near
-        twin = rooted("Twin", 2, "TwinLibrary", "solve1")
-        assert twin.library.name == "TwinLibrary"
+        method = lambda part: part.library.hints["requires"][0]["signature"].split("(")[0]
+        twin = rooted("Twin", 2, "TwinLibrary", method(rooted("Twin", 2, "TwinLibrary", "of")))
+        assert twin.library.name == "TwinLibrary" and method(twin) in twin.source
         bad["the callee has the code of the library"] = twin, "callee", twin.library
-        bad["the library of the callee computes another number, and proves it"] = far(ADDRESS+1), "condition", replace(near, library=twin.library)
+        # The library of the same contract with squares has the same method and another answer.
+        squares = rooted("Near", 2).library
+        assert squares.hints["requires"][0]["signature"] == near.library.hints["requires"][0]["signature"]
+        bad["the library of the callee computes another number, and proves it"] = far(ADDRESS+1), "condition", replace(near, library=squares)
 
     def positive(item):
         name, x = item

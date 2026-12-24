@@ -1,0 +1,127 @@
+// A market for two tokens that keeps only the best bid and the best ask. A better order takes the place of the one
+// before, whose owner gets back what is left. Everybody can trade against the two orders, also in parts.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract OrderBook {
+  endpoint Token using ERC20
+  // A price is the number of quote units for this many base units.
+  const lot = 10^18
+  const most = 10^30
+
+  // What the contract owes to people whose orders were filled, replaced or cancelled.
+  entity Trader(account: address) {
+    base: UInt
+    quote: UInt
+  }
+  state baseToken, quoteToken: Token
+  state owedBase, owedQuote: uint256
+  state bidder, asker: address
+  state bidPrice, bidAmount, bidMoney: UInt
+  state askPrice, askAmount: UInt
+  invariant sum(Trader.base) = owedBase
+  invariant sum(Trader.quote) = owedQuote
+  invariant bidPrice <= most && bidAmount <= most && askPrice <= most && askAmount <= most
+  // The money behind the bid is enough for all that it buys.
+  invariant bidPrice * bidAmount <= lot * bidMoney
+  invariant bidMoney <= 10^42
+  invariant bidAmount == 0 || askAmount == 0 || bidPrice < askPrice
+
+  event Bid(address, UInt, UInt)
+  event Ask(address, UInt, UInt)
+  event Traded(address, address, UInt, UInt)
+
+  constructor(base: Token, quote: Token) {
+    require base != quote
+    baseToken = base
+    quoteToken = quote
+  }
+
+  external bid(price: UInt, amount: UInt) {
+    require 0 < price && price <= most && 0 < amount && amount <= most
+    require bidAmount == 0 || price > bidPrice else "not the best bid"
+    require askAmount == 0 || price < askPrice else "buy instead"
+    let money = min ? { price * amount <= lot * money }
+    receive money of quoteToken
+    Trader(bidder).quote += bidMoney
+    owedQuote += bidMoney
+    bidder = caller
+    bidPrice = price
+    bidAmount = amount
+    bidMoney = money
+    emit Bid(caller, price, amount)
+  }
+
+  external ask(price: UInt, amount: UInt) {
+    require 0 < price && price <= most && 0 < amount && amount <= most
+    require askAmount == 0 || price < askPrice else "not the best ask"
+    require bidAmount == 0 || price > bidPrice else "sell instead"
+    receive amount of baseToken
+    Trader(asker).base += askAmount
+    owedBase += askAmount
+    asker = caller
+    askPrice = price
+    askAmount = amount
+    emit Ask(caller, price, amount)
+  }
+
+  // Sells to the owner of the bid.
+  external sell(amount: UInt, least: UInt) {
+    require 0 < amount && amount <= bidAmount else "the bid is smaller"
+    let money = max ? { lot * money <= bidPrice * amount }
+    require money >= least else "price changed"
+    receive amount of baseToken
+    Trader(bidder).base += amount
+    owedBase += amount
+    bidAmount -= amount
+    bidMoney -= money
+    pay money of quoteToken
+    emit Traded(caller, bidder, amount, money)
+    return money
+  }
+
+  // Buys from the owner of the ask.
+  external buy(amount: UInt, limit: UInt) {
+    require 0 < amount && amount <= askAmount else "the ask is smaller"
+    let money = min ? { askPrice * amount <= lot * money }
+    require money <= limit else "price changed"
+    receive money of quoteToken
+    Trader(asker).quote += money
+    owedQuote += money
+    askAmount -= amount
+    pay amount of baseToken
+    emit Traded(asker, caller, amount, money)
+    return money
+  }
+
+  external cancelBid() {
+    require caller == bidder && bidAmount > 0
+    bidAmount = 0
+    bidMoney = 0
+    pay bidMoney of quoteToken
+  }
+
+  external cancelAsk() {
+    require caller == asker && askAmount > 0
+    askAmount = 0
+    pay askAmount of baseToken
+  }
+
+  external withdraw() {
+    let me = Trader(caller)
+    require me.base > 0 || me.quote > 0 else "nothing left"
+    me.base = 0
+    me.quote = 0
+    owedBase -= me.base
+    owedQuote -= me.quote
+    if me.base > 0 { pay me.base of baseToken }
+    if me.quote > 0 { pay me.quote of quoteToken }
+  }
+
+  abi {
+    view baseToken, quoteToken, bidder, bidPrice, bidAmount, asker, askPrice, askAmount
+    view baseOf = Trader.base, quoteOf = Trader.quote
+  }
+}

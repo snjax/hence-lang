@@ -13,10 +13,7 @@
   "result": "verified"
  },
  "Loan.hence": {
-  "result": "verified",
-  "methods": [
-   "liquidate(address,uint256)"
-  ]
+  "result": "verified"
  },
  "ManagedFund.hence": {
   "result": "verified"
@@ -75,6 +72,16 @@
  "causes/BurnShare.hence": {
   "result": "verified"
  },
+ "causes/ChosenEntry.hence": {
+  "result": "open",
+  "methods": [
+   "take(uint256)"
+  ]
+ },
+ "causes/CreatedAtOnce.hence": {
+  "result": "refused",
+  "reason": "unrepresentable"
+ },
  "causes/DebtOverTime.hence": {
   "result": "verified",
   "options": [
@@ -88,7 +95,16 @@
  "causes/FixedPoint.hence": {
   "result": "verified"
  },
+ "causes/LaterEnd.hence": {
+  "result": "open",
+  "methods": [
+   "vote(uint256,bool)"
+  ]
+ },
  "causes/Leader.hence": {
+  "result": "verified"
+ },
+ "causes/ListBesideValue.hence": {
   "result": "verified"
  },
  "causes/MintTotal.hence": {
@@ -125,10 +141,7 @@
   "result": "verified"
  },
  "second/JudgedEscrow.hence": {
-  "result": "verified",
-  "methods": [
-   "rule(uint256,uint256)"
-  ]
+  "result": "verified"
  },
  "second/Licences.hence": {
   "result": "verified"
@@ -143,10 +156,38 @@
   "result": "verified"
  },
  "second/Timelock.hence": {
-  "result": "verified",
+  "result": "verified"
+ },
+ "third/AveragePrice.hence": {
+  "result": "verified"
+ },
+ "third/BasketSwap.hence": {
+  "result": "verified"
+ },
+ "third/BatchPayments.hence": {
+  "result": "refused",
+  "reason": "unsupported"
+ },
+ "third/Council.hence": {
+  "result": "refused",
+  "reason": "unrepresentable"
+ },
+ "third/Governor.hence": {
+  "result": "open",
   "methods": [
-   "execute(uint256)",
-   "setDelay(uint256)"
+   "delegate(address)",
+   "unlock(uint256)",
+   "vote(uint256,bool)"
   ]
+ },
+ "third/OrderBook.hence": {
+  "result": "verified"
+ },
+ "third/Safes.hence": {
+  "result": "refused",
+  "reason": "callee"
+ },
+ "third/SealedBids.hence": {
+  "result": "verified"
  }
 }
