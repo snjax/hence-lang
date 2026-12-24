@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--clock N] [--only METHOD [--effort E] [--paths KINDS]] [--seconds S]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--clock N] [--only METHOD [--effort E] [--paths KINDS] [--supported]] [--seconds S]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -21,19 +21,25 @@ two are not compared, because no specification mentions them.
 
 With --only a mutant is checked in one method, and there on the paths that the original does not have. This is for a
 contract whose whole proof takes too long to repeat. The script does not prove the original, so SOURCE has to be one that
-verifies. Only instructions that calls of the method have reached change, and only these calls are compared. The first rejected
-mutant gives a control: there the paths of the original that the mutant does not have have to pass the same check.
+verifies. Only instructions that calls of the method have reached change, and only these calls are compared. The first mutant
+that is rejected without numbers gives a control: all paths of the original that are checked have to pass the same check. The
+last line repeats its result. If the original is open too, a rejection without numbers says nothing.
 There is no report, so the examples come from core_tries.py. Partners play the certified callees, as in the examples. They may
 do what a certified callee never does, so look at such a difference before you call it a hole.
 Here "equal" speaks about this one method. A partner can call back another one, and a change there is not checked: name that
 method with --only to see it rejected.
 If the proof of the method is long or not complete yet, give each path less with --effort. A path of the original that needs
-more is then open as well, and the control says so. "false for some numbers" needs no control: there the engine has found numbers
+more is then open as well, and the control says so. Take the smallest effort with which the original passes. "false for some numbers" needs no control: there the engine has found numbers
 for which the condition of the mutant is false.
 If the loops of the method have no proof yet, `--paths success,revert` checks only the paths that end the method. It changes
 instructions that such a call comes to after its last loop. Other KINDS are parts of the names of paths in a rejection, for example
 `round of the loop at pc 8338`. A mutant is `not checked` if none of the chosen paths is different, so it says nothing. A proved
 mutant that differs is marked LOOK and not HOLE: the difference can come from a path of another kind. Check that kind for it.
+Without a difference it is only `equal so far`. The calls seldom have very large numbers or a rare state, so check the other
+kinds here too.
+A rejection says little if the engine only cannot follow the changed code. With --supported the changes are other numbers and
+other words in a computation, and a mutant counts only if the engine follows it and a chosen path is different. The last line
+says how many others were skipped, and why.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
@@ -46,7 +52,7 @@ The first line says how many calls of each method succeeded, so it shows what th
 """
 import argparse
 from collections import Counter, namedtuple
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import copy
 from contextlib import nullcontext
 from dataclasses import replace
@@ -57,7 +63,7 @@ import random
 import re
 import sys
 from tempfile import TemporaryDirectory
-from threading import local
+from threading import Lock, local
 from time import monotonic
 from unittest.mock import patch
 
@@ -74,8 +80,8 @@ PARTNERS = {0x57000001: "word", 0x57000002: "word", 0x57000003: "fails", 0x57000
 # What the called contracts do: all the same if there is a kind and otherwise as the table says, the word
 # that they answer with, and the input of the call back. It pays the ether that they got and `more`.
 # `replies` are pairs of a selector and the word with which it is answered instead. `main` is the code of the contract,
-# for a callee that asks it something.
-Play = namedtuple("Play", "kind word back more replies main", defaults=(None, 1, b"", None, (), b""))
+# for a callee that asks it something. `later` are two selectors and the word that the second one answers after the first was called.
+Play = namedtuple("Play", "kind word back more replies main later", defaults=(None, 1, b"", None, (), b"", None))
 GAS = 10**7
 # The balance of the contract and the number of its creations stand next to its storage. The slots of
 # another contract with real code are pairs of its address and the slot, and its code is there too.
@@ -96,13 +102,20 @@ class Fault(Exception):
     pass
 
 
+class Unfinished(Exception):
+    """More than STEPS instructions. How the call ends is not known, so no frame may go on after it."""
+
+
 def execute(code, storage, data, caller, value, time=1, play=Play(), me=ME):
     """The outcome of one call: status, answer, events and storage. Gas is not counted. The calls to
-    others are events too, together with what a call back has seen."""
+    others are events too, together with what a call back has seen. The status is unfinished after STEPS instructions."""
     storage, transient, events = dict(storage), {}, []
     if me == ME:
         play = play._replace(main=code)
-    status, out = enter(code, (storage, transient, events), data, caller, value, time, play, me=me)
+    try:
+        status, out = enter(code, (storage, transient, events), data, caller, value, time, play, me=me)
+    except Unfinished:
+        return "unfinished", b"", [], None
     if left := {k: v for k, v in transient.items() if v}:
         # The next call of the same transaction would find this, for example a lock that is still closed.
         events.append(("left", left))
@@ -173,7 +186,16 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
             if kind == "insists" and events[-1][1] != "returned":
                 storage[ETHER] += value
                 return False, b""
-        return True, dict(play.replies).get(data[:4], play.word).to_bytes(32, "big") * 4 if kind in ("word", "back", "insists") else b""
+        if kind not in ("word", "back", "insists"):
+            return True, b""
+        word = dict(play.replies).get(data[:4], play.word)
+        if play.later:
+            first, second, other = play.later
+            if data[:4] == first:
+                transient[to, 1] = 1
+            if data[:4] == second and transient.get((to, 1)):
+                word = other
+        return True, word.to_bytes(32, "big") * 4
 
     def create(value, init):
         """The address of a new contract, or zero, and the answer."""
@@ -314,9 +336,16 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                     raise RuntimeError(f"the interpreter has no {name} at {here}")
             if len(stack) > 1024:
                 raise Fault("stack")
-        raise Fault("steps")
+        raise Unfinished
     except (Fault, IndexError):
         return "failed", b""
+
+
+def answers(others):
+    """The parts of a Play that say what the called contracts answer, from an example of the report."""
+    named, later = lambda method: keccak(method.encode())[:4], others["later"]
+    return dict(replies=tuple((named(r["method"]), r["answer"]) for r in others["replies"]),
+                later=later and (named(later["after"]), named(later["method"]), later["answer"]))
 
 
 def number(rng, bits):
@@ -452,7 +481,7 @@ class Calls:
             play, back = Play(), (x["others"] or {}).get("callsBack")
             if x["others"]:
                 play = Play("insists" if back else "word", x["others"]["answer"], *((given(back["method"], back), back["pays"]) if back else ()))
-                play = play._replace(replies=tuple((keccak(r["method"].encode())[:4], r["answer"]) for r in x["others"]["replies"]))
+                play = play._replace(**answers(x["others"]))
             return name, given(name, x), x["sender"], x["value"], x["time"], play
 
         def similar(name, data, caller, value, _, play):
@@ -675,6 +704,13 @@ def changes(code, places, rng):
     return [c for *_, c in sorted(order, key=lambda t: t[:2])]
 
 
+def mild(change):
+    """Whether the engine can probably follow the code after the change: another number, or another word of the same stack in a
+    computation. Another place in the stack, the memory or the storage mostly leads away from the hints."""
+    _, old, new, _ = change
+    return old.startswith(("push", "dup")) or {old, new} <= {*GROUPS[0], "iszero", "not"} - {"keccak"}
+
+
 def hurried(seconds):
     """From now on `core.lean` gives up after this time. `main` undoes this and the next one."""
     whole, bound = core.lean, core.BOUND
@@ -748,6 +784,8 @@ def run():
     ap.add_argument("--effort", type=int, help="with --only: what one path may take, in thousands of heartbeats")
     ap.add_argument("--paths", type=lambda text: tuple(text.split(",")), default=(), metavar="KINDS",
                     help="with --only: check only these kinds of paths, for example success,revert")
+    ap.add_argument("--supported", action="store_true",
+                    help="with --only: count only mutants that the engine can follow and that change a path that is checked")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
@@ -757,8 +795,8 @@ def run():
         ap.error("--only is about the runtime")
     if args.clock is not None and args.clock < 32:
         ap.error("--clock is at least 32")
-    if (args.effort or args.paths) and not args.only:
-        ap.error("--effort and --paths need --only")
+    if (args.effort or args.paths or args.supported) and not args.only:
+        ap.error("--effort, --paths and --supported need --only")
     if args.paths and args.loops and set(args.paths) <= set(ENDS):
         ap.error("a call that ends has left all loops, so --loops needs other --paths")
     inner = args.library == "answers"
@@ -767,7 +805,7 @@ def run():
     # A rejection that a missing solver may have caused says nothing about the mutant.
     core.core_solvers.find()
     core.tactics("compiled", "core_mutants")
-    rng, counts, holes, controlled = random.Random(args.seed), Counter(), 0, False
+    rng, counts, holes, original = random.Random(args.seed), Counter(), 0, {}
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:
         package = Path(tmp) / "package"
         linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
@@ -815,8 +853,12 @@ def run():
         if not places:
             raise SystemExit(f"{args.source.name} has no such instructions")
 
+        turn, taken, skipped = Lock(), [], Counter()
+
         def judge(change):
             pc, _, _, new = change
+            if args.supported and len(taken) >= args.count:
+                return None
             image, init = runtime, creation[:pc] + new + creation[pc + len(new):]
             if not args.creation:
                 image = runtime[:pc] + new + runtime[pc + len(new):]
@@ -828,12 +870,22 @@ def run():
                     if inner:
                         altered = replace(whole, library=altered)
                     if check:
-                        if args.paths:
+                        if args.paths or args.supported:
+                            reason = None
                             try:
                                 check(altered, others, runtime, idle=True)
+                            except core.Rejected as exc:
+                                reason = exc.reason
+                            if args.supported:
+                                with turn:
+                                    if reason in (None, "unsupported", "hints"):
+                                        skipped[reason or "not checked"] += 1
+                                        return None
+                                    if len(taken) >= args.count:
+                                        return None
+                                    taken.append(pc)
+                            elif not reason:
                                 return image, "not checked", ""
-                            except core.Rejected:
-                                pass
                         check(altered, others, runtime)
                     else:
                         core.check(altered, others, core.BLOCK, True, args.clock)
@@ -846,11 +898,17 @@ def run():
                     answers.append(("no answer", str(exc)))
             return init if args.creation else image, *min(answers)
         hurried(args.seconds)
-        chosen = changes(code, places, rng)[:args.count]
+        chosen = changes(code, places, rng)
+        chosen = [c for c in chosen if mild(c)] if args.supported else chosen[:args.count]
         with ThreadPoolExecutor(args.jobs) as pool:
-            for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
+            waiting = {pool.submit(judge, c): c for c in chosen}
+            for done in as_completed(waiting):
+                (pc, old, new, _), answer = waiting[done], done.result()
+                if answer is None:
+                    continue
+                image, verdict, why = answer
                 found = calls.born(image) if args.creation else calls.differ(whole.runtime, image) if inner else calls.differ(image)
-                result = verdict if verdict != "proved" else "equal" if found is None else "LOOK" if args.paths else "HOLE"
+                result = verdict if verdict != "proved" else ("equal so far" if args.paths else "equal") if found is None else "LOOK" if args.paths else "HOLE"
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"
                 counts[result] += 1
@@ -858,18 +916,20 @@ def run():
                 print(f"{pc:5} {old:>14} -> {new:14} {result:26} {why[:110]}", flush=True)
                 if result in ("HOLE", "LOOK"):
                     print(json.dumps(found), flush=True)
-                if check and why.startswith("condition") and not controlled:
+                if check and why.startswith("condition") and "false for some numbers" not in why and not original:
+                    # All paths that are checked, not only those that this mutant changes: the next one can change others.
                     start = monotonic()
                     try:
-                        check(whole, others, image)
-                        said, controlled = "pass", True
+                        check(whole, others, b"")
+                        original["original"] = "passes"
                     except (core.Rejected, TimeoutError) as exc:
                         # Without --effort SOURCE has to verify, so this would be a fault of the control.
                         if not args.effort:
                             raise
-                        said = "do not pass either: " + (told(exc) if isinstance(exc, core.Rejected) else str(exc))
-                    print(f"      the same paths of the original {said}, after {monotonic() - start:.0f} s", flush=True)
-    print(json.dumps({"source": args.source.name, "mutants": len(chosen), **counts}))
+                        original["original"] = "open too, " + (told(exc) if isinstance(exc, core.Rejected) else str(exc))
+                    print(f"      the original: {original['original']}, after {monotonic() - start:.0f} s", flush=True)
+    print(json.dumps({"source": args.source.name, "mutants": len(taken) if args.supported else len(chosen), **counts, **original}
+                     | ({"skipped": skipped} if args.supported else {})))
     return 1 if holes or counts["crashed"] else 0
 
 

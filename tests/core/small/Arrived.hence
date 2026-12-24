@@ -1,0 +1,38 @@
+// VERIFIED
+// What a payment has brought is the difference of two balances, since the token may keep a part. A loan has to come back with
+// a fee. No call succeeds if the token answers the same before and after.
+interface ERC20 {
+  view balanceOf(owner: address): UInt
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+interface Client { onLoan(amount: UInt): bool }
+
+contract Arrived {
+  endpoint Asset using ERC20
+  endpoint Borrower using Client
+  state asset: Asset
+  entity Member(owner: address) { units: uint256 }
+
+  constructor(token: Asset) { asset = token }
+
+  external put(amount: uint256) {
+    let before = call asset.balanceOf(self)
+    require call asset.transferFrom(caller, self, amount)
+    let now_ = call asset.balanceOf(self)
+    require now_ > before && now_ - before <= amount
+    require Member(caller).units <= 2^255 && now_ - before <= 2^255 - 1
+    Member(caller).units += now_ - before
+    return now_ - before
+  }
+
+  external lend(borrower: Borrower, amount: uint256) {
+    let before = call asset.balanceOf(self)
+    require call asset.transfer(borrower, amount)
+    require call borrower.onLoan(amount)
+    let now_ = call asset.balanceOf(self)
+    require now_ > before
+  }
+
+  external view unitsOf(owner: address) = Member(owner).units
+}

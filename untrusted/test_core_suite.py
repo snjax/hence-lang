@@ -270,6 +270,7 @@ class Gate(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(core_suite, "ROOT", self.root))
+        self.commit = self.enterContext(patch.object(core_suite, "revision", return_value="one commit"))
         self.log = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         (self.root / ".work").mkdir()
         for name, text in dict(Sample=SOURCE, Coin=COIN, Shop=SHOP).items():
@@ -463,6 +464,155 @@ class Gate(unittest.TestCase):
                   self.assertRaises(SystemExit)):
                 core_suite.main()
             self.assertIn("--part takes K/N", said.getvalue())
+        for options in (["--packages", "x"], ["--milestone", "token", "--packages", "x"], ["--milestone", "token", "--build"], ["--ready", "--build", "--packages", "x"],
+                        ["--milestone", "token", "--build", "--packages", "x", "--part", "1/2"], ["--first", "--packages", "x", "--part", "1/3"]):
+            with (self.subTest(options), patch.object(sys, "argv", ["core_suite", *options]), contextlib.redirect_stderr(io.StringIO()) as said,
+                  self.assertRaises(SystemExit)):
+                core_suite.main()
+            self.assertIn("--packages needs --milestone", said.getvalue())
+
+    def builds(self):
+        """The unaltered sources that were built, in the order of the log."""
+        return re.findall(r"^\+ .* build " + re.escape(str(self.root)) + r"/(\w+\.hence) \S+/built-\w+/package ", self.log.getvalue(), re.M)
+
+    def said(self, **kwargs):
+        self.log.seek(0)
+        self.log.truncate()
+        self.run_suite(only="sample", **kwargs)
+        return self.log.getvalue()
+
+    def family(self):
+        """One milestone with a contract and its two callees, each a case of its own."""
+        self.add_shop()
+        self.data["milestones"][0]["cases"] += self.data["milestones"].pop()["cases"]
+
+    def test_a_run_builds_each_source_once(self):
+        """A contract with a case of its own is not built again as a callee."""
+        self.family()
+        self.run_suite()
+        self.assertEqual(sorted(self.builds()), ["Coin.hence", "Sample.hence", "Shop.hence"])
+        self.log.seek(0)
+        self.log.truncate()
+        # Several cases at a time wait for the package that one of them builds.
+        self.run_suite(first=True, jobs=3)
+        self.assertEqual(sorted(self.builds()), ["Coin.hence", "Sample.hence", "Shop.hence"])
+        # Another limit of block times is another theorem.
+        self.data["milestones"][0]["cases"][-1]["clock"] = 40
+        self.log.seek(0)
+        self.log.truncate()
+        self.run_suite(first=True)
+        self.assertEqual(sorted(self.builds()), ["Coin.hence", "Coin.hence", "Sample.hence", "Sample.hence", "Shop.hence"])
+
+    def test_stored_packages(self):
+        """The parts take the packages of one call. Together they have every check, and none of them builds an unaltered source."""
+        self.family()
+        self.said()
+        names, store = self.rejected(), self.root / "stored"
+        text = self.said(packages=store, build=True)
+        self.assertEqual(sorted(self.builds()), ["Coin.hence", "Sample.hence", "Shop.hence"])
+        made, = re.findall(r"^Packages of sample: 3 built and verified, digest (\w{16})\. ", text, re.M)
+        self.assertNotIn("Passed", text)
+        before, found, lists = core_suite.content(store), [], set()
+        for k in 1, 2, 3:
+            text = self.said(packages=store, part=(k, 3))
+            self.assertEqual(self.builds(), [])
+            found += self.rejected()
+            lists |= set(re.findall(rf"^Part {k}/3 of sample: .*, list (\w{{16}})\. Packages (\w{{16}})\. Only all", text, re.M))
+        self.assertEqual(sorted(found), sorted(names))
+        self.assertEqual({p for _, p in lists}, {made})
+        self.assertEqual(len(lists), 1)
+        self.assertEqual(core_suite.content(store), before, "a part has changed the stored packages")
+        with self.assertRaisesRegex(core_suite.Failure, "is not empty"):
+            self.said(packages=store, build=True)
+        # Without shared packages a part says so.
+        self.assertRegex(self.said(part=(2, 1000)), r"list \w{16}\. Packages built by this part\. Only all")
+
+    def test_no_packages_after_a_failure(self):
+        """If one source is not proved, the call fails, and no part can use what the others have left."""
+        self.family()
+        (self.root / "Coin.hence").write_text(COIN.replace("invariant", "note"))
+        store = self.root / "stored"
+        with self.assertRaisesRegex(core_suite.Failure, "build rejected a valid input: condition"):
+            self.said(packages=store, build=True)
+        with self.assertRaisesRegex(core_suite.Failure, "holds no packages"):
+            self.said(packages=store, part=(1, 2))
+
+    def stored(self):
+        """Packages of one call, with functions that change their list and that expect a part to fail."""
+        store = self.root / "stored"
+        good, = re.findall(r"digest (\w{16})", self.said(packages=store, build=True))
+        whole = json.loads((store / "packages.json").read_text())
+
+        def fails(message, part=(2, 1000)):
+            with self.assertRaisesRegex(core_suite.Failure, message):
+                self.said(packages=store, part=part)
+
+        def listed(change):
+            data = json.loads(json.dumps(whole))
+            change(data)
+            (store / "packages.json").write_text(json.dumps(data))
+
+        return store, store / whole["packages"]["Sample.hence"]["folder"], good, fails, listed
+
+    def test_wrong_stored_packages(self):
+        """Every part notices a package that differs from the list, from its source or from the limits, and one that is missing."""
+        self.family()
+        store, folder, _, fails, listed = self.stored()
+        for name in "runtime.hex", "creation.hex", "source.hence", "hints.json", "abi.json":
+            with self.subTest(name):
+                old = (folder / name).read_text()
+                (folder / name).write_text(old + " ")
+                fails("Sample.hence is not the one that was built")
+                (folder / name).write_text(old)
+        (folder / "other").write_text("")
+        fails("Sample.hence is not the one that was built")
+        (folder / "other").unlink()
+        self.said(packages=store, part=(2, 1000))
+        listed(lambda data: data["packages"].pop("Coin.hence"))
+        fails("lack Coin.hence")
+        listed(lambda data: data.update(blockGasLimit=2**23))
+        fails("another block gas limit")
+        listed(lambda data: None)
+        # Another commit can have another engine.
+        self.commit.return_value = "another commit"
+        fails("verified at one commit, this is another commit")
+        self.commit.return_value = "one commit"
+        source = self.root / "Sample.hence"
+        source.write_text(SOURCE + "\n")
+        fails("Sample.hence has another source")
+        source.write_text(SOURCE)
+        (store / "packages.json").unlink()
+        fails("holds no packages")
+
+    def test_forged_stored_packages(self):
+        """If the list was changed too, the parts show another digest, and the one that verifies the package again fails."""
+        store, folder, good, fails, listed = self.stored()
+
+        def update(**row):
+            listed(lambda data: data["packages"]["Sample.hence"].update(row))
+
+        # Images, hints and the list agree with each other, but not with the source.
+        old = {name: (folder / name).read_text() for name in ("creation.hex", "runtime.hex", "hints.json")}
+        creation, runtime = (core_suite.read_hex(folder / f"{k}.hex") for k in ("creation", "runtime"))
+        other = runtime.replace(bytes.fromhex("5b5b5b5b5500"), bytes.fromhex("5b5b5b5a5500"), 1)
+        self.assertNotEqual(other, runtime)
+        core_suite.write_image(folder, runtime=other, creation=creation.replace(runtime, other))
+        update(files=core_suite.content(folder))
+        text = self.said(packages=store, part=(1000, 1000))
+        self.assertRegex(text, r"Packages \w{16}\. ")
+        self.assertNotIn(good, text)
+        fails("verify rejected a valid input", (1, 1000))
+        for name, text in old.items():
+            (folder / name).write_text(text)
+
+        # The second verification is compared with the report of build.
+        report = json.loads((store / "packages.json").read_text())["packages"]["Sample.hence"]["report"]
+        update(report=report | {"storage": dict(queries="1", bound="0")})
+        self.assertNotIn(good, self.said(packages=store, part=(1000, 1000)))
+        fails("reports differ", (1, 1000))
+        # Without a change the same part passes.
+        listed(lambda data: None)
+        self.said(packages=store, part=(1, 1000))
 
     def test_first(self):
         """The unaltered sources of the ready milestones, and nothing that has to be rejected. A long contract goes in parts."""
@@ -657,6 +807,64 @@ class Gate(unittest.TestCase):
         width = "take(uint256), line 17, result-width: 2 * n does not fit uint256 in result"
         self.assertIn("no call is known", core_reasons.compare(source, report(debit, total, width)))
         self.assertIsNone(core_reasons.compare("examples/core/Pot.hence", report(width)))
+        # Nobody knows whether this reason can occur. It counts neither as lost nor as shown.
+        with patch.object(core_reasons, "stored", lambda: {source: calls | {"unknown": {width: "nobody has tried"}}}):
+            self.assertIsNone(core_reasons.compare(source, report(debit, total, width)))
+            self.assertIsNone(core_reasons.compare(source, report(debit, total)))
+            self.assertIn("leaves out what can occur", core_reasons.compare(source, report(debit, width)))
+
+    def test_which_part_of_a_line_has_failed(self):
+        """The reasons that are true where a call fails, and no others of this line."""
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "Parts.hence"
+            source.write_text("""contract Parts {
+  entity Holder(who: address) { units: uint64 }
+  state start, end, total: uint256
+  invariant sum(Holder.units) = total
+  external view part() = if now < end then (now - start) / (end - start) else 0
+  external put(n: UInt, m: UInt) {
+    require n > 0 require m > 0
+    Holder(caller).units = ?
+    total += n
+  }
+  external two(n: UInt, m: UInt) { total -= n Holder(caller).units -= m }
+}
+""")
+            spec, rows = core_reasons.read(source)
+
+        def why(name, args=(), time=0, **state):
+            state = {("Holder.units" if k == "units" else k, (0,) if k == "units" else ()): v for k, v in state.items()}
+            call = dict(state=state, ctx=dict(sender=0, self=7, value=0, balance=0, time=time), args=list(args), answers=[])
+            name = next(k for k in rows if k.startswith(name))
+            return {label.split(": ", 1)[1].split(" when ")[0] for label in core_reasons.shown(spec, rows, name, call)}
+
+        before, order, zero = ("block.timestamp < start, so the difference is undefined", "end < start, so the difference is undefined",
+                               "end - start == 0, so the quotient is undefined")
+        self.assertEqual(why("part", time=3, start=5, end=9), {before})
+        self.assertEqual(why("part", time=3, start=5, end=4), {before, order})
+        self.assertEqual(why("part", time=9, start=5, end=4), set())
+        self.assertNotIn(zero, why("part", time=3, start=5, end=5))
+        self.assertEqual(why("put", (0, 0)), {"n <= 0"})
+        self.assertEqual(why("put", (1, 0)), {"m <= 0"})
+        self.assertEqual(why("put", (2**64, 1)), {"no value of Holder(msg.sender).units satisfies the invariants"})
+        self.assertEqual(why("two", (1, 1)), {"total at entry does not cover all debits, here n",
+                                              "Holder(msg.sender).units at entry does not cover all debits, here m"})
+        self.assertEqual(why("two", (1, 2), units=1, total=1), {"Holder(msg.sender).units at entry does not cover all debits, here m"})
+
+    def test_every_failure_has_a_reason(self):
+        """The lists are complete, and the theorem says so. If a call fails without a reason, the interpreter is wrong."""
+        for name in ("tests/core/small/NextY", "tests/core/small/Jar", "tests/core/small/Drawings", "tests/core/small/Written",
+                     "tests/core/unseen/adapted/WrappedEther", "examples/core/uniswap/Exchange", "examples/core/ThreePool"):
+            spec, rows = core_reasons.read(f"{name}.hence")
+            failed = 0
+            for method in rows:
+                draw, entry = core_reasons.reach.Draw(spec, 1, 64), core_reasons.reach.entry(spec, method)
+                for _ in range(200):
+                    if call := draw.call(entry):
+                        end, run = core_reasons.reach.start(spec, entry, call, draw.reply, draw.guest)
+                        failed += end[0] == "fail"
+                        self.assertTrue(end[0] != "fail" or core_reasons.reach.blamed(rows[method][1], end, run), (name, method, end, call))
+            self.assertGreater(failed, 10, name)
 
     def test_missing_engine(self):
         with self.assertRaisesRegex(core_suite.Failure, "ended with an error"):
@@ -904,6 +1112,31 @@ class Gate(unittest.TestCase):
 
 
 class Repository(unittest.TestCase):
+    def test_revision(self):
+        """A commit, its uncommitted changes, and a snapshot without any commit."""
+        with TemporaryDirectory() as tmp, patch.object(core_suite, "ROOT", Path(tmp)):
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.org", *args], cwd=tmp, check=True, capture_output=True)
+
+            with patch.dict(os.environ, GIT_CEILING_DIRECTORIES=str(Path(tmp).parent)), self.assertRaisesRegex(core_suite.Failure, "belong to a commit"):
+                core_suite.revision()
+            git("init", "-q")
+            file = Path(tmp) / "engine"
+            file.write_text("1")
+            git("add", "-A")
+            seen = [core_suite.revision()]
+            self.assertRegex(seen[0], r"^tree \w{40}$")
+            git("commit", "-qm", "one")
+            seen.append(core_suite.revision())
+            self.assertRegex(seen[1], r"^\w{40}$")
+            for text in "2", "3":
+                file.write_text(text)
+                seen.append(core_suite.revision())
+                self.assertRegex(seen[-1], rf"^{seen[1]} with changes \w{{16}}$")
+            git("commit", "-qam", "two")
+            seen.append(core_suite.revision())
+            self.assertEqual(len(set(seen)), 5)
+
     def test_checked_in_manifest(self):
         data = core_suite.load()
         self.assertEqual([row["id"] for row in data["milestones"]],

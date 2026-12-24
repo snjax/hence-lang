@@ -28,7 +28,7 @@ FIRST = "core-first-1", "core-first-2", "core-first-3"
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites,
 # and a nightly run those that can pass today.
 PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-first", *FIRST, "core-library", "core-small", "core-faults",
-        "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
+        "core-shared", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
 
 # scripts/core.py and scripts/core_property.py start only with a compiled engine. Without the library of its tactics they
@@ -62,6 +62,7 @@ SUITES = {
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreShared.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreFollow.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAlike.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreChosen.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSearch.lean"),
         (*PY, "scripts/test_core_math.py"),
         (*PY, "scripts/test_core_native.py"),
@@ -102,12 +103,14 @@ SUITES = {
         (*PY, "scripts/test_core_text.py"),
         (*PY, "scripts/test_core_strings.py"),
         (*PY, "scripts/test_core_joins.py"),
+        (*PY, "scripts/test_core_kept.py"),
         (*PY, "scripts/test_core_keys.py"),
         (*PY, "scripts/test_core_short.py"),
         (*PY, "scripts/test_core_callees.py"),
         (*PY, "scripts/test_core_balance.py"),
         (*PY, "scripts/test_core_division.py"),
     ],
+    "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
     # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
@@ -125,6 +128,9 @@ SUITES = {
     ],
     # Every invariant of the examples as a property. This takes long, so a push does not run it.
     "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
+    # Which reasons to revert a report of the whole 3pool lists. This needs only the source, so it says that a proof got lost
+    # also while the contract does not verify. It takes long, so a push does not run it.
+    "core-reasons": [ENGINE, (*PY, "untrusted/core_reasons.py", "examples/core/ThreePool.hence", "--clock", "64")],
     "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [
@@ -132,6 +138,7 @@ SUITES = {
         ("lake", "build", "Hence.Core.Spec.Export", "Hence.Core.Spec.Import", "Hence.Core.Spec.Reverts", "Hence.Core.Spec.Replay"),
         (*PY, "tests/core/spec/test_spec.py"),
         (*PY, "tests/core/spec/test_grammar.py"),
+        (*PY, "tests/core/spec/test_guide.py"),
         (*PY, "tests/core/spec/test_pools.py"),
         (*PY, "tests/core/spec/test_replay.py"),
         (*PY, "untrusted/core_cases.py", "--doubt", "5"),

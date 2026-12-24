@@ -1,0 +1,15 @@
+// VERIFIED
+// Nobody may take more than the own part, and the unknown `y` has nothing to do with that.
+contract FairLeave {
+  state assets, shares, y: UInt
+  constructor() { assets = 10 shares = 10 y = 10 }
+  invariant 0 < shares && shares <= 10^20 && assets <= 10^20
+  invariant assets <= y && y <= 10^21
+  invariant nondecreasing(assets / shares)
+  external leave(n: UInt, get: UInt) {
+    require n < shares && get * shares <= n * assets
+    shares -= n
+    assets -= get
+    y = min ?
+  }
+}
