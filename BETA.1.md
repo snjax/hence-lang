@@ -30,7 +30,7 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 
 The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its methods and the [factory](examples/core/uniswap/Factory.hence) that creates it verify too, as a pair: one theorem covers the factory and every market that it creates. Their complete test with all faulty variants is still open.
 
-How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
+How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 converted examples. The compiler refuses the other three, because a number in them can outgrow a storage word.
 
 Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. At ecefb085 eleven verified, four of them after a few lines were changed that the language refused. The loan did not. Since then the vault fell back, and this is being repaired.
 

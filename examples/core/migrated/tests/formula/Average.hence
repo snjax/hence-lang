@@ -1,3 +1,0 @@
-contract Average {
-  external view mean(x: UInt, y: UInt) = (x + y) / 2
-}

@@ -1,4 +1,0 @@
-contract Invoice {
-  const wad = 10^18
-  external view due(quantity: UInt, price: UInt) = (quantity * price + (wad - 1)) / wad
-}

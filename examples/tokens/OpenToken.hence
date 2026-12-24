@@ -1,4 +1,6 @@
-contract OpenToken implements TokenABI {
+import "../core/tokens/TokenABI.hence"
+
+contract OpenToken extends TokenABI {
   entity Account(owner: address) { balance: UInt }
   relation limit(Account, Account): UInt
 
@@ -15,7 +17,7 @@ contract OpenToken implements TokenABI {
 
   external view name() = "Open Token"
   external view symbol() = "OPN"
-  external view decimals() = uint8(18)
+  external view decimals() = 18
   external view totalSupply() = supply
   external view balanceOf(account: Account) = account.balance
   external view allowance(owner: Account, spender: Account) = limit(owner, spender)
@@ -56,5 +58,9 @@ contract OpenToken implements TokenABI {
     }
     move(owner, to, value)
     return true
+  }
+
+  abi {
+    decimals(): uint8
   }
 }

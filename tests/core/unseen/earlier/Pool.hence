@@ -1,0 +1,58 @@
+import "../../../../examples/core/tokens/ERC20.hence"
+contract Pool {
+  enum Coin { a, b }
+  endpoint Asset using ERC20
+  const cap = 2^112
+  entity Provider(owner: address) { units: UInt }
+  state token: Asset[Coin]
+  state reserve: UInt[Coin]
+  state shares: UInt
+  invariant sum(Provider.units) = shares
+  invariant shares <= cap
+  invariant each k in Coin { reserve[k] <= cap }
+  invariant nondecreasing(reserve[a] * reserve[b] / (shares * shares))
+  event Swap(indexed address, Coin, UInt, UInt)
+  constructor(tokens: Asset[Coin]) { token = tokens }
+  external seed(amounts: UInt[Coin]) {
+    require shares == 0 && amounts[a] > 0 && amounts[b] > 0 && amounts[a] <= cap && amounts[b] <= cap
+    each k in Coin {
+      receive amounts[k] of token[k]
+      reserve[k] = amounts[k]
+    }
+    Provider(caller).units += amounts[a]
+    shares = ?
+  }
+  external remove(units: UInt) {
+    require units > 0 && units <= shares
+    Provider(caller).units -= units
+    shares = ?
+    each k in Coin {
+      let out = reserve[k] * units / shares
+      pay out of token[k]
+      reserve[k] -= out
+    }
+  }
+  external swap(i: Coin, j: Coin, amount: UInt, minimum: UInt) {
+    require i != j && reserve[i] > 0 && minimum > 0 && reserve[i] + amount <= cap
+    let out = 997 * amount * reserve[j] / (1000 * reserve[i] + 997 * amount)
+    require out >= minimum
+    receive amount of token[i]
+    pay out of token[j]
+    reserve[i] += amount
+    reserve[j] -= out
+    emit Swap(caller, i, amount, out)
+    return out
+  }
+  external buy(i: Coin, j: Coin, out: UInt, maximum: UInt) {
+    require i != j && reserve[i] > 0 && out > 0 && out < reserve[j]
+    let amount = 1000 * reserve[i] * out / (997 * (reserve[j] - out)) + 1
+    require amount <= maximum && reserve[i] + amount <= cap
+    receive amount of token[i]
+    pay out of token[j]
+    reserve[i] += amount
+    reserve[j] -= out
+    emit Swap(caller, i, amount, out)
+    return amount
+  }
+  abi { view reserves = reserve, totalShares = shares, balanceOf = Provider.units }
+}

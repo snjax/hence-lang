@@ -1,6 +1,8 @@
-contract OpenToken is FixedToken {
-  name = "Open Two"
-  symbol = "OP2"
-  decimals = 18
-  supply = 10^24
+import "../core/tokens/FixedToken.hence"
+
+contract OpenToken extends FixedToken {
+  const label = "Open Two"
+  const ticker = "OP2"
+  const places = 18
+  const supply = 10^24
 }

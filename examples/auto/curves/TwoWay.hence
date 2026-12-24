@@ -1,22 +1,17 @@
 contract TwoWay {
-  state x, y: UInt
+  enum Side { x, y }
   const cap = 2^112 - 1
-  constructor() { x = 1000000 y = 5000000 }
-  invariant 0 < x
-  invariant 0 < y
-  invariant x <= cap
-  invariant y <= cap
-
-  transition sell(a: storage UInt, b: storage UInt, amount: UInt) {
-    require amount <= cap - a
-    let k = a * b
-    let width = a + amount
-    a = width
-    b = ? { k <= width * b && width * b < k + width }
+  state reserve: UInt[Side]
+  invariant each k in Side { 0 < reserve[k] && reserve[k] <= cap }
+  constructor() {
+    reserve[x] = 1000000
+    reserve[y] = 5000000
   }
-
-  external sellX(amount: UInt) { sell(x, y, amount) }
-  external sellY(amount: UInt) { sell(y, x, amount) }
-  external view reserveX() = x
-  external view reserveY() = y
+  external sell(i: Side, j: Side, amount: UInt) {
+    require i != j && reserve[i] + amount <= cap
+    let left = min ? { left * (reserve[i] + amount) >= reserve[i] * reserve[j] }
+    reserve[i] += amount
+    reserve[j] = left
+  }
+  abi { view reserves = reserve }
 }

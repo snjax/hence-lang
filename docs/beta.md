@@ -20,7 +20,7 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 | Specifications | Proved | Not proved |
 | --- | --- | --- |
 | The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
-| [More examples](../examples/core/migrated) | 23 of 25 | Two are refused for the same reason |
+| More examples | 23 of 25 | Two are refused for the same reason |
 
 The time limit was 150 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 

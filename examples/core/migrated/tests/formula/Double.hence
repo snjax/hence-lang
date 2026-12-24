@@ -1,3 +1,0 @@
-contract Double {
-  external view quote(x: UInt, y: UInt) = x * (x / y)
-}

@@ -1,0 +1,8 @@
+interface Market { view quote(x: UInt, y: UInt): UInt  view latest(): UInt }
+contract ViaPrice {
+  endpoint Source using Market
+  state source: Source
+  constructor(m: Source) { source = m }
+  external view quote(x: UInt, y: UInt) = call source.quote(x, y)
+  external view latest() = call source.latest()
+}

@@ -1,0 +1,12 @@
+contract Clock {
+  state last, total: UInt
+  invariant total <= 2^255
+  external accrue(principal: UInt) {
+    let elapsed = now - last
+    let mean = max ? { mean * mean <= elapsed * principal }
+    require total + mean <= 2^255
+    total += mean
+    last = now
+    return total + mean
+  }
+}

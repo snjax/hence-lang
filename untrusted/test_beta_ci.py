@@ -12,6 +12,9 @@ import unittest
 
 import beta_ci
 
+sys.path.insert(0, str(beta_ci.ROOT / "scripts"))
+import core_corpus
+
 
 class Evidence(unittest.TestCase):
     def test_exit_and_rerun(self):
@@ -215,9 +218,7 @@ class Evidence(unittest.TestCase):
 
     def test_the_corpus_is_a_report(self):
         self.assertLessEqual({"core-corpus", "spec-properties", "spec-upgrades"}, set(beta_ci.jobs(False)["checks"]))
-        _, main, migrated = beta_ci.SUITES["core-corpus"]
-        self.assertEqual(migrated[:len(main)], main)
-        self.assertGreater(len(migrated), len(main) + 20)
+        self.assertGreater(len(core_corpus.CORPUS), 80)
 
     def test_the_engine_is_compiled_before_its_driver_starts(self):
         starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py",

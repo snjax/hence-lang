@@ -1,11 +1,15 @@
 contract WideBid {
   state accepted: UInt
 
-  external quote(amountOut: UInt@{uint256, uint256}, rate: UInt@{uint256, uint256})
+  external quote(amountOut: UInt, rate: UInt)
     where rate > 0 && amountOut <= rate
   {
     accepted = amountOut
   }
 
   external view normalized() = accepted
+
+  abi {
+    quote((uint256, uint256), (uint256, uint256))
+  }
 }

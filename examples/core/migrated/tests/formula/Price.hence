@@ -1,3 +1,0 @@
-contract Price {
-  external view price(x: UInt, y: UInt) = (x / 10) / y
-}

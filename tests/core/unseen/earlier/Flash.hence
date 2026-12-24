@@ -1,0 +1,35 @@
+import "../../../../examples/core/tokens/ERC20.hence"
+contract Flash {
+  interface Client { onFlash(amount: UInt, fee: UInt): bool }
+  endpoint Asset using ERC20
+  endpoint Borrower using Client
+  state asset: Asset
+  state lender: address
+  state fees: UInt
+  invariant fees <= 2^200
+  event Settled(indexed address, UInt, UInt)
+  error Underpaid(UInt, UInt)
+  constructor(token: Asset, source: address) {
+    asset = token
+    lender = source
+  }
+  external loan(borrower: Borrower, amount: UInt) {
+    require amount > 0
+    let fee = 1 + amount / 1000
+    require fees + fee <= 2^200
+    let cash = call asset.balanceOf(lender)
+    require amount <= cash
+    require call asset.transferFrom(lender, borrower, amount)
+    require call borrower.onFlash(amount, fee) during (repay)
+    let received = call asset.balanceOf(lender)
+    require received >= cash + fee else Underpaid(received, cash + fee)
+    fees += fee
+    emit Settled(borrower, amount, fee)
+    return fee
+  }
+  external repay(amount: UInt) {
+    receive amount of asset from caller
+    return true
+  }
+  abi { view feesPaid = fees }
+}

@@ -34,9 +34,6 @@ PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not par
 ENGINE = *PY, "scripts/core_native.py"
 
 
-MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migrated").rglob("*.hence"))]
-
-
 # Each suite is one CI job. It passes from an empty Lake cache. The workflow compiles the engine once for all of them.
 SUITES = {
     **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in CORE.items()},
@@ -110,7 +107,6 @@ SUITES = {
     "core-corpus": [
         ENGINE,
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
-        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300", *MIGRATED),
     ],
     "spec-properties": [
         ENGINE,
@@ -128,7 +124,6 @@ SUITES = {
         (*PY, "tests/core/spec/test_grammar.py"),
         (*PY, "tests/core/spec/test_pools.py"),
         (*PY, "tests/core/spec/test_replay.py"),
-        (*PY, "tests/core/spec/test_migrate.py"),
         (*PY, "untrusted/core_cases.py"),
         (*PY, "scripts/test_core_token.py"),
         (*PY, "scripts/test_core_stock.py"),

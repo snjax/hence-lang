@@ -1,4 +1,0 @@
-contract Wide {
-  const wad = 10^18
-  external view value(quantity: UInt, price: UInt) = quantity * price / wad
-}

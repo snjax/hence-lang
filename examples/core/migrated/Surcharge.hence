@@ -1,3 +1,0 @@
-contract Surcharge {
-  external view due(amount: UInt, extra: UInt) = amount + extra / 100
-}

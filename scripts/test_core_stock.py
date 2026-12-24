@@ -21,7 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"tests/core/spec")]
 import simulate
-from core_migrate import current
+from core_corpus import CORPUS
 from simulate import Revert, Stuck
 from backend.core import chain, codegen, computed, interp, ir, stock
 from backend.core.evm import MAX, selector
@@ -165,12 +165,9 @@ simulate.Run = Run
 
 # The corpus sources that this test cannot run, with the start of the reason. Any other set is a failure.
 BEYOND = {
-    # Storage places as arguments of transitions: not in the present language.
-    "examples/auto/curves/FeeBand.hence": "line 13: expected ,",
-    "examples/auto/curves/TwoWay.hence": "line 10: expected ,",
     # Their numbers outgrow the one word that a field has. The compiler gives a call that does it.
-    "examples/core/migrated/auto/WideBid.hence": "line 7: accepted can need more than one word",
-    "examples/core/migrated/auto/curves/ExactOut.hence": "line 9: scaledOut can need more than one word",
+    "examples/auto/WideBid.hence": "line 7: accepted can need more than one word",
+    "examples/auto/curves/ExactOut.hence": "line 9: scaledOut can need more than one word",
 }
 
 
@@ -478,10 +475,7 @@ if __name__ == "__main__":
     ap.add_argument("--keep", action="store_true", help="continue after a failure")
     a = ap.parse_args()
     options = codegen.Options(packing=False) if a.runs is None else codegen.Options(packing=False, runs=a.runs, search=True)
-    # Old examples count in their converted form.
-    files = [Path(f) for f in a.files] or list(dict.fromkeys(
-        current(f) for f in [ROOT/"examples/fixed/Token.hence", *sorted(ROOT.glob("tests/core/*.hence"))]+[
-            f for d in ("examples/auto", "examples/core/migrated", "tests/core/round") for f in sorted(ROOT.glob(d+"/**/*.hence"))]))
+    files = [Path(f) for f in a.files] or [*CORPUS, *sorted(ROOT.glob("tests/core/*.hence")), *sorted(ROOT.glob("tests/core/round/**/*.hence"))]
     start, total, failed, refused = time.time(), {}, [], []
     with ThreadPoolExecutor(4) as pool:
         specs = list(pool.map(export, files))

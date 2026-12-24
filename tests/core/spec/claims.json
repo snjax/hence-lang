@@ -134,6 +134,16 @@
   "9 refuted",
   "10 refuted"
  ],
+ "examples/auto/formulas/Pair.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved",
+  "14 proved",
+  "15 proved"
+ ],
+ "examples/auto/formulas/Seats.hence": [
+  "6 proved"
+ ],
  "examples/auto/incidents/Ballot.hence": [
   "5 proved"
  ],
@@ -197,28 +207,6 @@
   "13 proved",
   "15 proved"
  ],
- "examples/core/migrated/auto/formulas/Pair.hence": [
-  "11 proved",
-  "12 proved",
-  "13 proved",
-  "14 proved",
-  "15 proved"
- ],
- "examples/core/migrated/auto/formulas/Seats.hence": [
-  "6 proved"
- ],
- "examples/core/migrated/tokens/OpenToken.hence": [
-  "21 refuted"
- ],
- "examples/core/migrated/tokens/OpenTwo.hence": [
-  "22 refuted"
- ],
- "examples/core/migrated/tokens/Silver.hence": [
-  "22 refuted"
- ],
- "examples/core/migrated/tokens/StableB.hence": [
-  "22 refuted"
- ],
  "examples/core/uniswap/Exchange.hence": [
   "18 proved",
   "21 proved"
@@ -261,6 +249,18 @@
  ],
  "examples/static/Limits.hence": [
   "3 proved"
+ ],
+ "examples/tokens/OpenToken.hence": [
+  "21 refuted"
+ ],
+ "examples/tokens/OpenTwo.hence": [
+  "22 refuted"
+ ],
+ "examples/tokens/Silver.hence": [
+  "22 refuted"
+ ],
+ "examples/tokens/StableB.hence": [
+  "22 refuted"
  ],
  "tests/auto/holdout-1/ReserveCredit.hence": [
   "11 proved",

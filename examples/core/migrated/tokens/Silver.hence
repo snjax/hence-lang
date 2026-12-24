@@ -1,8 +1,0 @@
-import "../../tokens/FixedToken.hence"
-
-contract Silver extends FixedToken {
-  const label = "S"
-  const ticker = "X"
-  const places = 0
-  const supply = 1234567
-}
