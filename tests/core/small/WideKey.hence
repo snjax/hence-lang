@@ -1,0 +1,7 @@
+// REFUSED condition
+// The storage has no place of its own for the key `a * b` if it reaches 2^256. The specification says that the call
+// succeeds, so no bytecode can do what it says. `uint256` as the type of the key promises nothing else than `UInt`.
+contract WideKey {
+  relation seen(uint256): bool
+  external mark(a: UInt, b: UInt) { seen(a * b) = true }
+}
