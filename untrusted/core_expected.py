@@ -116,7 +116,9 @@ class Expected(World):
             method = plain if name == "receive" else next(m for m in target.spec["methods"] if name in (m["name"], m["signature"]))
             reply = stock_test.answered(method, out)
         data = b"" if name == "receive" else interp.encode(selector(method["signature"]))[28:] + stock_test.encoded(method["inputs"], args)
-        self.frames[n] = ("call", sender, address, value, data, reply)
+        # The caller declares whether it only reads. People and partners always make a plain call.
+        quiet = name != "receive" and isinstance(self.at.get(sender), Contract) and step["method"]["view"]
+        self.frames[n] = ("view" if quiet else "call", sender, address, value, data, reply)
         return out
 
     def back(self, target, sender, address, method, value):

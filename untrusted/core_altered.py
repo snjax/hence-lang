@@ -96,7 +96,7 @@ class Altered:
 
     def changes(self, count, seed=1):
         """Changes that alter an example, and how many others there were. SSTORE becomes TSTORE, each method does nothing, one
-        event gets another signature, and COUNT random instructions that the examples come to change, half as many of them
+        event gets another signature, a created contract gets other code, and COUNT random instructions that the examples come to change, half as many of them
         in the constructor."""
         old, creation, rng = (self.second or self.first).runtime, self.first.creation, random.Random(seed)
         found, unseen = [], 0
@@ -130,6 +130,10 @@ class Altered:
             if name == "push32" and (among := reached(pc)):
                 if add(f"another word at pc {pc}", old[:pc + 1] + (word ^ 1).to_bytes(32, "big") + old[pc + 33:], among, only={"events"}):
                     break
+        for code in sorted({x for right in self.right.values() for *_, storage in right for x in (storage or {}).values()
+                            if isinstance(x, bytes) and x != old and (old if self.second else creation).count(x) == 1}):
+            other = code[:-1] + bytes([code[-1] ^ 1])
+            add("the last byte of a created contract changed", old.replace(code, other), self.stories, creation.replace(code, other))
         left = count
         for pc, before, after, code in core_mutants.changes(old, set().union(*self.reached.values()), rng)[:4 * count]:
             if left and add(f"{after} instead of {before} at pc {pc}", old[:pc] + code + old[pc + len(code):],

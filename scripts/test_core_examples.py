@@ -9,7 +9,8 @@ call also gets what the called contracts and the constructors of created ones us
 The called contracts run the same code as in the search of Lean (Hence/Core/Exec/Tries.lean), written here once more. A
 contract with a second version is created as the first one, called and upgraded.
 
-The result, the calls to others, the events, the ether and the whole storage have to be those of the specification, which
+The result, the calls to others and whether they are static, the events, the ether, the whole storage and the code of created
+contracts have to be those of the specification, which
 untrusted/core_expected.py interprets. scripts/test_core_stock.py does the same with random calls, but there no contract
 calls another one. Here nothing is proved: the contracts are compiled, and the examples come from the search that also
 makes those of a report. Only the second versions are built and verified, and with --prove all of them.
@@ -59,7 +60,8 @@ CHANGES = {
         ("refuses", "limit(owner, spender) = amount", "require amount == 0\n    limit(owner, spender) = amount")],
     "tests/core/small/Till.hence": [
         ("ether", "send(to, amount)", "send(to, amount / 2)"),
-        ("calls", "call token.balanceOf(self)", "call token.balanceOf(caller)")],
+        ("calls", "call token.balanceOf(self)", "call token.balanceOf(caller)"),
+        ("calls", "{ view balanceOf", "{ balanceOf")],
     "tests/core/small/Opening.hence": [("calls", "shares.mint(caller, amount)", "shares.mint(self, amount)")],
     "tests/core/small/PurseV2.hence": [("storage", "total = old.total", "total = old.total + 1")]}
 # Where Lean puts the contract. Here the sender and its nonce decide about that.
@@ -139,7 +141,7 @@ class Chain:
             made = x["type"].startswith("CREATE")
             data = [b"" if made else bytes.fromhex(x.get(k, "0x")[2:]) for k in ("input", "output")]
             if x["type"] != "DELEGATECALL":     # the code of an upgraded contract runs at another address
-                out.append(("create" if made else "call", *(int(x[k], 16) for k in ("from", "to")), int(x.get("value", "0x0"), 16), *data))
+                out.append(("create" if made else "view" if x["type"] == "STATICCALL" else "call", *(int(x[k], 16) for k in ("from", "to")), int(x.get("value", "0x0"), 16), *data))
         return out
 
     def storage(self, receipt):
@@ -202,11 +204,12 @@ class Version:
         return bytes.fromhex(row["selector"][2:]) + data, method and decoded(method["inputs"], data)
 
 
-def replay(node, report, first, second=None, plans={}):
+def replay(node, report, first, second=None, parts=()):
     """Every example of a report on a new chain, with exactly the gas that the report promises, and in the interpreter of
     specifications. How many calls ran, what went wrong, and how many values of the state only the chain could tell.
-    The examples begin with the FIRST version if there is a SECOND one. PLANS are the specifications of the created contracts."""
+    The examples begin with the FIRST version if there is a SECOND one. PARTS are also the created contracts."""
     wrong, ran, taken = [], 0, 0
+    plans, images = {p.spec["name"]: p.spec for p in parts}, {p.spec["name"]: p.runtime for p in parts}
     upgrade = report["upgrade"]
     name_of = lambda name: "receive" if name == "receive()" else name
 
@@ -242,6 +245,10 @@ def replay(node, report, first, second=None, plans={}):
                 return False
             taken += said.taken - before
             found = client.differences(receipt, said)
+            # What stands at the address of every contract. An upgrade leaves the first version there.
+            codes = {a: first.runtime if a == me else images[c.spec["name"]] for a, c in said.at.items() if isinstance(c, Contract)}
+            there = node.many([("eth_getCode", chain.address(a), "latest") for a in codes])
+            found += [f"code of {a:#x} is another one" for (a, code), x in zip(codes.items(), there) if x != "0x" + code.hex()]
             wrong.extend(f"{goal}: {name}: {what}" for what in found)
             return not found
         if receipt is None:
@@ -251,9 +258,6 @@ def replay(node, report, first, second=None, plans={}):
             said = Expected(me, plans)
             said.time = made["time"]
             good = compare(receipt, lambda: said.create(first.spec, made["sender"], args, made["value"]))
-            if node.rpc("eth_getCode", chain.address(me), "latest") != "0x" + first.runtime.hex():
-                wrong.append(f"{goal}: the constructor installs other code")
-                good = False
             for name, call in [(y["method"], y) for y in x["after"]] + [(goal, x)] * (not x["inside"]):
                 if not good:
                     break       # everything after a difference may differ too
@@ -457,18 +461,17 @@ def play(source, prove):
     replaces = re.search(r"\bupgrade from \w+", source.read_text())
     report, parts = certified(source, options) if prove or replaces else searched(source, others)
     first, second = (next(p for p in parts if p.spec["name"] == report["upgrade"]["from"]), parts[0]) if report["upgrade"] else (parts[0], None)
-    plans = {p.spec["name"]: p.spec for p in parts}
     with chain.anvil() as node:
-        ran, wrong, taken = replay(node, report, first, second, plans)
-        altered, blind, unseen = (0, [], 0) if wrong else noticed(node, report, first, second, plans)
+        ran, wrong, taken = replay(node, report, first, second, parts)
+        altered, blind, unseen = (0, [], 0) if wrong else noticed(node, report, first, second, parts)
         wrong += blind
         for kind, text, part in changed(source, second or first):
-            _, found, _ = replay(node, report, *((first, part) if second else (part,)), plans=plans)
+            _, found, _ = replay(node, report, *((first, part) if second else (part,)), parts=parts)
             if not any(f": {kind} " in x or f" {kind} it" in x for x in found):
                 wrong.append(f"no difference in the {kind} from a specification with {text!r}: {found}")
         if str(source.relative_to(ROOT)) in CHANGES and not second:
             small = {name: m | {"gas": m["gas"] // 2} for name, m in first.methods.items() if name != "constructor"}
-            _, found, _ = replay(node, report, replace(first, methods=first.methods | small), plans=plans)
+            _, found, _ = replay(node, report, replace(first, methods=first.methods | small), parts=parts)
             if not any("fails with the promised gas" in x for x in found):
                 wrong.append(f"half of the promised gas is enough: {found}")
     if not ran and report["methods"]:
@@ -483,7 +486,7 @@ def play(source, prove):
     return Result(ran, wrong, taken, missed, altered, unseen)
 
 
-def noticed(node, report, first, second, plans):
+def noticed(node, report, first, second, parts):
     """How many altered images the comparison notices, those that it does not, and how many changes no example shows."""
     changes, unseen = core_altered.Altered(report, first, second).changes(ALTERED)
     easy = lambda part: {name: m if name == "constructor" else m | {"gas": m["gas"] + SPARE} for name, m in part.methods.items()}
@@ -493,10 +496,10 @@ def noticed(node, report, first, second, plans):
     blind = []
     for change in changes:
         images = dict(runtime=change.runtime, methods=easy(second or first)) | ({} if second else {"creation": change.creation})
-        parts = (first, replace(second, **images)) if second else (replace(first, **images),)
+        versions = (first, replace(second, **images)) if second else (replace(first, **images),)
         row = [m for m in report["methods"] if m["signature"] == change.goal]
         # A changed constructor has to install the right code.
-        if not replay(node, report | {"methods": row}, *parts, plans=plans)[1]:
+        if not replay(node, report | {"methods": row}, *versions, parts=parts)[1]:
             blind.append(f"nobody notices the example of {change.goal} with {change.text}")
     return len(changes) - len(blind), blind, unseen
 

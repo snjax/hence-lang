@@ -33,7 +33,7 @@ class Controls(unittest.TestCase):
             def differences(chain, receipt, said):
                 return [x for x in right(chain, receipt, said) if not x.startswith(f"{kind} ")]
             with self.subTest(kind), chain.anvil() as node, patch.object(examples.Chain, "differences", differences):
-                altered, blind, _ = examples.noticed(node, report, parts[0], None, {})
+                altered, blind, _ = examples.noticed(node, report, parts[0], None, parts)
                 self.assertGreater(altered, 0)
                 self.assertEqual(bool(blind), kind is not None, blind)
 
