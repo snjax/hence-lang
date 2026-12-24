@@ -143,14 +143,14 @@ def replay(node, report, creation, second=None):
                 most = bound + client.foreign(receipt)
                 if int(receipt["gasUsed"], 16) > max(most, floor(data)):
                     wrong.append(f"{goal}: {name} uses {int(receipt['gasUsed'], 16)}, but {most} was promised")
-                node.rpc("evm_revert", before)
+                node.revert(before)
                 if client.send(call["sender"], me, data, call["value"], call["time"], max(floor(data), most)) is None:
                     wrong.append(f"{goal}: {name} fails with the promised gas {most}")
                     break
                 install(others, b"")
                 if moves:
                     methods = second[1]
-        node.rpc("evm_revert", start)
+        node.revert(start)
     return ran, wrong
 
 
