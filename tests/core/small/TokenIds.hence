@@ -1,0 +1,34 @@
+// VERIFIED
+// A token with many ids. Whether the payer and the receiver are the same is not known, so the second balance may read
+// what the first one wrote.
+contract Token {
+  state owner: address
+  relation balance(address, uint256): uint256
+  relation allowance(address, address, uint256): uint256
+
+  constructor() { owner = caller }
+
+  external mint(to: address, id: uint256, n: uint256) {
+    require caller == owner
+    balance(to, id) += n
+  }
+  external burn(id: uint256, n: uint256) {
+    balance(caller, id) -= n
+  }
+  external transfer(to: address, id: uint256, n: uint256): bool {
+    balance(caller, id) -= n
+    balance(to, id) += n
+    return true
+  }
+  external transferFrom(from: address, to: address, id: uint256, n: uint256): bool {
+    allowance(from, caller, id) -= n
+    balance(from, id) -= n
+    balance(to, id) += n
+    return true
+  }
+  external approve(spender: address, id: uint256, n: uint256): bool {
+    allowance(caller, spender, id) = n
+    return true
+  }
+  abi { view balanceOf = balance, allowance }
+}
