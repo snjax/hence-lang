@@ -1166,6 +1166,18 @@ example (_ : ¬q = 0) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 22
 example : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 225 0 225 := by core_arith
 end
 
+/-! ### A word added to a quotient under a remainder
+
+The search was never the problem: the kernel did not see that `q+0` is `q` for a quotient `q` whose dividend
+has a multiple of `2^256`, and unfolded the division instead. -/
+
+set_option maxHeartbeats 20000 in
+example (x y z f : Nat) :
+    ((y+z*modulus-x)*f/modulus + modulus) % modulus = (y+z*modulus-x)*f/modulus % modulus := by core_arith
+set_option maxHeartbeats 20000 in
+example (x y z f : Nat) :
+    (modulus + (y+z*modulus-x)*f/modulus) % modulus = (y+z*modulus-x)*f/modulus % modulus := by core_arith
+
 /-! ### A share of a share that is rounded up
 
 `y` is the part of `1+D` that remains, rounded up, so it is at most `1+D`. The bound is a sum, it counts

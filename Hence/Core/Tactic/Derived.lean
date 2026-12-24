@@ -241,9 +241,10 @@ def excess? (x m : Expr) (N : Nat) : M (Option (Expr × Expr)) := do
     if K < N then continue
     let rest := mkNatLit (K%N)
     let sum := if K%N == 0 then y else if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
-    -- For `K%N = 0` the kernel computes `y+0` and `0+y`.
-    let zero ← if K%N != 0 || rule == ``excess_right then pure none else
-      pure (some (mkApp (mkConst ``Nat.zero_add) y))
+    -- For `K%N = 0` the sum is `y+0` or `0+y`. If `y` is a quotient, the kernel would unfold its division
+    -- before it computes `y+0`, and a product with `2^256` in the dividend has no end.
+    let zero := if K%N != 0 then none else
+      some (mkApp (mkConst (if rule == ``excess_right then ``Nat.add_zero else ``Nat.zero_add)) y)
     let to := if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
     let mut pf ← mkExpectedTypeHint (mkAppN (mkConst rule) #[y,k,m]) (mkNatEq (mkNatMod x m) (mkNatMod to m))
     if let some z := zero then
