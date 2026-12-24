@@ -43,8 +43,8 @@ private def factsOf (g : MVarId) : MetaM (Array Expr) := g.withContext do
 
 /-- The report about `g` if a short search finds numbers that satisfy all facts and not the goal. A long search
 for a proof would be in vain. The state does not change. -/
-def refuted? (g : MVarId) (seconds : Nat := 5) : MetaM (Option MessageData) := g.withContext do
-  let some e ← Refute.search (← factsOf g) (← instantiateMVars (← g.getType)) (seconds := seconds) | return none
+def refuted? (g : MVarId) (limit : Nat := 20000) : MetaM (Option MessageData) := g.withContext do
+  let some e ← Refute.search (← factsOf g) (← instantiateMVars (← g.getType)) (limit := limit) | return none
   unless e.exact do return none
   return some m!"the condition is false for {← values e}\n{← ppGoal g}"
 

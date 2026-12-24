@@ -16,9 +16,10 @@ structure Example where
 /-- A smallest example found within the given number of runs. The work is limited by the number of
 values that are chosen, and it ends when many choices satisfy all facts and the goal as well, unless
 it is `known` that there is an example. A fact about all numbers is tested on many of them each time, so there is
-a limit in seconds as well. An example only explains why there is no proof. One run computes with numbers only,
-where nobody looks at the heartbeats, so they are read here before each. -/
-def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) (seconds : Nat := 10) : MetaM (Option Example) := do
+a limit in thousands of heartbeats as well, about 4000 in a second. One run computes with numbers only, where nobody
+looks at the heartbeats, so they are read here before each. The clock ends only a search that takes many times
+longer than its heartbeats say. Without an example the search for a proof goes on, so no proof is lost by it. -/
+def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) (limit : Nat := 40000) : MetaM (Option Example) := do
   let p ← try setup hyps goal catch _ => return none
   if p.atoms.size ≥ frame || p.order.size < p.atoms.size then return none
   -- A solver has finished or not: half of the runs take the solution, the others a number above it. When only
@@ -28,12 +29,15 @@ def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := fals
   let mut best : Option (Nat × Env) := none
   let mut found := 0
   let mut agree := 0
-  let stop := (← IO.monoMsNow) + 1000*seconds
+  let stop := (← IO.monoMsNow) + 100000
+  let begun ← IO.getNumHeartbeats
   let most := (← readThe Core.Context).maxHeartbeats
   for seed in [0:min runs (runs*8/(p.order.size+1)+1)] do
     if seed % 64 == 0 then Core.checkInterrupted
     if (← IO.monoMsNow) > stop then break
-    if most != 0 && (← IO.getNumHeartbeats) - (← readThe Core.Context).initHeartbeats > most then break
+    let now ← IO.getNumHeartbeats
+    if now - begun > 1000*limit then break
+    if most != 0 && now - (← readThe Core.Context).initHeartbeats > most then break
     let last := if seed < 40 || fits.1 == fits.2 then seed % 2 == 0 else fits.1
     let p := if last then p else above
     if let some ρ := Refute.attempt p seed then
