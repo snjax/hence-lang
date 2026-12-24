@@ -10,6 +10,7 @@ also if it fails in a contract that was called.
 """
 import contextlib
 from dataclasses import replace
+from functools import partial
 import io
 from unittest.mock import patch
 
@@ -170,15 +171,20 @@ def world(name):
     parts = dict(zip([paths[-1], *paths[:-1]], core_tries.family(paths[-1], paths[:-1])))
     rows = [(examples.specified(path), parts[path]) for path in paths]
 
-    def once(rows):
-        Packages.total = {True: 0, False: 0, "inside": 0}
-        with contextlib.redirect_stdout(io.StringIO()), patch.object(pool, "Worlds", Packages), chain.anvil() as node:
+    def once(rows, name=None, change=None):
+        """Play the scenario. It compiles the contract with a library itself, so what is changed about NAME is changed there too."""
+        def apart(w, sender, spec):
+            spec, out = placed(w, sender, spec)
+            return spec, change(out) or out if spec["name"] == name else out
+        placed, Packages.total = pool.apart, {True: 0, False: 0, "inside": 0}
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(pool, "Worlds", Packages), patch.object(pool, "apart", apart), \
+                chain.anvil() as node:
             scenario(node, *rows)
         return Packages.total | {"floored": node.floored}
     total, noticed, wrong = once(rows), 0, []
-    for text, others in altered(rows):
+    for text, *others in altered(rows):
         try:
-            once(others)
+            once(*others)
         except AssertionError:
             noticed += 1
         else:
@@ -187,17 +193,27 @@ def world(name):
 
 
 def altered(rows):
-    """Packages that lose what they store, and callers that go on after a call that has failed. The views of these packages
-    never refuse, and the factory asks itself what would make a creation fail."""
-    def change(i, code):
-        """All packages with other CODE of one. Who creates it has the new code too, so only what it does is wrong."""
-        old = rows[i][1]
-        new = replace(old, runtime=code, creation=old.creation.replace(old.runtime, code))
-        within = lambda x: x.replace(old.creation, new.creation)
-        return [(spec, new if n == i else replace(part, runtime=within(part.runtime), creation=within(part.creation)))
-                for n, (spec, part) in enumerate(rows)]
+    """Packages that lose what they store, and callers that go on after a call that has failed: what is changed, all packages,
+    the name of the changed contract, and the change for another package of it. The views of these packages never refuse, and
+    the factory asks itself what would make a creation fail."""
+    def other(old, code):
+        return code and replace(old, runtime=code, creation=old.creation.replace(old.runtime, code))
+
+    def lost(old):
+        return other(old, swap(old.runtime, "SSTORE", "TSTORE"))
+
+    def ignored(old, k):
+        """The K-th call may fail. Another package has its calls at other places, but in the same number."""
+        calls = [row["pc"] for row in old.hints["calls"] if row["kind"] == "call"]
+        return other(old, unchecked(old.runtime, calls[k], old.hints["fail"])) if k < len(calls) else None
+
     for i, (spec, part) in enumerate(rows):
-        yield f"SSTORE replaced by TSTORE in {spec['name']}", change(i, swap(part.runtime, "SSTORE", "TSTORE"))
-        for row in part.hints["calls"]:
-            if row["kind"] == "call" and (code := unchecked(part.runtime, row["pc"], part.hints["fail"])):
-                yield f"that {spec['name']} ignores the failed call at pc {row['pc']}", change(i, code)
+        changes = [(f"SSTORE replaced by TSTORE in {spec['name']}", lost)]
+        for k, row in enumerate(row for row in part.hints["calls"] if row["kind"] == "call"):
+            changes.append((f"that {spec['name']} ignores the failed call at pc {row['pc']}", partial(ignored, k=k)))
+        for text, change in changes:
+            if new := change(part):
+                # Who creates it has the new code too, so only what it does is wrong.
+                within = lambda x: x.replace(part.creation, new.creation)
+                yield text, [(s, new if n == i else replace(p, runtime=within(p.runtime), creation=within(p.creation)))
+                             for n, (s, p) in enumerate(rows)], spec["name"], change
