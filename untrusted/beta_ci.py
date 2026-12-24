@@ -138,9 +138,10 @@ SUITES = {
     "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
-    # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
+    # The specifications that the engine proves unaided. A source that gets less far than tests/core/corpus.json says is a loss.
     "core-corpus": [
         ENGINE,
+        (*PY, "scripts/test_core_corpus.py"),
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
     ],
     # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These can use

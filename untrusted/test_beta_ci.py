@@ -234,12 +234,12 @@ class Evidence(unittest.TestCase):
                     found.append(f"{path}:{call.lineno}")
         self.assertEqual(found, [])
 
-    def test_the_corpus_is_a_report(self):
+    def test_the_corpus_belongs_to_every_push(self):
         self.assertLessEqual({"core-corpus", "spec-properties", "spec-upgrades"}, set(beta_ci.jobs(False)["checks"]))
         self.assertGreater(len(core_corpus.CORPUS), 80)
 
     def test_the_engine_is_compiled_before_its_driver_starts(self):
-        starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py",
+        starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py", "scripts/test_core_corpus.py",
                   "tests/core/spec/test_properties.py", "scripts/test_core_native.py", "scripts/test_core_trust.py", "scripts/test_core_text.py",
                   "scripts/test_core_joins.py", "scripts/test_core_kept.py", "scripts/test_core_shared.py", "scripts/test_core_keys.py", "scripts/test_core_short.py", "scripts/test_core_strings.py",
                   "scripts/test_core_callees.py", "scripts/test_core_placement.py", "scripts/test_core_open.py", "scripts/test_core_balance.py", "scripts/test_core_division.py", "scripts/test_core_names.py",

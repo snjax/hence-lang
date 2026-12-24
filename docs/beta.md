@@ -28,7 +28,7 @@ The results and numbers on this page are from commit `108c356be`, whose engine a
 | --- | --- |
 | [WideBid](../examples/auto/WideBid.hence), [ExactOut](../examples/auto/curves/ExactOut.hence) | The compiler refuses them, because a number can outgrow a storage word |
 
-Six of the specifications were written [from the guide of the version before this one, without running Hence](../tests/auto). All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
+Six of the specifications were written [from the guide of the version before this one, without running Hence](../tests/auto). All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate. The expected result of each source is [stored](../tests/core/corpus.json), and the program fails if a proof is lost.
 
 How far this carries to a contract that nobody tried before:
 
