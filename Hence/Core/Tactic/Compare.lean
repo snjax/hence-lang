@@ -1,6 +1,6 @@
 import Hence.Core.Tactic.Limbs
 import Hence.Core.Tactic.Termwise
-import Hence.Core.Tactic.Sums
+import Hence.Core.Tactic.Entries
 import Hence.Core.Tactic.Report
 
 /-! Comparisons as side conditions of the normal form. -/
@@ -131,7 +131,9 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← shareLe a b then route.set "share"; return ← note goal (some p)
   let direct ← linear goal
   if direct.isNone && (lit? b).isSome then if ← unlikely goal then route.set s!"models {models} unlikely"; return ← note goal none
-  if direct.isNone then if let some p ← sumsLe? a b then route.set "sums"; return ← note goal (some p)
+  if direct.isNone then
+    if let some p ← sumsLe? a b then route.set "sums"; return ← note goal (some p)
+    if let some p ← entriesLe? a b then route.set "entries"; return ← note goal (some p)
   route.set s!"models {models} direct {direct.isSome}"
   let direct ← if direct.isSome then pure direct else boundedLe a b
   let direct ← if direct.isSome then pure direct else termwise? a b

@@ -2124,4 +2124,30 @@ example (_ : ¬r = a) (_ : a ≤ r) (_ : ¬b = s) (_ : b ≤ s) : 2 ≤ 3*(r*s) 
 example (_ : ¬r = a) (_ : a ≤ r) (_ : b ≤ s) : 2 ≤ 3*(r*s) := by core_arith
 end
 
+/-! An entry of a table with an unknown index. A specification caps the entries one by one, some of them only together
+with an entry of another table, and the code reads the one that its argument names. -/
+section
+variable (s : String → List Nat → Nat) (i j r a x : Nat)
+example (_ : r = s "reserve" [i]) (_ : i ≤ 2) (_ : s "reserve" [0] ≤ 2^100) (_ : s "reserve" [1] ≤ 2^90)
+  (_ : s "reserve" [2] ≤ 2^95) : r ≤ 2^100 := by core_arith
+example (_ : r = s "reserve" [i]) (_ : a = s "accrued" [i]) (_ : i ≤ 2) (_ : s "reserve" [0]+s "accrued" [0] ≤ 10^30)
+  (_ : (s "reserve" [1]+s "accrued" [1])*10^12 ≤ 10^30) (_ : (s "reserve" [2]+s "accrued" [2])*10^12 ≤ 10^30) :
+  r+a ≤ 10^30 := by core_arith
+example (_ : i < 3) (_ : x ≤ 2^20) (_ : s "reserve" [0] ≤ 2^100) (_ : s "reserve" [1] ≤ 2^90)
+  (_ : s "reserve" [2] ≤ 2^95) : x*s "reserve" [i] ≤ 2^120 := by core_arith
+example (_ : i ≤ 1) (_ : s "held" [j,0] ≤ 2^100) (_ : s "held" [j,1] ≤ 2^90) : s "held" [j,i] ≤ 2^100 := by core_arith
+-- one entry has no cap
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : i ≤ 2) (_ : s "reserve" [0] ≤ 2^100) (_ : s "reserve" [1] ≤ 2^90) : s "reserve" [i] ≤ 2^100 := by core_arith
+-- the caps are those of another table
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : i ≤ 1) (_ : s "accrued" [0] ≤ 2^100) (_ : s "accrued" [1] ≤ 2^90) : s "reserve" [i] ≤ 2^100 := by core_arith
+-- the greatest cap counts
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : i ≤ 1) (_ : s "reserve" [0] ≤ 2^90) (_ : s "reserve" [1] ≤ 2^100) : s "reserve" [i] ≤ 2^90 := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
