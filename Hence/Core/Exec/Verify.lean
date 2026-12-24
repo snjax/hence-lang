@@ -670,7 +670,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
 `name.closed`, from the same paths. -/
 def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false) : TermElabM Unit := do
   let ways := (Exec.ways s.P.spec).zipIdx
-  if s.aided.isNone then
+  if s.aided.isNone && !s.P.libraries.isEmpty then
     for L in s.P.libraries do
       let goal := s!"the library at {L.address} is verified with the contract that asks it"
       s.owe {reason := "callee", method := none, path := "", pc := L.calls.headD 0, goal}
