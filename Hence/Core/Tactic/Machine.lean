@@ -203,7 +203,8 @@ the tests without a product need comes before everything else: they bound the in
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
   let mut defs : FVarIdMap (Array FVarId × (Expr × Expr)) := {}
-  for (v,i) in definitions (hyps.map (·.1)) do
+  let chosen := definitions (hyps.map (·.1))
+  for (v,i) in chosen do
     if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v ((collectFVars {} t).fvarIds,hyps[i]!)
   let rec visit (v : FVarId) (acc : FVarIdSet × Array (Expr × Expr)) : FVarIdSet × Array (Expr × Expr) := Id.run do
     if acc.1.contains v then return acc
@@ -212,8 +213,10 @@ partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.ru
     for u in uses do acc := visit u acc
     return (acc.1,acc.2.push d)
   let mut acc := ({},#[])
-  for (p,_) in hyps do
-    if (eq? p).any (·.1.isFVar) || (rel? p ``LT.lt).any (·.1.isFVar) || product p then continue
+  for (p,_) in hyps, i in [0:hyps.size] do
+    -- the number that a computed word has to be is a test as well
+    let defines := match eq? p with | some (.fvar v,_) => (chosen.get? v).all (· == i) | _ => false
+    if defines || (rel? p ``LT.lt).any (·.1.isFVar) || product p then continue
     let mut behind := ({},#[])
     for v in (collectFVars {} p).fvarIds do behind := visit v behind
     unless behind.2.any fun (d,_) => product d do
