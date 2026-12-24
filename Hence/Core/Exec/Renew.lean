@@ -216,7 +216,7 @@ def Session.single (s : Session) (name : Name) : TermElabM Unit := do
       (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,mkApp (.const ``Exec.Way.method []) E,leaf,low])
       fun leaf low l => some <| path {
         package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-        flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
+        flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     prove (name ++ `checked) (← mkEq (← mkAppM ``Package.checkOne #[s.package,E,mkNatLit fuel,part]) (.const ``Bool.true []))

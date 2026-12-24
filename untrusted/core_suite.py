@@ -18,9 +18,8 @@ a premise of the theorem. They also need --callee SOURCE PACKAGE once for every
 contract that SOURCE calls as `certified` or creates, directly or through another
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
 verify also accepts --first to stop at the first open condition. Both accept
---tactics compiled, which lets Lean load a library of the engine's tactics if
-there is one. build does so by default. A package counts as verified only by a
-verify that interprets them. The controls use the library. build takes two
+--tactics interpreted, which is several times slower. By default Lean loads a
+library of the engine's tactics. build takes two
 options that change the code but not the claim. --runs N sets how many calls are
 expected per deployment. --library ADDRESS moves shared mathematics to a second
 contract, whose files are in PACKAGE/library.
@@ -47,6 +46,7 @@ The last line of stdout is a JSON object. A verified package reports
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
+   "computed": [{"contract": NAME, "table": FIELD, "line": N}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,
@@ -59,18 +59,20 @@ The last line of stdout is a JSON object. A verified package reports
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
+"condition": TEXT, "undecided": B, "line": N or null}, ...]}. A plain transfer has the signature
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
 With "idle" a call that no method answers ends in an empty revert. "idleAfterUpgrade" is enough
 for that in the upgraded contract, if the call sends only a selector.
-"reverts" omits a condition that the proof shows to be impossible. A
+"reverts" omits a condition that the proof shows to be impossible. An "undecided"
+condition stays in the list because no such proof was found, so it may be impossible too.
+The others come from the call or from another contract. A
 condition is possible if some call fails because of it before any other. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
-external calls comes on top. So does the price of the transaction and its input.
+external calls and creations comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
 
 "upgradeable" says which method replaces the code and who can call it. "upgrade" is
@@ -80,7 +82,7 @@ too, and the theorem then covers both, from the creation of the first one on.
 "removed" the methods that the new version does not have, with receive(), "narrowed" the
 methods that no longer take ether or no longer are views, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
-"example" is a creation of the first version and an upgrade by "sender" that succeeds.
+"example" is a creation of the first version by "creator" and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
 
 "histories" says that other code may run before, between and during the calls, and
@@ -99,8 +101,12 @@ or null if it is the one of the report, "after": [CALL with "method", ...]}. "af
 before it. OTHERS is what every contract does that is called, {"answer": N, "replies": [{"method": S, "answer": N}, ...], "at": [A, ...], "callsBack":
 {"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "replies"
 are the methods that answer with another word than "answer". "at" has their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
-too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
-call, the example is null. This is no error: the method may be hard to call, or it always fails.
+too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the package shows no
+such call, the example is null. This is no error: the method may be hard to call, or it always fails. "build"
+searches the calls and keeps them in hints.json, and "verify" only runs them again.
+
+"computed" lists the fields that no storage slot holds. The invariant in that line gives such a
+field its value from others, and the theorem uses this wherever the contract rests or lets others in.
 
 "callees" lists every contract passed with --callee. The theorem relies on such a
 contract only at an address that was created from its package, with this creation
@@ -115,7 +121,7 @@ bytes or no code, and "deployment" says what this needs. The library was proved 
 arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
 "assumptions" of the exported specification shows it. "line" is the line of the
 package's source that declares the assumption, or of the callee's source. A callee known
-only by its interface adds no premise. "readings" lists the conditions of the source that are read with more
+only by its interface adds no premise. "readings" lists the conditions of the source, and the values that multiply a rounded quotient, that are read with more
 parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
@@ -147,7 +153,7 @@ gas and the text. An edit with the expectation "upgrade" leaves both versions co
 spoils what one becomes in the other.
 
 "long": true marks a contract whose whole proof takes many minutes. Its first check is complete as for
-every other case, with interpreted tactics. A control then proves only what it changes, and the
+every other case. A control then proves only what it changes, and the
 line about it in the output says so:
 - For altered code, verify --since PACKAGE leaves out the paths that the verified package has as well.
 - For an altered source with the old code, verify --only METHOD leaves out all methods but the one that the
@@ -163,7 +169,8 @@ has to prove them from the source alone, and with --package state them for each
 package of the case. It must leave a claim open after each edit under "false" and
 after each edit of the source that "broken" names. Its report has one entry for each
 property. "package" has the hashes of the bytes with the "blockGasLimit" and the
-"clock" of the theorem, and has to agree with the package. "limits" says in a sentence what
+"clock" of the theorem, and has to agree with the package. "native", "solvers" and "tactics" mean the
+same as for a package, or the first two are null for a claim that is open. "limits" says in a sentence what
 the result leaves open, or is null. The "reading" of a claim shows it with all parentheses.
 
 A pending milestone lists what it "shows" and what is still "missing", by the
@@ -222,7 +229,7 @@ STOP = b"\x00"
 # is always zero instead, so it takes any size.
 ENOUGH, NEVER = b"\x38\x10", b"\x15\x5b"
 TIMEOUT = 3 * 3600
-# How the controls run. HENCE_CORE_TACTICS=interpreted, which beta_ci.py sets, overrides it.
+# HENCE_CORE_TACTICS=interpreted overrides it.
 FAST = "--tactics", "compiled"
 # Each job starts Lean, which uses several threads of its own.
 JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
@@ -379,9 +386,12 @@ def consent(driver, *args):
 
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
-    can use other answers of the solver."""
-    free = {"tactics": None, "solvers": None}
-    return said | free == report | free
+    can use other answers of the solver. Lean numbers native evaluations as it declares them, also in
+    parallel. So their names count without the numbers at the end, each as often as it occurs."""
+    def fixed(data):
+        native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
+        return data | {"tactics": None, "solvers": None, "native": native}
+    return fixed(said) == fixed(report)
 
 
 def confirm(driver, said, source, package, *options, what="reports"):
@@ -606,9 +616,11 @@ def upgrading(code, hints):
     return images
 
 
-def write_image(package, **images):
-    """Store altered code and keep the hints consistent with it."""
+def write_image(package, spare=0, **images):
+    """Store altered code and keep the hints consistent with it. Each method claims SPARE more gas."""
     hints = json.loads((package / "hints.json").read_text())
+    for row in hints["methods"] if spare else ():
+        row["gas"]["max"] += spare
     for name, code in images.items():
         write_hex(package / f"{name}.hex", code)
         hints[name] |= {"size": len(code), "sha256": sha256(code).hexdigest()}
@@ -675,7 +687,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
     need(report.get("creations"), "report does not say which creations the theorem covers")
-    need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
+    need(report["tactics"] in ("compiled", "interpreted"), "report does not say how the tactics ran")
     order = partial(json.dumps, sort_keys=True)
     check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
@@ -883,12 +895,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                     short.append(item["name"])
                 controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
-        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None):
-            """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
+        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None, spare=0):
+            """Install NEW instead of OLD, a part of the creation code, and expect a rejection. Each method
+            claims SPARE more gas, so that the price of the new code does not hide what else is wrong with it."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
-                        runtime=new if old is runtime else runtime)
+                        runtime=new if old is runtime else runtime, spare=spare)
             # The constructor comes first anyway, and --since leaves it out.
             rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step, since=old is runtime)
 
@@ -909,7 +922,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         for name, code in upgrading(runtime, hints).items():
             # These two use places that the running version does not have, and the checker has to say this.
             outside = name in ("the migration can run twice", "the migration writes a slot that no field has")
-            image(name, code, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout") if outside else {})
+            image(name, code, spare=10_000, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout")
+                  if outside else dict(reasons={"condition"}))
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
             image(f"runtime only {word}", whole(runtime, body))
@@ -1096,7 +1110,7 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
             # Parts belong together only if they divide the same list.
             digest = sha256(json.dumps(listed).encode()).hexdigest()[:16]
             print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {len(listed)} checks succeeded, list {digest}. "
-                  "Only a run without --part decides about the milestone.", flush=True)
+                  "Only all parts together decide about the milestone.", flush=True)
 
 
 def main():
@@ -1108,7 +1122,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
     parser.add_argument("--part", metavar="K/N",
-                        help="with --milestone: run every N-th check, from the K-th on. No part and no set of parts passes a milestone")
+                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")

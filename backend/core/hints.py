@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 
 from . import gas, ir, upgrade
-from .cfg import FAIL
+from .cfg import FAIL, RET
 from .evm import MAX, disassemble
 
 
@@ -240,6 +240,9 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
     loop = {"cut": d["id"]}
     if "invariant" in block.loop:
         loop["invariant"] = [read(x) for x in block.loop["invariant"].split(";")]
+    if "limits" in block.loop and RET in routine.params:
+        # A loop of the method itself knows them from its path, and repeated facts only delay its proof.
+        loop["invariant"] = loop.get("invariant", [])+[read(x) for x in block.loop["limits"].split(";")]
     if "measure" in block.loop:
         m = block.loop["measure"]
         loop["measure"] = read(m) if isinstance(m, str) else m

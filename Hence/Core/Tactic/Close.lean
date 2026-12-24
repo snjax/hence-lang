@@ -418,8 +418,9 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   set {s.withoutProofs with facts := s.facts.filter (· != f)}
   rebuild
   let a ← k
-  let failed := (← get).failed
-  set {s with failed}
+  let t ← get
+  -- A choice of values that was found meanwhile satisfies all facts, and the next question may need it.
+  set {s with failed := t.failed, models := if t.models.size > s.models.size then t.models else s.models}
   return a
 
 /-- An integer combination: atoms with their factors, and the constant. -/
@@ -643,7 +644,7 @@ has distance 0, and one more with each fact between them. Of equals the latest c
 what it computed for this goal last. -/
 private def nearest (t : Expr) : M (Option Expr) := do
   let vars (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
-  let mut far : Std.HashMap FVarId Nat := {}
+  let mut far : VarMap Nat := {}
   let mut rows := #[]
   let mut found := #[]
   for f in (← get).facts do
@@ -723,6 +724,12 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     if let some (max,P) := Optima.exists? t then
       if ← quickly (Optima.apart g t P fun g => quickly (return (← solve g splits).isNone)) then return none
       if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none
+      if let some gs ← Optima.starts? g t (splits > 0) normalize then
+        let s ← get
+        for g in gs do
+          set s
+          if let some o ← solve g (if gs.length > 1 then splits-1 else splits) then return some o
+        return none
     close g t splits
 
 partial def quickly (k : M Bool) : M Bool := do
@@ -736,7 +743,7 @@ partial def quickly (k : M Bool) : M Bool := do
 partial def contradictionOf (g : MVarId) (level : Nat) (focus := false) : M Bool := g.withContext do
   let t ← g.getType
   if focus then
-    let vs := (collectFVars {} (← instantiateMVars t)).fvarIds.foldl (·.insert ·) ({} : FVarIdSet)
+    let vs := (collectFVars {} (← instantiateMVars t)).fvarIds.foldl (·.insert ·) ({} : VarSet)
     -- Nothing is left out: the general attempt does the same.
     let all := (← useful).size
     modify ({· with focus := some vs})

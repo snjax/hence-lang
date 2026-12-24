@@ -364,7 +364,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     | .void, _, void => exact (void σ h.wf h.path).elim
     | .table L, low, cond =>
     have lk := Leaf.lowers_is low
-    have ⟨eqs,_,stand⟩ := lower_holds sane h.placed (fun e m => by rw [none_] at m; contradiction) lk
+    have ⟨eqs,_,stand⟩ := lower_holds sane h.placed .empty (fun e m => by rw [none_] at m; contradiction) lk
     have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
       (by rw [h.code,Package.initcode,List.length_append]; omega) h.tick
     unfold Leaf.Founds at ask

@@ -1070,7 +1070,8 @@ def check_imports(sources):
             if name.startswith("Hence.DSL.") and not (dep == "Hence.DSL" or dep.startswith("Hence.DSL.")):
                 raise SystemExit(f"Specification imports a backend: {name} -> {dep}")
             pending.append(dep)
-    if missing := sorted(paths.keys() - seen):
+    # scripts/test_core_library.py builds each module of the Core engine and checks its axioms.
+    if missing := sorted(name for name in paths.keys() - seen if not name.startswith("Hence.Core.")):
         raise SystemExit(f"Not imported by Hence.lean: {missing}")
 
 

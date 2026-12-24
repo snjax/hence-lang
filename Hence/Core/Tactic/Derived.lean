@@ -28,6 +28,11 @@ theorem quotient_up' {a b c r t : Nat} (e : a = c*r) (h : r ≤ b) (small : t+1 
   Nat.add_comm a t ▸ quotient_up e h small
 theorem quotient_less {a b c r : Nat} (e : a = c*r) (h : r ≤ b) (pos : 1 ≤ a) : (a-1)/b+1 ≤ c :=
   Nat.div_lt_of_lt_mul (by have := dividend_le e h; rw [Nat.mul_comm b]; omega)
+/-- Without a word about `a`: the quotient is zero for `a = 0`. -/
+theorem quotient_less' {a b c r : Nat} (e : a = c*r) (h : r ≤ b) (pos : 1 ≤ c) : (a-1)/b+1 ≤ c := by
+  rcases Nat.eq_zero_or_pos a with z | some_
+  · rw [z,Nat.zero_sub,Nat.zero_div]; exact pos
+  · exact quotient_less e h some_
 theorem quotient_rest {a b c r : Nat} (e : a = c*r) (h : r ≤ b) (rest : 1 ≤ a%b) : a/b+1 ≤ c := by
   have le := quotient_factor e h
   refine Nat.lt_of_le_of_ne le fun same => ?_
@@ -71,14 +76,72 @@ def commonFactors (a d : Expr) : M (Array (Expr × Expr)) := do
     out := out.push (if k == 1 then f else mkNatMul (mkNatLit k) f,Mono.build as (rest.map fun (n,m) => (n/k,m)))
   return out
 
-/-- The factors of the dividend that a quotient does not exceed, each with the proof. -/
-def quotientFactors (a b : Expr) : M (Array (Expr × Expr)) := do
+/-- `commonFactors`, and the rest as the factor where it is a sum: `D*c+c` is `D+1` times `c`. -/
+def factorPairs (a d : Expr) : M (Array (Expr × Expr)) := do
+  let pairs ← commonFactors a d
+  return pairs ++ pairs.filterMap fun (c,r) => if (bin? r ``HAdd.hAdd).isSome then some (r,c) else none
+
+mutual
+/-- Bounds of a quotient `q` by factors of its dividend: `u ≤ c` for `q`, or for `q+1` if the quotient is
+a share rounded up, each as `(u,c)` with the proof. -/
+partial def quotientFactors (a b : Expr) : M (Array ((Expr × Expr) × Expr)) := do
+  let one := mkNatLit 1
+  let q := mkNatDiv a b
   let mut out := #[]
-  for (c,r) in ← commonFactors a b do
-    let some h ← derivedLe r b | continue
+  for (c,r) in ← factorPairs a b do
+    let some h ← restLe r b | continue
     let some e ← Mono.equal? a (mkNatMul c r) | continue
-    out := out.push (c,mkAppN (mkConst ``quotient_factor) #[a,b,c,r,e,h])
+    out := out.push ((q,c),mkAppN (mkConst ``quotient_factor) #[a,b,c,r,e,h])
+  if let some (A,k) := bin? a ``HSub.hSub then
+    if lit? k == some 1 then
+      for (c,r) in ← factorPairs A b do
+        let some h ← restLe r b | continue
+        let some pos ← derivedLe one c | continue
+        let some e ← Mono.equal? A (mkNatMul c r) | continue
+        out := out.push ((mkNatAdd q one,c),mkAppN (mkConst ``quotient_less') #[A,b,c,r,e,h,pos])
   return out
+
+/-- `r ≤ d` for a rest that contains quotients: what is known about them comes from their own dividends. -/
+partial def restLe (r d : Expr) : M (Option Expr) := do
+  if let some h ← derivedLe r d then return some h
+  let goal := mkNatLE r d
+  let mut more := #[]
+  for q in (heads (fun e => (bin? e ``HDiv.hDiv).any (lit? ·.2 |>.isNone)) r).toArray do
+    let some (a,b) := bin? q ``HDiv.hDiv | continue
+    for (_,h) in ← quotientFactors a b do more := more.push h
+  if more.isEmpty || (← falsified goal) then return none
+  let some h ← linear goal more | return none
+  modify fun s => {s with asked := s.asked.insert goal (some h)}
+  return some h
+end
+
+theorem share_up {q c : Nat} (h : q+1 ≤ 1+c) : q ≤ c := by omega
+
+/-- Puts the bounds of a share that is rounded up into the table, where the bound of every term with it is
+read. Other shares are bounded where they occur. -/
+def recordShare (x d : Expr) : M Unit := do
+  let some (_,k) := bin? x ``HSub.hSub | return
+  unless lit? k == some 1 do return
+  let q := mkNatDiv x d
+  let tag := mkApp (mkConst `share) q
+  if (← get).above.contains q || (← get).asked.contains tag then return
+  let mut found := false
+  for ((u,c),h) in ← quotientFactors x d do
+    -- only what the rounding brings
+    if u == q then continue
+    let next := match bin? c ``HAdd.hAdd with
+      | some (a,b) => if lit? a == some 1 then some b else if lit? b == some 1 then some a else none
+      | none => none
+    let (c,h) := match next with
+      | some y => (y,if c == mkNatAdd (mkNatLit 1) y then mkAppN (mkConst ``share_up) #[q,y,h] else
+          mkAppN (mkConst ``Nat.le_of_succ_le_succ) #[q,y,h])
+      | none => (c,mkAppN (mkConst ``Nat.le_of_lt) #[q,c,h])
+    found := true
+    modify fun s => {s with
+      above := s.above.insert q ((s.above.getD q #[]).push (c,h))
+      below := s.below.insert c ((s.below.getD c #[]).push (q,h))
+      hi := s.hi.erase q}
+  unless found do modify fun s => {s with asked := s.asked.insert tag none}
 
 /-- `u ≤ b` for a quotient `u`, or for `u+1`, if the quotient is a share of something not above `b`. -/
 def shareLe (u b : Expr) : M (Option Expr) := do
@@ -95,7 +158,7 @@ def shareLe (u b : Expr) : M (Option Expr) := do
       if (lit? r).isSome then continue
       let c' := if lit? more == some 0 then c else mkNatAdd c more
       let some top ← derivedLe c' b | continue
-      let some h ← derivedLe r d | continue
+      let some h ← restLe r d | continue
       let some m ← need | return none
       let some e ← Mono.equal? a (mkNatMul c r) | continue
       return some (C ``Nat.le_trans #[v,c',b,rule c r e h m,top])
@@ -118,6 +181,15 @@ def shareLe (u b : Expr) : M (Option Expr) := do
       return some (C ``Nat.le_trans #[u,c,b,C ``quotient_below #[A,d,c,r,e,h,pos],top])
     return ← share u A zero (derivedLe one (mkNatMod A d)) fun c r e h m => C ``quotient_rest #[A,d,c,r,e,h,m]
   if let some p ← share u A zero free fun c r e h _ => C ``quotient_factor #[A,d,c,r,e,h] then return some p
+  -- A proper share of `c` is below `c`, so it is at most `b` if `c` is at most `b+1`.
+  for (c,r) in ← factorPairs A d do
+    if (lit? r).isSome then continue
+    let next := mkNatAdd b one
+    let some top ← derivedLe c next | continue
+    let some pos ← derivedLe one c | continue
+    let some h ← derivedLe (mkNatAdd r one) d | continue
+    let some e ← Mono.equal? A (mkNatMul c r) | continue
+    return some (C ``Nat.le_of_succ_le_succ #[u,b,C ``Nat.le_trans #[mkNatAdd u one,c,next,C ``quotient_below #[A,d,c,r,e,h,pos],top]])
   let some (x,y) := bin? A ``HAdd.hAdd | return none
   if let some p ← share u x zero (derivedLe (mkNatAdd y one) d) fun c r e h m =>
       C ``quotient_up #[x,d,c,r,y,e,h,m] then return some p
@@ -178,9 +250,10 @@ def excess? (x m : Expr) (N : Nat) : M (Option (Expr × Expr)) := do
     if K < N then continue
     let rest := mkNatLit (K%N)
     let sum := if K%N == 0 then y else if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
-    -- For `K%N = 0` the kernel computes `y+0` and `0+y`.
-    let zero ← if K%N != 0 || rule == ``excess_right then pure none else
-      pure (some (mkApp (mkConst ``Nat.zero_add) y))
+    -- For `K%N = 0` the sum is `y+0` or `0+y`. If `y` is a quotient, the kernel would unfold its division
+    -- before it computes `y+0`, and a product with `2^256` in the dividend has no end.
+    let zero := if K%N != 0 then none else
+      some (mkApp (mkConst (if rule == ``excess_right then ``Nat.add_zero else ``Nat.zero_add)) y)
     let to := if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
     let mut pf ← mkExpectedTypeHint (mkAppN (mkConst rule) #[y,k,m]) (mkNatEq (mkNatMod x m) (mkNatMod to m))
     if let some z := zero then

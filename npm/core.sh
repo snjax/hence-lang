@@ -20,11 +20,11 @@ mv Shares "sent package"
 core verify mine/Shares.hence "sent package" --json > core-verify.json
 node -e '
   const r = JSON.parse(require("fs").readFileSync("core-verify.json", "utf8"));
-  if (r.status !== "verified" || r.tactics !== "interpreted" || !r.methods.every(m => m.gas > 0)) throw Error("Unexpected report");
+  if (r.status !== "verified" || r.tactics !== "compiled" || !r.methods.every(m => m.gas > 0)) throw Error("Unexpected report");
 '
 core prove mine/Rules.hence --package "sent package" | tee core-prove.log
 [[ $(grep -c ': proved$' core-prove.log) == 2 ]]
-[[ $(grep -c 'holds for the bytecode' core-prove.log) == 2 ]]
+[[ $(grep -c 'holds for every contract that was created with the creation code' core-prove.log) == 2 ]]
 
 # A false property, another source, and a runtime that differs in one byte. Its hash in the hints is
 # enough to refuse the last one. untrusted/core_suite.py tests altered bytes with correct hashes.
@@ -49,7 +49,8 @@ grep -q 'Pass --engine core' error
 if core build "$feed" Other --trust native 2>error; then exit 1; fi
 grep -q 'unrecognized arguments: --trust native' error
 
-# Outside of the release checks a build runs compiled tactics.
-env -u HENCE_CORE_TACTICS hence build "$feed" Fast --engine core --json > fast.json
-grep -q '"tactics": "compiled"' fast.json
-cmp Feed/creation.hex Fast/creation.hex
+# The search for the proof can run without machine code, and it finds the same.
+hence verify "$feed" Feed --engine core --tactics interpreted --json > slow.json
+hence verify "$feed" Feed --engine core --json > fast.json
+grep -q '"tactics": "interpreted"' slow.json
+cmp <(sed 's/"tactics": "[a-z]*"//' slow.json) <(sed 's/"tactics": "[a-z]*"//' fast.json)

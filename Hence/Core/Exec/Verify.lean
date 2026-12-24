@@ -15,9 +15,13 @@ private def most (f : Leaf → Nat) : Except String (List Leaf) → Nat
   | .ok ls => ls.foldl (fun n l => max n (f l)) 0
   | .error _ => 0
 
-/-- The gas that covers every path which selects no method. -/
+/-- The gas that covers every path which selects no method. A selector of less than four bytes ends in a zero byte. So
+short data cannot select a method whose selector ends in another one, and the way through that method does not count. -/
 def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat) : Nat :=
-  let gas (w : Way) := most (·.state.need) (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
+  let others := (p.methods.map fun m => EVM.methodID m.canonical).filter (· % 256 ≠ 0)
+  let void (l : Leaf) := others.any fun k => l.state.path.contains (.test (isSelector k) true)
+  let gas (w : Way) := most (fun l => if void l then 0 else l.state.need)
+    (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
   max (gas .brief) (gas .unknown)
 
 /-- The gas of a constructor with the deposit of the code. -/
@@ -37,9 +41,12 @@ register_option hence.core.effort : Nat := {
   descr := "heartbeats, in thousands, that one path of the code may take"
 }
 
-/-- Only paths whose label contains this text are tried. For debugging: a run
+/-- Only paths whose label contains this text, or one of several that `|` separates, are tried. For debugging: a run
 with a filter never ends in a certificate. -/
 register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
+
+/-- Without it every path proves the starts and rounds of its loops itself. For runs that measure a few paths each. -/
+register_option hence.core.shared : Bool := {defValue := true, descr := "prove what a function owes once for all paths"}
 
 /-- The runtime bytes, in hexadecimal digits, of another version of the code with the same hints. Paths that it has as well
 are not proved again, only their gas is compared with the claim. The constructor is left out. For tests that change a few
@@ -451,6 +458,10 @@ private def Session.learnt (s : Session) : TermElabM (List Learnt) := do
 private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :=
   s!"{index}.{j} {label}, {kindName l} at pc {l.state.pc}"
 
+/-- Whether the option `hence.core.only` chooses a path with this name. -/
+private def chosenBy (filter name : String) : Bool :=
+  (filter.splitOn "|").any fun part => (name.splitOn part).length > 1
+
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 names of the proofs. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
@@ -473,7 +484,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
     names := names.push (tag "path")
-    unless filter.isEmpty || ((pathName index j label l).splitOn filter).length > 1 do
+    unless filter.isEmpty || chosenBy filter (pathName index j label l) do
       s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
       continue
     let mut debts : List (Debt × MessageData) := []
@@ -508,6 +519,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
       let name := s!"{index}.{j}/{leaves.length} {at_}"
       say name
       let start ← IO.monoMsNow
+      let spent ← work
       let base ← getEnv
       let proof_ : TermElabM (Array Declaration) := do
         match beyond base (← getEnv) (tag "path") with
@@ -567,7 +579,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
           catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
-      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms"
+      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms, {((← work)-spent)/1000} beats"
       return {out with messages := ← Core.getMessageLog, traces := ← getTraces}
   let old := (← getTraces).size
   let said := (← Core.getMessageLog).toList.length
@@ -635,6 +647,7 @@ private def wayName : Exec.Way → String
 `hence.core.only` it is proved for the chosen paths, and with `hence.core.since` for those that `before` has not. -/
 private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.Way × Nat))
     (walked : Array (Except String (List Exec.Leaf))) (before : Array (List Exec.Leaf)) : TermElabM (Array Common) := do
+  unless hence.core.shared.get (← getOptions) do return #[]
   let some back := code.dead | return #[]
   let all := walked.toList.flatMap fun | .ok ls => ls.filter (·.loops) | .error _ => []
   let own := (s.routines.flatMap (·.owes code back fuel)).eraseDups
@@ -643,7 +656,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
   let whole := filter.isEmpty && before.isEmpty
   let chosen := if whole then all else ways.flatMap fun (w,i) => match walked[i]? with
     | some (.ok ls) => (ls.zipIdx.filter fun (l,j) => l.loops && !(before.getD i []).contains l &&
-        (filter.isEmpty || ((pathName i j (wayName w) l).splitOn filter).length > 1)).map (·.1)
+        (filter.isEmpty || chosenBy filter (pathName i j (wayName w) l))).map (·.1)
     | _ => []
   let used := (counted.filter fun (g,n) => 1 < n && (whole || chosen.any fun l => (l.guess g).isSome)).toArray
   let jobs ← used.zipIdx.mapM fun ((g,n),i) => do
@@ -727,7 +740,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         let filter := hence.core.only.get (← getOptions)
         unless filter.isEmpty do
           if let some (.ok leaves) := walked[i]? then
-            unless leaves.zipIdx.any fun (l,j) => ((pathName i j title l).splitOn filter).length > 1 do
+            unless leaves.zipIdx.any fun (l,j) => chosenBy filter (pathName i j title l) do
               s.debts.modify (·.push {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"})
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
@@ -746,17 +759,17 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
               texts := s.texts m.inputs}
           | some g, _ => some <| arrival (bounds := g matches .bounds ..) {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
+              flow := flow, kind := l.kind, words := s.P.words, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch, quits := l.quits s.P
               limits := if w.doors s.P = [0] then s.P.limits else []
               texts := s.texts m.inputs}
@@ -765,7 +778,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         (match w with
           | .method m | .receive m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
           | _ => none) common (before.getD i [])
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
@@ -823,7 +836,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
           throwError "the constructor does not return the runtime"
         founding {
           package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-          flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
+          flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs} g)
       (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
     s.settle
@@ -833,11 +846,6 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
     prove name (← mkAppM ``Package.Built #[s.package,.const init [],mkNatLit need])
       (← `(Package.checkInit_sound $(global (name ++ `checked))
         $(← each (names.map fun n => ⟨global n⟩))))
-
-/-- Reasons that a proof may exclude. The others come from outside the contract. -/
-private def implicit : Spec.Cause → Bool
-  | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
-  | _ => true
 
 /-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
 decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
@@ -855,7 +863,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let written := fun (i : Nat) => name ++ Name.mkSimple s!"written_{i}"
   -- The cases of a method are the same for all of its reasons.
   let first := s.P.entries.toArray.zipIdx.map fun ((first,m),i) => show TermElabM Outcome from do
-    unless (m.reverts s.P.spec).any fun r => implicit r.cause do return {void := true}
+    unless (m.reverts s.P.spec).any fun r => r.cause.inner do return {void := true}
     let base ← getEnv
     let start ← IO.monoMsNow
     try
@@ -880,7 +888,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
     let E := if first then .app (.const ``Spec.creation []) s.spec else .const (method first i) []
     let once := if (← getEnv).contains (written i) then some (written i) else none
     for (r,j) in (m.reverts s.P.spec).zipIdx do
-      unless implicit r.cause do continue
+      unless r.cause.inner do continue
       places := places.push (i,j)
       jobs := jobs.push do
         let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"

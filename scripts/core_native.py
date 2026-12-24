@@ -6,9 +6,9 @@
 
 Lean interprets the tactics of a module that it imports. Lake has already written each
 module as C, and the compiler that ships with Lean turns these files into one library.
-`core.py build`, core_corpus.py and the suites load it. `core.py verify` does so only with
-`--tactics compiled`, and its report then says "tactics": "compiled". Without that option no
-C compiler takes part in what a verified package relies on.
+Every program of the engine loads it, and the report then says "tactics": "compiled". With
+`--tactics interpreted` no C compiler takes part. That is several times slower. The library also runs the
+native checks of a proof and not only the search for it, so docs/trust.md names the compiler.
 
 The name of the library holds two hashes. The first is over the version of Lean, the
 options and every C file below Hence.Core that the engine imports. The second is over the
@@ -31,7 +31,7 @@ FOLDER = ROOT / ".lake/build/native"
 # Everything that scripts/core.py and scripts/core_property.py import.
 ROOTS = "Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Prove", "Hence.Core.Spec.Carry"
 OPTIONS = "-O3", "-DNDEBUG", "-DLEAN_EXPORTING", "-fPIC"
-# Beta checks set this to "interpreted", so that no library takes part in them.
+# Set it to "interpreted" and no library takes part.
 SWITCH = "HENCE_CORE_TACTICS"
 
 

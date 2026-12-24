@@ -22,6 +22,7 @@ theorem word_sub_from {m k a b : Nat} (hk : Nat.beq (a+m) k = true) (le : b ≤ 
 /-- Without a borrow the wrap of a difference adds nothing, however large the numbers are. -/
 theorem wrap_sub (le : b ≤ a) : (a+m-b)%m = (a-b)%m := by
   rw [show a+m-b = a-b+m by omega,Nat.add_mod_right]
+theorem wrap_sub' (le : b ≤ a) : (m+a-b)%m = (a-b)%m := by rw [Nat.add_comm]; exact wrap_sub m a b le
 theorem word_sub_lit (hk : b ≤ m) (le : m-b ≤ a) (h : a < m) : (a+b)%m = a-(m-b) := by
   have := word_sub m a (m-b) le h
   rwa [show a+m-(m-b) = a+b by omega] at this

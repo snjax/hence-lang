@@ -62,7 +62,7 @@ def Sym.charge (s : Sym) (cost guard : Nat) (t : Sym) : Sym :=
     path := s.path, vars := s.vars
     cost := s.cost+cost, need := max s.need (s.cost+max cost guard)}
 
-def Sym.assume (s : Sym) (f : Fact) : Sym := {s with path := f :: (f.parts ++ s.path)}
+def Sym.assume (s : Sym) (f : Fact) : Sym := {s with path := f :: (f.parts s.path 256 ++ s.path)}
 
 /-- A gas reading is an arbitrary word. -/
 def Sym.reading (s : Sym) : Sym :=
@@ -243,7 +243,7 @@ theorem assume_holds (wf : ρ.WF) (path : s.holds ρ) {f : Fact} (h : f.holds ρ
   rcases List.mem_cons.mp mem with rfl | mem
   · exact h
   rcases List.mem_append.mp mem with mem | mem
-  · exact Fact.parts_holds wf h g mem
+  · exact Fact.parts_holds wf path h g mem
   · exact path g mem
 
 /-- A named value is chosen by extending the valuation. -/

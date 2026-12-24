@@ -194,6 +194,9 @@ def whole_file(tmp, file):
     run, reports = prove(file)
     if run.returncode or any(r["status"] != "proved" for r in reports):
         yield f"{file}: {run.stderr or [r['open'] for r in reports]}"
+    # Compiled code reads the source, and the report also names what solvers have answered.
+    elif not all(r["native"] and type(r["solvers"]) is list for r in reports):
+        yield f"{file}: the report does not say what the proofs rest on"
 
 
 def claim(tmp, source, contract, claims, expected):
@@ -238,8 +241,25 @@ def packaged(tmp, name):
     if name == about:
         if run.returncode or [r["status"] for r in reports] != ["proved"] or "package" not in reports[0] or reports[0]["limits"]:
             yield f"a property of a package\n    got: {run.stderr or reports}"
+        # The proof of the claims alone rests on one result of compiled code, the reading of the source.
+        elif len(reports[0]["native"]) < 3:
+            yield f"a property of a package does not say what its certificate rests on\n    got: {reports[0]['native']}"
     elif run.returncode != 3 or reports or "is not a package of the contract" not in run.stderr:
         yield f"a package of another contract\n    got: {run.stderr or reports}"
+
+
+def placed(tmp):
+    """The mathematics of this package is in a library, so the claims depend on the account of that library as well."""
+    source, package, path = ROOT / "tests/core/small/SharedRoot.hence", tmp / "SharedRoot", tmp / "Property.hence"
+    (tmp / "SharedRoot.hence").write_text(source.read_text())
+    path.write_text('import "SharedRoot.hence"\nproperty Small of SharedRoot { root <= 10^15 }\n')
+    run = command(sys.executable, ROOT / "scripts/core.py", "build", tmp / "SharedRoot.hence", package, "--library", "0xabc123")
+    if run.returncode:
+        yield f"package SharedRoot: {run.stdout}{run.stderr}"
+        return
+    run, reports = prove(path, "--package", package)
+    if run.returncode or [r["status"] for r in reports] != ["proved"] or "runtime code of the library or no code at all" not in (reports[0]["limits"] or ""):
+        yield f"a package with a library\n    got: {run.stderr or reports}"
 
 
 def empty(tmp):
@@ -250,7 +270,7 @@ def empty(tmp):
     source.write_text("contract Never {\n  state a: UInt\n  constructor() { require 1 == 2 }\n  external put(n: UInt) { a = n }\n}\n")
     path.write_text('import "Never.hence"\nproperty P of Never { a < 5 && a > 5 }\n')
     # A build refuses this contract. These are its files without any check, and the hints claim an example.
-    claimed = {"example": {"arguments": [], "value": 0, "time": 1, "sender": 1}}
+    claimed = {"example": {"arguments": [], "value": 0, "time": 1, "sender": 1}, "methods": []}
     with mock.patch.object(core, "verify", return_value=claimed):
         core.build(source, package, core.BLOCK)
     run, _ = prove(path, "--package", package)
@@ -356,7 +376,7 @@ def check(case):
 def main():
     core_solvers.find()
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
-        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (empty,), (alone,), (timed,), (shares,), (listed,)]
+        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (empty,), (alone,), (timed,), (placed,), (shares,), (listed,)]
     with ThreadPoolExecutor(WORKERS) as pool:
         failures = [x for found in pool.map(check, cases) for x in found]
     for x in failures:

@@ -1,6 +1,6 @@
 # Core language
 
-**Pending.** This page describes the source language of the [beta engine](beta.md). So far the engine has built and verified a few small contracts of the repository, among them [Limits](../examples/auto/Limits.hence), [Token](../examples/fixed/Token.hence) and [ShareLedger](../examples/auto/ShareLedger.hence). For alpha.3, use the [language guide](language.md).
+This page describes the source language of Core, the [beta engine](beta.md). The beta is not released. [Contracts that verify](../examples/core/README.md) range from a token to one exchange of 3pool. For alpha.3, use the [language guide](language.md).
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 
@@ -127,7 +127,7 @@ hence build Contract.hence package --engine core --example '{"arguments": [1000,
 
 Arguments are numbers in the order of the signature, with arrays written out.
 
-A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
+A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. `build` searches these calls and keeps them in `hints.json`. `verify` does not search: it runs the calls from the package again and leaves out each one that does not do what it says. Called contracts do not exist in these calls. Each of them is played by a simple one that gives one answer for each method and may call back once. If there is no successful call, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
 
 The certificate covers every creation with exactly the creation code of the package and any bytes behind it. If the bytes encode arguments that the constructor accepts, the contract gets these arguments. If they are too short, outside of their types or name a string that does not lie inside of them, the creation fails. Surplus bytes are ignored, as by Solidity. The certificate says nothing about a contract with the same runtime code that was created in another way. The report repeats this under `creations`.
 
@@ -142,6 +142,8 @@ An `invariant` holds after the constructor and after every successful call:
 | `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round: `nondecreasing(assets / shares * price)` is an error, write `nondecreasing(assets * price / shares)`. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
+
+An equation between single fields, such as `free + reserved + fees == 10000`, determines each of them from the others. The compiler may then leave out the storage slot of one field and compute its value wherever the contract reads it, if that lowers the estimated gas. The meaning of the contract does not change. Programs that read its storage directly do not find the field there, so the report lists it under `computed`, with the line of the invariant.
 
 ## Methods
 
@@ -300,7 +302,7 @@ A property has the same forms as an `invariant`. It never determines a `?`, neve
 * the state that a method stores before a call with `during`, and every entry that arrives during that call;
 * for `nondecreasing`, every single one of these changes, compared with the state just before it.
 
-The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel. Only the step from the text of the file to the specification runs as compiled code, and the parser is trusted.
+The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel, except for answers of Z3 or cvc5 and results of compiled code. The report counts them, and `--json` names them under `solvers` and `native`. The step from the text of the file to the specification always runs as compiled code, and the parser is trusted.
 
 Such a proof says something about a contract only together with a verified package. Alone it does not show that the contract can exist. If the conditions of the constructor contradict each other, as in `require n > 5 && n < 3`, there is no state to look at, and every claim is proved. The proof also leaves out each call that would break an invariant, since the specification gives it no result. The compiler refuses both contracts. Without `--package` the script repeats this under its results, and with `--json` in the field `limits`.
 

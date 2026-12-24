@@ -36,8 +36,11 @@ def report(found, package):
     for m in [found["constructor"], *found["methods"]]:
         gas = f"{m['gas']:,} gas" + (f", after an upgrade {m['gasAfterUpgrade']:,}" if m.get("gasAfterUpgrade") else "")
         yield ""
-        yield f"{m['signature']}  at most {gas}" + (", and what the called contracts use" if m["calls"] else "")
+        yield f"{m['signature']}  at most {gas}" + (", and what the contracts use that it calls or creates" if m["calls"] else "")
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
+
+    if any(r.get("undecided") for m in [found["constructor"], *found["methods"]] for r in m["reverts"]):
+        yield from ["", "No proof was found that excludes the reasons with a line. Some of them may still be impossible."]
 
     def item(title, *lines):
         yield from ["", title, *(f"  {x}" for x in lines)]
@@ -48,6 +51,10 @@ def report(found, package):
         lost = {k: u[k] for k in ("except", "removed", "narrowed", "dropped") if u.get(k)}
         yield from item(f"Upgrade from {u['from']}", f"{u['by']} calls {u['method']}, which uses at most {u['gas']:,} gas",
                         *(f"{k}: {json.dumps(v)}" for k, v in lost.items()), u["trust"])
+    # The conditions below speak about the creation code of these packages.
+    for x in found["callees"]:
+        yield from item(f"Contract {x['contract']}, proved together with this one", f"creation code SHA-256 {x['creationSha256']}",
+                        f"runtime code  SHA-256 {x['runtimeSha256']}")
     for x in found.get("libraries", []):
         yield from item(f"Library {x['name']} at {x['address']}", f"creation code SHA-256 {x['creationSha256']}", f"runtime code  SHA-256 {x['runtimeSha256']}",
                         x["bounds"], *(f"{m['signature']}: {b}" for m in x["methods"] for b in m["bounds"]), x["depth"])
@@ -68,7 +75,7 @@ def report(found, package):
                     "hashes counts what anybody ever computes, gas is what all calls together use.")
     yield from item("Accepted without a proof in the kernel of Lean",
                     f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
-                    *["The tactics ran as machine code. Rely on the report of verify, which interprets them."] * (found["tactics"] == "compiled"))
+                    *["The engine ran as machine code, made by the C compiler that ships with Lean. --tactics interpreted does without it."] * (found["tactics"] == "compiled"))
 
 
 def rejection(exc):

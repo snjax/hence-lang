@@ -6,7 +6,7 @@
 Prints the methods for which the search of the report finds no successful call. It takes seconds to minutes where the
 certificate can take much longer, so use it while you write a contract. The code is the one that `core.py build` makes
 without options. Name every contract that SOURCE creates or calls as certified with --callee. With --calls it also
-prints the calls. The exit code is 1 if a method has no example. A version that replaces another one is refused, since its
+prints the calls in the form of the report. The exit code is 1 if a method has no example. A version that replaces another one is refused, since its
 examples begin with the upgrade.
 """
 import argparse
@@ -20,10 +20,9 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import core
-from backend.core import codegen, stock
+from backend.core import codegen, upgrade
 
-SEARCH = """
-#eval show IO Unit from do
+SEARCH = """#eval show IO Unit from do
   let need := Exec.startGas package.runtime creation 1000000
   let some x ← package.sample creation need | IO.println "SEARCH none"
   let (rows,states,runs) ← package.trials (← package.starts creation need x)
@@ -31,9 +30,8 @@ SEARCH = """
   for (n,r) in names.zip rows do
     match r with
     | none => IO.println s!"MISSED {n}"
-    | some r => IO.println s!"FOUND {n} {(repr r).pretty 1000000}"
+    | some r => IO.println s!"FOUND {n} {r.json.compress}"
   IO.println s!"SEARCH {states.length} {runs}"
-end Certificate
 """
 
 
@@ -46,16 +44,16 @@ def family(source, callees):
         if version["upgrade"]:
             raise SystemExit(f"{path.name}: the examples of a version that replaces another one begin with the upgrade")
         spec = version["host"]
-        program = stock.lower(spec)[0]
+        program, places = upgrade.lower(version, None)
         missing = [name for name in codegen.children(program) if name not in library]
         if missing:
             if not todo or todo[0] == path:
                 raise SystemExit(f"{spec['name']} creates {', '.join(missing)}, name its source with --callee")
             todo.insert(0, path)
             continue
-        out = codegen.compile(program, codegen.Options(packing=False), library=library)
+        out = codegen.compile(program, codegen.Options(packing=False), places=places, library=library)
         library[spec["name"]] = SimpleNamespace(creation=out.creation)
-        parts[path] = core.Part(spec["name"], core.joined(path), out.creation, out.runtime, out.hints, core.created(spec), core.relied(spec))
+        parts[path] = core.Part(spec["name"], core.joined(path), out.creation, out.runtime, out.hints, core.created(spec), core.relied(spec), program.version)
     for part in parts.values():
         for name in part.peers:
             if name not in library:
@@ -63,21 +61,27 @@ def family(source, callees):
     return [parts[path] for path in (source, *callees)]
 
 
-def search(source, callees=()):
-    """The examples by method, None where there is none, the number of states and that of calls. None without a creation."""
-    main, *others = family(source.resolve(), [path.resolve() for path in callees])
+def run(parts, commands):
+    """What Lean prints for COMMANDS after the definitions of these contracts. Nothing is proved about them."""
+    main, *others = parts
     text = core.certificate(main, others, core.BLOCK, False)
-    text = re.sub(r"^core_member .*\n", "", text[:text.index("\ncore_verified ")], flags=re.M) + SEARCH
+    text = re.sub(r"^core_member .*\n", "", text[:re.search(r"^core_(verified|replaceable) ", text, re.M).start()], flags=re.M)
     with TemporaryDirectory(prefix="hence-tries-") as tmp:
         path = Path(tmp) / "Search.lean"
-        path.write_text(text)
+        path.write_text(text + commands + "end Certificate\n")
         out, err, code = core.lean(path)
-    end = re.search(r"^SEARCH (.*)$", out, re.M)
-    if code or not end:
+    if code:
         raise RuntimeError(out + err)
+    return out
+
+
+def search(parts):
+    """The examples by method, None where there is none, the number of states and that of calls. None without a creation."""
+    out = run(parts, SEARCH)
+    end = re.search(r"^SEARCH (.*)$", out, re.M)
     if end[1] == "none":
         return None
-    rows = {name: call or None for _, name, call in re.findall(r"^(FOUND|MISSED) (\S+) ?(.*)$", out, re.M)}
+    rows = {name: json.loads(call) if call else None for _, name, call in re.findall(r"^(FOUND|MISSED) (\S+) ?(.*)$", out, re.M)}
     return rows, *map(int, end[1].split())
 
 
@@ -88,14 +92,17 @@ def main():
     ap.add_argument("--calls", action="store_true")
     args = ap.parse_args()
     core.tactics("compiled")
-    found = search(args.source, args.callee)
+    found = search(family(args.source.resolve(), [path.resolve() for path in args.callee]))
     if found is None:
         print("no successful creation found")
         return 1
     rows, states, runs = found
     for name, call in rows.items():
         if args.calls and call:
-            print(f"{name}: {call}")
+            print(f"{name}: {json.dumps(call)}")
+    # A method that upgrades needs code that the search does not have.
+    gate = json.loads(core.specification(args.source.resolve(), "--version"))["upgradeable"]
+    rows = {name: call for name, call in rows.items() if not gate or name != gate["method"]}
     missed = [name for name, call in rows.items() if not call]
     print(f"{len(rows) - len(missed)} of {len(rows)} methods have an example, after {runs} calls and {states} states")
     if missed:

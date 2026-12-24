@@ -177,6 +177,11 @@ theorem carry_bit {m x : Nat} (pos : 0 < m) (h : x < 2*m) : flag (m ≤ x) = x/m
     have e : x = x-m+m := by omega
     rw [e,Nat.add_div_right _ pos,this]
   · rw [Nat.div_eq_of_lt (by omega)]
+/-- The same test against the greatest word. -/
+theorem carry_bit' {m x k : Nat} (e : Nat.beq (k+1) m = true) (h : x < 2*m) : flag (k < x) = x/m := by
+  have e := Nat.eq_of_beq_eq_true e
+  subst e
+  exact carry_bit (Nat.succ_pos k) h
 theorem carry_left {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < a) = (a+b)/m := by
   rw [← carry_bit (by omega) (by omega)]
   unfold flag; simp only [test_add ha hb]
@@ -246,6 +251,31 @@ theorem carry_last {m K X B R : Nat} (pos : 0 < m) (k : Nat.beq (m*m) K = true) 
     flag (X/m%m < B) = X/K := by
   have := carry_next pos k e small
   rwa [Nat.mod_eq_of_lt b,Nat.div_eq_of_lt b,Nat.add_zero] at this
+/-- The middle words of a sum of two numbers give one carry at most: either their own sum `A` leaves the
+word, or the carry `R/m` of the lowest words is what does it. -/
+theorem carry_once {m X B R A : Nat} (pos : 0 < m) (e : X = m*B+R) (small : R < 2*m) (two : A+2 ≤ 2*m)
+    (same : A%m = B%m) : flag (X/m%m < B%m) + A/m ≤ 1 := by
+  subst e
+  have q : (m*B+R)/m = B+R/m := by rw [Nat.add_comm,Nat.add_mul_div_left _ _ pos,Nat.add_comm]
+  have less : R/m < 2 := Nat.div_lt_of_lt_mul (by omega)
+  have top : A/m < 2 := Nat.div_lt_of_lt_mul (by omega)
+  have a := Nat.div_add_mod A m
+  have low := Nat.mod_lt B pos
+  rw [q,← Nat.mod_add_mod]
+  rw [same] at a
+  generalize R/m = r at *; generalize A/m = c at *; generalize B%m = b at *
+  unfold flag
+  by_cases h : b+r < m
+  · rw [Nat.mod_eq_of_lt h,ite_eq_right (by omega)]; omega
+  · have : c = 0 := by
+      rcases (by omega : c = 0 ∨ c = 1) with z | z
+      · exact z
+      · subst z; omega
+    subst this
+    split <;> omega
+theorem carry_once' {m X B R A : Nat} (pos : 0 < m) (e : X = m*B+R) (small : R < 2*m) (two : A+2 ≤ 2*m)
+    (same : A%m = B%m) : A/m + flag (X/m%m < B%m) ≤ 1 := by
+  rw [Nat.add_comm]; exact carry_once pos e small two same
 theorem no_carry {m X B R : Nat} (pos : 0 < m) (e : X = m*B+R) : (X/m < B) = False := by
   refine eq_false (Nat.not_lt_of_le ?_)
   rw [Nat.le_div_iff_mul_le pos,Nat.mul_comm,e]
@@ -375,6 +405,16 @@ theorem or_field {x y : Nat} (s t : Nat) (st : Nat.ble s t = true) (hx : x/2^s %
 theorem or_field' {x y : Nat} (s t : Nat) (st : Nat.ble s t = true) (hx : x/2^s % 2^(t-s) = 0)
     (hy : y*2^s < 2^t) : y*2^s ||| x = x + y*2^s := by
   rw [Nat.or_comm]; exact or_field s t st hx hy
+
+/-- A multiple of `2^s` below `2^s` is zero, so there is no field to join. -/
+theorem or_nothing {x y : Nat} (s : Nat) (h : y*2^s < 2^s) : x ||| y*2^s = x := by
+  have : y = 0 := by
+    rcases Nat.eq_zero_or_pos y with z | p
+    · exact z
+    · exact absurd (Nat.le_mul_of_pos_left (2^s) p) (Nat.not_le_of_lt h)
+  rw [this,Nat.zero_mul,Nat.or_zero]
+theorem or_nothing' {x y : Nat} (s : Nat) (h : y*2^s < 2^s) : y*2^s ||| x = x := by
+  rw [Nat.or_comm]; exact or_nothing s h
 
 /-- Clearing the field of `b` bits at offset `s` of a word of `w` bits. -/
 theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :
@@ -646,6 +686,23 @@ theorem sub_part_small_top {m k a b : Nat} (word : 0 < m) (hb : b < k) (le : b �
     (a/k + m - flag (a%k < b))%m = (a-b)/k%m := by
   have := sub_part_small word hb le
   rwa [Nat.mod_eq_of_lt h] at this
+/-- The word above `k` of a difference: the words `p` and `q` above `k` less the borrow `t` of the parts below. -/
+theorem upper_word {m k a b p q t z : Nat} (pos : 0 < k) (word : 0 < m) (hz : z = m+p) (hp : p%m = a/k%m) (hq : q = b/k%m)
+    (le : b ≤ a) (ht : t = flag (a%k < b%k)) : (z - q - t)%m = (a-b)/k%m := by
+  have f := borrow_le pos le
+  have one := hi_flag (a%k < b%k)
+  rw [← high_difference pos le,← ht]
+  rw [← ht] at f one
+  subst hz
+  have x := Nat.div_add_mod p m
+  have y := Nat.div_add_mod (a/k) m
+  have z := Nat.div_add_mod (b/k) m
+  have w := Nat.mod_lt (b/k) word
+  have q' : b/k ≤ a/k := Nat.div_le_div_right le
+  have key : m + p - q - t + m*(a/k/m) = a/k - b/k - t + m*(1 + p/m + b/k/m) := by
+    rw [Nat.mul_add,Nat.mul_add,Nat.mul_one]; omega
+  rw [← Nat.add_mul_mod_self_left _ m (a/k/m),key,Nat.add_mul_mod_self_left]
+theorem borrows {p : Prop} [Decidable p] (h : p) : 1 = flag p := ((flag_eq_one p).mpr h).symm
 /-- The borrow of a number less one. -/
 private theorem borrow_one (u : Nat) : flag (u = 0) = flag (u < 1) := by unfold flag; simp only [Nat.lt_one_iff]
 theorem sub_part_one {m k a : Nat} (word : 0 < m) (hb : 1 < k) (le : 1 ≤ a) :

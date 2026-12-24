@@ -56,6 +56,18 @@ class Hints(unittest.TestCase):
                 bare = core.endless(SimpleNamespace(runtime=out.runtime, hints={}))
                 self.assertEqual(bare is None, not out.hints.get("loops"))
 
+    def test_a_shared_solver_states_the_sizes_of_what_it_gets(self):
+        """A shared solver knows nothing about its arguments but what its invariant says. A loop in the method itself
+        still knows the way to it, and repeated facts only delay its proof."""
+        hints = json.loads(json.dumps(compiled(core.ROOT / "tests/core/small/LateRoot.hence").hints))
+        shared, owner = {f["name"] for f in hints["functions"]}, {c["id"]: c["method"] for c in hints["cuts"]}
+        loops = [(owner[x["cut"]] in shared, x) for x in hints["loops"] if "constraint" in x]
+        self.assertEqual({inside for inside, _ in loops}, {True, False})
+        for inside, loop in loops:
+            sizes = [c for k in ("below", "above") for c in loop["constraint"][k] if isinstance(c, list)
+                     if any(e[0] == "<" and e[1] == c for e in loop.get("invariant", []))]
+            self.assertEqual(bool(sizes), inside, loop)
+
     def test_a_child_with_a_loop_is_data(self):
         """Read as code, the bytes of the exchange inside of its factory look like a loop."""
         folder = core.ROOT / "examples/core/uniswap"
