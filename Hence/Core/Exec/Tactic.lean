@@ -1654,7 +1654,7 @@ the code depends on and that it is going to speak about. Before that the test
 cannot contradict it. A number that a solver has found is such a thing while the
 specification still has a choice to make and does not name it. -/
 private def heard (g : MVarId) : MetaM Bool := g.withContext do
-  let rest ← numbers (← instantiateMVars (← g.getType))
+  let coming ← numbers (← instantiateMVars (← g.getType))
   let mut tests := #[]
   let mut defs : Array (Expr × Array Expr) := #[]
   let mut later := #[]
@@ -1684,7 +1684,7 @@ private def heard (g : MVarId) : MetaM Bool := g.withContext do
     done := done.push x
     match defs.find? (·.1 == x) with
     | some (_,ys) => todo := ys.toList ++ todo
-    | none => if rest.contains x && !later.contains x then return false
+    | none => if coming.contains x && !later.contains x then return false
   return true
 
 /-- The code has reverted at its newest test. Once the specification has passed what
