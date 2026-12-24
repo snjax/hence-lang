@@ -2267,4 +2267,12 @@ example : Math.IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) (997*s*y/(1
   core_arith
 end
 
+/-! A difference with a quotient that is zero. `C - D/p ≤ 0` says the same as the goal, and two inequalities in place of
+the equation would never end. No values satisfy the cubes, and no rule shows it, so the answer must come from the rules
+themselves and not from the budget. -/
+/-- error: core_arith: no proof (no rule applies) -/
+#guard_msgs (error, substring := true) in
+example (x y z C D p : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < p) (_ : x*x*x + y*y*y = z*z*z) : C - D/p = 0 := by
+  core_arith
+
 end Hence.Core.Tactic.Tests
