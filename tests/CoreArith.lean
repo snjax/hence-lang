@@ -775,6 +775,32 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
+-- The fee on the difference of two numbers. The code computes the difference as two words, the fee with a wide product,
+-- and divides by a constant with its inverse. The difference has an equation for both words, whose operations (`e`) may
+-- stand behind their uses. It comes first all the same, its high word is 0, and the fee is a quotient.
+example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 5000000000) (_ : x ≤ 1000000000000000000000000000000)
+    (bq : q ≤ 10000000000000000000000000000000) (by' : y ≤ 10000000000000000000000000000000) (blo : lo < modulus) (bhi : hi < modulus) (bf : f < modulus) (_ : f = 3*F % modulus)
+    (whole : lo + hi*modulus = if q < e then e - q else q - e)
+    (_ : p1 < modulus) (_ : p1 = f>>>3 * hi % modulus) (_ : p2 < modulus) (_ : p2 = f>>>3 * lo % (modulus-1)) (_ : p3 < modulus) (_ : p3 = f>>>3 * lo % modulus)
+    (_ : t1 < modulus) (_ : t1 = (((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus / 10000000000)
+    (_ : 0 = t1)
+    (_ : t2 < modulus) (_ : t2 = t1 * 10000000000 % modulus) (_ : m1 < modulus) (_ : m1 = p3 % 10000000000)
+    (_ : m2 < modulus) (_ : m2 = ((((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus + modulus - t2) % modulus * 3129639936 % 10000000000)
+    (_ : c < modulus) (_ : c = (10000000000 * if ((modulus+10000000000) - m2) % modulus ≤ m1 then 1 else 0) % modulus)
+    (_ : r < modulus) (_ : r = 81863965147246757098411786939990848674991852293977863475845059238470645849929 * (((p3 + modulus - ((m1 + m2) % modulus + modulus - c) % modulus) % modulus) >>> 10 ||| ((((((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus + modulus - t2) % modulus + modulus - if p3 < ((m1 + m2) % modulus + modulus - c) % modulus then 1 else 0) % modulus) <<< 246 % modulus) % modulus)
+    (_ : ¬(x < r ∧ t1 = 0)) (_ : a < modulus) (_ : e < modulus) (_ : e = (y + a) % modulus) (_ : a = q*0) :
+    3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by condensed; assumption
+
+-- The high word of a number that fits into one word.
+example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
+    (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
+
+-- Two searches for the same number: without a fee the second level is the first one.
+example (a b x y fee : Nat) (_ : fee = 0)
+    (_ : Math.Top (⟨[0,27*b,0,0,1],0,a*b⟩ : Math.Convex).Below x) (_ : x*(27*b + x*(x*x)) ≤ a*b)
+    (_ : Math.Top (⟨[0,27*(b-fee),0,0,1],0,a*(b-fee)⟩ : Math.Convex).Below y) (_ : y*(27*b + y*(y*y)) ≤ a*(b-fee))
+    (_ : 0 < x) : 0 < y := by condensed; core_arith
+
 -- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
 example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)
@@ -791,6 +817,36 @@ example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r
         (27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*(if ¬2 = i then r2*10^12 else n)))) y)
     (_ : ¬n = 0) : False := by core_arith
 
+-- A fact that has a shorter form by now does not stay in its first one.
+example (lo up x g : Nat) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x) (h : (up*g + lo) % 1000 ≤ 7) :
+    x % 1000 ≤ 7 := by
+  condensed
+  fail_if_success (have : (up*g + lo) % 1000 ≤ 7 := by assumption)
+  assumption
+
+-- The remainder of a product whose factors stand in another order.
+example (a b k : Nat) (_ : b ≤ 2^100) (_ : a ≤ 2^100) (_ : k ≤ 5) (h : flag (a*b < b*a % 10000000000) = k) : k = 0 := by
+  condensed; assumption
+
+-- The fee of a pool. The code computes the difference in two words and divides by the inverse of 5^10, and the
+-- specification states the same fee with other factors first.
+set_option maxHeartbeats 60000 in
+example (f r q d w i up lo : Nat) (_ : f ≤ 5000000000) (_ : r ≤ 10^18) (_ : q ≤ d) (_ : w ≤ 2^200)
+    (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 =
+      if (1000000000000*r + 1000000000000*(r*q))/(1+d) < if i = 1 then w+1 else r*1000000000000 then
+        (if i = 1 then w+1 else r*1000000000000) - (1000000000000*r + 1000000000000*(r*q))/(1+d)
+      else (1000000000000*r + 1000000000000*(r*q))/(1+d) - if i = 1 then w+1 else r*1000000000000)
+    (_ : r*1000000000000 < 81863965147246757098411786939990848674991852293977863475845059238470645849929 *
+      (113078212145816597093331040047546785012958969400039613319782796882727665664 *
+          (up*(3*f/8) + lo*(3*f/8)/modulus - flag (lo*(3*f/8) % modulus <
+            (3129639936*((up*(3*f/8) + lo*(3*f/8)/modulus) % modulus) + lo*(3*f/8) % modulus) % 10000000000)) +
+        (lo*(3*f/8) % modulus + modulus -
+          (3129639936*((up*(3*f/8) + lo*(3*f/8)/modulus) % modulus) + lo*(3*f/8) % modulus) % 10000000000) % modulus / 1024) %
+      modulus)
+    (_ : (if (1000000000000*r + 1000000000000*(r*q))/(1+d) < if i = 1 then w+1 else r*1000000000000 then
+        (if i = 1 then w+1 else r*1000000000000) - (1000000000000*r + 1000000000000*(r*q))/(1+d)
+      else (1000000000000*r + 1000000000000*(r*q))/(1+d) - if i = 1 then w+1 else r*1000000000000) *
+        (f*3/8) / 10000000000 ≤ r*1000000000000) : False := by core_arith
 -- The same with a bound that says so: the least number is above a positive one.
 example (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
