@@ -83,13 +83,13 @@ class Altered:
 
     def alters(self, goal, creation, runtime):
         """The KINDS in which this example first differs with the altered code. The altered code itself is no difference, but a
-        constructor has to install the right one. A run that the interpreter does not finish may only take longer."""
+        constructor has to install the right one. None if the interpreter does not finish: such code may be only slower."""
         right = self.right[goal]
         for i, (want, got) in enumerate(zip(right, self.run(goal, creation, runtime))):
             if i == 0 and runtime != self.first.runtime and got[0] == "returned":
                 got = got[0], want[1], *got[2:]
             if got[0] == "unfinished":
-                return set()
+                return None
             if self.second:
                 got, want = [(*x[:4], x[4] and {k: v for k, v in x[4].items() if v != code}) for x, code in ((got, runtime), (want, self.second.runtime))]
             if got != want:
@@ -97,20 +97,26 @@ class Altered:
         return set()
 
     def changes(self, count, seed=1):
-        """Changes that alter an example, and how many others there were. SSTORE becomes TSTORE, each method does nothing, one
-        event gets another signature, a created contract gets other code, and COUNT random instructions that the examples come to change, half as many of them
-        in the constructor."""
+        """Changes that alter an example, how many alter none, and of how many nobody knows it, because the interpreter does not
+        finish. SSTORE becomes TSTORE, each method does nothing, one event gets another signature, a created contract gets other
+        code, and COUNT random instructions that the examples come to change, half as many of them in the constructor."""
         old, creation, rng = (self.second or self.first).runtime, self.first.creation, random.Random(seed)
-        found, unseen = [], 0
+        found, unseen, endless = [], 0, 0
 
         def add(text, runtime, among, init=None, only=None):
             """Put the altered code into the creation code too, unless an upgrade brings it. With ONLY, nothing else may differ."""
-            nonlocal unseen
+            nonlocal unseen, endless
             if init is None:
                 init = creation if self.second else creation.replace(old, runtime)
-            goal = next((g for g in among if (kinds := self.alters(g, init, runtime)) and only in (None, kinds)), None)
+            goal, open_ = None, False
+            for g in among:
+                kinds = self.alters(g, init, runtime)
+                open_ |= kinds is None
+                if kinds and only in (None, kinds):
+                    goal = g
+                    break
             if goal is None:
-                unseen += 1
+                unseen, endless = unseen + (not open_), endless + open_
             else:
                 found.append(Change(text, init, runtime, goal))
             return goal is not None
@@ -148,4 +154,4 @@ class Altered:
             if left and add(f"{after} instead of {before} at pc {pc} of the constructor", old, self.stories,
                             creation[:pc] + code + creation[pc + len(code):]):
                 left -= 1
-        return found, unseen
+        return found, unseen, endless

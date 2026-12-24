@@ -1,0 +1,48 @@
+// VERIFIED
+// A number is too large only if two or three keys name one place, or only because of a second write. The report has to
+// list this reason there, and not for `never`. See core_reasons.py.
+contract Coincide {
+  entity Holder(who: address) { points: uint64 }
+  state count: uint64
+
+  constructor() { count = 0 }
+
+  external fill(who: address, n: UInt) { require n < 2^64 Holder(who).points = n }
+  external fillCount(n: UInt) { require n < 2^64 count = n }
+
+  // Too large only if the caller is `to`.
+  external two(to: address, n: UInt) {
+    require Holder(caller).points + n < 2^64 && Holder(to).points + n < 2^64
+    Holder(caller).points += n
+    Holder(to).points += n
+  }
+
+  // Too large only if all three are the same.
+  external three(a: address, b: address, n: UInt) {
+    require Holder(caller).points + 2 * n < 2^64 && Holder(a).points + 2 * n < 2^64 && Holder(b).points + 2 * n < 2^64
+    Holder(caller).points += n
+    Holder(a).points += n
+    Holder(b).points += n
+  }
+
+  // Never too large, also if both are the same.
+  external never(to: address, n: UInt) {
+    require Holder(caller).points + 2 * n < 2^64 && Holder(to).points + 2 * n < 2^64
+    Holder(caller).points += n
+    Holder(to).points += n
+  }
+
+  // Too large only because of the second write.
+  external twice(n: UInt) {
+    require count + n < 2^64
+    count += n
+    count += n
+  }
+
+  // The debit alone can fail only if both are the same.
+  external both(to: address, n: UInt) {
+    require Holder(caller).points >= n && Holder(to).points >= n
+    Holder(caller).points -= n
+    Holder(to).points -= n
+  }
+}

@@ -9,6 +9,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -173,6 +174,22 @@ class Submission(unittest.TestCase):
             with self.assertRaises(Failure):
                 core_round.check_plan(data)
 
+    def test_the_brief(self):
+        """The examples of docs/pair-brief.md, and what it says about the fields that can be left out."""
+        page = (ROOT / "docs/pair-brief.md").read_text()
+        plan = json.loads(re.search(r"```json\n(.*?)```", page, re.S)[1])
+        core_round.check_plan(copy.deepcopy(plan))
+        call = {"sender": "alice", "call": "sharesOf(address)", "args": ["alice"]}
+        good = {**call, "return": [0], "events": []}
+        sets = [json.loads(x) for x in re.findall(r'`(\{"feed": .*?\})`', page)]
+        self.assertEqual([len(x["feed"]) for x in sets], [1, 0])
+        checks = {"views": [["sharesOf(address)", ["alice"], [0]]], "tokens": {"gold": {"alice": 1000}}}
+        for step in (good, {**good, **checks}, {**call, "error": []}, {**call, "error": [], **checks}, *({**good, "set": x} for x in sets)):
+            core_round.check_plan({**copy.deepcopy(plan), "histories": {"one": [step]}})
+        for step in (call, {**call, "return": [0]}, {**call, "events": []}, {**good, "error": []}, {**good, "deploy": plan["deploy"]}):
+            with self.assertRaises(Failure):
+                core_round.check_plan({**copy.deepcopy(plan), "histories": {"one": [step]}})
+
     def test_numbers(self):
         path = self.root / "Cellar/scenarios.json"
         original = path.read_text()
@@ -225,6 +242,27 @@ class Replay(unittest.TestCase):
             self.assertEqual({h["status"] for h in project["histories"]}, {"passed"})
             self.assertEqual(project["uncovered"], [])
         self.assertEqual(len(projects["Cellar"]["histories"]), 3)
+
+    def test_views_see_the_block_of_the_call(self):
+        # TIMESTAMP PUSH0 MSTORE PUSH1 32 PUSH0 RETURN, behind a constructor that returns these seven bytes.
+        runtime = "425f5260205ff3"
+        folder = self.root / "clock"
+        folder.mkdir()
+        (folder / "abi.json").write_text(json.dumps([dict(type="function", name="clock", inputs=[], outputs=[dict(type="uint256")])]))
+        (folder / "creation.hex").write_text("6007600a5f3960075ff3" + runtime)
+        (folder / "runtime.hex").write_text(runtime)
+        plan = {"accounts": ["alice"], "tokens": {}, "contracts": {}, "deploy": {"sender": "alice", "args": []}}
+
+        def step(time, seen):
+            return {"sender": "alice", "call": "clock()", "args": [], "time": time, "return": [core_round.START + seen], "events": [],
+                    "views": [["clock()", [], [core_round.START + seen]]]}
+
+        with core_round.chain.anvil() as rpc:
+            core_round.Replay(rpc, plan, folder, {"constructor": None, "clock()": None}).history([step(100, 100), step(5, 105), step(0, 105)])
+        late = step(100, 100)
+        late["views"][0][2][0] += 1
+        with core_round.chain.anvil() as rpc, self.assertRaisesRegex(Failure, "clock"):
+            core_round.Replay(rpc, plan, folder, {"constructor": None, "clock()": None}).history([late])
 
     def test_every_wrong_expectation_is_found(self):
         def at(project, history, call, **row):

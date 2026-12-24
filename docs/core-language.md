@@ -63,7 +63,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 | Type | Values |
 | --- | --- |
 | `UInt` | Any natural number. Arithmetic is exact and never wraps |
-| `uint8` … `uint256` | Numbers below the limit. Use them where the limit is part of the protocol |
+| `uint8` … `uint256` | Numbers below the limit, in arguments, results and fields. Use them where the limit is part of the protocol |
 | `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number. The values of `bool` are `true` and `false` |
 | `enum Side { buy, sell }` | A finite set. Its members are written `buy` or `Side.buy`. A field of this type has the first member until something else is assigned, also before the constructor |
 | `UInt[Side]` | One value for each member of a finite set, such as `x[buy]` |
@@ -71,7 +71,8 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
-* A type limits arguments, results and fields. It does not limit a `let` or the parameters of a `function` or `transition`: `let a: uint8 = 300` is 300.
+* A `let` and the parameters of a `function`, `transition` or `curve` only name a value. `uint8` to `uint256` would set no limit there and are refused. Write `UInt`, and state the limit in a `require` or an invariant.
+* An argument has to be of the kind that its parameter names: a number is no `bool` and no `address`. A parameter of a `function` or `curve` can stand without a type and then takes any value.
 * If a `UInt` in the state can grow without limit, the build fails and names the field. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts. An amount of ether needs this too, as in `state held: uint256` for `held += paid`: the engine does not know how much ether exists.
 * For token amounts without a limit in the protocol, store `uint256` and use `UInt` for arguments and formulas. You need no cap of your own. The list of reasons to revert then says that a new amount may not fit.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
@@ -129,7 +130,7 @@ A `let` or a parameter of a method cannot repeat a name that is in use there: th
 
 * `state a, b: UInt` declares fields. All state is zero before the constructor runs.
 * `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(caller)` names one. An address `a` is not a record, so write `Buyer(a).deposit`. A record can be used as an address without conversion.
-* The key of a record can also be a number or a `bytes32`. With `entity Payment(id: UInt) { to: address amount: UInt }`, the third payment is `Payment(3)`, and `Payment(3).to` its receiver. A method can take the record itself: `external cancel(p: Payment)` has the signature `cancel(uint256)`. Such a record can be used as its number: `emit Cancelled(p)`.
+* The key of a record can also be a number or a `bytes32`. With `entity Payment(id: UInt) { to: address amount: UInt }`, the third payment is `Payment(3)`, and `Payment(3).to` its receiver. A method can take the record itself: `external cancel(p: Payment)` has the signature `cancel(uint256)`. Such a record can be used as its number: `emit Cancelled(p)`. As a key, `uint256` means the same as `UInt`: if a key can reach 2^256, the build fails. Smaller types such as `uint8` are refused, because nothing would check them.
 * `relation limit(Buyer, Buyer): UInt` stores a value for each pair. Read and change it as `limit(from, Buyer(caller)) -= n`, where `from` is an argument of type `Buyer`. More keys are allowed. `relation allowed(Buyer, Buyer) { amount: UInt until: uint256 }` declares several fields, such as `allowed(from, to).until`.
 
 A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:

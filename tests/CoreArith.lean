@@ -808,6 +808,10 @@ example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 50000000
     (_ : ¬(x < r ∧ t1 = 0)) (_ : a < modulus) (_ : e < modulus) (_ : e = (y + a) % modulus) (_ : a = q*0) :
     3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by condensed; assumption
 
+-- A test for equality with a large number in it is no part of a sequence. Its instance is not compared with that of `<`.
+example (a y r : Nat) (_ : a < modulus) (_ : y < modulus)
+    (_ : r = (y + modulus - if (a + 315360000000) % modulus = 0 then 1 else 0) % modulus) (_ : a = 0) : r = y := by core_arith
+
 -- The high word of a number that fits into one word.
 example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
     (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
