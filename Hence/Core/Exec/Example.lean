@@ -53,17 +53,16 @@ private def Package.numbers (code : Bytes) (time : Nat) : Array Nat :=
 private def Package.clocks (P : Package) (time : Nat) : Array Nat :=
   if P.runtime.contains 0x42 then (Package.times time).toArray else #[]
 
-/-- Up to `most` creations that succeed, among `tries` guesses and before `seconds` have passed. -/
-def Package.samples (P : Package) (init : Bytes) (need most : Nat) (tries : Nat := 2000) (seconds : Nat := 20) : IO (List Sample) := do
+/-- Up to `most` creations that succeed, among `tries` guesses. -/
+def Package.samples (P : Package) (init : Bytes) (need most : Nat) (tries : Nat := 2000) : IO (List Sample) := do
   -- a day that every declared clock can show
   let time := match P.clock with | none => 1800000000 | some n => 1800000000 % 2^n
   let numbers := Package.numbers init time
   let clock := P.clocks time
   let slots := Spec.flat P.spec.creation.inputs
-  let stop := (← IO.monoMsNow) + 1000 * seconds
   let mut found := []
   for k in [0:tries] do
-    if found.length ≥ most || (← IO.monoMsNow) > stop then break
+    if found.length ≥ most then break
     let x := Sample.guess slots P.spec.creation.payable time numbers clock k
     if !found.contains x && x.founds P init need then found := x :: found
   return found.reverse
