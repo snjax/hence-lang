@@ -1732,41 +1732,63 @@ private def computed (P : Expr) (greatest : Bool) : MetaM (Option Expr) := do
     if (← holds mid) == start then lo := mid else hi := mid
   return mkNatLit (if greatest then lo else hi)
 
-/-- Replaces a choice of the specification by the number that the code found. With `plain` it is a number
-that needs no search, such as the root of zero. -/
-private def choose (g : MVarId) (f : Expr) (plain := false) : TacticM MVarId := do
+/-- One attempt of several, with a part of the budget. -/
+private def attempt {α : Type} (x : TacticM α) (share := 8) : TacticM (Option α) := do
+  let saved ← saveState
+  let part := (← readThe Core.Context).maxHeartbeats / share
+  let run := withTheReader Core.Context ({· with maxHeartbeats := part}) <| withCurrHeartbeats <| some <$> x
+  tryCatchRuntimeEx run fun e => do
+    if e.isInterrupt then throw e
+    saved.restore
+    return none
+
+/-- Replaces a choice of the specification by the number that the code found. A number that some values speak
+against comes last: a long search for its proof would be in vain, but facts about all numbers were tested on some of
+them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it. -/
+private def choose (g : MVarId) (f : Expr) (closed : Bool) : TacticM MVarId := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
   let greatest := kind.isConstOf ``Spec.Choice.greatest
   unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
-  let mut first := none
-  let found ← if plain then pure (#[mkNatLit 0,mkNatLit 1] ++ Exec.sides P)
-    else pure ((← solutions g f greatest) ++ (← computed P greatest).toArray)
-  for x in found do
+  let goalOf := fun (x : Expr) => do
+    let h ← g.withContext <| mkFreshExprSyntheticOpaqueMVar
+      (mkApp2 (.const (if greatest then ``Math.IsMax else ``Math.IsMin) []) P x)
+    return (h,← near h.mvarId! x)
+  let doubtful := fun (x : Expr) => do
     let saved ← saveState
-    try
-      let h ← g.withContext <| mkFreshExprSyntheticOpaqueMVar
-        (mkApp2 (.const (if greatest then ``Math.IsMax else ``Math.IsMin) []) P x)
-      arith (← near h.mvarId! x)
-      return ← g.withContext do
-        let goal ← instantiateMVars (← g.getType)
-        let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
-        g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof)
+    let against ← stage "doubt" <| Core.Tactic.refuted? (← goalOf x).2 (limit := 3000) (exact := false)
+    saved.restore
+    return against
+  let use := fun (x : Expr) => do
+    let (h,m) ← goalOf x
+    arith m
+    g.withContext do
+      let goal ← instantiateMVars (← g.getType)
+      let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
+      g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof)
+  let mut first := none
+  let mut late := #[]
+  let found := (← solutions g f greatest) ++ (← computed P greatest).toArray
+  for x in found do
+    if (← doubtful x).isSome then late := late.push x; continue
+    let saved ← saveState
+    try return ← use x
+    catch e =>
+      if e.isInterrupt then throw e
+      first := first <|> some e
+      saved.restore
+  if closed then
+    for x in #[mkNatLit 0,mkNatLit 1] ++ Exec.sides P do
+      if found.contains x || (← doubtful x).isSome then continue
+      if let some g ← attempt (use x) (share := 2) then return g
+  for x in late do
+    let saved ← saveState
+    try return ← use x
     catch e =>
       if e.isInterrupt then throw e
       first := first <|> some e
       saved.restore
   if let some e := first then throw e
   throwError "no loop has found it"
-
-/-- One attempt of several, with an eighth of the budget. -/
-private def attempt {α : Type} (x : TacticM α) : TacticM (Option α) := do
-  let saved ← saveState
-  let part := (← readThe Core.Context).maxHeartbeats / 8
-  let run := withTheReader Core.Context ({· with maxHeartbeats := part}) <| withCurrHeartbeats <| some <$> x
-  tryCatchRuntimeEx run fun e => do
-    if e.isInterrupt then throw e
-    saved.restore
-    return none
 
 /-- Refutes the assumption `none_` that the specification has no number to pick. -/
 private def meets (g : MVarId) (none_ : FVarId) (P : Expr) (greatest : Bool) : TacticM Unit := do
@@ -2159,15 +2181,15 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     for g in gs do same g
   else if f.isAppOfArity ``Spec.choice 3 then
     let saved ← saveState
-    let found ← try pure (Except.ok (← stage "choose" <| choose g f)) catch e => pure (Except.error e)
+    let kind := f.getArg! 0
+    let greatest := kind.isConstOf ``Spec.Choice.greatest
+    let reverts := !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least)
+    let found ← try pure (Except.ok (← stage "choose" <| choose g f !reverts)) catch e => pure (Except.error e)
     match found with
     | .ok next => follow k next valid s seen
     | .error e =>
       saved.restore
-      let kind := f.getArg! 0
-      let greatest := kind.isConstOf ``Spec.Choice.greatest
-      unless !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least) do
-        if let some next ← attempt (choose g f true) then return ← follow k next valid s seen
+      unless reverts do
         g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
       -- the code reverts first: either no call comes here, or every number leads to this failure
       let some_ ← g.withContext <| observing? do arith (← lastly (← g.exfalso) true)
