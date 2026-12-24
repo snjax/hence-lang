@@ -48,7 +48,7 @@ It does not say:
 * anything about a contract that was created in another way than with this creation code and some arguments behind it. Equal runtime code is not enough.
 * that a call which reverts asks other contracts only what the specification says. After the failure is certain it may call others. Nothing of it remains except the gas used.
 * anything about a contract with certified callees or assumptions once one of them turns out to be wrong. What happened in earlier transactions stays true.
-* that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the search found none, which does not mean that there is none.
+* that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the package shows none, which does not mean that there is none.
 * that our description of foreign code covers a real chain. The rules for `CREATE2`, `SELFDESTRUCT` and precompiles of other contracts are definitions, and no proof compares them with a client.
 
 ### Instructions outside of the model

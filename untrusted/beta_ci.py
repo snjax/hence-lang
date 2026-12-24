@@ -76,6 +76,7 @@ SUITES = {
         (*PY, "scripts/test_core_short.py"),
         (*PY, "scripts/test_core_callees.py"),
         (*PY, "scripts/test_core_examples.py"),
+        (*PY, "scripts/test_core_shown.py"),
         (*PY, "scripts/test_core_placement.py"),
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_balance.py"),

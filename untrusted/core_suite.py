@@ -101,8 +101,9 @@ or null if it is the one of the report, "after": [CALL with "method", ...]}. "af
 before it. OTHERS is what every contract does that is called, {"answer": N, "replies": [{"method": S, "answer": N}, ...], "at": [A, ...], "callsBack":
 {"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "replies"
 are the methods that answer with another word than "answer". "at" has their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
-too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
-call, the example is null. This is no error: the method may be hard to call, or it always fails.
+too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the package shows no
+such call, the example is null. This is no error: the method may be hard to call, or it always fails. "build"
+searches the calls and keeps them in hints.json, and "verify" only runs them again.
 
 "callees" lists every contract passed with --callee. The theorem relies on such a
 contract only at an address that was created from its package, with this creation
