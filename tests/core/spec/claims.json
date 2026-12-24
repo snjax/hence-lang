@@ -377,11 +377,19 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/Float.hence": [
+  "9 proved",
+  "10 proved"
+ ],
  "tests/core/small/Fund.hence": [
   "16 proved"
  ],
  "tests/core/small/GuestList.hence": [
   "10 proved"
+ ],
+ "tests/core/small/HalfRoots.hence": [
+  "7 proved",
+  "8 proved"
  ],
  "tests/core/small/Jar.hence": [
   "0 proved"
@@ -431,6 +439,9 @@
  "tests/core/small/PurseV3.hence": [
   "44 proved",
   "0 proved"
+ ],
+ "tests/core/small/Raffle.hence": [
+  "7 proved"
  ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
@@ -488,6 +499,11 @@
   "23 proved",
   "0 proved"
  ],
+ "tests/core/small/Split.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/small/Stages.hence": [
   "5 proved",
   "5 proved",
@@ -529,6 +545,10 @@
  "tests/core/small/Trio.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/core/small/Vat.hence": [
+  "6 proved",
+  "7 proved"
  ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",
