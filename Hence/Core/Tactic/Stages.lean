@@ -140,6 +140,9 @@ def Problem.climb (p : Problem) (stop : Nat) (start : Env) (rounds : Nat := 40) 
 
 end Refute
 
+/-- At most one fact is left. Another start seldom does better, and the fact may contradict the others. -/
+private def single (bad : Array (Nat × Refute.Code Bool)) : Bool := bad.all (·.1 = (bad[0]?.elim 0 (·.1)))
+
 /-- Looks for values that satisfy the facts, or as many of them as it can. -/
 def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   if p.loose || p.atoms.size ≥ Refute.frame || p.order.size < p.atoms.size then return
@@ -163,8 +166,8 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
       if best.isSome && (← IO.getNumHeartbeats) > stop then break
       let new ← p.climb last ρ (if known.barren then 0 else 40)
       if best.all (new.2.size < ·.2.2.size) then best := some (p,new)
-      if new.2.isEmpty then break
-    if best.any (·.2.2.isEmpty) then break
+      if single new.2 then break
+    if best.any (single ·.2.2) then break
   let some (p,ρ,bad) := best | return
   let left := bad.map (·.1)
   let q := p.without left.contains
