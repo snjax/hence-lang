@@ -3166,17 +3166,19 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
     let ready ← saveState
     let effort := (← readThe Core.Context).maxHeartbeats
     -- The normal form makes most long paths easier and a few harder. A path that ends at its budget gets
-    -- half of it for the facts as they were, and then three times as much for the normal form.
-    let rec tries : List (Tactic.SavedState × MVarId × Nat) → TacticM Unit
-      | [] => return
+    -- half of it for the facts as they were, and then three times as much for the normal form. One that ends at the
+    -- depth of its terms would end there again, whatever its budget is, so the same facts are not tried twice.
+    let rec tries (deep : Option MVarId) (last : Option Exception) : List (Tactic.SavedState × MVarId × Nat) → TacticM Unit
+      | [] => do if let some e := last then throw e
       | (state,g,effort) :: rest => do
+        if deep == some g then return ← tries deep last rest
         state.restore
         tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := effort}) <|
             withCurrHeartbeats <| follow k g valid s) fun e => do
-          if e.isInterrupt || !e.isRuntime || rest.isEmpty then throw e
-          if hence.core.steps.get (← getOptions) then say m!"    the budget is spent, another attempt: {e.toMessageData}"
-          tries rest
-    tries [(ready,short,effort),(plain,g,effort/2),(ready,short,3*effort)]
+          if e.isInterrupt || !e.isRuntime then throw e
+          if hence.core.steps.get (← getOptions) then say m!"    an attempt ended: {e.toMessageData}"
+          tries (if e.isMaxRecDepth then some g else deep) (some e) rest
+    tries none none [(ready,short,effort),(plain,g,effort/2),(ready,short,3*effort)]
 
 /-- Adds the bound of the block time that the package declares. `ticks` proves `P.Ticks` of it. -/
 private def clocked (k : Known) (g : MVarId) (ticks : MetaM Expr) : MetaM MVarId := do

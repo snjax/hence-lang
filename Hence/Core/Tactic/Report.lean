@@ -40,12 +40,12 @@ def say (line : MessageData) : MetaM Unit := do
 def stageOf {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [MonadFinally m] (name : MetaM MessageData) (x : m α) :
     m α := do
   let (on,ms,beats) ← (show MetaM _ from do
-    return (hence.core.steps.get (← getOptions),← IO.monoMsNow,← IO.getNumHeartbeats))
+    return (hence.core.steps.get (← getOptions),← IO.monoMsNow,← work))
   unless on do return ← x
   try x finally
     (show MetaM Unit from do
       let ms := (← IO.monoMsNow) - ms
-      let now ← IO.getNumHeartbeats
+      let now ← work
       if ms ≥ 50 then aside do say m!"  stage {← name}: {ms} ms, {if beats ≤ now then (now-beats)/1000 else 0} beats")
 
 def stage {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [MonadFinally m] (name : String) (x : m α) : m α :=
