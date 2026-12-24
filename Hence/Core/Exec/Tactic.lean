@@ -977,7 +977,7 @@ private def defined (g : MVarId) (steps : Nat) (optima := true) : MetaM (MVarId 
     for (x,xs) in definitions do
       if before.contains x then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
   let far := all.filterMap fun (h,xs) => if xs.all near.contains then none else some h
-  return (← g.tryClearMany (far ++ out),all.size - far.size)
+  return (← Core.Tactic.clearAll g (far ++ out),all.size - far.size)
 
 /-- Proves a goal about one number or two with a small part of the effort. -/
 private partial def single (g : MVarId) : MetaM Bool := g.withContext do
