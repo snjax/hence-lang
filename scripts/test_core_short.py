@@ -86,6 +86,35 @@ class Short(unittest.TestCase):
         for action in ([], ["--first"]):
             self.assertEqual(invoke(DRIVER, "verify", self.source, self.package, *self.limit, *FAST, *action, "--since", earlier)["status"], "partial")
 
+    def test_another_source_or_storage_has_no_short_way(self):
+        """The paths of the earlier package were proved for its own source and hints. The code alone does not show that these changed."""
+        item = next(e for e in self.case["edits"] if e["expect"] == "stale")
+        changed, folder = self.root / "changed.hence", Path(shutil.copytree(self.package, self.root / "changed"))
+        changed.write_text(core_suite.edited(core_suite.joined(self.source), item))
+        shutil.copy(changed, folder / "source.hence")
+        hints = json.loads((self.package / "hints.json").read_text())
+
+        def refused(source, package, message):
+            args = "verify", str(source), str(package), *map(str, self.limit), *FAST, "--since", str(self.package)
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(core.main(list(args)), 1)
+            self.assertEqual(out.getvalue(), "")
+            self.assertRegex(err.getvalue(), message)
+
+        refused(changed, folder, "needs a package of the same source")
+        shutil.copy(self.package / "source.hence", folder / "source.hence")
+        for key, value in dict(layout=hints["layout"] | {"entries": hints["layout"]["entries"][::-1]}, lock=None, idle=hints["idle"] + 1,
+                               methods=[m | {"entry": m["entry"] + 1} for m in hints["methods"]], cuts=[{"pc": 0, "id": "new"}]).items():
+            with self.subTest(key):
+                (folder / "hints.json").write_text(json.dumps(hints | {key: value}))
+                refused(self.source, folder, f"same hints, but these differ: {key}$")
+        # A lower claim of gas is no difference, since each path is compared with it.
+        lower = [m | {"gas": m["gas"] | {"max": 1}} for m in hints["methods"]]
+        (folder / "hints.json").write_text(json.dumps(hints | {"methods": lower}))
+        said = invoke(DRIVER, "verify", self.source, folder, *self.limit, *FAST, "--since", self.package)
+        self.assertEqual({row["reason"] for row in said["open"]}, {"gas"})
+        self.assertEqual({row["method"] for row in said["open"]}, {m["signature"] for m in hints["methods"]})
+
     def test_a_shared_function_is_checked_for_each_method(self):
         """A method without a changed path is left out, also its normal form. Every method that uses the changed function is not."""
         source, package = core_suite.ROOT / "tests/core/small/Arrived.hence", self.root / "shared"
