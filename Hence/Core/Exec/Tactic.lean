@@ -2836,23 +2836,27 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
         dropped := true
     return if dropped || !words.isEmpty then some new else none
 
-/-- The law of a head and the size of its rank, from facts about numbers. -/
-private def owing (g : MVarId) : TacticM Unit := do
+/-- The law of a head and the size of its rank, from facts about numbers. A condition that several callers
+share gets less effort: if it stays open, every caller proves its own with more facts. A search that finds
+nothing uses all that it gets, and no method starts before it ends. -/
+private def owing (g : MVarId) (shared := false) : TacticM Unit := do
+  let effort := (← readThe Core.Context).maxHeartbeats
+  let within (most : Nat) (g : MVarId) : TacticM Unit :=
+    withTheReader Core.Context ({· with maxHeartbeats := most}) <| withCurrHeartbeats <| arith g
+  let once (g : MVarId) := if shared then within (effort/2) g else arith g
   -- a bound without unknowns is decided
   let goal ← instantiateMVars (← g.getType)
-  let_expr And law rank := goal | arith g
+  let_expr And law rank := goal | once g
   if !rank.hasFVar then
-    for g in ← g.applyConst ``And.intro do arith g
+    for g in ← g.applyConst ``And.intro do once g
   else
     let (g,sizes) ← try settled g law rank catch _ => pure (g,[])
     for g in sizes do
-      unless ← withReducible g.assumptionCore do arith g
+      unless ← withReducible g.assumptionCore do once g
     -- `opaque_` assigns the goal, so the second attempt needs the state before it
     let saved ← saveState
     if let some short ← opaque_ g then
-      let part := (← readThe Core.Context).maxHeartbeats / 8
-      let run := withTheReader Core.Context ({· with maxHeartbeats := part}) <| withCurrHeartbeats do
-        arith short; return true
+      let run := do within (effort/8) short; return true
       if ← tryCatchRuntimeEx run fun e => do
           if e.isInterrupt then throw e
           say m!"    with opaque coefficients: {e.toMessageData}"
@@ -2860,8 +2864,7 @@ private def owing (g : MVarId) : TacticM Unit := do
         then return
       saved.restore
     -- There is no other attempt after this one, and a round of a solver needs more than most paths.
-    let effort := (← readThe Core.Context).maxHeartbeats
-    withTheReader Core.Context ({· with maxHeartbeats := 3*effort}) <| withCurrHeartbeats <| arith g
+    within (if shared then effort/2 else 3*effort) g
 
 /-- One arrival at the head of a loop. -/
 def arrival (k : Known) (g : MVarId) : TacticM Unit := do
@@ -2882,7 +2885,7 @@ def always (k : Known) (g : MVarId) : TacticM Unit := do
   let #[_,σ,wf,path] := xs | throwError "the condition has no path"
   let some (g,reads) ← prepareWords k g path | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
-  owing (← nameAtoms [] 0 g wf σ (shared := true))
+  owing (← nameAtoms [] 0 g wf σ (shared := true)) (shared := true)
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do
