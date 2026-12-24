@@ -272,15 +272,6 @@ theorem Sized.empty : Sized P Spec.State.empty := by
 def Grounded (P : Package) (σ : Val) (s : Spec.State) (es : List Nat) : Prop :=
   ∀ e ∈ es, Stored P σ s e ∧ Sized P (σ.tables s e)
 
-theorem named_den (h : ∀ f ∈ l.state.path, f.holds σ) {i : Nat} {w : W} (e : named l.state.path i = some w) :
-    σ.var i = w.den σ := by
-  obtain ⟨f,m,e⟩ := List.exists_of_findSome?_eq_some e
-  split at e
-  · next j v =>
-    split at e <;> cases e
-    next same => subst same; exact h _ m
-  · cases e
-
 theorem holds_append {as bs : List Fact} (a : ∀ f ∈ as, f.holds σ) (b : ∀ f ∈ bs, f.holds σ) :
     ∀ f ∈ as ++ bs, f.holds σ := fun f m => (List.mem_append.mp m).elim (a f) (b f)
 

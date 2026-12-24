@@ -382,9 +382,12 @@ def consent(driver, *args):
 
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
-    can use other answers of the solver, and native checks get other numbers in their names."""
-    free = {"tactics": None, "solvers": None, "native": None}
-    return said | free == report | free
+    can use other answers of the solver. Lean numbers native evaluations as it declares them, also in
+    parallel. So their names count without the numbers at the end, each as often as it occurs."""
+    def fixed(data):
+        native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
+        return data | {"tactics": None, "solvers": None, "native": native}
+    return fixed(said) == fixed(report)
 
 
 def confirm(driver, said, source, package, *options, what="reports"):
@@ -1103,7 +1106,7 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
             # Parts belong together only if they divide the same list.
             digest = sha256(json.dumps(listed).encode()).hexdigest()[:16]
             print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {len(listed)} checks succeeded, list {digest}. "
-                  "Only a run without --part decides about the milestone.", flush=True)
+                  "Only all parts together decide about the milestone.", flush=True)
 
 
 def main():
@@ -1115,7 +1118,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
     parser.add_argument("--part", metavar="K/N",
-                        help="with --milestone: run every N-th check, from the K-th on. No part and no set of parts passes a milestone")
+                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
