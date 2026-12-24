@@ -906,6 +906,14 @@ def step (e : Expr) : M (Option Simp.Result) := do
           let F := .lam `n (mkConst ``Nat) (mkNatMod (mkNatSub (.bvar 0) b) m) .default
           let p ← mkExpectedTypeHint (← mkCongrArg F (C ``Nat.add_comm #[a,w])) (mkNatEq e e')
           return ← done r.expr (← mkEqTrans p (← r.getProof))
+        for (k,u,rule) in [(a,w,``wrap_both),(w,a,``wrap_both')] do
+          let some K := lit? k | continue
+          unless N/2 < K && K < N && (lit? u).isNone do continue
+          let all := mkNatAdd b (L (N-K))
+          if let some le ← proveLe all u then
+            let r := mkNatMod (mkNatSub u all) m
+            return ← done r (← mkExpectedTypeHint (C rule #[m,u,b,k,C ``Nat.le_of_ble_eq_true #[k,m,yes],
+              ← mkExpectedTypeHint le (mkNatLE (mkNatAdd b (mkNatSub m k)) u)]) (mkNatEq e r))
     if let some (x',pf) ← excess? x m N then return ← done (mkNatMod x' m) pf
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf

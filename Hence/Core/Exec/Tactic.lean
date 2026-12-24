@@ -4,7 +4,6 @@ import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
 import Hence.Core.Exec.Commit
 import Hence.Core.Exec.Meet
-import Hence.Core.Exec.Elsewhere
 import Hence.Core.Tactic
 import Hence.Core.Tactic.Parts
 
@@ -573,7 +572,6 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     (congrTheorems := ← getSimpCongrTheorems)
   let mut own ← ({} : Simprocs).add ``Spec.named_brief true
   own ← own.add ``Spec.piece_known true
-  own ← own.add ``Spec.end_elsewhere false
   for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks,``Spec.avoids_first,``Spec.spread_first] do
     own ← own.add d false
   return (ctx,#[← Simp.getSimprocs,own])
@@ -1002,7 +1000,7 @@ private def defined (g : MVarId) (steps : Nat) (optima := true) : MetaM (MVarId 
     for (x,xs) in definitions do
       if before.contains x then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
   let far := all.filterMap fun (h,xs) => if xs.all near.contains then none else some h
-  return (← g.tryClearMany (far ++ out),all.size - far.size)
+  return (← Core.Tactic.clearAll g (far ++ out),all.size - far.size)
 
 /-- Proves a goal about one number or two with a small part of the effort. -/
 private partial def single (g : MVarId) : MetaM Bool := g.withContext do
@@ -1091,6 +1089,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   if Core.Tactic.aboutLoop t then
     if let some r ← Core.Tactic.refuted? g then throwError r
   -- the facts about the goal's own numbers (5), those behind it (2), those around it (0), the light ones, then all of them (1);
+  -- for a size also what its number is computed from with the tests of that (6, and more of them 7);
   -- every selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut ended : Array Nat := #[]
