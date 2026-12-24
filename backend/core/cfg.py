@@ -514,9 +514,10 @@ class Graph:
     def shared(self):
         """Places where paths meet and can go on as one: block -> (where they part, the blocks between, the last ones).
 
-        The invariant of a loop says all that is known at its head. Other places are used only if `meets` names them,
+        Behind a loop's head only its invariant is known, and it does not say what the paths have checked since they
+        parted. So they stay apart if one of them has checked anything. Other places are used only if `meets` names them,
         because their notes have to say it. A path that calls, writes or logs on its way leaves another state behind,
-        so such paths stay apart.
+        so such paths stay apart too.
         """
         order = self.order()
         above, came = self.above()
@@ -543,7 +544,8 @@ class Graph:
             insts = [i for b in between for i in self.blocks[b].insts]
             element = any(i.op in ("mload", "mstore") and not isinstance(i.args[0], int) for i in insts)
             taken = any(split == x for x, _, _ in out.values())
-            if not (element or taken or any(i.op in ACTS for i in insts)):
+            checked = self.blocks[head].loop is not None and any(i.op == "guard" for i in insts)
+            if not (element or taken or checked or any(i.op in ACTS for i in insts)):
                 out[head] = split, between, came[meet]
         return out
 

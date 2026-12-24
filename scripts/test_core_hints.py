@@ -132,6 +132,21 @@ class Hints(unittest.TestCase):
         self.assertTrue([e for law in laws for e in law if e[0] == "=" and isinstance(e[1], str) and ["not", ["=", e[2], 0]] in law],
                         f"no join of addLiquidity says that a value which both ways compute is not zero. The joins say {laws}")
 
+    def test_paths_that_have_checked_something_stay_apart_at_a_loop(self):
+        """Behind the head of a loop only its invariant is known. It does not say what one branch of an `if` has tested, and
+        without that the specification seems to reject what the code accepts."""
+        def joined(body):
+            with tempfile.TemporaryDirectory() as folder:
+                path = pathlib.Path(folder, "Limit.hence")
+                path.write_text("contract Limit { external view f(a: UInt, b: UInt, c: UInt, k: UInt) { %s "
+                                "let s = max ? { s * s <= a } return s } }" % body)
+                return ["split" in c for c in heads(compiled(path).hints)]
+        for body in ("if k == 1 { require a <= b } else { require a <= c }", "if k == 1 { require a <= b }"):
+            with self.subTest(body=body):
+                found = joined(body)
+                self.assertTrue(found, "the root has no loop any more")
+                self.assertFalse(any(found))
+
     def test_a_join_names_a_condition_that_lives_in_memory(self):
         """Each arm knows the condition of its branch, and the checker writes its value then. So the join has to name this
         word, also if the stack was too short and the code keeps it in memory. Else the arms differ where they meet."""

@@ -1,0 +1,23 @@
+// VERIFIED
+// A condition in each branch of an `if`, and a root after it. The paths stay apart up to the loop, because its invariant does
+// not say which limit has been tested. In `rate` one branch tests nothing.
+contract LimitByKind {
+  state limit, most: UInt
+  invariant limit <= 2^90 && most <= 2^90
+  external set(a: UInt, b: UInt) {
+    require a <= 2^90 && b <= 2^90
+    limit = a
+    most = b
+  }
+  external view root(amount: UInt, kind: UInt) {
+    if kind == 1 { require amount <= limit } else { require amount <= most }
+    let s = max ? { s * s <= amount }
+    return s
+  }
+  external view rate(amount: UInt, least: UInt, kind: UInt) {
+    if kind == 1 { require amount >= least }
+    if kind > 7 { require least > 0 }
+    let s = min ? { s * s >= amount }
+    return s
+  }
+}
