@@ -2,7 +2,7 @@ import Hence.Core.Tactic.Model
 import Hence.Core.Math.Cut
 
 /-!
-Unknowns on which the choices of a long path depend.
+Which unknowns of a long path get a number, and which number answers a choice of the specification.
 
 Code without jumps selects one of a few values by arithmetic, `(if i = 0 then 1 else 0) * (a ^^^ b)`. All that is
 computed from such a value has every case in it, and so has the condition of a solver that the specification states
@@ -52,5 +52,34 @@ def chosen (facts : Array Expr) (computed : Expr → Bool) : Array (Expr × Expr
         (x,if ns.contains n then ns else ns.push n,if new then k+1 else k)
       | none => found := found.push (x,#[n],1)
   return (found.filter fun (x,ns,k) => k ≥ 4 && ns.size ≤ 4 && !computed x).flatMap fun (x,ns,_) => ns.map (x,·)
+
+/-- The numbers that the loops of a path have found. A flow asks for them in the
+order in which the code computes them. So a number that has answered another choice comes later: of two equations
+of the same form the second would be tried with the root of the first. A number that the condition `P` itself is
+computed from comes last. With `fresh` neither of them is tried. -/
+def solutions (g : MVarId) (P : Expr) (greatest : Bool) (picked : Array Expr := #[]) (fresh := false) :
+    MetaM (Array Expr) := g.withContext do
+  let mut out := #[]
+  let mut values : VarMap Expr := {}
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    if let some (_,.fvar v,t) := (← instantiateMVars d.type).eq? then values := values.insertIfNew v t
+    match (← instantiateMVars d.type).getAppFnArgs with
+    | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
+    | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
+    | _ => pure ()
+  let variables (e : Expr) := (collectFVars {} e).fvarIds
+  let mut behind : VarSet := {}
+  -- what comes after the choice may mention every number of the path
+  let mut todo := variables P
+  while !todo.isEmpty do
+    let v := todo.back!
+    todo := todo.pop
+    if behind.contains v then continue
+    behind := behind.insert v
+    if let some t := values.get? v then todo := todo ++ variables t
+  let (old,new) := out.partition fun x => (variables x).any behind.contains
+  let (used,free) := new.partition picked.contains
+  return if fresh then free else free ++ used ++ old
 
 end Hence.Core.Verify
