@@ -5,6 +5,7 @@ import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 import Hence.Core.Exec.Library
 import Hence.Core.Tactic.Trust
+import Hence.Core.Sound.Moments
 
 /-! Commands of a generated certificate. Everything computed here is only a
 proposal: the resulting theorem mentions the approved source, the candidate
@@ -902,8 +903,16 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
       (← `(Package.checkInit_sound $(global (name ++ `checked))
         $(← each (names.map fun n => ⟨global n⟩))))
 
+/-- The method speaks of the block time and of a field that remembers a moment. Otherwise it is of no use there that no
+such moment is in the future. -/
+private def recalls (stamps : List String) (m : Spec.Method) : Bool :=
+  let text := toExpr m
+  (text.find? (·.isConstOf ``Spec.Ambient.time)).isSome && (text.find? fun e =>
+    e.isAppOfArity ``Spec.Expr.read 2 && match e.getArg! 0 with | .lit (.strVal t) => stamps.contains t | _ => false).isSome
+
 /-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
-decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
+decided and stays in the list, so nothing is owed here. The reasons are independent of each other. A second theorem,
+`name.onTime`, excludes those as well that need a remembered moment later than the block. It is missing if there are none. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := s.P.homes
   let revert := Expr.const ``Spec.Revert []
@@ -937,6 +946,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
       say m!"{m.canonical}, the cases of all reasons\n  each reason writes its own, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
       return {void := true}
   together first (fun _ => false) fun _ out => adoptAll out.decls
+  let stamps := s.P.spec.stamps
   let mut jobs : Array (TermElabM Outcome) := #[]
   let mut places : Array (Nat × Nat) := #[]
   for ((first,m),i) in s.P.entries.zipIdx do
@@ -947,43 +957,59 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
       places := places.push (i,j)
       jobs := jobs.push do
         let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
+        let onTime := never_.str "onTime"
         let row := name ++ Name.mkSimple s!"row_{i}_{j}"
         let label := s!"{m.canonical}, whether the {r.cause.kind} in line {r.line} can fail"
         say label
         let base ← getEnv
-        let start ← IO.monoMsNow
-        try
-          let R ← define row revert (toExpr r)
-          budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <|
-            never (known first m i) row once
-          let decls ← match beyond base (← getEnv) never_ with
-            | .ok ds => pure ds
-            | .error e => throwError "the proof cannot be kept: {e}"
-          say s!"{label}\n  never, after {(← IO.monoMsNow) - start} ms"
-          return {decls}
-        catch e =>
-          setEnv base
-          say m!"{label}\n  not decided, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
-          return {void := true}
-  let excluded ← IO.mkRef (#[] : Array (Nat × Nat))
+        -- the constructor starts from empty tables, and a method that ignores these fields or the block learns nothing
+        let helps ← IO.mkRef (!first && recalls stamps m)
+        let attempt := fun (late : Bool) => show TermElabM (Option Outcome) from do
+          let start ← IO.monoMsNow
+          let (goal,sure,says) := if late then (onTime,``Package.NeverOnTime,"only if a remembered moment is later than the block")
+            else (never_,``Package.Never,"never")
+          try
+            let R ← define row revert (toExpr r)
+            budget (part := 8) <| solve goal (← mkAppM sure #[s.package,toExpr first,E,R]) <|
+              never (known first m i) row once late (if !late && (← helps.get) then some helps else none)
+            let decls ← match beyond base (← getEnv) goal with
+              | .ok ds => pure ds
+              | .error e => throwError "the proof cannot be kept: {e}"
+            say s!"{label}\n  {says}, after {(← IO.monoMsNow) - start} ms"
+            return some {decls}
+          catch e =>
+            setEnv base
+            say m!"{label}\n  not decided{if late then " with moments in order" else ""}, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
+            return none
+        if let some out ← attempt false then return out
+        if ← helps.get then if let some out ← attempt true then return out
+        return {void := true}
+  let excluded ← IO.mkRef (#[] : Array (Nat × Nat × Bool))
   together jobs (fun _ => false) fun i out => do
     if out.void then return
     adoptAll out.decls
-    if let some place := places[i]? then excluded.modify (·.push place)
-  let mut skips : List (List Nat) := []
-  let mut lits : Array Expr := #[]
-  let mut proofs : Array Term := #[]
-  for i in [0:s.P.entries.length] do
-    let mine := (← excluded.get).filterMap fun (k,j) => if k = i then some j else none
-    skips := skips ++ [mine.toList]
-    lits := lits.push (← mkListLit revert (mine.map fun j => .const (name ++ Name.mkSimple s!"row_{i}_{j}") []).toList)
-    proofs := proofs.push (← each (mine.map fun j => ⟨global (name ++ Name.mkSimple s!"never_{i}_{j}")⟩))
-  let rows ← define (name ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
-    (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
-  prove (name ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])
-    (.const ``Bool.true [])) (← `(by native_decide))
-  prove name (← mkAppM ``Package.Reasons #[s.package,toExpr skips])
-    (← `(Package.reasons $(global (name ++ `checked)) $(← each proofs)))
+    if let some (i,j) := places[i]? then
+      excluded.modify (·.push (i,j,(← getEnv).contains ((name ++ Name.mkSimple s!"never_{i}_{j}").str "onTime")))
+  -- the list of all excluded rows, first without and then with the assumption about moments
+  let conclude := fun (name' : Name) (late : Bool) (says : Name) (by_ : Ident) => show TermElabM Unit from do
+    let mut skips : List (List Nat) := []
+    let mut lits : Array Expr := #[]
+    let mut proofs : Array Term := #[]
+    for i in [0:s.P.entries.length] do
+      let mine := (← excluded.get).filterMap fun (k,j,only) => if k = i && (late || !only) then some (j,only) else none
+      skips := skips ++ [(mine.map (·.1)).toList]
+      lits := lits.push (← mkListLit revert (mine.map fun (j,_) => .const (name ++ Name.mkSimple s!"row_{i}_{j}") []).toList)
+      proofs := proofs.push (← each (← mine.mapM fun (j,only) => do
+        let known := name ++ Name.mkSimple s!"never_{i}_{j}"
+        if only then return ⟨global (known.str "onTime")⟩
+        else if late then `(Package.Never.onTime $(global known)) else return ⟨global known⟩))
+    let rows ← define (name' ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
+      (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
+    prove (name' ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])
+      (.const ``Bool.true [])) (← `(by native_decide))
+    prove name' (← mkAppM says #[s.package,toExpr skips]) (← `($by_ $(global (name' ++ `checked)) $(← each proofs)))
+  conclude name false ``Package.Reasons (mkIdent ``Package.reasons)
+  if (← excluded.get).any (·.2.2) then conclude (name ++ `onTime) true ``Package.OnTime (mkIdent ``Package.on_time)
 
 syntax loopsFrom := " loops " ident
 /-- The result of `core_helps`. -/
