@@ -46,15 +46,14 @@ example (_ : Math.Top (fun n => n*n ≤ a) b)
     (_ : w1 = if x = d then a else c) (_ : w2 = if x = d then b else c) (_ : w3 = if x = d then c else a)
     (_ : w4 = if x < 2 then a else c) (_ : c = if x = d then 1 else 0) : True := by chooses computed w1 w2 w3 w4 c
 
-/-- The numbers for the least `n` with `P n` come in this order. `picked` have answered other choices before. With `fresh`
-those and what `P` is computed from are left out. -/
-elab "answers" fresh:(&" fresh")? ns:(ppSpace colGt ident)* " picked" ps:(ppSpace colGt ident)* " for " P:term : tactic =>
-    withMainContext do
+/-- The numbers for the least `n` with `P n` come in this order, those behind the bar hardly answer it. `picked` have
+answered other choices before. -/
+elab "answers" ns:(ppSpace colGt ident)* " | " os:(ppSpace colGt ident)* " picked" ps:(ppSpace colGt ident)* " for " P:term :
+    tactic => withMainContext do
   let next := fun (x : TSyntax `ident) => return mkNatAdd (.fvar (← getFVarId x)) (mkNatLit 1)
   let P ← instantiateMVars (← elabTerm P none)
-  let got ← solutions (← getMainGoal) P false (← ps.mapM next) fresh.isSome
-  let want ← ns.mapM next
-  unless got == want do throwError "the order is {got}"
+  let (new,known) ← solutions (← getMainGoal) P false (← ps.mapM next)
+  unless new == (← ns.mapM next) && known == (← os.mapM next) do throwError "the order is {new}, {known}"
   (← getMainGoal).assign (mkConst ``True.intro)
 
 section
@@ -63,15 +62,16 @@ variable (p q r x y z d : Nat) (first : Math.Top (fun n => n*n ≤ p) x) (second
 include first second third
 
 -- In the order of the path, as long as nothing else is known.
-example : True := by answers x y z picked for fun n : Nat => p < n*n
+example : True := by answers x y z | picked for fun n : Nat => p < n*n
 -- Two equations of the same form: the root of the first one comes after the others for the second.
-example : True := by answers y z x picked x for fun n : Nat => q < n*n
-example : True := by answers z x y picked x y for fun n : Nat => r < n*n
+example : True := by answers y z | x picked x for fun n : Nat => q < n*n
+example : True := by answers z | x y picked x y for fun n : Nat => r < n*n
+-- The code gave up before the solver of the last equation. No number is left for it.
+example : True := by answers | x y z picked x y z for fun n : Nat => r+1 < n*n
 -- What the condition is computed from is not its answer, neither directly nor through another number.
-example : True := by answers y z x picked for fun n : Nat => x+1 < n*n
-example (_ : d = 3*y + 1) : True := by answers x z y picked for fun n : Nat => d < n*n
-example (_ : d = 3*y + 1) : True := by answers z x y picked x y for fun n : Nat => d < n*n
-example (_ : d = 3*y + 1) : True := by answers fresh z picked x for fun n : Nat => d < n*n
+example : True := by answers y z | x picked for fun n : Nat => x+1 < n*n
+example (_ : d = 3*y + 1) : True := by answers x z | y picked for fun n : Nat => d < n*n
+example (_ : d = 3*y + 1) : True := by answers z | x y picked x y for fun n : Nat => d < n*n
 end
 
 end Hence.Core.Verify.Tests

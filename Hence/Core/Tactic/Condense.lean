@@ -27,15 +27,22 @@ partial def minuends (e : Expr) (out : VarSet) : VarSet :=
   let a := if a.isAppOfArity ``HAdd.hAdd 6 && (lit? (a.getArg! 5)).isSome then a.getArg! 4 else a
   match a with | .fvar v => out.insert v | _ => out
 
+/-- Whether a test compares one of these variables with something. -/
+partial def guards (xs : VarSet) (p : Expr) : Bool := match p with
+  | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b => guards xs a || guards xs b
+  | .app (.const ``Not _) a => guards xs a
+  | _ => (p.isAppOfArity ``LT.lt 4 || p.isAppOfArity ``LE.le 4) &&
+    [p.getArg! 2,p.getArg! 3].any fun x => x.isFVar && xs.contains x.fvarId!
+
 /-- Tests of guesses that were not taken, by their places. Before a solver starts, the code may test a
 guess for its result with a long computation. Afterwards that test says nothing new: the result has a
 description of its own, which is the invariant of the loop together with the first test behind it.
 A test without a product, such as the limit of an amount, bounds the inputs and is never one of them.
 Nor is a test for zero: a guess is compared with another number, and with a zero the code leaves a solver out.
 Nor is the equation for the two words of a number (`wholes`): it is all that is known about them.
-Nor is a comparison with a number from which the code subtracts in a definition that is needed. It says that the
-subtraction does not wrap, also if the code has computed the other side in another way, such as a fee once in two words
-for the test and once in one.
+Nor is a comparison with a number from which the rest of the path subtracts. It says that the subtraction does not
+wrap, also if the code has computed the other side in another way, such as a fee once in two words for the test and
+once in one.
 `order` is the order in which the code computes the variables. -/
 def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array Nat := Id.run do
   let variables (e : Expr) := (collectFVars {} e).fvarIds
@@ -60,13 +67,6 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
       todo := todo ++ defs.getD v #[]
     return seen
   let used := cone (variables goal)
-  let mut lessened : VarSet := {}
-  for i in defines do
-    let some (whole,t) := eq? facts[i]! | continue
-    unless (variables whole).any used.contains do continue
-    lessened := minuends t lessened
-  let guards (p : Expr) := (p.find? fun e => (e.isAppOfArity ``LT.lt 4 || e.isAppOfArity ``LE.le 4) &&
-    [e.getArg! 2,e.getArg! 3].any fun x => x.isFVar && lessened.contains x.fvarId!).isSome
   let results := facts.filterMap fun p => if p.isAppOfArity ``Math.Top 2 then
       match p.getArg! 1 with | .fvar v => some (order v) | _ => none
     else none
@@ -74,14 +74,19 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
   -- long conditions with what only they use, in the order of the code
   let mut long : Array (Nat × Nat × Array FVarId) := #[]
   for h : i in [0:facts.size] do
-    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] || asksForZero facts[i] ||
-      guards facts[i] then continue
+    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] || asksForZero facts[i] then continue
     let behind := (cone (variables facts[i])).toArray
     let own := behind.filter fun v => defs.contains v && !used.contains v
     let products := product facts[i] || own.any fun v => facts.any fun p =>
       match eq? p with | some (.fvar w,t) => w == v && product t | _ => false
     if own.size > 4 && products then long := long.push (i,behind.foldl (fun m v => max m (order v)) 0,own)
-  let inOrder := long.qsort fun a b => a.2.1 < b.2.1
+  -- the numbers from which the rest of the path subtracts, with the tests behind the last solver, which always stay
+  let candidates := (long.filter fun (_,last,_) => results.any (last < ·)).map (·.1)
+  let rest := (Array.range facts.size).filter fun i => !candidates.contains i && !defines.contains i
+  let needed := cone (variables goal ++ rest.flatMap fun i => variables facts[i]!)
+  let lessened := (rest ++ defines.filter fun i => (eq? facts[i]!).any fun (whole,_) => (variables whole).any needed.contains).foldl
+    (fun out i => minuends facts[i]! out) (minuends goal {})
+  let inOrder := (long.filter fun (i,_) => !guards lessened facts[i]!).qsort fun a b => a.2.1 < b.2.1
   let mut out := #[]
   let mut exit : Option (Nat × Array FVarId) := none
   for (i,last,own) in inOrder do
@@ -148,7 +153,9 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let defines : VarSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
-      if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
+      -- a fact that has a shorter form by now is still in the context, but not in the state
+      if ← isFact d.type then if s.facts.contains d.toExpr then
+        new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     let mut ends : Array (Expr × Expr × Expr) := #[]
     for (p,h) in s.raw do
       let r ← normalize p

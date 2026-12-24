@@ -142,6 +142,7 @@ SUITES = {
         ("lake", "build", "Hence.Core.Spec.Export", "Hence.Core.Spec.Import", "Hence.Core.Spec.Reverts", "Hence.Core.Spec.Replay"),
         (*PY, "tests/core/spec/test_spec.py"),
         (*PY, "tests/core/spec/test_grammar.py"),
+        (*PY, "tests/core/spec/test_guide.py"),
         (*PY, "tests/core/spec/test_pools.py"),
         (*PY, "tests/core/spec/test_replay.py"),
         (*PY, "tests/core/spec/test_migrate.py"),

@@ -53,12 +53,12 @@ def chosen (facts : Array Expr) (computed : Expr → Bool) : Array (Expr × Expr
       | none => found := found.push (x,#[n],1)
   return (found.filter fun (x,ns,k) => k ≥ 4 && ns.size ≤ 4 && !computed x).flatMap fun (x,ns,_) => ns.map (x,·)
 
-/-- The numbers that the loops of a path have found. A flow asks for them in the
-order in which the code computes them. So a number that has answered another choice comes later: of two equations
-of the same form the second would be tried with the root of the first. A number that the condition `P` itself is
-computed from comes last. With `fresh` neither of them is tried. -/
-def solutions (g : MVarId) (P : Expr) (greatest : Bool) (picked : Array Expr := #[]) (fresh := false) :
-    MetaM (Array Expr) := g.withContext do
+/-- The numbers that the loops of a path have found, in the order in which the code computes them. The second part
+are those that hardly answer this choice: the numbers that have answered another one, because the second of two
+equations of the same form would be tried with the root of the first, and then what the condition `P` itself is
+computed from. One of them fits only where two conditions say the same, and that has a short proof. -/
+def solutions (g : MVarId) (P : Expr) (greatest : Bool) (picked : Array Expr := #[]) :
+    MetaM (Array Expr × Array Expr) := g.withContext do
   let mut out := #[]
   let mut values : VarMap Expr := {}
   for d in ← getLCtx do
@@ -80,6 +80,6 @@ def solutions (g : MVarId) (P : Expr) (greatest : Bool) (picked : Array Expr := 
     if let some t := values.get? v then todo := todo ++ variables t
   let (old,new) := out.partition fun x => (variables x).any behind.contains
   let (used,free) := new.partition picked.contains
-  return if fresh then free else free ++ used ++ old
+  return (free,used ++ old)
 
 end Hence.Core.Verify
