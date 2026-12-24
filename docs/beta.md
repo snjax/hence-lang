@@ -24,7 +24,7 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 
 The time limit was 150 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
-Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. At ecefb085 eleven verified, four of them after a few lines were changed that the language refused. The loan did not. Since then the vault fell back, and this is being repaired.
+Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now eleven verify, four of them after a few lines were changed that the language refused. The loan does not verify yet.
 
 ## What to expect
 

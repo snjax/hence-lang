@@ -45,18 +45,19 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 
 ## Suites that ran on a clean machine
 
-A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate. The first five rows are older than the change to one engine that is compiled once for all jobs, so they have to be repeated.
+A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate. The rows `archive`, `core-limits`, `spec-properties` and `spec-upgrades` are older than the change to one engine that is compiled once for all jobs, so they have to be repeated.
 
 | Suite | Commit | Result |
 | --- | --- | --- |
 | `archive` | 0a67db2c, eebc87b5 | Passes, with the earlier and larger archive |
 | `core-limits` | ea5aae98 | Passes |
-| `core-backend` | 2015fbbf | Passes |
+| `core-backend` | 6eb7d677 | Passes in 17 min |
+| `core-corpus` | 6eb7d677 | Passes in 3 min |
 | `spec-properties` | 7c5e8acd | Passes |
 | `spec-upgrades` | 46049430 | Passes |
 | `core-small` | 5c0a7254 | Passes in 25 min |
 | `core-library` | 1f0710f9 | Passes in 28 min |
-| `core-faults` | 5c0a7254 | Fails at the 5th of 13 tests: the factory of Uniswap V1 was rejected for a loop that it does not have. Repaired in 017586d5. The repaired test passes on a development machine, and the last eight passed on a server. To be repeated here |
-| `core-examples` | 5c0a7254 | Fails after 8 min: 13 differences in 1,340 calls. Ten of them are faults of the test, for which core-upgrade has a repair. Three contracts lack an example call |
-| `spec-claims`, `core-corpus` | | Pass on the development machines, not run in a container |
+| `core-faults` | 6eb7d677 | Passes in 29 min |
+| `core-chain` | 5c0a7254 | Failed after 8 min as `core-examples`: 13 differences in 1,340 calls, all from the test itself or an older search. Repaired by core-upgrade. To be repeated here |
+| `spec-claims` | | Passes on the development machines, not run in a container |
 | `round`, the other milestones | | Not run on a clean machine |
