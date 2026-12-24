@@ -376,6 +376,9 @@
  "tests/core/small/ClockedShare.hence": [
   "6 proved"
  ],
+ "tests/core/small/Club.hence": [
+  "10 proved"
+ ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],
