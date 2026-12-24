@@ -519,6 +519,16 @@ structure Frames (P : Package) : Prop where
   feeds : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → P.Served vs → Fed f.gas (P.claim f.data) (P.foreign vs)
 
+/-- The storage says everything about the state. `Package.At` ties a state to the storage by `Represents` and `Valid`.
+    If two states are tied to the same storage like this, every field has the same value in both, for all keys that are
+    words of their types. So no field is missing in what the theorem says about the storage. A field without a slot of
+    its own follows from the others by an invariant. -/
+def _root_.Hence.Core.Package.Determined (P : Package) : Prop :=
+  ∀ [Hash] {asked : List Bytes} {storage : Nat → Nat} {s t : Spec.State},
+    Represents P.layout asked storage (P.cells s) → Spec.Valid P.spec s →
+    Represents P.layout asked storage (P.cells t) → Spec.Valid P.spec t →
+    ∀ T ∈ P.spec.tables, ∀ ks, Spec.keysFit (T.keys.map Spec.Ty.key) ks → s T.name ks = t T.name ks
+
 /-- Everything that is computed for a family of contracts. A single contract is
     a family of one. -/
 structure Certificate (cs : List Child) : Prop where
@@ -537,6 +547,7 @@ structure Certificate (cs : List Child) : Prop where
   /-- With a wrong callee or a wrong answer a contract can leave its states, but not the modelled
       instructions. -/
   contained : ∀ C ∈ cs, C.package.Unaided ∨ C.package.contained = true
+  determined : ∀ C ∈ cs, C.package.Determined
 
 /-- The widest storage record of the family. -/
 def width (cs : List Child) : Nat := cs.foldr (fun C n => max C.package.layout.fieldBits n) 0
@@ -549,6 +560,8 @@ structure Guarantee (cs : List Child) : Prop where
   usual : ∀ C ∈ cs, C.package.Usual
   children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
   peers : ∀ C ∈ cs, ∀ x ∈ C.package.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2
+  /-- No field is missing in the states that `exact` speaks about. -/
+  determined : ∀ C ∈ cs, C.package.Determined
   /-- Every history is explained, if no two of the hashed inputs collide. This holds at the end of
       each transaction. A callee that is replaced later changes nothing about the time before. -/
   exact : ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Deed) (w : Chain),

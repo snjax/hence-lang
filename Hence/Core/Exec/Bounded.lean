@@ -105,6 +105,23 @@ theorem Storage.Entry.houses_admits {E : Storage.Entry} {f : Nat} {ts : List Spe
   · simp only [Bool.and_eq_true,decide_eq_true_eq] at h
     exact ⟨houses_fits h.1 fit,h.2⟩
 
+theorem Spec.keysFit_words : ∀ {ts : List Spec.Ty} {ks : List Nat}, Spec.keysFit (ts.map Spec.Ty.key) ks →
+    ks.length = ts.length ∧ ∀ x ∈ ks.zip ts, x.1 < x.2.bound.getD modulus
+  | [], [], _ => ⟨rfl,by simp⟩
+  | t :: ts, k :: ks, h => by
+    obtain ⟨len,small⟩ := keysFit_words h.2
+    refine ⟨congrArg (· + 1) len,fun x m => ?_⟩
+    rcases List.mem_cons.mp m with rfl | m
+    · have one := h.1
+      cases t <;> simpa [Ty.key,Ty.has,Ty.bound,modulus] using one
+    · exact small x m
+
+/-- What `Open.Guarantee` says about the fields of a contract. -/
+theorem Package.determined {P : Package} (ok : P.housed = true) : P.Determined :=
+  fun a hs b ht _ mem _ fit =>
+    have ⟨len,small⟩ := Spec.keysFit_words fit
+    P.housed_same ok mem (fun _ valid => a.same b valid) hs ht len small
+
 /-- Every value that the limit speaks about has a place in the storage, or it is a single value that the invariants
 determine. -/
 def Package.houses (P : Package) (l : Spec.Limit) : Bool :=
@@ -117,10 +134,7 @@ theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store
     {l : Spec.Limit} (home : P.houses l = true) (a : Storage.Represents P.layout asked store (P.cells s))
     (b : Storage.Represents P.layout asked store (P.cells t)) (hs : Spec.Valid P.spec s) (ht : Spec.Valid P.spec t)
     {ks : List Nat} (fit : Spec.keysFit l.keys ks) : s l.table ks = t l.table ks := by
-  have same (c : Storage.Cell) (valid : P.layout.Valid c) : P.cells s c = P.cells t c := by
-    by_cases known : P.layout.Asked asked c
-    · exact (a.read valid known).symm.trans (b.read valid known)
-    · exact (a.fresh valid known).trans (b.fresh valid known).symm
+  have same (c : Storage.Cell) (valid : P.layout.Valid c) : P.cells s c = P.cells t c := a.same b valid
   unfold houses at home
   rcases (Bool.or_eq_true _ _).mp home with home | home
   rotate_left
