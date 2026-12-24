@@ -4,6 +4,7 @@
     python3 -B untrusted/core_small.py --open    try the others and name those that verify now
     python3 -B untrusted/core_small.py --folder tests/core/formulas   what most contracts compute: fees, shares, interest
     python3 -B untrusted/core_small.py --part K/N   every N-th source, from the K-th on. All parts together have every source
+    python3 -B untrusted/core_small.py --write   store the reasons to revert that the reports list, after a look at the difference
 
 The first line of each source in tests/core/small says what it is. A source that does not say it
 is named and makes the run fail, after the others have been tried.
@@ -11,11 +12,15 @@ An OPEN source is correct, but the engine rejects its package or gives no answer
 A REFUSED source is wrong or too much for the engine, which has to reject it for the reason in that line.
 The report of a VERIFIED source has to show a successful call of every method, except for those that
 the line names: "// VERIFIED without a successful reset()".
+It may list only the reasons to revert that tests/core/listed.json has for the source. One more means that the proof which
+excluded it got lost, and the run fails. One less is reported: either a new proof excludes it, or the report hides it.
+For a source with calls in tests/core/reasons.json those decide, see core_reasons.py.
 Any of the three may add options of the driver: "// VERIFIED with --clock 64". The imports get them too.
 A contract that creates another one or replaces it imports its source, and the package of that one comes first.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
 from pathlib import Path
 import os
 import re
@@ -27,6 +32,9 @@ import core_reasons
 from core_suite import BOUND, DRIVER, ROOT, Failure, core_solvers, outcome, uncalled
 
 MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+))(?: with (--[a-z-]+ \w+))?(?: without a successful (.+))?"
+
+# The reasons to revert in the reports of this run, for the sources without stored calls.
+listed = {}
 
 
 def children(source):
@@ -83,13 +91,26 @@ def attempt(source, seconds):
         except Failure as exc:
             return False, None, str(exc)
     if data["status"] == "verified":
-        if fault := core_reasons.compare(source, data):
+        if core_reasons.named(source) not in core_reasons.stored():
+            listed[core_reasons.named(source)] = sorted(core_reasons.undecided(data))
+        elif fault := core_reasons.compare(source, data):
             return False, None, fault
         shown = uncalled(data)
         expected = mark[4].split(", ") if mark and mark[4] else []
         return shown == expected, None, f"no successful call of {', '.join(shown) or 'any other method'}, expected of {', '.join(expected) or 'none'}"
     row = next(iter(data.get("open", ())), {})
     return False, data.get("reason"), f"{data.get('reason')} in {row.get('method')}: {row.get('goal')}"
+
+
+def unexpected(name, known):
+    """What is wrong with the reasons that this report lists, and what is only new about them."""
+    if name not in listed or name in known and listed[name] == known[name]:
+        return None, None
+    if name not in known:
+        return "its reasons to revert are not stored yet, look at them and run again with --write", None
+    more, less = (sorted({*a} - {*b}) for a, b in ((listed[name], known[name]), (known[name], listed[name])))
+    return (f"these reasons to revert were excluded before, so a proof got lost: {more}" if more else None,
+            f"these reasons are not listed any more, store that with --write if they cannot occur: {less}" if less else None)
 
 
 def main():
@@ -99,11 +120,14 @@ def main():
     parser.add_argument("--seconds", type=int, default=300, help="limit for each source")
     parser.add_argument("--jobs", type=int, default=1, help="sources at the same time, which share the threads of Lean")
     parser.add_argument("--part", default="1/1", metavar="K/N", help="only every N-th source, from the K-th on")
+    parser.add_argument("--write", action="store_true", help="store which reasons to revert the reports list")
     args = parser.parse_args()
     part = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", args.part)
     if not part or int(part[1]) > int(part[2]):
         parser.error("--part needs K/N with K from 1 to N")
     k, n = map(int, part.groups())
+    store = ROOT / "tests/core/listed.json"
+    known = json.loads(store.read_text()) if store.exists() else {}
     if args.jobs > 1:
         threads = int(os.environ.get("LEAN_NUM_THREADS") or os.cpu_count())
         os.environ["LEAN_NUM_THREADS"] = str(max(2, threads // args.jobs))
@@ -132,8 +156,20 @@ def main():
             good = not verified and reason == expected if mark == "REFUSED" else verified
             if not good and not args.open:
                 failed.append(f"{source.stem} is {'verified' if verified else 'not verified'}, but marked {mark}")
+            if verified and mark == "VERIFIED" and not args.write:
+                lost, new = unexpected(core_reasons.named(source), known)
+                if lost:
+                    failed.append(f"{source.stem}: {lost}")
+                if new:
+                    print(f"{source.stem}  {new}", flush=True)
     if unmarked:
         failed.append(f"unmarked: {', '.join(unmarked)}")
+    gone = sorted(name for name in known if not (ROOT / name).is_file())
+    if args.write:
+        rows = {k: v for k, v in (known | listed).items() if k not in gone}
+        store.write_text("{\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in sorted(rows.items())) + "\n}\n")
+    elif gone:
+        failed.append(f"reasons are stored for sources that are gone, run again with --write: {', '.join(gone)}")
     raise SystemExit("\n".join(failed) or 0)
 
 
