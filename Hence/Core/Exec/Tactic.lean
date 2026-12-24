@@ -504,6 +504,8 @@ structure Known where
   facts : Name := .anonymous
   /-- Offset of the first argument in its buffer. -/
   start : Nat := 4
+  /-- The numbers that have answered a choice of the specification on this path. -/
+  picked : Array Expr := #[]
   /-- Turns what a certified callee guarantees about an answer into facts about numbers, in one or
   more cases. -/
   learn : MVarId → FVarId → TacticM (List MVarId) := fun g h => return [← g.clear h]
@@ -2003,31 +2005,6 @@ private def unanswered (g : MVarId) : MetaM MVarId := do
   let (_,g) ← g.generalize ((← hits.get).map fun e => {expr := e, xName? := `value})
   return g
 
-/-- The numbers that the loops of a path have found. A flow asks for them in the
-order in which the code computes them. A number that the condition itself is computed from, such as the one
-before it, comes last, and with `fresh` not at all. -/
-private def solutions (g : MVarId) (f : Expr) (greatest fresh : Bool) : MetaM (Array Expr) := g.withContext do
-  let mut out := #[]
-  let mut values : Core.Tactic.VarMap Expr := {}
-  for d in ← getLCtx do
-    if d.isImplementationDetail then continue
-    if let some (_,.fvar v,t) := (← instantiateMVars d.type).eq? then values := values.insertIfNew v t
-    match (← instantiateMVars d.type).getAppFnArgs with
-    | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
-    | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
-    | _ => pure ()
-  let variables (e : Expr) := (collectFVars {} e).fvarIds
-  let mut behind : Core.Tactic.VarSet := {}
-  let mut todo := variables f
-  while !todo.isEmpty do
-    let v := todo.back!
-    todo := todo.pop
-    if behind.contains v then continue
-    behind := behind.insert v
-    if let some t := values.get? v then todo := todo ++ variables t
-  let (old,new) := out.partition fun x => (variables x).any behind.contains
-  return if fresh then new else new ++ old
-
 /-- The number that a choice without unknowns asks for, if its condition holds up to it or from it on. The search is
 only a guess, and arithmetic has to prove the number. -/
 private def computed (P : Expr) (greatest : Bool) : MetaM (Option Expr) := do
@@ -2059,8 +2036,10 @@ private def attempt {α : Type} (x : TacticM α) (share := 8) : TacticM (Option 
 /-- Replaces a choice of the specification by the number that the code found. A number that some values speak
 against comes last: a long search for its proof would be in vain, but facts about all numbers were tested on some of
 them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it.
-With `once` there is one short attempt for each of the others and none for these. -/
-private def choose (g : MVarId) (f : Expr) (closed : Bool) (once := false) : TacticM MVarId := do
+Of several numbers each gets a part of the effort first, because a proof about the wrong one never ends by itself.
+With `once` there is one short attempt for each of the others and none for these. Returns the number too. -/
+private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr) (once := false) :
+    TacticM (MVarId × Expr) := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
   let greatest := kind.isConstOf ``Spec.Choice.greatest
   unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
@@ -2079,7 +2058,7 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (once := false) : Tac
     g.withContext do
       let goal ← instantiateMVars (← g.getType)
       let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
-      g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof)
+      return (← g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof),x)
   let mut first := none
   let mut late := #[]
   -- no loop looks for the root of zero, but values that satisfy the facts show that it is one
@@ -2088,26 +2067,38 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (once := false) : Tac
     let claims := if greatest then #[at_ 0,mkNot (at_ 1)] else #[at_ 0]
     let facts := (← factsOf).filterMap fun (_,p) => if foreign p then none else some p
     return (← stage "nothing" <| Core.Tactic.limited 20000 (Core.Tactic.always facts claims)).getD false
-  let found := (if nothing then #[mkNatLit 0] else #[]) ++ (← solutions g f greatest once) ++ (← computed P greatest).toArray
-  for x in found do
-    if (← doubtful x).isSome then late := late.push x; continue
+  let found := (if nothing then #[mkNatLit 0] else #[]) ++ (← solutions g P greatest once picked) ++ (← computed P greatest).toArray
+  let whole := fun (x : Expr) => do
     let saved ← saveState
-    try return ← use x
+    try return Except.ok (← use x)
     catch e =>
       if e.isInterrupt then throw e
-      first := first <|> some e
       saved.restore
+      return Except.error e
+  if hence.core.steps.get (← getOptions) then
+    g.withContext do say m!"    numbers {found}, picked before {picked}"
+  let mut likely := #[]
+  for x in found do
+    if (← doubtful x).isSome then late := late.push x
+    else if once || found.size == 1 then
+      match ← whole x with
+      | .ok r => return r
+      | .error e => first := first <|> some e
+    else
+      if let some r ← attempt (use x) then return r
+      likely := likely.push x
+  for x in likely do
+    match ← whole x with
+    | .ok r => return r
+    | .error e => first := first <|> some e
   if closed then
     for x in #[mkNatLit 0,mkNatLit 1] ++ Exec.sides P do
       if found.contains x || (← doubtful x).isSome then continue
-      if let some g ← attempt (use x) (share := 2) then return g
+      if let some r ← attempt (use x) (share := 2) then return r
   for x in if once then #[] else late do
-    let saved ← saveState
-    try return ← use x
-    catch e =>
-      if e.isInterrupt then throw e
-      first := first <|> some e
-      saved.restore
+    match ← whole x with
+    | .ok r => return r
+    | .error e => first := first <|> some e
   if let some e := first then throw e
   throwError "no loop has found it"
 
@@ -2601,10 +2592,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     let reverts := !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least)
     -- Where the code has failed, it may not have come to this number at all. So one attempt has to do before the
     -- question whether the path contradicts itself.
-    let found ← try pure (Except.ok (← stage "choose" <| choose g f (!reverts) (once := reverts)))
+    let found ← try pure (Except.ok (← stage "choose" <| choose g f (!reverts) k.picked (once := reverts)))
       catch e => pure (Except.error e)
     match found with
-    | .ok next => follow k next valid s seen
+    | .ok (next,x) => follow {k with picked := k.picked.push x} next valid s seen
     | .error e =>
       saved.restore
       unless reverts do
@@ -2612,7 +2603,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       -- the code reverts first: either no call comes here, or every number leads to this failure
       let some_ ← g.withContext <| observing? do arith (← lastly (← g.exfalso) true)
       if some_.isSome then return
-      if let some next ← observing? (stage "choose" <| choose g f false) then return ← follow k next valid s seen
+      if let some (next,x) ← observing? (stage "choose" <| choose g f false k.picked) then
+        return ← follow {k with picked := k.picked.push x} next valid s seen
       let [no,all] ← g.applyConst (if greatest then ``Exec.Failed.greatest else ``Exec.Failed.least)
         | throwError "choice"
       let (none_,no) ← no.intro `none_
