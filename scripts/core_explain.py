@@ -63,6 +63,9 @@ def report(found, package):
     if found["premises"]:
         yield from item("Assumptions about other contracts",
                         *(f"{p['assumption']}, line {p['line']}: {p['condition']}" for p in found["premises"]))
+    if found["computed"]:
+        yield from item("Fields without a storage slot, each computed from an invariant",
+                        *(f"{c['table']} of {c['contract']}, line {c['line']}: {c['condition']}" for c in found["computed"]))
     if found["deployment"]:
         yield from item("To check before you rely on it", *(d["condition"] for d in found["deployment"]))
     yield from item("Creation", found["creations"], f"One that succeeds: {json.dumps(found['example'])}")

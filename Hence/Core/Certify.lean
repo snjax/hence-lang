@@ -70,9 +70,10 @@ private def premises (source : String) (P : Package) : List Json :=
     Json.mkObj ([("assumption",toJson a.name),("method",toJson a.method.canonical),("condition",toJson (a.print P.spec))] ++
       ((Spec.assumedAt source a.name).map (("line",toJson ·))).toList)
 
-/-- The tables that are in no storage cell, with the line of the invariant that determines each. -/
+/-- The tables that are in no storage cell, with the invariant that determines each. -/
 private def computed (P : Package) : List Json :=
-  P.unplaced.map fun (t,i) => Json.mkObj [("contract",.str P.spec.name),("table",.str t),("line",toJson i.line)]
+  P.unplaced.map fun (t,i) => Json.mkObj [("contract",.str P.spec.name),("table",.str t),("line",toJson i.line),
+    ("condition",.str ((Spec.Claim.mk i.line i.rule []).print P.spec))]
 
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
