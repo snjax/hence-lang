@@ -1,4 +1,5 @@
 import Hence.Core.Sound
+import Hence.Core.Exec.Build
 
 /-! The smallest package. It accepts nothing and stores nothing, and its whole
 certificate is computed here. This shows that the premises of
@@ -80,7 +81,7 @@ theorem creates (c : Spec.Ctx) : spec.create c [] = .done ⟨.empty,[],[]⟩ := 
 theorem build : package.Built init 617 where
   size := by decide
   deposit := by decide
-  wire := by decide
+  usual c args ok := Abi.create_encoded (by decide) (by decide) (by decide) ok c
   explored := by
     refine ⟨20,((exec (Code.ofBytes init) 20 {}).toOption.getD []),rfl,?_⟩
     intro l m
@@ -92,16 +93,15 @@ theorem build : package.Built init 617 where
     intro _ σ o pre
     unfold Leaf.Begins
     rw [shape.2.2.2.1,shape.2.2.2.2.1,shape.2.2.2.2.2]
-    refine ⟨?_,⟨.empty,[],[]⟩,?_,⟨fun _ h => absurd h List.not_mem_nil,
+    have done : Abi.create package.spec (ctx σ.base σ.frame) o.data = .done ⟨.empty,[],[]⟩ := by
+      unfold Abi.create
+      dsimp only
+      rw [ite_eq_right (fun h => h.elim (Nat.not_lt_zero _) nofun)]
+      exact creates _
+    refine ⟨?_,⟨.empty,[],[]⟩,done,⟨fun _ h => absurd h List.not_mem_nil,
       fun _ h => absurd h List.not_mem_nil⟩,rfl,stands ..⟩
     · change EVM.slice (EVM.write 32 (6250493 % EVM.modulus)) 29 3 ++ [] = runtime
       decide
-    · have none_ : o.args = [] := by
-        have := pre.args
-        simp only [Spec.accepts,Spec.flat,package,spec,Bool.and_eq_true,beq_iff_eq] at this
-        exact List.length_eq_zero_iff.mp this.1.symm
-      rw [none_]
-      exact creates _
 
 theorem certificate : package.Certificate init 617 := ⟨run.frames rfl,build.constructor,by decide,by decide,by decide⟩
 
@@ -180,34 +180,31 @@ theorem lawful : order.Lawful where
 /-- A certified creation succeeds here. -/
 theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate code need)
     (same : P.spec = spec) (block : P.block = 16777216) (any : P.clock = none)
-    (quiet : (birthGame order code).asked Hash.keccak = []) :
+    (quiet : (birthGame order code).asked Hash.keccak = []) (small : code.length ≤ 49152) :
     ∃ j, birth order code = some (.created j) := by
-  have args : Spec.accepts P.spec.creation.inputs order.args = true := by rw [same]; decide
-  have whole : P.initcode code order = code := by
-    unfold Package.initcode
-    rw [same]
-    exact List.append_nil _
-  obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful args
+  have args : Spec.accepts P.spec.creation.inputs [] = true := by rw [same]; decide
+  have usual : order.data = Abi.encode P.spec.creation.inputs [] := by rw [same]; rfl
+  have whole : P.initcode code order = code := List.append_nil _
+  obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful
     (fun _ e => nomatch any.symm.trans e)
     (by rw [whole,quiet]; exact fun _ m => m) (fun ⟨_,m,_⟩ => absurd m List.not_mem_nil)
-  have ends := begins.decided (cert.affordable.enough (by rw [same]; decide) args rfl (by rw [block]; decide))
+  have ends := begins.decided (by rw [whole]; exact small) (cert.affordable.enough (by rw [same]; decide) args usual rfl (by rw [block]; decide))
   unfold Package.Settles at ends
   dsimp only at ends
-  rw [same] at ends
-  rw [show order.args = [] from rfl,creates] at ends
+  rw [usual,cert.creation.usual _ args,same,creates] at ends
   obtain ⟨j,rfl,_⟩ := ends
   exact ⟨j,by rw [←whole]; exact done⟩
 
 /-- PUSH0 PUSH0 REVERT as initcode. -/
 theorem no_revert (need : Nat) : ¬ package.Certificate [0x5f,0x5f,0xfd] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide)
   have : birth order [0x5f,0x5f,0xfd] = some (.failed []) := rfl
   rw [this] at h
   cases h
 
 /-- INVALID as initcode. -/
 theorem no_invalid (need : Nat) : ¬ package.Certificate [0xfe] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl (by decide)
   have : birth order [0xfe] = some .exhausted := rfl
   rw [this] at h
   cases h
