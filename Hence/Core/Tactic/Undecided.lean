@@ -27,11 +27,16 @@ structure Found where
   searches : Array (Array Expr × Array Expr × Bool × Array (Array Nat)) := #[]
   /-- A long search at this stage of the path has found no values that satisfy all facts. -/
   barren : Bool := false
+  /-- What proved the last goal: the share of the effort, whether all questions were asked again, and the selection of
+  facts. The goals of one path are alike, and the other selections would use up their share on each of them. -/
+  chosen : Option (Nat × Bool × Nat) := none
   deriving Inhabited
 
 structure Known where
   goals : ExprSet := {}
   atoms : Array Expr := #[]
+  /-- Divisors that may be zero, so that a division of two words by them has no value yet. -/
+  divisors : Array Expr := #[]
   /-- `none` outside of a path. -/
   found : Option (IO.Ref Found) := none
   deriving Inhabited

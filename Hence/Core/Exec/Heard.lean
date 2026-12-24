@@ -1,5 +1,5 @@
 import Hence.Core.Exec.Lock
-import Hence.Core.Sound.Calls
+import Hence.Core.Sound.Kept
 import Hence.Core.Sound.Says
 
 /-! What is to be shown about a path that calls other contracts. The calls that
@@ -98,6 +98,28 @@ theorem Sincere.after {says : Says} {f g : Spec.Flow} {xs ys : List Heard} (to :
   | call shut sends _ ih => exact ih (h shut sends).2
   | window some_ same sends _ ih => exact ih (h ⟨some_,same⟩ sends).2
 
+/-- Along the flow, others have left alone what the open methods cannot write. -/
+def Stays (p : Core.Spec) : Spec.Flow → List Heard → Prop
+  | .call q w k, x :: xs => (∀ u, w = some u → p.Stills u.methods u.state x.state) ∧ Stays p (k x.state (x.reply q)) xs
+  | _, _ => True
+
+theorem Stays.nil {p : Core.Spec} (f : Spec.Flow) : Stays p f [] := by cases f <;> trivial
+
+theorem Stays.append {p : Core.Spec} {f g : Spec.Flow} {xs ys : List Heard} (to : Follows f xs g) (a : Stays p f xs)
+    (b : Stays p g ys) : Stays p f (xs ++ ys) := by
+  induction to with
+  | nil => exact b
+  | call _ _ _ ih | window _ _ _ _ ih => exact ⟨a.1,ih a.2 b⟩
+
+theorem Follows.split {f h : Spec.Flow} {xs ys : List Heard} (to : Follows f (xs ++ ys) h) :
+    ∃ g, Follows f xs g ∧ Follows g ys h := by
+  induction xs generalizing f with
+  | nil => exact ⟨f,.nil f,to⟩
+  | cons x xs ih =>
+    cases to with
+    | call shut sends tail => obtain ⟨g,a,b⟩ := ih tail; exact ⟨g,.call shut sends a,b⟩
+    | window some_ same sends tail => obtain ⟨g,a,b⟩ := ih tail; exact ⟨g,.window some_ same sends a,b⟩
+
 /-- The calls of a leaf in order. -/
 def Leaf.calls (l : Leaf) : List Sent := l.state.sent.reverse
 
@@ -113,7 +135,8 @@ def Past (P : Package) [Hash] (σ : Val) (f : Spec.Flow) : List Sent → Prop
   | [] => True
   | x :: xs => Past P σ f xs ∧ (x.during ≠ [] →
       Storage.Represents P.layout σ.asked (σ.store x.id) (P.cells (σ.state x.id)) ∧
-      Spec.Valid P.spec (σ.state x.id) ∧ ∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g)
+      Spec.Valid P.spec (σ.state x.id) ∧ (∃ g, Follows f ((x :: xs).reverse.map (·.heard σ)) g) ∧
+      Stays P.spec f ((x :: xs).reverse.map (·.heard σ)))
 
 /-- The calls that are over, the newest first. A path that ends at a call that
 leaves methods open says nothing yet about this call. -/
@@ -136,9 +159,10 @@ def Leaf.loops (l : Leaf) : Bool := match l.owed with | some (.start ..) | some 
 def Leaf.epochs (l : Leaf) : List Nat := if l.loops then [] else (l.past.filter (!·.during.isEmpty)).map (·.id)
 
 theorem Past.came [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
-    ∃ g, Follows f ((xs.dropWhile (·.during.isEmpty)).reverse.map (·.heard σ)) g := by
+    (∃ g, Follows f ((xs.dropWhile (·.during.isEmpty)).reverse.map (·.heard σ)) g) ∧
+      Stays P.spec f ((xs.dropWhile (·.during.isEmpty)).reverse.map (·.heard σ)) := by
   induction xs with
-  | nil => exact ⟨f,.nil f⟩
+  | nil => exact ⟨⟨f,.nil f⟩,.nil f⟩
   | cons x xs ih =>
     rw [List.dropWhile_cons]
     split
@@ -146,6 +170,21 @@ theorem Past.came [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sen
     · next some_ =>
       obtain ⟨_,_,g⟩ := h.2 (by simpa using some_)
       exact g
+
+/-- As far as the specification came, others have kept to the open methods. -/
+theorem Past.stays [Hash] {P : Package} {σ : Val} {f g : Spec.Flow} {xs : List Sent} (h : Past P σ f xs)
+    (to : Follows f (xs.reverse.map (·.heard σ)) g) : Stays P.spec f (xs.reverse.map (·.heard σ)) := by
+  induction xs generalizing g with
+  | nil => exact .nil f
+  | cons x xs ih =>
+    by_cases some_ : x.during = []
+    · rw [List.reverse_cons,List.map_append] at to ⊢
+      obtain ⟨m,a,b⟩ := to.split
+      refine .append a (ih h.1 a) ?_
+      cases b with
+      | call _ _ tail => exact ⟨nofun,.nil _⟩
+      | window no => exact absurd some_ no
+    · exact (h.2 some_).2.2.2
 
 theorem Past.known [Hash] {P : Package} {σ : Val} {f : Spec.Flow} {xs : List Sent} (h : Past P σ f xs) :
     ∀ x ∈ xs, x.during ≠ [] →

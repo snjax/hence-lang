@@ -9,19 +9,24 @@
  "EnglishAuction.hence": {
   "result": "verified"
  },
+ "Farm.hence": {
+  "result": "verified"
+ },
  "Loan.hence": {
-  "result": "open"
+  "result": "verified",
+  "methods": [
+   "liquidate(address,uint256)"
+  ]
+ },
+ "ManagedFund.hence": {
+  "result": "verified"
  },
  "MultiSig.hence": {
   "result": "refused",
   "reason": "source"
  },
  "NameRegistry.hence": {
-  "result": "verified",
-  "methods": [
-   "renew(bytes32,uint256)",
-   "give(bytes32,address)"
-  ]
+  "result": "verified"
  },
  "PaymentSplitter.hence": {
   "result": "verified"
@@ -30,7 +35,13 @@
   "result": "refused",
   "reason": "source"
  },
+ "SavingsRate.hence": {
+  "result": "verified"
+ },
  "StakingPool.hence": {
+  "result": "verified"
+ },
+ "TwoFeePool.hence": {
   "result": "verified"
  },
  "Vesting.hence": {
@@ -47,16 +58,10 @@
   "result": "verified"
  },
  "adapted/MultiSig.hence": {
-  "result": "verified",
-  "methods": [
-   "execute(uint256)"
-  ]
+  "result": "verified"
  },
  "adapted/Raffle.hence": {
-  "result": "verified",
-  "methods": [
-   "reveal(uint256)"
-  ]
+  "result": "verified"
  },
  "adapted/WrappedEther.hence": {
   "result": "verified"
@@ -71,7 +76,14 @@
   "result": "verified"
  },
  "causes/DebtOverTime.hence": {
-  "result": "open"
+  "result": "verified",
+  "options": [
+   "--clock",
+   "64"
+  ]
+ },
+ "causes/DivideTwice.hence": {
+  "result": "verified"
  },
  "causes/FixedPoint.hence": {
   "result": "verified"
@@ -86,22 +98,16 @@
   "result": "verified"
  },
  "causes/ShareLessFee.hence": {
-  "result": "open",
-  "methods": [
-   "paid(uint256,uint256,uint256)"
-  ]
+  "result": "verified"
  },
  "causes/ShareLessTaken.hence": {
   "result": "verified"
  },
  "causes/ShareOfSum.hence": {
-  "result": "open"
+  "result": "verified"
  },
  "causes/StockPlusOne.hence": {
-  "result": "open",
-  "methods": [
-   "share(uint256)"
-  ]
+  "result": "verified"
  },
  "causes/ThreeRecords.hence": {
   "result": "verified"
@@ -110,9 +116,37 @@
   "result": "verified"
  },
  "causes/WideShare.hence": {
-  "result": "open",
+  "result": "verified"
+ },
+ "second/BondingCurve.hence": {
+  "result": "verified"
+ },
+ "second/Crowdfund.hence": {
+  "result": "verified"
+ },
+ "second/JudgedEscrow.hence": {
+  "result": "verified",
   "methods": [
-   "due(uint256,uint8,uint8,uint256)"
+   "rule(uint256,uint256)"
+  ]
+ },
+ "second/Licences.hence": {
+  "result": "verified"
+ },
+ "second/Lottery.hence": {
+  "result": "verified"
+ },
+ "second/Subscriptions.hence": {
+  "result": "verified"
+ },
+ "second/TimedToken.hence": {
+  "result": "verified"
+ },
+ "second/Timelock.hence": {
+  "result": "verified",
+  "methods": [
+   "execute(uint256)",
+   "setDelay(uint256)"
   ]
  }
 }

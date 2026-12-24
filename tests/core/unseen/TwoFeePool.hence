@@ -1,0 +1,105 @@
+// An exchange for two tokens at the price of a constant product. The traders pay a fee in the token that they give,
+// which stays in the pool, and a fee in the token that they get, which belongs to the owner.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract TwoFeePool {
+  enum Coin { gold, silver }
+  endpoint Token using ERC20
+
+  entity Provider(owner: address) { shares: UInt }
+  state tokens: Token[Coin]
+  state owner: address
+  state reserve: UInt[Coin]
+  state fees: UInt[Coin]
+  state supply: UInt
+  invariant sum(Provider.shares) = supply
+  invariant supply <= 2^112
+  invariant each k in Coin { reserve[k] <= 2^112 && fees[k] <= 2^112 }
+
+  event Swapped(indexed address, Coin, UInt, UInt)
+  event Added(indexed address, UInt, UInt, UInt)
+  event Removed(indexed address, UInt, UInt, UInt)
+  error Slippage(UInt)
+
+  constructor(base: Token, quote: Token) {
+    require base != quote
+    tokens[Coin.gold] = base
+    tokens[Coin.silver] = quote
+    owner = caller
+  }
+
+  // Three thousandths stay in the pool, one thousandth of the result goes to the owner.
+  external swap(give: Coin, get: Coin, amount: UInt, atLeast: UInt) {
+    require give != get
+    let gross = max ? {
+      (reserve[give] * 1000 + amount * 997) * (reserve[get] - gross) >= reserve[give] * reserve[get] * 1000
+    }
+    let fee = min ? { fee * 1000 >= gross }
+    let net = gross - fee
+    require net >= atLeast else Slippage(net)
+    require reserve[give] + amount <= 2^112 && fees[get] + fee <= 2^112
+    receive amount of tokens[give]
+    pay net of tokens[get]
+    reserve[give] += amount
+    reserve[get] -= gross
+    fees[get] += fee
+    emit Swapped(caller, give, amount, net)
+    return net
+  }
+
+  external start(base: UInt, quote: UInt) {
+    let me = Provider(caller)
+    require supply == 0 && base > 0 && quote > 0
+    require reserve[Coin.gold] + base <= 2^112 && reserve[Coin.silver] + quote <= 2^112
+    receive base of tokens[Coin.gold]
+    receive quote of tokens[Coin.silver]
+    reserve[Coin.gold] += base
+    reserve[Coin.silver] += quote
+    me.shares += base
+    supply = ?
+    emit Added(caller, base, quote, base)
+  }
+
+  // The provider names the shares and pays both tokens, rounded up.
+  external add(shares: UInt, mostBase: UInt, mostQuote: UInt) {
+    let me = Provider(caller)
+    require supply > 0 && supply + shares <= 2^112
+    let base = min ? { base * supply >= shares * reserve[Coin.gold] }
+    let quote = min ? { quote * supply >= shares * reserve[Coin.silver] }
+    require base <= mostBase && quote <= mostQuote
+    require reserve[Coin.gold] + base <= 2^112 && reserve[Coin.silver] + quote <= 2^112
+    receive base of tokens[Coin.gold]
+    receive quote of tokens[Coin.silver]
+    reserve[Coin.gold] += base
+    reserve[Coin.silver] += quote
+    me.shares += shares
+    supply = ?
+    emit Added(caller, base, quote, shares)
+    return (base, quote)
+  }
+
+  // Both tokens are rounded down.
+  external remove(shares: UInt) {
+    let me = Provider(caller)
+    require shares > 0
+    let base = max ? { base * supply <= shares * reserve[Coin.gold] }
+    let quote = max ? { quote * supply <= shares * reserve[Coin.silver] }
+    me.shares -= shares
+    supply = ?
+    reserve[Coin.gold] -= base
+    reserve[Coin.silver] -= quote
+    pay base of tokens[Coin.gold]
+    pay quote of tokens[Coin.silver]
+    emit Removed(caller, base, quote, shares)
+    return (base, quote)
+  }
+
+  external collect(k: Coin) {
+    require caller == owner
+    pay fees[k] of tokens[k]
+    fees[k] = 0
+  }
+}

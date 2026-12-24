@@ -2,7 +2,9 @@
 
 Without options every milestone must be ready and pass. --milestone ID does the
 same for one of them, and a release needs all. --ready runs the finished ones
-during development. --check validates the manifest without starting the engine.
+during development. --first does so without the controls: it builds and verifies
+their unaltered sources and proves their properties, at most --jobs cases at a
+time. This finds a fall back early and decides about no milestone. --check validates the manifest without starting the engine.
 The checks of a case run in parallel, at most --jobs at a time. --part K/N takes
 every N-th check of a milestone, so that N calls on several machines share the
 work. All of them have to print the same digest of the whole list. Such calls do
@@ -46,20 +48,21 @@ The last line of stdout is a JSON object. A verified package reports
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
-   "computed": [{"contract": NAME, "table": FIELD, "line": N, "condition": TEXT}, ...],
+   "computed": [{"contract": NAME, "table": FIELD, "line": N, "file": PATH, "condition": TEXT}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,
                   "runtimeSha256": H, "calls": N, "methods": [{"signature": S, "gas": N, "bounds": [TEXT, ...]}, ...],
                   "bounds": TEXT, "depth": TEXT}, ...],
    "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
-   "premises": [{"assumption": NAME, "method": S, "condition": TEXT, "line": N}, ...],
+   "premises": [{"contract": NAME, "assumption": NAME, "method": S, "condition": TEXT, "line": N, "file": PATH}, ...],
    "readings": [{"file": NAME, "line": N, "reading": TEXT}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "undecided": B, "line": N or null}, ...]}. A plain transfer has the signature
+"condition": TEXT, "undecided": B, "line": N or null, "file": PATH}, ...]}. A "line" is the line in the source
+itself. If it stands in an imported file or in the source of another contract, then "file" names this file. A plain transfer has the signature
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
@@ -122,15 +125,15 @@ in contracts of its own. It is a part of "contract": its gas counts in the bound
 it does not count as a call. The theorem covers chains where its address holds exactly these
 bytes or no code, and "deployment" says what this needs. The library was proved only for
 arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
-"assumptions" of the exported specification shows it. "line" is the line of the
-package's source that declares the assumption, or of the callee's source. A callee known
+"assumptions" of the exported specification shows it. "line" is the line that declares the assumption, and
+"contract" is the one that makes it. A callee known
 only by its interface adds no premise. "readings" lists the conditions of the source, and the values that multiply a rounded quotient, that are read with more
 parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
 
-There "line" is the line in the source itself, or in the imported file that "file" names. "hint" can say in words what is
+There "line" and "file" are the same. "hint" can say in words what is
 missing. A build that is stopped has the exit code 130 and says on the error output which methods it was busy with.
 
 The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
@@ -197,6 +200,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -670,25 +674,28 @@ def image_digests(package):
     return {f"{k}Sha256": sha256(read_hex(package / f"{k}.hex")).hexdigest() for k in ("creation", "runtime")}
 
 
+def line_of(row, sources):
+    """The line that a row of the report names. `sources` has the source of each contract."""
+    path, line = ROOT / row["file"] if row.get("file") else sources.get(row.get("contract")), row.get("line")
+    lines = path.read_text().splitlines() if path and path.is_file() else []
+    return lines[line - 1] if type(line) is int and 0 < line <= len(lines) else ""
+
+
 def check_premises(rows, expected, sources):
     """The theorem has exactly the expected premises. The line of each row declares its assumption."""
-    order, plain = partial(json.dumps, sort_keys=True), [{k: v for k, v in row.items() if k != "line"} for row in rows]
-    need(sorted(plain, key=order) == sorted(expected, key=order), f"theorem has the premises {plain}, expected {expected}")
+    plain, wanted = (sorted([row.get(k) for k in ("assumption", "method", "condition")] for row in part) for part in (rows, expected))
+    need(plain == wanted, f"theorem has the premises {plain}, expected {wanted}")
     for row in rows:
-        line = row.get("line")
-        texts = [text.splitlines() for text in sources]
-        need(type(line) is int and any(0 < line <= len(text) and re.search(
-            rf"\bassumption {re.escape(row['assumption'])}\b", text[line - 1]) for text in texts),
-             f"line {line} does not declare the assumption {row['assumption']}")
+        need(re.search(rf"\bassumption {re.escape(row['assumption'])}\b", line_of(row, sources)),
+             f"line {row.get('line')} does not declare the assumption {row['assumption']}")
 
 
-def check_computed(rows, texts, places):
-    """Every field without a slot comes with the invariant that determines it. `texts` has the source of each contract,
-    and `places` the tables to which its hints give a place."""
+def check_computed(rows, sources, places):
+    """Every field without a slot comes with the invariant that determines it. `places` has the tables to which the hints
+    of each contract give a place."""
     for row in rows:
-        lines, field = texts.get(row["contract"], "").splitlines(), row["table"]
-        need(type(row["line"]) is int and 0 < row["line"] <= len(lines) and re.search(
-            rf"\binvariant\b.*\b{re.escape(field)}\b", lines[row["line"]-1]), f"line {row['line']} is no invariant about {field}")
+        field = row["table"]
+        need(re.search(rf"\binvariant\b.*\b{re.escape(field)}\b", line_of(row, sources)), f"line {row['line']} is no invariant about {field}")
         need(re.search(rf"\b{re.escape(field)}\b", row["condition"]), f"the report does not say what determines {field}")
         need(field not in places[row["contract"]], f"the report calls {field} computed, but it has a slot")
 
@@ -706,12 +713,12 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report.get("creations"), "report does not say which creations the theorem covers")
     need(report["tactics"] in ("compiled", "interpreted"), "report does not say how the tactics ran")
     order = partial(json.dumps, sort_keys=True)
-    check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
+    # The last contract of a source is its subject.
+    family = [(re.findall(r"^\s*contract\s+(\w+)", joined(source), re.M)[-1], source, package), *others]
+    sources = {name: path for name, path, _ in family}
+    check_premises(report["premises"], premises, sources)
     if report["computed"]:
-        # The last contract of a source is its subject.
-        family = [(re.findall(r"^\s*contract\s+(\w+)", joined(source), re.M)[-1], source, package), *others]
-        check_computed(report["computed"], {name: joined(path) for name, path, _ in family},
-                       {name: json.loads((folder / "hints.json").read_text())["places"] for name, _, folder in family})
+        check_computed(report["computed"], sources, {name: json.loads((folder / "hints.json").read_text())["places"] for name, _, folder in family})
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
     need(sorted(report["callees"], key=order) == bound, "report binds different callees")
     folder = package / "library"
@@ -785,6 +792,9 @@ def check_report(report, package, case, limit, others=()):
         # An extra kind is an undeclared revert. A missing kind is an incomplete explanation.
         need(kinds - COMMON == set(case["methods"][name]),
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
+    import core_reasons  # It needs this module.
+    fault = core_reasons.compare(ROOT / case["source"], report)
+    need(not fault, fault)
 
 
 def prove(source, premises=(), package=None, limit=None, options=()):
@@ -831,9 +841,13 @@ def once(make):
     return get
 
 
-def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
+# What has to be accepted without any change to the source or the package.
+FIRST = "the package", "properties", "properties of the package"
+
+
+def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=False):
     """Run every check of a case, or those that belong to PART of the list. START counts the checks
-    of earlier cases. Returns the names of all checks and how many of them ran."""
+    of earlier cases. With FIRST only the unaltered contract counts. Returns the names of all checks and how many of them ran."""
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
     clock = ("--clock", case["clock"]) if "clock" in case else ()
@@ -1107,19 +1121,30 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         if long:
             print(f"{case['source']} is a long contract: {len(short)} of {len(names)} checks prove only what they change. "
                   f"All others run in full: {', '.join(x for x in names if x not in short)}\n", end="", flush=True)
-        chosen = [x for i, (_, x) in enumerate(controls, start) if part is None or i % part[1] == part[0] - 1]
+        chosen = [x for i, (name, x) in enumerate(controls, start)
+                  if (name in FIRST if first else part is None or i % part[1] == part[0] - 1)]
         parallel(chosen, jobs)
         return names, len(chosen)
 
 
-def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None):
+def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None, first=False):
     rows = [row for row in data["milestones"] if only in (None, row["id"])]
     need(rows, f"unknown milestone {only}")
     pending = [row["id"] for row in rows if not row["ready"]]
     if pending:
         print("Pending milestones  " + ", ".join(pending), flush=True)
-        need(ready_only, "the Core gate stays closed while a milestone is pending")
+        need(ready_only or first, "the Core gate stays closed while a milestone is pending")
     (ROOT / ".work").mkdir(exist_ok=True)
+    if first:
+        def one(row, case):
+            start = time.monotonic()
+            _, count = run_case(case, data, driver, 1, first=True)
+            print(f"Verified {row['id']}  {case['source']}, {count} checks without controls, {time.monotonic() - start:.0f} s", flush=True)
+
+        cases = [(row, case) for row in rows if row["ready"] for case in row["cases"]]
+        parallel([partial(one, *x) for x in cases], jobs)
+        print(f"Verified the unaltered sources, {len(cases)} in all. Without the controls no milestone has passed.", flush=True)
+        return
     for row in rows:
         listed, ran = [], 0
         for case in row["cases"] if row["ready"] else ():
@@ -1139,6 +1164,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--ready", action="store_true", help="run ready milestones only, not a release check")
+    mode.add_argument("--first", action="store_true", help="only build and verify the unaltered sources of the ready milestones")
     mode.add_argument("--check", action="store_true", help="validate the manifest without running the engine")
     mode.add_argument("--milestone", metavar="ID", help="require one milestone to be ready and to pass")
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
@@ -1158,7 +1184,7 @@ def main():
         data = load()
         if not args.check:
             core_solvers.find()
-            run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part)
+            run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part, first=args.first)
     except (Failure, OSError, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"core suite: {type(exc).__name__}: {exc}") from exc
 

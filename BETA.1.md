@@ -25,15 +25,16 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 | [Pot](examples/core/Pot.hence) | Shared mathematics in the contract or in a library, with the same theorem |
 | [Exchange](examples/core/Exchange.hence) | One exchange of 3pool with two verified tokens. The curve is an equation in the source |
 | [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
+| [Lender](examples/core/Lender.hence) and [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call, and only those |
 | [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
 
 The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its methods and the [factory](examples/core/uniswap/Factory.hence) that creates it verify too, as a pair: one theorem covers the factory and every market that it creates. Their complete test with all faulty variants is still open.
 
-[Lender](examples/core/Lender.hence) and [NestedOffer](tests/core/small/NestedOffer.hence), where chosen methods may run during an external call, are open as well. They passed with their faulty variants, but the same Lender was also rejected: the search depended on the numbering of internal names. The repair is in, and several runs on it are missing.
-
 How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
 
-Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now eleven verify, four of them after a few lines were changed that the language refused. The loan does not verify yet.
+Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify, four of them after a few lines were changed that the language refused.
+
+Then eight more kinds of contracts were written from the guide alone. On the first run four of them verified. The reader refused the other four, each with the line and the reason. After two repairs of the reader all eight verify, and their sources did not change. For your own contract the first runs are the better guide: 3 of 12 and 4 of 8. Their author also works on the engine, so you may meet more gaps than these runs did.
 
 ## What you have to trust
 
@@ -54,16 +55,17 @@ There was no independent audit.
 * **Promises about the ether of a contract.** An `invariant` or a `property` cannot mention `self.balance`. So a contract that holds ether for others, such as a wrapped token, an escrow, an auction or a splitter, cannot promise that its ether covers what it owes. You can still state the total that it owes, such as `invariant sum(Holder.balance) = supply`, and the certificate proves that every call changes this total and sends ether as the source says. Check the last step yourself: every payment out has to lower the total by at least the same amount, and nothing but a payment in may raise it.
 * **What the language cannot say.** There is no hash function, so a contract has to ask another one for a hash. A view returns values or single fields, not a whole record by its name. A list has a fixed length, such as `address[3]`, so callers cannot choose how many entries they pass. No method takes or passes on data of any length, such as the `bytes` of a multisignature wallet.
 * **Large protocols are not finished.** 3pool as a whole does not verify yet. Its LP token and one exchange of three coins do.
-* **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It marks such rows as `undecided`. It never leaves out one that can occur.
+* **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It marks such rows as `undecided`. A reason with a line stays in the list unless a proof excludes it. For a `require` that a call can fail this is what you expect. Only a few of these reasons may be impossible. The list never leaves out one that can occur.
+* **Which reason a report names.** The size of the arguments and of the ether of a call is checked before the debits of the method. So the report can list that an amount does not fit such a call, although the debit would refuse the same transaction. A result of a method comes after the debits. If it does not fit, the report names the line of the statement before the `return`.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
 * **Created contracts.** A contract that another one creates cannot read the block time or call others in its constructor ([example](tests/core/small/MakerOfClocked.hence)).
 * **Roots after an open call.** After a call that leaves methods open with `during`, a method cannot search for a root with a loop or ask a library ([example](tests/core/small/RootAfter.hence)). Compute such a value before the call.
-* **Constructors that search.** A constructor cannot contain a loop yet. So one that needs the root of its argument, for example, does not verify ([example](tests/core/small/RootOfArgument.hence)). Methods can do this.
+* **Constructors that search.** A constructor cannot search for a root yet, except for that of a constant. So one that needs the root of its argument is refused ([example](tests/core/small/RootOfArgument.hence)). Take the root as an argument as well and require that it is the right one: `require r^2 <= a && a < (r + 1)^2`. Methods can search.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded ([example](tests/core/small/SignV2.hence)).
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
-* **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
+* **Block times.** A contract that stores `now` plus a delay, or multiplies a time, can need `--clock N`. Its certificate then holds for block times below 2^N seconds. For a stored time a field of type `uint256` is enough.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
 * **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
 
@@ -110,12 +112,13 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
-| The same for Lender 52 and NestedOffer 42 | **Open**. `untrusted/core_suite.py --milestone reentrancy` passed at 9c3d93c8, but Lender was rejected at 7c5e8acd. After the repair in f264628b it passed as a whole three times | 05b4e01f, 58fd1ca17 and db163ef9 |
+| The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, in two parts | db163ef9 |
 | 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | db163ef9 |
-| Eleven of twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and ecefb085 |
+| All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
+| The second set: four of eight on the first run, all eight after two repairs of the reader | The same table, by the spec stream. Its commits are not in the common state yet | b1368184 and 4c671381 |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
-| Faulty variants of the exchange of 3pool, 44 rejected | `untrusted/core_suite.py --milestone slice` as a whole: one server, 20 threads, 2,839 s, verification with interpreted tactics | 4b3c8f70 |
+| Faulty variants of the exchange of 3pool, 44 rejected | **Open**. `untrusted/core_suite.py --milestone slice` passed as a whole at 4b3c8f70, but the hints and the engine changed since. The exchange itself verified at db163ef9 | |
 | The Uniswap market and its factory | **Open**, the run has no name yet. The complete test is missing | |
 | 3pool as a whole | **Open**, no proof yet | |
 | Gas of the market and of 3pool | **Open**, no final packages yet | |
