@@ -1469,6 +1469,8 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   let valid' ← g.withContext do mkAppM ``And.left #[← mkAppM ``And.right #[.fvar sol]]
   let some (g,news) ← invariants k g valid' (.fvar other) xs | return
   let some (g,olds) ← invariants k g valid s xs | return
+  -- each new value has the type of its table, also where the specification does not ask for it
+  let some g ← entries {k with first := false} g valid' | return
   let mut goal := g
   for ((new,old),i) in (news.zip olds).zip k.spec.invariants do
     let (some new,some old,.sum T _) := (new,old,i.rule) | continue

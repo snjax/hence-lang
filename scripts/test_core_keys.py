@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Records whose key is read from the storage: two packages that verify, and altered code that must not.
+"""Records whose key is read from the storage: packages that verify, and altered code that must not.
 
     python3 -B scripts/test_core_keys.py
 
 The sources are tests/core/small/Queue.hence and Leader.hence. The type of a stored key bounds it, and
 this makes its record a place of the layout. A word from a table without such a bound must not pass for a
 key, and neither may the number of another record.
+
+In tests/core/small/Extend.hence one value is asked for and another one can be too large for its type. The
+call has to revert exactly then.
 """
 from pathlib import Path
 import shutil
@@ -26,13 +29,16 @@ FAULTS = [
     ("a key from another counter", "Queue", "link()", "6001 54 6020 52", "6000 54 6020 52", BEHAVIOR, ""),
     # PUSH0 SLOAD DUP1 NOT DUP2 PUSH1 32 MSTORE: the key is the complement of the counter.
     ("a key that is computed wrongly", "Queue", "push(uint256)", "5f 54 80 19 81 6020 52", "5f 54 80 19 80 6020 52", BEHAVIOR, ""),
+    # TIMESTAMP NOT PUSH2 600 GT: the sum wraps around in one more second, or the call reverts in one more.
+    ("a sum that wraps around", "Extend", "bid(uint256)", "42 19 610258 11", "42 19 610257 11", BEHAVIOR, ""),
+    ("a revert that nobody states", "Extend", "bid(uint256)", "42 19 610258 11", "42 19 610259 11", BEHAVIOR, ""),
 ]
 
 
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="keys-") as tmp:
-        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader")}
+        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader", "Extend")}
         good = {name: Path(tmp) / name for name in sources}
         parallel([lambda name=name: accept(DRIVER, "build", sources[name], good[name], *FAST) for name in sources], 2)
         tasks = []
@@ -47,7 +53,7 @@ def main():
             tasks.append(lambda what=what, name=name, bad=bad, method=method, reasons=reasons, goal=goal: reject(
                 DRIVER, what, "verify", sources[name], bad, *FAST, reasons=reasons, methods=[method], goal=goal))
         parallel(tasks, 2)
-    print(f"keys: two packages verified, {len(FAULTS)} altered ones rejected")
+    print(f"keys: {len(sources)} packages verified, {len(FAULTS)} altered ones rejected")
 
 
 if __name__ == "__main__":
