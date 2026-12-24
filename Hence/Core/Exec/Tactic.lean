@@ -1463,6 +1463,13 @@ private def proved (type : Expr) : TacticM Expr := do
 
 private def isBlank (h : Expr) : MetaM Bool := return (← inferType h).isAppOf ``Spec.State.Blank
 
+/-- An invariant is one of the specification. -/
+private def member (k : Known) (i : Spec.Invariant) : TacticM Expr := do
+  let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Membership.mem
+    #[← mkAppM ``Core.Spec.invariants #[← k.source],toExpr i])
+  unless (← simpGoal goal.mvarId! true []).isNone do throwError "an invariant is not found"
+  instantiateMVars goal
+
 /-- What the invariants say about the state `s` at the touched places. The list
 has the fact `Total s T v` of every sum. -/
 def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
@@ -1478,11 +1485,7 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
         totals := totals ++ [some (.fvar h)]
       else totals := totals ++ [none]
       continue
-    let mem ← g.withContext do
-      let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Membership.mem
-        #[← mkAppM ``Core.Spec.invariants #[← k.source],toExpr i])
-      unless (← simpGoal goal.mvarId! true []).isNone do throwError "an invariant is not found"
-      instantiateMVars goal
+    let mem ← g.withContext <| member k i
     match i.rule with
     | .sum T e =>
       let (_,eval) ← evalIn g (toExpr e) s
@@ -1659,6 +1662,22 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
     let (h,g') ← note goal proof `moved
     let some g' ← simplify g' h [] #[.fvar out] | return
     goal := g'
+  -- a fraction that may not fall excludes some of the values
+  unless k.first do
+    for i in k.spec.invariants do
+      let .grows x y := i.rule | continue
+      let some proof ← observing? (do
+          let (_,n) ← evalIn goal (toExpr x) s
+          let (_,d) ← evalIn goal (toExpr y) s
+          let (_,n') ← evalIn goal (toExpr x) (.fvar other)
+          let (_,d') ← evalIn goal (toExpr y) (.fvar other)
+          goal.withContext do
+            let mem ← member k i
+            mkAppM ``Spec.solution_grows #[.fvar sol,← mkEqRefl (toExpr false),toExpr i,mem,← mkEqRefl (toExpr i.rule),n,d,n',d'])
+        | continue
+      let (h,g') ← note goal proof `ratio
+      let some g' ← simplify g' h [] #[.fvar out] | return
+      goal := g'
   for g in ← compute goal [] #[.fvar out] do for g in ← pieces g do arith g
 
 /-- The side conditions of `Spec.commit_reaches` and `Spec.solution_is`. -/
