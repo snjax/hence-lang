@@ -201,18 +201,23 @@ def product (e : Expr) : Bool :=
     | some (a,b) => a.hasFVar && b.hasFVar && !chosen a && !chosen b
     | none => false).isSome
 
-/-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. What
+/-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. An equation for the
+two words of a number (`wholes`) stands before the operations that use them. What
 the tests without a product need comes before everything else: they bound the inputs, and an operation
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
-  let mut defs : VarMap (Array FVarId × (Expr × Expr)) := {}
+  -- the variables behind a definition, those that it defines, and the fact
+  let mut defs : VarMap (Array FVarId × Array FVarId × (Expr × Expr)) := {}
   let chosen := definitions (hyps.map (·.1))
   for (v,i) in chosen do
-    if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v ((collectFVars {} t).fvarIds,hyps[i]!)
+    if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v ((collectFVars {} t).fvarIds,#[v],hyps[i]!)
+  for (i,words) in wholes (hyps.map (·.1)) do
+    if let some (_,t) := eq? hyps[i]!.1 then
+      for v in words do defs := defs.insert v ((collectFVars {} t).fvarIds,words,hyps[i]!)
   let rec visit (v : FVarId) (acc : VarSet × Array (Expr × Expr)) : VarSet × Array (Expr × Expr) := Id.run do
     if acc.1.contains v then return acc
-    let some (uses,d) := defs.get? v | return acc
-    let mut acc := (acc.1.insert v,acc.2)
+    let some (uses,own,d) := defs.get? v | return acc
+    let mut acc := (own.foldl (·.insert ·) acc.1,acc.2)
     for u in uses do acc := visit u acc
     return (acc.1,acc.2.push d)
   let mut acc := ({},#[])

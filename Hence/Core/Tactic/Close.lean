@@ -355,6 +355,29 @@ def wholeNumbers? (p pf : Expr) : M (Option (Expr × Expr × Expr)) := do
       return some (f,mkNatLE a b,mkAppN (mkConst rule) #[m,a,b,pos,f,pf])
   return none
 
+/-- An integer combination: atoms with their factors, and the constant. -/
+partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
+  if let some n := lit? e then return (acc.1,acc.2 + k*n)
+  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
+  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
+  if let some (a,b) := bin? e ``HMul.hMul then
+    if let some n := lit? a then return combination b (k*n) acc
+    if let some n := lit? b then return combination a (k*n) acc
+  match acc.1.findIdx? (·.1 == e) with
+  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
+  | none => return (acc.1.push (e,k),acc.2)
+
+/-- What an equation says about its unknowns with a factor that are 0 because more would be too much. The two words of
+a number below `2^256` are such a case, `a + b * 2^256 = t`: only the size of `t` shows that `b` is 0, and until then
+everything that is computed from the words has both in it. -/
+def vanishing (p : Expr) : M (Array (Expr × Expr)) := do
+  let some (a,b) := eq? p | return #[]
+  let mut out := #[]
+  for (v,k) in (combination b (-1) (combination a 1 (#[],0))).1 do
+    if v.isFVar && k.natAbs > 1 && !(← get).defs.contains v then
+      if let some (0,h) ← hi v then out := out.push (mkNatEq v (L 0),mkApp2 (mkConst ``Nat.eq_zero_of_le_zero) v h)
+  return out
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -424,6 +447,10 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       let old := seen
       modify fun s => {s.afterFact p (fun _ => old) with facts := s.facts.push (.fvar h)}
       record p (.fvar h)
+      let mut g := g
+      for (q,h) in ← vanishing p do
+        let some g' ← learn g q h | return none
+        g := g'
       return some g
 
 /-- Runs `k` without one fact. A fact must not be used to simplify itself to `True`. -/
@@ -436,18 +463,6 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   -- A choice of values that was found meanwhile satisfies all facts, and the next question may need it.
   set {s with failed := t.failed, models := if t.models.size > s.models.size then t.models else s.models}
   return a
-
-/-- An integer combination: atoms with their factors, and the constant. -/
-partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
-  if let some n := lit? e then return (acc.1,acc.2 + k*n)
-  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
-  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
-  if let some (a,b) := bin? e ``HMul.hMul then
-    if let some n := lit? a then return combination b (k*n) acc
-    if let some n := lit? b then return combination a (k*n) acc
-  match acc.1.findIdx? (·.1 == e) with
-  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
-  | none => return (acc.1.push (e,k),acc.2)
 
 /-- Whether `v` occurs in the value once the known definitions are written out. -/
 def circular (v value : Expr) : M Bool :=
@@ -471,6 +486,10 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
   let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
   let mut g := g
   for p in props do
+    -- the bounds may have come after the equation
+    for (q,h) in ← vanishing p do
+      let some g' ← learn g q h | return none
+      g := g'
     let some (a,b) := eq? p | continue
     if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
       (bin? b ``HSub.hSub).isNone then continue

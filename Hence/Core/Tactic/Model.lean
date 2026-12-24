@@ -78,6 +78,26 @@ def definitions (facts : Array Expr) : VarMap Nat := Id.run do
       given := if plain then given.insert v else given.erase v
   return out
 
+/-- A sum of variables with constant factors. -/
+private partial def sumOfWords (e : Expr) : Bool :=
+  if e.isFVar || (lit? e).isSome then true
+  else if let some (a,b) := bin? e ``HAdd.hAdd then sumOfWords a && sumOfWords b
+  else if let some (a,b) := bin? e ``HMul.hMul then (a.isFVar && (lit? b).isSome) || ((lit? a).isSome && b.isFVar)
+  else false
+
+/-- Equations `a + b * 2^256 = t` for the words of a number that the code computes as a whole, by their places and
+with these words. Neither word has an operation of its own, so such an equation defines both. -/
+def wholes (facts : Array Expr) : Array (Nat × Array FVarId) := Id.run do
+  let own := definitions facts
+  let mut out := #[]
+  for h : i in [0:facts.size] do
+    let some (a,t) := eq? facts[i] | continue
+    unless sumOfWords a do continue
+    let words := (collectFVars {} a).fvarIds
+    if words.size < 2 || words.any fun v => own.contains v || t.containsFVar v then continue
+    out := out.push (i,words)
+  return out
+
 /-- Subterms with a given head. -/
 partial def heads (test : Expr → Bool) (e : Expr) (acc : ExprSet := {}) : ExprSet := Id.run do
   if e.hasLooseBVars then return acc
