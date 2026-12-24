@@ -22,6 +22,8 @@ structure Known where
   atoms : Array Expr := #[]
   /-- Values that satisfied the facts of some goal on the path. A goal uses them only after a test. -/
   samples : Array (ExprMap Nat) := #[]
+  /-- A long search on this path has found no values that satisfy all facts. -/
+  barren : Bool := false
   deriving Inhabited
 
 initialize extension : EnvExtension Known ← registerEnvExtension (pure {}) (asyncMode := .local)

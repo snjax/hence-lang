@@ -25,8 +25,8 @@ CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part",
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"round"}
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
-PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-corpus", "spec-properties",
-        "spec-upgrades")
+PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-examples", "core-corpus",
+        "spec-properties", "spec-upgrades")
 
 
 # scripts/core.py and scripts/core_property.py start only with a compiled engine. Without the library of its tactics they
@@ -66,6 +66,7 @@ SUITES = {
         (*PY, "tests/core/order/test_order.py"),
         (*PY, "scripts/test_core_command.py"),
         (*PY, "scripts/test_core_trust.py"),
+        (*PY, "scripts/test_core_computed.py"),
         (*PY, "scripts/test_core_hidden.py"),
         (*PY, "scripts/test_core_clock.py"),
         (*PY, "scripts/test_core_lengths.py"),
@@ -79,7 +80,6 @@ SUITES = {
         (*PY, "scripts/test_core_keys.py"),
         (*PY, "scripts/test_core_short.py"),
         (*PY, "scripts/test_core_callees.py"),
-        (*PY, "scripts/test_core_examples.py"),
         (*PY, "scripts/test_core_shown.py"),
         (*PY, "scripts/test_core_placement.py"),
         (*PY, "tests/core/machine/test_model.py"),
@@ -95,6 +95,8 @@ SUITES = {
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
     ],
+    # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
+    "core-examples": [ENGINE, ANVIL, (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
     # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
     "core-corpus": [
         ENGINE,

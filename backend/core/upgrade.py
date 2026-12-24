@@ -57,6 +57,7 @@ def lower(version, was=None):
     program, _ = stock.lower(version["host"])
     gate = version["upgradeable"]
     if gate or version["upgrade"]:
+        program.others = ()     # the other version may lack the invariant, so every field has a slot
         for b in bodies(program):
             alone(b)
     if version["upgrade"]:

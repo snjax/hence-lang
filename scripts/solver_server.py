@@ -25,8 +25,9 @@ import solver_unknowns
 # so no query comes near the limit of the clock.
 FIRST, STEP, LAST, SEARCH, TOTAL = 60_000, 20_000, 400_000, 50_000, 2_000_000
 SECONDS, CLOCK = 60, 900
-# The same for cvc5, in its own units.
-WORK = 2_000_000
+# The same for cvc5, in its own units. With long coefficients it does no more than 30,000 of them in a second,
+# and the queries that only cvc5 decides take fewer than 20,000.
+WORK = 200_000
 
 
 class Query:
