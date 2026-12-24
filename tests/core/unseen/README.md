@@ -5,6 +5,7 @@ Specifications of common kinds of contracts. They were written on 24 December 20
 - `*.hence` are the contracts as they were first written.
 - `adapted/` has a copy of the four that the reader refused. Only two kinds of lines differ: those that it refused, and fields that got the type `uint256` because the build asked for a limit.
 - `second/` has eight more contracts, written when the engine already proved most of the first twelve. See [below](#second-set).
+- `third/` has eight contracts of kinds that need more of the language and of the prover. See [below](#third-set).
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. `StockPlusOne` and `ShareLessFee` come from the [vault of the rehearsal round](../round/Cellar/Cellar.hence). When a cause is repaired, copy the file to `tests/core/small`.
 - `earlier/` has `NextD`, an example of alpha.3 in the present notation. It divides by a value of five words, and the compiler refuses it. Four others verify by now and are in `examples/`.
 
@@ -69,3 +70,27 @@ What was repaired:
 - A relation with several fields needed a colon before the brace, which the guide did not say. Now it is written like a record.
 
 The engine itself was not changed between the two runs. The author knew the first set and had worked on the engine, so somebody from outside may meet more gaps of the language than this. `scripts/test_core_examples.py` plays the example calls of the reports on Anvil: all of them do what the source says, with the promised gas.
+
+## Third set
+
+Eight kinds that need more: contracts that create or call each other, hidden bids, a price over time, votes with delegates, payments to many people. They were written from the guide alone and committed before anything was run on them (af5b0583, 24 December 2026). They ran once, with 16 threads for four contracts at a time and a limit of 1500 s.
+
+**First run: two of eight verified.**
+
+| Contract | First run | Gas or cause |
+| --- | --- | --- |
+| AveragePrice | verified, 98 s | 106,052 and 432,773 |
+| OrderBook | verified, 122 s | 146,238 and 685,339 |
+| Safes | refused | The contract that it creates needs a package of its own. The guide did not say so. In two files, with `--callee`, it verifies |
+| SealedBids | refused after 54 s | The search finds no creation that succeeds: two lengths have to lie between an hour and 30 days. With `--example` it verifies |
+| Council | refused | `CreatedAtOnce`: a constructor cannot create a contract |
+| BasketSwap | refused | `ListBesideValue`: a fault of the compiler |
+| Governor | open, 69 s | `ChosenEntry` in `unlock` and `delegate`, `LaterEnd` in `vote`. The other methods verify |
+| BatchPayments | no answer | Eight payments, each of which can be left out, give 256 paths in one method. The time doubles with each payment: 48 s for four and 99 s for five, with 8 threads |
+
+For Governor and BatchPayments only the proof is missing. On Anvil, the example calls of `scripts/test_core_examples.py` do what the sources say, but there are none for `vote` and `execute` of Governor and for `payEther`, `credit` and `take` of BatchPayments.
+
+What the language could not say:
+
+- A batch whose length the caller chooses. BatchPayments has eight lines, and unused ones are zero.
+- A hash or a signature. SealedBids asks another contract for the hash, and its users have to trust that code.

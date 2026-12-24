@@ -27,9 +27,23 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 
 Six of the specifications were written [from the guide of alpha.3, without running Hence](../tests/auto), as a test of the engine before this one. All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
-Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify, four of them after a few lines were changed that the language refused.
+How far this carries to a contract that nobody tried before:
 
-Then eight more kinds of contracts were written from the guide alone. On the first run four of them verified. The reader refused the other four, each with the line and the reason. After two repairs of the reader all eight verify, and their sources did not change. Four more were written for shares, rewards and fees, where the engine had needed most repairs. Two of them verified on the first run, and after repairs all four do. For your own contract the first runs are the better guide: 3 of 12, 4 of 8 and 2 of 4. Their author also works on the engine, so you may meet more gaps than these runs did.
+| Contracts written from the guide alone | Verified on the first run | Verified now |
+| --- | ---: | ---: |
+| Twelve common kinds, such as a vault, a loan, an auction and a multi-signature wallet | 3 | 12 |
+| Eight more common kinds, such as a lottery, a timelock and a bonding curve | 4 | 8 |
+| Four for shares, rewards and fees, where the engine had needed most repairs | 2 | 4 |
+| Eight harder kinds, such as a governor, a council, an order book and payments to many people | 2 | 2 |
+
+All 32 were written [from the guide alone](../tests/core/unseen/README.md), before the engine was run on them. After the first run the failures of the first three sets were repaired in general, with small examples and not for these contracts. Four contracts of the first set also needed a few other lines, because the language refused the old ones. For the last set only the guide has changed so far. The six that failed there:
+
+* **Two need more from the user, and then verify.** For one the search finds no creation that succeeds, and the refusal asks for one with `--example`. The other creates a contract that has to stand in a file of its own. The refusal says only that its package is needed, and the guide did not mention the file. Now it does.
+* **One needs what the language does not have**: a constructor that creates a contract.
+* **One meets a fault of the compiler**: a record with a list of addresses beside a single address is refused ([example](../tests/core/unseen/causes/ListBesideValue.hence)).
+* **For two the proof is missing.** In the governor three methods stay open, for two reasons ([one](../tests/core/unseen/causes/ChosenEntry.hence), [two](../tests/core/unseen/causes/LaterEnd.hence)). The payments to eight people get no answer in 25 minutes.
+
+For your own contract the first runs are the better guide: 11 of 32. Their author also works on the engine, so you may meet more gaps than these runs did.
 
 ## What to expect
 
