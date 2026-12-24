@@ -34,7 +34,7 @@ How far this carries beyond them: the engine proved the runtime code of 104 of 1
 
 Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify, four of them after a few lines were changed that the language refused.
 
-Then eight more kinds of contracts were written from the guide alone. On the first run four of them verified. The reader refused the other four, each with the line and the reason. After two repairs of the reader all eight verify, and their sources did not change. For your own contract the first runs are the better guide: 3 of 12 and 4 of 8. Their author also works on the engine, so you may meet more gaps than these runs did.
+Then eight more kinds of contracts were written from the guide alone. On the first run four of them verified. The reader refused the other four, each with the line and the reason. After two repairs of the reader all eight verify, and their sources did not change. Four more were written for shares, rewards and fees, where the engine had needed most repairs. Two of them verified on the first run, and after repairs all four do. For your own contract the first runs are the better guide: 3 of 12, 4 of 8 and 2 of 4. Their author also works on the engine, so you may meet more gaps than these runs did.
 
 ## What you have to trust
 
@@ -115,7 +115,8 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, in two parts | db163ef9 |
 | 104 of 111 smaller specifications | `scripts/core_corpus.py --seconds 120` | e76b47e2 |
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
-| The second set: four of eight on the first run, all eight after two repairs of the reader | The same table, by the spec stream. Its commits are not in the common state yet | b1368184 and 4c671381 |
+| The second set: four of eight on the first run, all eight after two repairs of the reader | The same page, by the spec stream | b1368184 and 4c671381 |
+| Four more: two of four on the first run, all four after repairs | The same page, by the vault stream | 88ba5a00 and 5e17d070 |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
 | Faulty variants of the exchange of 3pool, 44 rejected | **Open**. `untrusted/core_suite.py --milestone slice` passed as a whole at 4b3c8f70, but the hints and the engine changed since. The exchange itself verified at db163ef9 | |
