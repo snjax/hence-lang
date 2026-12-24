@@ -13,6 +13,8 @@ StockPlusOne.hence and ShareLessFee.hence divide by numbers of two words that co
 In WideRoot.hence the root of a product of two words starts at a number that can be 2^256.
 In NextY.hence the divisor is a sum of two words less a word. PoolExit.hence needs no division: the code compares two
 fractions, and the call fails where the fraction of an invariant would fall.
+In Band.hence only a band of the width of the divisor fixes the quotient.
+LeastField.hence and GreatestField.hence store the least and the greatest value that the invariants allow.
 SharePaid.hence divides a sum of 257 bits times a weight by an unknown number. The quotient can need two words.
 """
 from pathlib import Path
@@ -51,9 +53,13 @@ FAULTS = [
     # ADD SWAP5 SUB SWAP1 DUP5 LT ADD: the carry of the sum in the divisor.
     ("a carry of the divisor the wrong way round", "NextY", "nextY(uint256,uint256,uint256,uint256)", "01940390841001", "01940390841101"),
     # MUL SWAP1 SWAP4 MUL LT PUSH1 JUMPI compares the two fractions by their products.
+    ("rounded up although the division is exact", "Band", "grow(uint256)", "611387046001019111", "611388046001019111"),
     ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "029093021060cc57", "029093021160cc57"),
     # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
     ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
+    # PUSH1 1 ADD PUSH1 1 SSTORE and PUSH1 3 MUL: the stored values still satisfy every invariant.
+    ("a value above the least one", "LeastField", "put(uint256)", "600101600155", "600201600155"),
+    ("a value below the greatest one", "GreatestField", "put(uint256)", "600302600155", "600202600155"),
     # The borrow of the last difference decides whether a quotient of two words is accepted.
     ("a borrow the wrong way round", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "5f5211918216", "5f5210918216"),
 ]

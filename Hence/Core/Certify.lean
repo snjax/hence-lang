@@ -460,7 +460,7 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     | some t => match t with
       | `(callsFrom| showing $text:str) => pure (P.recalled text.getString holds)
       | _ => throwUnsupportedSyntax
-    | none => return (← P.trials (← starts)).1.map (·.filter holds)
+    | none => return (← P.searched (← starts)).1.map (·.filter holds)
   let shown ← match says,args with
     | ``VerifiedSuccession,#[_,_,_,_,_,_,_,_,c,d] => do
       let (some C,some (x,who)) := (pair,← renewal (root ++ `renewed)) | pure []

@@ -1,0 +1,88 @@
+// Two people exchange baskets of up to three tokens each. The first one leaves a basket here and says what it is
+// for. The second one brings that and takes the basket, or the first one gets it back.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract BasketSwap {
+  endpoint Asset using ERC20
+  enum Item { a, b, c }
+  enum Status { none, open, done, cancelled }
+
+  entity Deal(id: UInt) {
+    maker: address
+    // Zero stands for everybody.
+    taker: address
+    until: uint256
+    given: Asset[Item]
+    giving: UInt[Item]
+    wanted: Asset[Item]
+    wanting: UInt[Item]
+    status: Status
+  }
+  state count: uint256
+  state live: uint256
+  invariant live <= count
+
+  event Offered(UInt, address, address)
+  event Accepted(UInt, address)
+  event Cancelled(UInt)
+
+  external offer(taker: address, length: UInt, given: Asset[Item], giving: UInt[Item], wanted: Asset[Item], wanting: UInt[Item]) {
+    require caller != taker
+    require 0 < length && length <= 365 * 86400
+    require sum k in Item { giving[k] } > 0 else "an empty basket"
+    let id = count + 1
+    let d = Deal(id)
+    count = id
+    live += 1
+    d.maker = caller
+    d.taker = taker
+    d.until = now + length
+    d.given = given
+    d.giving = giving
+    d.wanted = wanted
+    d.wanting = wanting
+    d.status = open
+    each k in Item {
+      if giving[k] > 0 { receive giving[k] of given[k] }
+    }
+    emit Offered(id, caller, taker)
+    return id
+  }
+
+  external accept(d: Deal) {
+    require d.status == open else "not open"
+    require now <= d.until else "too late"
+    require d.taker == zero || d.taker == caller else "not for you"
+    d.status = done
+    live -= 1
+    each k in Item {
+      if d.wanting[k] > 0 { receive d.wanting[k] of d.wanted[k] }
+    }
+    each k in Item {
+      if d.wanting[k] > 0 { pay d.wanting[k] of d.wanted[k] to d.maker }
+      if d.giving[k] > 0 { pay d.giving[k] of d.given[k] }
+    }
+    emit Accepted(d, caller)
+  }
+
+  // The maker can take the basket back at any time as long as nobody accepted.
+  external cancel(d: Deal) {
+    require d.status == open else "not open"
+    require caller == d.maker else "not your deal"
+    d.status = cancelled
+    live -= 1
+    each k in Item {
+      if d.giving[k] > 0 { pay d.giving[k] of d.given[k] }
+    }
+    emit Cancelled(d)
+  }
+
+  abi {
+    view count, live
+    view makerOf = Deal.maker, takerOf = Deal.taker, openUntil = Deal.until, statusOf = Deal.status
+    view givingOf = Deal.giving, wantingOf = Deal.wanting
+  }
+}

@@ -1,0 +1,28 @@
+// VERIFIED
+// The limits of `x` and `s` do not mention the unknown `y`, so the conditions of the call have to keep them. Without
+// `dx <= cap - x && m <= cap - s` the compiler refuses the source, see scripts/test_core_kept.py.
+contract Join {
+  state x, y, s: UInt
+  const cap = 2^60 - 1
+  constructor() { x = 100 y = 150 s = 100 }
+  invariant 0 < x
+  invariant 0 < y
+  invariant 0 < s
+  invariant x <= cap
+  invariant y <= cap
+  invariant s <= cap
+
+  invariant nondecreasing(x * y / s^2)
+
+  external mint(dx: UInt, m: UInt)
+    where dx * s <= x * m && dx <= cap - x && m <= cap - s
+  {
+    x += dx
+    s += m
+    y = min ?
+  }
+
+  external view reserveX() = x
+  external view reserveY() = y
+  external view totalShares() = s
+}

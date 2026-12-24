@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial, reduce
 import json
 
-from . import computed, excess, ir, texts
+from . import computed, excess, ir, kept, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
 from .meet import needs_note
@@ -247,11 +247,13 @@ class Stock:
             raise IRError("expected hence-core-spec/1")
         self.spec = spec
         self.tables = {t["name"]: t for t in spec["tables"]}
+        self.homes = self.families(spec["tables"])
         self.gone = gone or {}      # fields without a slot, see computed.py
         self.errors = {e["name"]: e for e in spec["errors"]}
         self.events = {e["name"]: e for e in spec["events"]}
         self.count, self.versions = 0, 0
         self.notes = []             # what a certificate still has to prove
+        self.duties = []            # invariants that a method with an unknown must keep, see kept.py
         self.large, self.probe = [], probe      # values that may need more than a word. A probe logs them
         self.solvers, self.functions, self.asked = {}, {}, {}
         self.guess = lambda: None   # a likely start for the solver of the current choice
@@ -320,7 +322,17 @@ class Stock:
         return MAX if b is None else b
 
     def place(self, table):
-        return {"family": self.tables[table]["group"], "field": table}
+        return {"family": self.homes[table], "field": table}
+
+    @staticmethod
+    def families(tables):
+        """The family of every table. The fields of a record that have the same keys are one family. A list in a record has
+        one key more than a value beside it, so it cannot be among the fields at the entry of the record."""
+        homes, names = {}, {}
+        for t in tables:
+            home = t["group"], tuple(map(Stock.key_type, t["keys"]))
+            homes[t["name"]] = names.setdefault(home, t["name"] if any(g == t["group"] for g, _ in names) else t["group"])
+        return homes
 
     def load(self, p, t):
         table, keys, version = t.args
@@ -514,6 +526,9 @@ class Stock:
 
     # Invariants as facts about the state before the method
     def facts(self, p, st):
+        if self.payable:
+            # The balance at entry includes the payment.
+            p.assume(compare("le", term("ctx", "value", MAX), term("ctx", "balance", MAX)))
         if self.first:
             return
         for i in self.spec["invariants"]:
@@ -1296,7 +1311,7 @@ class Stock:
         groups = {}
         for t in spec["tables"]:
             if t["name"] not in self.gone:
-                groups.setdefault(t["group"], []).append(t)
+                groups.setdefault(self.homes[t["name"]], []).append(t)
         for name, ts in groups.items():
             fields = tuple((t["name"], (bound_of(t["value"]) or MAX).bit_length()) for t in ts)
             out.families[name] = ir.Family(name, tuple(self.key_type(k) for k in ts[0]["keys"]), fields)
@@ -1341,6 +1356,7 @@ def lower(spec, gone=None):
         if found:
             table, line = probe.large[found[0]]
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
+    kept.check(s, program)
     program.others = tuple(partial(lower, source, gone | {t: sums}) for t, *sums in computed.candidates(spec, gone))
     program.notes = s.notes
     return program, s.notes

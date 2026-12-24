@@ -78,6 +78,26 @@ def definitions (facts : Array Expr) : VarMap Nat := Id.run do
       given := if plain then given.insert v else given.erase v
   return out
 
+/-- A sum of variables with constant factors. -/
+private partial def sumOfWords (e : Expr) : Bool :=
+  if e.isFVar || (lit? e).isSome then true
+  else if let some (a,b) := bin? e ``HAdd.hAdd then sumOfWords a && sumOfWords b
+  else if let some (a,b) := bin? e ``HMul.hMul then (a.isFVar && (lit? b).isSome) || ((lit? a).isSome && b.isFVar)
+  else false
+
+/-- Equations `a + b * 2^256 = t` for the words of a number that the code computes as a whole, by their places and
+with these words. Neither word has an operation of its own, so such an equation defines both. -/
+def wholes (facts : Array Expr) : Array (Nat × Array FVarId) := Id.run do
+  let own := definitions facts
+  let mut out := #[]
+  for h : i in [0:facts.size] do
+    let some (a,t) := eq? facts[i] | continue
+    unless sumOfWords a do continue
+    let words := (collectFVars {} a).fvarIds
+    if words.size < 2 || words.any fun v => own.contains v || t.containsFVar v then continue
+    out := out.push (i,words)
+  return out
+
 /-- Subterms with a given head. -/
 partial def heads (test : Expr → Bool) (e : Expr) (acc : ExprSet := {}) : ExprSet := Id.run do
   if e.hasLooseBVars then return acc
@@ -392,6 +412,13 @@ def Problem.regroup (p : Problem) : Problem := Id.run do
     let ks := (Array.range p.order.size).filter (label[·]! == l)
     unless ks.isEmpty do groups := groups.push ks
   return {p with groups := groups.qsort fun a b => a.size > b.size || a.size = b.size && a[0]! < b[0]!}
+
+/-- The groups after a new condition on these unknowns, which can only join some of them. -/
+def Problem.joined (p : Problem) (uses : Array Nat) : Problem := Id.run do
+  let (old,rest) := p.groups.partition fun g => g.any fun k => uses.contains p.order[k]!
+  if old.size ≤ 1 then return p
+  let new := old.flatten.qsort (· < ·)
+  return {p with groups := (rest.push new).qsort fun a b => a.size > b.size || a.size = b.size && a[0]! < b[0]!}
 
 private def next (g : Nat) : Nat := (g*6364136223846793005+1442695040888963407) % 2^64
 
@@ -959,7 +986,7 @@ def Problem.add (p : Problem) (c : Code Bool) : Problem := Id.run do
   if p.order.isEmpty then return p
   let mut last := 0
   for k in [0:p.order.size] do if c.uses.contains p.order[k]! then last := k
-  return ({p with tests := p.tests.modify last (#[c] ++ ·), peaks := {}} : Problem).regroup
+  return ({p with tests := p.tests.modify last (#[c] ++ ·), peaks := {}} : Problem).joined c.uses
 
 /-- Other values for the last unknown of the condition, if a choice does not satisfy it. -/
 def Problem.repair (p : Problem) (c : Code Bool) (ρ : Env) (tries : Nat := 9) : Option Env := Id.run do

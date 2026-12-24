@@ -26,11 +26,21 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   if lit? a == some 0 then return
   let old := (← get).above.getD a #[]
   if old.any (·.1 == b) then return
+  -- A number that is no better than the bound so far changes nothing. While the table is built again, the bounds
+  -- are kept, and one that is asked for too early would stay.
+  let asks := (← get).gathering && !(← get).keep
+  let upper : Bool ← match lit? b with
+    | some B => if asks then pure !(← hi a).any (·.1 ≤ B) else pure true
+    | none => pure true
+  let lower : Bool ← match lit? a with
+    | some A => if asks then pure ((← lo b).1 < A) else pure true
+    | none => pure true
   modify fun s => {s with
     above := s.above.insert a (old.push (b,pf))
     below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
     hi := if s.keep then s.hi else {}
-    lo := if s.keep then s.lo else {}}
+    lo := if s.keep then s.lo else {}
+    touched := s.touched ++ (if upper then #[(true,a)] else #[]) ++ (if lower then #[(false,b)] else #[])}
   orderParts a b pf depth
 
 /-- What `a ≤ b` says about the parts of both sides, with the bounds known so far. -/
@@ -97,7 +107,7 @@ def define (a b pf : Expr) : M Unit := do
     if opaque? v && !(← get).defs.contains v then
       unless reaches (← get).defs v t 40 do
         let pf ← if flip then mkEqSymm pf else pure pf
-        modify fun s => {s with defs := s.defs.insert v (t,pf)}
+        modify fun s => {s with defs := s.defs.insert v (t,pf), touched := (s.touched.push (true,v)).push (false,v)}
         return
 where
   reaches (defs : ExprMap (Expr × Expr)) (v t : Expr) : Nat → Bool
@@ -108,8 +118,10 @@ where
 /-- Records a normalized fact. -/
 def record (p pf : Expr) : M Unit := do
   match p.not? with
-  | some q => modify fun s => {s with truths := s.truths.insert q (false,pf)}
-  | none => modify fun s => {s with truths := s.truths.insert p (true,pf)}
+  | some q =>
+    let sides := match eq? q with | some (a,b) => #[q,a,b] | none => #[q]
+    modify fun s => {s with truths := s.truths.insert q (false,pf), touched := s.touched ++ sides.map ((true,·)) ++ sides.map ((false,·))}
+  | none => modify fun s => {s with truths := s.truths.insert p (true,pf), touched := s.touched.push (true,p)}
   if let some (a,b) := rel? p ``LE.le then order a b pf
   if let some (a,b) := rel? p ``LT.lt then
     if let some n := lit? b then
@@ -179,6 +191,27 @@ def falsifiedReason : String := "false for some values"
 
 private theorem lt_offset {a b c : Nat} (h : a+1 = c) : (a < b) = (c ≤ b) := h ▸ rfl
 
+private theorem less_more {a c k l m : Nat} (h : Nat.beq (l+m) k = true) : a+k-(c+l) = a+m-c := by
+  have := Nat.eq_of_beq_eq_true h; omega
+private theorem less_fewer {a c k l m : Nat} (h : Nat.beq (k+m) l = true) : a+k-(c+l) = a-(c+m) := by
+  have := Nat.eq_of_beq_eq_true h; omega
+private theorem less_same (a c k : Nat) : a+k-(c+k) = a-c := Nat.add_sub_add_right a k c
+
+/-- Takes the same constant from both sides of a difference. The simplifier has the same rule, but leaves the
+difference of the constants to the kernel, which counts to them. -/
+private def offsets (e : Expr) : Option Simp.Result := do
+  let (x,y) ← bin? e ``HSub.hSub
+  let (a,k') ← bin? x ``HAdd.hAdd
+  let (c,l') ← bin? y ``HAdd.hAdd
+  let (k,l) := (← lit? k',← lit? l')
+  let yes := mkApp2 (.const ``Eq.refl [1]) (.const ``Bool []) (.const ``Bool.true [])
+  if k = l then return {expr := mkNatSub a c, proof? := mkApp3 (.const ``less_same []) a c k'}
+  if l < k then
+    let m := mkNatLit (k-l)
+    return {expr := mkNatSub (mkNatAdd a m) c, proof? := mkAppN (.const ``less_more []) #[a,c,k',l',m,yes]}
+  let m := mkNatLit (l-k)
+  return {expr := mkNatSub a (mkNatAdd c m), proof? := mkAppN (.const ``less_fewer []) #[a,c,k',l',m,yes]}
+
 /-- Takes the same constant from both sides of an inequality. The rules for `n+1` would take it away
 one by one, and for an offset such as the seconds of a day they do not come to an end. -/
 private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
@@ -231,6 +264,7 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
       base.pre e
     post := fun e => do
       if let some r ← cancelled e then return .visit r
+      if let some r := offsets e then return .visit r
       if let some r ← step e ref then return .visit r
       if let some r ← exactQuotient e ref then return .visit r
       match ← base.post e with
@@ -440,6 +474,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       let old := seen
       modify fun s => {s.afterFact p (fun _ => old) with facts := s.facts.push (.fvar h)}
       record p (.fvar h)
+      reread
       return some g
 
 /-- Runs `k` without one fact. A fact must not be used to simplify itself to `True`. -/
@@ -469,6 +504,23 @@ partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) 
 def circular (v value : Expr) : M Bool :=
   return ((← normalize value).expr.find? (· == v)).isSome
 
+/-- Finds an unknown in the linear equation `h`, the terms and the number of which add up to zero, that is
+too large a part of its side unless it is zero. The outer result says whether there is one. -/
+def absent (g : MVarId) (h : Expr) (terms : Array (Expr × Int)) (c : Int) :
+    M (Option (Option MVarId)) := g.withContext do
+  for (v,k) in terms do
+    unless k.natAbs > 2^64 && opaque? v do continue
+    if (← get).defs.contains v then continue
+    -- the other side, without what is subtracted there
+    let mut other := L (if decide (0 < k) == decide (0 < c) then 0 else c.natAbs)
+    for (e,n) in terms do
+      if e != v && decide (0 < k) != decide (0 < n) then
+        other := mkNatAdd other (if n.natAbs = 1 then e else mkNatMul (L n.natAbs) e)
+    let some small ← quickLe other (L (k.natAbs-1)) | continue
+    let some h ← omega? [h,small] (mkNatEq v (L 0)) | continue
+    return some (← learn g (mkNatEq v (L 0)) h)
+  return none
+
 /-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
 a product or a quotient. Linear uses need no such help. -/
 def express (g : MVarId) : M (Option MVarId) := g.withContext do
@@ -486,12 +538,18 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       if (← whnfR (← inferType e)).isConstOf ``Nat then products := products.push e
   let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
   let mut g := g
-  for p in props do
+  for (h,p) in facts.zip props do
     let some (a,b) := eq? p | continue
     if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
       (bin? b ``HSub.hSub).isNone then continue
     let (terms,c) := combination b (-1) (combination a 1 (#[],0))
     let terms := terms.filter (·.2 != 0)
+    -- An unknown that counts for more than the other side of the equation can be is zero: the high word of a
+    -- number that fits into one.
+    if let some g' ← absent g h terms c then
+      let some g' := g' | return none
+      g := g'
+      continue
     let free := terms.filter fun (v,k) => k.natAbs = 1 && opaque? v &&
       products.any (fun e => e != v && (e.find? (· == v)).isSome) && !terms.any fun (e,_) => e != v && (e.find? (· == v)).isSome
     let free := free.filter fun (v,_) => age v > 0
@@ -587,7 +645,7 @@ def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   for f in (← get).facts do
     let p ← inferType f
     if (condition? p).isSome || p.isAppOfArity ``Or 2 || about p then
-      let r ← g.withContext <| withoutFact f <| normalize p
+      let r ← g.withContext <| Verify.stageOf (return m!"refresh {← Verify.brief p}") <| withoutFact f <| normalize p
       if r.expr != p then
         modify fun s => {s with facts := s.facts.filter (· != f)}
         let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
@@ -603,8 +661,13 @@ structure Open where
 
 /-- Closes a goal without case distinctions on its shape. The goal is a fact by contradiction. -/
 def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
-  let facts ← useful
+  let mut facts ← useful
   let some p ← omega? facts.toList (mkConst ``False) | do
+    if let some same ← alike facts then
+      if let some p ← omega? same.toList (mkConst ``False) then
+        g.assign (← mkFalseElim (← g.getType) p)
+        return true
+      facts := same
     if level = 0 then return false
     for l in [1:level+1] do
       let more ← consequences l
@@ -918,9 +981,10 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
   if splits > 0 || 0 < (← get).decisions then
-    if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
+    if let some p ← Verify.stage "nearest" (match condition? t with | some p => pure (some p) | none => nearest t) then
+      if Verify.hence.core.steps.get (← getOptions) then Verify.say m!"  cases of {← Verify.brief p}"
       if 0 < (← get).decisions then
-        if let some (q,h) ← decided? p then
+        if let some (q,h) ← Verify.stage "decided" <| decided? p then
           modify fun s => {s with decisions := s.decisions-1}
           let some g ← learn g q h | return none
           let some g ← refresh g | return none
@@ -968,6 +1032,19 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if (← quickLe a b).isNone then
       modify fun s => {s with normal := {}, fruitless := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
       order a b p
+  -- The facts that fix a quotient are products with its divisor. Only an inequality can be multiplied by it, and the
+  -- negation of an equation is none.
+  if let some (a,b) := eq? t then
+    if (t.find? fun e => (bin? e ``HDiv.hDiv).any (lit? ·.2 |>.isNone)).isSome then
+      let ok ← Verify.stage "two inequalities" <| quickly do
+        let below ← mkFreshExprSyntheticOpaqueMVar (mkNatLE a b)
+        let above ← mkFreshExprSyntheticOpaqueMVar (mkNatLE b a)
+        g.assign (mkAppN (mkConst ``Nat.le_antisymm) #[a,b,below,above])
+        let s ← get
+        unless (← solve below.mvarId! 0).isNone do return false
+        set s
+        return (← solve above.mvarId! 0).isNone
+      if ok then return none
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
     if ← Verify.stageOf (pure m!"products {level}, {focus}") <| quickly (contradictionOf g level focus) then return none
