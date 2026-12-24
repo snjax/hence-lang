@@ -335,6 +335,26 @@ theorem _root_.Hence.Core.Exec.joined_not {a b c : Nat} (is : a = b) (no : ¬ a 
 
 theorem flag_one {x : Nat} (small : x < 2) (h : ¬ x = 0) : x = 1 := by omega
 
+/-! The code selects between `u` and `v` with the word `flag * (u ^^^ v) % 2^256 ^^^ v`. Once the flag is known the
+remainder says nothing and one of the two is left. -/
+
+theorem select_small {a b : Nat} (ha : a < 115792089237316195423570985008687907853269984665640564039457584007913129639936)
+    (hb : b < 115792089237316195423570985008687907853269984665640564039457584007913129639936) :
+    a ^^^ b < 115792089237316195423570985008687907853269984665640564039457584007913129639936 :=
+  Nat.xor_lt_two_pow (n := 256) ha hb
+theorem select_word {a b : Nat} (ha : a < 115792089237316195423570985008687907853269984665640564039457584007913129639936)
+    (hb : b < 115792089237316195423570985008687907853269984665640564039457584007913129639936) :
+    (a ^^^ b) % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = a ^^^ b :=
+  Nat.mod_eq_of_lt (select_small ha hb)
+theorem select_trimmed (n : Nat) {x : Nat} (h : x < 115792089237316195423570985008687907853269984665640564039457584007913129639936) :
+    Piece.trimmed n x < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := Piece.trimmed_lt n h
+theorem select_same (a b : Nat) : (a = b ^^^ a) = (b = 0) := by
+  refine propext ⟨fun h => ?_,fun h => by rw [h,Nat.zero_xor]⟩
+  have e : a ^^^ a = b ^^^ a ^^^ a := congrArg (· ^^^ a) h
+  rw [Nat.xor_assoc,Nat.xor_self,Nat.xor_zero] at e
+  exact e.symm
+theorem select_same' (a b : Nat) : (a = a ^^^ b) = (b = 0) := by rw [Nat.xor_comm a b]; exact select_same a b
+
 /-- A condition selects one of two texts. -/
 @[core_flow] theorem text_ite (q : Prop) [Decidable q] (a b : Nat) :
     Abi.text (Abi.unpack (if q then a else b)) = if q then Abi.text (Abi.unpack a) else Abi.text (Abi.unpack b) := by

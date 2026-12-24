@@ -20,12 +20,13 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "untrusted")]
 from backend.core import chain
+from backend.core.evm import keccak
 from core_mutants import encoded
 from core_small import MARKS, build
 
 SOURCES = [ROOT / f"{x}.hence" for x in (
     "tests/core/small/NestedOffer", "tests/core/small/Season", "tests/core/small/Shapes", "tests/core/small/Pause",
-    "tests/core/small/DeskVisits", "tests/core/small/NotSelf", "tests/core/small/Asker", "examples/core/CurveLP", "examples/core/Lender", "tests/core/small/Titles", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
+    "tests/core/small/DeskVisits", "tests/core/small/NotSelf", "tests/core/small/Asker", "tests/core/small/Opening", "examples/core/CurveLP", "examples/core/Lender", "tests/core/small/Titles", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
 # Where Lean puts the contract. Here the sender and its nonce decide about that.
 PLACE = 0xc0de00000000000000000001
 MOST = 2**24
@@ -40,18 +41,25 @@ def push(data):
     return bytes([0x5f + len(data)]) + data
 
 
-def partner(answer, back):
-    """The code of a called contract. `back` is the input of its call back and the ether that it adds, or None."""
-    # The word goes to memory four times: DUP1, PUSH offset, MSTORE.
-    reply = push(words([answer])) + b"\x80\x5f\x52\x80\x60\x20\x52\x80\x60\x40\x52\x60\x60\x52\x60\x80\x5f\xf3"
+def partner(answer, back, replies=()):
+    """The code of a called contract. `back` is the input of its call back and the ether that it adds, or None.
+    `replies` are selectors with an answer of their own."""
+    def reply(start):
+        code = push(words([answer]))
+        for selector, word in replies:
+            # Compares the selector. If it is this one, its word takes the place of the other one.
+            there = push((start + len(code) + 49).to_bytes(2, "big"))
+            code += b"\x5f\x35\x60\xe0\x1c" + push(selector) + b"\x18" + there + b"\x57\x50" + push(words([word])) + b"\x5b"
+        # The word goes to memory four times: DUP1, PUSH offset, MSTORE.
+        return code + b"\x80\x5f\x52\x80\x60\x20\x52\x80\x60\x40\x52\x60\x60\x52\x60\x80\x5f\xf3"
     if back is None:
-        return reply
+        return reply(0)
     data, more = back
     store = b"".join(push(data[i:i + 32].ljust(32, b"\0")) + push(i.to_bytes(2, "big")) + b"\x52" for i in range(0, len(data), 32))
     pays = b"\x5f" if more is None else push(bytes([more])) + b"\x34\x01"
     ask = b"\x60\x01\x5f\x5d" + store + b"\x5f\x5f" + push(len(data).to_bytes(2, "big")) + b"\x5f" + pays + b"\x33\x5a\xf1"
     there = push((len(ask) + 13).to_bytes(2, "big"))
-    return b"\x5f\x5c" + there + b"\x57" + ask + there + b"\x57\x5f\x5f\xfd\x5b" + reply
+    return b"\x5f\x5c" + there + b"\x57" + ask + there + b"\x57\x5f\x5f\xfd\x5b" + reply(len(ask) + 14)
 
 
 def calldata(data):
@@ -131,7 +139,9 @@ def replay(node, report, creation, second=None):
                     install(call["arguments"], second[0])
                 if call["others"]:
                     back, answer = call["others"]["callsBack"], call["others"]["answer"]
-                    code = partner(me if answer == PLACE else answer, back and (inputs(back, back["method"], me, methods), back["pays"]))
+                    mine = lambda n: me if n == PLACE else n
+                    code = partner(mine(answer), back and (inputs(back, back["method"], me, methods), back["pays"]),
+                                   [(keccak(r["method"].encode())[:4], mine(r["answer"])) for r in call["others"]["replies"]])
                     others = call["others"]["at"]
                     install(others, code)
                 bound = 21000 + calldata(data) + (upgrade["gas"] if moves else methods[name]["gas"])
@@ -143,14 +153,14 @@ def replay(node, report, creation, second=None):
                 most = bound + client.foreign(receipt)
                 if int(receipt["gasUsed"], 16) > max(most, floor(data)):
                     wrong.append(f"{goal}: {name} uses {int(receipt['gasUsed'], 16)}, but {most} was promised")
-                node.rpc("evm_revert", before)
+                node.revert(before)
                 if client.send(call["sender"], me, data, call["value"], call["time"], max(floor(data), most)) is None:
                     wrong.append(f"{goal}: {name} fails with the promised gas {most}")
                     break
                 install(others, b"")
                 if moves:
                     methods = second[1]
-        node.rpc("evm_revert", start)
+        node.revert(start)
     return ran, wrong
 
 

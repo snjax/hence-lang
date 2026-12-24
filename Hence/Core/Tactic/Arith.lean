@@ -93,6 +93,43 @@ private def leave (tag : Expr) (d outer : Nat) : M Bool := do
   set {s with active := s.active.erase tag, back := if done then outer else min outer s.back}
   return done
 
+/-- Whether a part of a term is a share `x*y/z` with an unknown `z`. How large it is depends on `x ≤ z`. -/
+private def hasShare (e : Expr) : Bool :=
+  (e.find? fun x => match bin? x ``HDiv.hDiv with
+    | some (a,b) => (bin? a ``HMul.hMul).isSome && (lit? b).isNone
+    | none => false).isSome
+
+/-- What a comparison says for the table of bounds: `x ≤ y` with a proof. -/
+private def comparisons (p h : Expr) : Array (Expr × Expr × Expr) :=
+  let less (x y h : Expr) := #[(x,y,C ``Nat.le_of_lt #[x,y,h]),(mkNatAdd x (L 1),y,h)]
+  match rel? p ``LT.lt, rel? p ``LE.le, eq? p, p.not? with
+  | some (x,y),_,_,_ => less x y h
+  | _,some (x,y),_,_ => #[(x,y,h)]
+  | _,_,some (x,y),_ => #[(x,y,C ``Nat.le_of_eq #[x,y,h]),(y,x,C ``Nat.le_of_eq #[y,x,mkAppN (mkConst ``Eq.symm [1]) #[mkConst ``Nat,x,y,h]])]
+  | _,_,_,some q => match rel? q ``LT.lt, rel? q ``LE.le with
+    | some (x,y),_ => #[(y,x,C ``Nat.le_of_not_lt #[x,y,h])]
+    | _,some (x,y) => less y x (C ``Nat.lt_of_not_le #[x,y,h])
+    | _,_ => #[]
+  | _,_,_,_ => #[]
+
+/-- Runs `k` with one more comparison in the table. The bounds of terms that contain a side of it are
+computed again, and none of the new ones stays. The proof becomes a function of the comparison. -/
+private def under (p : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × Expr)) :=
+  withLocalDeclD `h p fun h => do
+    let s ← get
+    let new := comparisons p h
+    let sides := new.map (·.1) ++ new.map (·.2.1)
+    let free (e : Expr) := (e.find? fun x => !x.isLit && (lit? x).isNone && sides.contains x).isNone
+    let push (m : ExprMap (Array (Expr × Expr))) (e t pf : Expr) := m.insert e ((m.getD e #[]).push (t,pf))
+    set {s with
+      hi := s.hi.filter fun e _ => free e
+      lo := s.lo.filter fun e _ => free e
+      above := new.foldl (fun m (x,y,pf) => push m x y pf) s.above
+      below := new.foldl (fun m (x,y,pf) => push m y x pf) s.below}
+    let r ← k
+    modify ({· with hi := s.hi, lo := s.lo, above := s.above, below := s.below})
+    r.mapM fun (n,pf) => return (n,← mkLambdaFVars #[h] pf)
+
 mutual
 /-- Least known literal `n` with a proof of `e ≤ n`. -/
 partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
@@ -183,6 +220,14 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
   | .app (.app (.const ``EVM.flag _) p) d => return some (1,mkApp2 (mkConst ``hi_flag) p d)
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
     unless t.isConstOf ``Nat do return none
+    if hasShare a || hasShare b then
+      -- The case says how far a share has come.
+      let not := mkNot c
+      let some (A,p) ← under c (hi a) | return none
+      let some (B,q) ← under not (hi b) | return none
+      let m := max A B
+      let weaken (p x : Expr) (X : Nat) (h : Expr) := Expr.lam `h p (C ``hi_weaken #[x,L X,L m,.app h (.bvar 0),yes]) .default
+      return some (m,C ``hi_cases #[a,b,L m,c,d,weaken c a A p,weaken not b B q])
     let (some (A,p),some (B,q)) ← two a b | return none
     let m := max A B
     return some (m,C ``hi_ite #[a,b,L m,c,d,C ``hi_weaken #[a,L A,L m,p,yes],C ``hi_weaken #[b,L B,L m,q,yes]])

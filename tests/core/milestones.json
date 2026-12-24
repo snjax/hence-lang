@@ -93,8 +93,7 @@
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Left in exchange(int128,int128,uint256,uint256) are \"no-solution\" for D and y, \"undefined\" for gross - charge, \"debit\" of the reserve and \"result-width\" of paid in three places"
         ],
         "core-paths": [
-          "Prove Exchange again. On 90f79b38 the start of the loop 3.13 in exchange uses up the search budget, and nothing else is open. 8e1aeccf proved it in 1,445 seconds",
-          "Make the proof faster. The controls after this check verify the package dozens of times"
+          "Make the proof faster. Exchange takes 563 seconds on four threads, and the controls after this check verify the package dozens of times"
         ]
       },
       "cases": [
@@ -140,7 +139,7 @@
       ],
       "missing": {
         "core-paths": [
-          "Reach a first verdict about ThreePool. The packages of Token and CurveLP verify. With them a build gave no answer in 2,800 seconds"
+          "Reach a first verdict about ThreePool. The packages of Token and CurveLP verify. With them a build on b7f93073 gave no answer in 2,800 seconds on twelve threads"
         ]
       },
       "cases": [
@@ -265,10 +264,11 @@
       ],
       "missing": {
         "core-create": [
-          "Certify the factory together with the exchange that it creates. Small contracts that create others verify (tests/core/small/Maker)"
+          "Build and verify both packages with scripts/core.py, the verify with interpreted tactics. Lean has accepted the certificate of the factory with this exchange (1,520 seconds on eight threads, d6d77210)",
+          "Run the controls of both contracts"
         ],
-        "core-paths": [
-          "Reach a verdict about Exchange. A build gave no answer in 1,500 seconds"
+        "core-upgrade": [
+          "Find a successful call for the methods of Exchange that need a first deposit. The factory has to answer it with an address and the token with true"
         ]
       },
       "cases": [

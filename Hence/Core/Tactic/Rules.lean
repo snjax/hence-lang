@@ -42,6 +42,14 @@ variable {p q : Prop} {dp : Decidable p} {dq : Decidable q}
   unfold flag; by_cases p <;> by_cases q <;> simp_all
 @[word_simp] theorem ite_flag_zero' : (if p then flag q else 0) = flag (p ∧ q) := by
   unfold flag; by_cases p <;> by_cases q <;> simp_all
+/-! A choice has one spelling: its condition is no negation, and it compares with `<`. -/
+@[word_simp] theorem ite_neg {α : Type} {d : Decidable (¬p)} {x y : α} : (if ¬p then x else y) = if p then y else x := by
+  by_cases h : p <;> simp [h]
+@[word_simp] theorem ite_le {α : Type} {a b : Nat} {d : Decidable (a ≤ b)} {x y : α} :
+    (if a ≤ b then x else y) = if b < a then y else x := by
+  by_cases h : a ≤ b
+  · rw [ite_eq_left h,ite_eq_right (Nat.not_lt.mpr h)]
+  · rw [ite_eq_right h,ite_eq_left (Nat.lt_of_not_le h)]
 end
 @[word_simp] theorem not_and' (p q : Prop) : (¬(p ∧ q)) = (¬p ∨ ¬q) :=
   propext Classical.not_and_iff_not_or_not
@@ -406,6 +414,12 @@ theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :
 theorem two_div {n k : Nat} (h : k ≤ n) : 2^n/2^k = 2^(n-k) := Nat.pow_div h (by decide)
 theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
 theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]
+theorem left_lit_le {k x n : Nat} (h : Nat.ble k n = true) : (k+x ≤ n) = (x ≤ n-k) := by
+  have := Nat.le_of_ble_eq_true h
+  exact propext ⟨fun _ => by omega,fun _ => by omega⟩
+theorem le_left_lit (k x n : Nat) : (n ≤ k+x) = (n-k ≤ x) := propext ⟨fun _ => by omega,fun _ => by omega⟩
+theorem whole_rest {x m b : Nat} (same : x = b) (small : x < m) : x % m = b := by rw [Nat.mod_eq_of_lt small,same]
+theorem whole_rest' {x m b : Nat} (same : x = b) (small : x < m) : b = x % m := (whole_rest same small).symm
 
 theorem low_difference {m a b : Nat} (le : b ≤ a) (small : b ≤ m) : (a%m+m-b)%m = (a-b)%m := by
   rcases Nat.eq_zero_or_pos m with z | pos

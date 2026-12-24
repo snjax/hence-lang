@@ -51,6 +51,14 @@ It does not say:
 * that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the search found none, which does not mean that there is none.
 * that our description of foreign code covers a real chain. The rules for `CREATE2`, `SELFDESTRUCT` and precompiles of other contracts are definitions, and no proof compares them with a client.
 
+### Instructions outside of the model
+
+The model has the instructions that the compiler uses, and refuses the others: `SDIV`, `SMOD`, `ADDMOD`, `EXP`, `SIGNEXTEND`, `SAR`, `MSTORE8`, `ORIGIN`, `GASPRICE`, `EXTCODECOPY`, `EXTCODEHASH`, `BLOCKHASH`, `COINBASE`, `NUMBER`, `PREVRANDAO`, `GASLIMIT`, `CHAINID`, `BASEFEE`, `BLOBHASH`, `BLOBBASEFEE`, `CALLCODE`, `CREATE2`, `SELFDESTRUCT` and every byte that Cancun does not define, except for `INVALID`.
+
+If the code of a package can come to one of them, `verify` rejects it with the reason `unsupported`, so [no such contract gets a certificate](../scripts/test_core_mutants.py). As a part of a constant the same bytes do no harm. The code of others may use all of them.
+
+A [test](../tests/core/machine/test_model.py) runs random programs in the model and in Anvil. In all our runs the two agreed. A program that comes to a refused instruction compares nothing, and the test says how many did.
+
 ### The hash function
 
 Two different table entries could share a storage slot if their hashes collide. No proof can exclude this for a fixed hash function, because collisions exist. Older profiles either avoid the question with permanent IDs or assume that the keys in use are separated. Core will do neither.
@@ -71,14 +79,14 @@ Selectors, event topics and contract addresses use the concrete Keccak-256.
 | --- | --- |
 | `axioms` | Axioms of Lean's logic. The [gate](../untrusted/core_suite.py) allows `propext`, `Classical.choice` and `Quot.sound` only |
 | `native` | Facts that Lean established by running code instead of reducing it in the kernel |
-| `solvers` | Conditions that Z3 decided. Empty if the proof needs no solver |
+| `solvers` | Conditions that Z3 or cvc5 decided. Empty if the proof needs no solver |
 | `tactics` | Whether Lean interpreted the search for the proof or ran it as machine code |
 
-**Z3.** The prover asks whether a condition has a counterexample. If Z3 answers `unsat`, the condition becomes an axiom of this certificate, and `solvers` names it. Lean checks neither the answer nor the query. So you believe Z3, and you believe that our [translation](../Hence/Core/Tactic/Solver.lean) states the same condition. The translation reads natural numbers with sums, differences that stop at zero, products and quotients with a constant, comparisons and logical connectives. It leaves out a premise that contains anything else and does not ask at all if the conclusion does. [Small examples](../tests/CoreSolver.lean) check each operation.
+**Z3 and cvc5.** The prover asks whether a condition has a counterexample. Z3 gets every question. If it does not decide one quickly, Z3 and cvc5 work on it at the same time, and the first answer counts. If either of them answers `unsat`, the condition becomes an axiom of this certificate, and `solvers` names it. Lean checks neither the answer nor the query. So you believe Z3 and cvc5, each of them alone, and you believe that our [translation](../Hence/Core/Tactic/Solver.lean) states the same condition. The translation reads natural numbers with sums, differences that stop at zero, products and quotients with a constant, comparisons and logical connectives. It leaves out a premise that contains anything else and does not ask at all if the conclusion does. [Small examples](../tests/CoreSolver.lean) check each operation.
 
 Some queries are too hard for one question. Then a [small program](../scripts/solver_server.py) asks about each case of the choices that the query contains. Z3 also confirms that these are all cases, and it proves intermediate values before they are used. You believe that the program puts these answers together correctly. The [search](../scripts/solver_unknowns.py) for useful values is not trusted. [Tests](../scripts/test_core_solver.py) give it wrong values and leave out cases.
 
-`verify` asks Z3 again and accepts only answers from the same run. It also evaluates every fact under `native` once more before it prints the report. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limit counts the work of Z3 and not the time. Two runs can still find different proofs of the same theorem, so their lists can differ. The programs of the engine stop if they find no Python with the [pinned versions](../requirements-solvers.txt) of Z3 and cvc5, and print the command that installs them. Core itself asks only Z3.
+`verify` asks the solvers again and accepts only answers from the same run. It also evaluates every fact under `native` once more before it prints the report. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limits count the work of the solvers. Only a solver that hangs is ended by the clock. Two runs can still find different proofs of the same theorem, so their lists can differ. The programs of the engine stop if they find no Python with the [pinned versions](../requirements-solvers.txt) of Z3 and cvc5, and print the command that installs them.
 
 **Machine code.** `scripts/core.py build` can run the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. This only shortens the search. `verify` interprets them, so its report does not depend on that compiler. Rely on the report of `verify`.
 
