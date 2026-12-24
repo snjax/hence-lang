@@ -106,6 +106,8 @@ def unexpected(name, known):
     """What is wrong with the reasons that this report lists, and what is only new about them."""
     if name not in listed or name in known and listed[name] == known[name]:
         return None, None
+    if name not in known and not name.startswith("tests/core/"):
+        return None, None   # a source of somebody who tries something
     if name not in known:
         return "its reasons to revert are not stored yet, look at them and run again with --write", None
     more, less = (sorted({*a} - {*b}) for a, b in ((listed[name], known[name]), (known[name], listed[name])))

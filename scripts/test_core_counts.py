@@ -131,6 +131,8 @@ class Small(unittest.TestCase):
             for known, lost, new in ({name: ["a", "b"]}, False, False), ({name: ["a"]}, True, False), ({name: ["a", "b", "c"]}, False, True), \
                     ({name: ["a", "c"]}, True, True), ({}, True, False):
                 self.assertEqual([bool(x) for x in core_small.unexpected(name, known)], [lost, new], known)
+        with patch.dict(core_small.listed, {".work/few/Caps.hence": ["a"]}, clear=True):
+            self.assertEqual(core_small.unexpected(".work/few/Caps.hence", {}), (None, None))
         # Every verified source has an entry, or calls that show its reasons.
         stored = json.loads((ROOT / "tests/core/listed.json").read_text()).keys() | core_small.core_reasons.stored().keys()
         for folder in "small", "formulas":
