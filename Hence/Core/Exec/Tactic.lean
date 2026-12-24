@@ -7,6 +7,7 @@ import Hence.Core.Exec.Elsewhere
 import Hence.Core.Tactic
 import Hence.Core.Tactic.Parts
 import Hence.Core.Tactic.Span
+import Hence.Core.Tactic.Factors
 
 /-! The condition prover `core_path`.
 
@@ -1157,7 +1158,7 @@ private def pieced (g : MVarId) : MetaM MVarId := do
 
 /-- Closes a goal over numbers with a theorem of its own, or fails with a report. -/
 def arith (goal : MVarId) (behind := false) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
-  let g ← Core.Tactic.spans (← pieced g)
+  let g ← Core.Tactic.nonzero (← Core.Tactic.spans (← pieced g))
   unless hence.core.steps.get (← getOptions) do return ← search g (behind := behind)
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
