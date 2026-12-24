@@ -9,8 +9,8 @@ open Lean Meta
 
 theorem past_least {a k : Nat} (h : k ≤ a) (ne : ¬ a = k) : k+1 ≤ a := Nat.lt_of_le_of_ne h (Ne.symm ne)
 theorem before_greatest {a k : Nat} (h : a ≤ k+1) (ne : ¬ a = k+1) : a ≤ k := Nat.le_of_lt_succ (Nat.lt_of_le_of_ne h ne)
-theorem strictly_below (a b : Nat) (h : a ≤ b) (ne : ¬ a = b) : a+1 ≤ b := Nat.lt_of_le_of_ne h ne
-theorem strictly_above (a b : Nat) (h : b ≤ a) (ne : ¬ a = b) : b+1 ≤ a := Nat.lt_of_le_of_ne h (Ne.symm ne)
+theorem less_of_ne {a b : Nat} (h : a ≤ b) (ne : ¬ a = b) : a+1 ≤ b := Nat.lt_of_le_of_ne h ne
+theorem less_of_ne' {a b : Nat} (h : b ≤ a) (ne : ¬ a = b) : b+1 ≤ a := Nat.lt_of_le_of_ne h (Ne.symm ne)
 theorem from_zero (a : Nat) : 0 ≤ a := Nat.zero_le a
 theorem pinned {a k : Nat} (h : k ≤ a) (g : a ≤ k) : a = k := Nat.le_antisymm g h
 

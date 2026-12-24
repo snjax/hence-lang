@@ -130,11 +130,11 @@ def record (p pf : Expr) : M Unit := do
     if let some (a,b) := eq? q then
       if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
-      -- Two different numbers, one of them at most the other. The code can test this in either order.
+      -- different numbers of which one is not above the other, as after a check for an underflow
       if (lit? a).isNone && (lit? b).isNone then
-        for (x,y,rule) in [(a,b,``strictly_below),(b,a,``strictly_above)] do
-          if let some (_,le) := ((← get).above.getD x #[]).find? (·.1 == y) then
-            order (mkNatAdd x (L 1)) y (C rule #[a,b,le,pf])
+        let known (x y : Expr) := return (((← get).above.getD x #[]).find? (·.1 == y)).map (·.2)
+        if let some h ← known a b then order (mkNatAdd a (L 1)) b (C ``less_of_ne #[a,b,h,pf])
+        if let some h ← known b a then order (mkNatAdd b (L 1)) a (C ``less_of_ne' #[a,b,h,pf])
   -- a bound or an excluded value can leave an unknown with one value
   let sides := (rel? p ``LE.le) <|> (rel? p ``LT.lt) <|> (p.not?.bind eq?)
   if let some (a,b) := sides then
