@@ -4007,6 +4007,22 @@ private structure Seen where
   stored : Option FVarId
   limits : Option FVarId := none
 
+/-- The places that the changes in `e` and the questions about them name, `none` if `e` does not speak of changes. -/
+private def changed? (e : Expr) : MetaM (Option (Array (Expr × List Expr))) := do
+  let hits ← IO.mkRef (#[] : Array (Expr × Expr × Expr))
+  e.forEach fun e => do
+    if e.isAppOfArity ``Spec.State.update 4 then hits.modify (·.push (e.getArg! 1,e.getArg! 2,e.getArg! 3))
+    else if e.isAppOfArity ``Spec.deltas 3 then hits.modify (·.push (e.getArg! 0,e.getArg! 1,e.getArg! 2))
+  if (← hits.get).isEmpty then return none
+  let mut out : Array (Expr × List Expr) := #[]
+  for (us,table,keys) in ← hits.get do
+    if us.hasLooseBVars || table.hasLooseBVars || keys.hasLooseBVars then continue
+    let some us ← listLit? us | continue
+    for (t,ks) in (table,keys) :: us.map (fun u => (u.getArg! 0,u.getArg! 1)) do
+      let some ks ← listLit? ks | continue
+      unless out.contains (t,ks) do out := out.push (t,ks)
+  return some out
+
 /-- What turns the trace of a method into cases over numbers. -/
 private def tracing (k : Known) (row : Option Name) : List Name :=
   row.toList ++ [k.method,``Spec.Spread,``Spec.Cause.Holds,``Spec.Truth,
@@ -4026,9 +4042,8 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
   else if t.isAppOfArity ``And 2 then
     for g in ← g.applyConst ``And.intro do again g
   else if t.isAppOfArity ``Spec.Commit.Fails 2 then
-    -- a reason that speaks of the changes needs them for the keys of this case
     for g in ← g.applyConst ``Spec.fails_intro do
-      if let some g ← simpGoal g true (reasons ++ lists) (← keyFacts g) then again g
+      if let some g ← simpGoal g true reasons then again g
   else if t.isAppOfArity ``Spec.Commit.Stands 2 then
     for g in ← g.applyConst ``Spec.stands_intro do
       let (covered,g) ← g.intro `covered
@@ -4049,6 +4064,18 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
     let (_,g) ← g.introN 2 [`x,`named]
     again (← g.replaceTargetDefEq (← instantiateMVars (← g.getType)).headBeta)
   else if t.isAppOf ``Spec.Trace.Avoids then throwError "a run without a rule{indentExpr t}"
+  else if let some xs ← changed? (if t.isForall then t.bindingDomain! else t) then
+    -- a reason that speaks of the changes needs to know which of their keys name one place
+    let some (a,b) ← undecided g xs
+      | if let some g ← simpGoal g true (``Spec.State.update :: reasons ++ lists) (← keyFacts g) then
+          if (← changed? (← g.getType)).isSome then throwError "changes that cannot be computed{indentExpr (← g.getType)}"
+          again g
+    let (yes,no) ← g.byCases (← mkEq a b)
+    unless ← dead? no.mvarId do again no.mvarId
+    unless ← dead? yes.mvarId do
+      let some (σ,y) ← identified yes.mvarId yes.fvarId | throwError "cannot identify the keys {a} and {b}"
+      let name := fun (h : FVarId) => (σ.get h).fvarId!
+      exclude k row y (seen.map fun x => {state := name x.state, valid := name x.valid, stored := x.stored.map name, limits := x.limits.map name})
   else if t.isForall then
     let (h,g) ← g.intro1
     let fact ← g.withContext <| do isProp (← h.getType)
