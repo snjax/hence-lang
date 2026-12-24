@@ -8,6 +8,8 @@ A developer writes the whitepaper of a protocol as mathematics in `.hence`. The 
 
 > For these creation and runtime bytes, every caller, input, gas budget and call history, the behavior is the one the specification requires, except with probability at most `bound` over the hash oracle.
 
+The theorem also says that no field is missing in the state it speaks about: two valid states with the same storage have the same value in every field.
+
 Nothing is proved about the IR or the compiler. Both are untrusted. No rule may depend on a contract, method or field name.
 
 ## Specification language

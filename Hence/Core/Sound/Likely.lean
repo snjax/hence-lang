@@ -498,6 +498,7 @@ theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guaran
   wire := cert.wire
   usual C m := (cert.creation C m).usual
   children := cert.children
+  determined := cert.determined
   peers := cert.peers
   exact asked _ _ _ past safe := cert.exact past safe
   likely A moves turns queries gas few cheap domain nodup cover H := by

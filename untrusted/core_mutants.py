@@ -41,6 +41,7 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 from contextlib import nullcontext
 from dataclasses import replace
+from functools import lru_cache
 import json
 from pathlib import Path
 import random
@@ -73,7 +74,7 @@ ETHER, BORN, CODE = -1, -2, -3
 # Where the certified callees live, and the library.
 PEERS, LIBRARY = 0x7E000000, 0x71B000000
 STEPS = 200_000
-# Where a set stands here, it collects the places that the code of the contract itself comes to.
+# Where a code and a set stand here, the set collects the places that the contract itself comes to in this code.
 REACHED = None
 # Instructions that take and give the same number of words. Any of them can stand for any other.
 GROUPS = [("add", "sub", "mul", "div", "mod", "lt", "gt", "slt", "sgt", "eq", "and", "or", "xor", "shl", "shr", "byte", "keccak"),
@@ -114,8 +115,14 @@ def enter(code, world, data, caller, value, *rest, me=ME):
     return status, out
 
 
+@lru_cache(64)
+def jumps(code):
+    return {pc for pc, name, _ in disassemble(code) if name == "jumpdest"}
+
+
 def frame(code, storage, transient, events, data, caller, value, time=1, play=Play(), static=False, depth=0, me=ME):
-    targets = {pc for pc, name, _ in disassemble(code) if name == "jumpdest"}
+    targets = jumps(code)
+    reached = REACHED[1] if REACHED is not None and me == ME and code == REACHED[0] else None
     stack, memory, pc, answer = [], bytearray(), 0, b""
 
     def reach(start, size):
@@ -177,6 +184,16 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         storage[seat(me, ETHER)] += value
         return 0, out
 
+    def hand(to, data):
+        """Run the code of another version for this account, with the same caller and ether."""
+        other = storage.get((to, CODE), b"")
+        if other == code:
+            raise Fault("the code hands the call to itself")
+        storage[seat(me, ETHER)] -= value
+        status, out = enter(other, (storage, transient, events), data, caller, value, time, play, static, depth, me=me)
+        storage[seat(me, ETHER)] += value * (status != "returned")
+        return status == "returned", out
+
     signed = lambda x: x - WORD if x >> 255 else x
     binary = {
         "add": lambda a, b: a + b, "sub": lambda a, b: a - b, "mul": lambda a, b: a * b, "div": lambda a, b: a // b if b else 0,
@@ -190,8 +207,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         for _ in range(STEPS):
             name = NAMES.get(code[pc], "invalid") if pc < len(code) else "stop"
             here, pc = pc, pc + 1
-            if REACHED is not None and me == ME:
-                REACHED.add(here)
+            if reached is not None:
+                reached.add(here)
             if name.startswith("push"):
                 size = int(name[4:])
                 stack.append(int.from_bytes(code[pc:pc + size].ljust(size, b"\0"), "big"))
@@ -201,6 +218,13 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
             elif name.startswith("swap"):
                 n = int(name[4:]) + 1
                 stack[-1], stack[-n] = stack[-n], stack[-1]
+            elif pc <= len(code) and code[here] == 0xf4:
+                # DELEGATECALL, which only the prologue of a contract with several versions has.
+                _, to, start, size, out, most = [stack.pop() for _ in range(6)]
+                good, answer = hand(to % 2**160, read(start, size))
+                reach(out, most)
+                store(out, answer[:most])
+                stack.append(int(good))
             elif name not in OPS:
                 raise Fault(name)
             else:
@@ -533,11 +557,11 @@ class Calls:
         """Forget the calls of all other methods. Returns the places in CODE that this one comes to."""
         global REACHED
         self.rows = [row for row in self.rows if row[0] == method]
-        REACHED = set()
+        REACHED = self.code, set()
         try:
             for _, storage, call, _ in self.rows:
                 execute(self.code, storage, *call)
-            return REACHED
+            return REACHED[1]
         finally:
             REACHED = None
 

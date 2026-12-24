@@ -46,20 +46,21 @@ The last line of stdout is a JSON object. A verified package reports
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
-   "computed": [{"contract": NAME, "table": FIELD, "line": N, "condition": TEXT}, ...],
+   "computed": [{"contract": NAME, "table": FIELD, "line": N, "file": PATH, "condition": TEXT}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,
                   "runtimeSha256": H, "calls": N, "methods": [{"signature": S, "gas": N, "bounds": [TEXT, ...]}, ...],
                   "bounds": TEXT, "depth": TEXT}, ...],
    "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
-   "premises": [{"assumption": NAME, "method": S, "condition": TEXT, "line": N}, ...],
+   "premises": [{"contract": NAME, "assumption": NAME, "method": S, "condition": TEXT, "line": N, "file": PATH}, ...],
    "readings": [{"file": NAME, "line": N, "reading": TEXT}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "undecided": B, "line": N or null}, ...]}. A plain transfer has the signature
+"condition": TEXT, "undecided": B, "line": N or null, "file": PATH}, ...]}. A "line" is the line in the source
+itself. If it stands in an imported file or in the source of another contract, then "file" names this file. A plain transfer has the signature
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
@@ -122,15 +123,15 @@ in contracts of its own. It is a part of "contract": its gas counts in the bound
 it does not count as a call. The theorem covers chains where its address holds exactly these
 bytes or no code, and "deployment" says what this needs. The library was proved only for
 arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
-"assumptions" of the exported specification shows it. "line" is the line of the
-package's source that declares the assumption, or of the callee's source. A callee known
+"assumptions" of the exported specification shows it. "line" is the line that declares the assumption, and
+"contract" is the one that makes it. A callee known
 only by its interface adds no premise. "readings" lists the conditions of the source, and the values that multiply a rounded quotient, that are read with more
 parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
 
-There "line" is the line in the source itself, or in the imported file that "file" names. "hint" can say in words what is
+There "line" and "file" are the same. "hint" can say in words what is
 missing. A build that is stopped has the exit code 130 and says on the error output which methods it was busy with.
 
 The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
@@ -670,25 +671,28 @@ def image_digests(package):
     return {f"{k}Sha256": sha256(read_hex(package / f"{k}.hex")).hexdigest() for k in ("creation", "runtime")}
 
 
+def line_of(row, sources):
+    """The line that a row of the report names. `sources` has the source of each contract."""
+    path, line = ROOT / row["file"] if row.get("file") else sources.get(row.get("contract")), row.get("line")
+    lines = path.read_text().splitlines() if path and path.is_file() else []
+    return lines[line - 1] if type(line) is int and 0 < line <= len(lines) else ""
+
+
 def check_premises(rows, expected, sources):
     """The theorem has exactly the expected premises. The line of each row declares its assumption."""
-    order, plain = partial(json.dumps, sort_keys=True), [{k: v for k, v in row.items() if k != "line"} for row in rows]
-    need(sorted(plain, key=order) == sorted(expected, key=order), f"theorem has the premises {plain}, expected {expected}")
+    plain, wanted = (sorted([row.get(k) for k in ("assumption", "method", "condition")] for row in part) for part in (rows, expected))
+    need(plain == wanted, f"theorem has the premises {plain}, expected {wanted}")
     for row in rows:
-        line = row.get("line")
-        texts = [text.splitlines() for text in sources]
-        need(type(line) is int and any(0 < line <= len(text) and re.search(
-            rf"\bassumption {re.escape(row['assumption'])}\b", text[line - 1]) for text in texts),
-             f"line {line} does not declare the assumption {row['assumption']}")
+        need(re.search(rf"\bassumption {re.escape(row['assumption'])}\b", line_of(row, sources)),
+             f"line {row.get('line')} does not declare the assumption {row['assumption']}")
 
 
-def check_computed(rows, texts, places):
-    """Every field without a slot comes with the invariant that determines it. `texts` has the source of each contract,
-    and `places` the tables to which its hints give a place."""
+def check_computed(rows, sources, places):
+    """Every field without a slot comes with the invariant that determines it. `places` has the tables to which the hints
+    of each contract give a place."""
     for row in rows:
-        lines, field = texts.get(row["contract"], "").splitlines(), row["table"]
-        need(type(row["line"]) is int and 0 < row["line"] <= len(lines) and re.search(
-            rf"\binvariant\b.*\b{re.escape(field)}\b", lines[row["line"]-1]), f"line {row['line']} is no invariant about {field}")
+        field = row["table"]
+        need(re.search(rf"\binvariant\b.*\b{re.escape(field)}\b", line_of(row, sources)), f"line {row['line']} is no invariant about {field}")
         need(re.search(rf"\b{re.escape(field)}\b", row["condition"]), f"the report does not say what determines {field}")
         need(field not in places[row["contract"]], f"the report calls {field} computed, but it has a slot")
 
@@ -706,12 +710,12 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report.get("creations"), "report does not say which creations the theorem covers")
     need(report["tactics"] in ("compiled", "interpreted"), "report does not say how the tactics ran")
     order = partial(json.dumps, sort_keys=True)
-    check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
+    # The last contract of a source is its subject.
+    family = [(re.findall(r"^\s*contract\s+(\w+)", joined(source), re.M)[-1], source, package), *others]
+    sources = {name: path for name, path, _ in family}
+    check_premises(report["premises"], premises, sources)
     if report["computed"]:
-        # The last contract of a source is its subject.
-        family = [(re.findall(r"^\s*contract\s+(\w+)", joined(source), re.M)[-1], source, package), *others]
-        check_computed(report["computed"], {name: joined(path) for name, path, _ in family},
-                       {name: json.loads((folder / "hints.json").read_text())["places"] for name, _, folder in family})
+        check_computed(report["computed"], sources, {name: json.loads((folder / "hints.json").read_text())["places"] for name, _, folder in family})
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
     need(sorted(report["callees"], key=order) == bound, "report binds different callees")
     folder = package / "library"
@@ -785,6 +789,9 @@ def check_report(report, package, case, limit, others=()):
         # An extra kind is an undeclared revert. A missing kind is an incomplete explanation.
         need(kinds - COMMON == set(case["methods"][name]),
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
+    import core_reasons  # It needs this module.
+    fault = core_reasons.compare(ROOT / case["source"], report)
+    need(not fault, fault)
 
 
 def prove(source, premises=(), package=None, limit=None, options=()):

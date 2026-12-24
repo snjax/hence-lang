@@ -195,6 +195,12 @@ theorem carry_low {m S A B : Nat} (pos : 0 < m) (h : S = A+B) : flag (S%m < B%m)
 theorem carry_word {m S A B : Nat} (hb : B < m) (h : S = A+B) : flag (S%m < B) = (A%m + B)/m := by
   have := carry_low (Nat.zero_lt_of_lt hb) h
   rwa [Nat.mod_eq_of_lt hb] at this
+/-- The carry of a sum `W` goes to the upper part of its other addend. -/
+theorem carry_joined {m W X Y : Nat} (hb : Y < m) (h : W = X+Y) : flag (W%m < Y) + X/m = W/m := by
+  have pos := Nat.zero_lt_of_lt hb
+  rw [carry_word hb h,h]
+  have e : X+Y = X%m + Y + m*(X/m) := by have := Nat.mod_add_div X m; omega
+  rw [e,Nat.add_mul_div_left _ _ pos]
 /-- The high part of a number `R` in limbs times `c`, by the parts of `R`. -/
 theorem product_high {m N B c R : Nat} (pos : 0 < m) (hN : N = c*R) (hB : B = c*(R/m)) :
     N/m = c*(R%m)/m + B := by
@@ -225,6 +231,18 @@ theorem join {m T r A : Nat} (F : Nat → Nat) (pos : 0 < m) (h : T + m*r = F (A
     T/m + r = F A/m := by
   rw [Nat.mod_add_div] at h
   rw [← h,Nat.add_mul_div_left _ _ pos]
+
+/-- The partial products of two numbers that both have an upper part. What is counted twice is a multiple of `m`. -/
+theorem join_both {m A B c t T r : Nat} (pos : 0 < m) (h : T = c*(A%m*(B%m)) + t) (k : r = c*(B*(A/m) + A*(B/m))) :
+    T/m + r = (c*(A*B) + t)/m + c*(m*(A/m*(B/m))) := by
+  have e : T + m*r = c*(A*B) + t + m*(c*(m*(A/m*(B/m)))) := by
+    have a := Nat.mod_add_div A m
+    have b := Nat.mod_add_div B m
+    subst h k
+    generalize A%m = p at *; generalize B%m = q at *
+    generalize A/m = P at *; generalize B/m = Q at *
+    subst a b; grind
+  rw [← Nat.add_mul_div_left _ _ pos,e,Nat.add_mul_div_left _ _ pos]
 
 /-- The carry into the third word: `B` is what the upper parts give, and the rest is less than two
 words. -/

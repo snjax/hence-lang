@@ -80,7 +80,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let mut all : Array (Expr × Expr × Name) := #[]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
-    unless ← isProp d.type do continue
+    unless ← isFact d.type do continue
     let t ← instantiateMVars d.type
     unless skip t do all := all.push (t,d.toExpr,d.userName.eraseMacroScopes)
   let mut defined : VarSet := {}
@@ -121,7 +121,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let defines : VarSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
-      if ← isProp d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
+      if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     for (p,h) in s.raw do
       let r ← normalize p
       new := new.push (`found,r.expr,← r.mkCast h)
@@ -173,7 +173,9 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     -- a number that a fact introduces exists only here
     let s ← get
     let used (a : Expr) := new.any fun (_,p,_) => (p.find? (· == a)).isSome
-    Undecided.replace {← Undecided.known with goals := s.failed.filter fun q => (s.asked[q]?.join).isNone, atoms := s.atoms.filter used}
+    let divisors := if s.pending.isEmpty then #[] else s.divisors.toArray.filter fun d => (variables d).all outer.contains
+    let goals := s.failed.filter fun q => (s.asked[q]?.join).isNone
+    Undecided.replace {← Undecided.known with goals, divisors, atoms := s.atoms.filter used}
     if new.any fun (_,p,_) => (variables p).any (!outer.contains ·) then throwError "a fact about a new number"
     let (all,proof) := new.pop.foldr (init := (new.back!.2.1,new.back!.2.2)) fun (_,p,h) (q,k) =>
       (mkAnd p q,mkApp4 (mkConst ``And.intro) p q h k)
@@ -194,6 +196,6 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       rest ← mkAppM ``And.right #[rest]
   for (p,h,n) in after do hyps := hyps.push {userName := n, type := p, value := h}
   let (_,g) ← g.assertHypotheses hyps
-  return some (← g.tryClearMany (all.map (·.2.1.fvarId!)))
+  return some (← clearAll g (all.map (·.2.1.fvarId!)))
 
 end Hence.Core.Tactic
