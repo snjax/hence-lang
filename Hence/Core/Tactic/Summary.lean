@@ -136,7 +136,10 @@ def range (hyps : Array (Expr × Expr)) (e : Expr) : MetaM (Option (Nat × Nat))
   if p.loose then return none
   let (c,s) ← (Refute.term e [] 60).run {atoms := p.atoms}
   if s.atoms.size > p.atoms.size then return none
-  let values := (p.raised (p.models 6 200)).map c.run
+  -- A condition that excludes single values can make examples rare. Without any there is no bound to try.
+  let found := p.models 6 200
+  let found := if found.isEmpty then p.models 6 2000 (start := 200) else found
+  let values := (p.raised found).map c.run
   let some v := values[0]? | return none
   return some (values.foldl min v,values.foldl max v)
 
