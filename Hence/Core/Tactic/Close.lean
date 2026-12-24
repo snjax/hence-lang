@@ -1,3 +1,4 @@
+import Hence.Core.Tactic.Wordwise
 import Hence.Core.Tactic.Inverse
 import Hence.Core.Tactic.Optima
 import Hence.Core.Tactic.Stages
@@ -880,6 +881,13 @@ def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
         return true
       facts := same
     if level = 0 then return false
+    if level = 1 then
+      let more ← byWords
+      unless more.isEmpty do
+        trace[core.arith] "by words: {← (facts ++ more).mapM fun e => (inferType e : MetaM Expr)}"
+        if let some p ← Verify.stage "words" <| refute (facts ++ more) then
+          g.assign (← mkFalseElim (← g.getType) p)
+          return true
     for l in [1:level+1] do
       let more ← consequences l
       trace[core.arith] "level {l}: {← (facts ++ more).mapM fun e => (inferType e : MetaM Expr)}"

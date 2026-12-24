@@ -1057,6 +1057,19 @@ elab "check_seal" : command => liftTermElabM do
     if (← Seal.sealed p t) != p then throwError "a hole is sealed"
 check_seal
 
+/-! ### Two numbers of two words, multiplied -/
+
+-- The code adds the products of the words by columns, and the three upper words of the result are zero.
+example (P Q u v h x r y z t s cu cv cy cz ct cs w q : Nat) (hP : P < modulus*modulus) (hQ : Q < modulus*modulus)
+    (hu : u = P%modulus*(Q/modulus)%modulus) (hv : v = P/modulus*(Q%modulus)%modulus) (hh : h = P%modulus*(Q%modulus)/modulus)
+    (hx : x = (u + h)%modulus) (hr : r = (x + v)%modulus) (h1 : cu = if x < u then 1 else 0) (h2 : cv = if r < v then 1 else 0)
+    (hy : y = (P/modulus*(Q%modulus)/modulus + P%modulus*(Q/modulus)/modulus)%modulus)
+    (hz : z = (P/modulus*(Q/modulus)%modulus + y)%modulus) (ht : t = (cu + z)%modulus) (hs : s = (cv + t)%modulus)
+    (h3 : cy = if y < P/modulus*(Q%modulus)/modulus then 1 else 0) (h4 : cz = if z < P/modulus*(Q/modulus)%modulus then 1 else 0)
+    (h5 : ct = if t < cu then 1 else 0) (h6 : cs = if s < cv then 1 else 0)
+    (hw : w = (cz + (P/modulus*(Q/modulus)/modulus + cy)%modulus)%modulus) (hq : q = ((w + ct)%modulus + cs)%modulus)
+    (e1 : r = 0) (e2 : s = 0) (e3 : q = 0) : P*Q < modulus := by core_arith
+
 /-! ### Numbers of three words -/
 
 -- A carry and the part above it.

@@ -1,0 +1,3 @@
+// VERIFIED
+// Two sums with a product in each, multiplied
+contract SumTimesSum { external view f(a: UInt, b: UInt, c: UInt, d: UInt) = (a * b + c) * (c * d + a) }
