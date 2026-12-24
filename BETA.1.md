@@ -63,7 +63,7 @@ There was no independent audit.
 * **Constructors that search.** A constructor cannot search for a root yet, except for that of a constant. So one that needs the root of its argument is refused ([example](tests/core/small/RootOfArgument.hence)). Take the root as an argument as well and require that it is the right one: `require r^2 <= a && a < (r + 1)^2`. Methods can search.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded ([example](tests/core/small/SignV2.hence)).
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
-* **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
+* **Block times.** A contract that stores `now` plus a delay, or multiplies a time, can need `--clock N`. Its certificate then holds for block times below 2^N seconds. For a stored time a field of type `uint256` is enough.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
 * **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
 
