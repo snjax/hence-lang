@@ -230,7 +230,10 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
   simp only [check,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,
     List.isEmpty_iff] at ok
   obtain ⟨⟨⟨⟨⟨ok,size⟩,free⟩,own⟩,any⟩,simple⟩ := ok
-  refine ⟨size,fun w mem => ?_⟩
+  have complete : P.housed = true := by
+    simp only [covers,sane,Bool.and_eq_true] at ok
+    exact ok.1.1.1.1.2
+  refine ⟨size,complete,fun w mem => ?_⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
   rw [given_nil] at run
   have simple := simple part (List.of_mem_zip my).2

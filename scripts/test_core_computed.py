@@ -7,6 +7,7 @@ The compiler leaves a slot out if that pays for itself. Every form that it can o
 the cheapest one, and hints that leave out any other slot are refused: a field that nothing determines, two
 that only determine each other, or one that the code still stores.
 """
+from dataclasses import replace
 import json
 from pathlib import Path
 import sys
@@ -68,6 +69,28 @@ def judge(source, out, runtime=None, **hints):
     part = core.Part("", core.joined(source), out.creation.replace(out.runtime, runtime), runtime, out.hints | hints)
     try:
         return "verified", core.check(part, [], core.BLOCK, True)["computed"]
+    except core.Rejected as exc:
+        return exc.reason, exc.open[0]["goal"]
+
+
+def version(source, gone=None, was=None):
+    """One version of a contract, with the field `gone` computed. The compiler never does this, so it is forced here."""
+    real = stock.lower
+    said = json.loads(core.specification(source, "--version"))
+    sums = {t: x for t, *x in computed.candidates(said["host"], {}) if t == gone}
+    assert len(sums) == (gone is not None)
+    with patch.object(stock, "lower", lambda spec: real(spec, sums if spec is said["host"] else None)):
+        program, places = upgrade.lower(said, was and was.hints)
+    out = codegen.compile(program, OPTIONS, places=places, library={})
+    assert gone not in out.hints["places"]
+    return core.Part(said["host"]["name"], core.joined(source), out.creation, out.runtime, out.hints,
+                     version=said["number"] if said["upgradeable"] else 0, replaces=said["upgrade"]["from"] if said["upgrade"] else "")
+
+
+def outcome(new, *old):
+    """What the theorem says about a version, alone or as the one that replaces another, or why it is rejected."""
+    try:
+        return "verified", [x["table"] for x in core.check(new, list(old), core.BLOCK, True)["computed"]]
     except core.Rejected as exc:
         return exc.reason, exc.open[0]["goal"]
 
@@ -226,47 +249,50 @@ class Computed(unittest.TestCase):
             source.write_text(UPGRADEABLE.replace("  upgradeable by keeper\n", "").replace("  abi { setCode(address) = upgrade }\n", ""))
             self.assertEqual(len(codegen.compile(lowered(source), OPTIONS).hints["places"]), 2)
 
-
     def test_a_field_that_only_one_version_stores(self):
-        """The compiler never does this, so the other form is forced here."""
-        real = stock.lower
-
-        def version(source, gone=None, was=None):
-            said = json.loads(core.specification(source, "--version"))
-            sums = {t: x for t, *x in computed.candidates(said["host"], {}) if t == gone}
-            self.assertEqual(len(sums), gone is not None)
-            with patch.object(stock, "lower", lambda spec: real(spec, sums if spec is said["host"] else None)):
-                program, places = upgrade.lower(said, was and was.hints)
-            out = codegen.compile(program, OPTIONS, places=places, library={})
-            self.assertNotIn(gone, out.hints["places"])
-            return core.Part(said["host"]["name"], core.joined(source), out.creation, out.runtime, out.hints,
-                             version=said["number"] if said["upgradeable"] else 0, replaces=said["upgrade"]["from"] if said["upgrade"] else "")
-
-        def pair(old, new):
-            try:
-                return "verified", [x["table"] for x in core.check(new, [old], core.BLOCK, True)["computed"]]
-            except core.Rejected as exc:
-                return exc.reason, exc.open[0]["goal"]
-
         with TemporaryDirectory(prefix="hence-computed-") as tmp:
             first, second = Path(tmp) / "Shelf.hence", Path(tmp) / "ShelfV2.hence"
             first.write_text(UPGRADEABLE)
             second.write_text(NEXT)
             stores, computes = version(first), version(first, "used")
             new = version(second, was=stores)
-            self.assertEqual(pair(stores, new), ("verified", []))
+            self.assertEqual(outcome(new, stores), ("verified", []))
             # The second version needs a slot of the first one that nobody has written.
             with self.assertRaisesRegex(ir.IRError, "has no place for used"):
                 version(second, was=computes)
-            self.assertEqual(pair(computes, new), ("condition", "the change finds the storage of the first version"))
+            self.assertEqual(outcome(new, computes), ("condition", "the change finds the storage of the first version"))
             # The other way round the value is the same, because the new invariant has to hold after the change.
-            self.assertEqual(pair(stores, version(second, "used", stores)), ("verified", ["used"]))
+            self.assertEqual(outcome(version(second, "used", stores), stores), ("verified", ["used"]))
             for start in "0", "old.used + 1", "old.free":
                 with self.subTest(start=start):
                     second.write_text(NEXT.replace("used = old.used", f"used = {start}"))
-                    reason, goal = pair(stores, version(second, "used", stores))
+                    reason, goal = outcome(version(second, "used", stores), stores)
                     self.assertEqual(reason, "condition")
                     self.assertIn("an invariant of the new version holds after the upgrade", goal)
+
+    def test_a_missing_field_in_a_version(self):
+        """The theorems about upgrades say as well that no field is missing, so a version without a place for one is rejected."""
+        def lost(part, *gone):
+            return replace(part, hints=part.hints | {"places": {k: v for k, v in part.hints["places"].items() if k not in gone}})
+
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            first, second = Path(tmp) / "Shelf.hence", Path(tmp) / "ShelfV2.hence"
+            first.write_text(UPGRADEABLE)
+            second.write_text(NEXT)
+            old = version(first)
+            new = version(second, was=old)
+            for gone in ("keeper",), ("used", "free"):
+                with self.subTest(gone=gone):
+                    self.assertEqual(outcome(lost(old, *gone)), ("layout", UNPLACED))
+                    # Here the fault is in the package that belongs to the first version.
+                    self.assertEqual(outcome(new, lost(old, *gone)), ("callee", UNPLACED))
+            self.assertEqual(outcome(lost(new, "used", "free"), old), ("layout", UNPLACED))
+            write, end = core.certificate, "\nend Certificate\n"
+            for new, others, said in ((old, [], "verified.contract.old.Determined"),
+                                      (new, [old], "verified.contract.old.Determined ∧ verified.contract.new.Determined")):
+                text = lambda *args: write(*args).removesuffix(end) + f"\nexample : {said} := verified.guarantee.determined{end}"
+                with self.subTest(said=said), patch.object(core, "certificate", text):
+                    self.assertEqual(outcome(new, *others), ("verified", []))
 
 
 if __name__ == "__main__":

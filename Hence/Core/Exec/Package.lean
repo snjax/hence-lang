@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Entry
+import Hence.Core.Exec.Placed
 
 /-! One symbolic run per selector, one for unknown selectors, one for calldata
 without a selector and one for `receive` cover every input. Histories follow by induction. -/
@@ -173,6 +174,8 @@ end Exec
 part is computed, the last one is arithmetic. -/
 structure Package.Runtime (P : Package) : Prop where
   size : P.runtime.length < modulus
+  /-- Every table has a place in the storage, or an invariant determines it. -/
+  complete : P.housed = true
   explored : ∀ w ∈ Exec.ways P.spec, ∃ n ls,
     Exec.exec (Exec.Code.ofBytes P.runtime) n (w.route P.spec).start = .ok ls ∧
     (∀ l ∈ ls, l.plain = true) ∧ (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Good P
