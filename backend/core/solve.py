@@ -468,6 +468,10 @@ def extent(p, t):
 
 def shared(gen, p, P, M, E, ceiling, guess, monotone):
     """Call a function for this shape. It depends on the sizes of the operands, not on what they mean."""
+    if gen.first and any(value(t) is None for t in (*P, *M)):
+        # The engine follows creation code round by round, and only constants tell it which round is the last one.
+        raise IRError(f"line {p.line}: a constructor does not support a search for a root yet, except for that of a constant. "
+                      "Take the root as an argument and require that it is the right one")
     E = min((E+7)//8*8, max(E, 255)) if E < 256 else (E+7)//8*8
     start = ceiling if ceiling is not None else guess
     operands = [*P, *M, *([start] if start is not None else [])]

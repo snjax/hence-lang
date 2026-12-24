@@ -61,12 +61,12 @@ class Command(unittest.TestCase):
         self.hence("build", "Clock.hence", "out/Clock", "--engine", "core", "--clock", "64")
 
     def test_a_constructor_that_searches(self):
-        """The engine would follow the loop without an end, so the driver refuses it and says what to do instead."""
+        """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
         lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",
                  "    root = max ? { root^2 <= a }", "  }", "}"]
         (self.folder / "Root.hence").write_text("\n".join(lines))
         text = self.hence("build", "Root.hence", "out/Root", "--engine", "core", code=3)
-        self.assertRegex(text, r"^Rejected  unsupported\n  constructor, line 4\n    the constructor searches for a number with a loop, .*\. Take the number as an argument")
+        self.assertRegex(text, r"^Rejected  unsupported\n    line 6: a constructor does not support a search for a root yet, .*\. Take the root as an argument")
         lines[3:6] = ["  constructor(a: UInt, r: UInt) {", "    require a <= 2^100 && r^2 <= a && a < (r + 1)^2", "    root = r"]
         (self.folder / "Root.hence").write_text("\n".join(lines))
         self.hence("build", "Root.hence", "out/Root", "--engine", "core")
@@ -92,7 +92,7 @@ class Command(unittest.TestCase):
             run.terminate()
         out, err = run.communicate(timeout=10)
         self.assertEqual((run.returncode, out), (130, ""), err)
-        self.assertRegex(err, r"^hence: stopped without an answer\n  the search was still busy with debtOf\(uint256\) \(\d+ paths?\)\n$")
+        self.assertRegex(err, r"^hence: stopped without an answer\n(  no proof was found for debtOf\(uint256\)\n)?  the search was still busy with debtOf\(uint256\) \(\d+ paths?\)\n$")
         self.assertEqual(list((self.folder / "out").iterdir()), [])
 
     def test_the_lines_about_progress(self):

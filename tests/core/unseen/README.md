@@ -10,7 +10,7 @@ Build one with `hence build tests/core/unseen/Vesting.hence out --engine core`.
 
 ## First run and now
 
-Commit 500f8bdd, 16 threads for four contracts at a time. The gas is the proved bound of the most expensive method and of the constructor. The last column is the state after 1e32d173 on the same day, with four threads for each contract.
+Commit 500f8bdd, 16 threads for four contracts at a time. The gas is the proved bound of the most expensive method and of the constructor. The last column is the state later on the same day, with four threads for each contract.
 
 | Contract | Result | Time | Gas or cause | After the repairs |
 | --- | --- | --- | --- | --- |
@@ -22,10 +22,10 @@ Commit 500f8bdd, 16 threads for four contracts at a time. The gas is the proved 
 | Raffle, adapted | refused | 1 s | `end` needs the type `uint256`. Then `Queue` | verified, 36 s. Gas 76,109 and 218,543. No example call for `reveal` |
 | EnglishAuction | open | 29 s | `Leader`, then `TotalAndEnd` | verified, 69 s. Gas 116,691 and 377,215 |
 | WrappedEther, adapted | open | 21 s | `supply` needs a limit. With `uint256` it is `MintTotal` | verified, 34 s. Gas 82,807 and 169,194 |
-| PaymentSplitter | open | 252 s | at least `ThreeRecords`, `ShareLessTaken` | open, 141 s. `releasable` and `release` use the same share of all ether |
-| YieldVault | open | 315 s | `BurnAtPrice`, in `redeem` only | verified, 275 s. Gas 106,266 and 818,158 |
+| PaymentSplitter | open | 252 s | at least `ThreeRecords`, `ShareLessTaken` | verified, 35 s. Gas 87,550 and 213,655 |
+| YieldVault | open | 315 s | `BurnAtPrice`, in `redeem` only | verified in 275 s on 1e32d173, gas 106,266 and 818,158. On 646d0ead `withdraw` runs out of its budget |
 | StakingPool | open | 491 s | `FixedPoint`, `AddQuotient` | verified, 78 s. Gas 97,516 and 412,659 |
-| Loan | no answer | 1500 s | `DebtOverTime`. Of its methods alone only `deposit` verifies | no answer in 300 s, busy with `withdraw` |
+| Loan | no answer | 1500 s | `DebtOverTime`. Of its methods alone only `deposit` verifies | with `--clock 64` open after 159 s, `DivideTwice` in `liquidate` only |
 
 What the language could not say:
 

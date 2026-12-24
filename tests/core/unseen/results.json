@@ -10,7 +10,14 @@
   "result": "verified"
  },
  "Loan.hence": {
-  "result": "open"
+  "result": "open",
+  "methods": [
+   "liquidate(address,uint256)"
+  ],
+  "options": [
+   "--clock",
+   "64"
+  ]
  },
  "MultiSig.hence": {
   "result": "refused",
@@ -24,11 +31,7 @@
   ]
  },
  "PaymentSplitter.hence": {
-  "result": "open",
-  "methods": [
-   "releasable(address)",
-   "release()"
-  ]
+  "result": "verified"
  },
  "Raffle.hence": {
   "result": "refused",
@@ -66,22 +69,26 @@
   "result": "verified"
  },
  "causes/AddQuotient.hence": {
-  "result": "open",
-  "methods": [
-   "add(uint256,uint256)"
-  ]
+  "result": "verified"
  },
  "causes/BurnAtPrice.hence": {
   "result": "verified"
  },
  "causes/BurnShare.hence": {
-  "result": "open",
-  "methods": [
-   "redeem(uint256)"
-  ]
+  "result": "verified"
  },
  "causes/DebtOverTime.hence": {
-  "result": "open"
+  "result": "verified",
+  "options": [
+   "--clock",
+   "64"
+  ]
+ },
+ "causes/DivideTwice.hence": {
+  "result": "open",
+  "methods": [
+   "seized(uint256,uint256)"
+  ]
  },
  "causes/FixedPoint.hence": {
   "result": "verified"
@@ -108,9 +115,6 @@
   "result": "verified"
  },
  "causes/WideShare.hence": {
-  "result": "open",
-  "methods": [
-   "due(uint256,uint8,uint8,uint256)"
-  ]
+  "result": "verified"
  }
 }

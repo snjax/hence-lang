@@ -466,12 +466,13 @@ def expensive(main, limit):
             for name, fee, gas in rows if gas is not None and fee + gas > limit]
 
 
-def endless(code, hints):
+def endless(part):
     """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
     The engine would follow such a loop round by round and give no answer. The creation code of a child
     is data here, whatever its bytes look like: nothing jumps into it."""
-    known = [l["cut"] for l in loops] if isinstance(loops := hints.get("loops", []), list) else []
-    heads = {c["pc"] for c in hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    code = part.runtime
+    known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
+    heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
     after, todo = {}, [(0, None)]
     while todo:
         pc, target = todo.pop()
@@ -518,17 +519,11 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     try:
         text = certificate(main, others, limit, first, clock, alone, scope, search)
         high = expensive(main, limit) if others else []
-        loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part.runtime, part.hints)) is not None]
+        loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
     if loops:
         raise Rejected("hints", f"the loop at pc {loops[0][1]} of {loops[0][0]} has no annotation")
-    for part in (main, *others):
-        # Creation code is followed without annotations.
-        if endless(part.creation, {}) is not None:
-            raise Rejected("unsupported" if part is main else "callee",
-                           f"the constructor{'' if part is main else ' of ' + part.name} searches for a number with a loop, which only methods can do yet. "
-                           "Take the number as an argument and require that it is the right one", method="constructor")
     if high:
         rejected = Rejected("gas", "")
         rejected.open = high
