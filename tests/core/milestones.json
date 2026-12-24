@@ -265,11 +265,8 @@
       ],
       "missing": {
         "core-create": [
-          "Build and verify both packages with scripts/core.py, the verify with interpreted tactics. Lean has accepted the certificate of the factory with this exchange (1,520 seconds on eight threads, d6d77210)",
-          "Run the controls of both contracts"
-        ],
-        "core-upgrade": [
-          "Find a successful call for the methods of Exchange that need a first deposit. The factory has to answer it with an address and the token with true"
+          "Verify both packages with interpreted tactics. scripts/core.py builds both, and the factory with this exchange is one theorem",
+          "Run the milestone in one piece, with all controls"
         ]
       },
       "cases": [
