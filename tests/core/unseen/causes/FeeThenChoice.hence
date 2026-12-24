@@ -1,0 +1,11 @@
+// A fee in front of a choice inside of `max ?`, both in one method. Without the fee it verifies, see ChoiceInUnknown.
+contract FeeThenChoice {
+  state assets, supply: uint256
+  external join(amount: UInt) {
+    let net = amount - amount * 25 / 10000
+    let minted = max ? { if supply == 0 then minted <= net else minted * assets <= net * supply }
+    assets += net
+    supply += minted
+    return minted
+  }
+}

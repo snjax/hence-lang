@@ -73,10 +73,7 @@
   "result": "verified"
  },
  "causes/ChoiceInUnknown.hence": {
-  "result": "open",
-  "methods": [
-   "join(uint256)"
-  ]
+  "result": "verified"
  },
  "causes/ChosenEntry.hence": {
   "result": "verified"
@@ -97,6 +94,12 @@
  },
  "causes/FeeOfShare.hence": {
   "result": "open"
+ },
+ "causes/FeeThenChoice.hence": {
+  "result": "open",
+  "methods": [
+   "join(uint256)"
+  ]
  },
  "causes/FixedPoint.hence": {
   "result": "verified"

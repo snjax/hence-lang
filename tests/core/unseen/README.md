@@ -116,7 +116,7 @@ What the runs found:
 - **A fee rounded up by a division in front of a share formula.** FeeFront. Repaired (1897201cc).
 - **A fee rounded up by `min ?` behind a share formula.** No answer. `causes/FeeOfShare` shows it. With `(x * rate + 9999) / 10000` instead it verifies.
 - **There and back.** `x` into shares and back at the same price is no more than `x`. RoundTrip, and `causes/ThereAndBack` in seven lines. Repaired (40fa7b9ca).
-- **A choice inside of `max ?`,** as in the first deposit of a vault. It turned up when the forms were written once more with unknowns. `causes/ChoiceInUnknown` shows it. With an `if` statement around the unknown it verifies.
+- **A choice inside of `max ?`,** as in the first deposit of a vault. It turned up when the forms were written once more with unknowns. `causes/ChoiceInUnknown` shows it. Repaired (0634f6936). With a fee taken before the choice it stays open, see `causes/FeeThenChoice`. There `invariant supply == 0 || assets > 0` helps, or an `if` statement around the unknown.
 - **A least number of a field, and then a payment that depends on whether the field is zero,** as in an auction with a least step that pays the last bidder back. BidSteps, and `causes/LeastBid`. Repaired (8a1528e30).
 - **Claims about several accounts, one of them stored in a field.** `hence build` verified TransferFee and LiquidationReward, but `hence prove` gave no answer for the same rules. Repaired (98e493a22).
 
