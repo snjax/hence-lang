@@ -76,11 +76,15 @@ Compute the expected results without Hence, by hand or with your own script. Cov
 | --- | --- |
 | `return`, `events` | The exact result of a successful call and all events of your contract in order. State both, also when they are empty |
 | `error` | The call fails with this error. `["Name", 5]` is a typed error, `["Error", "text"]` a text, and `[]` a revert without data |
-| `views` | View methods after the call: signature, arguments, results |
+| `views` | View methods after the call, in the same block: signature, arguments, results |
 | `tokens` | Token balances after the call |
 | `value` | Ether sent with the call |
 | `time` | Seconds that pass before the call. Without it no time passes |
-| `set` | New answers of a contract from `contracts`, before the call. They replace all its old ones |
+| `set` | New answers of a contract from `contracts`, before the call, in the same form: `{"feed": [["price(address)", ["gold"], [25]]]}`. They replace all its old ones. With `{"feed": []}` it rejects every call |
+
+A call needs either `return` and `events` or `error`. The other fields of the table can be left out. `views` and `tokens` can also stand after a failed call, to show that nothing has changed. A view can be a call of its own, with its `return` and empty `events`.
+
+All histories start from the same `deploy`, `tokens` and `contracts`. So the constructor gets the same arguments in all of them, and you cannot try a second set. Only deployments that fail can have other arguments, in `rejectedDeployments`.
 
 **Values.** Write numbers as whole decimal numbers, also negative ones, and `true` or `false` for `bool`. Use texts for `string`, `"0x..."` for bytes and lists for arrays. A member of an `enum` is its position, starting from 0. The answers of `contracts` can only be numbers, names, `true` and `false`.
 

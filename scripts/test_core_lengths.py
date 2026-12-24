@@ -5,8 +5,12 @@
 A changed opcode can turn any constant into a length. The symbolic executor knows it as a number of up to
 256 bits, and nothing may go through that many words. The first case is the image that once overflowed the
 stack: SHL became KECCAK256.
+
+Branches in a row multiply the paths. A constructor with 40 of them has more than anybody can prove, and the checker has to say so
+at once. More than a hundred paths are no problem.
 """
 from functools import partial
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -21,7 +25,8 @@ METHOD, CALL = ROOT / "examples/auto/Limits.hence", ROOT / "examples/core/extern
 SHIFT = ROOT / "tests/core/small/NestedOffer.hence"
 HUGE = 2**256 - 32
 DEAR, LONG = "costs more gas than a transaction can have", "of more than 8192 bytes"
-ZERO, POP = b"\x5f", b"\x50"
+CROWD = "more than 8192 paths through it, and the engine proves each of them on its own"
+ZERO, POP, JUMPI = b"\x5f", b"\x50", b"\x57"
 VIEW = b"\x30\x5a\xfa" + POP  # ADDRESS, GAS, STATICCALL
 # The code of each detour and what the rejection says. None: it must verify.
 RANGES = {
@@ -59,6 +64,25 @@ def before_call(package):
             for name, (body, _) in CALLS.items()}
 
 
+def crowded(good, folder, branches):
+    """A constructor written by hand for a contract that begins with an empty state. Each branch asks for another bit of the
+    creator, and both ways go on at the same place, so N branches make 2^N paths."""
+    shutil.copytree(good, folder)
+    runtime, code = read_hex(good / "runtime.hex"), b""
+    for bit in range(branches):
+        ask = b"\x33" + push(bit, 1) + b"\x1c" + push(1) + b"\x16"  # CALLER, SHR, AND
+        code += ask + push(len(code) + len(ask) + 4, 2) + JUMPI + JUMPDEST
+    # The rest refuses ether and returns the runtime, which begins behind it.
+    fail = len(code) + 18
+    code += b"\x34" + push(fail, 2) + JUMPI + push(len(runtime), 2) + push(fail + 4, 2) + ZERO + b"\x39" + push(len(runtime), 2) + ZERO + b"\xf3"
+    need(len(code) == fail, "the constructor has another length")
+    write_image(folder, runtime=runtime, creation=code + JUMPDEST + ZERO + ZERO + b"\xfd" + runtime)
+    hints = json.loads((folder / "hints.json").read_text())
+    hints["creation"]["runtimeOffset"] = fail + 4
+    (folder / "hints.json").write_text(json.dumps(hints))
+    return folder
+
+
 def judge(name, says, source, folder):
     data = invoke(DRIVER, "verify", source, folder, *FAST)
     if says is None:
@@ -89,8 +113,10 @@ def main():
         cases += [(CALL, "buy(uint256)", k, v, CALLS[k][1]) for k, v in before_call(good[CALL]).items()]
         for source, method, name, image, says in cases:
             jobs.append((name, says, source, altered(good[source], Path(tmp) / f"{len(jobs)}", method, image)))
+        for branches, says in (7, None), (40, CROWD):
+            jobs.append((f"a constructor with {branches} branches", says, METHOD, crowded(good[METHOD], Path(tmp) / f"{len(jobs)}", branches)))
         parallel([partial(judge, *job) for job in jobs], 3)
-    print(f"{len(jobs)} images with long ranges OK")
+    print(f"{len(jobs)} images with long ranges or many paths OK")
 
 
 if __name__ == "__main__":

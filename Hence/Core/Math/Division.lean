@@ -14,6 +14,10 @@ def left (b r : Nat) : Nat :=
 /-- The estimate from the leading bits of both numbers. `c` is what the divisor loses. -/
 def guess (b r c : Nat) : Nat := max 1 (r/c/(b/c+1))
 
+/-- What is left is at most the dividend. -/
+theorem Inv.within {a b q r K H : Nat} (h : Inv a b q r) (most : a ≤ K) (fits : K < 2*H) : r < 2*H := by
+  unfold Inv at h; omega
+
 variable {b r c : Nat}
 
 theorem left_le {m : Nat} (pos : 0 < b) (some_ : 0 < m) (h : r < 2^(253*m)*b) : left b r ≤ m+1 := by
