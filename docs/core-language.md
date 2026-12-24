@@ -1,6 +1,6 @@
 # Core language
 
-**Pending.** This page describes the source language of the [beta engine](beta.md). So far the engine has built and verified a few small contracts of the repository, among them [Limits](../examples/auto/Limits.hence), [Token](../examples/fixed/Token.hence) and [ShareLedger](../examples/auto/ShareLedger.hence). For alpha.3, use the [language guide](language.md).
+This page describes the source language of Core, the [beta engine](beta.md). The beta is not released. [Contracts that verify](../examples/core/README.md) range from a token to one exchange of 3pool. For alpha.3, use the [language guide](language.md).
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 
@@ -302,7 +302,7 @@ A property has the same forms as an `invariant`. It never determines a `?`, neve
 * the state that a method stores before a call with `during`, and every entry that arrives during that call;
 * for `nondecreasing`, every single one of these changes, compared with the state just before it.
 
-The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel. Only the step from the text of the file to the specification runs as compiled code, and the parser is trusted.
+The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel, except for answers of Z3 or cvc5 and results of compiled code. The report counts them, and `--json` names them under `solvers` and `native`. The step from the text of the file to the specification always runs as compiled code, and the parser is trusted.
 
 Such a proof says something about a contract only together with a verified package. Alone it does not show that the contract can exist. If the conditions of the constructor contradict each other, as in `require n > 5 && n < 3`, there is no state to look at, and every claim is proved. The proof also leaves out each call that would break an invariant, since the specification gives it no result. The compiler refuses both contracts. Without `--package` the script repeats this under its results, and with `--json` in the field `limits`.
 

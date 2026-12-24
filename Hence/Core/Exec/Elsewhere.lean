@@ -10,7 +10,7 @@ namespace Hence.Core.Spec
 theorem avoids_elsewhere {n : Nat} {H : Point → Prop} {G : State → Prop} {vs : List Nat} {t : Track} {k : Commit}
     (lines : t.writes.all (fun pt => pt.line != n) = true) :
     (ended vs t k).Avoids G fun pt => n = pt.line → H pt := by
-  refine avoids_ended fun pt m e => ?_
+  refine avoids_ended.mpr (fails_intro fun pt m e => ?_)
   obtain ⟨w,mem,rfl⟩ := List.mem_map.mp m
   have := List.all_eq_true.mp lines w mem
   simp_all

@@ -1,0 +1,20 @@
+// VERIFIED
+// The constructor tests all arguments at once. The condition is so long that it gets a name, and the prover has to
+// look behind the name to see that each account is an address. Only then its slot belongs to the table.
+contract Trio {
+  entity Payee(account: address) { weight: UInt }
+  state weights: UInt
+  invariant sum(Payee.weight) = weights
+  invariant 0 < weights && weights <= 10000
+
+  constructor(a: address, b: address, c: address, x: UInt, y: UInt, z: UInt) {
+    require a != b && b != c && a != c
+    require x > 0 && y > 0 && z > 0 && x + y + z <= 10000
+    Payee(a).weight = x
+    Payee(b).weight = y
+    Payee(c).weight = z
+    weights = x + y + z
+  }
+
+  abi { view weightOf = Payee.weight, weights }
+}

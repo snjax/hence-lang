@@ -60,6 +60,8 @@ class Trust(unittest.TestCase):
                 self.assertEqual([r["theorem"] for r in reports], ["Certificate.verified"], errors or err)
                 self.assertEqual(errors, [f"Certificate.forged assumes Certificate.{name}"])
         self.assertTrue(reports[0]["native"])
+        # The example of a creation has a theorem of its own, which the report repeats.
+        self.assertTrue([x for x in reports[0]["native"] if x.startswith("Certificate.verified.example.")], reports[0]["native"])
         # The honest theorem names what Z3 has answered, and nothing else counts as logic.
         self.assertTrue(reports[0]["solvers"])
         self.assertLessEqual(set(reports[0]["axioms"]), {"propext", "Classical.choice", "Quot.sound"})

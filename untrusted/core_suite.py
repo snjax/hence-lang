@@ -18,8 +18,9 @@ a premise of the theorem. They also need --callee SOURCE PACKAGE once for every
 contract that SOURCE calls as `certified` or creates, directly or through another
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
 verify also accepts --first to stop at the first open condition. Both accept
---tactics interpreted, which is several times slower. By default Lean loads a
-library of the engine's tactics. build takes two
+--tactics compiled, which lets Lean load a library of the engine's tactics if
+there is one. build does so by default. A package counts as verified only by a
+verify that interprets them. The controls use the library. build takes two
 options that change the code but not the claim. --runs N sets how many calls are
 expected per deployment. --library ADDRESS moves shared mathematics to a second
 contract, whose files are in PACKAGE/library.
@@ -152,7 +153,7 @@ gas and the text. An edit with the expectation "upgrade" leaves both versions co
 spoils what one becomes in the other.
 
 "long": true marks a contract whose whole proof takes many minutes. Its first check is complete as for
-every other case. A control then proves only what it changes, and the
+every other case, with interpreted tactics. A control then proves only what it changes, and the
 line about it in the output says so:
 - For altered code, verify --since PACKAGE leaves out the paths that the verified package has as well.
 - For an altered source with the old code, verify --only METHOD leaves out all methods but the one that the
@@ -227,7 +228,7 @@ STOP = b"\x00"
 # is always zero instead, so it takes any size.
 ENOUGH, NEVER = b"\x38\x10", b"\x15\x5b"
 TIMEOUT = 3 * 3600
-# HENCE_CORE_TACTICS=interpreted overrides it.
+# How the controls run. HENCE_CORE_TACTICS=interpreted, which beta_ci.py sets, overrides it.
 FAST = "--tactics", "compiled"
 # Each job starts Lean, which uses several threads of its own.
 JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
@@ -384,9 +385,12 @@ def consent(driver, *args):
 
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
-    can use other answers of the solver."""
-    free = {"tactics": None, "solvers": None}
-    return said | free == report | free
+    can use other answers of the solver. Lean numbers native evaluations as it declares them, also in
+    parallel. So their names count without the numbers at the end, each as often as it occurs."""
+    def fixed(data):
+        native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
+        return data | {"tactics": None, "solvers": None, "native": native}
+    return fixed(said) == fixed(report)
 
 
 def confirm(driver, said, source, package, *options, what="reports"):
@@ -682,7 +686,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
     need(report.get("creations"), "report does not say which creations the theorem covers")
-    need(report["tactics"] in ("compiled", "interpreted"), "report does not say how the tactics ran")
+    need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
     order = partial(json.dumps, sort_keys=True)
     check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
@@ -1105,7 +1109,7 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
             # Parts belong together only if they divide the same list.
             digest = sha256(json.dumps(listed).encode()).hexdigest()[:16]
             print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {len(listed)} checks succeeded, list {digest}. "
-                  "Only a run without --part decides about the milestone.", flush=True)
+                  "Only all parts together decide about the milestone.", flush=True)
 
 
 def main():
@@ -1117,7 +1121,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
     parser.add_argument("--part", metavar="K/N",
-                        help="with --milestone: run every N-th check, from the K-th on. No part and no set of parts passes a milestone")
+                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")

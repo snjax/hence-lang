@@ -526,6 +526,20 @@ class Gate(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)
 
+    def test_same_theorem(self):
+        """Counters in the names of native evaluations do not matter, their number and all else does."""
+        ax = "_private._stdin.0._native.native_decide.ax"
+        said = dict(theorem="Certificate.verified", tactics="compiled", solvers=["q1"], axioms=["propext"],
+                    native=[f"{ax}_164_64", f"{ax}_3", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
+        again = dict(said, tactics="interpreted", solvers=["q2", "q3"],
+                     native=[f"{ax}_164_69", f"{ax}_4", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
+        self.assertTrue(core_suite.same(said, again))
+        for change in (dict(native=again["native"][:2]), dict(native=again["native"] + [f"{ax}_5"]),
+                       dict(native=again["native"][:2] + ["Certificate.other._native.native_decide.ax_1_1"]),
+                       dict(axioms=["propext", "sorryAx"]), dict(theorem="Certificate.member")):
+            with self.subTest(change=change):
+                self.assertFalse(core_suite.same(said, dict(again, **change)))
+
     def test_gas_target(self):
         self.case["gasBelow"] = {"comment": "baseline", "spend(uint256)": 50_001}
         self.run_suite()
@@ -551,6 +565,12 @@ class Gate(unittest.TestCase):
         for name in "loop.hence", "root.hence":
             with self.assertRaisesRegex(core_suite.Failure, "circular or absolute"):
                 core_suite.joined(self.root / name)
+
+    def test_what_two_runs_may_differ_in(self):
+        said = {"theorem": "t", "axioms": ["propext"], "native": ["ax_1"], "solvers": ["q_1"], "tactics": "compiled"}
+        self.assertTrue(core_suite.same(said, said | {"native": ["ax_2"], "solvers": ["q_2", "q_3"], "tactics": "interpreted"}))
+        for key, value in (("theorem", "u"), ("axioms", ["propext", "other"])):
+            self.assertFalse(core_suite.same(said, said | {key: value}))
 
     def test_expected_reverts(self):
         listed = {"constructor": {"abi"}, "spend(uint256)": {"abi", "debit", "undefined"}, "give(uint256)": {"debit"}}
@@ -802,9 +822,15 @@ class Repository(unittest.TestCase):
 
     def test_a_release_runs_every_milestone(self):
         jobs = {name: commands[:2] for name, commands in beta_ci.SUITES.items() if name in beta_ci.CORE}
-        self.assertEqual(jobs, {f"core-{row['id']}": [beta_ci.ENGINE, (*beta_ci.PY, "untrusted/core_suite.py", "--milestone", row["id"])]
-                                for row in core_suite.load()["milestones"]})
-        ready = {name for name, done in beta_ci.CORE.items() if done}
+        command = beta_ci.ENGINE, (*beta_ci.PY, "untrusted/core_suite.py", "--milestone")
+        expected = {}
+        for row in core_suite.load()["milestones"]:
+            n = beta_ci.PARTS.get(row["id"])
+            for k in range(1, (n or 1) + 1):
+                expected[f"core-{row['id']}" + (f"-{k}" if n else "")] = [command[0], (*command[1], row["id"], *(("--part", f"{k}/{n}") if n else ()))]
+        self.assertEqual(jobs, expected)
+        # A push runs each ready milestone, of a divided one the first part.
+        ready = {name for name, which in beta_ci.CORE.items() if beta_ci.READY[which[0]] and (len(which) == 1 or which[2].startswith("1/"))}
         self.assertEqual(ready, beta_ci.CORE.keys() & set(beta_ci.jobs(False)["checks"]))
 
 

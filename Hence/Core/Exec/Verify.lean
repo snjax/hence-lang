@@ -45,6 +45,9 @@ register_option hence.core.effort : Nat := {
 with a filter never ends in a certificate. -/
 register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
 
+/-- Without it every path proves the starts and rounds of its loops itself. For runs that measure a few paths each. -/
+register_option hence.core.shared : Bool := {defValue := true, descr := "prove what a function owes once for all paths"}
+
 /-- The runtime bytes, in hexadecimal digits, of another version of the code with the same hints. Paths that it has as well
 are not proved again, only their gas is compared with the claim. The constructor is left out. For tests that change a few
 instructions of a long contract: such a run never ends in a certificate either. -/
@@ -643,6 +646,7 @@ private def wayName : Exec.Way → String
 `hence.core.only` it is proved for the chosen paths, and with `hence.core.since` for those that `before` has not. -/
 private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.Way × Nat))
     (walked : Array (Except String (List Exec.Leaf))) (before : Array (List Exec.Leaf)) : TermElabM (Array Common) := do
+  unless hence.core.shared.get (← getOptions) do return #[]
   let some back := code.dead | return #[]
   let all := walked.toList.flatMap fun | .ok ls => ls.filter (·.loops) | .error _ => []
   let own := (s.routines.flatMap (·.owes code back fuel)).eraseDups

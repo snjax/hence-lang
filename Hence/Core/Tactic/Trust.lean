@@ -22,22 +22,34 @@ def computed (type : Expr) : Option Expr := do
   guard !(e.hasFVar || e.hasMVar || e.hasLevelParam || e.hasLooseBVars)
   return e
 
-/-- The axioms of a theorem by their grounds: logic, compiled code and solvers. Any other axiom is an error.
+/-- The axioms of these theorems by their grounds: logic, compiled code and solvers. Any other axiom is an error.
 Before a statement is reported, `again` evaluates everything once more. Until then the form is enough. -/
-def grounds (root : Name) (again : Bool) : MetaM (List Name × List Name × List Name) := do
+def shared (roots : List Name) (again : Bool) : MetaM (List Name × List Name × List Name) := do
   let mut (logic,native,solved) := (([] : List Name),([] : List Name),([] : List Name))
-  for a in ← collectAxioms root do
-    if [``propext,``Classical.choice,``Quot.sound].contains a then logic := a :: logic
-    else if ← Solver.justified a then solved := a :: solved
-    else
-      let some e := (← getEnv).find? a |>.bind (computed ·.type) | throwError "{root} assumes {a}"
-      if again then
-        match ← evaluates e with
-        | .ok true => pure ()
-        | .ok false => throwError "{root} assumes {a}. This says that the following is true, but it evaluates to false:{indentExpr e}"
-        | .error why => throwError "{root} assumes {a}. This says that the following is true, but it cannot be evaluated again, \
-            so this proves neither that it is true nor that it is false:{indentExpr e}\nThe reason:{indentD why}"
-      native := a :: native
+  let mut seen : NameSet := {}
+  for root in roots do
+    for a in ← collectAxioms root do
+      if seen.contains a then continue
+      seen := seen.insert a
+      if [``propext,``Classical.choice,``Quot.sound].contains a then logic := a :: logic
+      else if ← Solver.justified a then solved := a :: solved
+      else
+        let some e := (← getEnv).find? a |>.bind (computed ·.type) | throwError "{root} assumes {a}"
+        if again then
+          match ← evaluates e with
+          | .ok true => pure ()
+          | .ok false => throwError "{root} assumes {a}. This says that the following is true, but it evaluates to false:{indentExpr e}"
+          | .error why => throwError "{root} assumes {a}. This says that the following is true, but it cannot be evaluated again, \
+              so this proves neither that it is true nor that it is false:{indentExpr e}\nThe reason:{indentD why}"
+        native := a :: native
   return (logic.reverse,native.reverse,solved.reverse)
+
+/-- The same for one theorem. -/
+def grounds (root : Name) (again : Bool) : MetaM (List Name × List Name × List Name) := shared [root] again
+
+/-- The last two of them, for a report. -/
+def json (native solved : List Name) : List (String × Json) :=
+  let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
+  [("native",names native),("solvers",names solved)]
 
 end Hence.Core.Tactic.Trust

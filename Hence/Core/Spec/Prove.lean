@@ -1096,11 +1096,16 @@ elab "core_properties " name:ident " := " source:ident : command => do
     for x in xs do
       let (r,used) ← prove (full ++ .mkSimple x.name) x
       let (status,opens) := match r with | .ok _ => ("proved",#[]) | .error os => ("open",os)
-      if let .ok e := r then proofs := proofs.push e
-      logInfoAt name m!"hence-property {(Json.mkObj [("name",x.name),("contract",x.spec.name),("status",status),
+      let mut trust : List (String × Json) := [("native",.null),("solvers",.null)]
+      if let .ok e := r then
+        proofs := proofs.push e
+        let (_,native,solved) ← Tactic.Trust.shared e.getUsedConstants.toList (again := true)
+        trust := Tactic.Trust.json native solved
+      let row : List (String × Json) := [("name",x.name),("contract",x.spec.name),("status",status),
         ("claims",.arr (x.claims.map (·.json x.spec)).toArray),
         ("assumptions",if used then x.spec.assumesJson else .arr #[]),
-        ("open",.arr (opens.map Open.json))]).compress}"
+        ("open",.arr (opens.map Open.json))]
+      logInfoAt name m!"hence-property {(Json.mkObj (row ++ trust)).compress}"
     unless proofs.size == xs.length do throwErrorAt name "a property stays open"
     let list ← define (full ++ `properties) (toTypeExpr (List Spec.Property)) (toExpr xs)
     let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Proved #[.const src [],list])
@@ -1116,8 +1121,7 @@ elab "core_properties " name:ident " := " source:ident : command => do
     unless rest.isEmpty do throwError "the source is not read as expected"
     a.assign (← instantiateMVars read)
     discard <| add full (← mkAppM ``Proved #[.const src [],list]) goal
-    let (_,_,solved) ← Tactic.Trust.grounds full (again := true)
-    logInfoAt name m!"hence-proved {full}"
-    unless solved.isEmpty do logInfoAt name m!"hence-solvers {(toJson (solved.map (·.toString))).compress}"
+    let (_,native,solved) ← Tactic.Trust.grounds full (again := true)
+    logInfoAt name m!"hence-proved {(Json.mkObj (Tactic.Trust.json native solved)).compress}"
 
 end Hence.Core.Prove

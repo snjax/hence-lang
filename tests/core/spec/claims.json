@@ -334,6 +334,13 @@
   "22 refuted",
   "23 refuted"
  ],
+ "tests/core/small/Accrual.hence": [
+  "14 proved",
+  "15 proved",
+  "16 proved",
+  "17 proved",
+  "18 proved"
+ ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],
@@ -360,6 +367,10 @@
  ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
+ ],
+ "tests/core/small/Extend.hence": [
+  "7 refuted",
+  "8 proved"
  ],
  "tests/core/small/Fund.hence": [
   "16 proved"
@@ -504,6 +515,10 @@
  ],
  "tests/core/small/Tour.hence": [
   "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/Trio.hence": [
   "7 proved",
   "8 proved"
  ],
