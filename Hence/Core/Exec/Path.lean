@@ -889,12 +889,19 @@ theorem Stage.help (sc : Scene P asked me φ ρ) {helps : List Help} (known : c.
     change _ + stipend _ = _
     rw [none_,Nat.add_zero]
   obtain ⟨L,found,address,right⟩ := aided.named (h := a.aid) (by have := a.here; rw [← out] at this; exact this)
-  have library (e : Event) : P.library ⟨p,e⟩ = some L := by
-    change P.libraries.find? (·.calls.contains p.cpu.pc) = _
-    rw [h.at_.pc]; exact found
   have to : (a.call.message ρ).target = Fin.ofNat _ a.aid.address := by
     change Fin.ofNat _ (o.target.den ρ) = _
     rw [num_den (ρ := ρ) a.target]
+  have kind : (a.call.message ρ).kind = .staticCall := by
+    change (if o.static then World.Kind.staticCall else .call (o.value.den ρ)) = _
+    rw [a.static]; rfl
+  have library (e : Event) : P.library ⟨p,e⟩ = some L := by
+    refine Package.library_some (by change P.libraries.find? (·.calls.contains p.cpu.pc) = _; rw [h.at_.pc]; exact found)
+      ⟨EVM.slice (EVM.slice p.cpu.memory 0 ((a.call.message ρ).memorySize p.cpu.memory)) (a.call.message ρ).inOffset (a.call.message ρ).inSize,?_⟩
+    unfold Talk.asks; dsimp only
+    rw [(a.call.asks h.at_ op here stack).1]
+    change some ((a.call.message ρ).kind,(a.call.message ρ).target.val,_) = _
+    rw [kind,to,← address]; rfl
   have law_ : a.aid.law.holds (args.map (W.den ρ)) 0 := a.law ▸ h.pays _ begs _ rfl ρ (.refl (Nat.succ_pos 0) ρ) wf path links.asks
   have ⟨_,data⟩ := a.call.asks h.at_ op here stack
   have ⟨selector,heads⟩ := Help.args_den wf a.found
@@ -1211,7 +1218,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       have used : s.cost + cost ≤ K + slack ρ hs := by omega
       have foreign (e : Event) : P.library ⟨p,e⟩ = none := by
         have : helps.find? (·.pc = p.cpu.pc) = none := by rw [h.at_.pc]; rw [← Option.some.inj out] at plain; exact plain
-        exact aided.others this
+        exact Package.library_none (aided.others this)
       refine .call (t := s.pay cost t) (x := pl.sent) (m := pl.message ρ) (hot := false) (hs := hs) foreign ?_ ?_
         (by change t.aids = _; rw [after]; rfl) rfl scope rfl vars ?_
         (by unfold Placed.message; cases o.static <;> nofun) rfl rfl ?_ ?_ ?_ ?_ ?_ ?_
@@ -1410,7 +1417,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       have left_ := done.gas
       have ⟨loops,same⟩ := loops_ (u := s.pay cost (k.after v r)) ag (Nat.le_add_right _ 2)
       have foreign (e : Event) : P.library ⟨p,e⟩ = none := by
-        refine aided.others (List.find?_eq_none.mpr fun x m e => ?_)
+        refine Package.library_none (aided.others (List.find?_eq_none.mpr fun x m e => ?_))
         have e : x.pc = p.cpu.pc := by simpa using e
         have there := aided.place x m
         have code : image p = P.runtime := by
