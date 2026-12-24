@@ -1064,10 +1064,13 @@ private def pieced (g : MVarId) : MetaM MVarId := do
     g := g'
   return g
 
-/-- Closes a goal over numbers with a theorem of its own, or fails with a report. -/
-def arith (goal : MVarId) (behind := false) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
+/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `first` is the attempt to begin with,
+see `search`. -/
+def arith (goal : MVarId) (behind := false) (first : Option (Nat × Bool × Nat) := none) : TacticM Unit :=
+  Core.Tactic.Seal.part goal fun g => do
+  let last ← first.mapM fun e => IO.mkRef (some e)
   let g ← pieced g
-  unless hence.core.steps.get (← getOptions) do return ← search g (behind := behind)
+  unless hence.core.steps.get (← getOptions) do return ← search g last behind
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
   let shown ← ppGoal g
@@ -1075,7 +1078,7 @@ def arith (goal : MVarId) (behind := false) : TacticM Unit := Core.Tactic.Seal.p
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
-    search g (behind := behind)
+    search g last behind
     slow "found"
   tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
   g.withContext do
@@ -3006,7 +3009,9 @@ private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
     -- one search for all of them, because reading the facts of the path costs more than a bound
     let all := bounds.dropLast.foldr mkAnd bounds.getLast!
     let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar all
-    arith m.mvarId!
+    -- A size follows from the bounds that the path has checked, which are light facts. There are many of them, and
+    -- with a small part of the effort the search only begins to read them.
+    arith m.mvarId! (first := some (10,false,200))
     let (h,g') ← (← g.assert `bounds all (← instantiateMVars m)).intro1P
     g := g'
     let mut rest := mkFVar h
@@ -3024,8 +3029,10 @@ share gets less effort: if it stays open, every caller proves its own with more 
 nothing uses all that it gets, and no method starts before it ends. -/
 private def owing (g : MVarId) (shared := false) : TacticM Unit := do
   let effort := (← readThe Core.Context).maxHeartbeats
+  -- An attempt with an effort of its own does not use up that of the path. The last one may take three times as
+  -- much, and what it finds would be lost if the path counted it.
   let within (most : Nat) (g : MVarId) (behind := false) : TacticM Unit :=
-    withTheReader Core.Context ({· with maxHeartbeats := most}) <| withCurrHeartbeats <| arith g behind
+    withTheReader Core.Context ({· with maxHeartbeats := most}) <| separately <| arith g behind
   let once (g : MVarId) := if shared then within (effort/2) g else arith g
   -- a bound without unknowns is decided
   let goal ← instantiateMVars (← g.getType)
