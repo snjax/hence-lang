@@ -25,9 +25,9 @@ def place(row):
 
 
 def reasons(rows):
-    """The bound for the gas has a place of its own."""
+    """The bound for the gas has a place of its own, and so have the reasons that no history can produce."""
     for r in rows:
-        if r["kind"] != "gas":
+        if r["kind"] != "gas" and not r.get("backwards"):
             yield f"  {place(r)}: {r['condition']}" if r["line"] else f"  {r['condition']}"
 
 
@@ -42,9 +42,14 @@ def report(found, package):
         yield f"{m['signature']}  at most {gas}" + (", and what the contracts use that it calls or creates" if m["calls"] else "")
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
 
-    if any(r.get("undecided") for m in [found["constructor"], *found["methods"]] for r in m["reverts"]):
+    listed = [r for m in [found["constructor"], *found["methods"]] for r in m["reverts"]]
+    if any(r.get("undecided") and not r.get("backwards") for r in listed):
         yield from ["", "A reason with a line stays in the list unless a proof excludes it. For a `require` that a call can fail this is what "
                     "you expect. Nothing here shows that each of these reasons can really occur."]
+    if late := sum(bool(r.get("backwards")) for r in listed):
+        yield from ["", f"Not shown: {late} reason{'s' * (late > 1)} that need{'s' * (late == 1)} a block time before that of an earlier call. {', '.join(found['moments'])} "
+                    "only ever receive the time of a call, zero or the value of another such field, so this is proved. The code still checks these cases. "
+                    "--json shows them as \"backwards\"."]
 
     def item(title, *lines):
         yield from ["", title, *(f"  {x}" for x in lines)]
@@ -85,6 +90,27 @@ def report(found, package):
                     *["The engine ran as machine code, made by the C compiler that ships with Lean. --tactics interpreted does without it."] * (found["tactics"] == "compiled"))
 
 
+def meaning(o):
+    """What an open condition about the state after a call means in the names of the source."""
+    example, rules, fields = o.get("example"), o.get("invariants", ()), o.get("unknown", ())
+    for i in rules:
+        which = f"{'the invariant' if len(rules) == 1 else 'one of several invariants, that'}{f' in {place(i)}' if i.get('line') else ''}: {i.get('text') or i['condition']}"
+        yield f"The call can break {which}" if example else f"It is not proved that the call keeps {which}"
+    for u in fields:
+        yield (f"The invariants allow more than one value for {u['field']}, such as {u['values'][0]} and {u['values'][1]}" if u["values"]
+               else f"It is not proved that the invariants allow only one value for {u['field']}")
+    if fields:
+        yield "`= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation that determines it"
+    if example:
+        yield "For example with"
+        if example["call"]:
+            yield "  " + ", ".join(f"{k} = {v}" for k, v in example["call"])
+        yield "  " + ", ".join(f"{k} {a}" if a == b else f"{k} {'?' if a is None else a} → {'?' if b is None else b}"
+                               for k, a, b in example["state"])
+        if example["sampled"]:
+            yield "The search tried some facts on samples only, so check these numbers before you rely on them"
+
+
 def rejection(exc):
     """The lines about a source or a package that was not accepted."""
     yield f"Rejected  {exc.reason}"
@@ -93,7 +119,11 @@ def rejection(exc):
         where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
         if any(where):
             yield "  " + ", ".join(x for x in where if x)
+        said = [*meaning(o)]
+        yield from (f"    {x}" for x in said)
         yield from (f"    {x}" for x in o.get("hint", "").splitlines())
+        if said:
+            yield "    This is open in the proof:"
         yield from (f"    {x}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
         if known:
