@@ -615,7 +615,7 @@ has distance 0, and one more with each fact between them. Of equals the latest c
 what it computed for this goal last. -/
 private def nearest (t : Expr) : M (Option Expr) := do
   let vars (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
-  let mut far : Std.HashMap FVarId Nat := {}
+  let mut far : VarMap Nat := {}
   let mut rows := #[]
   let mut found := #[]
   for f in (← get).facts do
@@ -711,7 +711,7 @@ partial def quickly (k : M Bool) : M Bool := do
 partial def contradictionOf (g : MVarId) (level : Nat) (focus := false) : M Bool := g.withContext do
   let t ← g.getType
   if focus then
-    let vs := (collectFVars {} (← instantiateMVars t)).fvarIds.foldl (·.insert ·) ({} : FVarIdSet)
+    let vs := (collectFVars {} (← instantiateMVars t)).fvarIds.foldl (·.insert ·) ({} : VarSet)
     -- Nothing is left out: the general attempt does the same.
     let all := (← useful).size
     modify ({· with focus := some vs})

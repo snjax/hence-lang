@@ -1,4 +1,4 @@
-import Lean
+import Hence.Core.Tactic.Ordered
 
 /-!
 Products as sums of monomials. A nonlinear term over `Nat` equals a sum `c₁*m₁ + … ` where every

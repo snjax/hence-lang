@@ -68,6 +68,7 @@ SUITES = {
         # The search has its own budget. This limit only ends a hang, also on a slow machine.
         (*PY, "untrusted/core_small.py", "--seconds", "1200", "--jobs", "3"),
         (*PY, "scripts/test_core_native.py"),
+        (*PY, "tests/core/order/test_order.py"),
         (*PY, "scripts/test_core_command.py"),
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_hidden.py"),
