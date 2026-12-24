@@ -80,10 +80,27 @@ class Calling(Run):
         return super().outside(s, ev)
 
 
-def evaluate(spec, index, entry, example):
-    """Confirms that the example breaks the rule and nothing else. Raises Unclear or AssertionError."""
+def confirm(spec, index, entry, example):
+    """The prover writes one name for equal numbers, so an example can leave out an argument. If the call fails with 0
+    for it, the argument is one of the other numbers. Any choice that breaks the rule is a counterexample."""
     if example is None:
         raise Unclear("there are no numbers")
+    seen = [n for _, n in example["call"]] + [n for _, *pair in example["state"] for n in pair if n is not None]
+    failed = None
+    for number in dict.fromkeys([0, *map(int, seen)]):
+        try:
+            return evaluate(spec, index, entry, example, number)
+        except AssertionError as e:
+            failed = failed or e
+        except Unclear:
+            if not failed:
+                raise
+    raise failed
+
+
+def evaluate(spec, index, entry, example, missing):
+    """Confirms that the example breaks the rule and nothing else. Raises Unclear or AssertionError.
+    An argument without a value in the example gets `missing`."""
     rest = {**spec, "invariants": [r for i, r in enumerate(spec["invariants"]) if i != index]}
     rule = spec["invariants"][index]["rule"]
     first = entry == "constructor"
@@ -95,7 +112,7 @@ def evaluate(spec, index, entry, example):
     for s in method["inputs"]:
         if s.get("count"):
             raise Unclear("an argument is a list")
-        args.append(names.get(s["name"], 0))
+        args.append(names.get(s["name"], missing))
     # Answers without a name, in their order.
     loose = [n for name, n in given if re.fullmatch(r"x[✝¹²³⁴⁵⁶⁷⁸⁹⁰]*", name) and all(s["name"] != name for s in method["inputs"])]
 
@@ -122,6 +139,7 @@ def evaluate(spec, index, entry, example):
     # Otherwise `paid` is a variable of the method.
     run = Calling(world, contract, names["caller"], names["self"], names["paid"] if method["payable"] else 0)
     run.ctx["balance"] = names["balance"]
+    run.name = entry
     if not first:
         # Other members of a table have what is missing in its sum.
         for r in [r["rule"] for r in spec["invariants"] if r["rule"][0] == "sum"]:
@@ -173,7 +191,7 @@ def attempt(source, spec, index, folder, seconds):
         result = "refuted"
         for o in c["open"]:
             try:
-                evaluate(spec, index, o["entry"], o["example"])
+                confirm(spec, index, o["entry"], o["example"])
             except Unclear as e:
                 result = "refuted unchecked"
                 notes.append(f"{o['entry']}: not evaluated, {e}")
