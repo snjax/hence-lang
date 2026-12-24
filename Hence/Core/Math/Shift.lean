@@ -148,10 +148,10 @@ variable {x : Nat} (L : Length x s P)
 include L
 
 /-- Two neighbouring words of `N` in the code for a shift. -/
-theorem words {hi lo n u w : Nat} (hn : n = (modulus+256-s)%modulus)
-    (hu : u = if n < 256 then (hi <<< n)%modulus else 0) (hw : w = u ||| lo >>> s) (hl : lo < modulus) :
+theorem words {hi lo n u v w : Nat} (hn : n = (modulus+256-s)%modulus)
+    (hu : u = if n < 256 then (hi <<< n)%modulus else 0) (hv : v = lo >>> s) (hw : w = u ||| v) (hl : lo < modulus) :
     w = (hi*modulus+lo)/P%modulus :=
-  let ⟨_,hP,hs,hk⟩ := L.power; pair hP hs hk hn hu hw hl
+  let ⟨_,hP,hs,hk⟩ := L.power; pair hP hs hk hn hu (hv ▸ hw) hl
 
 theorem middle {N h l i w : Nat} (hw : w = (h*modulus+l)/P%modulus) (hN : N/modulus^i%modulus^2 = h*modulus+l) :
     w = N/P/modulus^i%modulus :=
