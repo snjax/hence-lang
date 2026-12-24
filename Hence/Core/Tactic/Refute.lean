@@ -16,8 +16,8 @@ structure Example where
 /-- A smallest example found within the given number of runs. The work is limited by the number of
 values that are chosen, and it ends when many choices satisfy all facts and the goal as well, unless
 it is `known` that there is an example. A fact about all numbers is tested on many of them each time, so there is
-a limit in thousands of heartbeats as well, about 4000 in a second. One run computes with numbers only, where nobody
-looks at the heartbeats, so they are read here before each. The clock ends only a search that takes many times
+a limit in thousands of heartbeats as well, about 4000 in a second. A run computes with numbers only, where nobody
+looks at the heartbeats, so they are read before each run and before each new try in it. The clock ends only a search that takes many times
 longer than its heartbeats say. Without an example the search for a proof goes on, so no proof is lost by it.
 `near` are the values of an example for a part of the goal. They are tried first. -/
 def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) (limit : Nat := 40000)
@@ -46,7 +46,7 @@ def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := fals
     if most != 0 && now - (← readThe Core.Context).initHeartbeats > most then break
     let last := if seed < 40 || fits.1 == fits.2 then seed % 2 == 0 else fits.1
     let p := if last then p else above
-    if let some ρ := Refute.attempt p seed then
+    if let some ρ ← attemptWithin p (begun+1000*limit) seed then
       fits := if last then (true,fits.2) else (fits.1,true)
       if p.goal.run ρ then
         agree := agree+1
