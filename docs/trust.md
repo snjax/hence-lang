@@ -12,7 +12,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 
 ## Core engine
 
-**Pending.** The beta engine is in development, and six of its eleven [milestones](../BETA.md#milestones) pass. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
+**Pending.** The beta engine is in development, and eight of its eleven [milestones](../BETA.md#milestones) pass. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
 
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |
