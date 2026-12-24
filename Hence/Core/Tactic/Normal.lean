@@ -1,6 +1,7 @@
 import Hence.Core.Tactic.Compare
 import Hence.Core.Tactic.Rules
 import Hence.Core.Tactic.Digit
+import Hence.Core.Tactic.Cut
 import Hence.Core.Tactic.Less
 import Hence.Core.Tactic.Rest
 import Hence.Core.Tactic.Positive
@@ -68,6 +69,44 @@ partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   return none
 
+def under (e m : Expr) : M (Option Expr) := do
+  let some M := lit? m | return none
+  let some (A,p) ← hi e | return none
+  return if A < M then some (C ``lt_of_hi #[m,e,L A,p,yes]) else none
+
+/-- `x%m = (a-b)/k%m` for `x = m+p-q-t`, where `p` and `q` are the words of `a` and `b` above `k` and `t` is the borrow of
+the parts below, as a test or as the number one if it is known. -/
+def upperWord (m x : Expr) : M (Option (Expr × Expr)) := do
+  let some (y,t) := bin? x ``HSub.hSub | return none
+  unless lit? t == some 1 || (flag? t).isSome do return none
+  let some (z,q) := bin? y ``HSub.hSub | return none
+  let some (u,v) := bin? z ``HAdd.hAdd | return none
+  let (p,hz) ← if u == m then pure (v,← mkEqRefl z) else if v == m then pure (u,C ``Nat.add_comm #[u,v]) else return none
+  -- the number whose upper word this is, where it is cut, and whether the rest is reduced to a word
+  let whole (p : Expr) : Option (Expr × Expr × Bool) := do
+    let (r,cut) := match bin? p ``HMod.hMod with
+      | some (r,k) => if k == m then (r,true) else (p,false)
+      | none => (p,false)
+    let (a,k) ← bin? r ``HDiv.hDiv
+    guard ((← lit? k) > 0)
+    return (a,k,cut)
+  let (some (a,k,cut),some (b,k',cut')) := (whole p,whole q) | return none
+  unless k == k' do return none
+  let (l,r) := (mkNatMod a k,mkNatMod b k)
+  let ht ← match flag? t with
+    | some (c,_) => if rel? c ``LT.lt == some (l,r) then mkEqRefl t else return none
+    | none => do
+      let some lt ← proveLt l r | return none
+      mkAppM ``borrows #[lt]
+  let some le ← proveLe b a | return none
+  let hp ← if cut then pure (C ``low_low #[m,mkNatDiv a k]) else mkEqRefl (mkNatMod p m)
+  let hq ← if cut' then mkEqRefl q else do
+    let some lt ← under q m | return none
+    mkEqSymm (C ``Nat.mod_eq_of_lt #[q,m,lt])
+  let r := mkNatDiv (mkNatSub a b) k
+  let pf := C ``upper_word #[m,k,a,b,p,q,t,z,C ``lit_lt #[L 0,k,yes],C ``lit_lt #[L 0,m,yes],hz,hp,hq,le,ht]
+  return some (r,← mkExpectedTypeHint pf (mkNatEq (mkNatMod x m) (mkNatMod r m)))
+
 /-- `x%m = x'%m` where factors `a+m-b` with `b ≤ a` have become `a-b`. The reduction of such a difference is
 dropped under an outer one, so the rule for `(a+m-b)%m` does not see it in a product. -/
 partial def borrowless (m x : Expr) (factor := false) : M (Option (Expr × Expr)) := do
@@ -79,17 +118,18 @@ partial def borrowless (m x : Expr) (factor := false) : M (Option (Expr × Expr)
       let (a',p) ← match p with | some r => pure r | none => pure (a,← refl a)
       let (b',q) ← match q with | some r => pure r | none => pure (b,← refl b)
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
+  if let some r ← upperWord m x then return r
   unless factor do return none
   let some (y,b) := bin? x ``HSub.hSub | return none
   let some (a,w) := bin? y ``HAdd.hAdd | return none
-  unless w == m do return none
+  let (a,rule) ← if w == m then pure (a,``wrap_sub) else if a == m then pure (w,``wrap_sub') else return none
   let some le ← proveLe b a | return none
-  return some (mkNatSub a b,C ``wrap_sub #[m,a,b,le])
+  return some (mkNatSub a b,C rule #[m,a,b,le])
 
 /-- `a*b%m = n%m` for equal polynomials, also when one side is already free of inner
 reductions. -/
-private def sameLow (m a b n : Expr) : MetaM (Option Expr) := do
-  let ab := mkNatMul a b
+private def sameLow (m a b n : Expr) : MetaM (Option Expr) := congruent? m (mkNatMul a b) n
+where congruent? (m ab n : Expr) : MetaM (Option Expr) := do
   if ab == n then return some (← mkEqRefl (mkNatMod ab m))
   let bare (x : Expr) : MetaM (Expr × Expr) := do
     return (← strip m x).getD (x,← mkEqRefl (mkNatMod x m))
@@ -118,11 +158,6 @@ def high? (e : Expr) : MetaM (Option (Expr × Expr × Expr × Expr)) := do
   let some (y,_) := bin? y ``HAdd.hAdd | return none
   unless l == lo && y == mm do return none
   return some (a,b,lo,same)
-
-def under (e m : Expr) : M (Option Expr) := do
-  let some M := lit? m | return none
-  let some (A,p) ← hi e | return none
-  return if A < M then some (C ``lt_of_hi #[m,e,L A,p,yes]) else none
 
 /-- The high word of a product, once both factors are words. -/
 def highHalf (e : Expr) : M (Option Simp.Result) := do
@@ -509,6 +544,26 @@ def rejoinCarry (e : Expr) : M (Option Simp.Result) := do
       return ← done r p
   return none
 
+/-- `a+b ≤ 1` if one of them is the carry out of the middle words of a sum `A`, and the other one appears
+when the carry of the lowest words is added. The numbers may be long, so no general comparison is asked. -/
+def oneCarry? (a b : Expr) : M (Option Expr) := do
+  for (f,c,rule) in [(a,b,``carry_once),(b,a,``carry_once')] do
+    let some (p,_) := flag? f | continue
+    let some (u,v) := rel? p ``LT.lt | continue
+    let (some (S,m),some (B,k)) := (bin? u ``HMod.hMod,bin? v ``HMod.hMod) | continue
+    let (some (X,k'),some (A,k'')) := (bin? S ``HDiv.hDiv,bin? c ``HDiv.hDiv) | continue
+    let some N := lit? m | continue
+    unless k == m && k' == m && k'' == m && 0 < N do continue
+    let some (n,two) ← hi A | continue
+    unless n+2 ≤ 2*N do continue
+    let some same ← sameLow.congruent? m A B | continue
+    let some (R,h) ← upperParts X B m | continue
+    let some small ← under R (L (2*N)) | continue
+    let two := C ``le_of_ends #[mkNatAdd A (L 2),mkNatMul (L 2) m,L (n+2),L (2*N),
+      C ``Nat.add_le_add_right #[A,L n,two,L 2],C ``Nat.le_of_ble_eq_true #[L (2*N),mkNatMul (L 2) m,yes],yes]
+    return some (C rule #[m,X,B,R,A,C ``lit_lt #[L 0,m,yes],h,small,two,same])
+  return none
+
 /-- The carry `flag (S%m < B)` of a sum in normal form: `B` is a part of the polynomial `S`. -/
 def carryOf (e u v : Expr) : M (Option Simp.Result) := do
   let some (S,m) := bin? u ``HMod.hMod | return none
@@ -688,6 +743,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some r ← recompose e then return r
     if let some r ← rejoin e then return r
     if let some r ← digits? e then return r
+    if let some r ← cut? e then return r
     return ← rejoinCarry e
   if let some (p,_) := flag? e then
     if let some (k,x) := rel? p ``LE.le then
@@ -737,6 +793,8 @@ def step (e : Expr) : M (Option Simp.Result) := do
           let r := mkNatMod (mkNatSub a b) m
           return ← done r (← mkExpectedTypeHint (C rule #[m,a,k,C ``Nat.le_of_ble_eq_true #[k,m,yes],
             ← mkExpectedTypeHint le (mkNatLE (mkNatSub m k) a)]) (mkNatEq e r))
+    if let some (x',pf) ← upperWord m x then
+      return ← done (mkNatMod x' m) pf
     if let some (y,b) := bin? x ``HSub.hSub then
       -- A literal less a number: `a+N` has become one literal.
       if let some K := lit? y then
@@ -809,7 +867,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if (flag? a).isNone || (flag? b).isNone then
       let bit (x : Expr) : M Bool := return (← hi x).any (·.1 ≤ 1)
       if (← bit a) && (← bit b) then
-        if let some h ← proveLe (mkNatAdd a b) (L 1) then
+        if let some h ← (← oneCarry? a b).elim (proveLe (mkNatAdd a b) (L 1)) (pure ∘ some) then
           return ← done (mkNatAdd a b) (C ``bit_or #[a,b,h])
     for (x,y,flip) in [(a,b,false),(b,a,true)] do
       -- `D%m/p ||| D/m*2^s`, or the low word of the second part.

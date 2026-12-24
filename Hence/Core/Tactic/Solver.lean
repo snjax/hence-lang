@@ -24,8 +24,28 @@ private abbrev Scope := List (Option String)
 
 private abbrev Read := OptionT MetaM
 
+/-- The operations of numbers as Lean writes them, with the functions that they are. A node of a statement is
+compared with these terms first, since unification for each node took half of the time of a hard goal. -/
+private def usual : List (Name × Expr) :=
+  let nat := mkConst ``Nat
+  let two (f g : Name) (i : Expr) := mkApp4 (mkConst f [0,0,0]) nat nat nat (mkApp2 (mkConst g [0]) nat i)
+  [(``Nat.add,two ``HAdd.hAdd ``instHAdd (mkConst ``instAddNat)),(``Nat.sub,two ``HSub.hSub ``instHSub (mkConst ``instSubNat)),
+    (``Nat.mul,two ``HMul.hMul ``instHMul (mkConst ``instMulNat)),(``Nat.div,two ``HDiv.hDiv ``instHDiv (mkConst ``Nat.instDiv)),
+    (``Nat.mod,two ``HMod.hMod ``instHMod (mkConst ``Nat.instMod)),(``Nat.le,mkApp2 (mkConst ``LE.le [0]) nat (mkConst ``instLENat)),
+    (``Nat.lt,mkApp2 (mkConst ``LT.lt [0]) nat (mkConst ``instLTNat))]
+
+-- that they are these functions
+run_meta for (f,op) in usual do
+  unless ← isDefEq op (mkConst f) do throwError "{op} is not {f}"
+-- and that Lean writes them so
+run_meta for (e,(f,op)) in [← `(fun x : Nat => x+x),← `(fun x : Nat => x-x),← `(fun x : Nat => x*x),← `(fun x : Nat => x/x),
+    ← `(fun x : Nat => x%x),← `(fun x : Nat => x ≤ x),← `(fun x : Nat => x < x)].zip usual do
+  let e ← Elab.Term.TermElabM.run' <| Elab.Term.elabTermAndSynthesize e none
+  unless e.bindingBody!.stripArgsN 2 == op do throwError "{e} does not use {op} for {f}"
+
 private def standard (e : Expr) (f : Name) (args : Nat) : Read Unit := do
   let op := e.stripArgsN args
+  if usual.contains (f,op) then return
   if op.hasLooseBVars || op.hasFVar || op.hasMVar then failure
   let plain := mkConst f
   guard (← withReducibleAndInstances <| isDefEqGuarded op plain)
@@ -35,7 +55,7 @@ private partial def number (scope : Scope) (e : Expr) : Read String := do
   if let some n := lit? e then
     if e.isAppOfArity ``OfNat.ofNat 3 then
       guard (e.getArg! 0 |>.isConstOf ``Nat)
-      guard (← withReducibleAndInstances <| isDefEqGuarded e (mkRawNatLit n))
+      unless e == mkNatLit n do guard (← withReducibleAndInstances <| isDefEqGuarded e (mkRawNatLit n))
     return toString n
   let two (a b : Expr) (k : String → String → String) : Read String := do
     let s := k (← number scope a) (← number scope b)
@@ -201,5 +221,13 @@ def decide (statement : Expr) : MetaM (Answer × Option Expr) := do
     return (.proved,some (mkConst name))
   | .refuted => return (if whole then .refuted else .unknown,none)
   | .unknown => return (.unknown,none)
+
+/-- Only the answer, to find out whether a proof is worth its effort. It declares nothing. -/
+def answer (statement : Expr) : MetaM Answer := do
+  if statement.hasFVar || statement.hasMVar || statement.hasLooseBVars || statement.hasLevelParam then return .unknown
+  let some (text,whole) ← (query statement).run | return .unknown
+  match ← send text with
+  | .refuted => return if whole then .refuted else .unknown
+  | a => return a
 
 end Hence.Core.Tactic.Solver

@@ -92,32 +92,68 @@ def keysEqual : List W → List W → W
 def tableAt (P : Package) (c : Spot) : Option (String × Piece) :=
   (P.places.find? fun p => p.2.entry = c.entry ∧ p.2.field = c.field).map fun p => (p.1,p.2.part)
 
+/-- The words from the storage and the names that a term is made of. The keys of such a word do not count. -/
+def W.sources : W → List W
+  | .sel e k => [.sel e k]
+  | .var i => [.var i]
+  | .un _ a | .fetch _ a | .hash a => a.sources
+  | .bin _ a b | .cons a b => a.sources ++ b.sources
+  | .mulmod a b m | .ite a b m => a.sources ++ b.sources ++ m.sources
+  | _ => []
+
+/-- The bound that the type of a table gives for its entries, if a word can break it. -/
+def _root_.Hence.Core.Package.limit (P : Package) (t : String) : Option Nat :=
+  ((P.spec.tables.find? (·.name = t)).bind (·.value.bound)).filter fun b => 0 < b ∧ b < modulus
+
 section
 variable (P : Package) (l : Leaf)
 
-def Leaf.spot (k : W) : Option (Spot × String × Piece) := do
-  let c ← spotOf P.layout l.state.path l.state.asks k
+/-- What the types of the tables say about the words from the storage that a term is made of. The tables make
+sense at entry and after the calls `es`. A key of a table can be such a word, and so can the key of its entry. -/
+def Leaf.sized (es : List Nat) : Nat → W → List Fact
+  | 0, _ => []
+  | n+1, w => w.sources.flatMap fun
+    | .var i => match named l.state.path i with
+      | some v => Leaf.sized es n v
+      | none => []
+    | .sel e k => if e ∈ es then
+        match (spotOf P.layout (Leaf.sized es n k ++ l.state.path) l.state.asks k).bind (tableAt P) with
+        | some (t,.whole) => match P.limit t with
+          | some b => [.test (.bin .lt (.sel e k) (.lit b)) true]
+          | none => []
+        | _ => []
+      else []
+    | _ => []
+
+/-- The cell of a slot. The types of the tables are only asked if the path does not say enough about the keys. -/
+def Leaf.cell (es : List Nat) (k : W) : Option Spot :=
+  match spotOf P.layout l.state.path l.state.asks k with
+  | some c => some c
+  | none => spotOf P.layout (l.sized P es 4 k ++ l.state.path) l.state.asks k
+
+def Leaf.spot (es : List Nat) (k : W) : Option (Spot × String × Piece) := do
+  let c ← l.cell P es k
   return (c,← tableAt P c)
 
-def Leaf.read (t : W) : Except String (Option Read) :=
+def Leaf.read (es : List Nat) (t : W) : Except String (Option Read) :=
   match t with
   | .sel e k =>
     if e ≠ 0 ∧ e ∉ l.epochs then .error s!"pc {l.state.pc}: a loop or a library needs storage after a call that left methods open" else
-    match l.spot P k with
+    match l.spot P es k with
     | some (c,name,part) => .ok (some ⟨t,name,c.keys,e,part⟩)
     | none => .error s!"pc {l.state.pc}: read outside the layout"
   | _ => .ok none
 
-def Leaf.compare (t : W) : Option (W × W) :=
+def Leaf.compare (es : List Nat) (t : W) : Option (W × W) :=
   match t with
   | .bin .eq a b => do
-    let (c,_) ← l.spot P a
-    let (d,_) ← l.spot P b
+    let (c,_) ← l.spot P es a
+    let (d,_) ← l.spot P es b
     return (t,if c.entry = d.entry ∧ c.field = d.field then keysEqual c.keys d.keys else .lit 0)
   | _ => none
 
-def Leaf.row : W × W → Except String Row
-  | (k,v) => match l.spot P k with
+def Leaf.row (es : List Nat) : W × W → Except String Row
+  | (k,v) => match l.spot P es k with
     | some (c,name,part) => .ok ⟨name,c.keys,v,part⟩
     | none => .error s!"pc {l.state.pc}: write outside the layout"
 
@@ -130,11 +166,12 @@ def _root_.Hence.Core.Package.words : List String :=
 
 def Leaf.lower : Except String Lowered := do
   let parts := (l.terms.flatMap W.parts).eraseDups
-  let reads ← parts.mapM (l.read P)
-  let writes ← l.state.writes.mapM (l.row P)
+  let es := 0 :: l.epochs
+  let reads ← parts.mapM (l.read P es)
+  let writes ← l.state.writes.mapM (l.row P es)
   if l.state.epoch ≠ 0 ∧ l.state.epoch ∉ l.epochs ∧ l.loops = false then
     throw s!"pc {l.state.pc}: the tables at the end are unknown"
-  return ⟨reads.filterMap id,parts.filterMap (l.compare P),writes,P.words,l.epochs⟩
+  return ⟨reads.filterMap id,parts.filterMap (l.compare P es),writes,P.words,l.epochs⟩
 end
 
 variable [H : Hash] {σ : Val} {P : Package} {l : Leaf} {s : Spec.State}
@@ -197,13 +234,6 @@ theorem wrote_plain {rows : List Row} (h : plain P rows = true) : Wrote P σ row
     · rw [ite_eq_left a,ite_eq_left ⟨⟨a.1,rfl⟩,a.2⟩]
     · rw [ite_eq_right a,ite_eq_right fun b => a ⟨b.1.1,b.2⟩]
 
-theorem Leaf.spot_is (h : l.Placed P σ s) {k : W} {c : Spot} {t : String × Piece}
-    (e : l.spot P k = some (c,t)) : c.Is P.layout σ k ∧ tableAt P c = some t := by
-  simp only [Leaf.spot,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
-    Option.some.injEq,Prod.mk.injEq] at e
-  obtain ⟨d,hd,u,hu,rfl,rfl⟩ := e
-  exact ⟨spotOf_is h.wf h.path h.asks hd,hu⟩
-
 omit H in
 theorem hold_at [Hash] {c : Spot} {t : String × Piece} (h : tableAt P c = some t) (w : Words) :
     P.hold w (c.cell σ) = w t.1 t.2 (c.keys.map (W.den σ)) := by
@@ -219,9 +249,93 @@ theorem hold_at [Hash] {c : Spot} {t : String × Piece} (h : tableAt P c = some 
 def Stored (P : Package) (σ : Val) (s : Spec.State) (e : Nat) : Prop :=
   Storage.Represents P.layout σ.asked (σ.store e) (P.cells (σ.tables s e))
 
-theorem read_den (h : l.Placed P σ s) {k : W} {c : Spot} {t : String × Piece} {n : Nat} (here : Stored P σ s n)
-    (e : l.spot P k = some (c,t)) : (W.sel n k).den σ = t.2.of (σ.tables s n t.1 (c.keys.map (W.den σ))) := by
-  have ⟨i,at_⟩ := l.spot_is h e
+/-- Every entry is below the bound that its type gives. -/
+def Sized (P : Package) (s : Spec.State) : Prop := ∀ t b, P.limit t = some b → ∀ ks, s t ks < b
+
+omit H in
+theorem Sized.of_typed (h : Spec.Typed P.spec.tables s) : Sized P s := by
+  intro t b e ks
+  simp only [Package.limit,Option.filter_eq_some_iff,Option.bind_eq_some_iff] at e
+  obtain ⟨⟨u,find,bound⟩,_⟩ := e
+  have name : u.name = t := by simpa using List.find?_some find
+  have := h u (List.mem_of_find?_eq_some find) ks
+  rw [name,Spec.Ty.has,bound] at this
+  exact of_decide_eq_true this
+
+omit H in
+theorem Sized.empty : Sized P Spec.State.empty := by
+  intro t b e ks
+  simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at e
+  exact e.2.1
+
+/-- At entry and after the calls `es` the storage represents tables that hold values of their types. -/
+def Grounded (P : Package) (σ : Val) (s : Spec.State) (es : List Nat) : Prop :=
+  ∀ e ∈ es, Stored P σ s e ∧ Sized P (σ.tables s e)
+
+theorem named_den (h : ∀ f ∈ l.state.path, f.holds σ) {i : Nat} {w : W} (e : named l.state.path i = some w) :
+    σ.var i = w.den σ := by
+  obtain ⟨f,m,e⟩ := List.exists_of_findSome?_eq_some e
+  split at e
+  · next j v =>
+    split at e <;> cases e
+    next same => subst same; exact h _ m
+  · cases e
+
+theorem holds_append {as bs : List Fact} (a : ∀ f ∈ as, f.holds σ) (b : ∀ f ∈ bs, f.holds σ) :
+    ∀ f ∈ as ++ bs, f.holds σ := fun f m => (List.mem_append.mp m).elim (a f) (b f)
+
+theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) (n : Nat) :
+    ∀ w, ∀ f ∈ l.sized P es n w, f.holds σ := by
+  induction n with
+  | zero => intro w f m; cases m
+  | succ n ih =>
+    intro w f m
+    rw [Leaf.sized] at m
+    obtain ⟨v,-,m⟩ := List.mem_flatMap.mp m
+    split at m
+    · split at m
+      · exact ih _ f m
+      · cases m
+    · next e k =>
+      split at m
+      · next at_ =>
+        split at m
+        · next t place =>
+          split at m
+          · next b bound =>
+            cases List.mem_singleton.mp m
+            obtain ⟨c,spot,table⟩ := Option.bind_eq_some_iff.mp place
+            have is := spotOf_is h.wf (holds_append (ih k) h.path) h.asks spot
+            have value : (W.sel e k).den σ = σ.tables s e t (c.keys.map (W.den σ)) := by
+              change _ = spread (σ.tables s e) t .whole _
+              rw [← hold_at (σ := σ) table (spread (σ.tables s e)),W.den,← is.slot]
+              exact (known e at_).1.read is.valid is.asked
+            have low := (known e at_).2 t b bound (c.keys.map (W.den σ))
+            have small : b < modulus := by
+              simp only [Package.limit,Option.filter_eq_some_iff,decide_eq_true_eq] at bound
+              exact bound.2.2
+            change flag ((W.sel e k).den σ < b % modulus) ≠ 0
+            rw [value,Nat.mod_eq_of_lt small]
+            unfold flag; rw [ite_eq_left low]; decide
+          · cases m
+        · cases m
+      · cases m
+    · cases m
+
+theorem Leaf.spot_is (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot} {t : String × Piece}
+    (e : l.spot P es k = some (c,t)) : c.Is P.layout σ k ∧ tableAt P c = some t := by
+  simp only [Leaf.spot,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
+    Option.some.injEq,Prod.mk.injEq] at e
+  obtain ⟨d,hd,u,hu,rfl,rfl⟩ := e
+  refine ⟨?_,hu⟩
+  unfold Leaf.cell at hd
+  split at hd
+  · next found => cases hd; exact spotOf_is h.wf h.path h.asks found
+  · exact spotOf_is h.wf (holds_append (l.sized_holds h known 4 k) h.path) h.asks hd
+
+theorem read_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot} {t : String × Piece} {n : Nat} (here : Stored P σ s n)
+    (e : l.spot P es k = some (c,t)) : (W.sel n k).den σ = t.2.of (σ.tables s n t.1 (c.keys.map (W.den σ))) := by
+  have ⟨i,at_⟩ := l.spot_is h known e
   change _ = spread (σ.tables s n) t.1 t.2 _
   rw [← hold_at (σ := σ) at_ (spread (σ.tables s n)),W.den,← i.slot]
   exact here.read i.valid i.asked
@@ -243,16 +357,16 @@ theorem keysEqual_den (as bs : List W) :
     · cases e
     · exact h3 _ _ _ _ rfl rfl
 
-theorem compare_den (sane : P.sane = true) (h : l.Placed P σ s) {t : W} {e : W × W}
-    (ok : l.compare P t = some e) : e.1.den σ = e.2.den σ := by
+theorem compare_den (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {t : W} {e : W × W}
+    (ok : l.compare P es t = some e) : e.1.den σ = e.2.den σ := by
   simp only [Package.sane,Bool.and_eq_true] at sane
   unfold Leaf.compare at ok
   split at ok
   · next a b =>
     simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at ok
     obtain ⟨⟨c,_⟩,hc,⟨d,_⟩,hd,rfl⟩ := ok
-    have ⟨i,_⟩ := l.spot_is h hc
-    have ⟨j,_⟩ := l.spot_is h hd
+    have ⟨i,_⟩ := l.spot_is h known hc
+    have ⟨j,_⟩ := l.spot_is h known hd
     have iff := Storage.Layout.slot_eq_iff sane.1.1 h.safe i.valid j.valid i.asked j.asked
     rw [i.slot,j.slot] at iff
     dsimp only
@@ -315,8 +429,8 @@ theorem hold_update (nd : (P.places.map fun p => (p.1,p.2.part)).Nodup) {c : Spo
       exact ⟨b.1.symm.trans a.1,hit.2,b.2.symm.trans a.2⟩
     · rfl
 
-theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {ws : Writes} {rows : List Row} {n : Nat}
-    (here : Stored P σ s n) (ok : ws.mapM (l.row P) = .ok rows) :
+theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es)
+    {ws : Writes} {rows : List Row} {n : Nat} (here : Stored P σ s n) (ok : ws.mapM (l.row P es) = .ok rows) :
     Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.hold (written σ rows (spread (σ.tables s n)))) := by
   have sane' := sane
   simp only [Package.sane,Package.housed,Bool.and_eq_true,decide_eq_true_eq] at sane
@@ -335,7 +449,7 @@ theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {ws : Writes} {r
     dsimp only at hr
     split at hr <;> cases hr
     next c t e =>
-    have ⟨i,at_⟩ := l.spot_is h e
+    have ⟨i,at_⟩ := l.spot_is h known e
     have base := ih ht
     have := base.write sane.1.1 h.safe i.valid i.asked (v.den σ)
     rw [i.slot,hold_update names at_] at this
@@ -395,10 +509,15 @@ theorem words_small (wf : P.layout.WellFormed) (small : σ.WF) {n : Nat} (here :
 def Leaf.tables (l : Leaf) (σ : Val) (s : Spec.State) : Spec.State := σ.tables s l.state.epoch
 
 theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
-    (known : ∀ e ∈ l.epochs, Stored P σ s e) (ok : l.lower P = .ok L) : L.Holds σ s ∧ L.epochs = l.epochs ∧
+    (typed : Sized P s) (after : ∀ e ∈ l.epochs, Stored P σ s e ∧ Sized P (σ.tables s e)) (ok : l.lower P = .ok L) : L.Holds σ s ∧ L.epochs = l.epochs ∧
       (l.loops = false → Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
         (P.hold (written σ L.writes (spread (l.tables σ s))))) := by
   have first : Stored P σ s 0 := h.stands
+  have all : Grounded P σ s (0 :: l.epochs) := fun e m => by
+    rcases List.mem_cons.mp m with rfl | m
+    · exact ⟨first,typed⟩
+    · exact after e m
+  have known := fun e m => (after e m).1
   have wf : P.layout.WellFormed := by
     simp only [Package.sane,Bool.and_eq_true] at sane
     exact sane.1.1
@@ -413,7 +532,7 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
   split at ok <;> cases ok
   next fine =>
   refine ⟨⟨fun r m => ?_,fun e m => ?_,fun t m => words_small (s := s) wf h.wf first m,
-    fun e he t m => words_small wf h.wf (known e he) m⟩,rfl,fun once => rows_stand sane h ?_ hw⟩
+    fun e he t m => words_small wf h.wf (known e he) m⟩,rfl,fun once => rows_stand sane h all ?_ hw⟩
   · simp only [List.mem_filterMap,id_eq,exists_eq_right] at m
     obtain ⟨t,_,ht⟩ := mapM_mem hr m
     unfold Leaf.read at ht
@@ -423,13 +542,13 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
       next fine =>
       split at ht <;> cases ht
       next n _ _ _ _ _ _ e =>
-      refine read_den h ?_ e
+      refine read_den h all ?_ e
       by_cases z : n = 0
       · rw [z]; exact first
       · exact known n (Classical.not_not.mp fun no => fine ⟨z,no⟩)
     · cases ht
   · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
-    exact compare_den sane h ht
+    exact compare_den sane h all ht
   · by_cases z : l.state.epoch = 0
     · rw [z]; exact first
     · exact known _ (Classical.not_not.mp fun no => fine ⟨z,no,once⟩)
@@ -437,13 +556,14 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
 /-- What the path says about the tables at its start. It leaves out every place that the layout does not know. -/
 def Leaf.glimpse (P : Package) (l : Leaf) : Lowered :=
   let parts := (l.terms.flatMap W.parts).eraseDups
-  let known (t : W) : Option Read := match l.read P t with
+  let known (t : W) : Option Read := match l.read P [0] t with
     | .ok (some r) => if r.epoch = 0 then some r else none
     | _ => none
-  ⟨parts.filterMap known,parts.filterMap (l.compare P),[],P.words,[]⟩
+  ⟨parts.filterMap known,parts.filterMap (l.compare P [0]),[],P.words,[]⟩
 
-theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) : (l.glimpse P).Holds σ s := by
+theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) (typed : Sized P s) : (l.glimpse P).Holds σ s := by
   have first : Stored P σ s 0 := h.stands
+  have all : Grounded P σ s [0] := fun e m => by cases List.mem_singleton.mp m; exact ⟨first,typed⟩
   have wf : P.layout.WellFormed := by
     simp only [Package.sane,Bool.and_eq_true] at sane
     exact sane.1.1
@@ -461,11 +581,11 @@ theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) : (l.glimpse 
         next at_ =>
         dsimp only at z
         subst z
-        exact read_den h first at_
+        exact read_den h all first at_
       · cases e
     · cases ht
   · obtain ⟨t,_,ht⟩ := List.mem_filterMap.mp m
-    exact compare_den sane h ht
+    exact compare_den sane h all ht
 
 /-! ### Conditions of one method -/
 
@@ -570,10 +690,10 @@ theorem lowered (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) (h
         (P.hold (written σ L.writes (spread (l.tables σ s))))) := by
   have first : Stored P σ s 0 := h.stands
   have known := past_known (s := s) past
-  have ⟨eqs,same,stand⟩ := lower_holds sane h.toPlaced (fun e m => by
+  have ⟨eqs,same,stand⟩ := lower_holds sane h.toPlaced (.of_typed h.valid.1) (fun e m => by
     by_cases z : e = 0
-    · rw [z]; exact first
-    · exact (known e m z).1) ok
+    · rw [z]; exact ⟨first,.of_typed h.valid.1⟩
+    · exact ⟨(known e m z).1,.of_typed (known e m z).2.1⟩) ok
   refine ⟨eqs,fun e m => ?_,stand⟩
   by_cases z : e = 0
   · rw [z]; exact h.valid
@@ -815,7 +935,7 @@ theorem Leaf.owes_of (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok 
       L.Holds σ s → P.Free doors σ s → g.holds σ) : l.Owes P doors g := by
   intro H σ s h free
   have none_ : l.epochs = [] := by unfold Leaf.epochs; rw [ite_eq_left loops]
-  have ⟨eqs,_⟩ := lower_holds sane h.toPlaced (fun e m => by rw [none_] at m; contradiction) ok
+  have ⟨eqs,_⟩ := lower_holds sane h.toPlaced (.of_typed h.valid.1) (fun e m => by rw [none_] at m; contradiction) ok
   have := vc σ s h.wf h.valid h.path eqs free
   cases g with
   | window => unfold Leaf.loops at loops; rw [owed] at loops; contradiction

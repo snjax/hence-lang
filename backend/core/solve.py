@@ -460,6 +460,12 @@ def merge_shapes(uses):
     return out
 
 
+def extent(p, t):
+    """The least value of a term and the number of its bits, rounded so that similar shapes agree."""
+    lo, hi = p.lo(t).bit_length(), max(1, p.hi(t).bit_length())
+    return 1 << (lo-1)//8*8 if lo else 0, hi if hi % 256 == 0 else min((hi+7)//8*8, (hi+255)//256*256)
+
+
 def shared(gen, p, P, M, E, ceiling, guess, monotone):
     """Call a function for this shape. It depends on the sizes of the operands, not on what they mean."""
     E = min((E+7)//8*8, max(E, 255)) if E < 256 else (E+7)//8*8
@@ -467,10 +473,7 @@ def shared(gen, p, P, M, E, ceiling, guess, monotone):
     operands = [*P, *M, *([start] if start is not None else [])]
 
     def fact(t):
-        if value(t) is not None and t is not start:
-            return value(t)
-        lo, hi = p.lo(t).bit_length(), max(1, p.hi(t).bit_length())
-        return 1 << (lo-1)//8*8 if lo else 0, hi if hi % 256 == 0 else min((hi+7)//8*8, (hi+255)//256*256)
+        return value(t) if value(t) is not None and t is not start else extent(p, t)
     key = len(P), len(M), tuple(map(fact, operands)), E, ceiling is not None, guess is not None, monotone
     gen.uses[key] = gen.uses.get(key, 0)+1
     if gen.once:
@@ -622,6 +625,11 @@ UNKNOWN = "unknown"     # the number that a constraint speaks about, in annotati
 SIGNS = {"add": "+", "sub": "-", "mul": "*", "div": "/", "mod": "%", "pow": "^", "le": "<=", "lt": "<", "eq": "="}
 
 
+def worded(p, t):
+    """A term as the sum of its words."""
+    return "("+" + ".join(f"{w}*{1 << 256*i}" if i else str(w) for i, w in enumerate(p.words(t)))+")"
+
+
 def spelled(p, t, n=None, depth=8):
     """A term as an annotation over names of the program. `n` is the unknown.
 
@@ -634,7 +642,7 @@ def spelled(p, t, n=None, depth=8):
         return UNKNOWN
     if n is None or not contains(t, n):
         t = p.simplify(t)
-        whole = "("+" + ".join(f"{w}*{1 << 256*i}" if i else str(w) for i, w in enumerate(p.words(t)))+")"
+        whole = worded(p, t)
         if t.op not in SIGNS or not depth or not all(value(a) is not None or a in p.done for a in t.args):
             return whole
         a, b = (spelled(p, a, n, depth-1) for a in t.args)
@@ -654,8 +662,18 @@ def spelled(p, t, n=None, depth=8):
 
 
 def constraint(p, P, M):
-    """What a solver solves: the sum of below[i]*z^i is at most the sum of above[i]*z^i."""
-    return {"below": "; ".join(spelled(p, t) for t in P), "above": "; ".join(spelled(p, t) for t in M)}
+    """What a solver solves: the sum of below[i]*z^i is at most the sum of above[i]*z^i.
+
+    `limits` are the sizes of the coefficients. The code computes with as many words as they need, so no round
+    is right without them. A function that many places share has no other way to know them."""
+    limits = []
+    for t in (*P, *M):
+        if value(t) is None:
+            (low, bits), x = extent(p, t), worded(p, p.simplify(t))
+            limits += [f"{low} <= {x}"] if low else []
+            limits += [f"{x} < {1 << bits}"] if bits % 256 else []
+    return {"below": "; ".join(spelled(p, t) for t in P), "above": "; ".join(spelled(p, t) for t in M),
+            **({"limits": "; ".join(dict.fromkeys(limits))} if limits else {})}
 
 
 def octave(gen, p, P, M, E):

@@ -39,7 +39,7 @@ How far this carries beyond them: the engine proved the runtime code of 38 of 39
 | The model of the EVM | It describes Cancun. It does not describe other forks or errors in a client |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
-The compiler, its hints and the C compiler for faster builds are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. `verify` checks a package without them, unless you ask for `--tactics compiled`.
+The compiler and its hints are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. The search for a proof runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that machine code and takes several times longer.
 
 There was no independent audit.
 
@@ -49,6 +49,7 @@ There was no independent audit.
 * **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It never leaves out one that can occur.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
+* **Constructors that search.** A constructor cannot contain a loop yet. So one that needs the root of its argument, for example, does not verify ([example](tests/core/small/RootOfArgument.hence)). Methods can do this.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded.
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
 * **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The library of compiled tactics: which one is loaded, and that verify loads none.
+"""The library of compiled tactics: which one is loaded, and who loads it.
 
 The engine has to be compiled before (see scripts/core.py). No C compiler outside Lean's own is used."""
 import contextlib
@@ -95,7 +95,7 @@ class Library(unittest.TestCase):
         loaded.unlink(missing_ok=True)
         return json.loads(out.getvalue()), err.getvalue(), seen
 
-    def test_verify_loads_nothing(self):
+    def test_who_loads_it(self):
         # A library that matches the engine and tells that it was loaded.
         native.FOLDER.mkdir()
         source, library = self.root / "trace.c", self.root / "trace.so"
@@ -107,11 +107,12 @@ class Library(unittest.TestCase):
         built, _, seen = self.drive("build", SOURCE, package)
         self.assertEqual((built["tactics"], seen), ("compiled", True))
         report, _, seen = self.drive("verify", SOURCE, package)
+        self.assertEqual((report["tactics"], seen), ("compiled", True))
+        self.assertEqual(built, report)
+        # An option does without it.
+        report, _, seen = self.drive("verify", SOURCE, package, "--tactics", "interpreted")
         self.assertEqual((report["tactics"], seen), ("interpreted", False))
         self.assertEqual(built | {"tactics": None}, report | {"tactics": None})
-        # Only the option asks for it.
-        report, _, seen = self.drive("verify", SOURCE, package, "--tactics", "compiled")
-        self.assertEqual((report["tactics"], seen), ("compiled", True))
         # Without a library build goes on and says so.
         (native.FOLDER / name).unlink()
         report, said, seen = self.drive("build", SOURCE, self.root / "second")

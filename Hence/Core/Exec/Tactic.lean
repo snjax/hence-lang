@@ -3,7 +3,9 @@ import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
 import Hence.Core.Exec.Commit
 import Hence.Core.Exec.Meet
+import Hence.Core.Exec.Elsewhere
 import Hence.Core.Tactic
+import Hence.Core.Tactic.Parts
 
 /-! The condition prover `core_path`.
 
@@ -481,6 +483,7 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     (congrTheorems := ← getSimpCongrTheorems)
   let mut own ← ({} : Simprocs).add ``Spec.named_brief true
   own ← own.add ``Spec.piece_known true
+  own ← own.add ``Spec.end_elsewhere false
   for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks,``Spec.avoids_first,``Spec.spread_first] do
     own ← own.add d false
   return (ctx,#[← Simp.getSimprocs,own])
@@ -838,15 +841,15 @@ private def direct (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
-/-- `last` is the selection of facts that proved the part before this one. The parts of a law are alike. -/
-private partial def search (g : MVarId) (last : Option (IO.Ref (Option Nat)) := none) : TacticM Unit := do
+/-- `last?` is the selection of facts that proved the part before this one. The parts of a law are alike. -/
+private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) := none) (behind := false) :
+    TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t then
-    let last ← match last with
-      | some last => pure last
-      | none => IO.mkRef none
+    -- the facts that prove one part come first for the next one
+    let last ← match last? with | some r => pure r | none => IO.mkRef none
     for g in ← g.applyConst ``And.intro do search g last
     return
   g.withContext do
@@ -862,25 +865,23 @@ private partial def search (g : MVarId) (last : Option (IO.Ref (Option Nat)) := 
   let mut ended : Array Nat := #[]
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
-  let all := [2,0,40,200,1]
-  let first ← match last with
-    | some last => last.get
-    | none => pure none
-  let all := match first with
-    | some first => first :: all.erase first
-    | none => all
   -- the first rounds pass over what the path could not decide
-  let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
+  let rounds : List (Nat × Bool × List Nat) := if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
+    else if optimum then [(4,false,[0]),(4,true,[0,1,200])]
     -- A round needs almost everything that is known, so all facts come early and with a large part. A start
     -- often needs only the light ones. A round has its law and its rank in one goal and more effort (`owing`).
     else if Core.Tactic.aboutLoop t then
       let round := t.isAppOfArity ``And 2
       [(24,true,[2]),(if round then 30 else 10,true,[200]),(2,true,[1]),(4,true,[2]),
         (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
-    else [(100,false,[3]),(24,false,all),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
+    else [(100,false,[3]),(96,false,[2,0,40]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
+  let last ← match last? with | some r => r.get | none => pure none
   for (part,again,selections) in rounds do
     let mut before := 0
+    let selections : List Nat := match last with
+      | some s => if selections.contains s then s :: selections.erase s else selections
+      | none => selections
     for selection in selections do
       if ended.contains selection then continue
       let saved ← saveState
@@ -921,7 +922,7 @@ private partial def search (g : MVarId) (last : Option (IO.Ref (Option Nat)) := 
         let how := if done then "found" else if stopped then "stopped" else "ended"
         say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
       if done then
-        if let some last := last then unless selection = 3 do last.set (some selection)
+        if let some r := last? then unless selection = 3 do r.set (some selection)
         return
       saved.restore
       if let some r := ← wrong.get then throwError r
@@ -1003,9 +1004,9 @@ private def pieced (g : MVarId) : MetaM MVarId := do
   return g
 
 /-- Closes a goal over numbers with a theorem of its own, or fails with a report. -/
-def arith (goal : MVarId) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
+def arith (goal : MVarId) (behind := false) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
   let g ← pieced g
-  unless hence.core.steps.get (← getOptions) do return ← search g
+  unless hence.core.steps.get (← getOptions) do return ← search g (behind := behind)
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
   let shown ← ppGoal g
@@ -1013,7 +1014,7 @@ def arith (goal : MVarId) : TacticM Unit := Core.Tactic.Seal.part goal fun g => 
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
-    search g
+    search g (behind := behind)
     slow "found"
   tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
   g.withContext do
@@ -1682,8 +1683,8 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
 the code depends on and that it is going to speak about. Before that the test
 cannot contradict it. A number that a solver has found is such a thing while the
 specification still has a choice to make and does not name it. -/
-private def heard (g : MVarId) : MetaM Bool := g.withContext do
-  let rest ← numbers (← instantiateMVars (← g.getType))
+def heard (g : MVarId) : MetaM Bool := g.withContext do
+  let coming ← numbers (← instantiateMVars (← g.getType))
   let mut tests := #[]
   let mut defs : Array (Expr × Array Expr) := #[]
   let mut later := #[]
@@ -1695,7 +1696,8 @@ private def heard (g : MVarId) : MetaM Bool := g.withContext do
     if d.userName.eraseMacroScopes == `test then
       tests := tests ++ xs
       cases := cases || (t.find? fun e => e.isAppOf ``And || e.isAppOf ``Or || e.isAppOf ``ite).isSome
-    else if let some (_,a,b) := t.eq? then
+      continue
+    if let some (_,a,b) := t.eq? then
       if a.isFVar && !a.occurs b then defs := defs.push (a,← numbers b)
       else if b.isFVar && !b.occurs a then defs := defs.push (b,← numbers a)
     -- linear arithmetic has tried what is said about one number, unless it has to split
@@ -1713,7 +1715,7 @@ private def heard (g : MVarId) : MetaM Bool := g.withContext do
     done := done.push x
     match defs.find? (·.1 == x) with
     | some (_,ys) => todo := ys.toList ++ todo
-    | none => if rest.contains x && !later.contains x then return false
+    | none => if coming.contains x && !later.contains x then return false
   return true
 
 /-- The code has reverted at its newest test. Once the specification has passed what
@@ -2252,8 +2254,39 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       | break
     let some (_,g') ← observing? (substCore g h (symm := symm) (clearH := true)) | break
     g := g'
+  -- a word that is a key of a table is written as the entry that it repeats, since the specification has it so
+  repeat
+    let some (h,symm) ← g.withContext <| keyed g | break
+    let some (_,g') ← observing? (substCore g h (symm := symm) (clearH := true)) | break
+    g := g'
   return g
 where
+  /-- An equation between an entry of a table and a word that is a key of another entry or of a write. -/
+  keyed (g : MVarId) : MetaM (Option (FVarId × Bool)) := do
+    let entry := fun (e : Expr) => do
+      unless e.getAppNumArgs == 2 && e.getAppFn.isFVar do return false
+      -- the tables after a call have the unfolded type
+      let .forallE _ name rest _ ← whnf (← inferType e.getAppFn) | return false
+      return name.isConstOf ``String && rest.isArrow && rest.bindingBody!.isConstOf ``Nat
+    let keys ← IO.mkRef (#[] : Array Expr)
+    let visit := fun (e : Expr) => e.forEach fun e => do
+      let list ← if e.hasLooseBVars then pure none
+        else if ← entry e then pure (some e.appArg!)
+        else if e.isAppOfArity ``Prod.mk 4 && e.appArg!.isAppOfArity ``Prod.mk 4 && ((e.getArg! 0).find? (·.isConstOf ``String)).isSome then
+          pure (some (e.appArg!.getArg! 2))
+        else pure none
+      if let some list := list then
+        for k in ((← listLit? list).getD []) do
+          if k.isFVar then keys.modify (·.push k)
+    visit (← instantiateMVars (← g.getType))
+    let facts ← factsOf
+    for (_,t) in facts do visit t
+    let keys ← keys.get
+    for (h,t) in facts do
+      let some (_,a,b) := t.eq? | continue
+      if keys.contains a && !a.occurs b then if ← entry b then return some (h,false)
+      if keys.contains b && !b.occurs a then if ← entry a then return some (h,true)
+    return none
   /-- A read of the storage of which no table is known. In a function that is proved for any arguments
   the tests and the statement both speak about it. -/
   stored (e : Expr) : Bool := e.isAppOfArity ``Exec.W.den 3 &&
@@ -2901,17 +2934,41 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
         dropped := true
     return if dropped || !words.isEmpty then some new else none
 
+/-- When the loop of a solver starts, the bounds in its law come first, and what follows may use them. In a
+round the context has them already. `prove` proves them. -/
+private def boundsFirst (g : MVarId) (law rank : Expr) (prove : MVarId → TacticM Unit) : TacticM MVarId := do
+  let mut g := g
+  let bounds := (Core.Tactic.members law).dropLast
+  if rank.isAppOf ``LE.le && !bounds.isEmpty then
+    -- one search for all of them, because reading the facts of the path costs more than a bound
+    let all := bounds.dropLast.foldr mkAnd bounds.getLast!
+    let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar all
+    prove m.mvarId!
+    let (h,g') ← (← g.assert `bounds all (← instantiateMVars m)).intro1P
+    g := g'
+    let mut rest := mkFVar h
+    for p in bounds.dropLast do
+      let (left,right) ← g.withContext do return (← mkAppM ``And.left #[rest],← mkAppM ``And.right #[rest])
+      g := (← (← g.assert `bound p left).intro1P).2
+      rest := right
+    if bounds.length > 1 then
+      g := (← (← g.assert `bound bounds.getLast! rest).intro1P).2
+      g ← g.tryClear h
+  Core.Tactic.withoutKnown g
+
 /-- The law of a head and the size of its rank, from facts about numbers. A condition that several callers
 share gets less effort: if it stays open, every caller proves its own with more facts. A search that finds
 nothing uses all that it gets, and no method starts before it ends. -/
 private def owing (g : MVarId) (shared := false) : TacticM Unit := do
   let effort := (← readThe Core.Context).maxHeartbeats
-  let within (most : Nat) (g : MVarId) : TacticM Unit :=
-    withTheReader Core.Context ({· with maxHeartbeats := most}) <| withCurrHeartbeats <| arith g
+  let within (most : Nat) (g : MVarId) (behind := false) : TacticM Unit :=
+    withTheReader Core.Context ({· with maxHeartbeats := most}) <| withCurrHeartbeats <| arith g behind
   let once (g : MVarId) := if shared then within (effort/2) g else arith g
   -- a bound without unknowns is decided
   let goal ← instantiateMVars (← g.getType)
   let_expr And law rank := goal | once g
+  let g ← if Core.Tactic.ofSolver law then boundsFirst g law rank once else pure g
+  let_expr And law rank := ← instantiateMVars (← g.getType) | once g
   if !rank.hasFVar then
     for g in ← g.applyConst ``And.intro do once g
   else
@@ -2921,7 +2978,8 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
     -- `opaque_` assigns the goal, so the second attempt needs the state before it
     let saved ← saveState
     if let some short ← opaque_ g then
-      let run := do within (effort/8) short; return true
+      -- What the round needs is behind the goal now, so the facts there get all of this part.
+      let run := do within (effort/4) short (behind := true); return true
       if ← tryCatchRuntimeEx run fun e => do
           if e.isInterrupt then throw e
           say m!"    with opaque coefficients: {e.toMessageData}"

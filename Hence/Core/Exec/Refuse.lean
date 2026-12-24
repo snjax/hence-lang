@@ -538,6 +538,12 @@ theorem Package.Cases.never {P : Package} {first : Bool} {m : Spec.Method} {n : 
       X (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) : P.Never first m r :=
   never_intro n len line fun s c start real => cases _ s c (all s c start real)
 
+/-- A proof may exclude such a cause. The others come from outside the contract: from the call or from
+another contract. -/
+def Spec.Cause.inner : Spec.Cause → Bool
+  | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
+  | _ => true
+
 /-- The rows without the dropped ones. -/
 def keep (skip : List Nat) (rows : List Spec.Revert) : List Spec.Revert :=
   (rows.zipIdx.filter fun x => !skip.contains x.2).map (·.1)
