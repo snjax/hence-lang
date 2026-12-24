@@ -58,6 +58,10 @@ REJECTED = [
      "a division inside of it rounds"),
     ("state a, b: UInt function sum(x: UInt) = x + 1 invariant sum(a) == b", "sum has its own meaning"),
     ("relation nondecreasing(address): UInt", "nondecreasing has its own meaning"),
+    ("relation r(address): { x: UInt }", "expected a word"),
+    ("entity P(id: bytes32) { x: UInt } event E(UInt) external f(p: P) { emit E(p) }", "expected a number, found P"),
+    ("entity P(id: UInt) { x: UInt } event E(address) external f(p: P) { emit E(p) }", "expected address, found P"),
+    ("entity P(id: UInt) { x: UInt } entity Q(id: UInt) { x: UInt } transition g(q: Q) { q.x = 1 } external f(p: P) { g(p) }", "expected Q, found P"),
     ("relation r(address): UInt state n: UInt invariant sum(r) = == n", "expected an expression"),
     ("state a, b, c: UInt invariant a < b < c", "comparisons cannot be chained"),
     ("state a, b: UInt invariant -a <= b", "expected an expression"),
@@ -179,6 +183,14 @@ SAME = [
      "external view one() = 1 external view first() = z[a] }"),
     ("contract C { relation r(address): UInt abi { view r r(address): uint8 } }",
      "contract C { relation r(address): UInt external view r(_1: address) = r(_1) abi { r(address): uint8 } }"),
+    # A record stands for its key, whatever the type of the key.
+    ("contract C { entity P(id: UInt) { x: UInt } event E(UInt) state last: UInt external f(p: P) { last = p emit E(p) return p } }",
+     "contract C { entity P(id: UInt) { x: UInt } event E(UInt) state last: UInt external f(p: UInt) { last = p emit E(p) return p } }"),
+    ("contract C { entity P(id: bytes32) { x: UInt } event E(bytes32) external f(p: P) { emit E(p) } }",
+     "contract C { entity P(id: bytes32) { x: UInt } event E(bytes32) external f(p: bytes32) { emit E(p) } }"),
+    # The fields of a relation are written like those of a record.
+    ("contract C { relation r(address, address) { x: UInt y, z: bool } external f(a: address) { r(caller, a).x += 1 r(a, caller).z = true } }",
+     "contract C { relation r(address, address) { x: UInt y: bool z: bool } external f(a: address) { r(caller, a).x += 1 r(a, caller).z = true } }"),
     # A method without any effect is a view.
     ("contract C { state n: UInt external f(a: UInt) { require a > n return a } }",
      "contract C { state n: UInt external view f(a: UInt) { require a > n return a } }"),

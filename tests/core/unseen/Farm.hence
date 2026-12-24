@@ -1,0 +1,95 @@
+// A farm pays a fixed number of reward tokens per second, shared by all who have staked. The reward for one staked
+// token since the start is a running sum, and each farmer remembers the part of it that was before their time.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract Farm {
+  endpoint Stake using ERC20
+  endpoint Reward using ERC20
+
+  const PRECISION = 10^18
+
+  entity Farmer(owner: address) {
+    staked: UInt
+    paidPerToken: UInt
+    owed: UInt
+  }
+  state stake: Stake
+  state reward: Reward
+  state perSecond: UInt
+  state last, end: uint64
+  state staked: UInt
+  state perToken: UInt
+  invariant sum(Farmer.staked) = staked
+  invariant staked <= 2^112
+  invariant perSecond <= 2^64
+  invariant perToken <= 2^192
+  invariant each f: Farmer, f.paidPerToken <= perToken
+  invariant each f: Farmer, f.owed <= 2^128
+  invariant last <= end
+
+  event Staked(indexed address, UInt)
+  event Left(indexed address, UInt)
+  event Harvested(indexed address, UInt)
+
+  constructor(what: Stake, gives: Reward, speed: UInt, duration: UInt) {
+    require speed <= 2^64 && duration <= 2^40
+    stake = what
+    reward = gives
+    perSecond = speed
+    last = now
+    end = now + duration
+  }
+
+  function time() = if now < end then now else end
+
+  // Nobody earns anything while nothing is staked.
+  function current() =
+    if staked == 0 then perToken else perToken + perSecond * (time() - last) * PRECISION / staked
+
+  function earned(f: Farmer) = f.owed + f.staked * (current() - f.paidPerToken) / PRECISION
+
+  transition update(f: Farmer) {
+    require current() <= 2^192 && earned(f) <= 2^128
+    perToken = current()
+    last = time()
+    f.paidPerToken = current()
+    f.owed = earned(f)
+  }
+
+  external enter(amount: UInt) {
+    let me = Farmer(caller)
+    require amount > 0 && staked + amount <= 2^112
+    update(me)
+    receive amount of stake
+    me.staked += amount
+    staked = ?
+    emit Staked(caller, amount)
+  }
+
+  external leave(amount: UInt) {
+    let me = Farmer(caller)
+    update(me)
+    me.staked -= amount
+    staked = ?
+    pay amount of stake
+    emit Left(caller, amount)
+  }
+
+  external harvest() {
+    let me = Farmer(caller)
+    let due = earned(me)
+    require current() <= 2^192
+    perToken = current()
+    last = time()
+    me.paidPerToken = current()
+    me.owed = 0
+    pay due of reward
+    emit Harvested(caller, due)
+    return due
+  }
+
+  external view claimable(f: Farmer) = earned(f)
+}

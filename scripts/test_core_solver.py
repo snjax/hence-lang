@@ -168,6 +168,16 @@ class Solver(unittest.TestCase):
             self.assertEqual(solver_server.answer(text), "unknown")
         self.assertEqual(solver_server.answer(text), "unsat")
 
+    def test_a_quick_question_ends_early(self):
+        """It gets one attempt of Z3. A hard one stays open then, and the same question without the word is decided."""
+        for text in EASY:
+            self.assertEqual(solver_server.answer(f"quick {text}"), solver_server.answer(text))
+        text = (ROOT / "tests/core/solver_second.smt2").read_text()
+        with patch.object(solver_server, "race", side_effect=AssertionError):
+            said, asked, searched = work(f"quick {text}")
+        self.assertEqual((said, searched), ("unknown", 0))
+        self.assertLess(asked, 1.2 * solver_server.QUICK)
+
     def test_one_answer_is_enough(self):
         def fails():
             raise RuntimeError

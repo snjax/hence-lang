@@ -40,6 +40,8 @@ structure State where
   models : Array Refute.Env := #[]
   /-- The last choices that were known before an assumption that none of them satisfies. -/
   before : Array Refute.Env := #[]
+  /-- Conditions that no values were found against. More facts only leave fewer values, so nobody looks again. -/
+  unbroken : ExprSet := {}
   /-- Tests of facts that are not learned yet, when no values are known that satisfy all facts. -/
   coming : Array (Expr × Array (Refute.Code Bool)) := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
@@ -56,8 +58,13 @@ structure State where
   truths : ExprMap (Bool × Expr) := {}
   /-- Terms whose bounds are being computed, with their depth. -/
   active : ExprMap Nat := {}
-  /-- The outermost active term that the present computation came back to. -/
-  back : Nat := 1000000000
+  /-- The active terms that the present computation came back to, as a set of bits by their depth. -/
+  hits : Nat := 0
+  /-- Bounds that are not final, with the active terms that they came back to. While these are active another
+  computation would come back to them as well and find nothing more. -/
+  open_ : ExprMap (Option (Nat × Expr) × Nat) := {}
+  /-- The terms in `open_`, by the innermost active term that they came back to. -/
+  waiting : Array (Array Expr) := #[]
   /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
   keep : Bool := false
   /-- Variables of the goal: at first only the facts about them are used. -/
@@ -97,19 +104,39 @@ private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkCon
 private def L (n : Nat) : Expr := mkNatLit n
 private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
 
+/-- What is known of a term without a computation: a bound that is not final, or nothing if the term is active. -/
+private def met (tag : Expr) : M (Option (Option (Nat × Expr))) := do
+  let s ← get
+  if let some d := s.active[tag]? then
+    set {s with hits := s.hits ||| 2^d}
+    return some none
+  let some (best,on) := s.open_[tag]? | return none
+  set {s with hits := s.hits ||| on}
+  return some best
+
 /-- Starts the computation for a term. -/
 private def enter (tag : Expr) : M (Nat × Nat) := do
   let s ← get
   let d := s.active.size
-  set {s with active := s.active.insert tag d, back := 1000000000}
-  return (d,s.back)
+  set {s with active := s.active.insert tag d, hits := 0}
+  return (d,s.hits)
 
-/-- Ends it. The result is final unless it depends on a term further out that is not done. -/
-private def leave (tag : Expr) (d outer : Nat) : M Bool := do
+/-- Ends it. The result is final unless it depends on a term further out that is not done. Then it is kept until the
+first of these terms is done: in facts that lead back to each other nearly every bound is of this kind, and to
+compute each again wherever it occurs takes a time that doubles with every fact. -/
+private def leave (tag : Expr) (d outer : Nat) (best : Option (Nat × Expr)) : M Bool := do
   let s ← get
-  let done := d ≤ s.back
-  set {s with active := s.active.erase tag, back := if done then outer else min outer s.back}
-  return done
+  let on := s.hits % 2^d
+  let gone := s.waiting.getD d #[]
+  let mut open_ := gone.foldl (·.erase ·) s.open_
+  let mut waiting := if gone.isEmpty then s.waiting else s.waiting.set! d #[]
+  if on ≠ 0 then
+    open_ := open_.insert tag (best,on)
+    let k := on.log2
+    if waiting.size ≤ k then waiting := waiting ++ Array.replicate (k+1-waiting.size) #[]
+    waiting := waiting.modify k (·.push tag)
+  set {s with active := s.active.erase tag, hits := outer ||| on, open_, waiting}
+  return on = 0
 
 /-- Whether a part of a term is a share `x*y/z` with an unknown `z`. How large it is depends on `x ≤ z`. -/
 private def hasShare (e : Expr) : Bool :=
@@ -143,9 +170,10 @@ private def under (p : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × 
       hi := s.hi.filter fun e _ => free e
       lo := s.lo.filter fun e _ => free e
       above := new.foldl (fun m (x,y,pf) => push m x y pf) s.above
-      below := new.foldl (fun m (x,y,pf) => push m y x pf) s.below}
+      below := new.foldl (fun m (x,y,pf) => push m y x pf) s.below
+      open_ := {}, waiting := #[]}
     let r ← k
-    modify ({· with hi := s.hi, lo := s.lo, above := s.above, below := s.below})
+    modify ({· with hi := s.hi, lo := s.lo, above := s.above, below := s.below, open_ := s.open_, waiting := s.waiting})
     r.mapM fun (n,pf) => return (n,← mkLambdaFVars #[h] pf)
 
 /-- `a ≤ b` by the table of comparisons alone, over a few of them. It asks for no bounds, so it can be asked for every
@@ -166,15 +194,13 @@ partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
   if let some n := lit? e then return some (n,C ``hi_lit #[e,L n,yes])
   if let some r := (← get).hi[e]? then return r
   let tag := mkApp (mkConst `hi) e
-  if let some d := (← get).active[tag]? then
-    modify fun s => {s with back := min s.back d}
-    return none
+  if let some best ← met tag then return best
   let (d,outer) ← enter tag
   let mut best ← hiShape e
   for (t,pf) in (← get).above.getD e #[] do
     if let some (n,p) ← hi t then
       if best.all (n < ·.1) then best := some (n,C ``hi_trans #[e,t,L n,pf,p])
-  if ← leave tag d outer then modify fun s => {s with hi := s.hi.insert e best}
+  if ← leave tag d outer best then modify fun s => {s with hi := s.hi.insert e best}
   return best
 
 /-- What a share `x*y/z` of an amount is at most: the amount. -/
@@ -311,15 +337,13 @@ partial def lo (e : Expr) : M (Nat × Expr) := do
   if let some r := (← get).lo[e]? then return r
   let zero := (0,C ``lo_zero #[e])
   let tag := mkApp (mkConst `lo) e
-  if let some d := (← get).active[tag]? then
-    modify fun s => {s with back := min s.back d}
-    return zero
+  if let some best ← met tag then return best.getD zero
   let (d,outer) ← enter tag
   let mut best ← loShape e zero
   for (t,pf) in (← get).below.getD e #[] do
     let (n,p) ← lo t
     if best.1 < n then best := (n,C ``Nat.le_trans #[L n,t,e,p,pf])
-  if ← leave tag d outer then modify fun s => {s with lo := s.lo.insert e best}
+  if ← leave tag d outer (some best) then modify fun s => {s with lo := s.lo.insert e best}
   return best
 
 /-- A number `K` with `e ≤ K*z`, from the terms and factors of `e` that are at most `z`. -/
@@ -554,10 +578,13 @@ private partial def decision (p d : Expr) : Expr :=
     | _ => d
   | _, _ => d
 
-private def decisions (e : Expr) : MetaM Expr := Core.transform e (post := fun e => return .done <| match e with
-  | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
-  | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
-  | e => e)
+private def decisions (e : Expr) : MetaM Expr := do
+  -- Most facts have no decision, and a walk that rebuilds them costs more than the question they are part of.
+  unless (e.find? fun e => e.isConstOf ``EVM.flag || e.isConstOf ``ite).isSome do return e
+  Core.transform e (post := fun e => return .done <| match e with
+    | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
+    | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
+    | e => e)
 
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or
@@ -646,7 +673,7 @@ def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
 /-- Proves `target` from `facts` by a statement about all values of the unknowns. A quotient by a
 number is an unknown with two inequalities, since the kernel would compute with it. The solver gets
 the goal with the variables and the facts introduced and no other hypotheses. -/
-private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
+private def abstractly (name : Name) (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
     if ← isFact d.type then ctx := ctx.erase d.fvarId
@@ -655,16 +682,24 @@ private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → M
   let facts := facts.toArray ++ more.map (·.1)
   let types := types.toArray ++ more.map (·.2)
   let (goal,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) target)
+  -- The same question of the same solver has the same answer.
+  let question := mkApp (.const name []) goal
+  let store ← Undecided.store
+  if (← store.get).refused.contains question then return none
+  -- What ends for lack of work can be proved with more of it, unless it had all that a question gets.
+  let limit := (← readThe Core.Context).maxHeartbeats
+  let finished ← IO.mkRef (limit = 0 || 20000*1000 ≤ limit : Bool)
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
     let (_,m) ← g.mvarId!.introNP (terms.size + facts.size)
-    m.withContext (solve m)
+    m.withContext (try solve m catch e => finished.set true; throw e)
     instantiateMVars g
+  if r.isNone && (← finished.get) then store.modify fun s => {s with refused := s.refused.insert question}
   return r.map fun p => mkAppN p (terms ++ facts)
 
 /-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
 def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=
-  abstractly facts target fun m => do
+  abstractly `lia facts target fun m => do
     let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
     let r ← Grind.main m (← Grind.mkParams config (← Grind.getLiaExtensions))
     if r.hasFailed then throwError "open"
@@ -672,7 +707,7 @@ def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=
 /-- Runs `omega` on `goal` with the given proofs. The other facts of the context are not used: they
 are in their original form there, and cost the solver far more than they tell it. -/
 def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
-  abstractly facts goal fun m => do
+  abstractly `omega facts goal fun m => do
     let some m ← m.falseOrByContra | return
     m.withContext do
       let mut own := #[]
@@ -928,7 +963,7 @@ def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   match ← Verify.stageOf (do return m!"z3 {facts.length}") <| z3? facts goal with
   | (.proved,p) => return p
   | (.refuted,_) => return none
-  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"cvc5 {facts.length}") <| lia? facts goal
+  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"lia {facts.length}") <| lia? facts goal
 
 
 
@@ -1038,7 +1073,7 @@ def falsified (e : Expr) (look := false) : M Bool :=
   let some p := s.problem | return false
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
-  unless look do return false
+  if !look || s.unbroken.contains e then return false
   -- The unknowns are raised from a few of the choices: the others mostly lead to the same place.
   let n := s.models.size
   let starts := if n ≤ 3 then s.models else #[0,n/2,n-1].filterMap (s.models[·]?)
@@ -1046,7 +1081,9 @@ def falsified (e : Expr) (look := false) : M Bool :=
   let found := match found with
     | some ρ => #[ρ]
     | none => (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
-  modify fun s => {s with models := s.models ++ found, problem := some p}
+  modify fun s => {s with
+    models := s.models ++ found, problem := some p
+    unbroken := if found.isEmpty then s.unbroken.insert e else s.unbroken}
   return !found.isEmpty
 
 /-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it

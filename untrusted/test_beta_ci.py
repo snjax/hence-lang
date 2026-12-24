@@ -250,6 +250,54 @@ class Evidence(unittest.TestCase):
         self.assertIn("needs: [plan, engine]", workflow)
         self.assertEqual(workflow.count("name: hence-${{ github.run_id }}-engine"), 2)
 
+    def test_a_nightly_run_leaves_out_what_is_not_ready(self):
+        every, night = beta_ci.jobs(True), beta_ci.jobs(nightly=True)
+        pending = {job for job, (name, *_) in beta_ci.CORE.items() if not beta_ci.READY[name]}
+        self.assertEqual(set(every["checks"]) - set(night["checks"]), pending)
+        self.assertEqual(night["installed"], every["installed"])
+        self.assertLessEqual(set(beta_ci.jobs()["checks"]), set(night["checks"]))
+
+    def cache(self, workflow, setup):
+        """Checks that only a push and a pull request can start with a stored engine, and returns the key."""
+        self.assertNotRegex(setup, r"(?i)\bcache\b")
+        steps = re.split(r"^ +- ", workflow, flags=re.M)
+        step, = (x for x in steps if re.search(r"(?i)uses:.*cache|\bcache:|restore-keys", x))
+        found = re.fullmatch(r"if: github\.event_name == 'push' \|\| github\.event_name == 'pull_request'\n +uses: actions/cache@v\d+\n +with:\n +path: \.lake/build\n +key: (.*)\n(?: +#.*\n)*", step)
+        self.assertIsNotNone(found, step)
+        return found[1]
+
+    def test_no_candidate_takes_the_engine_from_a_cache(self):
+        workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
+        setup = (beta_ci.ROOT / ".github/actions/beta-setup/action.yml").read_text()
+        key = self.cache(workflow, setup)
+        # The key covers everything that Lake and core_native.py read.
+        named = re.fullmatch(r"engine-ubuntu-24\.04-\$\{\{ hashFiles\((.*)\) \}\}", key)[1]
+        named = [x.strip("' ") for x in named.split(",")]
+        for path in "Hence.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain", "scripts/core_native.py":
+            self.assertIn(path, named)
+            self.assertTrue((beta_ci.ROOT / path).is_file())
+        self.assertIn("Hence/**", named)
+        for file in (beta_ci.ROOT / "Hence/Core").rglob("*.lean"):
+            self.assertNotIn("include_str", file.read_text(), file)
+        # The check above notices each way in which a release candidate could get a stored engine.
+        only = "if: github.event_name == 'push' || github.event_name == 'pull_request'\n"
+        self.assertEqual(workflow.count(only), 1)
+        native = "      - run: python3 -B scripts/core_native.py\n"
+        self.assertEqual(workflow.count(native), 1)
+        restore = "      - uses: actions/cache/restore@v6\n        with:\n          path: .lake/build\n          key: any\n"
+        for name, text, action in (
+                ("a candidate too", workflow.replace(only, only[:-1] + " || github.event_name == 'workflow_dispatch'\n"), setup),
+                ("the nightly run beside them", workflow.replace(only, only[:-1] + " || github.event_name == 'schedule'\n"), setup),
+                ("the nightly run too", workflow.replace(only, "if: github.event_name != 'workflow_dispatch'\n"), setup),
+                ("always", workflow.replace("- " + only + " " * 8, "- "), setup),
+                ("a second step", workflow.replace(native, restore + native), setup),
+                ("a similar key", re.sub(r"( +)(key: engine.*\n)", r"\1\2\1restore-keys: engine-\n", workflow), setup),
+                ("in the setup of all jobs", workflow, setup + "    - uses: actions/cache@v6\n")):
+            with self.subTest(name):
+                self.assertNotEqual((text, action), (workflow, setup))
+                with self.assertRaises((AssertionError, ValueError)):
+                    self.cache(text, action)
+
     def test_archive_replacement(self):
         with TemporaryDirectory() as tmp:
             archive = Path(tmp) / "cli.tgz"

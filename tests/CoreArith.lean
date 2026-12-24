@@ -775,6 +775,64 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
+-- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
+example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)
+    (_ : ¬n = 0) : False := by core_arith
+
+-- The same if the case follows only from what is learned later: by then `r1` and `r2` are positive.
+example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r0 + (10^12*r1 + 10^12*r2) = 0)
+    (_ : Math.IsMin (fun n => (3*A*(r0 + r1*10^12 + r2*10^12) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤
+      n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n)
+    (_ : d = if n*w = 0 then 0 else 1 + (n*w-1)/s) (_ : i < 3)
+    (_ : Math.IsMin (fun n => d^4 + 3*A*d*(27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*
+        (if ¬2 = i then r2*10^12 else n))) ≤
+      (3*A*((if ¬0 = i then r0 else n) + (if ¬1 = i then r1*10^12 else n) + (if ¬2 = i then r2*10^12 else n)) + d)*
+        (27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*(if ¬2 = i then r2*10^12 else n)))) y)
+    (_ : ¬n = 0) : False := by core_arith
+
+-- The same with a bound that says so: the least number is above a positive one.
+example (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    False := by core_arith
+-- Two messages are no numbers: the facts have to contradict each other.
+example (m k : List Nat) (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    m = k := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (m k : List Nat) (n w : Nat) (_ : 0 < w) (_ : w ≤ n) : m = k := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (r0 r1 r2 A n w : Nat) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    False := by core_arith
+
+/-! Which facts are tests of a guess. -/
+
+open Lean Meta Elab Tactic in
+/-- The facts of the context that the normal form leaves out as tests of guesses are exactly the named ones. -/
+elab "leaves_out" names:(ppSpace colGt ident)* : tactic => withMainContext do
+  let mut facts := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do if ← isProp d.type then facts := facts.push d
+  let order := (← getLCtx).foldl (fun (m : VarMap Nat) d => m.insert d.fvarId d.index) {}
+  let out := (rejected (facts.map (·.type)) (← getMainTarget) (order.getD · 0)).map fun i => facts[i]!.userName
+  unless out.qsort Name.lt == (names.map (·.getId)).qsort Name.lt do throwError "left out: {out}"
+
+-- Behind a solver the code computes two distances of two words, tests a guess and starts another solver. The
+-- equation of the second distance has nothing in common with the first test, but it is no test of a guess: it is all
+-- that is known about its two words.
+example (x y d a1 a2 a3 a4 a5 lo1 hi1 b1 b2 b3 b4 b5 lo2 hi2 c1 c2 c3 c4 c5 z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : lo1 + hi1*modulus = if a5 < x then x - a5 else a5 - x) (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (_ : lo2 + hi2*modulus = if b5 < y then y - b5 else b5 - y)
+    (_ : c1 = d*d % modulus) (_ : c2 = c1*x % modulus) (_ : c3 = c2+1) (_ : c4 = c3*y % modulus) (_ : c5 = c4/3)
+    (guess : ¬c5*c5 ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) z) : True := by leaves_out guess; trivial
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in
@@ -849,6 +907,30 @@ example (s : Nat) (_ : 5184000 < s + 86400) : 5097600 < s := by core_arith
 /-- error: core_arith: the condition is false for t = -/
 #guard_msgs (error, substring := true) in
 example (t : Nat) (_ : t < 2^256) : t + 5184000 < 2^256 := by core_arith
+
+/-! A new condition joins groups of unknowns. The groups are those that a problem finds again from all its conditions. -/
+open Lean in
+#eval show MetaM Unit from do
+  let mut seed : Nat := 1
+  let mut joined : Nat := 0
+  for n in [1:12] do
+    for _ in [0:20] do
+      -- places and unknowns have different numbers, and unknown `n` has no place
+      let mut p : Refute.Problem := {
+        atoms := Array.replicate (n+1) (mkConst ``True), sources := Array.replicate (n+1) .free
+        order := (Array.range n).reverse, tests := Array.replicate n #[], slopes := #[], limits := #[]
+        goal := {run := fun _ => true}, pools := #[], sampled := false, loose := false}
+      p := {p with slopes := Array.replicate n #[]}.regroup
+      for _ in [0:6] do
+        let mut uses := #[]
+        for _ in [0:3] do
+          seed := (seed*48271) % 2147483647
+          uses := uses.push (seed % (n+1))
+        let old := p.groups.size
+        p := p.add {uses, run := fun _ => true}
+        if p.groups.size < old then joined := joined+1
+        unless p.groups == p.regroup.groups do throwError "{p.groups} instead of {p.regroup.groups}"
+  if joined < 100 then throwError "only {joined} conditions joined groups"
 
 /-! ### Problems that `omega` does not finish -/
 
@@ -1937,5 +2019,55 @@ example (A u : Nat) (_ : A < 2^113) (_ : u < 2^113) (_ : u < (A+1) % modulus) :
 #guard_msgs (error, substring := true) in
 example (A u : Nat) (_ : A < 2^113) (_ : u < 2^113) (_ : u < (A+1) % modulus) :
     ((A+2)%modulus + modulus - (u+1)%modulus) % modulus = A-u := by core_arith
+
+-- After a check for an underflow, a difference that is not zero says that the greater number is not zero.
+example (_ : ¬x = a) (_ : a ≤ x) (_ : ¬y = b) (_ : b ≤ y) (_ : ¬z = c) (_ : c ≤ z) (_ : 1 ≤ w) : 40 < 27*(x*(y*(z*(w*3-1)))) := by
+  core_arith
+example (_ : a ≤ x) (_ : ¬0 = (x + modulus - a)%modulus) (_ : b ≤ y) (_ : ¬0 = (y + modulus - b)%modulus) (_ : c ≤ z)
+    (_ : ¬0 = (z + modulus - c)%modulus) (_ : x ≤ 1000) (_ : y ≤ 1000) (_ : z ≤ 1000) (_ : 1 ≤ w) (_ : w ≤ 1000) :
+    40 < 27*(x*(y*(z*(w*3-1)))) := by core_arith
+-- Without the check it says nothing.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (_ : ¬x = a) (_ : ¬y = b) (_ : 1 ≤ w) : 40 < 27*(x*(y*(w*3-1))) := by core_arith
+
+-- The remainder of a number with two words, computed from the words: the kernel must not look into the number, where a
+-- comparison with a product of `2^256` would take it minutes.
+example (a w x y z : Nat) :
+    (3129639936*((a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))/modulus) + (a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))%modulus)%10000000000 =
+      (a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))%10000000000 := by core_arith
+
+/-! ### A number and a literal are subtracted from a product
+
+The code rounds `(p*h - l)/p` up as `1 + (p*h - l - 1)/p`. The literal has become one number with the modulus. -/
+
+section
+variable (h p l : Nat) (_ : h ≤ 2^112) (_ : p ≤ 2^112) (_ : l < modulus)
+include h p l
+
+example (_ : ¬ h*p ≤ l) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
+-- If both can be equal, the difference is negative and wraps.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (_ : l ≤ h*p) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
+end
+
+/-! A choice between two words without a jump, with the flag as the second factor. A product that is zero has a
+factor that is zero, and the choice has none if neither of its numbers is. -/
+
+example (p : Prop) [Decidable p] (x y : Nat) : x ^^^ (x ^^^ y) * flag p = if p then y else x := by core_arith
+example (p : Prop) [Decidable p] (x y : Nat) : (x ^^^ y) * flag p ^^^ y = if p then x else y := by core_arith
+section
+variable (i a x y : Nat) (_ : i < 3) (_ : a ≤ 1000000) (_ : x ≤ 2^100) (_ : y ≤ 2^100) (_ : 0 < a) (_ : ¬x = 0)
+  (_ : a * (x ^^^ (x ^^^ y) * flag (i = 1)) % modulus = 0)
+include i a x y
+
+example (_ : ¬y = 0) : False := by core_arith
+example : i = 1 := by core_arith
+-- With `i = 1` the choice is `y`, and this is zero.
+example : True := by
+  refuted ¬i = 1 ∨ ¬y = 0
+  trivial
+end
 
 end Hence.Core.Tactic.Tests
