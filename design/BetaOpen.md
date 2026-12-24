@@ -46,7 +46,7 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 
 ## Suites that ran on a clean machine
 
-A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate. All of these ran before the profiles of alpha.3 left the beta and before the engine was compiled once for all jobs, so they have to be repeated.
+A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate. The first five rows are older than the change to one engine that is compiled once for all jobs, so they have to be repeated.
 
 | Suite | Commit | Result |
 | --- | --- | --- |
