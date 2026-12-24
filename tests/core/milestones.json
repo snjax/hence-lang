@@ -132,7 +132,11 @@
       ],
       "missing": {
         "core-paths": [
-          "Reach a first verdict about ThreePool. The packages of Token and CurveLP verify. With them a build on b7f93073 gave no answer in 2,800 seconds on twelve threads"
+          "Prove path 74 of remove_liquidity_one_coin, the revert before \"Not enough coins removed\". On ca6f44cb7 each of the other 942 paths of ThreePool is proved by itself"
+        ],
+        "core-create": [
+          "Build and verify the whole package of ThreePool. One process has to prove all paths, since parts of them cannot be joined. With the paths taken as given, the rest of the certificate took 9 minutes and its report agrees with this manifest",
+          "Run all 226 checks in parts of one commit. --list makes every control and finds its place in the code. Only the first check proves all paths of ThreePool again"
         ]
       },
       "cases": [

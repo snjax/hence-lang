@@ -900,6 +900,22 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
 
+def earlier(since, package):
+    """The runtime of an earlier version, for --since. Its paths were proved for its own source, storage and loops, and only the
+    code is compared later. So nothing else may differ, except what a control of the code alters: the hashes, the claimed gas,
+    and loops that the new code does not have."""
+    if (since / "source.hence").read_bytes() != (package / "source.hence").read_bytes():
+        raise ValueError("--since needs a package of the same source, use --only for another one")
+    new, old = (json.loads((x / "hints.json").read_text()) for x in (package, since))
+    entries = lambda hints: [{k: v for k, v in m.items() if k != "gas"} for m in (*hints["methods"], hints.get("receive", {}))]
+    differ = [k for k in sorted(new.keys() | old.keys()) if k not in ("runtime", "creation", "methods", "receive", "cuts", "loops", "example", "examples")
+              and new.get(k) != old.get(k)]
+    differ += ["methods"] * (entries(new) != entries(old)) + [k for k in ("cuts", "loops") if any(x not in old.get(k, []) for x in new.get(k, []))]
+    if differ:
+        raise ValueError(f"--since needs a package with the same hints, but these differ: {', '.join(differ)}")
+    return read_image(since / "runtime.hex")
+
+
 def portion(text):
     """The value of --part. There are ten digits to divide."""
     k, n = map(int, text.split("/"))
@@ -1024,7 +1040,7 @@ def main(argv=None, command=None):
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
                         help="default: compiled. The other way is several times slower")
     if command is None:
-        parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package has as well")
+        parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package of the same source has as well")
         parser.add_argument("--only", metavar="METHOD", help="for tests: leave out all other methods, for example 'pay(address,uint256)'")
         parser.add_argument("--part", type=portion, metavar="K/N", help="for tests: check the K-th of N parts of all paths, N from 2 to 10")
     parser.add_argument("--json", action="store_true", default=command is None,
@@ -1051,7 +1067,7 @@ def main(argv=None, command=None):
     try:
         built(name, *(core_native.ROOTS if make else MODULES), make=make)
         tactics(args.tactics or "compiled", name, make)
-        scope = Scope(read_image(since / "runtime.hex") if since else b"", only or "", part or ()) if since or only or part else None
+        scope = Scope(earlier(since, args.package) if since else b"", only or "", part or ()) if since or only or part else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
     except KeyboardInterrupt as exc:
