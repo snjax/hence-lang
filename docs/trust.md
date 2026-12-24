@@ -51,6 +51,14 @@ It does not say:
 * that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the search found none, which does not mean that there is none.
 * that our description of foreign code covers a real chain. The rules for `CREATE2`, `SELFDESTRUCT` and precompiles of other contracts are definitions, and no proof compares them with a client.
 
+### Instructions outside of the model
+
+The model has the instructions that the compiler uses, and refuses the others: `SDIV`, `SMOD`, `ADDMOD`, `EXP`, `SIGNEXTEND`, `SAR`, `MSTORE8`, `ORIGIN`, `GASPRICE`, `EXTCODECOPY`, `EXTCODEHASH`, `BLOCKHASH`, `COINBASE`, `NUMBER`, `PREVRANDAO`, `GASLIMIT`, `CHAINID`, `BASEFEE`, `BLOBHASH`, `BLOBBASEFEE`, `CALLCODE`, `CREATE2`, `SELFDESTRUCT` and every byte that Cancun does not define, except for `INVALID`.
+
+If the code of a package can come to one of them, `verify` rejects it with the reason `unsupported`, so [no such contract gets a certificate](../scripts/test_core_mutants.py). As a part of a constant the same bytes do no harm. The code of others may use all of them.
+
+A [test](../tests/core/machine/test_model.py) runs random programs in the model and in Anvil. In all our runs the two agreed. A program that comes to a refused instruction compares nothing, and the test says how many did.
+
 ### The hash function
 
 Two different table entries could share a storage slot if their hashes collide. No proof can exclude this for a fixed hash function, because collisions exist. Older profiles either avoid the question with permanent IDs or assume that the keys in use are separated. Core will do neither.
