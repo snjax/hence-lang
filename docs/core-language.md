@@ -54,7 +54,7 @@ contract Escrow {
 }
 ```
 
-Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
+Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. A contract that you create needs a file of its own, which you import. Build its package first and give it with [`--callee`](#calls-to-other-contracts). With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
 
 `import "tokens/ERC20.hence"` at the top of a file adds the contracts and interfaces of another file. The path is relative to the file with the import. A contract that you create has to be valid too. An interface declared outside of the contracts can be used by all of them.
 
@@ -77,7 +77,7 @@ Put each field of an `entity` on its own line if there are several. A file can h
 * The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. A `UInt` in the state cannot take such a sum without further help, and the build says so. Either declare the field as `uint256`: then the call reverts if the sum does not fit. Or give `hence build` and `hence verify` the option `--clock N`. It also helps if a product with a time, such as `rate * (now - start)`, has to fit. The certificate then assumes block times below 2^N seconds, also where it says for which reasons a method can revert. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
 * A `String[n]` can be an argument or a result of a method, an argument of the constructor, and a field in the storage. The build still refuses strings in calls to other contracts and in their answers, in `create`, in events and errors, and in a contract that is [upgraded](#upgrades). There is no notation for an array of strings.
 * `const`, `function` and `enum` give names to values and formulas. A function can have parameters, also records, as in `function due(p: Payee) = income * p.weight / weights - p.released`. It can use fields, `now`, `caller`, `paid` and `self.balance`. Its value is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
-* There is no hash function yet. A contract that has to compare hashes can ask another one: `interface Hasher { view hash(x: UInt): bytes32 }`.
+* There is no hash function yet. A contract that has to compare hashes can ask another one: `interface Hasher { view hash(x: UInt): bytes32 }`. The same holds for signatures, so a `permit` for a token cannot be written.
 
 ### Order of operators
 
