@@ -4,6 +4,7 @@ Twelve specifications of common kinds of contracts. They were written on 24 Dece
 
 - `*.hence` are the contracts as they were first written.
 - `adapted/` has a copy of the four that the reader refused. Only two kinds of lines differ: those that it refused, and fields that got the type `uint256` because the build asked for a limit.
+- `second/` has eight more contracts, written when the engine already proved most of the first twelve. See [below](#second-set).
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. `StockPlusOne` and `ShareLessFee` come from the [vault of the rehearsal round](../round/Cellar/Cellar.hence). When a cause is repaired, copy the file to `tests/core/small`.
 
 Build one with `hence build tests/core/unseen/Vesting.hence out`.
@@ -32,3 +33,27 @@ What the language could not say:
 - `invariant supply <= self.balance` in WrappedEther and DeadlineEscrow: an invariant cannot speak about the ether of the contract.
 - `hash(secret)` in Raffle: there is no hash function.
 - `view payments = Payment` in MultiSig: a view cannot return a whole record.
+
+## Second set
+
+The first twelve are no longer unseen, because the engine was repaired until it proved them. So eight more kinds of contracts were written from the guide alone, and committed before anything was run on them (b1368184, 24 December 2026). The first run had 16 threads for four contracts at a time and a limit of 900 s.
+
+**First run: four of eight verified.** The reader refused the other four, each with the line and the reason. The engine gave up on none.
+
+| Contract | First run | Reason | After two repairs of the reader, source unchanged |
+| --- | --- | --- | --- |
+| Lottery | verified, 41 s | | verified. Gas 104,322 and 472,835 |
+| BondingCurve | verified, 24 s | | verified. Gas 107,336 and 291,711 |
+| Subscriptions | verified, 43 s | | verified. Gas 143,770 and 515,373 |
+| Crowdfund | verified, 21 s | | verified. Gas 86,997 and 349,507 |
+| Timelock | refused | `emit Cancelled(p)`: expected a number, found Payment | verified. Gas 117,169 and 363,034. No example call for `execute` and `setDelay` |
+| Licences | refused | `emit Renewed(l, ...)`: expected a number, found Licence | verified. Gas 114,762 and 416,043 |
+| JudgedEscrow | refused | `emit Closed(d, 0)`: expected a number, found Deal | verified. Gas 180,124 and 335,954. No example call for `rule` |
+| TimedToken | refused | `relation allowed(Holder, Holder) {`: expected : | verified. Gas 70,631 and 307,435 |
+
+What was repaired:
+
+- A record stood for its key only when the key is an address. Now it does so for every type of key.
+- A relation with several fields needed a colon before the brace, which the guide did not say. Now it is written like a record.
+
+The engine itself was not changed between the two runs. The author knew the first set and had worked on the engine, so somebody from outside may meet more gaps of the language than this. `scripts/test_core_examples.py` plays the example calls of the reports on Anvil: all of them do what the source says, with the promised gas.

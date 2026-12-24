@@ -47,9 +47,11 @@ from core_mutants import encoded
 LEFT_OUT = {f"{x}.hence" for x in (
     "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
     "examples/core/migrated/auto/WideBid", "examples/core/migrated/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
-    "tests/core/unseen/MultiSig", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther", "tests/core/unseen/adapted/Raffle")}
+    "tests/core/unseen/MultiSig", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther")}
 # Methods without an example in sources that cannot say so in their first line.
-UNCALLED = {"tests/core/unseen/Loan.hence": {"liquidate(address,uint256)"}}
+UNCALLED = {"tests/core/unseen/Loan.hence": {"liquidate(address,uint256)"},
+            "tests/core/unseen/second/JudgedEscrow.hence": {"rule(uint256,uint256)"},
+            "tests/core/unseen/second/Timelock.hence": {"execute(uint256)", "setDelay(uint256)"}}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.
 # Without an earlier version, these contracts also have to fail with half of the promised gas.
 CHANGES = {
