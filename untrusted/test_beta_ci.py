@@ -301,7 +301,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:10]],
                          ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean",
                           "tests/CoreSolver.lean", "tests/CoreSeal.lean", "tests/CoreAbi.lean",
-                          "tests/CoreShared.lean", "tests/CoreFollow.lean", "scripts/test_core_math.py"])
+                          "tests/CoreShared.lean", "tests/CoreFollow.lean", "tests/CoreSearch.lean", "scripts/test_core_math.py"])
 
     def test_every_core_test_belongs_to_a_suite(self):
         """The streams add tests for the parts that they build. One that no job runs is forgotten."""
