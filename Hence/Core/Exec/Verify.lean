@@ -800,7 +800,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
       unless Exec.isolated (Exec.Code.ofBytes code) Exec.startFuel {} do
         let maker := s.P.spec.methods.findSome? fun m => (creates child m.body).map ((m.canonical,·))
         s.owe {reason := "unsupported", method := maker.map (·.1), path := "", pc := 0, line := maker.map (·.2)
-               goal := s!"the constructor of {child} reads the block time, makes a call or takes more than {Exec.startFuel} steps, which a contract that another one creates cannot do yet"}
+               goal := s!"the constructor of {child} reads the block time or makes a call, which a contract that another one creates cannot do yet, or it takes more than {Exec.startFuel} steps"}
           m!"the constructor of {child} uses an instruction that is not modelled under CREATE, or takes more than {Exec.startFuel} steps"
     s.settle
   let checked ← if calls then do
