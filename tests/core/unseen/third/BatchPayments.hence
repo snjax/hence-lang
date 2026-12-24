@@ -1,0 +1,56 @@
+// Pays up to eight people at once, in ether, in a token, or by a credit that each of them takes later.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract BatchPayments {
+  endpoint Asset using ERC20
+  enum Line { l1, l2, l3, l4, l5, l6, l7, l8 }
+
+  entity Account(owner: address) { credit: UInt }
+  state credits: uint256
+  invariant sum(Account.credit) = credits
+
+  event Batch(address, UInt)
+  event Credited(address, address, UInt)
+
+  function whole(amount: UInt[Line]) = sum k in Line { amount[k] }
+
+  external payable payEther(to: address[Line], amount: UInt[Line]) {
+    require paid == whole(amount) else "wrong total"
+    each k in Line {
+      if amount[k] > 0 { send(to[k], amount[k]) }
+    }
+    emit Batch(caller, paid)
+  }
+
+  external payToken(token: Asset, to: address[Line], amount: UInt[Line]) {
+    let total = whole(amount)
+    receive total of token
+    each k in Line {
+      if amount[k] > 0 { pay amount[k] of token to to[k] }
+    }
+    emit Batch(caller, total)
+  }
+
+  external payable credit(to: address[Line], amount: UInt[Line]) {
+    require paid == whole(amount) else "wrong total"
+    each k in Line {
+      Account(to[k]).credit += amount[k]
+      if amount[k] > 0 { emit Credited(caller, to[k], amount[k]) }
+    }
+    credits += paid
+  }
+
+  external take() {
+    let me = Account(caller)
+    let amount = me.credit
+    require amount > 0 else "no credit"
+    me.credit = 0
+    credits -= amount
+    send(caller, amount)
+  }
+
+  abi { view creditOf = Account.credit, credits }
+}
