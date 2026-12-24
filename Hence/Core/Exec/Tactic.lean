@@ -475,6 +475,8 @@ structure Known where
   texts : Option (List (String × Place)) := none
   /-- Bounds of tables that every history keeps. -/
   limits : List Spec.Limit := []
+  /-- Where the theorems about every valid state are, see `onceForAll`. -/
+  facts : Name := .anonymous
   /-- Offset of the first argument in its buffer. -/
   start : Nat := 4
   /-- Turns what a certified callee guarantees about an answer into facts about numbers, in one or
@@ -937,6 +939,65 @@ private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withC
   if far.isEmpty then return none
   return some (← Core.Tactic.clearAll g far)
 
+/-- The same goal with the facts about its numbers only, and those that these are defined by in so many steps.
+An optimum is defined by its property. What is computed from a number does not count. Without `optima` neither
+does that property, and a number that a fact calls positive needs no definition. -/
+private def defined (g : MVarId) (steps : Nat) (optima := true) : MetaM (MVarId × Nat) := g.withContext do
+  let mut near ← numbers (← instantiateMVars (← g.getType))
+  let mut all : Array (FVarId × Array Expr) := #[]
+  let mut definitions : Array (Expr × Array Expr) := #[]
+  let mut out := #[]
+  let mut signs : Array Expr := #[]
+  unless optima do
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      if let some (_,x,b) := t.not?.bind (·.eq?) then if Core.Tactic.lit? b == some 0 then signs := signs.push x
+      if let some (a,x) := Core.Tactic.rel? t ``LT.lt then if Core.Tactic.lit? a == some 0 then signs := signs.push x
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let t ← instantiateMVars d.type
+    let own ← numbers t
+    match t with
+    | .app (.app (.const ``Math.IsMin _) P) x | .app (.app (.const ``Math.IsMax _) P) x =>
+      unless optima do
+        out := out.push d.fvarId
+        continue
+      if x.isFVar then definitions := definitions.push (x,← numbers P)
+    | _ => if let some (_,a,b) := t.eq? then
+        if signs.contains a || signs.contains b then
+          out := out.push d.fvarId
+          continue
+        if a.isFVar then definitions := definitions.push (a,← numbers b)
+        else if b.isFVar then definitions := definitions.push (b,← numbers a)
+    all := all.push (d.fvarId,own)
+  for _ in [0:steps] do
+    let before := near
+    for (x,xs) in definitions do
+      if before.contains x then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
+  let far := all.filterMap fun (h,xs) => if xs.all near.contains then none else some h
+  return (← g.tryClearMany (far ++ out),all.size - far.size)
+
+/-- Proves a goal about one number or two with a small part of the effort. -/
+private partial def single (g : MVarId) : MetaM Bool := g.withContext do
+  if ← linear g then return true
+  if ← Core.Tactic.Optima.levels g single <||> Core.Tactic.Optima.vanish g linear then return true
+  let effort := (← readThe Core.Context).maxHeartbeats / 1000
+  let attempt (g : MVarId) : MetaM Bool :=
+    return (← Core.Tactic.limited (effort/50) (Core.Tactic.closes g 2)).getD false
+  let mut before := 0
+  for (steps,optima) in [(0,true),(1,true),(8,false),(2,true),(8,true)] do
+    let saved ← saveState
+    let (small,size) ← defined g steps optima
+    if size > before || !optima then
+      before := max before size
+      if ← attempt small then return true
+    saved.restore
+  let saved ← saveState
+  if let some small ← nearby g false then if ← attempt small then return true
+  saved.restore
+  return false
+
 /-- Only the facts whose numbers all stand in the goal, without what is known about other optima. With
 `through` also what the numbers of the goal are computed from. -/
 private def strictly (g : MVarId) (through : Bool) : MetaM MVarId := g.withContext do
@@ -1027,6 +1088,18 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← stage "linear" <| linear g then return
+  let quick (g : MVarId) : MetaM Bool := return (← Core.Tactic.limited 10000 (Core.Tactic.plainly g)).getD false
+  if (Core.Tactic.rel? t ``LE.le <|> Core.Tactic.rel? t ``LT.lt).isSome then
+    if ← Core.Verify.stage "plainly" (quick g) then return
+  if ← Core.Verify.stage "optima" (Core.Tactic.Optima.direct g single) then return
+  -- a width: how large the optima are, and then nothing else of what is known about them
+  if Core.Tactic.Optima.width? t then
+    let saved ← saveState
+    let done ← Core.Verify.stage "sizes" do
+      let (sized,any_) ← Core.Tactic.Optima.sizes g quick
+      if any_ then quick sized <||> single sized else return false
+    if done then return
+    saved.restore
   -- The effort for a loop is large, and none is enough if some numbers satisfy the facts and not the condition.
   if Core.Tactic.aboutLoop t then
     if let some r ← Core.Tactic.refuted? g then throwError r
@@ -1451,7 +1524,7 @@ private def undecided (g : MVarId) (xs : Array (Expr × List Expr)) : MetaM (Opt
           if k.isNone then return some (a,b)
     return none
 
-private def natList (ks : List Expr) : MetaM Expr := mkListLit (.const ``Nat []) ks
+def natList (ks : List Expr) : MetaM Expr := mkListLit (.const ``Nat []) ks
 
 private def placeList (xs : Array (Expr × List Expr)) : MetaM Expr := do
   let ty ← mkAppM ``Prod #[.const ``String [],← mkAppM ``List #[.const ``Nat []]]
@@ -1514,13 +1587,56 @@ private def proved (type : Expr) : TacticM Expr := do
 
 private def isBlank (h : Expr) : MetaM Bool := return (← inferType h).isAppOf ``Spec.State.Blank
 
+def ruleName (root : Name) (i : Nat) : Name := root ++ (`rule).appendIndexAfter (i+1)
+def memberName (root : Name) (i : Nat) : Name := root ++ (`member).appendIndexAfter (i+1)
+def wordName (root : Name) (i : Nat) : Name := root ++ (`word).appendIndexAfter (i+1)
+
+/-- A theorem from `onceForAll`. -/
+private def Known.fact? (k : Known) (name : Name → Name) : MetaM (Option Expr) := do
+  if k.facts.isAnonymous || k.theory.isSome || !(← getEnv).contains (name k.facts) then return none
+  return some (mkConst (name k.facts))
+
+/-- That an invariant is one of the package. -/
+def member (k : Known) (i : Spec.Invariant) : MetaM Expr := do
+  let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Membership.mem
+    #[← mkAppM ``Core.Spec.invariants #[← k.source],toExpr i])
+  unless (← simpGoal goal.mvarId! true []).isNone do throwError "an invariant is not found"
+  instantiateMVars goal
+
+/-- Adds a fact in normal form. Conditions about numbers are settled here, and the simplifier only sees a fact
+in which one of the known equations occurs. -/
+private def noted (g : MVarId) (name : Name) (proof : Expr) : MetaM (Option MVarId) := g.withContext do
+  let mut proof := proof
+  let mut type ← instantiateMVars (← inferType proof)
+  repeat
+    let .forallE _ a b _ := type | break
+    let some (x,y) := rel? a ``LT.lt | break
+    let some (m,n) := (do return (← x.nat?,← y.nat?) : Option (Nat × Nat)) | break
+    unless m < n && !b.hasLooseBVars do break
+    proof := .app proof (← mkDecideProof a)
+    type := b
+  let (h,g) ← Core.Tactic.haveFact g name type proof
+  let known ← keyFacts g (some h)
+  let met ← g.withContext <| known.anyM fun e => do
+    let p ← instantiateMVars (← inferType e)
+    if p.isForall then return true
+    let (whole,p) := match p.ne? with
+      | some (_,a,b) => (true,(a,b))
+      | none => match p.not?.bind (·.eq?) with
+        | some (_,a,b) => (true,(a,b))
+        | none => match p.eq? with
+          | some (_,a,b) => (false,(a,b))
+          | none => (false,(p,p))
+    return (type.find? fun t => if whole then t.eq?.any fun (_,a,b) => a == p.1 && b == p.2 else t == p.1).isSome
+  if met then simplify g h else scatter g h
+
 /-- What the invariants say about the state `s` at the touched places. The list
 has the fact `Total s T v` of every sum. -/
 def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
     TacticM (Option (MVarId × List (Option Expr))) := do
   let mut g := g
   let mut totals := []
-  for i in k.spec.invariants do
+  for (i,n) in k.spec.invariants.zipIdx do
     if k.first && s.isFVar && (← g.withContext <| isBlank valid) then
       -- `valid` says here that all tables are empty
       if let .sum T _ := i.rule then
@@ -1529,11 +1645,15 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
         totals := totals ++ [some (.fvar h)]
       else totals := totals ++ [none]
       continue
-    let mem ← g.withContext do
-      let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Membership.mem
-        #[← mkAppM ``Core.Spec.invariants #[← k.source],toExpr i])
-      unless (← simpGoal goal.mvarId! true []).isNone do throwError "an invariant is not found"
-      instantiateMVars goal
+    if s.isFVar then
+      if let some rule ← k.fact? (ruleName · n) then
+        let some g' ← noted g `rule (mkApp2 rule s valid) | return none
+        g := g'
+        totals := totals ++ [none]
+        continue
+    let mem ← match ← k.fact? (memberName · n) with
+      | some e => pure e
+      | none => g.withContext <| member k i
     match i.rule with
     | .sum T e =>
       let (_,eval) ← evalIn g (toExpr e) s
@@ -2960,6 +3080,20 @@ private partial def pinned (g : MVarId) : MetaM MVarId := do
   let some (_,g) ← observing? (substCore g h (symm := false) (clearH := true)) | return g
   pinned g
 
+/-- The path with the normal form of its facts. The division of two words by one has its value only if the divisor is
+not zero, and a method may leave that open: the same exit is then taken for a price of zero and for a result that is
+too large. Without the value every goal would work with the steps of the division, so the path has two cases. -/
+private partial def condensedBy (g : MVarId) (next : Tactic.SavedState → MVarId → MVarId → TacticM Unit)
+    (cases : Nat := 2) : TacticM Unit := do
+  Core.Tactic.Undecided.restart
+  let saved ← saveState
+  let some short ← stage "condense" <| condensed g | return
+  let open_ := (← Core.Tactic.Undecided.known).divisors
+  let some d := if short == g || cases == 0 then none else open_[0]? | next saved g short
+  saved.restore
+  let (yes,no) ← g.byCases (← g.withContext <| mkEq d (mkNatLit 0))
+  for g in [yes.mvarId,no.mvarId] do condensedBy g next (cases-1)
+
 /-- Replaces the method by its cases, names the unknowns and follows them. The goal lies behind one step
 for every fact of the path, and each case behind several for every word. Lean keeps a copy of the whole
 proof for each step, so both are theorems of their own. -/
@@ -2987,9 +3121,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   let g ← match free with | some h => g.tryClear h | none => pure g
   numbered g valid s fun g valid s => Core.Tactic.Seal.part g fun g => do
     let some g ← entries k g (.fvar valid) | return
-    Core.Tactic.Undecided.restart
-    let plain ← saveState
-    let some short ← stage "condense" <| condensed g | return
+    condensedBy g fun plain g short => do
     -- a normal form that was not found must not cost the path its own effort
     if short == g then withCurrHeartbeats <| follow k g valid s else
     let ready ← saveState
@@ -3410,16 +3542,25 @@ private def entriesOf (g : MVarId) : MetaM (Array Expr) := g.withContext do
     unless d.isImplementationDetail do visit (← instantiateMVars d.type)
   hits.get
 
+/-- That an entry with keys of the declared widths fits its word. -/
+def word (k : Known) (stored : Expr) (t : String) (keys : Expr) : MetaM (Option Expr) := do
+  let some (entry,field,E) := k.homes.lookup t | return none
+  mkAppM ``Package.Stored.entry #[stored,toExpr t,toExpr entry,toExpr field,toExpr E,keys,
+    ← mkEqRefl (← mkAppM ``Option.some #[toExpr (t,Piece.whole)]),← mkEqRefl (← mkAppM ``Option.some #[toExpr E])]
+
 /-- Entries fit their storage words. -/
 private def words (k : Known) (g : MVarId) (stored : Expr) (only : Option FVarId := none) : MetaM (Option MVarId) := do
   let mut g := g
   for e in ← entriesOf g do
     if only.any (e.getAppFn != .fvar ·) then continue
     let .lit (.strVal t) := e.getArg! 0 | continue
-    let some (entry,field,E) := k.homes.lookup t | continue
-    let proof ← g.withContext do
-      mkAppM ``Package.Stored.entry #[stored,toExpr t,toExpr entry,toExpr field,toExpr E,e.getArg! 1,
-        ← mkEqRefl (← mkAppM ``Option.some #[toExpr (t,Piece.whole)]),← mkEqRefl (← mkAppM ``Option.some #[toExpr E])]
+    if let some n := k.spec.tables.findIdx? (·.name == t) then
+      if let (some rule,some ks) := (← k.fact? (wordName · n),← g.withContext <| listLit? (e.getArg! 1)) then
+        if ks.length == (k.spec.tables[n]?.map (·.keys.length)).getD 0 then
+          let some g' ← noted g `word (.app (mkAppN (.app rule e.getAppFn) ks.toArray) stored) | return none
+          g := g'
+          continue
+    let some proof ← g.withContext <| word k stored t (e.getArg! 1) | continue
     let (h,g') ← note g proof `word
     let some g' ← simplify g' h [``Storage.Entry.Admits,``Storage.Fits] | return none
     g := g'

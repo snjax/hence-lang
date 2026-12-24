@@ -511,6 +511,20 @@ def attempt (p : Problem) (seed : Nat) (quick := false) : Option Env := Id.run d
     ρ := ρ'
   return some ρ
 
+/-- The same run, given up before a new try if the thread has used `stop` heartbeats. In a long loop one try can take
+thousands of times longer than a usual run, and a run may have sixty of them for a group. -/
+def attemptWithin (p : Problem) (stop seed : Nat) : BaseIO (Option Env) := do
+  let mut ρ : Env := Array.replicate (frame+4) 0
+  for n in [0:p.groups.size] do
+    let mut found := none
+    for again in [0:if n = 0 then 1 else 60] do
+      if (← IO.getNumHeartbeats) > stop then return none
+      found := attemptGroup p p.groups[n]! ρ (seed+again*1009) false
+      if found.isSome then break
+    let some ρ' := found | return none
+    ρ := ρ'
+  return some ρ
+
 /-- A run whose values satisfy the facts and not the goal. -/
 def sample (p : Problem) (seed : Nat) (quick := false) : Option Env := (attempt p seed quick).filter fun ρ => !p.goal.run ρ
 
@@ -831,6 +845,17 @@ def Problem.models (p : Problem) (count runs : Nat) (start : Nat := 0) (quick :=
   let mut out := #[]
   for seed in [start:start+runs] do
     if let some ρ := (sample p seed quick).bind (valid p) then
+      unless out.contains ρ do out := out.push ρ
+      if out.size ≥ count then break
+  return out
+
+/-- The same choices, with an end to the search when the thread has used `stop` heartbeats. -/
+def Problem.modelsWithin (p : Problem) (stop count runs start : Nat) : BaseIO (Array Env) := do
+  if p.loose || p.atoms.size ≥ frame || p.order.size < p.atoms.size then return #[]
+  let mut out := #[]
+  for seed in [start:start+runs] do
+    if (← IO.getNumHeartbeats) > stop then break
+    if let some ρ := ((← attemptWithin p stop seed).filter fun ρ => !p.goal.run ρ).bind (valid p) then
       unless out.contains ρ do out := out.push ρ
       if out.size ≥ count then break
   return out

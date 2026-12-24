@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -60,6 +61,27 @@ class Command(unittest.TestCase):
         self.assertIn("    With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them\n", text)
         self.hence("build", "Clock.hence", "out/Clock", "--clock", "64")
 
+    def test_a_constructor_that_searches(self):
+        """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
+        lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",
+                 "    root = max ? { root^2 <= a }", "  }", "}"]
+        (self.folder / "Root.hence").write_text("\n".join(lines))
+        text = self.hence("build", "Root.hence", "out/Root", code=3)
+        self.assertRegex(text, r"^Rejected  unsupported\n    line 6: a constructor does not support a search for a root yet, .*\. Take the root as an argument")
+        lines[3:6] = ["  constructor(a: UInt, r: UInt) {", "    require a <= 2^100 && r^2 <= a && a < (r + 1)^2", "    root = r"]
+        (self.folder / "Root.hence").write_text("\n".join(lines))
+        self.hence("build", "Root.hence", "out/Root")
+
+    def test_a_line_of_an_imported_file(self):
+        """Lines count in the file that has them, and not in the text of all files."""
+        (self.folder / "Box.hence").write_text("contract Box {\n  state held: UInt\n  external payable put() { held += paid }\n}\n")
+        (self.folder / "More.hence").write_text('import "Box.hence"\ncontract More extends Box {\n  state sent: UInt\n  external payable add() { sent += paid }\n}\n')
+        text = self.hence("build", "More.hence", "out/More", code=3)
+        self.assertIn("  add(), line 4, ", text)
+        self.assertIn("    line 4: the new value of sent has to fit", text)
+        self.assertIn("  put(), Box.hence, line 3, ", text)
+        self.assertIn("    Box.hence, line 3: the new value of held has to fit", text)
+
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
         # Any contract does whose proof takes much longer than the build of its bytes.
@@ -102,6 +124,43 @@ class Command(unittest.TestCase):
         self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence"))
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 99 }}\n')
         self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", code=3))
+
+    def test_lines_of_a_source_with_imports(self):
+        """The report of a build names the places that `hence explain` names, and they are right."""
+        (self.folder / "Base.hence").write_text("""// first line
+contract Base {
+  interface Feed { view price(): UInt }
+  assumption Low of Feed { price() <= 100 }
+  endpoint Source using Feed assumed Low
+  state feed: Source
+  state used, free: UInt
+  invariant used + free == 100
+  transition take(n: UInt) { require n <= free free -= n used += n }
+  external back(n: UInt) { require n <= used used -= n free += n }
+  external ask() {
+    let price = call feed.price() during (back)
+    require price != 5
+  }
+}
+""")
+        (self.folder / "Main.hence").write_text("""import "Base.hence"
+
+contract Main extends Base {
+  constructor(source: Source) { feed = source free = 100 }
+  external buy() {
+    let price = call feed.price() during (back)
+    require price != 7
+    take(1)
+  }
+}
+""")
+        built, listed = self.hence("build", "Main.hence", "out/Main"), self.hence("explain", "Main.hence")
+        rows = lambda text: {x.strip() for x in text.splitlines() if re.match(r"\s+(\S+, )?line \d+: |.*, unless the latest such call", x)}
+        self.assertLessEqual(rows(built.split("\nAssumptions")[0]), rows(listed))
+        for line in ("Base.hence, line 13: price == 5", "line 7: price == 7", "Base.hence, line 10: used < n", "Low, Base.hence, line 4: price() <= 100",
+                     "another contract calls it while a call of this contract is running, unless the latest such call is one of those in "
+                     "Base.hence, line 12 or in line 6", "free of Main, Base.hence, line 8: used + free == 100"):
+            self.assertRegex(built, rf"(?m)^ +{re.escape(line)}$")
 
     def test_what_it_cannot_read(self):
         """A message for the user and an exit code, but no package."""

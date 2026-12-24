@@ -47,6 +47,8 @@ structure State where
   code : VarMap (Expr × Expr) := {}
   /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
   pending : VarSet := {}
+  /-- Divisors of sequences for which nothing says whether they are zero. -/
+  divisors : ExprSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -72,11 +74,21 @@ structure State where
   /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
   without this every fact would work through them again. -/
   normal : ExprSet := {}
+  /-- The assumptions under which a part of a term is read now. -/
+  assumed : List Expr := []
+  /-- Terms that a set of assumptions does not change with the present facts, see `State.reading`. The conditions of
+  a long statement are read under each other, so the same question comes back from many sides. -/
+  fruitless : ExprSet := {}
+
+/-- The question what `q` becomes under `p` and the present assumptions, whatever their order. -/
+def State.reading (s : State) (p q : Expr) : Expr :=
+  let ps := if s.assumed.contains p then s.assumed else p :: s.assumed
+  mkApp ((ps.toArray.qsort fun a b => a.hash < b.hash).foldl mkApp (mkConst `reading)) q
 
 abbrev M := StateRefT State MetaM
 
 /-- Something new is known that may change any term. -/
-def renewed : M Unit := modify ({· with normal := {}})
+def renewed : M Unit := modify ({· with normal := {}, fruitless := {}})
 
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
@@ -132,6 +144,18 @@ private def under (p : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × 
     let r ← k
     modify ({· with hi := s.hi, lo := s.lo, above := s.above, below := s.below})
     r.mapM fun (n,pf) => return (n,← mkLambdaFVars #[h] pf)
+
+/-- `a ≤ b` by the table of comparisons alone, over a few of them. It asks for no bounds, so it can be asked for every
+factor of a dividend. -/
+private def listed (above : ExprMap (Array (Expr × Expr))) (a b : Expr) (depth : Nat := 3) : Option Expr :=
+  if a == b then some (C ``Nat.le_refl #[a]) else match depth with
+  | 0 => none
+  | depth+1 =>
+    let known := above.getD a #[]
+    (known.find? (·.1 == b)).map (·.2) <|>
+    (known.findSome? fun (t,pf) => if (lit? t).isSome then none else (listed above t b depth).map fun q => C ``Nat.le_trans #[a,t,b,pf,q]) <|>
+    ((bin? a ``HSub.hSub).bind fun (x,y) => (listed above x b depth).map fun p => C ``Nat.le_trans #[a,x,b,C ``Nat.sub_le #[x,y],p]) <|>
+    ((bin? a ``HDiv.hDiv).bind fun (x,y) => (listed above x b depth).map fun p => C ``Nat.le_trans #[a,x,b,C ``Nat.div_le_self #[x,y],p])
 
 mutual
 /-- Least known literal `n` with a proof of `e ≤ n`. -/
@@ -304,7 +328,7 @@ partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
     return some (K,C ``multiple_lit #[e,L k,z,L K,p,yes])
   let sum := bin? e ``HAdd.hAdd
   let product := bin? e ``HMul.hMul
-  if let some p ← quickLe e z (if sum.isSome || product.isSome then 0 else 3) then return some (1,C ``multiple_one #[e,z,p])
+  if let some p := listed (← get).above e z then return some (1,C ``multiple_one #[e,z,p])
   if let some (a,b) := sum then
     let some (A,p) ← multiple a z | return none
     let some (B,q) ← multiple b z | return none
@@ -314,11 +338,11 @@ partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
     return some (A,C ``multiple_sub #[a,b,z,L A,p])
   if let some (a,b) := product then
     let mut best := none
-    if let some (A,p) ← hi a then
-      if let some (B,q) ← multiple b z then
+    if let some (B,q) ← multiple b z then
+      if let some (A,p) ← hi a then
         if (A*B).log2 ≤ 4096 then best := some (A*B,C ``multiple_right #[a,b,z,L A,L B,L (A*B),p,q,yes])
-    if let some (B,q) ← hi b then
-      if let some (A,p) ← multiple a z then
+    if let some (A,p) ← multiple a z then
+      if let some (B,q) ← hi b then
         if (A*B).log2 ≤ 4096 && best.all (A*B < ·.1) then
           best := some (A*B,C ``multiple_left #[a,b,z,L A,L B,L (A*B),p,q,yes])
     return best
@@ -549,11 +573,29 @@ def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let body := (goal.replace fun t => vars.get? t).abstract fvars
   return (terms.foldr (fun _ t => .forallE `v (mkConst ``Nat) t .default) body,terms)
 
+/-- A choice between numbers, such as the unit of one of several coins. -/
+private partial def ofNumbers (e : Expr) : Bool :=
+  e.isAppOfArity ``ite 5 && [e.getArg! 3,e.getArg! 4].all fun e => (lit? e).isSome || ofNumbers e
+
+/-- `f x (if p then a else b)` for numbers `a` and `b` is a choice as well, of two linear terms. -/
+private def choice? (t : Expr) : Option (Expr × Expr) := do
+  let f ← [``HMul.hMul,``HDiv.hDiv,``HMod.hMod].find? fun f => (bin? t f).isSome
+  let (a,b) ← bin? t f
+  let op := t.stripArgsN 2
+  let left := f == ``HMul.hMul && ofNumbers a
+  guard (left || ofNumbers b)
+  let #[ty,p,i,x,y] := (if left then a else b).getAppArgs | none
+  let at_ := fun e => if left then mkApp2 op e b else mkApp2 op a e
+  let fn := .lam `x ty (if left then mkApp2 op (.bvar 0) b else mkApp2 op a (.bvar 0)) .default
+  let proof := mkAppN (mkConst ``apply_ite [1,1]) #[ty,ty,fn,p,i,x,y]
+  return (proof,mkApp3 (mkConst ``Eq [1]) ty t (mkApp5 (mkConst ``ite [1]) ty p i (at_ x) (at_ y)))
+
 theorem upper_quotient (T D c : Nat) : T/(c*D) = T/D/c := by rw [Nat.div_div_eq_div_mul,Nat.mul_comm]
 theorem upper_quotient' (T D c : Nat) : T/(D*c) = T/D/c := by rw [Nat.div_div_eq_div_mul]
 
 /-- What defines the quotients and remainders by a number in the given propositions, and those in
-these facts in turn. A quotient by `c*D` is the upper part of the one by `D`, if both occur. -/
+these facts in turn. A product or a quotient with a choice of numbers is a choice of those,
+and a quotient by `c*D` is the upper part of the one by `D`, if both occur. -/
 def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
   let mut facts := #[]
   let mut todo := props
@@ -564,6 +606,10 @@ def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
     for t in (linearAtoms p (whole := true)).toArray do
       if t.hasLooseBVars || seen.contains t then continue
       seen := seen.insert t
+      if let some (f,q) := choice? t then
+        facts := facts.push (← mkExpectedTypeHint f q,q)
+        todo := q :: todo
+        continue
       if let some (a,d) := bin? t ``HDiv.hDiv then
         if let some (u,v) := bin? d ``HMul.hMul then
           let part := if (lit? u).any (0 < ·) then some (v,u,``upper_quotient)
@@ -1035,7 +1081,7 @@ def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
   let new := match eq? p with
     | some (.fvar v,t) => if seen v || t.containsFVar v then none else some v
     | _ => none
-  {s with normal := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
+  {s with normal := {}, fruitless := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
 
 /-- Answers for a part of a term under an assumption: open questions about other linearAtoms stay. -/
 def State.afterAssumption (s : State) (p : Expr) : State :=
