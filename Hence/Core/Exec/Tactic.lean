@@ -1502,25 +1502,27 @@ def arith (goal : MVarId) (behind := false) (sizes := false) (once := false) (br
 
 /-- Keeps the facts whose unknowns, all or all but one, occur in the goal, in the condition
 of the loop that found `x`, or in the definitions behind them. -/
-private def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
+private partial def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
   let facts ← factsOf
   let defs := (namesOf facts).map fun (a,t,_) => (a,t)
-  let rec behind (fuel : Nat) (es : Array Expr) : Array Expr := match fuel with
-    | 0 => es
-    | fuel+1 => es.foldl (init := #[]) fun out e => match defs.find? (·.1 == e) with
-      | some (_,t) => (behind fuel (unknowns t)).foldl (fun out a => if out.contains a then out else out.push a) out
-      | none => if out.contains e then out else out.push e
+  -- each number once, however many ways lead to it
+  let rec visit (es : Array Expr) (acc : Core.Tactic.ExprSet × Array Expr) : Core.Tactic.ExprSet × Array Expr :=
+    es.foldl (init := acc) fun (seen,out) e =>
+      if seen.contains e then (seen,out) else match defs.find? (·.1 == e) with
+      | some (_,t) => visit (unknowns t) (seen.insert e,out)
+      | none => (seen.insert e,out.push e)
+  let behind := fun (es : Array Expr) => (visit es ({},#[])).2
   let mut start := unknowns (← instantiateMVars (← g.getType))
   -- the least number is one above the number of which the loop speaks
   let found := (collectFVars {} x).fvarIds
   for (_,t) in facts do
     if (t.isAppOfArity ``Math.Top 2 || t.isAppOfArity ``Math.Halving.Inv 4) && found.any t.containsFVar then
       start := unknowns t start
-  let known := behind 64 start
+  let known := behind start
   let mut g := g
   for (h,t) in facts.reverse do
     -- one more unknown may come in, such as the other part of a bounded sum
-    let own := behind 64 (unknowns t)
+    let own := behind (unknowns t)
     let far := (own.filter (!known.contains ·)).size
     unless far = 0 || far = 1 && 1 < own.size do g ← g.tryClear h
   return g

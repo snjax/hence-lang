@@ -1,0 +1,10 @@
+// OPEN
+// Two strings are equal, and the first of them is stored. It verifies with `name = b`, and also beside another method that
+// takes a number and changes the state.
+contract FirstOfTwo {
+  state name: String[40]
+  external set(a: String[40], b: String[40]) {
+    require a == b
+    name = a
+  }
+}

@@ -42,9 +42,9 @@ partial def behind (defs : Defs) (e : Expr) (acc : VarSet × ExprSet := ({},{}))
     | _ => acc := (acc.1,acc.2.insert x)
   return acc
 
-/-- `1` or `0`, depending on whether an input has a certain value. -/
-partial def isFlag (defs : Defs) (e : Expr) : Bool := Id.run do
-  if let .fvar v := e then return (defs[v]?).any (isFlag defs)
+/-- `1` or `0`, depending on whether an input has a certain value. Equations can lead back to a variable in `seen`. -/
+partial def isFlag (defs : Defs) (e : Expr) (seen : VarSet := {}) : Bool := Id.run do
+  if let .fvar v := e then return !seen.contains v && (defs[v]?).any (isFlag defs · (seen.insert v))
   let input (c : Expr) : Bool := (eq? c).any fun (a,b) =>
     let free (x : Expr) := x.isFVar && !defs.contains x.fvarId!
     free a && (lit? b).isSome || free b && (lit? a).isSome
@@ -57,6 +57,8 @@ of a loop: there the condition says what the value is. -/
 partial def chosen (defs : Defs) (state : ExprSet) (e : Expr) : StateM (VarMap Bool) Bool := do
   if let .fvar v := e then
     if let some b := (← get)[v]? then return b
+    -- Two conditions can define two numbers by each other. The way back to `v` says nothing about it.
+    modify (·.insert v false)
     let b ← match defs[v]? with
       | some t => chosen defs state t
       | none => pure false

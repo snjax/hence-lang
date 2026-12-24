@@ -524,6 +524,13 @@ example (n : Nat) (_ : n ≤ 300) : Power.Capped 10 n (2^256-1) 1 10 n ∧ clog 
 open Math in
 example (n x l : Nat) (_ : n < 78) (_ : l < 2^256) (_ : Power.Inv 10 n x l) (_ : ¬ l = 0) :
     Power.Inv 10 n (x*10 % 2^256) ((l + 2^256 - 1)%2^256) ∧ (l + 2^256 - 1)%2^256 < l := by core_arith
+-- Equations that lead back to the variable they start from.
+open Math in
+example (n x l m : Nat) (_ : n < 78) (_ : l < 2^256) (_ : Power.Inv 10 n x l) (_ : ¬ l = 0) (_ : l = m) (_ : m = l) :
+    Power.Inv 10 n (x*10 % 2^256) ((l + 2^256 - 1)%2^256) ∧ (l + 2^256 - 1)%2^256 < l := by core_arith
+open Math in
+example (n x l m k : Nat) (_ : n < 78) (_ : l < 2^256) (_ : Power.Inv 10 n x l) (_ : ¬ l = 0) (_ : l = m) (_ : m = k)
+    (_ : k = l) : Power.Inv 10 n (x*10 % 2^256) ((l + 2^256 - 1)%2^256) ∧ (l + 2^256 - 1)%2^256 < l := by core_arith
 open Math in
 example (a n x x' y y' l : Nat) (_ : x < 2^256) (_ : ¬ x' = 0)
     (_ : Power.Capped a n (2^256-1) (x+2^256*x') (y+2^256*y') l) (_ : l = 0) (_ : a^n < 2^256) : False := by core_arith
