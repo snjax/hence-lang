@@ -22,6 +22,7 @@ These contracts pass together with all their faulty variants, at least 19 for ea
 | --- | --- |
 | [Limits](examples/auto/Limits.hence), [Token](examples/fixed/Token.hence) | Allowances for any number of spenders |
 | [PriceFeed](examples/core/external/PriceFeed.hence) and three shops | A called contract that is known [by its interface](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) or [by its certificate](examples/core/external/BoundShop.hence) |
+| [Pot](examples/core/Pot.hence) | Shared mathematics in the contract or in a library, with the same theorem |
 | [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
 | [Lender](examples/core/Lender.hence), [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call |
 | [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
@@ -34,7 +35,7 @@ How far this carries beyond them: the engine proved the runtime code of 38 of 39
 | --- | --- |
 | Your specification | A wrong formula gives a correct proof of the wrong thing |
 | Lean 4.35.0, with its native evaluation | Large finite checks run as compiled code. The report lists them under `native` |
-| Z3 5.5.0, our translation of conditions for it, and the program that puts its answers together | Lean believes an `unsat` without checking it. The report lists these conditions under `solvers` |
+| Z3 5.5.0, cvc5 1.5.0, our translation of conditions for them, and the program that puts their answers together | Lean believes an `unsat` of either one without checking it. The report lists these conditions under `solvers` |
 | The model of the EVM | It describes Cancun. It does not describe other forks or errors in a client |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
@@ -47,7 +48,7 @@ There was no independent audit.
 * **Large protocols are not finished.** The LP token of 3pool and one 3pool exchange for three coins verify. The whole pool and the Uniswap V1 market do not yet.
 * **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It never leaves out one that can occur.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
-* **Libraries.** The compiler can move mathematics to a second contract, but such a package does not verify yet.
+* **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded.
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
 * **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
@@ -81,7 +82,7 @@ The market of Uniswap V1 and 3pool are not in this table, because they are not v
 | Gas | On request | A proved bound in every package |
 | Reasons to revert | A list of guards for some profiles | In every report, with source lines |
 | Square roots, curves and other unknowns | A solver in the source, with a limit and a tolerance | An equation. The compiler proves that its search finds the solution |
-| Solvers | Only with `--trust` | Z3 is always used |
+| Solvers | Only with `--trust` | Z3 is always used, and cvc5 for hard conditions |
 | Block times | Per profile | Every block time, or below 2^N seconds with `--clock N` |
 
 Packages from alpha.3 do not verify with the beta. Rebuild them from the source. [Moving to the beta](docs/beta.md) says what changes in a source, and the storage layouts differ, so do not replace the code behind an alpha contract.

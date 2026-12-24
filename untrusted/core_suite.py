@@ -114,7 +114,7 @@ it does not count as a call. The theorem covers chains where its address holds e
 bytes or no code, and "deployment" says what this needs. The library was proved only for
 arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
 "assumptions" of the exported specification shows it. "line" is the line of the
-package's source that declares the assumption, and may be missing. A callee known
+package's source that declares the assumption, or of the callee's source. A callee known
 only by its interface adds no premise. "readings" lists the conditions of the source that are read with more
 parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
 
@@ -161,7 +161,10 @@ control fails. What this leaves out: nobody proves that the other methods of an 
 "properties" names a file of properties about the source. scripts/core_property.py
 has to prove them from the source alone, and with --package state them for each
 package of the case. It must leave a claim open after each edit under "false" and
-after each edit of the source that "broken" names.
+after each edit of the source that "broken" names. Its report has one entry for each
+property. "package" has the hashes of the bytes with the "blockGasLimit" and the
+"clock" of the theorem, and has to agree with the package. "limits" says in a sentence what
+the result leaves open, or is null. The "reading" of a claim shows it with all parentheses.
 
 A pending milestone lists what it "shows" and what is still "missing", by the
 stream that owns the work. It cannot become ready while something is missing.
@@ -650,15 +653,15 @@ def image_digests(package):
 
 
 def check_premises(rows, expected, sources):
-    """The theorem has exactly the expected premises. A line that a row names declares its assumption."""
+    """The theorem has exactly the expected premises. The line of each row declares its assumption."""
     order, plain = partial(json.dumps, sort_keys=True), [{k: v for k, v in row.items() if k != "line"} for row in rows]
     need(sorted(plain, key=order) == sorted(expected, key=order), f"theorem has the premises {plain}, expected {expected}")
     for row in rows:
-        if "line" in row:
-            texts = [text.splitlines() for text in sources]
-            need(type(row["line"]) is int and any(0 < row["line"] <= len(text) and re.search(
-                rf"\bassumption {re.escape(row['assumption'])}\b", text[row["line"] - 1]) for text in texts),
-                 f"line {row['line']} does not declare the assumption {row['assumption']}")
+        line = row.get("line")
+        texts = [text.splitlines() for text in sources]
+        need(type(line) is int and any(0 < line <= len(text) and re.search(
+            rf"\bassumption {re.escape(row['assumption'])}\b", text[line - 1]) for text in texts),
+             f"line {line} does not declare the assumption {row['assumption']}")
 
 
 def check_package(report, package, source, limit, premises=(), others=()):

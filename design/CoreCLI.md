@@ -62,5 +62,5 @@ The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solu
 
 ## Open questions
 
-* **Trust options.** Core always uses native evaluation and Z3, and `--trust` is an error. Decide whether it should narrow that set. The report lists what a proof used in either case.
+* **Trust options.** Core always uses native evaluation, Z3 and cvc5, and `--trust` is an error. Decide whether it should narrow that set. The report lists what a proof used in either case.
 * **`upgrade`.** `hence build NEW PACKAGE --callee OLD OLD_PACKAGE` verifies a migration between two versions, because the new source names the old one. Decide whether the public command gets a word of its own for the old version.

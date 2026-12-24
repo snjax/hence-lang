@@ -48,6 +48,9 @@ def report(found, package):
         lost = {k: u[k] for k in ("except", "removed", "narrowed", "dropped") if u.get(k)}
         yield from item(f"Upgrade from {u['from']}", f"{u['by']} calls {u['method']}, which uses at most {u['gas']:,} gas",
                         *(f"{k}: {json.dumps(v)}" for k, v in lost.items()), u["trust"])
+    for x in found.get("libraries", []):
+        yield from item(f"Library {x['name']} at {x['address']}", f"creation code SHA-256 {x['creationSha256']}", f"runtime code  SHA-256 {x['runtimeSha256']}",
+                        x["bounds"], *(f"{m['signature']}: {b}" for m in x["methods"] for b in m["bounds"]), x["depth"])
     if found["clock"]:
         yield from item("Block times", f"The theorem assumes that every block time is below 2^{found['clock']} seconds.")
     if found["premises"]:
@@ -64,7 +67,7 @@ def report(found, package):
     yield from item("Storage", f"Two table entries share a slot with a probability of at most {found['storage']['bound']}.",
                     "hashes counts what anybody ever computes, gas is what all calls together use.")
     yield from item("Accepted without a proof in the kernel of Lean",
-                    f"{len(found['solvers'])} answers of Z3 and {len(found['native'])} results of compiled Lean code. --json names them.",
+                    f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
                     *["The tactics ran as machine code. Rely on the report of verify, which interprets them."] * (found["tactics"] == "compiled"))
 
 
