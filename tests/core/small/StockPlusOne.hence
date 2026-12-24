@@ -1,0 +1,9 @@
+// VERIFIED
+// The price of a share, with one more unit on both sides, where the numbers come from storage. The divisor can need two words.
+contract StockPlusOne {
+  state held, issued: uint256
+  external view share(amount: UInt) {
+    let bought = max ? { bought * (held + 1) <= amount * (issued + 1) }
+    return bought
+  }
+}

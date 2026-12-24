@@ -722,6 +722,7 @@ private def omega (g : MVarId) : MetaM Bool := do
   let all ← g.withContext <| all.filterM fun h => do
     let t ← instantiateMVars (← inferType h)
     return !((t.find? (·.isAppOf ``HMod.hMod)).isSome && (t.find? (·.isAppOf ``HMul.hMul)).isSome)
+  let all ← g.withContext <| Tactic.unchained all
   let some_ ← g.withContext <| all.filterM fun f => plain f
   for fs in if some_.length == all.length then [all] else [some_,all] do
     let s ← saveState
@@ -999,49 +1000,6 @@ private partial def single (g : MVarId) : MetaM Bool := g.withContext do
   saved.restore
   return false
 
-/-- Only the facts whose numbers all stand in the goal, without what is known about other optima. With
-`through` also what the numbers of the goal are computed from. -/
-private def strictly (g : MVarId) (through : Bool) : MetaM MVarId := g.withContext do
-  let mut own ← numbers (← instantiateMVars (← g.getType))
-  let facts ← factsOf
-  if through then
-    for _ in facts do
-      let before := own.size
-      for (_,p) in facts do
-        if let some (_,x,e) := p.eq? then if own.contains x then own ← numbers e own
-      if own.size = before then break
-  let mut far := #[]
-  for (h,p) in facts do
-    let xs ← numbers p
-    unless xs.all own.contains && !(p.getAppFn.constName?.any (`Hence.Core.Math).isPrefixOf) do far := far.push h
-  Core.Tactic.clearAll g far
-
-/-- For the question whether an optimum exists: a number in it whose definition contains a choice, such as a fee
-or an amplification that moves in time, is any number, and a positive one if this can be proved. With the
-definition its conditions and those of the question meet in every polynomial. A path on which the optimum does
-not exist says so among the facts, and that says no more than the question. -/
-private def detached (g : MVarId) : TacticM (Option MVarId) := do
-  let t ← instantiateMVars (← g.getType)
-  let some (_,P) := Core.Tactic.Optima.exists? t | return none
-  let mut g := g
-  let mut any_ := false
-  for (h,p) in ← g.withContext factsOf do
-    if let .forallE _ _ (.app (.const ``Not _) (.app (.app _ Q) (.bvar 0))) _ := p then
-      if Q == P then any_ := true; g ← g.tryClear h; continue
-    let some (_,x,e) := p.eq? | continue
-    unless x.isFVar && x.occurs t && (e.find? (·.isAppOfArity ``ite 5)).isSome do continue
-    any_ := true
-    let one ← g.withContext <| mkFreshExprSyntheticOpaqueMVar (mkNatLE (mkNatLit 1) x)
-    let saved ← saveState
-    let run := withTheReader Core.Context (fun c => {c with maxHeartbeats := c.maxHeartbeats/16}) <| withCurrHeartbeats do
-      Core.Tactic.closes (← strictly one.mvarId! true)
-    let positive ← tryCatchRuntimeEx run fun e => if e.isInterrupt then throw e else return false
-    unless positive do saved.restore
-    if hence.core.steps.get (← getOptions) then say m!"    {x} in the question: {if positive then "positive" else "any number"}"
-    g ← g.tryClear h
-    if positive then g := (← note g (← instantiateMVars one) `positive).2
-  return if any_ then some g else none
-
 /-- The same goal with those facts only whose numbers all occur in it. Many parts of a law need no more, such
 as `n = 0 ∨ 0 < d+1`, and what is behind the numbers can be a whole loop. -/
 private def direct (g : MVarId) : MetaM (Option MVarId) := g.withContext do
@@ -1076,6 +1034,10 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     (sizes := false) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
+  -- as it is written: a comparison up to unfolding does not come to an end on long numbers
+  if let some (h,_) := (← g.withContext factsOf).find? (·.2 == t) then
+    g.assign (.fvar h)
+    return
   -- the invariant of a solver and its measure are one statement
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t && !(← g.withContext <| oneNumber t) then
     -- what proves one part comes first for the next one
@@ -1104,20 +1066,17 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   -- The effort for a loop is large, and none is enough if some numbers satisfy the facts and not the condition.
   if Core.Tactic.aboutLoop t then
     if let some r ← Core.Tactic.refuted? g then throwError r
-  -- the facts about the goal's own numbers (5), those behind it (2), those around it (0), the light ones, then all of them (1), and for the
-  -- question about an optimum those that are left without the choices in it (3), and of these the ones about its own numbers (4); for a
-  -- size also what its number is computed from with the tests of that (6, and more of them 7); every
-  -- selection with a small part of the effort before a larger one
+  -- the facts about the goal's own numbers (5), those behind it (2), those around it (0), the light ones, then all of them (1);
+  -- every selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut ended : Array Nat := #[]
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
-  let free ← detached g
   let rounds : List (Nat × Bool × List Nat) := if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
     else if optimum then [(4,false,[0]),(4,true,[0,1,200])]
-    -- an optimum exists for a reason that most of the facts have nothing to do with
-    else if free.isSome then [(16,false,[4]),(10,false,[3]),(4,false,[3]),(4,true,[2,40,200,0])]
+    -- that an optimum exists is mostly decided by now
+    else if (Core.Tactic.Optima.exists? t).isSome then [(16,false,[2]),(4,true,[2,40,200,0])]
     -- A round needs almost everything that is known, so all facts come early and with a large part. A start
     -- often needs only the light ones. A round has its law and its rank in one goal and more effort (`owing`).
     else if Core.Tactic.aboutLoop t then
@@ -1132,6 +1091,11 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     else [(100,false,[5]),(96,false,[40,2,0]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
+  -- a goal of an ordinary kind begins with what helped on this path before
+  let plain := !behind && !sizes && !optimum && (Core.Tactic.Optima.exists? t).isNone && !Core.Tactic.aboutLoop t
+  let path ← Core.Tactic.Undecided.store
+  let before ← path.get
+  let last := last <|> (if plain then before.chosen else none)
   let rounds := match last with
     -- the facts about the goal's own numbers cost next to nothing
     | some (part,again,selection) => (100,false,[5]) :: (part,again,[selection]) :: rounds
@@ -1145,13 +1109,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       if spentOn.any fun (p,a,s) => s = selection && a == again && p ≤ part then continue
       let saved ← saveState
       let mut small := g
-      if selection = 4 then
-        let some g' := free | continue
-        small := ← strictly g' false
-      else if selection = 3 then
-        let some g' := free | continue
-        small := (← nearby g' true).getD g'
-      else if selection = 0 || selection = 2 then
+      if selection = 0 || selection = 2 then
         let some g' ← stage "nearby" <| nearby g (selection = 0) | ended := ended.push selection; continue
         small := g'
       else if selection = 5 then
@@ -1191,7 +1149,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
         let count := (← small.withContext factsOf).size
         say m!"    facts {selection}, effort 1/{part}: {count} facts, {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
       if done then
-        if let some r := last? then unless selection = 5 do r.set (some (part,again,selection))
+        unless selection = 5 do
+          if let some r := last? then r.set (some (part,again,selection))
+          if plain then path.modify ({· with chosen := some (part,again,selection)})
         return
       saved.restore
       if let some r := ← wrong.get then throwError r
@@ -2902,7 +2862,7 @@ private def nowhere (g : MVarId) (these : Array Expr) : MetaM Bool := do
   let own ← g.withContext <| (← facts g).filterM fun h => do
     let used ← numbers (← instantiateMVars (← inferType h))
     return !used.isEmpty && used.all these.contains
-  try Omega.omega own g; return true
+  try Omega.omega (← g.withContext <| Tactic.unchained own) g; return true
   catch _ => saved.restore; return false
 
 /-- A computation that ends in a number or drops an operand. -/
