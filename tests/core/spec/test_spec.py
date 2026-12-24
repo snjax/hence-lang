@@ -43,6 +43,14 @@ PROTOCOLS = [
 ]
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
+    # A name for a value has no limit, so its type cannot promise one, also if the value fits or nobody uses the name.
+    ("external f() { let a: uint8 = 3 }", "uint8 sets no limit here"),
+    ("enum Side { buy, sell } external f(n: UInt) { if n > 1 { each s in Side { let a: uint16[Side] = [n, n] } } }", "uint16 sets no limit here"),
+    ("interface I { m(): UInt } endpoint P using I external f(p: P) { let a: uint8 = call p.m() }", "uint8 sets no limit here"),
+    ("function g(n: uint8) = n", "uint8 sets no limit here"),
+    ("transition g(n: uint8) { }", "uint8 sets no limit here"),
+    ("curve root(a: uint8) = r { r^2 == a }", "uint8 sets no limit here"),
+    ("function g(n: int8) = n", "unknown type int8"),
     # These words can follow a complete statement, so `receive 5 of t from (x)` would have two readings.
     ("state n: UInt transition from(x: UInt) { n = x }", "from cannot name a transition"),
     ("state n: UInt transition to(x: UInt) { n = x }", "to cannot name a transition"),

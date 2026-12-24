@@ -150,6 +150,18 @@ def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
   if let some set := t.size then let _ ← g.size set
   return {base with set := t.size}
 
+/-- The type of a name that only stands for a value: a `let` or a parameter of a function, transition or curve.
+    Nothing compares the value with a limit there, so a type that promises one is refused. -/
+def Globals.naming (g : Globals) (t : Type') : M Resolved := do
+  let r ← g.resolve t
+  if let (.nat,.word n) := (r.kind,r.ty) then
+    if n < 256 then throw s!"{t.name} sets no limit here. Write UInt, and state the limit in a `require` or an invariant"
+  return r
+
+/-- Parameters without a type take any value. -/
+def Globals.checkNames (g : Globals) (ps : List Param) : M Unit :=
+  ps.forM fun p => p.type.forM fun t => discard (g.naming t)
+
 def Globals.slot (g : Globals) (name : String) (r : Resolved) : M Slot := do
   return ⟨name,r.ty,r.wire,← r.set.mapM g.size⟩
 
@@ -588,7 +600,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       let (w,sc,vs,bound) ← source m defs sc line xs n rhs
       unless xs.length == vs.length do throw s!"{xs.length} names for {vs.length} values"
       let vs ← match type, vs with
-        | some t, [v] => do pure [← g.cast (← g.resolve t).toShape v]
+        | some t, [v] => do pure [← g.cast (← g.naming t).toShape v]
         | none, vs => pure vs
         | _, _ => throw "one type for several values"
       let (names,next,es) ← if bound then pure (vs,sc,[]) else do

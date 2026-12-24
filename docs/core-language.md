@@ -63,7 +63,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 | Type | Values |
 | --- | --- |
 | `UInt` | Any natural number. Arithmetic is exact and never wraps |
-| `uint8` … `uint256` | Numbers below the limit. Use them where the limit is part of the protocol |
+| `uint8` … `uint256` | Numbers below the limit, in arguments, results and fields. Use them where the limit is part of the protocol |
 | `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number. The values of `bool` are `true` and `false` |
 | `enum Side { buy, sell }` | A finite set. Its members are written `buy` or `Side.buy`. A field of this type has the first member until something else is assigned, also before the constructor |
 | `UInt[Side]` | One value for each member of a finite set, such as `x[buy]` |
@@ -71,7 +71,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
-* A type limits arguments, results and fields. It does not limit a `let` or the parameters of a `function` or `transition`: `let a: uint8 = 300` is 300.
+* A `let` and the parameters of a `function`, `transition` or `curve` only name a value. A type sets no limit there, so `uint8` to `uint248` are refused. Write `UInt`, or no type where none is needed, and state the limit in a `require` or an invariant. `uint256` means the same as `UInt` there.
 * If a `UInt` in the state can grow without limit, the build fails and names the field. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts. An amount of ether needs this too, as in `state held: uint256` for `held += paid`: the engine does not know how much ether exists.
 * For token amounts without a limit in the protocol, store `uint256` and use `UInt` for arguments and formulas. You need no cap of your own. The list of reasons to revert then says that a new amount may not fit.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.

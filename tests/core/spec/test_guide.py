@@ -25,6 +25,9 @@ WORTH = "transition worth(n: UInt) { let m = max ? { 2 * m <= n } return m } "
 
 # A sentence, a body, and True or a part of the message that refuses it.
 READ = [
+    *[("A type sets no limit there, so `uint8` to `uint248` are refused.", body, f"{size} sets no limit here. Write UInt, and state the limit in a `require` or an invariant") for size, body in (
+        ("uint8", "external f() { let a: uint8 = 300 }"), ("uint248", "function g(n: uint248) = n"), ("uint64", "transition g(n: uint64) { x = n }"), ("uint128", "curve root(a: uint128) = r { r^2 == a }"))],
+    ("Write `UInt`, or no type where none is needed", "function g(n) = n curve root(a) = r { r^2 == a } external f(n: UInt) { let a: UInt = n let b = g(a) }", True),
     ("The fields of an `entity` can share a line or have a line each.", "entity P(id: UInt) { to: address amount: UInt }", True),
     ("The fields of an `entity` can share a line or have a line each.", "entity P(id: UInt) { to: address\n amount: UInt }", True),
     ("names a value, without a type", "const NOTICE = 10 * 86400 external f() = NOTICE", True),
@@ -88,10 +91,10 @@ READ = [
 # A sentence, a body, the arguments of `f`, the state, the ether, and the result or a list with the data of the revert.
 # The caller is 1 and has ether, and `asset` is an ordinary token.
 PLAYED = [
-    ("`let a: uint8 = 300` is 300", "external f() { let a: uint8 = 300 return a }", [], {}, 0, 300),
-    ("It does not limit a `let` or the parameters of a `function` or `transition`", "function g(n: uint8) = n external f() = g(300)", [], {}, 0, 300),
-    ("It does not limit a `let` or the parameters of a `function` or `transition`", "transition g(n: uint8) { return n } external f() = g(300)", [], {}, 0, 300),
-    ("A type limits arguments, results and fields.", "external f(n: uint8) = n", [300], {}, 0, [None]),
+    ("`uint256` means the same as `UInt` there.", "function g(n: uint256) = n * n external f(n: uint256) { let a: uint256 = g(n) return a / n }", [2**200], {}, 0, 2**200),
+    ("Numbers below the limit, in arguments, results and fields.", "external f(n: uint8) = n", [300], {}, 0, [None]),
+    ("Numbers below the limit, in arguments, results and fields.", "external f(n: UInt): uint8 { return n }", [300], {}, 0, [None]),
+    ("Numbers below the limit, in arguments, results and fields.", "state small: uint8 external f(n: UInt) { small = n }", [300], {}, 0, [None]),
     ("To round up, write `(a + b - 1) / b`.", "function up(a: UInt, b: UInt) = (a + b - 1) / b external f(a: UInt, b: UInt) = up(a, b)", [7, 3], {}, 0, 3),
     ("To round up, write `(a + b - 1) / b`.", "function up(a: UInt, b: UInt) = (a + b - 1) / b external f(a: UInt, b: UInt) = up(a, b)", [6, 3], {}, 0, 2),
     ("If it has no solution, the call reverts, also if the next line would not need it.", "external f(n: UInt) { let m = max ? { m * n <= 9 } return if n > 0 then m else 0 }", [0], {}, 0, [None]),
