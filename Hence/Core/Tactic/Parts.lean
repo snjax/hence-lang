@@ -48,25 +48,4 @@ def withoutKnown (g : MVarId) : MetaM MVarId := g.withContext do
   g.assign (← mkAppM ``And.intro #[whole,← mkAppM ``And.right #[new]])
   return new.mvarId!
 
-/-- A condition of a loop without the sizes of the coefficients that an earlier solver had. The entry of that
-solver has proved them from what the path did before, so they say nothing new here, and they keep the search from
-leaving out what the condition is not about. A size stays if the goal speaks of its coefficient, and if the path
-does not define one of the words, such as an argument of a function that many callers share. -/
-def withoutSizes (g : MVarId) : MetaM MVarId := g.withContext do
-  let mut facts := #[]
-  for d in ← getLCtx do
-    unless d.isImplementationDetail do
-      if ← isProp d.type then facts := facts.push (d.fvarId,← instantiateMVars d.type)
-  let defines := definitions (facts.map (·.2))
-  let sums (e : Expr) (acc : ExprSet) := heads (·.isAppOf ``HAdd.hAdd) e acc
-  let coefficients := facts.foldl (init := ({} : ExprSet)) fun out (_,t) =>
-    if t.isAppOf ``Math.Top || isLoopLaw t then sums t out else out
-  let own := sums (← instantiateMVars (← g.getType)) {}
-  let size (t : Expr) : Bool :=
-    match (rel? t ``LT.lt).orElse fun _ => rel? t ``LE.le with
-    | some (a,b) => [(a,b),(b,a)].any fun (e,k) => (lit? k).isSome && coefficients.contains e && !own.contains e &&
-      (collectFVars {} e).fvarIds.all defines.contains
-    | none => false
-  g.tryClearMany (facts.filterMap fun (h,t) => if size t then some h else none)
-
 end Hence.Core.Tactic
