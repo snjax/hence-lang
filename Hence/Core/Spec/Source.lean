@@ -117,15 +117,19 @@ def declare (b : Built) : Decl → M Built
     xs.foldlM (fun b x => b.table x x [] r) b
   | .entity name key _ fields => do
     let some t := key.type | throw "the key of an entity needs a type"
-    let r ← b.g.resolve t
+    let r ← b.g.keyed t
     b.fields name [{r with kind := .named name}] fields
   | .relation name keys result fields => do
-    let ks ← keys.mapM b.g.resolve
+    let ks ← keys.mapM b.g.keyed
     match result with
     | some t => b.table name name ks (← b.g.resolve t)
     | none => b.fields name ks fields
-  | .curve name ps d lets eq => pure {b with g := {b.g with curves := (name,ps,d,lets,eq) :: b.g.curves}}
-  | .function name ps t => pure {b with g := {b.g with functions := (name,ps,t) :: b.g.functions}}
+  | .curve name ps d lets eq => do
+    b.g.checkNames ps
+    return {b with g := {b.g with curves := (name,ps,d,lets,eq) :: b.g.curves}}
+  | .function name ps t => do
+    b.g.checkNames ps
+    return {b with g := {b.g with functions := (name,ps,t) :: b.g.functions}}
   | .event name ps => do
     let (slots,shapes) ← b.g.signature ps
     let asked := b.g.outside true name slots.length
@@ -426,6 +430,7 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
   for (line,d) in rows do
     match d with
     | .transition name ps body =>
+      locate line (b.g.checkNames ps)
       -- Check it even if nobody uses it.
       let _ ← method b.g defs .internal line {name, params := ps} none body
       defs := ⟨name,ps,body⟩ :: defs

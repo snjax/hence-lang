@@ -1,0 +1,111 @@
+{
+ "examples/core/Lender.hence": {
+  "paths": {
+   "3.6/7 withdraw(uint256), success": 23929,
+   "2.4/5 deposit(), success": 25254,
+   "3.4/7 withdraw(uint256), revert": 21059,
+   "5.3/6 repay(), success": 11532
+  },
+  "code": "95fe89f867b2593d"
+ },
+ "examples/core/Pot.hence": {
+  "paths": {
+   "3.6/7 remove(uint256), success": 33202,
+   "2.12/15 add(uint256,uint256), success": 28215,
+   "2.8/15 add(uint256,uint256), round of the loop": 15185
+  },
+  "code": "615617754230b88c"
+ },
+ "examples/core/Exchange.hence": {
+  "callees": [
+   "examples/fixed/Token.hence"
+  ],
+  "paths": {
+   "3.9/27 exchange(int128,int128,uint256,uint256), round of the loop": 32007,
+   "3.10/27 exchange(int128,int128,uint256,uint256), start of the loop": 25733,
+   "2.12/14 fund(uint256[3]), success": 37780
+  },
+  "code": "555162441ad966d5"
+ },
+ "examples/core/ThreePool.hence": {
+  "callees": [
+   "examples/fixed/Token.hence",
+   "examples/core/CurveLP.hence"
+  ],
+  "clock": 64,
+  "paths": {
+   "2.14/32 get_dy(int128,int128,uint256), revert": 17656,
+   "3.12/40 exchange(int128,int128,uint256,uint256), revert": 12150,
+   "4.20/146 add_liquidity(uint256[3],uint256), round of the loop": 25970,
+   "7.14/81 calc_withdraw_one_coin(uint256,int128), start of the loop": 73962
+  },
+  "code": "66fa0a29cf775f2e"
+ },
+ "tests/core/unseen/Loan.hence": {
+  "paths": {
+   "6.12/18 liquidate(address,uint256), revert": 108027,
+   "4.14/16 borrow(uint256), success": 45464,
+   "7.4/6 debtOf(address), success": 49787
+  },
+  "code": "c110c4734ad14317"
+ },
+ "tests/core/unseen/YieldVault.hence": {
+  "paths": {
+   "10.10/33 withdraw(uint256,address,address), success": 86071,
+   "9.10/11 mint(uint256,address), success": 51873,
+   "8.8/9 deposit(uint256,address), success": 40359
+  },
+  "code": "fb054c197fbef731"
+ },
+ "tests/core/small/LevelOfThree.hence": {
+  "paths": {
+   "2.5/9 level(), round of the loop": 70950,
+   "2.4/9 level(), start of the loop": 22409
+  },
+  "code": "d49516f9fe8d79b0"
+ },
+ "tests/core/small/SharePaid.hence": {
+  "paths": {
+   "2.1/2 due(uint256,uint256,uint256,uint256,uint256), success": 19922
+  },
+  "code": "28f98fbd6f76ef30"
+ },
+ "tests/core/small/Drawings.hence": {
+  "paths": {
+   "2.2/3 releasable(address), success": 11859,
+   "2.1/3 releasable(address), revert": 9422
+  },
+  "code": "7520661fd902cc80"
+ },
+ "examples/auto/LoanBook.hence": {
+  "paths": {
+   "3.5/6 draw(uint256), success": 16328,
+   "4.4/5 repay(uint256), success": 14137
+  },
+  "code": "722652517c74c2ed"
+ },
+ "examples/auto/Rewards.hence": {
+  "paths": {
+   "4.6/7 transfer(address,uint256), success": 8923
+  },
+  "code": "abdaa591ec3e45fa"
+ },
+ "examples/auto/Redemption.hence": {
+  "paths": {
+   "3.3/4 redeem(uint256), success": 6181
+  },
+  "code": "e4f1446d95cf4984"
+ },
+ "examples/auto/Reservations.hence": {
+  "paths": {
+   "2.3/4 reserve(uint256), success": 16975
+  },
+  "code": "c500eeee790209cc"
+ },
+ "tests/core/unseen/third/BasketSwap.hence": {
+  "paths": {
+   "3.69/320 accept(uint256), revert": 36214
+  },
+  "code": "cb823d64f4857050"
+ }
+}

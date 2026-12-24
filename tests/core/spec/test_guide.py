@@ -25,6 +25,18 @@ WORTH = "transition worth(n: UInt) { let m = max ? { 2 * m <= n } return m } "
 
 # A sentence, a body, and True or a part of the message that refuses it.
 READ = [
+    *[(text, body, f"{size} sets no limit here. Write UInt, and state the limit in a `require` or an invariant") for text, size, body in (
+        *(("`uint8` to `uint256` would set no limit there and are refused.", size, body.replace("uint", size)) for size in ("uint8", "uint128", "uint256") for body in (
+            "external f() { let a: uint = 300 }", "function g(n: uint) = n", "transition g(n: uint) { x = n }", "curve root(a: uint) = r { r^2 == a }")),
+        ("Smaller types such as `uint8` are refused, because nothing would check them.", "uint8", "entity P(id: uint8) { n: UInt }"),
+        ("Smaller types such as `uint8` are refused, because nothing would check them.", "uint248", "relation r(address, uint248): UInt"))],
+    ("Write `UInt`, and state the limit", "function g(n: UInt) = n curve root(a: UInt) = r { r^2 == a } transition t(n: UInt) { x = n } external f(n: UInt) { let a: UInt = g(n) t(a) }", True),
+    ("As a key, `uint256` means the same as `UInt`", "entity P(id: uint256) { n: UInt } relation r(P, uint256): UInt external f(p: P) { r(p, 3) = P(7).n }", True),
+    ("a number is no `bool` and no `address`", "function g(a: bool) = a external f(n: UInt) { require g(n) }", "argument a of g: expected a condition, found a number"),
+    ("a number is no `bool` and no `address`", "function g(a: address) = a external f(n: UInt) = g(n)", "argument a of g: expected address, found a number"),
+    ("a number is no `bool` and no `address`", "transition g(a: address) { } external f(n: UInt) { g(n) }", "expected address, found a number"),
+    ("A parameter of a `function` or `curve` can stand without a type and then takes any value.", "function g(a, b) = a == b external f(n: UInt, s: Side) { require g(n, 1) && g(caller, zero) && g(s, buy) && g(true, true) }", True),
+    ("Such a record can be used as its number", "entity P(id: UInt) { n: UInt } function g(n: UInt) = n + 1 external f(p: P) = g(p)", True),
     ("The fields of an `entity` can share a line or have a line each.", "entity P(id: UInt) { to: address amount: UInt }", True),
     ("The fields of an `entity` can share a line or have a line each.", "entity P(id: UInt) { to: address\n amount: UInt }", True),
     ("names a value, without a type", "const NOTICE = 10 * 86400 external f() = NOTICE", True),
@@ -40,7 +52,7 @@ READ = [
     ("It can have parameters, also records", "function full(m: Member, n: UInt) = m.units >= n external f(n: UInt) { require full(Member(caller), n) }", True),
     ("The formula can be a condition, as in `function open() = now < end`.", "state end: uint256 function open() = now < end external f() { require open() && !!open() }", True),
     ("A function holds no `let`, no `?` and no call.", "function g(n: UInt) = let m = n", "expected a name"),
-    ("A function holds no `let`, no `?` and no call.", "function g(n: UInt) = max ? { m <= n }", "expected"),
+    ("A function holds no `let`, no `?` and no call.", "function g(n: UInt) = max ? { m <= n }", "a search with ? cannot stand inside of an expression"),
     ("A function holds no `let`, no `?` and no call.", "function g(n: UInt) = call asset.transfer(caller, n)", "expected a name"),
     ("a [transition](#shared-formulas-and-statements) can" .replace("a [", "A ["), WORTH + "transition g(n: UInt) { let m = n receive m of asset }", True),
     ("Every other word is free, also `value`, `from`, `to` and `paid`, with two exceptions", "state value, to: UInt external f(from: UInt, paid: UInt) { let of = from + paid value = of to = value }", True),
@@ -54,7 +66,7 @@ READ = [
     ("Every statement can stand in a branch, also `let`, `return`, `emit`, a payment and another `if`.",
      "transition t() { z[buy] += 1 } external payable f(n: UInt) { if n > 1 { let m = 2 * n require m < 9 else B() receive m of asset pay n of asset to caller send(caller, 1) emit Seen(m) t() x += 1 "
      "let k = max ? { 3 * k <= n } each s in Side { z[s] += k } if n > 2 { return 1 } } return 2 }", True),
-    ("A name from a `let` in a branch ends with this branch", "external f(n: UInt) { if n > 1 { let m = 1 } return m }", "unknown name m"),
+    ("A name from a `let` in a branch ends with this branch", "external f(n: UInt) { if n > 1 { let m = 1 } return m }", "m was declared inside of a branch or a loop and ended with it"),
     ("`return` is the last statement of its block and needs a value", "external f() { return 1 x = 1 }", "nothing can follow return"),
     ("`return` is the last statement of its block and needs a value", "external f(n: UInt) { if n > 1 { return } x = n }", "expected an expression"),
     ("If one way through a method returns values, every way has to, with the same types.", "external f(n: UInt) { if n > 1 { return n } }", "does not return a value on every path"),
@@ -73,9 +85,9 @@ READ = [
     ("An unknown needs a `let` or a field of its own.", "external f(n: UInt) { let m = min ? { 2 * m >= n } x = max ? { x <= m } }", True),
     ("For a field of a record choose a number first, `let n = max ? { ... }`, and then write `me.units = n`.", "external f(n: UInt) { Member(caller).units = max ? { m <= n } }", "name the unknown with let first"),
     ("For a field of a record choose a number first, `let n = max ? { ... }`, and then write `me.units = n`.", "external f(n: UInt) { let me = Member(caller) let m = max ? { 2 * m <= n } me.units = m }", True),
-    ("`if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`.", "external f(n: UInt) { let m = 1 + min ? { m >= n } }", "expected"),
-    ("`if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`.", "external f(n: UInt) { let m = if n > 1 then n else max ? { m <= n } }", "expected"),
-    ("The same holds in a `require` and in a `function`.", "external f(n: UInt) { require n < max ? { m <= n } }", "expected"),
+    ("`if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`.", "external f(n: UInt) { let m = 1 + min ? { m >= n } }", "a search with ? cannot stand inside of an expression"),
+    ("`if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`.", "external f(n: UInt) { let m = if n > 1 then n else max ? { m <= n } }", "a search with ? cannot stand inside of an expression"),
+    ("The same holds in a `require` and in a `function`.", "external f(n: UInt) { require n < max ? { m <= n } }", "a search with ? cannot stand inside of an expression"),
     ("The short forms and `send` cannot name an error.", "external f(n: UInt) { receive n of asset else B() }", "expected a name, found else"),
     ("The short forms and `send` cannot name an error.", "external f(n: UInt) { pay n of asset else B() }", "expected a name, found else"),
     ("The short forms and `send` cannot name an error.", "external f(n: UInt) { send(caller, n) else B() }", "expected a name, found else"),
@@ -88,10 +100,9 @@ READ = [
 # A sentence, a body, the arguments of `f`, the state, the ether, and the result or a list with the data of the revert.
 # The caller is 1 and has ether, and `asset` is an ordinary token.
 PLAYED = [
-    ("`let a: uint8 = 300` is 300", "external f() { let a: uint8 = 300 return a }", [], {}, 0, 300),
-    ("It does not limit a `let` or the parameters of a `function` or `transition`", "function g(n: uint8) = n external f() = g(300)", [], {}, 0, 300),
-    ("It does not limit a `let` or the parameters of a `function` or `transition`", "transition g(n: uint8) { return n } external f() = g(300)", [], {}, 0, 300),
-    ("A type limits arguments, results and fields.", "external f(n: uint8) = n", [300], {}, 0, [None]),
+    ("Numbers below the limit, in arguments, results and fields.", "external f(n: uint8) = n", [300], {}, 0, [None]),
+    ("Numbers below the limit, in arguments, results and fields.", "external f(n: UInt): uint8 { return n }", [300], {}, 0, [None]),
+    ("Numbers below the limit, in arguments, results and fields.", "state small: uint8 external f(n: UInt) { small = n }", [300], {}, 0, [None]),
     ("To round up, write `(a + b - 1) / b`.", "function up(a: UInt, b: UInt) = (a + b - 1) / b external f(a: UInt, b: UInt) = up(a, b)", [7, 3], {}, 0, 3),
     ("To round up, write `(a + b - 1) / b`.", "function up(a: UInt, b: UInt) = (a + b - 1) / b external f(a: UInt, b: UInt) = up(a, b)", [6, 3], {}, 0, 2),
     ("If it has no solution, the call reverts, also if the next line would not need it.", "external f(n: UInt) { let m = max ? { m * n <= 9 } return if n > 0 then m else 0 }", [0], {}, 0, [None]),

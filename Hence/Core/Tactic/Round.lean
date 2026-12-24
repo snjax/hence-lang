@@ -174,6 +174,17 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
       -- would try to compute them.
       return (g,.app (.lam `lemma t (mkAppN (.bvar 0) (olds ++ terms ++ chosen.map (·.2))) .default) m)
 
+/-- A variable with a literal that a fact bounds it by, and the proof of `v ≤ n`. -/
+private def limit? : Expr × Expr → Option (Expr × Expr × Expr)
+  | (p,h) => do
+    if let some (v,n) := rel? p ``LE.le then
+      guard (v.isFVar && (lit? n).isSome)
+      return (v,L (← lit? n),h)
+    let (v,n) ← rel? p ``LT.lt
+    let n ← lit? n
+    guard (v.isFVar && 0 < n)
+    return (v,L (n-1),mkApp3 (mkConst ``Nat.le_of_lt_succ) v (L (n-1)) h)
+
 /-- The word that is subtracted from `x` in the code `e`. -/
 private def subtracted (x e : Expr) : Option Expr := do
   let t ← e.find? fun t => match (bin? t ``HSub.hSub).bind fun (a,_) => bin? a ``HAdd.hAdd with
@@ -321,8 +332,19 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
   let (R,B) := (mkNatDiv r power,mkNatDiv b power)
   let high ← plain (mkNatLE (mkNatMul x base) b)
   let top ← plain (mkNatLT b (mkNatMul (mkNatAdd x (L 1)) base))
-  let half := L (2^(256*rs.size-1))
-  let under ← plain (mkNatLT r (mkNatMul (L 2) half))
+  let wide : MetaM (Expr × Expr) := do
+    let half := L (2^(256*rs.size-1))
+    return (half,← plain (mkNatLT r (mkNatMul (L 2) half)))
+  -- The rest is at most the dividend. The code leaves out bits that this bound makes zero, such as the high bits of
+  -- the last word in a product with a sum.
+  let most ← (hi a).run' {above := (hyps.filterMap limit?).foldl (fun m (v,t,h) => m.insert v ((m.getD v #[]).push (t,h))) {}}
+  let (half,under) ← match most with
+    | some (K,le) =>
+      if K.log2 < 256*rs.size-1 then
+        let half := L (2^K.log2)
+        pure (half,← mkAppM ``Division.Inv.within #[h,le,← mkDecideProof (mkNatLT (L K) (mkNatMul (L 2) half))])
+      else wide
+    | none => wide
   let bounds := #[(mkNatLT R half,← mkAppM ``Shift.Length.half #[len,under]),
     (mkNatLE (mkNatPow (L 2) (L 255)) B,← mkAppM ``Shift.Length.lead #[len,high]),
     (mkNatLT B base,← mkAppM ``Shift.Length.fits #[len,top])]

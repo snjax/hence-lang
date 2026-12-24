@@ -2191,7 +2191,9 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
 /-- Whether the specification has spoken about everything that the newest test of
 the code depends on and that it is going to speak about. Before that the test
 cannot contradict it. A number that a solver has found is such a thing while the
-specification still has a choice to make and does not name it. -/
+specification still has a choice to make and does not name it. A test that follows
+from the other facts names no number. The path then contradicts itself somewhere
+among these, which may be about any choice that is to come. -/
 def heard (g : MVarId) : MetaM Bool := g.withContext do
   let coming ← numbers (← instantiateMVars (← g.getType))
   let mut tests := #[]
@@ -2214,6 +2216,7 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
   let goal ← instantiateMVars (← g.getType)
   let ahead ← if (goal.find? (·.isConstOf ``Spec.choice)).isNone then pure #[] else
     (fun (new,known) => (new ++ known).filter fun x => !x.occurs goal) <$> solutions g goal true
+  if tests.isEmpty then return ahead.isEmpty
   let mut todo := tests.toList
   let mut done := #[]
   repeat
@@ -2240,12 +2243,17 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   if next.isAppOfArity ``Spec.named 3 && !Spec.brief (next.getArg! 1) then return (false,seen)
   unless ← heard g do return (false,seen)
   let saved ← saveState
-  let goal ← lastly (← tidy (← g.exfalso)) true
+  let type ← g.getType
+  let part ← g.withContext do mkFreshExprSyntheticOpaqueMVar type (← g.getTag)
+  let goal ← lastly (← tidy (← part.mvarId!.exfalso)) true
   let near := (← nearby goal true).getD goal
   let count := (← facts near).length
   if count ≤ seen || (← near.getType).isConstOf ``False then
     saved.restore; return (false,seen)
-  if let some none ← Core.Tactic.limited 6000 (Core.Tactic.prove near 2 (again := false)) then return (true,count)
+  if let some none ← Core.Tactic.limited 6000 (Core.Tactic.prove near 2 (again := false)) then
+    -- the steps around it would copy the proof once for each of them
+    g.withContext do g.assign (← Core.Tactic.Seal.sealed part type)
+    return (true,count)
   -- a few facts more would hardly change this
   saved.restore; return (false,count + count/8)
 
@@ -3252,12 +3260,18 @@ private def separately (x : TacticM Unit) : TacticM Unit := do
   let spent ← IO.getNumHeartbeats
   try withCurrHeartbeats x finally setBack spent
 
+/-- The unknowns on which the choices of a path depend, with their numbers. -/
+private def choosing (g : MVarId) : MetaM (Array (Expr × Expr)) := g.withContext do
+  let facts ← factsOf
+  let names := namesOf facts
+  return chosen (facts.map (·.2)) fun x => names.any (·.1 == x)
+
 /-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
 once `i` is one of these numbers. So a key is replaced by the numbers that the
 facts mention for the same table. These are few, and each has an effort of its own.
-The same is done for an unknown on which the choices of a long path depend. -/
-private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → FVarId → FVarId → TacticM Unit) :
-    TacticM Unit := do
+With `choices` the same is done for an unknown on which the choices of a long path depend. -/
+private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → FVarId → FVarId → TacticM Unit)
+    (choices := false) : TacticM Unit := do
   let places ← mentioned g s
   let known ← g.withContext do
     let mut out : Array (Expr × Expr) := #[]
@@ -3269,13 +3283,12 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
       match ks'[i]? with
       | some n => if t == t' && n.nat?.isSome && !known.contains (x,n) then some (x,n) else none
       | none => none
-  let pick ← pick.elim (g.withContext do
-    let facts ← factsOf
-    let names := namesOf facts
-    return (chosen (facts.map (·.2)) fun x => names.any (·.1 == x)).find? (!known.contains ·)) (pure <| some ·)
+  let pick ← pick.elim (if choices then return (← choosing g).find? (!known.contains ·) else pure none) (pure <| some ·)
   let some (x,n) := pick | separately <| closed g fun g => next g valid s
   let (yes,no) ← g.byCases (← g.withContext <| mkEq x n)
-  unless ← stage "nowhere" <| nowhere no.mvarId #[x] do numbered no.mvarId valid s next
+  -- what stayed open while every number was possible may be decided for one
+  Core.Tactic.Undecided.replace {← Core.Tactic.Undecided.known with goals := {}}
+  unless ← stage "nowhere" <| nowhere no.mvarId #[x] do numbered no.mvarId valid s next choices
   let y := yes.mvarId
   if ← stage "dead" <| dead? y then return
   let some (σ,y) ← observing? (substCore y yes.fvarId (symm := false) (clearH := true)) | throwError "a key is not a variable"
@@ -3283,7 +3296,7 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
   let goal ← instantiateMVars (← y.getType)
   let (e,proof) ← y.withContext <| simpTerm goal.appArg! true []
   let y ← y.withContext <| y.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
-  numbered y (σ.get valid).fvarId! (σ.get s).fvarId! next
+  numbered y (σ.get valid).fvarId! (σ.get s).fvarId! next choices
 
 /-- The contract rests if its way is open, because this way is open at no other time. -/
 private def rests (free : FVarId) : MetaM Expr := do
@@ -3433,25 +3446,37 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   let g ← match free with | some h => g.tryClear h | none => pure g
   numbered g valid s fun g valid s => Core.Tactic.Seal.part g fun g => do
     let some g ← entries k g (.fvar valid) | return
-    condensedBy g fun plain g short => do
-    -- a normal form that was not found must not cost the path its own effort
-    if short == g then withCurrHeartbeats <| follow k g valid s else
-    let ready ← saveState
-    let effort := (← readThe Core.Context).maxHeartbeats
-    -- The normal form makes most long paths easier and a few harder. A path that ends at its budget gets
-    -- half of it for the facts as they were, and then three times as much for the normal form. One that ends at the
-    -- depth of its terms would end there again, whatever its budget is, so the same facts are not tried twice.
-    let rec tries (deep : Option MVarId) (last : Option Exception) : List (Tactic.SavedState × MVarId × Nat) → TacticM Unit
-      | [] => do if let some e := last then throw e
-      | (state,g,effort) :: rest => do
-        if deep == some g then return ← tries deep last rest
-        state.restore
-        tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := effort}) <|
-            withCurrHeartbeats <| follow k g valid s) fun e => do
-          if e.isInterrupt || !e.isRuntime then throw e
-          if hence.core.steps.get (← getOptions) then say m!"    an attempt ended: {e.toMessageData}"
-          tries (if e.isMaxRecDepth then some g else deep) (some e) rest
-    tries none none [(ready,short,effort),(plain,g,effort/2),(ready,short,3*effort)]
+    let alone := fun (g : MVarId) (valid s : FVarId) => condensedBy g fun plain g short => do
+      -- a normal form that was not found must not cost the path its own effort
+      if short == g then withCurrHeartbeats <| follow k g valid s else
+      let ready ← saveState
+      let effort := (← readThe Core.Context).maxHeartbeats
+      -- The normal form makes most long paths easier and a few harder. A path that ends at its budget gets
+      -- half of it for the facts as they were, and then three times as much for the normal form. One that ends at the
+      -- depth of its terms would end there again, whatever its budget is, so the same facts are not tried twice.
+      let rec tries (deep : Option MVarId) (last : Option Exception) : List (Tactic.SavedState × MVarId × Nat) → TacticM Unit
+        | [] => do if let some e := last then throw e
+        | (state,g,effort) :: rest => do
+          if deep == some g then return ← tries deep last rest
+          state.restore
+          tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := effort}) <|
+              withCurrHeartbeats <| follow k g valid s) fun e => do
+            if e.isInterrupt || !e.isRuntime then throw e
+            if hence.core.steps.get (← getOptions) then say m!"    an attempt ended: {e.toMessageData}"
+            tries (if e.isMaxRecDepth then some g else deep) (some e) rest
+      let last := if hence.core.patient.get (← getOptions) then [(ready,short,3*effort)] else []
+      tries none none ([(ready,short,effort),(plain,g,effort/2)] ++ last)
+    if (← choosing g).isEmpty then return ← alone g valid s
+    -- To find the normal form takes longer than all that comes after it, and it is the same for every number of such
+    -- an unknown. So the numbers share one. Whatever is open then is tried with a form for each number of its own.
+    let each := fun (g : MVarId) next => numbered g valid s (choices := true) fun g valid s =>
+      Core.Tactic.Seal.part g fun g => next g valid s
+    let saved ← saveState
+    tryCatchRuntimeEx (condensedBy g fun _ g short => if short == g then each g alone else each short (follow k · · ·)) fun e => do
+      if e.isInterrupt then throw e
+      if hence.core.steps.get (← getOptions) then say m!"    the shared normal form does not do: {e.toMessageData}"
+      saved.restore
+      each g alone
 
 /-- Adds the bound of the block time that the package declares. `ticks` proves `P.Ticks` of it. -/
 private def clocked (k : Known) (g : MVarId) (ticks : MetaM Expr) : MetaM MVarId := do
@@ -3829,7 +3854,8 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
         then return
       saved.restore
     -- There is no other attempt after this one, and a round of a solver needs more than most paths.
-    within (if shared then effort/2 else 3*effort) g
+    let most := if hence.core.patient.get (← getOptions) then 3*effort else effort
+    within (if shared then effort/2 else most) g
 
 /-- One arrival at the head of a loop, or the bounds of the arguments at a call of a library. -/
 def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do

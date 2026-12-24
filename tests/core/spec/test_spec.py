@@ -59,6 +59,28 @@ REJECTED = [
     ("external f(a: UInt) { if a > 1 { if a > 2 { let b = a } } return b }", "b was declared inside of a branch or a loop and ended with it"),
     ("enum E { x, y } external f(a: UInt) { each i in E { let b = a } return b }", "b was declared inside of a branch or a loop and ended with it"),
     ("external f(a: UInt) { if a > 1 { let b = a } return c }", "unknown name c"),
+    # A name for a value has no limit, so its type cannot promise one, also if the value fits or nobody uses the name.
+    # The same holds for a key. An invariant for `each p: P` would leave out the entries beyond the limit.
+    ("entity P(id: uint8) { n: UInt }", "uint8 sets no limit here"),
+    ("relation r(address, uint16) { n: UInt }", "uint16 sets no limit here"),
+    ("external f() { let a: uint8 = 3 }", "uint8 sets no limit here"),
+    ("enum Side { buy, sell } external f(n: UInt) { if n > 1 { each s in Side { let a: uint16[Side] = [n, n] } } }", "uint16 sets no limit here"),
+    ("interface I { m(): UInt } endpoint P using I external f(p: P) { let a: uint8 = call p.m() }", "uint8 sets no limit here"),
+    ("function g(n: uint8) = n", "uint8 sets no limit here"),
+    ("transition g(n: uint8) { }", "uint8 sets no limit here"),
+    ("curve root(a: uint8) = r { r^2 == a }", "uint8 sets no limit here"),
+    ("function g(n: uint256) = n", "uint256 sets no limit here"),
+    ("function g(n: int8) = n", "unknown type int8"),
+    ("function g(n: Unknown) = 1", "unknown type Unknown"),
+    ("curve root(a: Unknown) = r { r^2 == a }", "unknown type Unknown"),
+    # The arguments of a function or curve have the kinds of its parameters.
+    ("function g(a: bool) = a + 1\nexternal f() {\nlet x = g(3) }", "line 3: argument a of g: expected a condition, found a number"),
+    ("function g(n: UInt) = n + 1\nexternal f() {\nlet x = g(true) }", "line 3: argument n of g: expected a number, found a condition"),
+    ("function g(n: UInt) = n + 1 external f() = g(caller)", "argument n of g: expected a number, found address"),
+    ("entity P(who: address) { n: UInt } function g(n: UInt) = n + 1 external f(p: P) = g(p)", "argument n of g: expected a number, found P"),
+    ("entity P(who: address) { n: UInt } function g(p: P) = p.n external f() = g(caller)", "argument p of g: expected P, found address"),
+    ("enum Side { buy, sell } function g(n: UInt[Side]) = n[buy] external f(n: UInt) = g(n)", "argument n of g: a family over one enumeration"),
+    ("state s: UInt invariant root(true) <= s curve root(a: UInt) = r { r^2 == a }", "argument a of root: expected a number, found a condition"),
     # These words can follow a complete statement, so `receive 5 of t from (x)` would have two readings.
     ("state n: UInt transition from(x: UInt) { n = x }", "from cannot name a transition"),
     ("state n: UInt transition to(x: UInt) { n = x }", "to cannot name a transition"),
