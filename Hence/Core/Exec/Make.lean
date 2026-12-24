@@ -15,6 +15,7 @@ theorem symCall_make {o : Outside} {static : Bool} {g a v i n out m : W} {r : Li
   repeat' first
     | contradiction
     | split at h
+    | (unfold symAid at h; dsimp only at h)
 
 theorem symSpecial_make {n : Nat} {st : List W} (h : symSpecial c s n st = .make cost t) :
     ∃ o v i k r, c.outside = some o ∧ n = 0xf0 ∧ st = v :: i :: k :: r ∧ symMake c o s v i k r = .make cost t := by

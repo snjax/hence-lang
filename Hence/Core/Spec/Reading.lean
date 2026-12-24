@@ -2,8 +2,8 @@ import Hence.Core.Spec.Parse
 
 /-!
 How the parser read the conditions of a source, for the person who wrote them. Each condition that is
-read with more parentheses than it has is printed with all of them. No proof and no certificate uses
-this file. A fault here can hide a surprising reading, but it cannot change what is proved.
+read with more parentheses than it has is printed with all of them, and so is each value that multiplies
+a rounded quotient. No proof and no certificate uses this file. A fault here can hide a surprising reading, but it cannot change what is proved.
 -/
 namespace Hence.Core.Spec.Surface
 
@@ -50,6 +50,23 @@ def Law.full : Law → String
   | .grows a (.num 1) => s!"nondecreasing({a.full})"
   | .grows a b => s!"nondecreasing({Term.full.operand a} / {Term.full.operand b})"
 
+/-- Whether a quotient is rounded and then multiplied, as in `a / b * c` and `(a / b + 1) * c`. -/
+partial def Term.magnifies : Term → Bool
+  | .bin "*" x y => quotient x || quotient y || x.magnifies || y.magnifies
+  | .bin _ x y | .at x y => x.magnifies || y.magnifies
+  | .field t _ | .not t | .over _ _ _ t => t.magnifies
+  | .ite c x y => c.magnifies || x.magnifies || y.magnifies
+  | .app _ xs | .vector xs | .tuple xs => xs.any magnifies
+  | .invoke t _ xs => (t :: xs).any magnifies
+  | _ => false
+where
+  /-- A quotient in a factor, also in one of its summands or in a branch. -/
+  quotient : Term → Bool
+    | .bin "/" _ _ => true
+    | .bin op x y => ["+","-","*"].contains op && (quotient x || quotient y)
+    | .ite _ x y => quotient x || quotient y
+    | _ => false
+
 /-- How many words there are besides parentheses and commas, and for each pair of parentheses how many of
     them come before it and before its end. -/
 def pairs (words : List Lexeme) : Nat × List (Nat × Nat) :=
@@ -95,7 +112,13 @@ private partial def several (shape : String → String) (read : P String) (words
     let (more,left) := several shape read left
     (out ++ more,left)
 
-/-- The conditions behind each word that can only start one, and the equation of a curve. -/
+/-- A value that multiplies a rounded quotient. In all others the conditions are still to be found. -/
+private def value (line : Nat) (word : String) (words : List Lexeme) : List Reading × List Lexeme :=
+  match expression.run words with
+  | .ok (t,_) => if t.magnifies then one line (s!"{word} {·}") words (Term.full <$> expression) else ([],words)
+  | .error _ => ([],words)
+
+/-- The conditions behind each word that can only start one, the equation of a curve, and some values. -/
 partial def Reading.scan (words : List Lexeme) : List Reading :=
   let term := Term.full <$> expression
   match words with
@@ -115,6 +138,8 @@ partial def Reading.scan (words : List Lexeme) : List Reading :=
   | ⟨.word "curve",_⟩ :: ⟨.word name,_⟩ :: rest => match (do let _ ← params; expect "="; let _ ← ident; expect "{" : P Unit).run rest with
     | .ok (_,rest) => curve name rest
     | .error _ => scan rest
+  | ⟨.word "return",line⟩ :: rest => go (value line "return" rest)
+  | ⟨.mark m,line⟩ :: rest => if ["=","+=","-="].contains m then go (value line m rest) else scan rest
   | _ :: rest => scan rest
 where
   go : List Reading × List Lexeme → List Reading := fun (out,rest) => out ++ scan rest

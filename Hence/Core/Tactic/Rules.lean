@@ -154,6 +154,20 @@ theorem lex_eq {m a b : Nat} : (a/m = b/m ∧ a%m = b%m) = (a = b) := by
 @[word_simp] theorem lex_not' {m a b : Nat} (pos : 0 < m) :
     (b/m ≤ a/m ∧ (¬a/m = b/m ∨ b%m ≤ a%m)) = (b ≤ a) := by
   rw [← lex_not (a := a) (b := b) pos,Classical.or_iff_not_imp_left,Classical.not_not]
+/-- The two parts of `lex_not'` as separate facts. -/
+theorem lex_join {m a b : Nat} (pos : 0 < m) (h : a/m ≤ b/m) (g : ¬a/m = b/m ∨ a%m ≤ b%m) : a ≤ b :=
+  lex_not' pos ▸ ⟨h,g.imp_left fun n e => n e.symm⟩
+theorem lex_join' {m a b : Nat} (pos : 0 < m) (h : a/m ≤ b/m) (g : ¬b/m = a/m ∨ a%m ≤ b%m) : a ≤ b :=
+  lex_not' pos ▸ ⟨h,g⟩
+/-- The equation may be written from either side: its order is that of the terms, not of the limbs. -/
+@[word_simp] theorem lex_lt_symm {m a b : Nat} (pos : 0 < m) :
+    (a/m < b/m ∨ b/m = a/m ∧ a%m < b%m) = (a < b) := by rw [eq_comm (a := b/m),lex_lt pos]
+@[word_simp] theorem lex_le_symm {m a b : Nat} (pos : 0 < m) :
+    (a/m < b/m ∨ b/m = a/m ∧ a%m ≤ b%m) = (a ≤ b) := by rw [eq_comm (a := b/m),lex_le pos]
+@[word_simp] theorem lex_not_symm {m a b : Nat} (pos : 0 < m) :
+    (b/m ≤ a/m ∧ (b/m = a/m → b%m ≤ a%m)) = (b ≤ a) := by rw [eq_comm (a := b/m),lex_not pos]
+@[word_simp] theorem lex_not_symm' {m a b : Nat} (pos : 0 < m) :
+    (b/m ≤ a/m ∧ (¬b/m = a/m ∨ b%m ≤ a%m)) = (b ≤ a) := by rw [eq_comm (a := b/m),lex_not' pos]
 
 /-- A carry out of a sum of two words. -/
 theorem carry_bit {m x : Nat} (pos : 0 < m) (h : x < 2*m) : flag (m ≤ x) = x/m := by
@@ -414,6 +428,12 @@ theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :
 theorem two_div {n k : Nat} (h : k ≤ n) : 2^n/2^k = 2^(n-k) := Nat.pow_div h (by decide)
 theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
 theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]
+theorem left_lit_le {k x n : Nat} (h : Nat.ble k n = true) : (k+x ≤ n) = (x ≤ n-k) := by
+  have := Nat.le_of_ble_eq_true h
+  exact propext ⟨fun _ => by omega,fun _ => by omega⟩
+theorem le_left_lit (k x n : Nat) : (n ≤ k+x) = (n-k ≤ x) := propext ⟨fun _ => by omega,fun _ => by omega⟩
+theorem whole_rest {x m b : Nat} (same : x = b) (small : x < m) : x % m = b := by rw [Nat.mod_eq_of_lt small,same]
+theorem whole_rest' {x m b : Nat} (same : x = b) (small : x < m) : b = x % m := (whole_rest same small).symm
 
 theorem low_difference {m a b : Nat} (le : b ≤ a) (small : b ≤ m) : (a%m+m-b)%m = (a-b)%m := by
   rcases Nat.eq_zero_or_pos m with z | pos
@@ -453,8 +473,8 @@ theorem part_right {a b c : Nat} (h : a+b ≤ c) : b ≤ c := Nat.le_trans (Nat.
 theorem power_hi {x k b n r : Nat} (h : x^k ≤ b) (hi : b ≤ n) (e : Nat.blt n ((r+1)^k) = true) : x ≤ r :=
   Nat.le_of_not_lt fun g => Nat.lt_irrefl n <|
     Nat.lt_of_lt_of_le (Nat.blt_eq.mp e) (Nat.le_trans (Nat.pow_le_pow_left g k) (Nat.le_trans h hi))
-theorem square_hi {x b n r : Nat} (h : x*x ≤ b) (hi : b ≤ n) (e : Nat.blt n ((r+1)*(r+1)) = true) : x ≤ r :=
-  power_hi (k := 2) (by rw [Nat.pow_two]; exact h) hi (by rw [Nat.pow_two]; exact e)
+theorem chain_hi {x k b n r : Nat} (h : chain x k ≤ b) (hi : b ≤ n) (e : Nat.blt n ((r+1)^(k+1)) = true) : x ≤ r :=
+  power_hi (chain_power x k ▸ h) hi e
 theorem factor_left {a b c k n m : Nat} (h : a*b ≤ c) (lo : k ≤ b) (hi : c ≤ n)
     (pos : Nat.blt 0 k = true) (e : Nat.ble (n/k) m = true) : a ≤ m :=
   Nat.le_trans ((Nat.le_div_iff_mul_le (Nat.blt_eq.mp pos)).mpr

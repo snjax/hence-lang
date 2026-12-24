@@ -6,14 +6,39 @@ arguments may follow the prefix, so nothing is assumed about later bytes. -/
 namespace Hence.Core.Exec
 open EVM
 
+/-- What the code may ask of a library at one place, and what it knows about the answer. -/
+structure Help where
+  pc : Nat
+  address : Nat
+  /-- The first four bytes of the input. The arguments follow. -/
+  selector : Nat
+  inputs : Nat
+  outputs : Nat
+  /-- The gas bound of this method of the library. -/
+  gas : Nat
+  /-- The arguments that the library can handle. The code has to show this at the call. -/
+  law : Law := .yes
+  /-- What a successful answer means. `arg 2` is the first result, and the arguments follow the results. -/
+  says : Law := .yes
+  deriving DecidableEq, Repr, Hashable
+
+/-- The answer of the library: the success flag, the length of the answer, the results and the arguments.
+Either the call failed, or nobody was there and the answer is empty, or it returned the results. -/
+def Help.fact (h : Help) : Law := .or (.rel .eq (.arg 0) (.lit 0)) (.or (.rel .eq (.arg 1) (.lit 0))
+  (.and (.rel .eq (.arg 1) (.lit (32*h.outputs))) h.says))
+
 /-- How a contract closes itself while it calls others: its lock, and the
 values of the lock that leave some methods open. `kids` are the contracts that
-it may create, with their initcode. -/
+it may create, with their initcode, and `helps` the places that ask a library. -/
 structure Outside where
   guard : Option Nat
   windows : List (Nat × List String)
   kids : List (String × Bytes) := []
+  helps : List Help := []
   deriving DecidableEq, Repr
+
+/-- The library that this place asks. -/
+def Outside.help (o : Outside) (pc : Nat) : Option Help := o.helps.find? (·.pc = pc)
 
 structure Code where
   bytes : Array UInt8

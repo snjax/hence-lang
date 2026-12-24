@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Sound
+import Hence.Core.Exec.Abi
 import Hence.World.ExecutionCall
 
 /-! A symbolic call describes the real one, whatever the other contract answers.
@@ -37,28 +38,32 @@ def run (o : Operands) (s : Sym) : Move :=
   symCall o.outside s o.static o.gas o.target o.value o.off o.size o.out o.room o.rest
 end Operands
 
-theorem symMake_call {o : Outside} {v i n : W} {r : List W} : symMake c o s v i n r ≠ .call cost t := by
-  intro h
-  unfold symMake at h
-  repeat' first
-    | contradiction
-    | split at h
+/-- A call instruction, to another contract or to a library. -/
+def Move.dials : Move → Prop
+  | .call .. | .aid .. => True
+  | _ => False
 
-theorem symSpecial_call {n : Nat} {st : List W} (h : symSpecial c s n st = .call cost t) :
-    ∃ o : Operands, c.outside = some o.outside ∧ n = o.opcode ∧ st = o.stack ∧ o.run s = .call cost t := by
+theorem symMake_dials {o : Outside} {v i n : W} {r : List W} : ¬ (symMake c o s v i n r).dials := by
+  unfold symMake
+  repeat' first
+    | exact id
+    | split
+
+theorem symSpecial_dials {m : Move} (remote : m.dials) {n : Nat} {st : List W} (h : symSpecial c s n st = m) :
+    ∃ o : Operands, c.outside = some o.outside ∧ n = o.opcode ∧ st = o.stack ∧ o.run s = m := by
   unfold symSpecial at h
   split at h
   all_goals first
-    | contradiction
+    | (subst h; exact remote.elim)
     | (split at h
-       · exact absurd h symMake_call
-       · contradiction)
+       · exact absurd (h ▸ remote) symMake_dials
+       · subst h; exact remote.elim)
     | (split at h
        · next o e => exact ⟨⟨o,false,_,_,_,_,_,_,_,_⟩,e,rfl,rfl,h⟩
-       · contradiction)
+       · subst h; exact remote.elim)
     | (split at h
        · next o e => exact ⟨⟨o,true,_,_,.lit 0,_,_,_,_,_⟩,e,rfl,rfl,h⟩
-       · contradiction)
+       · subst h; exact remote.elim)
     | skip
   all_goals
     try unfold symCopy at h
@@ -66,38 +71,42 @@ theorem symSpecial_call {n : Nat} {st : List W} (h : symSpecial c s n st = .call
     try unfold symHalt at h
     try unfold symJump at h
     repeat' first
-      | contradiction
+      | (subst h; exact remote.elim)
       | split at h
 
-theorem symStep_call (h : symStep c s = .call cost t) :
+theorem symStep_dials {m : Move} (remote : m.dials) (h : symStep c s = m) :
     ∃ (o : Operands) (b : UInt8), c.bytes[s.pc]? = some b ∧ c.outside = some o.outside ∧
-      b.toNat = o.opcode ∧ s.stack = o.stack ∧ o.run s = .call cost t := by
+      b.toNat = o.opcode ∧ s.stack = o.stack ∧ o.run s = m := by
   unfold symStep at h
   split at h
-  · contradiction
+  · subst h; exact remote.elim
   next b at_ =>
   dsimp only at h
   split at h
-  · split at h <;> contradiction
+  · split at h <;> (subst h; exact remote.elim)
   split at h
-  · contradiction
+  · subst h; exact remote.elim
   split at h
-  · contradiction
+  · subst h; exact remote.elim
   split at h
-  · split at h <;> contradiction
+  · split at h <;> (subst h; exact remote.elim)
   split at h
-  · split at h <;> contradiction
+  · split at h <;> (subst h; exact remote.elim)
   split at h
-  · split at h <;> contradiction
+  · split at h <;> (subst h; exact remote.elim)
   split at h
   · split at h
     · unfold symLog at h
       repeat' first
-        | contradiction
+        | (subst h; exact remote.elim)
         | split at h
-    · contradiction
-  · obtain ⟨o,a,b',c',d⟩ := symSpecial_call h
+    · subst h; exact remote.elim
+  · obtain ⟨o,a,b',c',d⟩ := symSpecial_dials remote h
     exact ⟨o,b,at_,a,b',c',d⟩
+
+theorem symStep_call (h : symStep c s = .call cost t) :
+    ∃ (o : Operands) (b : UInt8), c.bytes[s.pc]? = some b ∧ c.outside = some o.outside ∧
+      b.toNat = o.opcode ∧ s.stack = o.stack ∧ o.run s = .call cost t := symStep_dials (m := .call cost t) trivial h
 
 /-- A call that the executor accepts, with everything it has checked. -/
 structure Placed (o : Operands) (s : Sym) (cost : Nat) (t : Sym) where
@@ -134,8 +143,15 @@ def after : Sym := {s.step (.var s.vars :: o.rest) with
 end Placed
 
 theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
-    ∃ p : Placed o s cost t, cost = p.price ∧ t = p.after := by
+    ∃ p : Placed o s cost t, cost = p.price ∧ t = p.after ∧ o.outside.help s.pc = none := by
   unfold Operands.run symCall at h
+  split at h
+  · unfold symAid at h
+    dsimp only at h
+    repeat' first
+      | contradiction
+      | split at h
+  next here =>
   split at h
   · contradiction
   next fuel =>
@@ -158,7 +174,7 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     rw [Nat.mul_div_cancel_left k (by decide)] at h
     simp only [Move.call.injEq] at h
     obtain ⟨rfl,rfl⟩ := h
-    refine ⟨⟨i,n,out,k,hi,hn,ho,hm,?_,?_,?_⟩,rfl,rfl⟩
+    refine ⟨⟨i,n,out,k,hi,hn,ho,hm,?_,?_,?_⟩,rfl,rfl,Option.eq_none_iff_forall_ne_some.mpr fun a e => here a e⟩
     · cases e : s.fuel with
       | none => rw [e] at fuel; exact absurd nofun fuel
       | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
@@ -174,6 +190,94 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     · simp only [Bool.not_eq_true,Bool.not_eq_false',Bool.or_eq_true,decide_eq_true_eq,or_assoc] at pays
       exact pays
   · contradiction
+
+/-! ### A call of a library -/
+
+/-- The state after the call of a library. Nothing outside of the frame has changed. -/
+def Placed.quiet {o : Operands} (h : Placed o s cost t) (a : Help) (args : List W) : Sym :=
+  {s.step (.var s.vars :: o.rest) with
+    mem := (s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)
+    ret := some s.vars, vars := s.vars+2, fuel := none, aids := s.vars :: s.aids
+    path := .law a.fact (a.words s.vars args) :: .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path}
+
+/-- What the executor has checked before it goes on after a library. -/
+structure Helped (o : Operands) (s : Sym) (cost guard : Nat) (law : Law) (args : List W) (t : Sym) where
+  aid : Help
+  call : Placed o s cost t
+  here : o.outside.help s.pc = some aid
+  static : o.static = true
+  some_ : aid.outputs ≠ 0
+  target : o.target.num? = some aid.address
+  closed : o.outside.shut s = true ∨ s.still = true
+  size : call.n = 4+32*aid.inputs
+  room : call.words = aid.outputs
+  found : aid.args ((s.mem.slice 0 call.memory).slice call.i call.n) = some args
+  law : law = aid.law
+  price : cost = call.price + aid.gas
+  guard : guard = call.price + aid.gas + aid.gas/63 + 1
+  after : t = call.quiet aid args
+
+theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
+    (h : o.run s = .aid cost guard law args t) : Nonempty (Helped o s cost guard law args t) := by
+  unfold Operands.run symCall at h
+  split at h
+  case h_2 =>
+    repeat' first
+      | contradiction
+      | split at h
+  next a here =>
+  unfold symAid at h
+  split at h
+  · contradiction
+  next fuel =>
+  split at h
+  · contradiction
+  next static =>
+  split at h
+  · contradiction
+  next some_ =>
+  split at h
+  · contradiction
+  next target =>
+  split at h
+  · contradiction
+  next closed =>
+  split at h
+  · next i n out m hi hn ho hm =>
+    split at h
+    · contradiction
+    next long =>
+    have ⟨len,room⟩ : n = 4+32*a.inputs ∧ m = 32*a.outputs := by omega
+    subst len room
+    split at h
+    · contradiction
+    dsimp only at h
+    split at h
+    · contradiction
+    next args_ found =>
+    simp only [Move.aid.injEq] at h
+    obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ := h
+    have static : o.static = true := by simpa using static
+    have closed : o.outside.shut s = true ∨ s.still = true := by
+      cases x : o.outside.shut s with
+      | true => exact .inl rfl
+      | false => rw [x] at closed; exact .inr (by simpa using closed)
+    have own {k : Nat} : k + 2600 + (if o.static || o.value.num? = some 0 then 0 else 34000) = k + 2600 := by
+      rw [static]; rfl
+    refine ⟨a,⟨i,_,out,a.outputs,hi,hn,ho,hm,?_,closed.imp id fun x => .inl ⟨static,x⟩,.inl static⟩,here,static,some_,
+      Decidable.not_not.mp target,closed,rfl,rfl,found,rfl,?_,?_,rfl⟩
+    · cases e : s.fuel with
+      | none => rw [e] at fuel; exact absurd nofun fuel
+      | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
+    · unfold Placed.price; rw [own]; rfl
+    · unfold Placed.price; rw [own]; rfl
+  · contradiction
+
+theorem symStep_aid {guard : Nat} {law : Law} {args : List W} (h : symStep c s = .aid cost guard law args t) :
+    ∃ (o : Operands) (b : UInt8), c.bytes[s.pc]? = some b ∧ c.outside = some o.outside ∧
+      b.toNat = o.opcode ∧ s.stack = o.stack ∧ Nonempty (Helped o s cost guard law args t) :=
+  have ⟨o,b,at_,out,op,stack,ran⟩ := symStep_dials (m := .aid cost guard law args t) trivial h
+  ⟨o,b,at_,out,op,stack,Operands.helped ran⟩
 
 /-! ### The machine -/
 
@@ -571,6 +675,7 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
   have scope_ := scope
   simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at scope_
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨stack,mem⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := scope_
+  have stack := stack.2
   rw [st] at stack
   have target : o.target.within s.vars = true := by
     refine List.all_eq_true.mp stack _ ?_
@@ -665,6 +770,143 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
         change _ = true ∧ σ.var (s.vars+1) = (_ : List _).length
         rw [show (h.sent).target = o.target from rfl,addr]
         exact ⟨peer,code⟩
+
+omit H in
+/-- Four bytes of a word. -/
+theorem read_part {off : Nat} (low : off ≤ 28) (v : Nat) : EVM.read 4 ((write 32 v).drop off) = v / 256^(28-off) % 256^4 := by
+  obtain ⟨k,e⟩ := Nat.exists_eq_add_of_le low
+  have parts : write 32 v = write off (v / 256^(4+k)) ++ (write 4 (v / 256^k) ++ write k v) := by
+    rw [← write_append,← write_append,show off+(4+k) = 32 by omega]
+  rw [parts,List.drop_left' (write_length off _),read_append 4 _ _ (Nat.le_of_eq (write_length 4 _).symm),EVM.read_write,
+    show 28-off = k by omega]
+
+/-- The input of a library as bytes. -/
+theorem _root_.Hence.Core.Exec.Help.args_den {a : Help} {m : Mem} {args : List W} (wf : ρ.WF) (h : a.args m = some args) :
+    EVM.read 4 (m.den ρ) = a.selector ∧ args.map (W.den ρ) = Abi.head (m.den ρ) a.inputs := by
+  unfold Help.args at h
+  split at h
+  · next w off first =>
+    split at h
+    · next sel =>
+      obtain ⟨low,sel⟩ := sel
+      constructor
+      · have front := congrArg (Mem.den ρ) first
+        rw [Mem.slice_den] at front
+        have : (Mem.den ρ [⟨.word w,off,4⟩]) = EVM.slice (write 32 (w.den ρ)) off 4 := by
+          simp only [Mem.den,List.flatMap_cons,List.flatMap_nil,List.append_nil,Chunk.den,Src.den]
+        rw [this] at front
+        have read4 (xs : EVM.Bytes) : EVM.read 4 (EVM.slice xs 0 4) = EVM.read 4 xs := by
+          have := read_slice (n := 4) xs 0
+          rwa [List.drop_zero] at this
+        rw [← read4,front,read_slice,read_part low]
+        cases e : w.num? with
+        | none => rw [e] at sel; contradiction
+        | some v =>
+          rw [e] at sel
+          rw [num_den e]
+          simpa using sel
+      · unfold Abi.head
+        have : ∀ (is : List Nat) (xs : List W), is.mapM (fun i => (m.slice (4+32*i) 32).toWord) = some xs →
+            xs.map (W.den ρ) = is.map fun i => EVM.read 32 ((m.den ρ).drop (4+32*i)) := by
+          intro is
+          induction is with
+          | nil => intro xs h; cases h; rfl
+          | cons i is ih =>
+            intro xs h
+            simp only [List.mapM_cons,Option.pure_def,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.some.injEq] at h
+            obtain ⟨x,hx,xs,hxs,rfl⟩ := h
+            rw [List.map_cons,List.map_cons,ih xs hxs,← Mem.toWord_read wf hx,Mem.slice_den,read_slice]
+        exact this _ _ h
+    · contradiction
+  · contradiction
+
+/-- After a library everything is as before, except for the answer and what is known about it. -/
+theorem quiet_returns {a : Help} {args : List W} (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars)
+    (st : s.stack = o.stack) (scope : s.within s.vars = true) {b : Outcome} {q : Process}
+    (done : q = finishCall (ticket p (h.message ρ)) b)
+    (calm : Calm ρ.frame.owner [] p.journal q.journal) (same : q.journal.ledger = p.journal.ledger)
+    (warm : ∀ x, p.journal.warm x = true → q.journal.warm x = true)
+    (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
+    (size : (World.Calls.data b.exit).length < modulus) (rich : q.journal.ledger.balance ρ.frame.owner < modulus)
+    (args_ : a.args ((s.mem.slice 0 h.memory).slice h.i h.n) = some args)
+    (says : a.fact.holds ((if b.exit.success then 1 else 0) :: q.returnData.length ::
+      ((List.range a.outputs).map fun i => EVM.read 32 (q.returnData.drop (32*i))) ++
+        Abi.head (((s.mem.slice 0 h.memory).slice h.i h.n).den ρ) a.inputs) 0)
+    (known : ∀ w ∈ args, w.within s.vars = true) :
+    let σ := h.answer ρ q b.exit.success fun _ _ => 0
+    Agree s.vars ρ σ ∧ σ.WF ∧ (h.quiet a args).holds σ ∧ At σ (h.quiet a args) q := by
+  dsimp only
+  generalize e : h.answer ρ q b.exit.success (fun _ _ => 0) = σ
+  have agree : Agree s.vars ρ σ := e ▸ Val.hears_agree pos
+  have links := agree.links scope at_.links
+  have scope_ := scope
+  simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at scope_
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨stack,mem⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := scope_
+  have stack := stack.2
+  rw [st] at stack
+  have rest : o.rest.all (W.within s.vars) = true := by
+    refine List.all_eq_true.mpr fun w m => List.all_eq_true.mp stack _ ?_
+    unfold Operands.stack; split <;> simp [m]
+  have ok : σ.var s.vars = if b.exit.success then 1 else 0 := by rw [← e]; exact ite_eq_left rfl
+  have reply : σ.reply s.vars = q.returnData := by rw [← e]; exact ite_eq_left rfl
+  have range : σ.reply (s.vars+1) = EVM.slice q.cpu.memory h.out (32*h.words) := by
+    rw [← e]; exact (ite_eq_right (by omega)).trans (ite_eq_left rfl)
+  have frame : σ.frame = ρ.frame := agree.frame
+  have data_ : q.returnData = World.Calls.data b.exit := by rw [done]; rfl
+  have whole : (EVM.slice p.cpu.memory 0 h.memory).length = h.memory := slice_length _ _ _
+  have memory_ : q.cpu.memory = EVM.put (EVM.slice p.cpu.memory 0 h.memory) h.out
+      (q.returnData.take (32*h.words)) := by
+    rw [data_,done,← h.memory_eq at_]; rfl
+  have wf' : σ.WF := by
+    rw [← e]
+    refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
+      (by rw [slice_length]; exact h.words_lt) ?_ ?_ rich
+    · rw [calm.store rfl,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
+    · rw [calm.brief,at_.links.tstore]; exact over_lt wf (wf.tstore s.epoch) _
+  refine ⟨agree,wf',?_,?_⟩
+  · intro f m
+    rcases List.mem_cons.mp m with rfl | m
+    · change a.fact.holds ((a.words s.vars args).map (W.den σ)) 0
+      unfold Help.words
+      have results : ((List.range a.outputs).map fun i => W.word (.reply s.vars) (32*i)).map (W.den σ) =
+          (List.range a.outputs).map fun i => EVM.read 32 (q.returnData.drop (32*i)) := by
+        rw [List.map_map]
+        refine List.map_congr_left fun i _ => ?_
+        rw [Function.comp_apply,W.den,Val.buf,reply]
+      have inputs : args.map (W.den σ) = Abi.head (((s.mem.slice 0 h.memory).slice h.i h.n).den ρ) a.inputs := by
+        rw [← (Help.args_den wf args_).2]
+        exact List.map_congr_left fun w m => agree.den (known w m)
+      rw [List.cons_append,List.cons_append,List.map_cons,List.map_cons,List.map_append,results,inputs,W.den,ok,W.den,Val.buf,reply]
+      exact says
+    rcases List.mem_cons.mp m with rfl | m
+    · change Bin.eval .lt (W.den σ (.var s.vars)) (W.den σ (.lit 2)) ≠ 0
+      rw [W.den,W.den,ok]
+      split <;> decide
+    · exact agree.holds scope path f m
+  · refine ⟨?_,?_,?_,?_,?_,?_⟩
+    · rw [frame,done]
+      exact regas at_.env _
+    · rw [done]; exact congrArg (·+1) at_.pc
+    · rw [done]
+      change (if b.exit.success then 1 else 0) :: o.rest.map (W.den ρ) = W.den σ (.var s.vars) :: o.rest.map (W.den σ)
+      rw [W.den,ok,agree.words rest]
+    · change _ = ((s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)).den σ
+      rw [Mem.put_den,Mem.slice_den,agree.mem mem,← at_.mem]
+      by_cases none_ : h.words = 0
+      · rw [none_,memory_,none_]; rfl
+      · have fit := h.fits none_
+        rw [heard_den (m := EVM.slice p.cpu.memory 0 h.memory) (d := q.returnData) (off := h.out)
+            (by rw [whole]; exact fit) h.words_lt reply (by rw [range,memory_]),
+          put_back (by rw [whole]; exact fit) (by rw [List.length_take]; omega)]
+        exact memory_
+    · exact reply.symm
+    · obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12,h13⟩ := links
+      refine ⟨by rw [same]; exact h1,by rw [same]; exact h2,by rw [same]; exact h3,calm.depth.trans h4,by rw [same]; exact h5,
+        by rw [same]; exact h6,by rw [same]; exact h7,by rw [same]; exact h8,by rw [same]; exact h9,by rw [same]; exact h10,
+        fun k m => ?_,h12,fun x m n => ?_⟩
+      · rw [frame]; exact calm.warm _ (by rw [← frame]; exact h11 k m)
+      · obtain ⟨w,c⟩ := h13 x m n
+        exact ⟨warm _ w,by rw [same]; exact c⟩
 
 end Placed
 

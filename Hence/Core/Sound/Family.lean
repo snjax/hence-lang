@@ -102,14 +102,14 @@ theorem Package.Acts.answers (h : P.Acts asked j f φ vs a ψ) (at_ : P.At asked
     ∃ m values, P.spec.methods.find? (·.canonical == sig) = some m ∧ P.spec.Answers sig args values ∧
       Spec.accepts m.outputs values = true ∧ bs = Abi.encode m.outputs values := by
   cases h with
-  | short _ e | static _ _ e | failed _ _ _ _ _ e => rw [e] at exit; cases exit
+  | short _ e | static _ _ e | unhelped _ _ e | failed _ _ _ _ _ e => rw [e] at exit; cases exit
   | done r walk e =>
     rw [e] at exit
     cases exit
     rw [asks] at walk ⊢
     -- the flow is an ordinary entry in a valid state
     have ⟨s,valid,walk⟩ : ∃ s, Spec.Valid P.spec s ∧
-        P.Walk asked f.owner (blockTime j) φ (P.spec.enter s (ctx j f) (.method sig args)) vs (.done r) := by
+        P.Walk asked f.owner (blockTime j) φ (P.spec.enter s (ctx j f) (.method sig args)) (P.foreign vs) (.done r) := by
       match φ, at_.phase, walk with
       | .idle s, ⟨_,_,valid⟩, walk => exact ⟨s,valid,walk⟩
       | .busy none, _, walk => exact absurd (walk.failed rfl) nofun
@@ -439,16 +439,18 @@ theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome
 
 namespace Open
 
-/-- What the certificates of the callees in the group say about a call that a frame made. -/
+/-- What the certificates of the callees in the group say about a call that a frame made. All contracts of the
+    family had their code when it began. -/
 def Spoken (G : Group) (asked : List Bytes) (r : Ours) (v : Talk) : Prop :=
   ∀ t b, v.result = .called t b → LocalCreate.step v.parent = .enter t ∧
+    (∀ a D, (a,D) ∈ r → t.entry.ledger.code a = D.package.runtime) ∧
     ∀ D, (t.child.owner,D) ∈ r → G t.child.owner D → ∃ φ ψ vs, D.package.At asked (account t.child.owner t.entry) φ ∧
       D.package.Acts asked t.entry t.child φ vs b ψ
 
 theorem Spoken.less {G : Group} {r s : Ours} {v : Talk} (h : Spoken G asked s v) (sub : ∀ x ∈ r, x ∈ s) :
     Spoken G asked r v := fun t b e =>
-  have ⟨act,says⟩ := h t b e
-  ⟨act,fun D m => says D (sub _ m)⟩
+  have ⟨act,codes,says⟩ := h t b e
+  ⟨act,fun a D m => codes a D (sub _ m),fun D m => says D (sub _ m)⟩
 
 omit H in
 /-- The specifications that `P` names are those of the packages in the family. -/
@@ -506,7 +508,7 @@ theorem honest_of_bound {me : Address} {P : Package} {cs : List Child} {G : Grou
       | refused => cases reply
       | created => cases reply
       | called t b =>
-        have ⟨act,says⟩ := spoken _ List.mem_cons_self t b rfl
+        have ⟨act,_,says⟩ := spoken _ List.mem_cons_self t b rfl
         have go := top_enter act
         have sends : (Talk.mk parent (.called t b)).asks = Abi.sent (.call to value sig args (.certified n)) := sends
         have ⟨owner,_,_⟩ := asked_frame go (k := if sig.view then .staticCall else .call value) sends (by split <;> nofun)
