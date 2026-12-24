@@ -207,8 +207,11 @@ def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n =
     let (file,line) := if line == 0 then (none,0) else place line
     .mkObj ([("kind",.str kind),("condition",.str condition),("line",if line == 0 then .null else Spec.nat line)] ++
       (file.map fun f => ("file",Lean.Json.str f)).toList)
+  let at_ : Nat → String := fun n => match place n with
+    | (some file,n) => s!"{(file.splitOn "/").getLast?.getD file}, line {n}"
+    | (none,n) => s!"line {n}"
   Spec.list (fun (name,rs) => .mkObj [("signature",.str name),("reverts",Spec.list row
-    ((rs.map fun r => (r.cause.kind,r.condition p,r.line)).eraseDups ++
+    ((rs.map fun r => (r.cause.kind,r.condition p at_,r.line)).eraseDups ++
       ((p.methods.filter (·.canonical == name)).flatMap (·.refused)) ++ [("gas","less gas than the proved bound",0)]))]) p.remaining
 
 end Hence.Core

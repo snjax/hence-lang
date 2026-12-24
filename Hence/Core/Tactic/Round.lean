@@ -190,7 +190,7 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
   let mut hyps := #[]
   for d in ← getLCtx do
     unless d.isImplementationDetail do
-      if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+      if ← isFact d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
   let #[a,b,q',r'] := inv.getAppArgs | return none
   let some (p,h) := hyps.find? fun (p,_) => p.isAppOfArity ``Division.Inv 4 && p.getArg! 0 == a && p.getArg! 1 == b
     | stop "no invariant for the state before"

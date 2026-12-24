@@ -33,7 +33,8 @@ def Problem.values (p : Problem) (ρ : Env) : ExprMap Nat :=
   (Array.range p.atoms.size).foldl (fun m i => m.insert p.atoms[i]! ρ[i]!) {}
 
 /-- Values that satisfy the facts, those of earlier goals first, and the problem that they solve. The results of
-solvers are the solutions if such values are found soon, and otherwise numbers above them. -/
+solvers are the solutions if such values are found soon, and otherwise numbers above them. Values only save time, so
+the search for them ends after a fixed effort. -/
 def samples (p : Problem) : MetaM (Problem × Array Env) := do
   if p.loose || p.atoms.size ≥ frame || p.order.size < p.atoms.size then return (p,#[])
   let store ← Undecided.store
@@ -55,9 +56,10 @@ def samples (p : Problem) : MetaM (Problem × Array Env) := do
   let runs := if p.bounded.isEmpty || !old.isEmpty then [(false,old,0,200)]
     else if !oldAbove.isEmpty then [(true,oldAbove,0,200)]
     else [(false,old,0,20),(true,oldAbove,0,200),(false,old,20,180)]
+  let stop := (← IO.getNumHeartbeats) + 15000000
   for (up,old,start,count) in runs do
     let q := if up then above else p
-    let new := (q.raised (q.models 6 count start)).filter (!old.contains ·)
+    let new := (q.raised (← q.modelsWithin stop 6 count start)).filter (!old.contains ·)
     unless old.isEmpty && new.isEmpty do
       return ← done up new (old ++ new)
   done false #[] #[]

@@ -7,21 +7,27 @@
   "result": "verified"
  },
  "EnglishAuction.hence": {
-  "result": "verified"
+  "result": "verified",
+  "methods": [
+   "takeBack()"
+  ]
  },
  "Loan.hence": {
-  "result": "open"
+  "result": "verified",
+  "methods": [
+   "liquidate(address,uint256)"
+  ],
+  "options": [
+   "--clock",
+   "64"
+  ]
  },
  "MultiSig.hence": {
   "result": "refused",
   "reason": "source"
  },
  "NameRegistry.hence": {
-  "result": "verified",
-  "methods": [
-   "renew(bytes32,uint256)",
-   "give(bytes32,address)"
-  ]
+  "result": "verified"
  },
  "PaymentSplitter.hence": {
   "result": "verified"
@@ -47,10 +53,7 @@
   "result": "verified"
  },
  "adapted/MultiSig.hence": {
-  "result": "verified",
-  "methods": [
-   "execute(uint256)"
-  ]
+  "result": "verified"
  },
  "adapted/Raffle.hence": {
   "result": "verified",
@@ -71,7 +74,17 @@
   "result": "verified"
  },
  "causes/DebtOverTime.hence": {
-  "result": "open"
+  "result": "verified",
+  "options": [
+   "--clock",
+   "64"
+  ]
+ },
+ "causes/DivideTwice.hence": {
+  "result": "open",
+  "methods": [
+   "seized(uint256,uint256)"
+  ]
  },
  "causes/FixedPoint.hence": {
   "result": "verified"
@@ -85,11 +98,23 @@
  "causes/Queue.hence": {
   "result": "verified"
  },
+ "causes/ShareLessFee.hence": {
+  "result": "open",
+  "methods": [
+   "paid(uint256,uint256,uint256)"
+  ]
+ },
  "causes/ShareLessTaken.hence": {
   "result": "verified"
  },
  "causes/ShareOfSum.hence": {
-  "result": "open"
+  "result": "verified"
+ },
+ "causes/StockPlusOne.hence": {
+  "result": "open",
+  "methods": [
+   "share(uint256)"
+  ]
  },
  "causes/ThreeRecords.hence": {
   "result": "verified"
@@ -98,9 +123,6 @@
   "result": "verified"
  },
  "causes/WideShare.hence": {
-  "result": "open",
-  "methods": [
-   "due(uint256,uint8,uint8,uint256)"
-  ]
+  "result": "verified"
  }
 }

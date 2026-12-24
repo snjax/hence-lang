@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Derived
+import Hence.Core.Tactic.Digit
 
 /-!
 Nonlinear facts for the linear solver. Every product is expanded over a common set of monomials,
@@ -150,11 +151,53 @@ private def roots : M (Array Expr) := do
         out := out.push (C (if k.1 then ``root_lt_chain else ``root_lt) #[x,y,X,L k.2,f,g])
   return out
 
+/-- The upper part `T/(K*m)` of a quotient `T/K`, against the quotient itself. -/
+theorem upper_low {T U K D m : Nat} (e : U = T) (h : D = K*m) : m*(U/D) ≤ T/K := by
+  rw [e,h,← Nat.div_div_eq_div_mul]; exact Nat.mul_div_le _ _
+theorem upper_high {T U K D m : Nat} (pos : 0 < m) (e : U = T) (h : D = K*m) : T/K + 1 ≤ m*(U/D) + m := by
+  rw [e,h,← Nat.div_div_eq_div_mul]
+  have := Nat.lt_mul_div_succ (T/K) pos; rw [Nat.mul_add,Nat.mul_one] at this; exact this
+/-- A comparison of the dividend with a multiple of the divisor speaks about the quotient. -/
+theorem word_reached {T U K D m : Nat} (some_ : 0 < K) (e : U = T) (h : D = K*m) (le : D ≤ U) : m ≤ T/K :=
+  (Nat.le_div_iff_mul_le some_).mpr (by rw [Nat.mul_comm,← h,← e]; exact le)
+theorem word_missed {T U K D m : Nat} (some_ : 0 < K) (e : U = T) (h : D = K*m) (lt : U < D) : T/K + 1 ≤ m :=
+  (Nat.div_lt_iff_lt_mul some_).mpr (by rw [Nat.mul_comm,← h,← e]; exact lt)
+
+/-- For the low word `T/K%m` of a quotient by an unknown number: the normal form of `T/K/m` is `T/(K*m)`, and that of
+`m ≤ T/K` is `K*m ≤ T`. The linear solver sees no quotient `T/K` there. -/
+private def upperWords (facts : Array (Expr × Expr)) (quots mods : Array Expr) : M (Array Expr) := do
+  let mut out := #[]
+  let mut seen : ExprSet := {}
+  for r in mods do
+    let some (A,m) := bin? r ``HMod.hMod | continue
+    let some (T,K) := bin? A ``HDiv.hDiv | continue
+    unless (lit? m).any (1 < ·) && (lit? K).isNone && !seen.contains A do continue
+    seen := seen.insert A
+    let parts (U D : Expr) : M (Option (Expr × Expr)) := do
+      if (lit? D).isSome || (lit? U).isSome then return none
+      let some h ← productIs D K m | return none
+      let some e ← Mono.equal? U T | return none
+      return some (e,h)
+    for q in quots do
+      let some (U,D) := bin? q ``HDiv.hDiv | continue
+      let some (e,h) ← parts U D | continue
+      out := (out.push (C ``upper_low #[T,U,K,D,m,e,h])).push (C ``upper_high #[T,U,K,D,m,C ``lit_lt #[L 0,m,yes],e,h])
+    let (l,p) ← lo K
+    if l = 0 then continue
+    let pos := C ``pos_of_lo #[K,L l,p,yes]
+    for (t,f) in facts do
+      if let some (D,U) := rel? t ``LE.le then
+        if let some (e,h) ← parts U D then out := out.push (C ``word_reached #[T,U,K,D,m,pos,e,h,f])
+      if let some (U,D) := rel? t ``LT.lt then
+        if let some (e,h) ← parts U D then out := out.push (C ``word_missed #[T,U,K,D,m,pos,e,h,f])
+  return out
+
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
 def consequences (level : Nat) : M (Array Expr) := do
   let mut types := #[]
   let mut out : Array Expr := #[]
-  for f in ← useful do
+  let facts ← useful
+  for f in facts do
     let t ← inferType f
     -- a bounded power bounds its root, which no linear solver sees
     if let some (m,_) := rel? t ``LE.le <|> rel? t ``LT.lt then
@@ -195,6 +238,7 @@ def consequences (level : Nat) : M (Array Expr) := do
         unless known.contains (mkNatLE u c) do out := out.push h
   out := out ++ (← quotientOrder quots.toArray)
   let mods := types.foldl (fun acc t => heads (fun e => (bin? e ``HMod.hMod).isSome) t acc) {}
+  out := out ++ (← upperWords (types.zip facts) quots.toArray mods.toArray)
   for r in mods.toArray do
     let some (a,b) := bin? r ``HMod.hMod | continue
     if (lit? b).isNone then

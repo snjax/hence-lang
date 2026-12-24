@@ -148,7 +148,7 @@ An invariant depends only on the fields of the contract. It cannot mention `call
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
-An equation between single fields, such as `free + reserved + fees == 10000`, determines each of them from the others. The compiler may then leave out the storage slot of one field and compute its value wherever the contract reads it, if that lowers the estimated gas. The meaning of the contract does not change. Programs that read its storage directly do not find the field there, so the report lists it under `computed`, with the line of the invariant.
+An equation between single fields, such as `free + reserved + fees == 10000`, determines each of them from the others. The compiler may then leave out the storage slot of one field and compute its value wherever the contract reads it, if that lowers the estimated gas. The meaning of the contract does not change. Programs that read its storage directly do not find the field there, so the report lists it under `computed`, together with the invariant.
 
 ## Methods
 
@@ -406,6 +406,6 @@ The following is refused for now:
 
 ## When a call reverts
 
-A call reverts only for a reason that the source implies: a false `require`, a debit that is not covered, an expression without a value, an unknown without a solution, a result that does not fit its type, malformed calldata, unexpected ether, a change inside a static call, a denied reentry or a failed external call. It also reverts when the caller provides too little gas. `hence explain` will list the conditions of every method.
+A call reverts only for a reason that the source implies: a false `require`, a debit that is not covered, an expression without a value, an unknown without a solution, a result that does not fit its type, malformed calldata, unexpected ether, a change inside a static call, a denied reentry or a failed external call. It also reverts when the caller provides too little gas. `hence explain` lists the conditions of every method.
 
 Every method also needs a proved gas bound below the transaction limit, 16,777,216 by default. No statement runs over all accounts, so the cost of a call cannot grow with their number.

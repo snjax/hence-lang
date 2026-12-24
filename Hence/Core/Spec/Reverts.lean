@@ -403,8 +403,8 @@ def Cause.later : Cause → Bool
   | .static | .reentry _ => true
   | _ => false
 
-/-- When the call reverts, as a sentence without a full stop. -/
-def Revert.condition (p : Spec) (r : Revert) : String :=
+/-- When the call reverts, as a sentence without a full stop. `at_` names a line of the source. -/
+def Revert.condition (p : Spec) (r : Revert) (at_ : Nat → String := fun n => s!"line {n}") : String :=
   let e := Expr.print p r.known 1
   let place (t : String) (keys : List Expr) := e (.read t keys)
   let text := match r.cause with
@@ -415,8 +415,8 @@ def Revert.condition (p : Spec) (r : Revert) : String :=
     | .static => "it runs inside a static call and has an effect"
     | .reentry lines => "another contract calls it while a call of this contract is running" ++ match lines with
       | [] => ""
-      | [n] => s!", unless the latest such call is the one in line {n}"
-      | ns => s!", unless the latest such call is one of those in lines {String.intercalate ", " (ns.map toString)}"
+      | [n] => s!", unless the latest such call is the one in {at_ n}"
+      | ns => s!", unless the latest such call is one of those in {String.intercalate " or in " (ns.map at_)}"
     | .require (.lit 0) => "always"
     | .require t => e t.negation
     | .undefined .sub x y => s!"{e x} < {e y}, so the difference is undefined"
@@ -438,7 +438,7 @@ def Revert.condition (p : Spec) (r : Revert) : String :=
 
 /-- `place` names a line of the source. -/
 def Revert.print (p : Spec) (place : Nat → String) (r : Revert) : String :=
-  (if r.line == 0 then "" else place r.line ++ ": ") ++ r.condition p
+  (if r.line == 0 then "" else place r.line ++ ": ") ++ r.condition p place
 
 /-- What is known when a method begins. -/
 def Method.site (m : Method) : Site :=

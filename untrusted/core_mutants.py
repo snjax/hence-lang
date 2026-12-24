@@ -23,6 +23,8 @@ verifies. Only instructions that calls of the method have reached change, and on
 mutant gives a control: there the paths of the original that the mutant does not have have to pass the same check.
 There is no report, so the examples come from core_tries.py. Partners play the certified callees, as in the examples. They may
 do what a certified callee never does, so look at such a difference before you call it a hole.
+Here "equal" speaks about this one method. A partner can call back another one, and a change there is not checked: name that
+method with --only to see it rejected.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.

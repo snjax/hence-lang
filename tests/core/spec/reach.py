@@ -354,6 +354,12 @@ def same_answers(asked, answers):
 
 def play(spec, method, call, reply=None, guest=None):
     """How the call ends and what it asks other contracts. Missing answers come from REPLY and are added to CALL."""
+    end, run = start(spec, method, call, reply, guest)
+    return end, run.asked
+
+
+def start(spec, method, call, reply=None, guest=None):
+    """How the call ends, and the run itself."""
     contract = type("Contract", (), {})()
     contract.spec, contract.state, contract.running = spec, dict(call["state"]), False
     contract.types = {t["name"]: t["value"] for t in spec["tables"]}
@@ -367,7 +373,39 @@ def play(spec, method, call, reply=None, guest=None):
     except Stuck as e:
         end = "stuck", str(e)
     del call["answers"][len(run.asked):]
-    return end, run.asked
+    return end, run
+
+
+def inside(steps):
+    """All statements of a block, also those in its branches and in the transitions that it uses."""
+    for s in steps:
+        yield s
+        for part in ("yes", "no", "body"):
+            yield from inside(s.get(part, ()))
+
+
+def blamed(method, rows, end, run):
+    """The positions in ROWS, the listed reasons of METHOD, that explain how this call has ended. Their lines are those of
+    the specification. If one line has several reasons of a kind, the statements tell them apart. Where they cannot, the
+    call shows none of them."""
+    if end[0] != "fail":
+        return []
+    places = [(run.at, run.line)]
+    if end[1] == "debit":
+        total = {}
+        for table, keys, how, x in run.updates:
+            total[table, keys] = total.get((table, keys), 0) + (x if how == "sub" else 0)
+        last = run.wrote[len(run.wrote) - len(run.updates):]
+        places = [w for w, (table, keys, how, _) in zip(last, run.updates) if how == "sub" and total[table, keys] > run.state.get((table, keys), 0)]
+    found = []
+    for s, line in places:
+        here = [i for i, r in enumerate(rows) if (r["kind"], r["line"]) == (end[1], line)]
+        if len(here) > 1:
+            debit = lambda x: x["op"] != "write" or x["change"][0] == "sub"
+            twins = [x for x in inside(method["body"]) if (x["op"], x.get("line")) == (s["op"], line) and debit(x)]
+            here = [i for i, x in zip(here, twins) if x is s] if len(here) == len(twins) else []
+        found += here
+    return sorted(set(found))
 
 
 def converted(old, new, call):
