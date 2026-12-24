@@ -1105,7 +1105,7 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
             # Parts belong together only if they divide the same list.
             digest = sha256(json.dumps(listed).encode()).hexdigest()[:16]
             print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {len(listed)} checks succeeded, list {digest}. "
-                  "Only a run without --part decides about the milestone.", flush=True)
+                  "Only all parts together decide about the milestone.", flush=True)
 
 
 def main():
@@ -1117,7 +1117,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
     parser.add_argument("--part", metavar="K/N",
-                        help="with --milestone: run every N-th check, from the K-th on. No part and no set of parts passes a milestone")
+                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")

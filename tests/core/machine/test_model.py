@@ -224,8 +224,18 @@ def intrinsic(case):
 
 
 def floor(case):
-    """Anvil charges the least price of calldata from Prague also with `--hardfork cancun`."""
+    """The least price of a transaction from Prague on. Cancun has none."""
     return 21000 + 10 * sum(4 if b else 1 for b in bytes.fromhex(case["data"]))
+
+
+def charges_floor(node):
+    """Some versions of Anvil charge it also with `--hardfork cancun`. The pinned one does not."""
+    case = dict(data="ff" * 32)
+    tx = {"from": chain.address(SENDER), "to": chain.address(PERSON), "data": "0x" + case["data"], "gas": hex(100_000), "gasPrice": "0x0"}
+    used = int(node.receipt(node.rpc("eth_sendTransaction", tx))["gasUsed"], 16)
+    if used not in (intrinsic(case), floor(case)):
+        raise RuntimeError(f"Anvil charges {used} gas for a transaction without code")
+    return used == floor(case)
 
 
 def texts(x):
@@ -267,7 +277,7 @@ def client(node, case):
                           for _ in places])
 
 
-def settled(case, answer):
+def settled(case, answer, floored):
     """The answer of the model as the receipt states it."""
     ok, limit = answer["exit"] == "returned", case["gas"] + intrinsic(case)
     used = limit - int(answer["left"])
@@ -275,7 +285,7 @@ def settled(case, answer):
     if not ok:
         # The frame starts after the payment, so a failure does not undo it. The transaction does.
         accounts[0]["balance"] = str(int(accounts[0]["balance"]) - case["value"])
-    return dict(status=int(ok), used=max(floor(case), used - min(used // 5, int(answer["refund"]))), data=answer["data"],
+    return dict(status=int(ok), used=max(floor(case) if floored else 0, used - min(used // 5, int(answer["refund"]))), data=answer["data"],
                 logs=answer["logs"], accounts=accounts)
 
 
@@ -300,12 +310,13 @@ def main():
     with chain.anvil() as node:
         node.many([x for a in others for x in (("anvil_setBalance", chain.address(a["address"]), hex(a["balance"])),
                                                ("anvil_impersonateAccount", chain.address(a["address"])))])
+        floored = charges_floor(node)
         for case, answer in zip(cases, answers):
             tally[answer["exit"]] += 1
             if answer["exit"] == "unsupported":
                 continue
             node.many([("anvil_setBalance", chain.address(a["address"]), hex(a["balance"])) for a in others])
-            got, want = client(node, case), settled(case, answer)
+            got, want = client(node, case), settled(case, answer, floored)
             if got != want:
                 wrong += 1
                 print("DIFFERENT", json.dumps(case))
