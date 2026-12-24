@@ -154,6 +154,20 @@ theorem lex_eq {m a b : Nat} : (a/m = b/m ∧ a%m = b%m) = (a = b) := by
 @[word_simp] theorem lex_not' {m a b : Nat} (pos : 0 < m) :
     (b/m ≤ a/m ∧ (¬a/m = b/m ∨ b%m ≤ a%m)) = (b ≤ a) := by
   rw [← lex_not (a := a) (b := b) pos,Classical.or_iff_not_imp_left,Classical.not_not]
+/-- The two parts of `lex_not'` as separate facts. -/
+theorem lex_join {m a b : Nat} (pos : 0 < m) (h : a/m ≤ b/m) (g : ¬a/m = b/m ∨ a%m ≤ b%m) : a ≤ b :=
+  lex_not' pos ▸ ⟨h,g.imp_left fun n e => n e.symm⟩
+theorem lex_join' {m a b : Nat} (pos : 0 < m) (h : a/m ≤ b/m) (g : ¬b/m = a/m ∨ a%m ≤ b%m) : a ≤ b :=
+  lex_not' pos ▸ ⟨h,g⟩
+/-- The equation may be written from either side: its order is that of the terms, not of the limbs. -/
+@[word_simp] theorem lex_lt_symm {m a b : Nat} (pos : 0 < m) :
+    (a/m < b/m ∨ b/m = a/m ∧ a%m < b%m) = (a < b) := by rw [eq_comm (a := b/m),lex_lt pos]
+@[word_simp] theorem lex_le_symm {m a b : Nat} (pos : 0 < m) :
+    (a/m < b/m ∨ b/m = a/m ∧ a%m ≤ b%m) = (a ≤ b) := by rw [eq_comm (a := b/m),lex_le pos]
+@[word_simp] theorem lex_not_symm {m a b : Nat} (pos : 0 < m) :
+    (b/m ≤ a/m ∧ (b/m = a/m → b%m ≤ a%m)) = (b ≤ a) := by rw [eq_comm (a := b/m),lex_not pos]
+@[word_simp] theorem lex_not_symm' {m a b : Nat} (pos : 0 < m) :
+    (b/m ≤ a/m ∧ (¬b/m = a/m ∨ b%m ≤ a%m)) = (b ≤ a) := by rw [eq_comm (a := b/m),lex_not' pos]
 
 /-- A carry out of a sum of two words. -/
 theorem carry_bit {m x : Nat} (pos : 0 < m) (h : x < 2*m) : flag (m ≤ x) = x/m := by

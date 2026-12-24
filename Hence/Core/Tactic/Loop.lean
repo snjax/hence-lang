@@ -395,6 +395,18 @@ def factors (e : Expr) : Array Expr := Id.run do
     | _ => acc
   return (go e ({},#[])).2
 
+/-- The condition of a choice between terms that depend on a bound variable. Such a choice is no number. -/
+private def openChoice? (e : Expr) : Option Expr :=
+  (e.find? fun e => e.isAppOfArity ``ite 5 && e.hasLooseBVars && !(e.getArg! 1).hasLooseBVars).map (·.getArg! 1)
+
+/-- Distinguishes the cases of those conditions before `k`. -/
+private partial def splitChoices (g : MVarId) (fuel : Nat) (k : MVarId → M (Option Open)) : M (Option Open) := g.withContext do
+  if fuel = 0 then return ← k g
+  let goal ← instantiateMVars (← g.getType)
+  let r ← normalize goal
+  let some p := openChoice? r.expr | return ← k g
+  byCases (← applySimpResultToTarget g goal r) p (splitChoices · (fuel-1) k)
+
 /-- The goal with a number in place of every choice that is a factor in it and that a fact mentions as
 well. Of such a number only the bounds and those facts are known. Products of a choice would otherwise
 be taken apart into its cases again and again, although both sides only need that it is the same number. -/
@@ -433,7 +445,7 @@ private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarI
     let (_,_,g) ← g.generalizeHyp (es.map fun e => {expr := e, xName? := `choice}) own
     g.withContext do
       -- What was learned from a fact is there. In its old spelling it would bring the cases back.
-      let mut old := hyps.filterMap fun (p,h) => if (eq? p).any (·.1.isFVar) then none else h.fvarId?
+      let mut old := hyps.filterMap (·.2.fvarId?)
       for d in ← getLCtx do
         unless d.isImplementationDetail do
           if ← isProp d.type then
@@ -473,17 +485,22 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
       before.restore
       return false
     let goal ← instantiateMVars (← g.getType)
-    if !(factors goal).isEmpty then
+    -- The goal may have a name for a choice that is defined by a fact.
+    let named := hyps.any fun (p,_) => match eq? p with
+      | some (x,t) => x.isFVar && t.isAppOf ``ite && goal.containsFVar x.fvarId!
+      | none => false
+    if named || !(factors goal).isEmpty then
       if ← part 2 ((do
         let some g ← learnAll g hyps | return none
         let some g ← settle g | return none
-        let some g ← choices g hyps | return some ⟨g,"no choice"⟩
-        g.withContext do
-          let mut hyps := #[]
-          for d in ← getLCtx do
-            unless d.isImplementationDetail do
-              if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
-          (run g hyps splits).run' {undecided,atoms}).run' {undecided,atoms}) then return none
+        splitChoices g splits fun g => do
+          let some g ← choices g hyps | return some ⟨g,"no choice"⟩
+          g.withContext do
+            let mut hyps := #[]
+            for d in ← getLCtx do
+              unless d.isImplementationDetail do
+                if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+            (run g hyps splits).run' {undecided,atoms}).run' {undecided,atoms}) then return none
     if aboutLoop goal then
       if ← part 2 (do
         let bounds (m : MVarId) (near : Array (Expr × Expr)) := part 8 ((run m near 6).run' {undecided,atoms})
