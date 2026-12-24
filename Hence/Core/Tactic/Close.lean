@@ -131,6 +131,11 @@ def record (p pf : Expr) : M Unit := do
     if let some (a,b) := eq? q then
       if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
+      -- different numbers of which one is not above the other, as after a check for an underflow
+      if (lit? a).isNone && (lit? b).isNone then
+        let known (x y : Expr) := return (((← get).above.getD x #[]).find? (·.1 == y)).map (·.2)
+        if let some h ← known a b then order (mkNatAdd a (L 1)) b (C ``less_of_ne #[a,b,h,pf])
+        if let some h ← known b a then order (mkNatAdd b (L 1)) a (C ``less_of_ne' #[a,b,h,pf])
   -- a bound or an excluded value can leave an unknown with one value
   let sides := (rel? p ``LE.le) <|> (rel? p ``LT.lt) <|> (p.not?.bind eq?)
   if let some (a,b) := sides then

@@ -1897,6 +1897,17 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
 
+-- After a check for an underflow, a difference that is not zero says that the greater number is not zero.
+example (_ : ¬x = a) (_ : a ≤ x) (_ : ¬y = b) (_ : b ≤ y) (_ : ¬z = c) (_ : c ≤ z) (_ : 1 ≤ w) : 40 < 27*(x*(y*(z*(w*3-1)))) := by
+  core_arith
+example (_ : a ≤ x) (_ : ¬0 = (x + modulus - a)%modulus) (_ : b ≤ y) (_ : ¬0 = (y + modulus - b)%modulus) (_ : c ≤ z)
+    (_ : ¬0 = (z + modulus - c)%modulus) (_ : x ≤ 1000) (_ : y ≤ 1000) (_ : z ≤ 1000) (_ : 1 ≤ w) (_ : w ≤ 1000) :
+    40 < 27*(x*(y*(z*(w*3-1)))) := by core_arith
+-- Without the check it says nothing.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (_ : ¬x = a) (_ : ¬y = b) (_ : 1 ≤ w) : 40 < 27*(x*(y*(w*3-1))) := by core_arith
+
 -- The remainder of a number with two words, computed from the words: the kernel must not look into the number, where a
 -- comparison with a product of `2^256` would take it minutes.
 example (a w x y z : Nat) :
