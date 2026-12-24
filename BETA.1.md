@@ -52,7 +52,7 @@ There was no independent audit.
 * **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
 * **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
-* **Command.** `hence build` does not know the new engine yet. Use `python3 scripts/core.py`.
+* **Command.** Name the engine: `hence build SOURCE PACKAGE --engine core`. Without `--engine`, `hence` still chooses a profile of the alpha.
 
 ## Gas
 
@@ -87,15 +87,16 @@ Packages from alpha.3 do not verify with the beta. Rebuild them from the source.
 
 ## Try it
 
-In a checkout, with Lean installed through Elan:
+Install the archive as in the [guide](npm/README.md). Then, in an empty folder:
 
 ```sh
-python3 -m venv .work/solvers && .work/solvers/bin/pip install -r requirements-solvers.txt
-python3 -B scripts/core_native.py
-python3 -B scripts/core.py build examples/auto/Limits.hence out/Limits
-python3 -B scripts/core.py verify examples/auto/Limits.hence out/Limits
+hence examples
+hence explain examples/core/Lender.hence --engine core
+hence build examples/core/Lender.hence Lender --engine core
+hence verify examples/core/Lender.hence Lender --engine core
+hence prove examples/core/properties/ShareLedger.hence --engine core
 ```
 
-The second command compiles the engine. The last one is what the recipient of a package runs.
+The first build compiles the engine, which takes several minutes. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
 
-To repeat the full check, run `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers.
+To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers.

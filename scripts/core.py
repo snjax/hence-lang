@@ -24,6 +24,9 @@ runs verify, and then no C compiler belongs to what they have to trust.
 Exit code 0 means verified, 3 means rejected and anything else is an error. The
 engine has to be compiled before: python3 -B scripts/core_native.py, or without
 the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
+
+`hence build` and `hence verify` with --engine core are this program too. They
+compile the engine themselves and print the report as text.
 """
 import argparse
 from dataclasses import dataclass, field
@@ -51,6 +54,17 @@ MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
+# What `hence build --engine core --help` says instead of the text above.
+ABOUT = """The Core engine compiles any contract of its language and proves one theorem about the bytecode.
+
+  hence explain SOURCE --engine core            the methods and what can make them revert
+  hence build SOURCE PACKAGE --engine core      compile SOURCE, verify the result and store it
+  hence verify SOURCE PACKAGE --engine core     verify the bytes in PACKAGE against SOURCE
+  hence prove PROPERTIES --engine core          prove properties, also for a package
+
+A package counts only for the source, the options and the packages of other contracts that you name.
+Exit code 0 means verified, 3 means rejected and anything else is an error.
+"""
 # If several conditions are open, the first of these names the reason.
 ORDER = ("condition", "gas", "layout", "callee", "unsupported", "example")
 
@@ -81,9 +95,15 @@ def environment():
     return env
 
 
-def built(program, *modules):
-    """Stop unless the compiled engine belongs to its sources. An older one could still accept what the sources refuse."""
+def built(program, *modules, make=False):
+    """Stop unless the compiled engine belongs to its sources. An older one could still accept what the sources refuse.
+    With `make` it is compiled now."""
     run = subprocess.run(["lake", "build", "--no-build", *modules], cwd=ROOT, capture_output=True, text=True)
+    if run.returncode == 3 and make:
+        print(f"{program}: compiling the engine. This happens once and takes several minutes", file=sys.stderr, flush=True)
+        run = subprocess.run(["lake", "build", *modules], cwd=ROOT, capture_output=True, text=True)
+        if run.returncode:
+            raise SystemExit(f"{program}: the engine does not compile\n{(run.stdout + run.stderr).strip()[-3000:]}")
     if run.returncode:
         # 3 is the answer of Lake that something has to be compiled.
         why = "" if run.returncode == 3 else f"\n{(run.stderr or run.stdout).strip()[-1000:]}"
@@ -94,10 +114,18 @@ def built(program, *modules):
 compiled = None
 
 
-def tactics(wanted, program="core"):
-    """Choose how Lean runs the tactics: "compiled" if there is a library for this engine, or "interpreted"."""
+def tactics(wanted, program="core", make=False):
+    """Choose how Lean runs the tactics: "compiled" if there is a library for this engine, or "interpreted".
+    With `make` the library is made now."""
     global compiled
     compiled = core_native.current() if wanted == "compiled" else None
+    if wanted == "compiled" and compiled is None and make and os.environ.get(core_native.SWITCH) != "interpreted":
+        print(f"{program}: compiling the tactics, so that they run faster. This happens once", file=sys.stderr, flush=True)
+        try:
+            compiled, _ = core_native.build(min(8, os.cpu_count() or 1))
+        except (OSError, RuntimeError) as exc:
+            print(f"{program}: the tactics run interpreted, which takes longer: {exc}", file=sys.stderr, flush=True)
+        return
     if wanted == "compiled" and compiled is None and os.environ.get(core_native.SWITCH) != "interpreted":
         print(f"{program}: the tactics run interpreted, which takes longer. For this build of the engine there is no library.\n"
               "Make it with python3 -B scripts/core_native.py", file=sys.stderr, flush=True)
@@ -787,8 +815,22 @@ def uncalled(report):
     return [m["signature"] for m in report["methods"] if not m["example"] and m["signature"] not in upgrades]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def text():
+    """The reports for a reader. That file imports this one, so it is not needed before."""
+    import core_explain
+    return core_explain
+
+
+def refusal(exc):
+    return {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
+            "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]}
+
+
+def main(argv=None, command=None):
+    """`command` is the name of the installed command that runs this program for a user."""
+    name = command or "core"
+    parser = argparse.ArgumentParser(prog=command and f"{command} --engine core", description=__doc__ if command is None else ABOUT,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("build", "verify"))
     parser.add_argument("source", type=Path)
     parser.add_argument("package", type=Path)
@@ -805,7 +847,9 @@ def main():
                              "'{\"arguments\": [1, 2], \"value\": 0, \"sender\": 3735928559, \"time\": 1800000000}'")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
                         help="default: compiled for build if there is a library, interpreted for verify")
-    args = parser.parse_args()
+    parser.add_argument("--json", action="store_true", default=command is None,
+                        help="print the report as one line of JSON" + (", which this program always does" if command is None else ""))
+    args = parser.parse_args(argv)
     if args.library is not None and (args.action != "build" or not 0xFFFF < args.library < 2**160):
         parser.error("--library is an address for build. The first ones are kept for precompiled contracts")
     if args.example is not None and args.action != "build":
@@ -816,24 +860,23 @@ def main():
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
     core_solvers.find()
-    built("core", *MODULES)
-    tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"))
+    make = command is not None
+    built(name, *(core_native.ROOTS if make else MODULES), make=make)
+    tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"), name, make)
     try:
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example) if args.action == "build" else verify(*shared)
     except Rejected as exc:
-        print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
-                          "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]},
-                         ensure_ascii=False))
+        print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc)))
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
-        print(f"core: {exc}", file=sys.stderr)
+        print(f"{name}: {exc}", file=sys.stderr)
         return 1
     if report["example"].get("asks", True) is None:
-        print(f"core: warning: {SILENT}", file=sys.stderr, flush=True)
-    if report["uncalled"]:
-        print(f"core: warning: {report['uncalled']}", file=sys.stderr, flush=True)
-    print(json.dumps(report, ensure_ascii=False))
+        print(f"{name}: warning: {SILENT}", file=sys.stderr, flush=True)
+    if report["uncalled"] and args.json:
+        print(f"{name}: warning: {report['uncalled']}", file=sys.stderr, flush=True)
+    print(json.dumps(report, ensure_ascii=False) if args.json else "\n".join(text().report(report, args.package)))
     return 0
 
 
