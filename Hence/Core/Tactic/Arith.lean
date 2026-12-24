@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Samples
+import Hence.Core.Tactic.Shared
 import Hence.Core.Tactic.Solver
 
 /-!
@@ -38,12 +39,14 @@ structure State where
   models : Array Refute.Env := #[]
   /-- The last choices that were known before an assumption that none of them satisfies. -/
   before : Array Refute.Env := #[]
+  /-- Tests of facts that are not learned yet, when no values are known that satisfy all facts. -/
+  coming : Array (Expr × Array (Refute.Code Bool)) := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
-  code : FVarIdMap (Expr × Expr) := {}
+  code : VarMap (Expr × Expr) := {}
   /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
-  pending : FVarIdSet := {}
+  pending : VarSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -55,7 +58,7 @@ structure State where
   /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
   keep : Bool := false
   /-- Variables of the goal: at first only the facts about them are used. -/
-  focus : Option FVarIdSet := none
+  focus : Option VarSet := none
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
   /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
@@ -63,17 +66,17 @@ structure State where
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
   /-- Comparisons that this attempt passes over, since the path could not decide them. -/
-  undecided : Std.HashSet Expr := {}
+  undecided : ExprSet := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
-  failed : Std.HashSet Expr := {}
+  failed : ExprSet := {}
   /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
   without this every fact would work through them again. -/
-  normal : Std.HashSet Expr := {}
+  normal : ExprSet := {}
   /-- The assumptions under which a part of a term is read now. -/
   assumed : List Expr := []
   /-- Terms that a set of assumptions does not change with the present facts, see `State.reading`. The conditions of
   a long statement are read under each other, so the same question comes back from many sides. -/
-  fruitless : Std.HashSet Expr := {}
+  fruitless : ExprSet := {}
 
 /-- The question what `q` becomes under `p` and the present assumptions, whatever their order. -/
 def State.reading (s : State) (p q : Expr) : Expr :=
@@ -157,11 +160,32 @@ partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
   if ← leave tag d outer then modify fun s => {s with hi := s.hi.insert e best}
   return best
 
+/-- What a share `x*y/z` of an amount is at most: the amount. -/
+partial def amounts (e : Expr) : M (Array (Expr × Expr)) := do
+  let some (n,z) := bin? e ``HDiv.hDiv | return #[]
+  let some (x,y) := bin? n ``HMul.hMul | return #[]
+  let mut out := #[]
+  for (part,all,rule) in [(x,y,``mul_div_le_right),(y,x,``mul_div_le_left)] do
+    if (bin? all ``HSub.hSub).isSome then
+      if let some le ← quickLe part z then out := out.push (all,C rule #[x,y,z,le])
+  return out
+
 partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
   let two (a b : Expr) := do return (← hi a,← hi b)
   if let some (a,b) := bin? e ``HAdd.hAdd then
     let (some (A,p),some (B,q)) ← two a b | return none
-    return some (A+B,C ``hi_add #[a,b,L A,L B,L (A+B),p,q,yes])
+    let mut best := (A+B,C ``hi_add #[a,b,L A,L B,L (A+B),p,q,yes])
+    -- One of the two takes only what the other leaves.
+    for (x,r,X,(R,q),rule) in [(a,b,A,(B,q),``hi_shared),(b,a,B,(A,p),``hi_shared')] do
+      if X = 0 || R = 0 then continue
+      for (t,h) in (← get).above.getD x #[] ++ (← amounts x) do
+        let some (w,g) := takes? t r | continue
+        let some (W,p) ← hi w | continue
+        let m := max W R
+        if m < best.1 then
+          best := (m,C rule #[x,r,w,L m,C ``Nat.le_trans #[x,t,mkNatSub w r,h,g],
+            C ``hi_weaken #[w,L W,L m,p,yes],C ``hi_weaken #[r,L R,L m,q,yes]])
+    return some best
   if let some (a,b) := bin? e ``HMul.hMul then
     let (some (A,p),some (B,q)) ← two a b | return none
     if (A*B).log2 > 4096 then return none
@@ -185,6 +209,14 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
             if let some le ← quickLe x b then
               let (u,v) := if n == ``mul_div_le_right then (x,y) else (y,x)
               best := some (Y,C ``hi_trans #[e,y,L Y,C n #[u,v,b,le],p])
+    -- The same for several terms, as in a share that rounds up.
+    if (lit? b).isNone && (best.isNone || (bin? a ``HMul.hMul).isNone) then
+      let (n,c) := (bin? a ``HSub.hSub).getD (a,L 0)
+      if let some (K,p) ← multiple n b then
+        let (one,pos) ← lo c
+        let (n',pf) := if 0 < one && 0 < K then (K-1,C ``share_less #[n,c,b,L K,L (K-1),p,C ``lo_weaken #[c,L one,L 1,pos,yes],yes])
+          else if n == a then (K,C ``share_times #[a,b,L K,p]) else (K,C ``share_times #[a,b,L K,C ``multiple_sub #[n,c,b,L K,p]])
+        if best.all (n' < ·.1) then best := some (n',pf)
     -- A dividend below a multiple of the divisor.
     if (lit? b).isNone then
       let offer (M : Nat) (r : Name) (pf : Expr) (best : Option (Nat × Expr)) :=
@@ -273,6 +305,35 @@ partial def lo (e : Expr) : M (Nat × Expr) := do
   if ← leave tag d outer then modify fun s => {s with lo := s.lo.insert e best}
   return best
 
+/-- A number `K` with `e ≤ K*z`, from the terms and factors of `e` that are at most `z`. -/
+partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
+  if let some n := lit? e then
+    let (k,p) ← lo z
+    if k = 0 then return none
+    let K := (n+k-1)/k
+    return some (K,C ``multiple_lit #[e,L k,z,L K,p,yes])
+  let sum := bin? e ``HAdd.hAdd
+  let product := bin? e ``HMul.hMul
+  if let some p ← quickLe e z (if sum.isSome || product.isSome then 0 else 3) then return some (1,C ``multiple_one #[e,z,p])
+  if let some (a,b) := sum then
+    let some (A,p) ← multiple a z | return none
+    let some (B,q) ← multiple b z | return none
+    return some (A+B,C ``multiple_add #[a,b,z,L A,L B,L (A+B),p,q,yes])
+  if let some (a,b) := bin? e ``HSub.hSub then
+    let some (A,p) ← multiple a z | return none
+    return some (A,C ``multiple_sub #[a,b,z,L A,p])
+  if let some (a,b) := product then
+    let mut best := none
+    if let some (A,p) ← hi a then
+      if let some (B,q) ← multiple b z then
+        if (A*B).log2 ≤ 4096 then best := some (A*B,C ``multiple_right #[a,b,z,L A,L B,L (A*B),p,q,yes])
+    if let some (B,q) ← hi b then
+      if let some (A,p) ← multiple a z then
+        if (A*B).log2 ≤ 4096 && best.all (A*B < ·.1) then
+          best := some (A*B,C ``multiple_left #[a,b,z,L A,L B,L (A*B),p,q,yes])
+    return best
+  return none
+
 partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   if let some (a,b) := bin? e ``HAdd.hAdd then
     let (A,p) ← lo a; let (B,q) ← lo b
@@ -323,6 +384,7 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
       let some (A,p) ← under c (some <$> lo a) | return zero
       let some (B,q) ← under not (some <$> lo b) | return zero
       let m := min A B
+      if m = 0 then return zero
       let weaken (p x : Expr) (X : Nat) (h : Expr) := Expr.lam `h p (C ``lo_weaken #[x,L X,L m,.app h (.bvar 0),yes]) .default
       return (m,C ``lo_cases #[a,b,L m,c,d,weaken c a A p,weaken not b B q])
     let (A,p) ← lo a; let (B,q) ← lo b

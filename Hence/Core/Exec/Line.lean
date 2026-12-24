@@ -73,21 +73,22 @@ theorem max_line (h : ∀ n, P n ↔ A + n * B ≤ D + n * C) (next : Nat → Fl
   · next k => exact choice_eq ((picks_max_line h _).mpr ⟨k,rfl⟩)
   · next k => exact choice_none (fun n x => k ((picks_max_line h n).mp x).1) (by decide)
 
-/-- A condition without the unknown stands before the choice. A difference such as `now - since` brings one with it. -/
-theorem picks_apart {kind : Choice} {c : Prop} {Q : Nat → Prop} (h : ∀ n, P n ↔ c ∧ Q n) (n : Nat) :
-    kind.Picks P n ↔ c ∧ kind.Picks Q n := by
-  by_cases k : c
-  · rw [show P = Q from funext fun m => propext ((h m).trans ⟨And.right,fun q => ⟨k,q⟩⟩)]
-    exact ⟨fun x => ⟨k,x⟩,And.right⟩
-  · refine ⟨fun x => ?_,fun x => absurd x.1 k⟩
-    have no : ¬ P n := fun p => k ((h n).mp p).1
-    cases kind <;> exact absurd x.1 no
+/-! A difference in the condition adds that it is not below zero, and this says nothing about the unknown. -/
 
-theorem choice_apart {kind : Choice} {c : Prop} [Decidable c] {Q : Nat → Prop} (h : ∀ n, P n ↔ c ∧ Q n) (next : Nat → Flow)
-    (known : kind ≠ .only) : choice kind P next = if c then choice kind Q next else .fail .empty := by
+theorem picks_side {c : Prop} {Q : Nat → Prop} (kind : Choice) (h : ∀ n, P n ↔ c ∧ Q n) (n : Nat) :
+    kind.Picks P n ↔ c ∧ kind.Picks Q n := by
+  have same (k : c) : P = Q := funext fun m => propext ((h m).trans ⟨And.right,fun q => ⟨k,q⟩⟩)
+  constructor
+  · intro p
+    have k : c := by cases kind <;> exact ((h n).mp p.1).1
+    exact ⟨k,same k ▸ p⟩
+  · intro ⟨k,q⟩; exact (same k).symm ▸ q
+
+theorem choice_side {c : Prop} [Decidable c] {Q : Nat → Prop} (kind : Choice) (one : kind ≠ .only) (h : ∀ n, P n ↔ c ∧ Q n)
+    (next : Nat → Flow) : choice kind P next = if c then choice kind Q next else .fail .empty := by
   split
   · next k => rw [show P = Q from funext fun m => propext ((h m).trans ⟨And.right,fun q => ⟨k,q⟩⟩)]
-  · next k => exact choice_none (fun n x => k ((picks_apart h n).mp x).1) known
+  · next k => exact choice_none (fun n x => k ((picks_side kind h n).mp x).1) one
 
 namespace Line
 open Lean Meta
@@ -160,31 +161,35 @@ def line? (P : Lean.Expr) : MetaM (Option (Array Lean.Expr)) := do
     let h := mkAppN (mkConst ``line_le) #[x.A,x.B,y.B,y.A,l,r,n,x.proof,y.proof]
     return some #[x.A,x.B,y.B,y.A,← mkLambdaFVars #[n] (← mkExpectedTypeHint h (mkIff p form))]
 
-/-- `P n` as `c ∧ Q n` where `c` does not name the unknown, if a linear inequality remains in the end: `c`, `Q` and the
-proof for all numbers. -/
-partial def apart? (P : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
-  let some (c,Q,h) ← withLocalDeclD `n (mkConst ``Nat) fun n => do
-      let (``And,#[a,b]) := (P.beta #[n]).headBeta.getAppFnArgs | return none
-      let (c,q,h) ← if !n.occurs a then pure (a,b,← mkAppM ``Iff.refl #[mkAnd a b])
-        else if !n.occurs b then pure (b,a,mkApp2 (mkConst ``and_comm) a b) else return none
-      return some (c,← mkLambdaFVars #[n] q,← mkLambdaFVars #[n] h) | return none
-  unless (← line? Q).isSome || (← apart? Q).isSome do return none
-  return some (c,Q,h)
+/-- `c`, `Q` and the proof of `∀ n, P n ↔ c ∧ Q n`, where `c` does not speak about the unknown. -/
+def side? (P : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) :=
+  withLocalDeclD `n (mkConst ``Nat) fun n => do
+    let p := (P.beta #[n]).headBeta
+    let .app (.app (.const ``And _) a) b := p | return none
+    if !n.occurs a then return some (a,← mkLambdaFVars #[n] b,← mkLambdaFVars #[n] (mkApp (mkConst ``Iff.refl) p))
+    if !n.occurs b then return some (b,← mkLambdaFVars #[n] a,← mkLambdaFVars #[n] (mkApp2 (mkConst ``and_comm) a b))
+    return none
+
+/-- Whether an inequality is left without such conditions. -/
+partial def lined (P : Lean.Expr) : MetaM Bool := do
+  if (← line? P).isSome then return true
+  let some (_,Q,_) ← side? P | return false
+  lined Q
 
 /-- Rewrites with `rule`, the theorem about the least or the greatest solution. -/
-def solve (kind P : Lean.Expr) (least greatest apart : Name) (last : Lean.Expr) : SimpM Simp.Step := do
+def solve (kind P : Lean.Expr) (least greatest : Name) (last : Lean.Expr) : SimpM Simp.Step := do
   let some rule := if kind.isConstOf ``Choice.least then some least
     else if kind.isConstOf ``Choice.greatest then some greatest else none | return .continue
   let P ← instantiateMVars P
-  let proof ← if let some #[A,B,C,D,h] ← line? P then pure (mkAppN (mkConst rule) #[A,B,C,D,P,h,last])
-    else
-      let some (c,Q,h) ← apart? P | return .continue
-      let h ← mkExpectedTypeHint h (← withLocalDeclD `n (mkConst ``Nat) fun n => do
-        mkForallFVars #[n] (mkIff (mkApp P n) (mkAnd c (mkApp Q n))))
-      if apart == ``choice_apart then
-        let known ← mkDecideProof (← mkAppM ``Ne #[kind,mkConst ``Choice.only])
-        mkAppOptM apart #[P,kind,c,none,Q,h,last,known]
-      else mkAppOptM apart #[P,kind,c,Q,h,last]
+  let some #[A,B,C,D,h] ← line? P | do
+    let some (c,Q,h) ← side? P | return .continue
+    unless ← lined Q do return .continue
+    let proof ← if rule == ``min_line || rule == ``max_line then
+        mkAppOptM ``choice_side #[P,c,none,Q,kind,← mkDecideProof (← mkAppM ``Ne #[kind,mkConst ``Choice.only]),h,last]
+      else mkPropExt (mkAppN (mkConst ``picks_side) #[P,c,Q,kind,h,last])
+    let some (_,_,e) := (← instantiateMVars (← inferType proof)).eq? | return .continue
+    return .visit {expr := e, proof? := some proof}
+  let proof := mkAppN (mkConst rule) #[A,B,C,D,P,h,last]
   let type ← instantiateMVars (← inferType proof)
   if let some (_,_,e) := type.eq? then return .visit {expr := e, proof? := some proof}
   let some (_,e) := type.iff? | return .continue
@@ -194,12 +199,12 @@ end Line
 open Lean Meta in
 simproc_decl line_choice (choice _ _ _) := fun e => do
   let #[kind,P,next] := e.getAppArgs | return .continue
-  Line.solve kind P ``min_line ``max_line ``choice_apart next
+  Line.solve kind P ``min_line ``max_line next
 
 open Lean Meta in
 simproc_decl line_picks (Choice.Picks _ _ _) := fun e => do
   let #[kind,P,n] := e.getAppArgs | return .continue
-  Line.solve kind P ``picks_min_line ``picks_max_line ``picks_apart n
+  Line.solve kind P ``picks_min_line ``picks_max_line n
 
 example (x y b : Nat) (next : Nat → Flow) (hx : 0 < x) (hb : 0 < b) (h : 997 * b < 997 * y) :
     choice .least (fun n => b * (1000 * x + 997 * n) ≤ 997 * n * y) next =
@@ -207,11 +212,16 @@ example (x y b : Nat) (next : Nat → Flow) (hx : 0 < x) (hb : 0 < b) (h : 997 *
   have : b * (1000 * x) ≠ 0 := Nat.mul_ne_zero (by omega) (by omega)
   simp only [line_choice]
   simp_all [Nat.mul_comm b 997]
--- The difference of two times has a condition of its own.
-example (x since now : Nat) (next : Nat → Flow) (h : since ≤ now) (hx : x * (now - since) ≠ 0) :
-    choice .least (fun n => since ≤ now ∧ x * (now - since) ≤ n * 1000) next =
-      named (1 + (x * (now - since) - 1) / 1000) next := by
+
+-- the unknown of a share that rounds up, behind the difference of two results
+example (x a b : Nat) (next : Nat → Flow) (h : b ≤ a) (pos : 0 < x * (a - b)) (less : 0 < a) :
+    choice .least (fun n => b ≤ a ∧ x * (a - b) ≤ n * a) next = named (1 + (x * (a - b) - 1) / a) next := by
   simp only [line_choice]
-  simp_all [Nat.pos_of_ne_zero hx]
+  have : x * (a - b) ≠ 0 := by omega
+  simp_all
+example (x a b c : Nat) (next : Nat → Flow) (h : ¬ b ≤ a) :
+    choice .greatest (fun n => (n * c ≤ x * (a - b) ∧ b ≤ a) ∧ 1 ≤ x) next = .fail .empty := by
+  simp only [line_choice]
+  simp [h]
 end Spec
 end Hence.Core
