@@ -3000,6 +3000,19 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
         dropped := true
     return if dropped || !words.isEmpty then some new else none
 
+/-- The ends of a search over an interval are ordered, and the upper one has a bound. In its invariant this stands
+together with the question that the search answers and all numbers in it. As facts of their own the two are light. -/
+private def ends (g : MVarId) : MetaM MVarId := g.withContext do
+  let mut g := g
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    for (inv,order,within) in [(``Math.Octave.Inv,``Math.Octave.Inv.order,``Math.Octave.Inv.within),
+        (``Math.Halving.Inv,``Math.Halving.Inv.order,``Math.Halving.Inv.within)] do
+      if t.isAppOfArity inv 4 then
+        for rule in [order,within] do g := (← note g (← mkAppM rule #[d.toExpr]) `range).2
+  return g
+
 /-- When the loop of a solver starts, the bounds in its law come first, and what follows may use them. In a
 round the context has them already. -/
 private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
@@ -3037,7 +3050,7 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
   -- a bound without unknowns is decided
   let goal ← instantiateMVars (← g.getType)
   let_expr And law rank := goal | once g
-  let g ← if Core.Tactic.ofSolver law then boundsFirst g law rank else pure g
+  let g ← if Core.Tactic.ofSolver law then boundsFirst (← ends g) law rank else pure g
   let_expr And law rank := ← instantiateMVars (← g.getType) | once g
   if !rank.hasFVar then
     for g in ← g.applyConst ``And.intro do once g
