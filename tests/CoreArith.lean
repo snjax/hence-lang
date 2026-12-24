@@ -1092,4 +1092,14 @@ example (A D a b : Nat) (_ : 0 < D) (_ : ¬a = 0) :
 #guard_msgs (error, substring := true) in
 example (x y a : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < a) : a*x^2 + a*x*y ≤ a*x^2*y := by core_arith
 
+/-! ### Roots of powers in normal form -/
+
+example (r a b : Nat) (_ : r*(r*r) ≤ a) (_ : a < modulus) (_ : b < 10) (_ : r < modulus) : r + b < modulus := by core_arith
+example (r a b : Nat) (_ : r*(r*(r*(r*r))) ≤ a) (_ : a < modulus) (_ : b < 10) (_ : r < modulus) : r + b < modulus := by core_arith
+example (z y a : Nat) (_ : z^3 ≤ a) (_ : a < (y+1)^3) : z ≤ y := by core_arith
+example (r a b : Nat) (_ : 5*r^3 + a ≤ b) (_ : b < 1000) : r ≤ 5 := by core_arith
+/-- error: core_arith: the condition is false for r = 5 -/
+#guard_msgs (error, substring := true) in
+example (r a b : Nat) (_ : 5*r^3 + a ≤ b) (_ : b < 1000) : r ≤ 4 := by core_arith
+
 end Hence.Core.Tactic.Tests
