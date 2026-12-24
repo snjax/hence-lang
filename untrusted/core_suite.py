@@ -410,8 +410,13 @@ def swap(code, before, after):
 
 
 def whole(code, body):
-    """An image of the same length that only runs BODY."""
-    return body + INVALID * (len(code) - len(body))
+    """An image of the same length that only runs BODY. The jump destinations stay where they are, although nothing
+    jumps there. The hints name some of them, and without them the parser refuses the hints and no code is checked."""
+    out = bytearray(body + INVALID * (len(code) - len(body)))
+    for pc in instructions(code):
+        if code[pc] == JUMPDEST and pc >= len(body):
+            out[pc] = JUMPDEST
+    return bytes(out)
 
 
 def patch(code, entry, body):
@@ -853,9 +858,9 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         inputs = [row["inputs"] for row in json.loads((package / "abi.json").read_text()) if row["type"] == "constructor"]
         # A single string that lies inside of the bytes shows that there are enough of them.
         if any(inputs) and [row["type"] for row in inputs[0]] != ["string"]:
-            start = hints["creation"]["runtimeOffset"]
-            need(creation[:start].count(ENOUGH) == 1, "the constructor does not compare its size with the least one exactly once")
-            image("constructor takes any number of bytes", creation[:start].replace(ENOUGH, NEVER) + creation[start:],
+            head = hints["creation"]["runtimeOffset"]
+            need(creation[:head].count(ENOUGH) == 1, "the constructor does not compare its size with the least one exactly once")
+            image("constructor takes any number of bytes", creation[:head].replace(ENOUGH, NEVER) + creation[head:],
                   reasons={"condition"}, methods=["constructor"], old=creation)
         calling = [name for name, kinds in case["methods"].items() if "external-call" in kinds]
         if calling:
