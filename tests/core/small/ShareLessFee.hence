@@ -1,0 +1,8 @@
+// VERIFIED
+// Both sides have a number of two words and a factor. The code multiplies by the factors of the divisor.
+contract ShareLessFee {
+  external view paid(units: UInt, issued: UInt, held: UInt) {
+    let paid = max ? { paid * (issued + 1) * 100 <= units * (held + 1) * 98 }
+    return paid
+  }
+}
