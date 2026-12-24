@@ -41,12 +41,9 @@ How far this carries to a contract that nobody tried before:
 | Twelve common kinds, such as a vault, a loan, an auction and a multi-signature wallet | 3 | 12 |
 | Eight more common kinds, such as a lottery, a timelock and a bonding curve | 4 | 8 |
 | Four for shares, rewards and fees, where the engine had needed most repairs | 2 | 4 |
-| Eight harder kinds, such as a governor, a council, an order book and payments to many people | 2 | 5 |
+| Eight harder kinds, such as a governor, a council, an order book and payments to many people | 2 | 6 |
 
-All 32 were written [from the guide alone](tests/core/unseen/README.md), before the engine was run on them. After the first runs the failures were repaired in general, with small examples and not for these contracts. Four contracts of the first set also needed a few other lines, because the language refused the old ones. Three contracts of the last set are left:
-
-* **Two meet a limit of the beta** and are refused at once, with the line and the reason. In one a constructor creates a contract ([example](tests/core/unseen/causes/CreatedAtOnce.hence)). The other pays up to eight people in one method, which makes more than 1,024 cases ([example](tests/core/small/TooManyGuests.hence)).
-* **For one a proof is missing.** In the governor three methods stay open, for two reasons ([one](tests/core/unseen/causes/ChosenEntry.hence), [two](tests/core/unseen/causes/LaterEnd.hence)).
+All 32 were written [from the guide alone](tests/core/unseen/README.md), before the engine was run on them. After the first runs the failures were repaired in general, with small examples and not for these contracts. Four contracts of the first set also needed a few other lines, because the language refused the old ones. Two contracts of the last set are left. They meet a limit of the beta and are refused at once, with the line and the reason. In one a constructor creates a contract ([example](tests/core/unseen/causes/CreatedAtOnce.hence)). The other pays up to eight people in one method, which makes more than 1,024 cases ([example](tests/core/small/TooManyGuests.hence)).
 
 For your own contract the first runs are the better guide: 11 of 32. Their author also works on the engine, so you may meet more gaps than these runs did.
 
@@ -76,7 +73,7 @@ There was no independent audit.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
-* **Created contracts.** A constructor cannot create another contract ([example](tests/core/unseen/causes/CreatedAtOnce.hence)). A contract that another one creates cannot read the block time or call others in its constructor ([example](tests/core/small/MakerOfClocked.hence)).
+* **Created contracts.** A constructor cannot create another contract ([example](tests/core/unseen/causes/CreatedAtOnce.hence)). A method that works only once can. A contract that another one creates cannot read the block time or call others in its constructor ([example](tests/core/small/MakerOfClocked.hence)).
 * **Many cases in one method.** The engine proves each way through the branches of a method on its own, and each way in which entries that it changes can be the same. More than 1,024 cases are refused at once ([example](tests/core/small/TooManyGuests.hence)). Paying into the accounts of eight people makes 4,140, since any of them may be one person. Handle fewer people in one call, or let each of them claim. After the beta a rule for additions shall remove this limit: they raise the sum by the same amount whichever entries are the same, so eight additions need eight steps and not 4,140 cases.
 * **Entries under swapped keys.** A method that changes both `pair(a, b)` and `pair(b, a)` does not verify yet if `a` and `b` can be equal ([example](tests/core/small/Swapped.hence)). With `require a != b` it does.
 * **Roots after an open call.** After a call that leaves methods open with `during`, a method cannot search for a root with a loop or ask a library ([example](tests/core/small/RootAfter.hence)). Compute such a value before the call.
@@ -135,7 +132,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
 | Four more: two of four on the first run, all four after repairs | The same page, by the vault stream | 88ba5a00 and 5e17d070 |
-| The third set: two of eight on the first run, five after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and fb3b7e3d |
+| The third set: two of eight on the first run, six after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and adf62cac |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` | 8fb2c0cd |

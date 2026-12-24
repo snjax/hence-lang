@@ -54,7 +54,7 @@ contract Escrow {
 }
 ```
 
-The fields of an `entity` can share a line or have a line each. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. A contract can create only those that are declared before it or imported. `hence build` builds the package of each of them too and puts it into the folder `created` of the package. If you give one with `--callee`, that one is used and stays as it is, and it has to say the same as the contract in your source. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
+The fields of an `entity` can share a line or have a line each. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. Use a method that works only once instead, with a test such as `require treasury == zero`. A contract can create only those that are declared before it or imported. `hence build` builds the package of each of them too and puts it into the folder `created` of the package. If you give one with `--callee`, that one is used and stays as it is, and it has to say the same as the contract in your source. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
 
 `import "tokens/ERC20.hence"` at the top of a file adds the contracts and interfaces of another file. The path is relative to the file with the import. A contract that you create has to be valid too. An interface declared outside of the contracts can be used by all of them.
 
@@ -438,7 +438,7 @@ Reversed of ShareLedger: open
       issued 2 → 3, assets 1 → 2, Member.units[caller] 0 → 1
 ```
 
-After the first example the script tries no more proofs, so other methods can break the claim too. The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
+Here the report goes on with an example in `withdraw` and one in `redeem`. The search looks at every method and shows each example that it finds. If there is one, the longer proofs do not start, so a method that is not listed can break the claim too. The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
 
 `nondecreasing(assets / issued) except (spoil)` leaves out the changes made by the method `spoil`. The report always prints the exceptions with the claim. It also lists the assumptions about other contracts that the proof needed.
 

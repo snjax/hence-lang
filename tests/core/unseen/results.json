@@ -171,12 +171,7 @@
   "reason": "unsupported"
  },
  "third/Governor.hence": {
-  "result": "open",
-  "methods": [
-   "delegate(address)",
-   "unlock(uint256)",
-   "vote(uint256,bool)"
-  ]
+  "result": "verified"
  },
  "third/OrderBook.hence": {
   "result": "verified"

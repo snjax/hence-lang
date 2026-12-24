@@ -21,7 +21,7 @@ Rejected  source
 | `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
 | `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |
 
-`expected an expression` often means that `min ?` or `max ?` stands inside of a larger expression. It needs [a name of its own](core-language.md#unknown-values).
+`a search with ? cannot stand inside of an expression` means that `min ?` or `max ?` is a part of something larger, as in `1 + max ? { ... }`. It needs [a name of its own](core-language.md#unknown-values), and the expression then uses the name.
 
 ## A condition of the proof is open
 
