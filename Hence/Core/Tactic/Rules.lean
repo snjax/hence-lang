@@ -625,17 +625,6 @@ theorem sub_part_one {m k a : Nat} (word : 0 < m) (hb : 1 < k) (le : 1 ≤ a) :
 theorem sub_part_one_top {m k a : Nat} (word : 0 < m) (hb : 1 < k) (le : 1 ≤ a) (h : a/k < m) :
     (a/k + m - flag (a%k = 0))%m = (a-1)/k%m := by rw [borrow_one]; exact sub_part_small_top word hb le h
 
-/-! A test of two words for zero. The high word of a product is positive only if both factors are, so its
-half of the test says nothing new. As a choice it would hide that the product is positive. -/
-@[word_simp] theorem positive_or {k a : Nat} : (k < a ∨ ¬a = 0) = ¬a = 0 := by apply propext; omega
-@[word_simp] theorem or_positive {k a : Nat} : (¬a = 0 ∨ k < a) = ¬a = 0 := by apply propext; omega
-@[word_simp] theorem product_positive_or {k a b : Nat} : (k < a*b ∨ ¬a = 0 ∧ ¬b = 0) = (¬a = 0 ∧ ¬b = 0) := by
-  refine propext ⟨fun h => h.elim (fun h => ⟨?_,?_⟩) id,.inr⟩
-  · rintro rfl; rw [Nat.zero_mul] at h; exact Nat.not_lt_zero _ h
-  · rintro rfl; rw [Nat.mul_zero] at h; exact Nat.not_lt_zero _ h
-@[word_simp] theorem or_product_positive {k a b : Nat} : (¬a = 0 ∧ ¬b = 0 ∨ k < a*b) = (¬a = 0 ∧ ¬b = 0) := by
-  rw [or_comm]; exact product_positive_or
-
 /-! Long division of a double word: the high word is reduced first. -/
 @[word_simp] theorem rest (x d : Nat) : x - x/d*d = x%d := by rw [Nat.mod_def,Nat.mul_comm]
 @[word_simp] theorem rest' (x d : Nat) : x - d*(x/d) = x%d := (Nat.mod_def x d).symm
