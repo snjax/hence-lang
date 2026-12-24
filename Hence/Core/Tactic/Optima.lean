@@ -20,6 +20,11 @@ theorem min_past (h : IsMin P y) (lt : x < y) (p : P x) : False := Nat.not_le_of
 theorem max_some (p : P x) (top : ∀ z, P z → z ≤ b) : ∃ n, IsMax P n := isMax_exists.mpr ⟨⟨x,p⟩,b,top⟩
 theorem min_some (p : P x) : ∃ n, IsMin P n := isMin_exists.mpr ⟨x,p⟩
 
+theorem max_next {t : Prop} (h : IsMax P y) (p : ¬t → P (y+1)) : t :=
+  Classical.byContradiction fun no => Nat.not_succ_le_self y (h.2 _ (p no))
+theorem min_next {t : Prop} (h : IsMin P y) (p : ¬t → 0 < y ∧ P (y-1)) : t :=
+  Classical.byContradiction fun no => by have := h.2 _ (p no).2; have := (p no).1; omega
+
 /-- Proves `p`, or says that `attempt` cannot. -/
 private def prove? (attempt : MVarId → M Bool) (p : Expr) : M (Option Expr) := do
   let m ← mkFreshExprSyntheticOpaqueMVar p

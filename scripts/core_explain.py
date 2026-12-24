@@ -25,9 +25,9 @@ def place(row):
 
 
 def reasons(rows):
-    """The bound for the gas has a place of its own."""
+    """The bound for the gas has a place of its own, and so have the reasons that no history can produce."""
     for r in rows:
-        if r["kind"] != "gas":
+        if r["kind"] != "gas" and not r.get("backwards"):
             yield f"  {place(r)}: {r['condition']}" if r["line"] else f"  {r['condition']}"
 
 
@@ -42,9 +42,14 @@ def report(found, package):
         yield f"{m['signature']}  at most {gas}" + (", and what the contracts use that it calls or creates" if m["calls"] else "")
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
 
-    if any(r.get("undecided") for m in [found["constructor"], *found["methods"]] for r in m["reverts"]):
+    listed = [r for m in [found["constructor"], *found["methods"]] for r in m["reverts"]]
+    if any(r.get("undecided") and not r.get("backwards") for r in listed):
         yield from ["", "A reason with a line stays in the list unless a proof excludes it. For a `require` that a call can fail this is what "
                     "you expect. Nothing here shows that each of these reasons can really occur."]
+    if late := sum(bool(r.get("backwards")) for r in listed):
+        yield from ["", f"Not shown: {late} reason{'s' * (late > 1)} that need{'s' * (late == 1)} a block time before that of an earlier call. {', '.join(found['moments'])} "
+                    "only ever receive the time of a call, zero or the value of another such field, so this is proved. The code still checks these cases. "
+                    "--json shows them as \"backwards\"."]
 
     def item(title, *lines):
         yield from ["", title, *(f"  {x}" for x in lines)]
