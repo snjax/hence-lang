@@ -664,6 +664,11 @@
   "5 proved",
   "5 proved"
  ],
+ "tests/core/small/Stand.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved"
+ ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
   "6 proved"

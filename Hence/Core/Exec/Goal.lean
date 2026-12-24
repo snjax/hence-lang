@@ -45,11 +45,16 @@ def W.hashes : W → Bool
   | .bin _ a b => a.hashes || b.hashes
   | _ => false
 
+/-- A word above all addresses that is put together from a number and another word, such as the slot of a field. -/
+def W.tagged : W → Bool
+  | .bin .or (.lit b) _ | .bin .or _ (.lit b) | .bin .add (.lit b) _ | .bin .add _ (.lit b) => 2^160 ≤ b % modulus
+  | _ => false
+
 /-- Storage reads and slot comparisons inside a term. -/
 def W.parts : W → List W
   | .un _ a => a.parts
   | .bin .eq a b =>
-    (if a.hashes || b.hashes then [.bin .eq a b] else []) ++ a.parts ++ b.parts
+    (if a.hashes || b.hashes || a.tagged || b.tagged then [.bin .eq a b] else []) ++ a.parts ++ b.parts
   | .bin _ a b | .cons a b => a.parts ++ b.parts
   | .mulmod a b m | .ite a b m => a.parts ++ b.parts ++ m.parts
   | .fetch _ a => a.parts
@@ -101,6 +106,29 @@ def disjoined (path : List Fact) : List Fact := path.flatMap fun
   | .test w false => (w.zeros path 16).map fun v => .test v false
   | _ => []
 
+/-- The equations of a law. -/
+def Law.equations : Law → List (Num × Num)
+  | .rel .eq a b => [(a,b)]
+  | .and a b => a.equations ++ b.equations
+  | _ => []
+
+/-- The words between which a number is a choice. -/
+def Num.choices (args : List W) : Num → Option (List W)
+  | .arg i => args[i]?.map ([·])
+  | .lit k => if k < modulus then some [.lit k] else none
+  | .test _ _ _ x y => match x.choices args, y.choices args with
+    | some a, some b => some (a ++ b)
+    | _, _ => none
+  | _ => none
+
+/-- Where two branches of the code meet, a law says which words a name can stand for. -/
+def origins (path : List Fact) (i : Nat) : List (List W) := path.flatMap fun
+  | .law l args => l.equations.filterMap fun e => if e.1.choices args = some [.var i] then e.2.choices args else none
+  | _ => []
+
+/-- A bound that all these words keep. -/
+def topOf (path : List Fact) (ws : List W) : Nat := ws.foldr (fun w n => max (w.top path) n) 0
+
 /-- The bound that the type of a table gives for its entries, if a word can break it. -/
 def _root_.Hence.Core.Package.limit (P : Package) (t : String) : Option Nat :=
   ((P.spec.tables.find? (·.name = t)).bind (·.value.bound)).filter fun b => 0 < b ∧ b < modulus
@@ -115,7 +143,9 @@ def Leaf.sized (es : List Nat) : Nat → W → List Fact
   | n+1, w => w.sources.flatMap fun
     | .var i => match named l.state.path i with
       | some v => Leaf.sized es n v
-      | none => []
+      | none => (origins l.state.path i).flatMap fun ws =>
+        let m := topOf (ws.flatMap (Leaf.sized es n) ++ l.state.path) ws
+        if m+1 < modulus then [.test (.bin .lt (.var i) (.lit (m+1))) true] else []
     | .sel e k => if e ∈ es then
         match (spotOf P.layout (Leaf.sized es n k ++ l.state.path) l.state.asks k).bind (tableAt P) with
         | some (t,.whole) => match P.limit t with
@@ -314,6 +344,69 @@ theorem disjoined_holds {path : List Fact} (h : ∀ f ∈ path, f.holds σ) : �
     exact W.zeros_den h 16 w (h _ mem) v inside
   · cases m
 
+omit H in
+theorem Law.equations_hold {v : List Nat} {n : Nat} {l : Law} (h : l.holds v n) :
+    ∀ e ∈ l.equations, e.1.den v n = e.2.den v n := by
+  induction l with
+  | rel r a b =>
+    cases r with
+    | eq => intro e m; cases List.mem_singleton.mp m; exact h
+    | _ => nofun
+  | and a b iha ihb =>
+    intro e m
+    rcases List.mem_append.mp m with m | m
+    · exact iha h.1 e m
+    · exact ihb h.2 e m
+  | _ => nofun
+
+theorem Num.choices_den {args : List W} {x : Num} {ws : List W} (h : x.choices args = some ws) (n : Nat) :
+    ∃ w ∈ ws, x.den (args.map (W.den σ)) n = w.den σ := by
+  induction x generalizing ws with
+  | arg i =>
+    simp only [Num.choices,Option.map_eq_some_iff] at h
+    obtain ⟨w,at_,rfl⟩ := h
+    exact ⟨w,List.mem_singleton.mpr rfl,by simp [Num.den,at_]⟩
+  | lit k =>
+    simp only [Num.choices] at h
+    split at h
+    · next small => cases h; exact ⟨_,List.mem_singleton.mpr rfl,by rw [W.den,Nat.mod_eq_of_lt small]; rfl⟩
+    · cases h
+  | test r a b x y _ _ ihx ihy =>
+    simp only [Num.choices] at h
+    split at h
+    · next one two =>
+      cases h
+      rw [Num.den]
+      split
+      · obtain ⟨w,m,e⟩ := ihx one; exact ⟨w,List.mem_append_left _ m,e⟩
+      · obtain ⟨w,m,e⟩ := ihy two; exact ⟨w,List.mem_append_right _ m,e⟩
+    · cases h
+  | _ => cases h
+
+theorem origins_den {path : List Fact} (h : ∀ f ∈ path, f.holds σ) {i : Nat} {ws : List W} (m : ws ∈ origins path i) :
+    ∃ w ∈ ws, (W.var i).den σ = w.den σ := by
+  obtain ⟨f,mf,m⟩ := List.mem_flatMap.mp m
+  split at m
+  · next l args =>
+    obtain ⟨x,me,e⟩ := List.mem_filterMap.mp m
+    split at e
+    · next left =>
+      obtain ⟨v,mv,this⟩ := Num.choices_den (σ := σ) left 0
+      cases List.mem_singleton.mp mv
+      obtain ⟨w,mw,is⟩ := Num.choices_den (σ := σ) e 0
+      exact ⟨w,mw,by rw [← is,← this]; exact Law.equations_hold (h _ mf) _ me⟩
+    · cases e
+  · cases m
+
+theorem topOf_le (wf : σ.WF) {path : List Fact} (h : ∀ f ∈ path, f.holds σ) {ws : List W} {w : W} (m : w ∈ ws) :
+    w.den σ ≤ topOf path ws := by
+  induction ws with
+  | nil => cases m
+  | cons a as ih =>
+    rcases List.mem_cons.mp m with rfl | m
+    · exact Nat.le_trans (w.top_le wf h) (Nat.le_max_left _ _)
+    · exact Nat.le_trans (ih m) (Nat.le_max_right _ _)
+
 theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) (n : Nat) :
     ∀ w, ∀ f ∈ l.sized P es n w, f.holds σ := by
   induction n with
@@ -325,7 +418,19 @@ theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded
     split at m
     · split at m
       · exact ih _ f m
-      · cases m
+      · obtain ⟨ws,from_,m⟩ := List.mem_flatMap.mp m
+        dsimp only at m
+        split at m
+        · next small =>
+          cases List.mem_singleton.mp m
+          obtain ⟨w,mw,is⟩ := origins_den h.path from_
+          have below : ∀ f ∈ ws.flatMap (l.sized P es n), f.holds σ := fun f m =>
+            (List.mem_flatMap.mp m).elim fun v m => ih v f m.2
+          have le := topOf_le h.wf (holds_append below h.path) mw
+          change flag ((W.var _).den σ < _ % modulus) ≠ 0
+          rw [is,Nat.mod_eq_of_lt small]
+          unfold flag; rw [ite_eq_left (Nat.lt_succ_of_le le)]; decide
+        · cases m
     · next e k =>
       split at m
       · next at_ =>

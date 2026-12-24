@@ -54,8 +54,8 @@ def Bin.range : Bin → Range → Range → Range
   | .eq, a, b => a.same b
   | .slt, _, _ | .sgt, _, _ => .bit
   | .and, a, b => (0,min a.2 b.2)
-  | .or, a, b => (max a.1 b.1,2^(max a.2 b.2+1).log2.succ-1)
-  | .xor, a, b => (0,2^(max a.2 b.2+1).log2.succ-1)
+  | .or, a, b => (max a.1 b.1,2^(max a.2 b.2).log2.succ-1)
+  | .xor, a, b => (0,2^(max a.2 b.2).log2.succ-1)
   | .byte, _, _ => (0,255)
   | .shl, _, _ => .full
   | .shr, a, b => if a.1 = a.2 then (b.1>>>a.1,b.2>>>a.1) else (0,b.2)
@@ -120,8 +120,8 @@ theorem flag_congr {p q : Prop} [Decidable p] [Decidable q] (h : p ↔ q) : flag
 theorem Range.meet_has {a b : Range} {n : Nat} (ha : a.Has n) (hb : b.Has n) : (a.meet b).Has n :=
   ⟨Nat.max_le.mpr ⟨ha.1,hb.1⟩,Nat.le_min.mpr ⟨ha.2,hb.2⟩⟩
 
-private theorem lt_pow_log (x m : Nat) (h : x ≤ m) : x < 2^(m+1).log2.succ :=
-  Nat.lt_of_le_of_lt h (Nat.lt_trans (Nat.lt_succ_self m) Nat.lt_log2_self)
+private theorem lt_pow_log (x m : Nat) (h : x ≤ m) : x < 2^m.log2.succ :=
+  Nat.lt_of_le_of_lt h Nat.lt_log2_self
 
 theorem Bin.range_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y)
     (lx : x < modulus) (ly : y < modulus) : (op.range a b).Has (op.eval x y) := by
