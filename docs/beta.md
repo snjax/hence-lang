@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. In development seven of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, a share ledger with properties that are proved from its source, shops that ask other contracts for a price, mathematics in a library, a contract that is upgraded to a second version, and a flash loan that is repaid while the call to the borrower still runs. Each run also rejected every faulty package, at least 19 for each contract. This page says what changes for a user of alpha.3, and what you can do to need few changes. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. In development eight of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, one exchange of 3pool with its curve, a share ledger with properties that are proved from its source, shops that ask other contracts for a price, mathematics in a library, a contract that is upgraded to a second version, and a flash loan that is repaid while the call to the borrower still runs. Each run also rejected every faulty package, at least 19 for each contract. This page says what changes for a user of alpha.3, and what you can do to need few changes. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What changes for a user of alpha.3
 
@@ -19,7 +19,7 @@ Of the 150 older examples in this repository, Core reads 74 unchanged. [core_mig
 
 ## How general the engine is
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 23 December 2026 gave:
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 24 December 2026, at 7c5e8acd and d465e639, gave:
 
 | Specifications | Proved | Not proved |
 | --- | --- | --- |

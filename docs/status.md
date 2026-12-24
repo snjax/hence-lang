@@ -39,8 +39,8 @@ The beta replaces these profiles with [one engine](../design/Core.md). It is in 
 | Local state, events, typed errors | Auto | Passes, `limits` |
 | Balances by address | Auto, account book | Passes, `token` |
 | Relation between two arbitrary addresses | Indexed Auto, limited to 2^95 − 2 spenders. The account book has no limit but assumes separated keys | Passes, `token`. No limit and no assumption about keys, with a proved collision bound |
-| Least and greatest solutions, curves | Auto for the [documented forms](language.md#local-choices-and-curves). Stable for its curve family | Pending, `slice` |
-| Iterative formulas | Separate `solver`, `prepared` and `pipeline` profiles with a stated iteration limit | Pending, `slice`. The equation alone, without iterations in the source |
+| Least and greatest solutions, curves | Auto for the [documented forms](language.md#local-choices-and-curves). Stable for its curve family | Passes, `slice` |
+| Iterative formulas | Separate `solver`, `prepared` and `pipeline` profiles with a stated iteration limit | Passes, `slice`. The equation alone, without iterations in the source |
 | Calls to other contracts with rollback | Fixed contracts in Lean, linked projects | Passes, `external` |
 | 3pool | Specialized profile. Part of the mathematics is in Lean | Pending, `three-pool`. Entirely in `.hence` |
 | Uniswap V1 with its factory | Specialized profile | Pending, `uniswap-v1`. Entirely in `.hence` |

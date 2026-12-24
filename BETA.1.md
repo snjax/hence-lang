@@ -1,6 +1,6 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 23 December 2026. There is no beta release.** The owner decides whether and when this is published. The numbers come from the development branch and have to be measured again on the candidate.
+**Draft of 24 December 2026. There is no beta release.** The owner decides whether and when this is published. The numbers come from the development branch and have to be measured again on the candidate.
 
 The beta has one engine, called Core. You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
 
@@ -23,9 +23,12 @@ These contracts pass together with all their faulty variants, at least 19 for ea
 | [Limits](examples/auto/Limits.hence), [Token](examples/fixed/Token.hence) | Allowances for any number of spenders |
 | [PriceFeed](examples/core/external/PriceFeed.hence) and three shops | A called contract that is known [by its interface](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) or [by its certificate](examples/core/external/BoundShop.hence) |
 | [Pot](examples/core/Pot.hence) | Shared mathematics in the contract or in a library, with the same theorem |
+| [Exchange](examples/core/Exchange.hence) | One exchange of 3pool with two verified tokens. The curve is an equation in the source |
 | [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
 | [Lender](examples/core/Lender.hence), [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call |
 | [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
+
+The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its methods and the [factory](examples/core/uniswap/Factory.hence) that creates it verify too, as a pair: one theorem covers the factory and every market that it creates. Their complete test with all faulty variants is still open.
 
 How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
 
@@ -45,8 +48,8 @@ There was no independent audit.
 
 ## Limits
 
-* **Large protocols are not finished.** The LP token of 3pool and one 3pool exchange for three coins verify. The whole pool and the Uniswap V1 market do not yet.
-* **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It never leaves out one that can occur.
+* **Large protocols are not finished.** 3pool as a whole does not verify yet. Its LP token and one exchange of three coins do.
+* **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. Such reasons are marked as undecided. It never leaves out one that can occur.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded.
@@ -70,7 +73,7 @@ Measured with all packages verified, against the cheapest result of solc, Solar 
 
 Core loses the calls of Allocation because it stores a field that the invariant determines. Most of its loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
 
-The market of Uniswap V1 and 3pool are not in this table, because they are not verified. Their packages cost clearly more than the references so far.
+The market of Uniswap V1 and 3pool are not in this table yet. Packages of earlier versions cost clearly more than the references. **Open:** the numbers for the final packages.
 
 ## Changes since alpha.3
 
@@ -104,3 +107,19 @@ hence prove examples/core/properties/ShareLedger.hence
 The first build compiles the engine, which takes several minutes. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
 
 To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers.
+
+## Where the numbers come from
+
+**For the draft only, to be removed before publication.** Every number has to be measured again on the candidate.
+
+| Number | Run | Commit |
+| --- | --- | --- |
+| Faulty variants of limits, token, external, property, reentrancy, upgrade and libraries | `untrusted/core_suite.py --milestone ID` for each | SEVEN |
+| 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | 7c5e8acd and d465e639 |
+| Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
+| 74 of 150 older examples are valid for Core | `hence explain` on each | eebc87b5 |
+| Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
+| Faulty variants of the exchange of 3pool | **Open**, the run has no name yet | |
+| The Uniswap market and its factory | **Open**, the run has no name yet. The complete test is missing | |
+| 3pool as a whole | **Open**, no proof yet | |
+| Gas of the market and of 3pool | **Open**, no final packages yet | |

@@ -49,7 +49,8 @@ import core
 from backend.core.evm import NAMES, OPS, disassemble, keccak
 
 WORD = 2**256
-ME, PEOPLE = 0xC0DE, (0xA11CE, 0xB0B)
+# The examples of Lean put the contract at this address too.
+ME, PEOPLE = 0xC0DE00000000000000000001, (0xA11CE, 0xB0B)
 PARTNERS = {0x57000001: "word", 0x57000002: "word", 0x57000003: "fails", 0x57000004: "silent", 0x57000005: "back", 0x57000006: "insists"}
 # What the called contracts do: all the same if there is a kind and otherwise as the table says, the word
 # that they answer with, and the input of the call back. It pays the ether that they got and `more`.
@@ -77,8 +78,11 @@ class Fault(Exception):
 def execute(code, storage, data, caller, value, *rest, **where):
     """The outcome of one call: status, answer, events and storage. Gas is not counted. The calls to
     others are events too, together with what a call back has seen."""
-    storage, events = dict(storage), []
-    status, out = enter(code, (storage, {}, events), data, caller, value, *rest, **where)
+    storage, transient, events = dict(storage), {}, []
+    status, out = enter(code, (storage, transient, events), data, caller, value, *rest, **where)
+    if left := {k: v for k, v in transient.items() if v}:
+        # The next call of the same transaction would find this, for example a lock that is still closed.
+        events.append(("left", left))
     return status, out, *((events, storage) if status == "returned" else ([], None))
 
 
