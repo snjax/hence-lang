@@ -345,7 +345,7 @@ def specialize(engine, source, folder, create, *, gas=False, trace=None, request
             flags.extend(["--requests", requests.absolute()])
         if cover:
             flags.append("--cover")
-        output = run("scripts/hence.py", "build" if create else "verify", SOURCE,
+        output = run("scripts/hence_alpha.py", "build" if create else "verify", SOURCE,
                      folder.absolute(), "--engine", engine, *flags)
         report = json.loads(output.splitlines()[-1])
         if cover:

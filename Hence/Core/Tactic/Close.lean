@@ -657,7 +657,7 @@ mutual
 /-- Closes the goal, or returns the first part that stays open. -/
 partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
   let t ← instantiateMVars (← g.getType)
-  let r ← normalize t
+  let r ← Verify.stage "goal" <| normalize t
   let g ← applySimpResultToTarget g t r
   let t := r.expr
   match t with
@@ -813,7 +813,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     g.assign (← mkEqMPR h g')
     -- The normal form of the goal could undo this, and then it would never end.
     return ← close g'.mvarId! t' splits
-  if let some r ← expanded t then g.assign r; return none
+  if let some r ← Verify.stageOf (do return m!"expand {← Verify.brief t}") <| expanded t then g.assign r; return none
   -- `x % m = x` says no more and no less than `x < m`, and a bound has the whole search
   if let some (a,b) := eq? t then
     for (a,b,rule) in [(a,b,``whole_rest),(b,a,``whole_rest')] do
@@ -823,7 +823,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       g.assign (mkAppN (mkConst rule) #[x,m,b,same,small])
       return ← solve small.mvarId! splits
   if let some r ← byFactor t then g.assign r; return none
-  if ← falsified t then return some ⟨g,falsifiedReason⟩
+  if ← Verify.stage "falsify" <| falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
     if let some (k,x,y) ← commonFactor? a b then
       if let some h ← proveLe x y then
@@ -832,7 +832,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if let some p ← shares? a b then g.assign p; return none
     if let some p ← termwise? a b then g.assign p; return none
     if let some p ← termwiseBy? a b then g.assign p; return none
-  if ← quickly (contradictionOf g 0) then return none
+  if ← Verify.stage "linear" <| quickly (contradictionOf g 0) then return none
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
   if splits > 0 || 0 < (← get).decisions then
@@ -888,7 +888,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       order a b p
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
-    if ← quickly (contradictionOf g level focus) then return none
+    if ← Verify.stageOf (pure m!"products {level}, {focus}") <| quickly (contradictionOf g level focus) then return none
   return some ⟨g,"no rule applies"⟩
 end
 

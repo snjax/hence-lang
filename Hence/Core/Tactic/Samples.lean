@@ -36,21 +36,31 @@ def Problem.values (p : Problem) (ρ : Env) : ExprMap Nat :=
 solvers are the solutions if such values are found soon, and otherwise numbers above them. -/
 def samples (p : Problem) : MetaM (Problem × Array Env) := do
   if p.loose || p.atoms.size ≥ frame || p.order.size < p.atoms.size then return (p,#[])
-  let known ← Undecided.known
+  let store ← Undecided.store
+  let known ← store.get
   let above := p.released
+  let facts := p.facts.map (·.1)
+  if let some (_,_,up,out) := known.searches.find? fun (atoms,fs,_) => atoms == p.atoms && fs == facts then
+    return (if up then above else p,out)
+  let done (up : Bool) (new out : Array Env) : MetaM (Problem × Array Env) := do
+    let q := if up then above else p
+    store.modify fun s => {s with
+      samples := (new.map q.values ++ s.samples).extract 0 48
+      searches := s.searches.push (p.atoms,facts,up,out)}
+    return (q,out)
   let old := p.recall known.samples
   if old.size ≥ 6 then return (p,old)
   let oldAbove := if p.bounded.isEmpty || !old.isEmpty then #[] else above.recall known.samples
   if oldAbove.size ≥ 6 then return (above,oldAbove)
-  let runs := if p.bounded.isEmpty || !old.isEmpty then [(p,old,0,200)]
-    else if !oldAbove.isEmpty then [(above,oldAbove,0,200)]
-    else [(p,old,0,20),(above,oldAbove,0,200),(p,old,20,180)]
-  for (q,old,start,count) in runs do
+  let runs := if p.bounded.isEmpty || !old.isEmpty then [(false,old,0,200)]
+    else if !oldAbove.isEmpty then [(true,oldAbove,0,200)]
+    else [(false,old,0,20),(true,oldAbove,0,200),(false,old,20,180)]
+  for (up,old,start,count) in runs do
+    let q := if up then above else p
     let new := (q.raised (q.models 6 count start)).filter (!old.contains ·)
     unless old.isEmpty && new.isEmpty do
-      Undecided.replace {known with samples := (new.map q.values ++ known.samples).extract 0 48}
-      return (q,old ++ new)
-  return (p,#[])
+      return ← done up new (old ++ new)
+  done false #[] #[]
 
 /-- Why there are no values for these facts: a fact that cannot be evaluated, or the unknowns at which most
 runs end, each with the conditions that the last value did not satisfy. -/

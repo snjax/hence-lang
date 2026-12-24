@@ -8,7 +8,7 @@ Alpha.3 lets you check a property of the protocol before compiling it, then appl
 | Does this implementation follow those rules? | `hence verify` with the approved source and the package | The verifier checks a statement about these creation and runtime bytes under the selected profile's assumptions. |
 | Does the property apply to these bytes? | `hence prove` with the same property and `--package` | For supported properties, the verifier checks the implementation again and connects its execution to the property. |
 
-For example, the invariant in [Token](../examples/fixed/Token.hence) equates the sum of balances to the supply. A mint could increase both equally. [Proving that supply stays constant](cli.md#check-an-indexed-token) rules out that change. It still leaves open who may spend a balance.
+For example, the invariant in [Token](../examples/fixed/Token.hence) equates the sum of balances to the supply. A mint could increase both equally. [Proving that supply stays constant](../scripts/hence.md) rules out that change. It still leaves open who may spend a balance.
 
 For [Stable](no-arbitrage.md#check-actual-exchange-receipts), the round-trip theorem bounds aggregate token flows across a sequence of swaps. Applying it to a package requires the linked deployment, caller, gas and storage conditions. It does not exclude one trader profiting at another's expense.
 

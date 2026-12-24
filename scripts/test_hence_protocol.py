@@ -23,7 +23,7 @@ def main():
         cwd = Path(tmp)
 
         def hence(*args, reject=None):
-            result = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", *args],
+            result = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence_alpha.py", *args],
                                     cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if reject:
                 assert result.returncode and reject in result.stdout, result.stdout

@@ -8,8 +8,8 @@ After [installing Hence](index.md#install-hence) and copying the examples, run t
 
 ```sh
 src=examples/static/Limits.hence
-hence build "$src" .work/Limits --qualify
-hence verify "$src" .work/Limits --qualify
+hence build "$src" .work/Limits --qualify --engine alpha
+hence verify "$src" .work/Limits --qualify --engine alpha
 ```
 
 [Limits](../examples/static/Limits.hence) caps reservations at 10,000. The compiler must implement the cap, including rejection when a request exceeds the available balance. Read the [conformance record](conformance.md#reading-an-auto-conformance-record) for the creation and runtime hashes, gas conditions and evidence that each method can succeed. Supply the source you reviewed independently of the package.
@@ -18,9 +18,9 @@ hence verify "$src" .work/Limits --qualify
 
 | Choose | Use it for | Check before relying on the result |
 |---|---|---|
-| [Auto](cli.md#inspect-and-build) | Local state, address balances, arithmetic, events and typed errors | `--qualify` adds gas bounds and one successful path per method. The history theorem covers direct calls after successful installation. |
+| [Auto](../scripts/hence.md) | Local state, address balances, arithmetic, events and typed errors | `--qualify` adds gas bounds and one successful path per method. The history theorem covers direct calls after successful installation. |
 | [Account book](fixed.md#building-the-token-from-a-specification) | The default build of `Token.hence` | Conservation of supply and correct use of allowances are separate claims. Full allowance histories require coverage and separation of the accessed keys. |
-| [Indexed Auto](cli.md#check-an-indexed-token) | The same token with a collision-free allowance layout | Each new spender receiving a positive grant takes a permanent ID. Exhaustion can reject a new grant. |
+| [Indexed Auto](../scripts/hence.md) | The same token with a collision-free allowance layout | Each new spender receiving a positive grant takes a permanent ID. Exhaustion can reject a new grant. |
 | [Fixed](fixed.md#external-calls-and-trust) and [linked projects](network.md) | Lean contracts, external reads and payments | Check the installed peers, entry policy and state assumptions. A successful ABI response alone cannot establish payment. |
 | [Pool](../examples/pools/projects/Guide.md) | Single-file V1, Liquidity and Stable projects | The compiler supports specific formulas and deployment shapes. The [Stable property](no-arbitrage.md) bounds aggregate committed swaps. |
 
@@ -49,7 +49,7 @@ The beta replaces these profiles with [one engine](../design/Core.md). It is in 
 | Flash loans and other permitted reentry | Fixed contracts in Lean | Passes, `reentrancy` |
 | Separate libraries | Separate profiles and commands | Passes, `libraries` |
 | Upgrades | Separate profiles and commands | Passes, `upgrade`. At most two versions |
-| Properties of the model, applied to a package | `hence prove` for the [documented properties](cli.md#prove-a-property) | Passes, `property` |
+| Properties of the model, applied to a package | `hence prove` for the [documented properties](../scripts/hence.md) | Passes, `property` |
 
 See [Moving to the beta](beta.md) before you rely on an alpha package for longer than a trial.
 

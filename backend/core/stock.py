@@ -853,7 +853,7 @@ class Stock:
             place = table, p.line
             if place not in self.large:
                 self.large.append(place)
-            self.note(p, f"the new value of {table} must be proved to fit a word")
+            self.note(p, f"the new value of {table} has to fit one word of the storage")
             if self.probe:
                 log = Node("log", (), (self.large.index(place),), {"event": excess.EVENT}, line=p.line)
                 p.out.append(Node("if", (), (p.truth(compare("le", new, lit(MAX))),), line=p.line,
@@ -1339,6 +1339,7 @@ def lower(spec, gone=None):
             table, line = probe.large[found[0]]
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
     program.others = tuple(partial(lower, source, gone | {t: sums}) for t, *sums in computed.candidates(spec, gone))
+    program.notes = s.notes
     return program, s.notes
 
 

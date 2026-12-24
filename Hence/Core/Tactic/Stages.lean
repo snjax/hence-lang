@@ -108,7 +108,8 @@ end Refute
 /-- Looks for values that satisfy the facts, or as many of them as it can. -/
 def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   if p.loose || p.atoms.size ≥ Refute.frame || p.order.size < p.atoms.size then return
-  let known ← Undecided.known
+  let store ← Undecided.store
+  let known ← store.get
   -- after a long search without result only the values that it has found are of use
   let (q,models) ← if known.barren then pure (p,p.recall known.samples) else Refute.samples p
   modify ({· with problem := some q, models})
@@ -133,7 +134,7 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
     for (n,_) in bad do Verify.say m!"      no values with {← Verify.brief (facts[n]?.getD (mkConst ``True))}"
   if models.isEmpty then return
   unless known.barren do
-    Undecided.replace {known with barren := !left.isEmpty, samples := (models.map q.values ++ known.samples).extract 0 48}
+    store.modify fun s => {s with barren := !left.isEmpty, samples := (models.map q.values ++ s.samples).extract 0 48}
   let coming := (left.foldl (fun ns n => if ns.contains n then ns else ns.push n) #[]).filterMap fun n =>
     facts[n]?.map fun e => (e,p.placed.filterMap fun (m,_,c) => if m = n then some c else none)
   modify ({· with problem := some q, models, coming})

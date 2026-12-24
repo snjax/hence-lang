@@ -370,6 +370,7 @@ def place : P Term := do postfix' (← atom depth) depth
 def type' : P Type' := do
   let name ← plain
   let size ← if ← accept "[" then
+      if ← sees "]" then error s!"a list has a fixed length, such as {name}[3]"
       let n ← plain
       expect "]"
       pure (some n)

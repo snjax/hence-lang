@@ -274,6 +274,15 @@ example (s e now start stop : Nat) (b : s < 10^6) (c : e < 10^6) (h : now < stop
 example (s e now start stop : Nat) (a : 0 < e) (b : s < 10^6) (h : now < stop) (p : start ≤ now) (l : e < s) :
   0 < s - (s-e)*(now-start)/(stop-start) := by core_arith
 
+/-! A product is not zero because one of its words is not. The first case adds that the second one does not hold. -/
+
+example (s c : Nat) (hs : s < modulus) (t : (¬s = 0 ∧ ¬c = 0) ∧ s*c < modulus ∨ modulus ≤ s*c) : 1 ≤ s*c := by core_arith
+-- three words, as the code tests them
+example (s a b i w : Nat) (hs : s < modulus)
+  (e : w = (((flag (¬s*(a*b+i)%modulus = 0) &&& flag (s*(a*b+i)/modulus%modulus = 0)) |||
+    flag (¬s*(a*b+i)/modulus%modulus = 0)) &&& flag (s*(a*b+i)/modulus/modulus = 0)))
+  (t : ¬(s*(a*b+i)/modulus/modulus = 0 ∧ w = 0)) : 1 ≤ s*(a*b+i) := by core_arith
+
 /-! Exact division by a constant, which multiplies by the inverse of its odd part. -/
 
 -- The quotient needs two words, and this is the lower one. The code has reduced the high word before, and the two
@@ -627,7 +636,7 @@ elab "recalled" n:num : tactic => withMainContext do
       if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
     Refute.setup facts (mkConst ``False)
   let p ← setup
-  let found := (p.recall (← Undecided.known).samples).size
+  let found := (p.recall (← (← Undecided.store).get).samples).size
   unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
   discard <| Refute.samples p
 

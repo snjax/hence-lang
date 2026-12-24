@@ -8,13 +8,13 @@ LEAN_NUM_THREADS=2 python3 bench/shares/measure.py --check --verify --expected-c
 ```
 
 The runner builds [Shares](../../examples/fixed/Shares.lean) twice with
-`scripts/hence.py build SOURCE DIR --engine accounts`. Use trusted local
+`scripts/hence_alpha.py build SOURCE DIR --engine accounts`. Use trusted local
 Lean sources only. Both builds include deployment and conservation
 (the `--deploy --conserve` policy of `scripts/fixed_accounts.py` is
 automatic in this profile). The runner checks for `Accounts.Conserved`
 in the requested statement and `Accounts.Funded` in each certificate.
 Both builds replay in the Lean kernel. The optional `--verify` also
-rechecks both packages with `scripts/hence.py verify SOURCE DIR --engine accounts`
+rechecks both packages with `scripts/hence_alpha.py verify SOURCE DIR --engine accounts`
 without providing dispatch hints.
 
 The main comparison uses `--expected-calls 100`, the runner default.

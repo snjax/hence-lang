@@ -355,6 +355,9 @@
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],
+ "tests/core/small/DebtOverTime.hence": [
+  "5 proved"
+ ],
  "tests/core/small/Desk.hence": [
   "14 proved",
   "0 proved"
