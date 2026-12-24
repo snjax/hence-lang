@@ -202,4 +202,12 @@ def decide (statement : Expr) : MetaM (Answer × Option Expr) := do
   | .refuted => return (if whole then .refuted else .unknown,none)
   | .unknown => return (.unknown,none)
 
+/-- Only the answer, to find out whether a proof is worth its effort. It declares nothing. -/
+def answer (statement : Expr) : MetaM Answer := do
+  if statement.hasFVar || statement.hasMVar || statement.hasLooseBVars || statement.hasLevelParam then return .unknown
+  let some (text,whole) ← (query statement).run | return .unknown
+  match ← send text with
+  | .refuted => return if whole then .refuted else .unknown
+  | a => return a
+
 end Hence.Core.Tactic.Solver
