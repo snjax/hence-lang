@@ -1018,6 +1018,11 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/unseen/forms/FeeOwner.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/unseen/forms/FeeRole.hence": [
   "13 proved",
   "14 proved"

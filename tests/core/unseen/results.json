@@ -92,9 +92,6 @@
  "causes/DivideTwice.hence": {
   "result": "verified"
  },
- "causes/FeeOfShare.hence": {
-  "result": "open"
- },
  "causes/FeeThenChoice.hence": {
   "result": "open",
   "methods": [
@@ -208,6 +205,9 @@
   "result": "verified"
  },
  "forms/FeeFront.hence": {
+  "result": "verified"
+ },
+ "forms/FeeOwner.hence": {
   "result": "verified"
  },
  "forms/FeeRole.hence": {
