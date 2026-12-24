@@ -1354,6 +1354,7 @@ elab "refuted_early" : tactic => withMainContext do
   if (← refuted? (← getMainGoal)).isNone then throwError "not refuted"
   admitGoal (← getMainGoal)
 
+set_option warningAsError false in
 /-- warning: declaration uses `sorry` -/
 #guard_msgs in
 example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : x*x ≤ m+x := by refuted_early
@@ -1365,6 +1366,7 @@ example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/
 #guard_msgs in
 example (a b : Nat) (_ : b < a) (_ : ¬a-b = 1) : Math.clog (a-(a+b)/2) < Math.clog (a-b) := by refuted_early
 -- The rank of Newton's method: the greatest solution, and the number of rounds.
+set_option warningAsError false in
 /-- warning: declaration uses `sorry` -/
 #guard_msgs in
 example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).root x*({p := [0,0,1], c := a} : Convex).root x < a := by
@@ -1373,6 +1375,7 @@ example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).
 #guard_msgs in
 example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).root x*({p := [0,0,1], c := a} : Convex).root x ≤ a := by
   refuted_early
+set_option warningAsError false in
 /-- warning: declaration uses `sorry` -/
 #guard_msgs in
 example (x : Nat) : steps (shrink 2 2 (2^64) 1) x ≤ 5 := by refuted_early
