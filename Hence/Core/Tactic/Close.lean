@@ -544,7 +544,7 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
     let p ← inferType f
     let defs := (← get).defs
     unless (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e) p).isEmpty do
-      let r ← g.withContext <| withoutFact f <| normalize p
+      let r ← g.withContext <| Verify.stageOf (return m!"settle {← Verify.brief p}") <| withoutFact f <| normalize p
       if r.expr != p then
         changed := true
         modify fun s => {s with facts := s.facts.filter (· != f)}
