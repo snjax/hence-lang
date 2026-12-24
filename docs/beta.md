@@ -16,7 +16,7 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 
 The results and numbers on this page are from the second candidate, `e6b08aa1d`. The third one repairs the engine. **They are not repeated on it yet.**
 
-**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 35 minutes on 24 threads.
+**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 35 minutes on a machine with 32 threads.
 
 ## How general the engine is
 
