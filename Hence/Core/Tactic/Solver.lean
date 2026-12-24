@@ -140,7 +140,7 @@ private structure Session where
   idle : List Server := []
   /-- Starting the solver has failed: it is not installed. -/
   absent : Bool := false
-  known : Std.HashMap String Answer := {}
+  known : Ordered.Map String Answer := {}
   /-- Statements that the solver has proved in this run, by the name of their axiom. -/
   proved : NameMap Expr := {}
   deriving Inhabited
