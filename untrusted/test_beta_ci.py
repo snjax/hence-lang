@@ -243,7 +243,7 @@ class Evidence(unittest.TestCase):
                   "tests/core/spec/test_properties.py", "scripts/test_core_native.py", "scripts/test_core_trust.py", "scripts/test_core_text.py",
                   "scripts/test_core_joins.py", "scripts/test_core_kept.py", "scripts/test_core_shared.py", "scripts/test_core_keys.py", "scripts/test_core_short.py", "scripts/test_core_strings.py",
                   "scripts/test_core_callees.py", "scripts/test_core_placement.py", "scripts/test_core_open.py", "scripts/test_core_balance.py", "scripts/test_core_division.py", "scripts/test_core_names.py",
-                  "untrusted/core_mutants.py", "scripts/test_core_mutants.py", "scripts/test_core_examples.py")
+                  "untrusted/core_mutants.py", "scripts/test_core_mutants.py", "scripts/test_core_counts.py", "scripts/test_core_examples.py")
         found = 0
         for name, commands in beta_ci.SUITES.items():
             for i, command in enumerate(commands):

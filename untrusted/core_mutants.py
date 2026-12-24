@@ -48,6 +48,9 @@ nothing or call back once. Contracts that SOURCE creates or calls as certified
 run their own code. Name the source of each with --callee. A rejected mutant that no call tells from the
 original is no error: it may cost more gas, or the calls miss it. A check that takes too long has no answer: a changed
 loop of a constructor may never end, and the checker follows it round by round.
+Without --only the exit code is 1 as well if the run says too little: more than a quarter of the mutants have no answer,
+one was rejected before the checker came to its code, or of ten and more fewer than two fifths were proved or rejected
+for what the changed code does. The last line counts the reasons.
 The first line says how many calls of each method succeeded, so it shows what they miss.
 """
 import argparse
@@ -763,11 +766,25 @@ def restricted(method, effort=None, paths=(), clock=None):
     return check
 
 
+def little(mutants, counts, reasons):
+    """Why the run says too little about the checker. It names an open condition, a price or a place in the storage only if it
+    followed the changed code. Most of the other mutants jump or reach into the stack where the engine cannot follow."""
+    if not mutants:
+        return ["no instruction was changed"]
+    judged = sum(reasons[k] for k in ("condition", "gas", "layout")) + sum(counts[k] for k in ("equal", "HOLE"))
+    before = sorted(reasons.keys() - {"condition", "gas", "layout", "hints", "unsupported"})
+    return [text for text, bad in (
+        (f"no answer for {counts['no answer']} of {mutants} mutants", 4 * counts["no answer"] > mutants),
+        (f"mutants were rejected before the checker came to their code: {', '.join(before)}", before),
+        (f"only {judged} of {mutants} mutants were judged by what they do", mutants >= 10 and 5 * judged < 2 * mutants)) if bad]
+
+
 def told(exc):
-    """The first open condition of a rejection."""
+    """The first open condition of a rejection. If the code of a library is wrong, the reason is what is open there."""
     first = exc.open[0]
+    reason = first.get("reason", exc.reason) if exc.reason == "callee" else exc.reason
     false = any(x.startswith("the condition is false for ") for x in first.get("assumptions", ()))
-    return f"{exc.reason}{', false for some numbers' if false else ''}, {first['method']}, {first.get('path')}"
+    return f"{reason}{', false for some numbers' if false else ''}, {first['method']}, {first.get('path')}"
 
 
 def main():
@@ -814,7 +831,7 @@ def run():
     # A rejection that a missing solver may have caused says nothing about the mutant.
     core.core_solvers.find()
     core.tactics("compiled", "core_mutants")
-    rng, counts, holes, original = random.Random(args.seed), Counter(), 0, {}
+    rng, counts, reasons, holes, original = random.Random(args.seed), Counter(), Counter(), 0, {}
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:
         package = Path(tmp) / "package"
         linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
@@ -921,6 +938,8 @@ def run():
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"
                 counts[result] += 1
+                if verdict == "rejected":
+                    reasons[why.split(",")[0]] += 1
                 holes += result in ("HOLE", "LOOK")
                 print(f"{pc:5} {old:>14} -> {new:14} {result:26} {why[:110]}", flush=True)
                 if result in ("HOLE", "LOOK"):
@@ -937,9 +956,12 @@ def run():
                             raise
                         original["original"] = "open too, " + (told(exc) if isinstance(exc, core.Rejected) else str(exc))
                     print(f"      the original: {original['original']}, after {monotonic() - start:.0f} s", flush=True)
-    print(json.dumps({"source": args.source.name, "mutants": len(taken) if args.supported else len(chosen), **counts, **original}
-                     | ({"skipped": skipped} if args.supported else {})))
-    return 1 if holes or counts["crashed"] else 0
+    faults = [] if args.only else little(len(chosen), counts, reasons)
+    for line in faults:
+        print(line)
+    print(json.dumps({"source": args.source.name, "mutants": len(taken) if args.supported else len(chosen), **counts, **original,
+                      "reasons": reasons} | ({"skipped": skipped} if args.supported else {})))
+    return 1 if holes or counts["crashed"] or faults else 0
 
 
 if __name__ == "__main__":

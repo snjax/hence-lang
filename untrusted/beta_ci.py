@@ -90,6 +90,8 @@ SUITES = {
         (*PY, "tests/core/order/test_order.py"),
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_mutants.py"),
+        # The programs that count, each with a planted loss that it has to notice.
+        (*PY, "scripts/test_core_counts.py"),
         (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
         (*PY, "untrusted/core_mutants.py", "tests/core/small/Season.hence", "--joins"),
         (*PY, "untrusted/core_mutants.py", "tests/core/callees/Desk.hence", "--callee", "tests/core/callees/Rates.hence"),
@@ -175,6 +177,8 @@ SUITES = {
         (*PY, "scripts/test_core_meaning.py"),
         (*PY, "scripts/test_core_pool.py"),
         (*PY, "scripts/test_core_runs.py"),
+        # A method that needs more gas than before is still proved, so only the stored numbers show it.
+        (*PY, "scripts/core_prices.py"),
         (*PY, "scripts/test_core_upgrade.py"),
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
