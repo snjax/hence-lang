@@ -1,0 +1,32 @@
+// VERIFIED
+// The key is a stored address, which has 20 bytes in the preimage because of its type. The code does not test it.
+contract Leader {
+  interface Guest { ring() }
+  endpoint Visitor using Guest
+  entity Bidder(owner: address) {
+    refund: uint256
+    heir: address
+  }
+  state leader: address
+  state best: UInt
+
+  external bid(n: UInt) {
+    require n > best
+    Bidder(leader).refund += best
+    leader = caller
+    best = n
+  }
+
+  external name(heir: address) { Bidder(caller).heir = heir }
+
+  // A key that is found in a record, whose key is read as well.
+  external inherit() {
+    Bidder(Bidder(leader).heir).refund += 1
+  }
+
+  // While the guest is called there can be a new leader, so the key is read afterwards.
+  external visit(visitor: Visitor) {
+    call visitor.ring() during (bid)
+    Bidder(leader).refund += 1
+  }
+}

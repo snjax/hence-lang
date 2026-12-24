@@ -70,25 +70,26 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
     else:
         creation, runtime, hints = core.read(package)
         # Everything stands in one file, the certificate first.
-        about = core.certificate(core.Part("", (package / "source.hence").read_text(), creation, runtime, hints), [], limit, False, clock)
+        part = core.Part("", (package / "source.hence").read_text(), creation, runtime, hints, library=core.asked(package, package.name, hints))
+        about = core.certificate(part, [], limit, False, clock)
         text = f"import {CARRY}\n{about}\n{text}core_carried carried : Certificate.verified proved\n"
     with TemporaryDirectory(prefix="hence-property-") as tmp:
         file = Path(tmp) / "Properties.lean"
         file.write_text(text)
         out, err, code = core.lean("--json", file)
-    reports, done, failures, found, verified, carried = [], False, [], [], None, False
+    reports, done, failures, found, verified, carried, trust = [], False, [], [], None, False, {}
     for line in out.splitlines():
         message = json.loads(line)
         if message["data"].startswith("hence-property "):
             reports.append(json.loads(message["data"].removeprefix("hence-property ")))
         elif message["data"].startswith("hence-proved "):
-            done = True
+            done, trust = True, json.loads(message["data"].removeprefix("hence-proved "))
         elif message["data"].startswith("hence-open "):
             found.append(json.loads(message["data"].removeprefix("hence-open ")))
         elif message["data"].startswith("hence-report "):
             verified = json.loads(message["data"].removeprefix("hence-report "))
         elif message["data"].startswith("hence-carried "):
-            carried = True
+            carried, trust = True, json.loads(message["data"].removeprefix("hence-carried "))
         elif message["severity"] == "error":
             failures.append(message["data"])
     open_ = any(r["status"] != "proved" for r in reports)
@@ -100,12 +101,18 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
     if not reports or done == open_ or (code == 0) != (done and carried == (package is not None)):
         raise RuntimeError("the proof failed for no stated reason\n" + "\n".join(failures or [out, err]))
     if carried:
-        if [verified[x] for x in ("creation", "runtime", "blockGasLimit", "clock")] != [creation.hex(), runtime.hex(), limit, clock]:
+        libraries = [(x["source"], x["creation"], x["runtime"]) for x in verified["libraries"]]
+        if ([verified[x] for x in ("creation", "runtime", "blockGasLimit", "clock")] != [creation.hex(), runtime.hex(), limit, clock]
+                or libraries != ([part.library.said()] if part.library else [])):
             raise RuntimeError("the theorem is about a different package")
         for r in reports:
             r["package"] = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime), "blockGasLimit": limit, "clock": clock}
     for r in reports:
-        r["limits"] = ALONE if package is None else TIMED.format(clock) if clock else None
+        # The theorem is about all properties of the file. If one is open there is none, and each has only its own proof.
+        r |= trust | {"tactics": "compiled" if core.compiled else "interpreted"}
+        r["limits"] = ALONE if package is None else " ".join(
+            [TIMED.format(clock)] * bool(clock) + [core.STANDING.format(caller=x["contract"], address=f"0x{x['address']}")
+                                                   for x in (verified or {}).get("libraries", ())]) or None
     lines = [c["line"] for r in reports for c in r["claims"]]
     for r in reports:
         for c in r["claims"]:
@@ -145,7 +152,13 @@ def show(report):
             yield (f"    was tried with sample arguments only: {numbers(a['sample']['arguments'])} "
                    f"allows the answer {numbers(a['sample']['answer'])}")
     if "package" in report:
-        yield f"  holds for the bytecode with the SHA-256 {report['package']['runtimeSha256']}"
+        # Equal runtime code alone is not enough, see CREATIONS in core.py.
+        yield "  holds for every contract that was created with the creation code of the package"
+        yield f"    creation code SHA-256 {report['package']['creationSha256']}"
+        yield f"    runtime code  SHA-256 {report['package']['runtimeSha256']}"
+    if report["status"] == "proved":
+        yield (f"  rests on {len(report['solvers'])} answers of Z3 or cvc5 and {len(report['native'])} results of compiled Lean code, "
+               "which its kernel does not check. --json names them")
 
 
 def main(argv=None, command=None):

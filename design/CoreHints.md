@@ -197,7 +197,7 @@ A string is a variable, an integer is a literal and an array is an application.
 | `bisect` | Bisection for the last number that satisfies a monotone test |
 | `division` | Quotient by a divisor `B >= 2^256` of two words. `constraint.below` is `[B]`, `constraint.above` the dividend `[A]`. The invariant is `A = Q*B + R`, the measure is `R`, and a dividend of `n` words takes at most `n+1` rounds |
 
-The search loops also say what they solve. The prover builds the invariant from these fields, so `invariant` may be absent:
+The search loops also say what they solve. The prover builds the invariant of the search from these fields. `invariant` adds what else holds in every round:
 
 | Field | Loops | Meaning |
 |---|---|---|
@@ -206,6 +206,8 @@ The search loops also say what they solve. The prover builds the invariant from 
 | `top` | `octave`, `bisect` | The upper bound at the start, where the condition fails |
 
 A coefficient is an expression over places at the head: `["stack", i]`, `["memory", offset]`, `["arg", i]`. A number of two words is `["+", low, ["*", high, 2^256]]`. If the code does not keep a coefficient itself, the hint computes it from its parts that the code does keep. A name of the program in such an expression means that no place holds the word any more, and the prover rejects the annotation.
+
+The code of a solver computes with as many words as its coefficients need, so a round is right only for coefficients of that size. A function that several callers share cannot see where its arguments come from. Its loops therefore state these sizes in `invariant`, such as `["<", coefficient, 2^424]`. The prover proves them where a caller enters the loop, and may use them in every round. The compiler leaves them out for a coefficient that the code computes from other numbers, because its size follows from theirs.
 
 Every memory word in `clobbers` exists before the first arrival at the head. Where the first round would have grown the memory, the compiler writes a zero to the last such word before the loop. So all rounds start from the same kind of state and cost the same. `price` is the most gas of one round. The checker proves it, and searches for a price only if the hint is missing.
 

@@ -48,6 +48,10 @@ def report(found, package):
         lost = {k: u[k] for k in ("except", "removed", "narrowed", "dropped") if u.get(k)}
         yield from item(f"Upgrade from {u['from']}", f"{u['by']} calls {u['method']}, which uses at most {u['gas']:,} gas",
                         *(f"{k}: {json.dumps(v)}" for k, v in lost.items()), u["trust"])
+    # The conditions below speak about the creation code of these packages.
+    for x in found["callees"]:
+        yield from item(f"Contract {x['contract']}, proved together with this one", f"creation code SHA-256 {x['creationSha256']}",
+                        f"runtime code  SHA-256 {x['runtimeSha256']}")
     for x in found.get("libraries", []):
         yield from item(f"Library {x['name']} at {x['address']}", f"creation code SHA-256 {x['creationSha256']}", f"runtime code  SHA-256 {x['runtimeSha256']}",
                         x["bounds"], *(f"{m['signature']}: {b}" for m in x["methods"] for b in m["bounds"]), x["depth"])

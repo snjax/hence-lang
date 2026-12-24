@@ -313,7 +313,7 @@ private def founded (root pkg init : Name) (need : Nat) : TermElabM (Option Samp
   let (``Package.Founded,#[p,i,n,x]) := info.type.getAppFnArgs | throwError "{root} is not an example"
   unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
     throwError "{root} is about another package"
-  audit root (again := true)
+  audit root
   evalAs Sample (.const ``Sample []) x
 
 /-- The call after this creation in which a library answers, if the package has a library. -/
@@ -325,7 +325,7 @@ private def answered (root pkg init : Name) (need : Nat) (x : Sample) : TermElab
   unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need &&
       (← evalAs Sample (.const ``Sample []) y) == x do
     throwError "{info.name} is about another creation"
-  audit info.name (again := true)
+  audit info.name
   let .method sig args := Abi.input P.spec (← evalAs EVM.Bytes (toTypeExpr EVM.Bytes) data) | throwError "{info.name} calls no method"
   return [("asks",.mkObj [("signature",sig),("arguments",.arr (args.map toJson).toArray)])]
 
@@ -334,7 +334,7 @@ private def placed (root : Name) (family : Expr) (cs : List Child) : TermElabM U
   if cs.all (·.package.libraries.isEmpty) then return
   let some (.thmInfo info) := (← getEnv).checked.get.find? (root ++ `elsewhere) | throwError "nothing says where the libraries are"
   unless ← isDefEq info.type (.app (.const ``Open.Elsewhere []) family) do throwError "{info.name} is about other contracts"
-  audit info.name (again := true)
+  audit info.name
 
 /-- The example of an upgrade that belongs to a certificate. -/
 private def renewal (root : Name) : TermElabM (Option (Sample × World.Address)) := do
@@ -348,7 +348,7 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
   let (``Succession.Renewed,#[c,i,n,x,who]) := info.type.getAppFnArgs | throwError "{root} is not an example"
   unless c.constName? == some record && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
     throwError "{root} is about another contract"
-  audit root (again := true)
+  audit root
   let x ← evalAs Sample (.const ``Sample []) x
   let who ← evalAs World.Address (.const ``World.Address []) who
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
@@ -416,8 +416,10 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let need ← evalAs Nat (.const ``Nat []) needE
   let source ← evalAs String (.const ``String []) sourceE
   let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
-  audit root
-  let (logic,native,solved) ← Tactic.Trust.grounds root (again := true)
+  -- The examples and the place of the libraries have theorems of their own, and the report speaks about them too.
+  -- This evaluates again what any of them rests on.
+  let sides := [root ++ `elsewhere,root ++ `example,root ++ `example ++ `asked,root ++ `renewed]
+  let (logic,native,solved) ← Tactic.Trust.shared (root :: (← sides.filterM fun n => return (← getEnv).contains n)) (again := true)
   let gate := base.map (·.gate)
   -- the method that upgrades calls the next code, which can refuse
   let gives := fun (title : String) => gate.any (·.signature == title)
@@ -468,7 +470,7 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
       let (some record,some init) := (b.constName?,c.constName?) | throwError "{info.type}"
       renewed (root ++ `renewed) record init (← evalAs Nat (.const ``Nat []) d)
     | _,_ => pure .null
-  logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
+  let found : List (String × Json) := [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
     ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map fun x => (x.json).mergeObj (.mkObj asks)).getD .null),("idle",P.idle),
@@ -492,7 +494,8 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
       ("except",toJson C.upgrade.except),
       ("removed",toJson (removed C.old.spec P.spec)),("narrowed",toJson (narrowed C.old.spec P.spec)),
       ("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
-    ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
+    ("axioms",names logic)]
+  logInfoAt name m!"hence-report {(Json.mkObj (found ++ Tactic.Trust.json native solved)).compress}"
 
 end Verify
 end Hence.Core

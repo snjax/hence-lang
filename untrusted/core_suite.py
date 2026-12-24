@@ -165,7 +165,8 @@ has to prove them from the source alone, and with --package state them for each
 package of the case. It must leave a claim open after each edit under "false" and
 after each edit of the source that "broken" names. Its report has one entry for each
 property. "package" has the hashes of the bytes with the "blockGasLimit" and the
-"clock" of the theorem, and has to agree with the package. "limits" says in a sentence what
+"clock" of the theorem, and has to agree with the package. "native", "solvers" and "tactics" mean the
+same as for a package, or the first two are null for a claim that is open. "limits" says in a sentence what
 the result leaves open, or is null. The "reading" of a claim shows it with all parentheses.
 
 A pending milestone lists what it "shows" and what is still "missing", by the
@@ -381,8 +382,8 @@ def consent(driver, *args):
 
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
-    can use other answers of the solver."""
-    free = {"tactics": None, "solvers": None}
+    can use other answers of the solver, and native checks get other numbers in their names."""
+    free = {"tactics": None, "solvers": None, "native": None}
     return said | free == report | free
 
 

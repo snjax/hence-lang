@@ -56,6 +56,20 @@ class Hints(unittest.TestCase):
                 bare = core.endless(SimpleNamespace(runtime=out.runtime, hints={}))
                 self.assertEqual(bare is None, not out.hints.get("loops"))
 
+    def test_a_solver_states_the_sizes_of_the_words_that_it_gets(self):
+        """A shared solver knows nothing about its arguments but what its invariant says. The size of a coefficient that
+        the code computes from other numbers follows from theirs, so the loops of Exchange that get products say nothing."""
+        def words(e):
+            return e[0] in ("stack", "memory") or e[0] == "+" and words(e[1]) and e[2][0] == "*" and e[2][2] == 1 << 256
+        found = set()
+        for loop in json.loads(json.dumps(compiled(core.ROOT / "examples/core/Exchange.hence").hints))["loops"]:
+            for c in sum(loop.get("constraint", {}).values(), []):
+                if isinstance(c, list):
+                    limited = any(e[0] == "<" and e[1] == c for e in loop.get("invariant", []))
+                    self.assertEqual(limited, words(c), c)
+                    found.add(limited)
+        self.assertEqual(found, {True, False})
+
     def test_a_child_with_a_loop_is_data(self):
         """Read as code, the bytes of the exchange inside of its factory look like a loop."""
         folder = core.ROOT / "examples/core/uniswap"
