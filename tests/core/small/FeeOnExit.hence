@@ -1,0 +1,48 @@
+// VERIFIED
+// The fee on the way out is a part of the distance between a balance and its share, so it never takes a whole balance. The
+// code divides by both balances after the fee. That it reverts because one of them is zero is impossible, but the facts say
+// so only together: no sample values satisfy them. If the specification is followed first, it has to pick a number that does
+// not exist, and the path is more than twice as dear. tests/core/costs.json notices that.
+contract FeeOnExit {
+  state x, y, supply, rate: UInt
+  state startA, endA, startTime, endTime: UInt
+  invariant rate <= 5 * 10^9
+  invariant x <= 10^30 && y <= 10^30 && supply <= 10^30
+  invariant 0 < startA && startA < 10^6 && 0 < endA && endA < 10^6
+  invariant startTime <= endTime
+
+  function amplification() =
+    if now < endTime then
+      if startA < endA
+        then startA + (endA - startA) * (now - startTime) / (endTime - startTime)
+        else startA - (startA - endA) * (now - startTime) / (endTime - startTime)
+    else endA
+  function distance(a, b) = if a < b then b - a else a - b
+  function kept(balance, level, before) = balance - distance(balance * level / before, balance) * (rate * 3 / 8) / 10^10
+
+  constructor(first: UInt, second: UInt, shares: UInt, fee: UInt, A: UInt, later: UInt, until: UInt) {
+    require first <= 10^30 && second <= 10^30 && shares <= 10^30 && fee <= 5 * 10^9
+    require 0 < A && A < 10^6 && 0 < later && later < 10^6 && now <= until
+    x = first
+    y = second
+    supply = shares
+    rate = fee
+    startA = A
+    endA = later
+    startTime = now
+    endTime = until
+  }
+
+  external view leave(burned: UInt, minimum: UInt) {
+    let A = amplification()
+    require burned < supply
+    let before = max ? { before^2 <= x * y * A }
+    require before > 0
+    let after = min ? { after * supply >= before * (supply - burned) }
+    let r = kept(x, after, before)
+    let s = kept(y, after, before)
+    let z = min ? { z * (r * s) >= after * 10^30 }
+    require z >= minimum else "Not enough"
+    return z
+  }
+}

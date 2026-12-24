@@ -107,5 +107,13 @@
    "3.69/320 accept(uint256), revert": 36214
   },
   "code": "cb823d64f4857050"
+ },
+ "tests/core/small/FeeOnExit.hence": {
+  "paths": {
+   "2.14/31 leave(uint256,uint256), revert": 16954,
+   "2.17/31 leave(uint256,uint256), revert": 19969,
+   "2.18/31 leave(uint256,uint256), revert": 42774
+  },
+  "code": "f593eff27378a038"
  }
 }

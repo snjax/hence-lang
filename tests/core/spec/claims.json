@@ -443,6 +443,12 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/FeeOnExit.hence": [
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 proved"
+ ],
  "tests/core/small/FiveGuests.hence": [
   "6 proved",
   "7 proved"
