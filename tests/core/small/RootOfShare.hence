@@ -1,0 +1,19 @@
+// VERIFIED
+// A value that an `if` chooses, and a root of it. The two paths meet before the loop, whose cut names only what the loop
+// changes. So they stay apart. The second root is another one, because two equal ones would share a routine.
+contract RootOfShare {
+  state total: UInt
+  external set(x: UInt) {
+    total = x
+  }
+  external view level(amount: UInt) {
+    let share = if total > 0 then amount / total else 0
+    let s = max ? { s * s <= share }
+    return s
+  }
+  external view reduced(amount: UInt, kind: UInt) {
+    let part = if kind > 5 then amount / 2 else amount
+    let s = max ? { s * s * s <= part }
+    return s
+  }
+}
