@@ -386,6 +386,9 @@
  "tests/core/small/Opening.hence": [
   "12 proved"
  ],
+ "tests/core/small/Overdraft.hence": [
+  "5 proved"
+ ],
  "tests/core/small/OwnLock.hence": [
   "10 proved"
  ],
