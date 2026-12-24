@@ -2055,7 +2055,8 @@ private def attempt {α : Type} (x : TacticM α) (share := 8) : TacticM (Option 
 /-- Replaces a choice of the specification by the number that the code found. A number that some values speak
 against comes last: a long search for its proof would be in vain, but facts about all numbers were tested on some of
 them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it.
-Of several numbers each gets one attempt first, because a proof about the wrong one never ends by itself.
+Of several numbers each gets one attempt first, because a proof about the wrong one never ends by itself. One that
+hardly fits (`solutions`) gets no more than that.
 Returns the number too. -/
 private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr) : TacticM (MVarId × Expr) := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
@@ -2079,9 +2080,9 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
       return (← g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof),x)
   let mut first := none
   let mut late := #[]
-  let found := (← solutions g P greatest picked) ++ (← computed P greatest).toArray
-  if hence.core.steps.get (← getOptions) then
-    g.withContext do say m!"    numbers {found}, picked before {picked}"
+  let (new,known) ← solutions g P greatest picked
+  let found := new ++ (← computed P greatest).toArray
+  if hence.core.steps.get (← getOptions) then g.withContext do say m!"    numbers {found}, hardly {known}"
   let whole := fun (x : Expr) => do
     let saved ← saveState
     try return Except.ok (← use x false)
@@ -2092,15 +2093,17 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
   let mut likely := #[]
   for x in found do
     if (← doubtful x).isSome then late := late.push x; continue
-    if found.size > 1 then if let some r ← attempt (use x true) (share := 3) then return r
+    if found.size + known.size > 1 then if let some r ← attempt (use x true) (share := 3) then return r
     likely := likely.push x
+  for x in known do
+    unless (← doubtful x).isSome do if let some r ← attempt (use x true) (share := 12) then return r
   for x in likely do
     match ← whole x with
     | .ok r => return r
     | .error e => first := first <|> some e
   if closed then
     for x in #[mkNatLit 0,mkNatLit 1] ++ Exec.sides P do
-      if found.contains x || (← doubtful x).isSome then continue
+      if (found ++ known).contains x || (← doubtful x).isSome then continue
       if let some r ← attempt (use x false) (share := 2) then return r
   for x in late do
     match ← whole x with
@@ -2174,7 +2177,7 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
     if !tests.isEmpty && (cases || xs.size > 1) then later := later ++ xs
   let goal ← instantiateMVars (← g.getType)
   let ahead ← if (goal.find? (·.isConstOf ``Spec.choice)).isNone then pure #[] else
-    (·.filter fun x => !x.occurs goal) <$> solutions g goal true
+    (fun (new,known) => (new ++ known).filter fun x => !x.occurs goal) <$> solutions g goal true
   let mut todo := tests.toList
   let mut done := #[]
   repeat
