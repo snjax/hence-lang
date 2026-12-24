@@ -601,8 +601,10 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
         modify fun s => {s with eqs := s.eqs.set! i (v,r.expr,pf), defs := s.defs.insert v (r.expr,pf)}
   for f in facts do
     let p ← inferType f
-    let defs := (← get).defs
-    unless (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e) p).isEmpty do
+    let {defs,named,..} ← get
+    -- a choice that got its name after this fact, except in the fact that gives the name
+    let names := (eq? p).all fun (_,t) => !named.contains t
+    unless (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e || names && named.contains e) p).isEmpty do
       let r ← g.withContext <| Verify.stageOf (return m!"settle {← Verify.brief p}") <| withoutFact f <| normalize p
       if r.expr != p then
         changed := true
