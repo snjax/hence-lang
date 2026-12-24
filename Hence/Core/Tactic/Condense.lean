@@ -98,7 +98,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let hyps := (facts ++ after).map fun (p,h,_) => (p,h)
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
     unless p.loose do
-      let models ← Refute.samples p
+      let (p,models) ← Refute.samples p
       modify ({· with problem := some p, models})
     let contradiction : M (Option (Array (Name × Expr))) := do
       claim.mvarId!.assign (mkConst ``False)

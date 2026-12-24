@@ -959,6 +959,13 @@ example (d : Nat)
     (_ : Math.Top ({ p := [0,27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
     Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
   core_arith
+/-- The statement has a name for the choice, and its unknown stands in one of two places. The place is
+known first, the choice stays a number. -/
+example (j v d : Nat) (_ : j < 3) (_ : ¬2 = j) (_ : v = if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg)) (_ : 0 < r) (_ : 0 < q)
+    (_ : Math.Top ({ p := [0,9*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*((if j = 0 then q else r)*s))],c := (if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*s*(r+q) } : Math.Convex).Below d)
+    (_ : 9*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*((if j = 0 then q else r)*s))*d ≤ (if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*s*(r+q)) :
+    Math.IsMax (fun n => 9*v*((if ¬0 = j then r else n)*(if ¬1 = j then q else n))*s ≤ v*(r+q)*s) d := by
+  core_arith
 end
 
 /-! ### Several reasons to refuse, collected in one word -/
@@ -1128,7 +1135,35 @@ example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below
 example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 1 0 1 := by core_arith
 end
 
-end Hence.Core.Tactic.Tests
+/-! ### Sample values for the facts of a goal -/
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- The search finds values for the facts, and each of them satisfies every fact. -/
+elab "has_values" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← isProp d.type) then return out.push d.type else return out
+  let (p,models) ← Refute.samples (← Refute.setup facts (mkConst ``False))
+  if models.isEmpty then throwError "no values"
+  for h in facts do
+    let (c,_) ← (Refute.prop h [] 60).run {atoms := p.atoms}
+    unless models.all (c.run ·) do throwError "values that do not satisfy {h}"
+  (← getMainGoal).assign (mkConst ``True.intro)
+
+-- A round of a solver. The last result is above the solution, otherwise no round would follow.
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : True := by has_values
+example (m x y : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : m < modulus) (_ : y = (x+m/x)/2)
+    (_ : y < modulus) (_ : ¬(x-y ≤ 1)) : True := by has_values
+-- A solver that has finished.
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : x ≤ (x+m/x)/2) : True := by has_values
+/-- error: no values -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 100 ≤ m) (_ : x < 10) : True := by has_values
+-- Numbers from a table, with conditions only about the words that are computed from them.
+example (r : List Nat → Nat) (a b c d e f g h : Nat) (_ : a = r [0]*10^12) (_ : b = r [1]*10^12) (_ : c = r [2]*10^12)
+    (_ : d = r [3]*10^12) (_ : e = r [4]*10^12) (_ : f = r [5]*10^12) (_ : g = r [6]*10^12) (_ : h = r [7]*10^12)
+    (_ : 10^18 ≤ a) (_ : 10^18 ≤ b) (_ : 10^18 ≤ c) (_ : 10^18 ≤ d) (_ : 10^18 ≤ e) (_ : 10^18 ≤ f) (_ : 10^18 ≤ g)
+    (_ : 10^18 ≤ h) (_ : a < 10^19) (_ : b < 10^19) (_ : c < 10^19) (_ : d < 10^19) (_ : e < 10^19) (_ : f < 10^19) :
+    True := by has_values
 
 /-! ### Terms in normal form are remembered until a fact can change them -/
 
@@ -1168,3 +1203,32 @@ example (x y : Nat) (_ : x < 10) (_ : x < 20) : True := by keeps (x*y)%modulus; 
 /-- error: forgotten -/
 #guard_msgs in
 example (x y : Nat) (_ : x < 10) (_ : y < 20) : True := by keeps (x*y)%modulus; trivial
+
+/-! ### Optima of polynomials with one fact, and with choices that the unknown does not touch -/
+
+-- The greatest level of a pool exists: a level is bounded by one fact on top of the comparison.
+example (A a b c : Nat) (hA : 0 < A) :
+    ∃ n, IsMax (fun z => z^4 + 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) n := by core_arith
+example (A a b c z : Nat) (hA : 0 < A) (h : z^4 + 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) :
+    z ≤ 3*A*(a+b+c)*(27*(a*b*c)) := by core_arith
+-- The amplification moves between two moments. The question only needs that it is positive.
+example (r : Nat → Nat) (now a b s e A D i j m x1 x2 : Nat) (ha : 0 < a) (hb : 0 < b)
+    (h0 : now < e → s ≤ now) (h1 : now < e → s ≤ e)
+    (hA : A = if e ≤ now then b else if b ≤ a then a - (a-b)*(now-s)/(e-s) else a + (b-a)*(now-s)/(e-s))
+    (hx1 : x1 = r 1*1000000000000) (hx2 : x2 = r 2*1000000000000) (hi : i < 3) (hj : j < 3) (ij : ¬i = j)
+    (p0 : ¬r 0 = 0) (p1 : ¬x1 = 0) (p2 : ¬x2 = 0)
+    (hD : IsMin (fun n => (3*A*(r 0+x1+x2)+n)*(27*(r 0*x1*x2)) ≤ n^4 + 3*A*n*(27*(r 0*x1*x2))) D) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)*(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)*
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n))) ≤
+      (3*A*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)+(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)+
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n))+D)*(27*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)*(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)*
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n)))) n := by core_arith
+-- Without a positive amplification a level need not exist: every number would do.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (A a b c : Nat) : ∃ n, IsMax (fun z => 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A a z : Nat) (h : z^4 + A*z*a ≤ 5*A*a + z*a) : z ≤ 5*A*a := by core_arith
+
+end Hence.Core.Tactic.Tests
