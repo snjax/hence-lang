@@ -753,6 +753,18 @@ example (j v d : Nat) (_ : j < 3) (_ : ¬2 = j) (_ : v = if fin ≤ now then b e
   core_arith
 end
 
+/-! ### The third word of a sum of two long products -/
+
+/-- The middle words give one carry at most. The statement about that is not asked of a solver: with
+these polynomials it does not answer. -/
+example (now beg fin a b r s c y : Nat) (_ : now < 2^64) (_ : a < 10^6) (_ : b < 10^6)
+    (_ : r < 2^100) (_ : s < 2^100) (_ : c < 2^112) (_ : y < 2^224) :
+    let A := if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b
+    let P := 81*(y*(A*s))*(r*(1+c))
+    let Q := (1+c)*((1+c)*((1+c)*(1+c)))
+    (Hence.EVM.flag ((P+Q)/2^256%2^256 < (P/2^256+Q/2^256)%2^256) ||| (Q/2^256+P/2^256%2^256)/2^256) + P/2^256/2^256 =
+      (P+Q)/2^512 := by intro A P Q; subst A P Q; core_arith
+
 /-! ### Several reasons to refuse, collected in one word -/
 
 example (w a b c v : Nat) (_ : v < 2^256) (_ : a < 2^256) (_ : b < 2^256) (_ : c < 2^256) (_ : w = 0)
