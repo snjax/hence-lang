@@ -2398,6 +2398,19 @@ example (x y : Nat) (_ : 0 < y) : (x*y - 1)/y = x := by core_arith
 #guard_msgs (error, substring := true) in
 example (x y r : Nat) (_ : r ≤ y) (_ : 0 < y) : (x*y + r)/y = x := by core_arith
 
+/-! ### The high word of a product, tested by an equation
+
+`mulmod(u,q,2^256-1) - u*q` is compared with the borrow of this difference: they are equal if the product is a word. -/
+
+example (u q a b : Nat) (_ : u < modulus) (_ : q < modulus) (_ : a = u*q%modulus) (_ : b = u*q%(modulus-1))
+    (_ : ¬(b+modulus-a)%modulus = if b < a then 1 else 0) : modulus ≤ u*q := by core_arith
+example (u q a b : Nat) (_ : u < modulus) (_ : q < modulus) (_ : a = u*q%modulus) (_ : b = u*q%(modulus-1))
+    (_ : (if b < a then 1 else 0) = (b+modulus-a)%modulus) : a = u*q := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (u q a b : Nat) (_ : u < modulus) (_ : q < modulus) (_ : a = u*q%modulus) (_ : b = u*q%(modulus-1))
+    (_ : ¬(b+modulus-a)%modulus = if b < a then 1 else 0) : modulus < u*q := by core_arith
+
 /-! ### A product with a quotient as its factor is not zero
 
 The code tests a number of two words for zero. A factor `u*q/i` that is not zero reads `i ≤ u*q` in normal form. -/

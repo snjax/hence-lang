@@ -168,6 +168,34 @@ def highHalf (e : Expr) : M (Option Simp.Result) := do
   let r := mkNatDiv (mkNatMul a b) (L EVM.modulus)
   return some {expr := r, proof? := ← mkExpectedTypeHint (C ``word_high' #[a,b,lo,p,q,same]) (mkNatEq e r)}
 
+/-- Two words are the same if their difference is zero. -/
+theorem same_words {m a b : Nat} (ha : a < m) (hb : b < m) : (a = b) = ((a+m-b)%m = 0) := by
+  apply propext
+  constructor
+  · rintro rfl; rw [Nat.add_sub_cancel_left,Nat.mod_self]
+  · intro h
+    by_cases le : b ≤ a
+    · rw [show a+m-b = a-b+m by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)] at h; omega
+    · rw [Nat.mod_eq_of_lt (by omega)] at h; omega
+
+/-- The test whether a product is a word, written as an equation: the high word is a difference less a borrow, and
+the code compares the difference with the borrow. Without this rule the borrow stays, and a search takes its two
+cases apart although no goal asks for them. -/
+def highEquals (e a b : Expr) : M (Option Simp.Result) := do
+  let m := L EVM.modulus
+  for (x,y) in [(a,b),(b,a)] do
+    if (flag? y).isNone then continue
+    let some r ← highHalf (mkNatMod (mkNatSub (mkNatAdd x m) y) m) | continue
+    let some p ← under x m | return none
+    let some q ← under y m | return none
+    let z := mkNatEq r.expr (L 0)
+    let F := .lam `n (mkConst ``Nat) (mkNatEq (.bvar 0) (L 0)) .default
+    let pf ← mkEqTrans (C ``same_words #[m,x,y,p,q]) (← mkCongrArg F (← r.getProof))
+    let pf ← if x == a then pure pf else
+      mkEqTrans (mkApp3 (mkConst ``propext) e (mkNatEq x y) (mkApp3 (mkConst ``eq_comm [1]) (mkConst ``Nat) a b)) pf
+    return some {expr := z, proof? := ← mkExpectedTypeHint pf (← mkEq e z)}
+  return none
+
 /-- Remembers a bound that needed the solver, for the bounds of larger terms. -/
 def noteBound (x m lt : Expr) : M Unit := do
   let some M := lit? m | return
@@ -1085,6 +1113,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
         let n := C ``Nat.ne_of_lt #[x,y,p]
         let n ← if x == a then pure n else mkAppM ``Ne.symm #[n]
         return ← done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e n)
+    if let some r ← highEquals e a b then return some r
     -- Numbers stand on the right, where the other rules look for them.
     if (lit? a).isSome && (lit? b).isNone then
       return ← done (mkNatEq b a) (mkApp3 (mkConst ``eq_comm [1]) (mkConst ``Nat) a b |> fun p =>
