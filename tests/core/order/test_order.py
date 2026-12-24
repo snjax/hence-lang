@@ -21,6 +21,8 @@ SHIFTS = 0, 1, 2, 5, 17
 SPREAD, SMALL = 0.005, 3
 # A contract, with the paths to prove or none for all of them.
 CONTRACTS = ("examples/auto/Grant.hence", ""), ("examples/core/Lender.hence", "3.4 ")
+# The most work for a path, in the same unit. One rule more once made nine times of it, and every proof was still found.
+MOST = {"3.4/7 withdraw(uint256), revert at pc 192": 60000}
 # These tables have no order of their own. NameSet and NameMap are only asked for members.
 TABLES = re.compile(r"Std\.(Ext)?(D?Hash|D?Tree)(Map|Set)|\bFVarId(Map|Set)\b|\bMVarId(Map|Set)\b|\bPersistentExpr|\bPHash|\bPersistentHash|\bRBMap|\bLean\.Expr(Map|Set)\b")
 
@@ -85,6 +87,7 @@ class Order(unittest.TestCase):
             beats = [run[name][1] for run in runs if name in run]
             with self.subTest(name=name):
                 self.assertLessEqual(max(beats), (1 + SPREAD) * min(beats) + SMALL, dict(zip(SHIFTS, beats)))
+                self.assertLessEqual(max(beats), MOST.get(name, max(beats)), "too much work for this path")
 
     def test_goals_and_contracts(self):
         core.tactics("compiled")
@@ -102,6 +105,8 @@ class Order(unittest.TestCase):
                     runs = [r.result() for r in runs]
                     print(name, *(f"\n  {k}: {[r.get(k) for r in runs]}" for k in runs[0]), flush=True)
                     self.same(runs)
+                    if name == "examples/core/Lender.hence":
+                        self.assertLessEqual(set(MOST), set(runs[0]), "a path with a limit has another name now")
                     if name != "goals":
                         self.assertEqual({v[0] for v in runs[0].values()}, {"proved"})
                     else:

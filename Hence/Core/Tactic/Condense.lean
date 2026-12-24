@@ -23,6 +23,8 @@ guess for its result with a long computation. Afterwards that test says nothing 
 description of its own, which is the invariant of the loop together with the first test behind it.
 A test without a product, such as the limit of an amount, bounds the inputs and is never one of them.
 Nor is a test for zero: a guess is compared with another number, and with a zero the code leaves a solver out.
+Nor is an equation `a + b * 2^256 = t` for the two words of a number that the code computes as a whole. Neither word
+has an operation of its own, so this equation is all that is known about them.
 `order` is the order in which the code computes the variables. -/
 def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array Nat := Id.run do
   let variables (e : Expr) := (collectFVars {} e).fvarIds
@@ -32,6 +34,13 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
     if let some (_,t) := eq? facts[i]! then
       defs := defs.insert v (variables t)
       defines := defines.push i
+  for h : i in [0:facts.size] do
+    let some (whole,t) := eq? facts[i] | continue
+    let words := variables whole
+    if whole.isFVar || words.isEmpty || words.any defs.contains then continue
+    if (variables t).any fun v => words.any (order · ≤ order v) then continue
+    for v in words do defs := defs.insert v (variables t)
+    defines := defines.push i
   let cone (from_ : Array FVarId) : VarSet := Id.run do
     let mut seen := {}
     let mut todo := from_
@@ -121,7 +130,9 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let defines : VarSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
-      if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
+      -- a fact that has a shorter form by now is still in the context, but not in the state
+      if ← isFact d.type then if s.facts.contains d.toExpr then
+        new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     for (p,h) in s.raw do
       let r ← normalize p
       new := new.push (`found,r.expr,← r.mkCast h)

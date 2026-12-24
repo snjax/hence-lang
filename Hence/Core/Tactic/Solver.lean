@@ -239,11 +239,12 @@ def decide (statement : Expr) (products := false) : MetaM (Answer × Option Expr
   | .refuted => return (if whole then .refuted else .unknown,none)
   | .unknown => return (.unknown,none)
 
-/-- Only the answer, to find out whether a proof is worth its effort. It declares nothing. -/
+/-- Only the answer, to find out whether a proof is worth its effort. It declares nothing, and the solver gives it a
+small part of its work: an answer that takes long costs more than the attempt that it might save. -/
 def answer (statement : Expr) : MetaM Answer := do
   if statement.hasFVar || statement.hasMVar || statement.hasLooseBVars || statement.hasLevelParam then return .unknown
   let some (text,whole) ← ((query statement).run false).run | return .unknown
-  match ← send text with
+  match ← send s!"quick {text}" with
   | .refuted => return if whole then .refuted else .unknown
   | a => return a
 
