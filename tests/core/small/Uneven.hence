@@ -23,6 +23,16 @@ contract Uneven {
     else endA
   function distance(a, b) = if a < b then b - a else a - b
 
+  constructor(weightNow: UInt, weightThen: UInt, until: UInt, rate: UInt) {
+    require 0 < weightNow && weightNow < 10^4 && 0 < weightThen && weightThen < 10^4 && rate <= 1000
+    startA = weightNow
+    endA = weightThen
+    startTime = now
+    endTime = until
+    feeRate = rate
+    empty = true
+  }
+
   external deposit(amounts: UInt[Coin]) {
     let A = weight()
     let x = reserve + amounts
