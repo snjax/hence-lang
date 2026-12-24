@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Learn
+import Hence.Core.Exec.Always
 import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 import Hence.Core.Exec.Library
@@ -360,6 +361,10 @@ private def opened (name : Name) (p : Core.Spec) : MetaM Expr := do
   exposed name e p
   return e
 
+/-- Where the tables of whole words live: entry, field and the entry itself. -/
+private def _root_.Hence.Core.Package.homes (P : Package) : List (String × Nat × Nat × Storage.Entry) :=
+  (P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
+
 def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) (needs : Exec.Needs := [])
     (aided : Option Name := none) : MetaM Session := do
   let E := Expr.const package []
@@ -374,6 +379,10 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
   addSimpTheorem ext (name ++ `limits) true false .local 1000
   let cuts := priced P.spec (P.code helps) loops needs
+  let k : Known := {
+    package := E, spec := P.spec, leaf := .anonymous, low := .anonymous, method := .anonymous, flow := .anonymous
+    kind := .reverted, inputs := [], homes := P.homes}
+  for (n,type,value) in ← onceForAll k name do theorem_ n type value
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs, helps, aided}
 
 /-- The places of the tables, if the contract stores strings or this method receives some. -/
@@ -669,7 +678,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
       let base ← getEnv
       let out : Outcome ← try
           budget <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
-            package := s.package, spec := s.P.spec, leaf := name ++ `leaf, low := .anonymous, method := .anonymous
+            package := s.package, spec := s.P.spec, facts := s.root, leaf := name ++ `leaf, low := .anonymous, method := .anonymous
             flow := .anonymous, kind := g.kind, inputs := []}
           match beyond base (← getEnv) name with
           | .ok ds => pure {decls := ds}
@@ -767,17 +776,17 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
-              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
               texts := s.texts m.inputs}
           | some g, _ => some <| arrival (bounds := g matches .bounds ..) {
-              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
-              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch, quits := l.quits s.P
               limits := if w.doors s.P = [0] then s.P.limits else []
@@ -786,7 +795,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
         (match w with
           | .method m | .receive m => some fun leaf low l => {
-              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, facts := s.root, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
           | _ => none) common (before.getD i [])
       parts := parts.set! i part
@@ -846,7 +855,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
         if l.kind == .returned && !l.carries s.P code then
           throwError "the constructor does not return the runtime"
         founding {
-          package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
+          package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs} g)
       (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
@@ -861,12 +870,12 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
 /-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
 decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
-  let homes := (s.P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
+  let homes := s.P.homes
   let revert := Expr.const ``Spec.Revert []
   -- the methods come after the two ways without one
   let method := fun (first : Bool) (i : Nat) => s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
   let known := fun (first : Bool) (m : Spec.Method) (i : Nat) => ({
-    package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
+    package := s.package, spec := s.P.spec, facts := s.root, leaf := .anonymous, low := .anonymous
     method := method first i, flow := .anonymous, kind := .reverted, inputs := m.inputs
     first := first, homes := homes
     limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} : Known)
