@@ -115,8 +115,42 @@ where
     | n+1 => (t.find? (· == v)).isSome ||
       defs.fold (fun acc u (body,_) => acc || ((t.find? (· == u)).isSome && reaches defs v body n)) false
 
-/-- Records a normalized fact. -/
+/-- One of two values, which are not both literals. Written out, both of them and the condition would stand in every
+term that uses the word. -/
+def isChoice (e : Expr) : Bool :=
+  e.isAppOfArity ``ite 5 && (e.getArg! 0).isConstOf ``Nat && !((lit? (e.getArg! 3)).isSome && (lit? (e.getArg! 4)).isSome)
+
+/-- `v = t` in either order, if the word `v` keeps its name because `t` is a choice. -/
+def names? (a b pf : Expr) : M (Option (Expr × Expr × Expr)) := do
+  let s ← get
+  for (v,t,flip) in [(a,b,false),(b,a,true)] do
+    if v.isFVar && isChoice t && !s.defs.contains v && !t.containsFVar v.fvarId! && s.named[t]?.all (·.1 == v) then
+      return some (v,t,← if flip then pure pf else mkEqSymm pf)
+  return none
+
+/-- The word that has a name for the choice `t` already, if `t` is only written in another order. The code adds an
+amount to a balance and the specification the balance to the amount. With a name for each of the two the products that
+use them would have nothing in common. -/
+def alike? (t : Expr) : M (Option (Expr × Expr)) := do
+  let vars (e : Expr) := (collectFVars {} e).fvarSet
+  let own := vars t
+  for (t',(v,h)) in (← get).named do
+    let others := vars t'
+    if t' == t || own.size != others.size || own.any (!others.contains ·) then continue
+    let ((x,y),_) ← (do return (← canonicalForm t,← canonicalForm t') : Mono.R (Expr × Expr)).run #[]
+    unless x == y do continue
+    let r ← canonical t
+    let r' ← canonical t'
+    unless r.expr == r'.expr || (← withReducibleAndInstances <| isDefEq r.expr r'.expr) do continue
+    return some (v,← mkEqTrans (← r.getProof) (← mkEqTrans (← mkEqSymm (← r'.getProof)) h))
+  return none
+
+/-- Records a normalized fact. The bounds stay valid while it is taken apart: to forget them after each of its parts
+costs more than a new table of all facts. -/
 def record (p pf : Expr) : M Unit := do
+  let kept := (← get).keep
+  let forget (keep : Bool) : M Unit := unless kept do modify ({· with hi := {}, lo := {}, keep})
+  forget true
   match p.not? with
   | some q =>
     let sides := match eq? q with | some (a,b) => #[q,a,b] | none => #[q]
@@ -135,7 +169,11 @@ def record (p pf : Expr) : M Unit := do
     | some n => order (L (n+1)) b pf
     | none => order (mkNatAdd a (L 1)) b pf
   if let some (a,b) := eq? p then
-    define a b pf
+    match ← names? a b pf with
+    | some (v,t,h) =>
+      if let some (v',h') ← alike? t then define v v' (← mkEqTrans (← mkEqSymm h) h') else
+      modify fun s => {s with named := s.named.insert t (v,h), normal := s.normal.filter fun e => (e.find? (· == t)).isNone}
+    | none => define a b pf
     order a b (C ``Nat.le_of_eq #[a,b,pf])
     order b a (C ``Nat.le_of_eq #[b,a,← mkEqSymm pf])
   if let some q := p.not? then
@@ -147,6 +185,7 @@ def record (p pf : Expr) : M Unit := do
         let known (x y : Expr) := return (((← get).above.getD x #[]).find? (·.1 == y)).map (·.2)
         if let some h ← known a b then order (mkNatAdd a (L 1)) b (C ``less_of_ne #[a,b,h,pf])
         if let some h ← known b a then order (mkNatAdd b (L 1)) a (C ``less_of_ne' #[a,b,h,pf])
+  forget false
   -- a bound or an excluded value can leave an unknown with one value
   let sides := (rel? p ``LE.le) <|> (rel? p ``LT.lt) <|> (p.not?.bind eq?)
   if let some (a,b) := sides then
@@ -364,7 +403,7 @@ partial def condition? (e : Expr) : Option Expr := Id.run do
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
   modify fun s => {s with
-    above := {}, below := {}, truths := {}, keep := true
+    above := {}, below := {}, truths := {}, named := {}, keep := true
     defs := s.eqs.foldl (fun m (v,t,pf) => m.insert v (t,pf)) {}}
   for f in (← get).facts do record (← inferType f) f
   modify ({· with hi := {}, lo := {}})
@@ -387,22 +426,38 @@ def powerExit? (p pf : Expr) : M (Option Expr) := do
     | none => mkEqRefl (mkNatLit 0)
   return some (← mkAppM rule #[pf,← mkExpectedTypeHint zero (mkNatEq l (mkNatLit 0))])
 
-/-- `a ≤ b` from this fact about the low parts and a known one about the high parts, which is returned as well. -/
+/-- `¬a/m = b/m ∨ a%m ≤ b%m`, in either order and with either side of the equation first: the parts, the rule that
+joins it with `a/m ≤ b/m`, and the proof as the rule wants it. -/
+private def lowParts? (p pf : Expr) : Option (Expr × Expr × Expr × Name × Expr) := do
+  let .app (.app (.const ``Or _) l) r := p | none
+  let (e,low,pf) ← match l,r with
+    | .app (.const ``Not _) e,_ => some (e,r,pf)
+    | _,.app (.const ``Not _) e => some (e,l,mkApp3 (mkConst ``Or.symm) l r pf)
+    | _,_ => none
+  let (x,y) ← eq? e
+  let (r,s) ← rel? low ``LE.le
+  let (a,m) ← bin? r ``HMod.hMod
+  let (b,m') ← bin? s ``HMod.hMod
+  guard (m == m' && (lit? m).any (0 < ·))
+  let up := mkNatDiv a m
+  let vp := mkNatDiv b m
+  let rule ← if x == up && y == vp then some ``lex_join else if x == vp && y == up then some ``lex_join' else none
+  return (a,b,m,rule,pf)
+
+/-- `a ≤ b` from two facts, one about the low parts and one about the high parts. This is one of them, and the other
+one is known: it is returned as well. -/
 def wholeNumbers? (p pf : Expr) : M (Option (Expr × Expr × Expr)) := do
-  let .app (.app (.const ``Or _) (.app (.const ``Not _) e)) low := p | return none
-  let some (x,y) := eq? e | return none
-  let some (r,s) := rel? low ``LE.le | return none
-  let some (a,m) := bin? r ``HMod.hMod | return none
-  let some (b,m') := bin? s ``HMod.hMod | return none
-  let some k := lit? m | return none
-  unless m == m' && 0 < k do return none
-  let up := mkNatDiv a m; let vp := mkNatDiv b m
-  let rule ← if x == up && y == vp then pure ``lex_join else if x == vp && y == up then pure ``lex_join' else return none
-  let high := mkNatLE up vp
+  let whole (a b m : Expr) (rule : Name) (high low : Expr) :=
+    (mkNatLE a b,mkAppN (mkConst rule) #[m,a,b,mkApp3 (mkConst ``lit_lt) (mkNatLit 0) m yes,high,low])
+  if let some (a,b,m,rule,low) := lowParts? p pf then
+    let high := mkNatLE (mkNatDiv a m) (mkNatDiv b m)
+    for f in (← get).facts do if (← inferType f) == high then return some (f,whole a b m rule f low)
+  let some (u,v) := rel? p ``LE.le | return none
+  let (some (a,m),some (b,m')) := (bin? u ``HDiv.hDiv,bin? v ``HDiv.hDiv) | return none
+  unless m == m' do return none
   for f in (← get).facts do
-    if (← inferType f) == high then
-      let pos := mkApp3 (mkConst ``lit_lt) (mkNatLit 0) m yes
-      return some (f,mkNatLE a b,mkAppN (mkConst rule) #[m,a,b,pos,f,pf])
+    let some (a',b',m',rule,low) := lowParts? (← inferType f) f | continue
+    if a' == a && b' == b && m' == m then return some (f,whole a b m rule pf low)
   return none
 
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
@@ -462,7 +517,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       if let some (.fvar v,t) := eq? p then
         seen := false
         let s ← get
-        unless s.defs.contains (.fvar v) || (t.find? fun e => e == .fvar v || s.defs.contains e).isSome do
+        unless isChoice t || s.defs.contains (.fvar v) || (t.find? fun e => e == .fvar v || s.defs.contains e).isSome do
           for f in s.facts do
             unless seen do seen := (← inferType f).containsFVar v
           unless seen do
@@ -601,10 +656,10 @@ def renew (used : Expr → Bool) : M Unit := do
 
 /-- Normalizes facts again while the table still removes wraps. -/
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
-  rebuild
-  renewed
+  Verify.stage "rebuild" rebuild
+  Verify.stage "renewed" renewed
   if fuel = 0 then return some g
-  let some g ← express g | return none
+  let some g ← Verify.stage "express" <| express g | return none
   g.withContext do
   let facts := (← get).facts
   let mut g := g
@@ -622,8 +677,10 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
         modify fun s => {s with eqs := s.eqs.set! i (v,r.expr,pf), defs := s.defs.insert v (r.expr,pf)}
   for f in facts do
     let p ← inferType f
-    let defs := (← get).defs
-    unless (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e) p).isEmpty do
+    let {defs,named,..} ← get
+    -- a choice that got its name after this fact, except in the fact that gives the name
+    let names := (eq? p).all fun (_,t) => !named.contains t
+    unless (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e || names && named.contains e) p).isEmpty do
       let r ← g.withContext <| Verify.stageOf (return m!"settle {← Verify.brief p}") <| withoutFact f <| normalize p
       if r.expr != p then
         changed := true
@@ -633,7 +690,9 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
   if changed then settle g (fuel-1) else return some g
 
 /-- Normalizes the facts that contain a condition or a choice, after a case distinction, and those about an unknown
-that has one value left in this case. -/
+that has one value left in this case. A word that kept its name because its value was a choice has the value now, and
+a choice can have got a shorter form after a fact that has it. What mentions such a word or such a choice is read
+again. -/
 def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   rebuild
   let mut g := g
@@ -642,14 +701,24 @@ def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   -- not the bounds that fix it
   let about (p : Expr) := !fixed.isEmpty && (p.find? fun e =>
     e.isApp && e.getAppNumArgs == 6 && e.getAppArgs.any fun a => a.isFVar && fixed.contains a.fvarId!).isSome
-  for f in (← get).facts do
-    let p ← inferType f
-    if (condition? p).isSome || p.isAppOfArity ``Or 2 || about p then
-      let r ← g.withContext <| Verify.stageOf (return m!"refresh {← Verify.brief p}") <| withoutFact f <| normalize p
-      if r.expr != p then
-        modify fun s => {s with facts := s.facts.filter (· != f)}
-        let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
-        g := g'
+  let choices (p : Expr) : M Bool := return (condition? p).isSome || p.isAppOfArity ``Or 2 || about p
+  let words (p : Expr) : M Bool := do
+    let {defs,named,..} ← get
+    let old (e : Expr) : Bool := (e.find? fun e => e.isFVar && defs.contains e || named.contains e).isSome
+    return match eq? p with
+      | some (v,t) => if defs.contains v || named.contains t then !named.contains t && old t else old p
+      | none => old p
+  for stale in [choices,words] do
+    for f in (← get).facts do
+      let p ← g.withContext <| inferType f
+      if ← stale p then
+        let r ← g.withContext <| Verify.stageOf (return m!"refresh {← Verify.brief p}") <| withoutFact f <| normalize p
+        if r.expr != p then
+          modify fun s => {s with facts := s.facts.filter (· != f)}
+          let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
+          g := g'
+  -- a definition does not replace an older one
+  g.withContext rebuild
   return some g
 
 /-! ### Goals -/
@@ -717,7 +786,8 @@ private def shares? (a b : Expr) : M (Option Expr) := do
 
 /-- The condition of a case split among the facts that is closest to the goal. A variable of the goal
 has distance 0, and one more with each fact between them. Of equals the latest counts: a path tells
-what it computed for this goal last. -/
+what it computed for this goal last. A choice that has a name stands two further away: with its name it can be read
+in either case, and a choice inside of another term cannot. -/
 private def nearest (t : Expr) : M (Option Expr) := do
   let vars (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
   let mut far : VarMap Nat := {}
@@ -726,7 +796,11 @@ private def nearest (t : Expr) : M (Option Expr) := do
   for f in (← get).facts do
     let p ← instantiateMVars (← inferType f)
     rows := rows.push (vars p)
-    if let some c := condition? p then found := found.push (c,vars c)
+    if let some c := condition? p then
+      let own := match eq? p with
+        | some (v,t) => v.isFVar && isChoice t
+        | none => false
+      found := found.push (c,vars c,if own then 2 else 0)
   if found.size ≤ 1 then return found[0]?.map (·.1)
   for v in vars t do far := far.insert v 0
   for d in [1:4] do
@@ -737,8 +811,8 @@ private def nearest (t : Expr) : M (Option Expr) := do
     far := next
   let score (vs : Array FVarId) : Nat := vs.foldl (fun m v => max m (far.getD v 9)) 0
   let mut best := none
-  for (c,vs) in found do
-    let k := score vs
+  for (c,vs,further) in found do
+    let k := score vs + further
     if best.all fun (_,l) => k ≤ l then best := some (c,k)
   return best.map (·.1)
 
@@ -770,6 +844,16 @@ private partial def zeros (p : Expr) (ok : Expr → Bool := fun _ => true) : Boo
 
 /-- One of several numbers is zero, and `t` has an unknown less in every case. -/
 private def someZero (p t : Expr) : Bool := zeros p fun e => (vanishing e).any (·.occurs t)
+
+/-- Reads the facts about loops again. Each was read when some of the equations were not known yet, and the number that
+a loop has found is recognised by its form: `x + 0*2^256` is not the word `y` that the goal has for it. -/
+private def renewLoops : M Unit := do
+  for i in [0:(← get).raw.size] do
+    let (p,h) := (← get).raw[i]!
+    let r ← normalize p
+    if r.expr != p then
+      let h ← r.mkCast h
+      modify fun s => {s with raw := s.raw.set! i (r.expr,h)}
 
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
@@ -900,6 +984,7 @@ partial def alternatives (g : MVarId) (p h : Expr) (splits : Nat) : M (Option Op
 
 /-- Optima: a known optimum of an equivalent condition, or the definition. -/
 partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  renewLoops
   -- A bound that is itself a solution is the greatest one.
   for (p,h) in (← get).raw do
     let_expr Math.Top Q y := p | continue

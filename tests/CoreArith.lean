@@ -794,7 +794,8 @@ example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/mo
 
 -- The fee on the difference of two numbers. The code computes the difference as two words, the fee with a wide product,
 -- and divides by a constant with its inverse. The difference has an equation for both words, whose operations (`e`) may
--- stand behind their uses. It comes first all the same, its high word is 0, and the fee is a quotient.
+-- stand behind their uses. It comes first all the same, its high word is 0, and the fee is a quotient. The low word is
+-- the difference, and it keeps its name.
 example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 5000000000) (_ : x ≤ 1000000000000000000000000000000)
     (bq : q ≤ 10000000000000000000000000000000) (by' : y ≤ 10000000000000000000000000000000) (blo : lo < modulus) (bhi : hi < modulus) (bf : f < modulus) (_ : f = 3*F % modulus)
     (whole : lo + hi*modulus = if q < e then e - q else q - e)
@@ -806,7 +807,11 @@ example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 50000000
     (_ : c < modulus) (_ : c = (10000000000 * if ((modulus+10000000000) - m2) % modulus ≤ m1 then 1 else 0) % modulus)
     (_ : r < modulus) (_ : r = 81863965147246757098411786939990848674991852293977863475845059238470645849929 * (((p3 + modulus - ((m1 + m2) % modulus + modulus - c) % modulus) % modulus) >>> 10 ||| ((((((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus + modulus - t2) % modulus + modulus - if p3 < ((m1 + m2) % modulus + modulus - c) % modulus then 1 else 0) % modulus) <<< 246 % modulus) % modulus)
     (_ : ¬(x < r ∧ t1 = 0)) (_ : a < modulus) (_ : e < modulus) (_ : e = (y + a) % modulus) (_ : a = q*0) :
-    3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by condensed; assumption
+    3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by
+  condensed
+  have difference : lo = if q < y then y - q else q - y := by assumption
+  have fee : 3*F/8*lo/10000000000 ≤ x := by assumption
+  rwa [difference] at fee
 
 -- A test for equality with a large number in it is no part of a sequence. Its instance is not compared with that of `<`.
 example (a y r : Nat) (_ : a < modulus) (_ : y < modulus)
@@ -2274,5 +2279,86 @@ themselves and not from the budget. -/
 #guard_msgs (error, substring := true) in
 example (x y z C D p : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < p) (_ : x*x*x + y*y*y = z*z*z) : C - D/p = 0 := by
   core_arith
+
+/-! ### Numbers that lie between each other
+
+The bound of each of them asks for the bounds of all others, and they come back to it. Without the results on the
+way every order of the nine numbers would be computed. -/
+
+set_option maxHeartbeats 50000 in
+example (x0 x1 x2 x3 x4 x5 x6 x7 x8 y : Nat)
+    (_ : x0 ≤ x1+y) (_ : x0 ≤ x2+y) (_ : x0 ≤ x3+y) (_ : x0 ≤ x4+y) (_ : x0 ≤ x5+y) (_ : x0 ≤ x6+y) (_ : x0 ≤ x7+y)
+    (_ : x0 ≤ x8+y) (_ : x1 ≤ x0+y) (_ : x1 ≤ x2+y) (_ : x1 ≤ x3+y) (_ : x1 ≤ x4+y) (_ : x1 ≤ x5+y) (_ : x1 ≤ x6+y)
+    (_ : x1 ≤ x7+y) (_ : x1 ≤ x8+y) (_ : x2 ≤ x0+y) (_ : x2 ≤ x1+y) (_ : x2 ≤ x3+y) (_ : x2 ≤ x4+y) (_ : x2 ≤ x5+y)
+    (_ : x2 ≤ x6+y) (_ : x2 ≤ x7+y) (_ : x2 ≤ x8+y) (_ : x3 ≤ x0+y) (_ : x3 ≤ x1+y) (_ : x3 ≤ x2+y) (_ : x3 ≤ x4+y)
+    (_ : x3 ≤ x5+y) (_ : x3 ≤ x6+y) (_ : x3 ≤ x7+y) (_ : x3 ≤ x8+y) (_ : x4 ≤ x0+y) (_ : x4 ≤ x1+y) (_ : x4 ≤ x2+y)
+    (_ : x4 ≤ x3+y) (_ : x4 ≤ x5+y) (_ : x4 ≤ x6+y) (_ : x4 ≤ x7+y) (_ : x4 ≤ x8+y) (_ : x5 ≤ x0+y) (_ : x5 ≤ x1+y)
+    (_ : x5 ≤ x2+y) (_ : x5 ≤ x3+y) (_ : x5 ≤ x4+y) (_ : x5 ≤ x6+y) (_ : x5 ≤ x7+y) (_ : x5 ≤ x8+y) (_ : x6 ≤ x0+y)
+    (_ : x6 ≤ x1+y) (_ : x6 ≤ x2+y) (_ : x6 ≤ x3+y) (_ : x6 ≤ x4+y) (_ : x6 ≤ x5+y) (_ : x6 ≤ x7+y) (_ : x6 ≤ x8+y)
+    (_ : x7 ≤ x0+y) (_ : x7 ≤ x1+y) (_ : x7 ≤ x2+y) (_ : x7 ≤ x3+y) (_ : x7 ≤ x4+y) (_ : x7 ≤ x5+y) (_ : x7 ≤ x6+y)
+    (_ : x7 ≤ x8+y) (_ : x8 ≤ x0+y) (_ : x8 ≤ x1+y) (_ : x8 ≤ x2+y) (_ : x8 ≤ x3+y) (_ : x8 ≤ x4+y) (_ : x8 ≤ x5+y)
+    (_ : x8 ≤ x6+y) (_ : x8 ≤ x7+y)
+    (_ : y ≤ 5) (_ : x8 ≤ 5) : x1*y ≤ 50 := by core_arith
+
+/-! ### The number of a coin
+
+The code keeps the two other balances in words and tests a polynomial in its own order. The specification chooses in
+the middle of a product which balance the unknown stands for, and writes the share of the fee the other way round.
+Three cases are enough: the words keep their names, and no case is needed for the sign of a difference. -/
+
+section
+variable (A Q z fee w1 w2 R1 R2 : Nat)
+
+example (_ : 0 < 81*(A*((R1-3*fee/8*w1/10^10)*(R2-3*fee/8*w2/10^10))))
+    (_ : (3*A*(z+(R1-w1*(fee*3/8)/10^10)+(R2-w2*(fee*3/8)/10^10))+(1+Q))*(27*(z*(R1-w1*(fee*3/8)/10^10)*(R2-w2*(fee*3/8)/10^10))) <
+      (1+Q)^4 + 3*A*(1+Q)*(27*(z*(R1-w1*(fee*3/8)/10^10)*(R2-w2*(fee*3/8)/10^10)))) :
+    1 + z*(27*((R1-3*fee/8*w1/10^10)*(R2-3*fee/8*w2/10^10))*(1+(3*(A*(R1-3*fee/8*w1/10^10))+(3*(A*(R2-3*fee/8*w2/10^10))+Q))) +
+        z*(81*(A*((R1-3*fee/8*w1/10^10)*(R2-3*fee/8*w2/10^10))))) ≤
+      81*(A*((R1-3*fee/8*w1/10^10)*(R2-3*fee/8*w2/10^10)))*(1+Q)*z + (1+Q)*((1+Q)*((1+Q)*(1+Q))) := by core_arith
+
+set_option maxHeartbeats 100000 in
+example (i R0 X0 X1 X2 w0 y w N : Nat) (_ : i ≤ 2)
+    (_ : w0 = if X0 < (if i = 0 then N else R0) then (if i = 0 then N else R0) - X0 else X0 - (if i = 0 then N else R0))
+    (_ : w1 = if X1 < (if i = 1 then N else R1) then (if i = 1 then N else R1) - X1 else X1 - (if i = 1 then N else R1))
+    (_ : w2 = if X2 < (if i = 2 then N else R2) then (if i = 2 then N else R2) - X2 else X2 - (if i = 2 then N else R2))
+    (_ : y = if i = 0 then R1 - w1*(3*fee/8)/10^10 else R0 - w0*(3*fee/8)/10^10)
+    (_ : w = if i = 0 then R2 - w2*(3*fee/8)/10^10 else if i = 1 then R2 - w2*(3*fee/8)/10^10 else R1 - w1*(3*fee/8)/10^10) :
+    let r0 := if i = 0 then z else R0 - (if X0 < (if i = 0 then N else R0) then (if i = 0 then N else R0) - X0 else X0 - (if i = 0 then N else R0))*(fee*3/8)/10^10
+    let r1 := if i = 1 then z else R1 - (if X1 < (if i = 1 then N else R1) then (if i = 1 then N else R1) - X1 else X1 - (if i = 1 then N else R1))*(fee*3/8)/10^10
+    let r2 := if i = 2 then z else R2 - (if X2 < (if i = 2 then N else R2) then (if i = 2 then N else R2) - X2 else X2 - (if i = 2 then N else R2))*(fee*3/8)/10^10
+    (3*A*(r0+r1+r2)+(1+Q))*(27*(r0*r1*r2)) < (1+Q)^4 + 3*A*(1+Q)*(27*(r0*r1*r2)) ↔
+      1 + z*(27*(y*w)*(1+(3*(A*y)+(3*(A*w)+Q))) + z*(81*(A*(y*w)))) ≤ 81*(A*(y*w))*(1+Q)*z + (1+Q)*((1+Q)*((1+Q)*(1+Q))) := by
+  intro r0 r1 r2; subst r0 r1 r2; core_arith
+end
+
+-- The code and the specification name the same three fees, and one of them adds the balance to the amount instead of the
+-- amount to the balance. They are the same words, so both sides are the same polynomial.
+set_option maxHeartbeats 8000 in
+example (k d q x1 x2 x3 a b c f w1 w2 w3 v1 v2 v3 y1 y2 y3 z A : Nat) (_ : a ≤ 10^30) (_ : b ≤ 10^30) (_ : c ≤ 10^30)
+    (_ : y1 = a + x1) (_ : y2 = b + x2) (_ : y3 = c + x3)
+    (_ : w1 = if k = 0 then 0 else (if d*a/(1+q) < x1+a then x1+a - d*a/(1+q) else d*a/(1+q) - (x1+a))*(f*3/8)/10^10)
+    (_ : w2 = if k = 0 then 0 else (if d*b/(1+q) < x2+b then x2+b - d*b/(1+q) else d*b/(1+q) - (x2+b))*(f*3/8)/10^10)
+    (_ : w3 = if k = 0 then 0 else (if d*c/(1+q) < x3+c then x3+c - d*c/(1+q) else d*c/(1+q) - (x3+c))*(f*3/8)/10^10)
+    (_ : v1 = if k = 0 then 0 else (3*f/8*if a*d/(q+1) < y1 then y1 - a*d/(q+1) else a*d/(q+1) - y1)/10^10)
+    (_ : v2 = if k = 0 then 0 else (3*f/8*if b*d/(q+1) < y2 then y2 - b*d/(q+1) else b*d/(q+1) - y2)/10^10)
+    (_ : v3 = if k = 0 then 0 else (3*f/8*if c*d/(q+1) < y3 then y3 - c*d/(q+1) else c*d/(q+1) - y3)/10^10) :
+    z^4 + 3*A*z*(27*((y1-w1)*((y2-w2)*10^12)*((y3-w3)*10^12))) ≤ (3*A*(y1-w1+(y2-w2)*10^12+(y3-w3)*10^12)+z)*(27*((y1-w1)*((y2-w2)*10^12)*((y3-w3)*10^12))) ↔
+      z*(z*(z*z)) + 81*10^24*(A*(z*((c+x3-v3)*((b+x2-v2)*(a+x1-v1))))) ≤
+        27*10^24*((c+x3-v3)*((b+x2-v2)*(a+x1-v1)))*(z + 3*(A*(10^12*(b+x2-v2)+(10^12*(c+x3-v3)+(a+x1-v1))))) := by core_arith
+
+-- The number that the loop has found stands in two words, and the upper one is zero by a later fact. The goal has its
+-- short name.
+set_option maxHeartbeats 200000 in
+example (a b t e x y z w u v A n : Nat) (_ : 0 < a) (_ : a ≤ 10^6) (_ : 0 < b) (_ : b ≤ 10^6) (_ : x ≤ 10^30) (_ : y ≤ 10^18) (_ : z ≤ 10^18)
+    (_ : 0 < x) (_ : 0 < y) (_ : 0 < z) (_ : w + u*modulus ≤ 2^112)
+    (_ : (w+u*modulus)*(27*10^24*(x*(y*(z*((if t < e then a else b)*3-1)))) + (w+u*modulus)*((w+u*modulus)*(w+u*modulus))) ≤
+      81*10^24*(x*(y*(z*(if t < e then a else b))))*(x+(10^12*y+10^12*z)))
+    (_ : Math.Top (Math.Convex.mk [0,27*10^24*(x*(y*(z*((if t < e then a else b)*3-1)))),0,0,1] 0
+      (81*10^24*(x*(y*(z*(if t < e then a else b))))*(x+(10^12*y+10^12*z)))).Below (w+u*modulus))
+    (_ : A = if t < e then a else b) (_ : u = 0) (_ : v = w + u*modulus) :
+    Math.IsMax (fun n => n^4 + 3*A*n*(27*(x*(y*10^12)*(z*10^12))) ≤ (3*A*(x+y*10^12+z*10^12)+n)*(27*(x*(y*10^12)*(z*10^12)))) v := by core_arith
+
+-- The upper words of two numbers are ordered, and the lower ones only if the upper ones are equal.
+example (a b c d : Nat) (_ : a*b%2^512 ≤ c*d%2^512 ∨ ¬a*b/2^512 = c*d/2^512) (_ : a*b/2^512 ≤ c*d/2^512) : a*b ≤ c*d := by core_arith
 
 end Hence.Core.Tactic.Tests

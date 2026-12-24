@@ -1449,8 +1449,10 @@ private def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
       | some (_,t) => (behind fuel (unknowns t)).foldl (fun out a => if out.contains a then out else out.push a) out
       | none => if out.contains e then out else out.push e
   let mut start := unknowns (← instantiateMVars (← g.getType))
+  -- the least number is one above the number of which the loop speaks
+  let found := (collectFVars {} x).fvarIds
   for (_,t) in facts do
-    if t.isAppOfArity ``Math.Top 2 && x.occurs t || t.isAppOfArity ``Math.Halving.Inv 4 && x.occurs t then
+    if (t.isAppOfArity ``Math.Top 2 || t.isAppOfArity ``Math.Halving.Inv 4) && found.any t.containsFVar then
       start := unknowns t start
   let known := behind 64 start
   let mut g := g
