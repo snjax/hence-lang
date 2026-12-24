@@ -175,6 +175,7 @@
         },
         {
           "source": "examples/core/ThreePool.hence",
+          "long": true,
           "callees": {"Token": "examples/fixed/Token.hence", "CurveLP": "examples/core/CurveLP.hence"},
           "clock": 64,
           "methods": {

@@ -14,6 +14,9 @@ A run builds each unaltered source once, for all cases that need it. --milestone
 does only this and leaves the packages in DIR, with the commit and a list of their files and reports in packages.json. With
 --packages DIR a part takes them from there and builds none of them. The first check of each case still verifies
 its package again, in one of the parts.
+--milestone ID --list makes all controls of a milestone and starts none of them. It proves one short method of each contract
+only, so it works for a milestone that is not ready. It says what each control alters and which of them are checked in the short way.
+--try TEXT also runs those with TEXT in their name and prints the time of each. Both decide about no milestone.
 
 The suite starts one program, scripts/core.py, with these commands.
 
@@ -901,10 +904,13 @@ class Packages:
                 # Verification must not depend on the directory that produced the package.
                 with TemporaryDirectory(dir=self.folder, prefix="built-") as tmp:
                     built = Path(tmp) / "package"
-                    said = accept(self.driver, "build", ROOT / source, built, *limits, *linked)
+                    said = self.accept(source, built, *limits, *linked)
                     built.rename(self.folder / folder)
                 self.rows[key] = dict(source=source, clock=clock, folder=folder, files=content(self.folder / folder), report=said)
             return self.rows[key]
+
+    def accept(self, source, package, *options):
+        return accept(self.driver, "build", ROOT / source, package, *options)
 
     def copy(self, source, clock, target):
         """Copy a package to TARGET. Returns what build has said about it."""
@@ -925,10 +931,30 @@ class Packages:
         return sha256(told).hexdigest()[:16]
 
 
-def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=False, packages=None):
+class Drafts(Packages):
+    """Packages that nobody has verified, for a list of the controls. Of each contract one method is proved, since
+    the driver leaves no package without a check. Contracts with upgrades are always checked as a whole."""
+
+    def accept(self, source, package, *options):
+        case = self.cases[source]
+        if case.keys() & {"upgradeable", "upgrade"}:
+            return accept(self.driver, "build", ROOT / source, package, *options)
+        self.draft(case, ROOT / source, package, *options)
+        hints = json.loads((package / "hints.json").read_text())
+        rows = [*hints["methods"], *([dict(hints["receive"], signature="receive()")] if "receive" in hints else [])]
+        return dict(constructor=dict(gas=0), methods=[dict(signature=m["signature"], gas=m["gas"]["max"]) for m in rows],
+                    callees=[dict(contract=name) for name in callees(self.data, case)])
+
+    def draft(self, case, source, package, *options):
+        method = min((m for m in case["methods"] if m != "constructor"), key=lambda m: (len(case["methods"][m]), "()" not in m))
+        consent(self.driver, "build", source, package, *options, "--only", method)
+
+
+def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=False, packages=None, listing=None):
     """Run every check of a case, or those that belong to PART of the list. START counts the checks
     of earlier cases. Returns the names of all checks and how many of them ran. With FIRST the case is only built, and PART
-    is a part of its paths. PACKAGES has the unaltered sources, a single case makes its own."""
+    is a part of its paths. PACKAGES has the unaltered sources, a single case makes its own. With LISTING the controls are made
+    and printed. Then only those run that have this text in their name, or none if it is True."""
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
     clock = ("--clock", case["clock"]) if "clock" in case else ()
@@ -967,6 +993,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
 
         # The controls of a long contract that prove only what they change.
         long, short = case.get("long", False), []
+        changes, drafts = {}, packages  # what a control does to the code, for the list
 
         def rejects(name, *args, options=linked, since=False, only=None, **kwargs):
             """With SINCE the source is the original and the code has the same length. ONLY is the method where they differ."""
@@ -1022,6 +1049,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
             """Install NEW instead of OLD, a part of the creation code, and expect a rejection. Each method
             claims SPARE more gas, so that the price of the new code does not hide what else is wrong with it."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
+            places = [i for i, (a, b) in enumerate(zip(old, new)) if a != b]
+            changes[name] = f"{len(places)} bytes of the {'runtime' if old is runtime else 'creation code'} from {places[0]} to {places[-1]}"
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
                         runtime=new if old is runtime else runtime, spare=spare)
@@ -1205,6 +1234,28 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
 
         names = [name for name, _ in controls]
         need(len(set(names)) == len(names), "two checks have the same name")
+        if listing:
+            for i, item in enumerate(case["edits"]):
+                # A control that runs compiles its contract itself.
+                if item["expect"] == "undeclared" and listing is True:
+                    folder = root / "draft"
+                    drafts.draft(case, root / f"edit{i}.hence", folder, *linked)
+                    code = read_hex(folder / "runtime.hex")
+                    need(code != runtime, f"'{item['name']}' did not change the code")
+                    changes[item["name"]] = f"another contract with {len(code)} instead of {len(runtime)} bytes"
+                    shutil.rmtree(folder)
+            for i, name in enumerate(names, start + 1):
+                print(f"{i:4}  {'short' if name in short else 'full '}  {name}{'  | ' if name in changes else ''}{changes.get(name, '')}", flush=True)
+            print(f"{case['source']}: {len(names)} checks, {len(short)} of them in the short way\n", end="", flush=True)
+            chosen = [x for x in controls[1:] if listing is not True and listing in x[0]]
+
+            def timed(name, check):
+                since = time.monotonic()
+                check()
+                print(f"{time.monotonic() - since:.0f} s for '{name}'\n", end="", flush=True)
+
+            parallel([partial(timed, *x) for x in chosen], jobs)
+            return names, len(chosen)
         if long:
             print(f"{case['source']} is a long contract: {len(short)} of {len(names)} checks prove only what they change. "
                   f"All others run in full: {', '.join(x for x in names if x not in short)}\n", end="", flush=True)
@@ -1213,13 +1264,14 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         return names, len(chosen)
 
 
-def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None, first=False, packages=None, build=False):
+def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None, first=False, packages=None, build=False,
+        listing=None):
     rows = [row for row in data["milestones"] if only in (None, row["id"])]
     need(rows, f"unknown milestone {only}")
     pending = [row["id"] for row in rows if not row["ready"]]
     if pending:
         print("Pending milestones  " + ", ".join(pending), flush=True)
-        need(ready_only or first, "the Core gate stays closed while a milestone is pending")
+        need(ready_only or first or listing, "the Core gate stays closed while a milestone is pending")
     (ROOT / ".work").mkdir(exist_ok=True)
     if build:
         packages.mkdir(parents=True, exist_ok=True)
@@ -1229,6 +1281,15 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
         made.write()
         print(f"Packages of {only}: {len(made.rows)} built and verified, digest {Packages(data, driver, packages, True).digest()}. "
               "They decide about no milestone.", flush=True)
+        return
+    if listing:
+        with TemporaryDirectory(dir=ROOT / ".work", prefix="core-") as tmp:
+            drafts, count, ran = Drafts(data, driver, Path(tmp)), 0, 0
+            for case in rows[0]["cases"]:
+                names, more = run_case(case, data, driver, jobs, None, count, False, drafts, listing)
+                count, ran = count + len(names), ran + more
+        need(ran or listing is True, f"no control of {only} has '{listing}' in its name")
+        print(f"{only} has {count} checks. {ran or 'None'} of them ran. This decides about no milestone.", flush=True)
         return
     with TemporaryDirectory(dir=ROOT / ".work", prefix="core-") as tmp:
         run_rows(rows, data, Packages(data, driver, packages or Path(tmp), packages is not None), driver, jobs, part, first)
@@ -1283,9 +1344,14 @@ def main():
                         help="with --part: take the packages of the unaltered sources from DIR. With --build: make them there")
     parser.add_argument("--build", action="store_true",
                         help="with --milestone and --packages: only build and verify the packages, once for all parts")
+    parser.add_argument("--list", action="store_const", const=True,
+                        help="with --milestone: make its controls and print what they alter, but run none, also if it is not ready")
+    parser.add_argument("--try", dest="list", metavar="TEXT", help="like --list, and run the controls with TEXT in their name")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.list and (not args.milestone or args.build or args.packages or args.part):
+        parser.error("--list and --try need --milestone and nothing else")
     if (args.build and not args.packages or args.packages and not (args.milestone and args.build != (args.part is not None))):
         parser.error("--packages needs --milestone and either --build or --part, and --build needs --packages")
     part = None
@@ -1299,7 +1365,7 @@ def main():
         if not args.check:
             core_solvers.find()
             run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part, first=args.first,
-                packages=args.packages and args.packages.resolve(), build=args.build)
+                packages=args.packages and args.packages.resolve(), build=args.build, listing=args.list)
     except (Failure, OSError, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"core suite: {type(exc).__name__}: {exc}") from exc
 
