@@ -358,6 +358,9 @@
  "tests/core/small/ChargedFee.hence": [
   "7 open"
  ],
+ "tests/core/small/ClockedShare.hence": [
+  "6 proved"
+ ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],
@@ -525,6 +528,12 @@
  "tests/core/small/Shapes.hence": [
   "17 proved"
  ],
+ "tests/core/small/ShareOrNone.hence": [
+  "11 refuted",
+  "12 proved",
+  "13 proved",
+  "14 proved"
+ ],
  "tests/core/small/SharedRoot.hence": [
   "12 proved"
  ],
@@ -606,16 +615,37 @@
   "20 refuted unchecked",
   "21 proved"
  ],
+ "tests/core/unseen/Farm.hence": [
+  "25 refuted",
+  "26 proved",
+  "27 proved",
+  "28 proved",
+  "29 proved",
+  "30 proved",
+  "31 proved"
+ ],
  "tests/core/unseen/Loan.hence": [
   "30 refuted",
   "31 proved",
   "32 proved",
   "34 proved"
  ],
+ "tests/core/unseen/ManagedFund.hence": [
+  "16 refuted",
+  "18 proved",
+  "19 proved",
+  "20 proved"
+ ],
  "tests/core/unseen/PaymentSplitter.hence": [
   "10 proved",
   "11 proved",
   "12 proved"
+ ],
+ "tests/core/unseen/SavingsRate.hence": [
+  "21 refuted",
+  "22 proved",
+  "23 proved",
+  "24 proved"
  ],
  "tests/core/unseen/StakingPool.hence": [
   "22 refuted",
@@ -623,6 +653,12 @@
   "24 proved",
   "25 proved",
   "26 proved"
+ ],
+ "tests/core/unseen/TwoFeePool.hence": [
+  "18 refuted",
+  "19 proved",
+  "20 proved",
+  "20 proved"
  ],
  "tests/core/unseen/Vesting.hence": [
   "15 proved",

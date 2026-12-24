@@ -9,11 +9,17 @@
  "EnglishAuction.hence": {
   "result": "verified"
  },
+ "Farm.hence": {
+  "result": "verified"
+ },
  "Loan.hence": {
   "result": "verified",
   "methods": [
    "liquidate(address,uint256)"
   ]
+ },
+ "ManagedFund.hence": {
+  "result": "verified"
  },
  "MultiSig.hence": {
   "result": "refused",
@@ -29,7 +35,13 @@
   "result": "refused",
   "reason": "source"
  },
+ "SavingsRate.hence": {
+  "result": "verified"
+ },
  "StakingPool.hence": {
+  "result": "verified"
+ },
+ "TwoFeePool.hence": {
   "result": "verified"
  },
  "Vesting.hence": {
