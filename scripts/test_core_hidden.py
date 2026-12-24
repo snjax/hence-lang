@@ -16,11 +16,11 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "untrusted"))
-from core_suite import DRIVER, FAST, accept, instructions, invoke, need, parallel, read_hex, write_image
+from core_suite import DRIVER, ENOUGH, FAST, accept, instructions, invoke, need, parallel, read_hex, write_image
 
 # Each source with the slot of a field that the altered method does not write.
 SOURCES = {"examples/auto/Limits.hence": 0, "examples/fixed/Token.hence": 0, "examples/auto/ShareLedger.hence": 0,
-           "tests/core/small/Till.hence": 1}
+           "tests/core/small/Tips.hence": 0}
 JUMPS = 0x56, 0x57
 JUMPDEST, JUMP, JUMPI, SSTORE = b"\x5b", b"\x56", b"\x57", b"\x55"
 ROOM = 60_000
@@ -62,9 +62,12 @@ def writes(slot, at, back):
 
 
 def longer(creation, runtime, new):
-    """An image with a runtime that has grown at its end: the constructor copies more bytes, and its arguments begin later."""
+    """An image with a runtime that has grown at its end: the constructor copies more bytes, its arguments begin
+    later, and a creation that has all of them is longer."""
     first, more = creation[:creation.index(runtime)], len(new) - len(runtime)
-    return dict(runtime=new, creation=renumber(first, {k: k + more for k in (len(runtime), len(creation))}) + new)
+    least = {n for pc, width, n in pushes(first) if first.startswith(ENOUGH, pc + 1 + width)}
+    sizes = least | {len(runtime), len(creation)}
+    return dict(runtime=new, creation=renumber(first, {k: k + more for k in sizes}) + new)
 
 
 def detours(package, bodies):
