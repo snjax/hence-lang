@@ -3290,6 +3290,11 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
     -- a reason that speaks of the changes needs them for the keys of this case
     for g in ← g.applyConst ``Spec.fails_intro do
       if let some g ← simpGoal g true (reasons ++ lists) (← keyFacts g) then again g
+  else if t.isAppOfArity ``Spec.Commit.Stands 2 then
+    for g in ← g.applyConst ``Spec.stands_intro do
+      let (covered,g) ← g.intro `covered
+      let some g ← simplify g covered (reasons ++ lists) | return
+      again g
   else if t.isAppOfArity ``Spec.Commit.Runs 2 then
     for g in ← g.applyConst ``Spec.runs_intro do again g
   else if t.isAppOfArity ``Spec.Trace.Later 2 then

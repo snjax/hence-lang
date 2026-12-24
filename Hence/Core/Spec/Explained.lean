@@ -532,9 +532,11 @@ noncomputable def Body.trace (p : Spec) (first : Bool) (c : Ctx) :
     | none => .fail .empty [(Here.mk line h.path).point t.toFrame]
     | some vs => body.trace p first c {h with line} {t with env := vs} (fun _ => after) (after [])
 
+/-- The end of a run. If the results do not fit and the changes cannot be booked either, the changes are blamed:
+a caller can do something about a debit that is not covered. -/
 noncomputable def ending (p : Spec) (first : Bool) (outputs : List Slot) (at' : List Point) (vs : List Nat)
     (t : Track) : Trace :=
-  if ¬ accepts outputs vs then .fail .empty at'
+  if ¬ accepts outputs vs then .fail .empty (match commit p first t.state t.updates with | .fail => t.blame | _ => at')
   else match commit p first t.state t.updates with
     | .ok u => .done ⟨u,vs,t.logs⟩
     | .fail => .fail .empty t.blame
@@ -1645,7 +1647,11 @@ theorem method_explained (fine : Fine p first l G K) (real : c.Real) (m : Method
     intro pts vs g hg bad
     unfold ending
     split
-    · next no => exact bad (by simpa using no)
+    · next no =>
+      cases committed : commit p first g.state g.updates with
+      | fail => exact hg.blame fine real committed
+      | ok u => exact bad (by simpa using no)
+      | stuck => exact bad (by simpa using no)
     · cases committed : commit p first g.state g.updates with
       | ok u => exact explained_done
       | fail => exact hg.blame fine real committed

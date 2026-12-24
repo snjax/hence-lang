@@ -257,6 +257,11 @@ class Run:
         done, values, _ = self.body(m["body"], args)
         values = values if done else []
         if not accepts(m["outputs"], values):
+            # If the changes cannot be booked either, they are the reason (`ending` in Explained.lean).
+            try:
+                self.commit(first)
+            except Stuck:
+                pass
             raise Revert("result too large")
         self.commit(first)
         self.w.logs += self.logs

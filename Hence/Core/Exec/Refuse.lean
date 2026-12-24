@@ -59,6 +59,23 @@ theorem runs_intro {k : Commit} {q : Prop} (h : q) : k.Runs q := fun _ => h
   | fail => exact ⟨fun a _ => (avoids_fail _ _).mp a,fun a => (avoids_fail _ _).mpr (a rfl)⟩
   | stuck => exact ⟨fun _ => nofun,fun _ => avoids_stuck.mpr trivial⟩
 
+/-- `q` holds unless the changes cannot be booked. -/
+def Commit.Stands (k : Commit) (q : Prop) : Prop := k ≠ .fail → q
+@[core_trace] theorem stands_true (k : Commit) : k.Stands True ↔ True := iff_true_intro fun _ => trivial
+
+/-- Then every debit is covered. -/
+theorem stands_intro {s : State} {us : List Update} {q : Prop}
+    (h : (us.any (fun u => clash (deltas us u.table u.keys)) = false →
+      ∀ u ∈ us, debits (deltas us u.table u.keys) ≤ s u.table u.keys) → q) : (commit p first s us).Stands q := by
+  refine fun stands => h fun plain u mem => ?_
+  unfold commit at stands
+  split at stands
+  · next none_ => rw [none_.1] at mem; cases mem
+  · rw [ite_eq_right (by simp [plain])] at stands
+    split at stands
+    · exact absurd rfl stands
+    · next covered => simpa [funded] using List.all_eq_true.mp (Classical.not_not.mp covered) u mem
+
 /-- What a run after a named value avoids is asked behind the name, so one pass over the run decides it for
 all its failures. -/
 @[core_trace] theorem avoids_named {v : Nat} {k : Nat → Trace} :
@@ -131,14 +148,25 @@ variable {next : Track → Trace}
           else .fail .empty [h.point t.toFrame] := by
   unfold Step.trace; dsimp only
   cases t.toFrame.evalAll c es <;> cases p.events.find? (·.name == e) <;> rfl
-@[core_trace] theorem ending_eq (outs : List Slot) (at' : List Point) (vs : List Nat) :
-    ending p first outs at' vs t =
-      if accepts outs vs then ended vs t (commit p first t.state t.updates) else .fail .empty at' := by
+/-- The debits are blamed first, so nothing about the results is known there. -/
+@[core_trace] theorem avoids_ending {outs : List Slot} {at' : List Point} {vs : List Nat} :
+    (ending p first outs at' vs t).Avoids G Q ↔
+      (ended vs t (commit p first t.state t.updates)).Avoids G Q ∧
+        (¬ accepts outs vs = true → (commit p first t.state t.updates).Stands (∀ pt ∈ at', Q pt)) := by
   unfold ending
   by_cases k : accepts outs vs = true
-  · rw [ite_eq_right (by simp [k]),ite_eq_left k]
+  · rw [ite_eq_right (by simp [k])]
+    refine Iff.trans ?_ (and_iff_left fun no => absurd k no).symm
     cases commit p first t.state t.updates <;> rfl
-  · rw [ite_eq_left k,ite_eq_right k]
+  · rw [ite_eq_left k]
+    cases commit p first t.state t.updates with
+    | fail => exact ⟨fun a => ⟨a,fun _ no => absurd rfl no⟩,fun a => a.1⟩
+    | ok u =>
+      exact ⟨fun a => ⟨(avoids_done _).mpr trivial,fun _ _ => (avoids_fail _ _).mp a⟩,
+        fun a => (avoids_fail _ _).mpr (a.2 k nofun)⟩
+    | stuck =>
+      exact ⟨fun a => ⟨avoids_stuck.mpr trivial,fun _ _ => (avoids_fail _ _).mp a⟩,
+        fun a => (avoids_fail _ _).mpr (a.2 k nofun)⟩
 
 /-- A choice goes on with every value that it can pick, and fails where there is none. -/
 @[core_trace] theorem avoids_choose (k : Choice) (test : Expr) :
