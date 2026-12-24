@@ -15,6 +15,8 @@ tests/core/small/Covered.hence multiplies two numbers that both can be longer th
 
 tests/core/small/ShareOrNone.hence limits a number that depends on a condition, and only one arm tests the limit.
 In tests/core/small/ClockedShare.hence the time stands in what holds after a branch.
+
+tests/core/small/TakeOut.hence asks for the most that can go out and the least that has to, so the unknown is subtracted.
 """
 from pathlib import Path
 import shutil
@@ -26,8 +28,8 @@ sys.path.insert(0, str(ROOT / "untrusted"))
 from core_suite import DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
 
 SMALL = ROOT / "tests/core/small"
-SOURCES = TRIO, ACCRUAL, DRAWINGS, ACCRUED, COVERED, ONE_ARM, CLOCKED = [SMALL / f"{name}.hence" for name in (
-    "Trio", "Accrual", "Drawings", "Accrued", "Covered", "ShareOrNone", "ClockedShare")]
+SOURCES = TRIO, ACCRUAL, DRAWINGS, ACCRUED, COVERED, ONE_ARM, CLOCKED, TAKE_OUT = [SMALL / f"{name}.hence" for name in (
+    "Trio", "Accrual", "Drawings", "Accrued", "Covered", "ShareOrNone", "ClockedShare", "TakeOut")]
 CONTROLS = {
     # PUSH2 0x140, MLOAD, PUSH1 160, SHR: PUSH1 255 leaves only the highest bit of the third account in the test.
     "an account that is no address": (TRIO, "creation", "61014051" "60a01c", "61014051" "60ff1c", "constructor", {"layout", "unsupported", "condition"}),
@@ -43,6 +45,8 @@ CONTROLS = {
     "a limit that is too high in one arm": (ONE_ARM, "runtime", "600160c01b10909117", "600160c11b10909117", "join(uint256,uint256,uint256)", {"condition"}),
     # DUP1, TIMESTAMP, LT: the earlier one of the time and the end. GT takes the later one.
     "the later one of two times": (CLOCKED, "runtime", "8042106043", "8042116043", "update()", {"condition"}),
+    # DIV, PUSH1 1, ADD rounds up what has to be sold. With PUSH1 2 it is enough, but not the least.
+    "one more than has to be sold": (TAKE_OUT, "runtime", "0460010160", "0460020160", "least(uint256,uint256,uint256)", {"condition"}),
 }
 
 
