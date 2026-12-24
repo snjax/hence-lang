@@ -14,7 +14,7 @@ CATALOG = SOURCE.with_suffix(".network.json")
 
 
 def check(action, output, catalog=CATALOG, reject=None):
-    cmd = [sys.executable, "scripts/hence.py", action, SOURCE, output, "--engine", "fixed",
+    cmd = [sys.executable, "scripts/hence_alpha.py", action, SOURCE, output, "--engine", "fixed",
            "--trust", "native", "--closed-peers", catalog]
     if not reject:
         subprocess.run(cmd, cwd=ROOT, check=True)

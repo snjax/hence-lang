@@ -28,12 +28,12 @@ A separate `--link-token --funded` certificate links both reads to specific ERCâ
 
 ```sh
 python3 bench/toolchain.py
-python3 scripts/hence.py build examples/fixed/ReserveQuotes.lean .work/ReserveQuotes --engine fixed --trust native
-python3 scripts/hence.py verify examples/fixed/ReserveQuotes.lean .work/ReserveQuotes --engine fixed --trust native
+python3 scripts/hence_alpha.py build examples/fixed/ReserveQuotes.lean .work/ReserveQuotes --engine fixed --trust native
+python3 scripts/hence_alpha.py verify examples/fixed/ReserveQuotes.lean .work/ReserveQuotes --engine fixed --trust native
 python3 scripts/test_reserve_quotes_evm.py .work/ReserveQuotes
 python3 bench/remote_quotes.py .work/ReserveQuotes --contract ReserveQuotes > .work/reserve-gas.json
 cmp .work/reserve-gas.json bench/results/reserve_quotes/gas.json
-python3 scripts/hence.py certify examples/fixed/ReserveQuotes.lean .work/ReserveCertificate --engine fixed --link-token --funded --trust native
+python3 scripts/hence_alpha.py certify examples/fixed/ReserveQuotes.lean .work/ReserveCertificate --engine fixed --link-token --funded --trust native
 cmp .work/ReserveQuotes/runtime.hex .work/ReserveCertificate/package/runtime.hex
 python3 scripts/test_fixed_funding.py .work/ReserveCertificate
 ```

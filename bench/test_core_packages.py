@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import core_packages
-from core_packages import auto_compare, core_pools, core_suite, run
+from core_packages import core_local, core_pools, core_suite, run
 
 DRIVER = '''
 import json
@@ -34,10 +34,8 @@ class Measurement(unittest.TestCase):
         cls.root = Path(cls.enterClassContext(TemporaryDirectory()))
         cls.package = cls.root / "package"
         cls.package.mkdir()
-        with run.chain.anvil() as rpc:
-            _, variants = auto_compare.images(rpc, "Allocation")
-        cls.image, cls.labels = next((image, labels) for _, _, image, labels in variants
-                                     if any(x.startswith("derived/solc") for x in labels))
+        cls.image = next(image for image, labels in core_local.references("Allocation").items()
+                         if any(x.startswith("solc") and x.endswith("/derived") for x in labels))
         for name, code in zip(("creation", "runtime"), cls.image):
             (cls.package / f"{name}.hex").write_text(code.hex())
         (cls.package / "source.hence").write_bytes((core_packages.ROOT / core_packages.SOURCES["allocation"]).read_bytes())
@@ -119,7 +117,7 @@ class Pools(unittest.TestCase):
     def measure(self, workload, image=None, gas=10**7, runtime=None):
         images = self.images[workload]
         method = {"exchange": "ethToTokenSwapInput(uint256,uint256)", "pool": "exchange(int128,int128,uint256,uint256)"}[workload]
-        given = image or images[0][0], runtime, None, {method: gas}
+        given = image or images[0][0], runtime, {method: gas}
         with (mock.patch.object(core_pools, "references", lambda _: (images, None)),
               mock.patch.object(core_packages, "package", lambda *_: given)):
             return core_packages.measure({workload: self.root}, False)["workloads"][workload]["calls"], method
@@ -207,7 +205,7 @@ contract Factory {
             with TemporaryDirectory() as tmp:
                 (Path(tmp) / "Factory.sol").write_text(source)
                 init = bytes.fromhex(run.toolchain.compile_json("solc", "Factory", settings, Path(tmp))[0])
-                with mock.patch.object(core_packages, "package", lambda *_: (init, None, None, {"createExchange(address)": bound})):
+                with mock.patch.object(core_packages, "package", lambda *_: (init, None, {"createExchange(address)": bound})):
                     return core_packages.measure({"factory": Path(tmp)}, False)["workloads"]["factory"]["calls"]
 
         result = measure(self.FACTORY, 10**6)

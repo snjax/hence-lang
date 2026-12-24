@@ -34,33 +34,42 @@ private def whole (v d : Expr) : M (Option (Expr × Expr × Expr × Option Expr)
   let some h ← linear (mkNatEq (mkNatMod v d) (L 0)) | return none
   return some (h,mkNatDiv v d,← mkEqRefl (mkNatDiv v d),none)
 
-/-- `a % p = v/m % p`: the code took the right high word, as far as its bits are used. -/
+/-- `a % p = v/m % p`: the code took the right high word, as far as its bits are used. It may be the high word of the
+number, or what `d` leaves of it. -/
 private def upper (a v d m p : Expr) (rest : Option Expr) : M (Option Expr) := do
   let goal (h : Expr) := mkNatEq (mkNatMod a p) (mkNatMod h p)
   let extra (x : Expr) : M (Array Expr) := return (← under x m).toArray
   let mod (e : Expr) : MetaM Expr := mkCongrArg (.lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) p) .default) e
   if let (some (n,r),some h) := (bin? v ``HSub.hSub,rest) then
     let top := mkNatDiv n m
-    let whole ← mkExpectedTypeHint (← mkEqMPR (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatLE (.bvar 0) n) .default) h)
-      (C ``Nat.mod_le #[n,d])) (mkNatLE r n)
-    -- The borrow can stand there as a flag. Then it is the same one, and no case has to be decided.
-    if let some (A,k) := bin? a ``HSub.hSub then
-      if let .app (.app (.const ``EVM.flag _) c) i := k then
-        if c == mkNatLT (mkNatMod n m) r then
-          if let some small ← proveLe r m then
-            if let some enough ← proveLe k A then
-              if let some g ← (if A == top then some <$> mkEqRefl (mkNatMod A p) else do linear (mkNatEq (mkNatMod A p) (mkNatMod top p)) (← extra top)) then
-                let bit ← mkAppOptM ``ite #[mkConst ``Nat,c,i,L 1,L 0]
-                let hk ← mkExpectedTypeHint (← mkEqRefl k) (mkNatEq k bit)
-                let pf ← mkAppOptM ``Inverse.high_flag #[m,n,r,A,k,p,i,hk,whole,small,g,enough]
-                return some (← mkExpectedTypeHint pf (mkNatEq (mkNatMod a p) (mkNatMod (mkNatDiv v m) p)))
+    let reduced := mkNatMod top d
+    let parted ← same 0 (mkNatMod d p)
+    let equal (x : Expr) : M (Option Expr) := do
+      if a == x then some <$> mkEqRefl (mkNatMod a p) else return ← (← linear (mkNatEq a x)).mapM (mod ·)
+    if let some (x,borrow) := bin? a ``HSub.hSub then
+      if borrow.isAppOfArity ``EVM.flag 2 && borrow.getArg! 0 == mkNatLT (mkNatMod n m) r then
+        let inst := borrow.getArg! 1
+        -- A quotient of a quotient has one divisor in normal form.
+        for y in [top,reduced] do
+          let some same ← (if x == y then some <$> mkEqRefl x else linear (mkNatEq x y)) | continue
+          let some small ← proveLe r m | return none
+          let pf := if y == top then mkAppN (mkConst ``Inverse.high_flag) #[m,p,d,n,r,inst,h,small]
+            else mkAppN (mkConst ``Inverse.high_reduced_flag) #[m,p,d,n,r,inst,h,parted,small]
+          let F := .lam `n (mkConst ``Nat) (mkNatMod (mkNatSub (.bvar 0) borrow) p) .default
+          return some (← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F same)
+            (mkNatEq (mkNatMod a p) (mkNatMod (mkNatSub y borrow) p))) pf)
     if let some le ← proveLe r (mkNatMod n m) then
+      if let some g ← equal reduced then return some (← mkEqTrans g (C ``Inverse.high_reduced #[m,p,d,n,r,h,parted,le]))
       let some g ← (if a == top then some <$> mkEqRefl (mkNatMod a p) else do linear (goal top) (← extra top)) | return none
       return some (← mkEqTrans g (← mkEqSymm (← mod (C ``Inverse.high #[m,n,r,le]))))
     if let some lt ← proveLt (mkNatMod n m) r then
+      let le ← mkExpectedTypeHint (← mkEqMPR (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatLE (.bvar 0) n) .default) h)
+        (C ``Nat.mod_le #[n,d])) (mkNatLE r n)
       let some small ← proveLe r m | return none
-      let some g ← linear (goal (mkNatSub top (L 1))) ((← extra top).push (C ``Inverse.high_pos #[m,n,r,lt,whole])) | return none
-      return some (← mkEqTrans g (← mkEqSymm (← mod (C ``Inverse.high_borrow #[m,n,r,lt,whole,small]))))
+      if let some g ← equal (mkNatSub reduced (L 1)) then
+        return some (← mkEqTrans g (C ``Inverse.high_reduced_borrow #[m,p,d,n,r,h,parted,lt,small]))
+      let some g ← linear (goal (mkNatSub top (L 1))) ((← extra top).push (C ``Inverse.high_pos #[m,n,r,lt,le])) | return none
+      return some (← mkEqTrans g (← mkEqSymm (← mod (C ``Inverse.high_borrow #[m,n,r,lt,le,small]))))
     return none
   let top := mkNatDiv v m
   if a == top then return some (← mkEqRefl (mkNatMod a p))
@@ -123,25 +132,26 @@ where
             (mkNatEq (← form z true) (← form z false))) pf
         return some (p,v,d,h,q,qh,pf)
       return none
-    -- Parts without a common bit may have become a sum.
+    -- The normal form adds the parts if it knows that they do not overlap.
     if let some (a,b) := bin? y ``HAdd.hAdd then
-      for (z,w,flip) in [(a,b,false),(b,a,true)] do
+      for (u,w,flip) in [(a,b,false),(b,a,true)] do
         let some (c,p) := quotient w | continue
         let some (v,k) := bin? c ``HMod.hMod | continue
-        let some (f,t,first) := scaled? z | continue
-        unless k == m && f*p == EVM.modulus do continue
+        unless k == m do continue
+        let some (f,t,first) := scaled? u | continue
+        unless f*p == EVM.modulus do continue
         let d := o*p
-        let some (h,q,qh,rest) ← whole v (L d) | continue
-        let some ha ← upper t v (L d) m (L p) rest | continue
-        let mut pf := C ``Inverse.join_sum #[m,L p,v,L f,t,c,C ``lit_lt #[L 0,L p,yes],← same EVM.modulus (mkNatMul (L f) (L p)),← mkEqRefl c,ha]
-        let mod := .lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default
+        let some (h,q,qh,rest) ← whole v (L d) | return none
+        let some ha ← upper t v (L d) m (L p) rest | return none
+        let n := f.log2
+        let pf := C ``Inverse.join_sum #[m,L p,v,L f,t,c,L n,C ``lit_lt #[L 0,L p,yes],
+          ← same f (← mkAppM ``HPow.hPow #[L 2,L n]),← same EVM.modulus (mkNatMul (L f) (L p)),← mkEqRefl c,ha]
+        let mut pf ← mkExpectedTypeHint pf (mkNatEq (mkNatMod (mkNatAdd (mkNatMul (L f) t) w) m) (mkNatMod (mkNatDiv v (L p)) m))
+        let mod (e : Expr) : MetaM Expr := mkCongrArg (.lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default) e
         unless first do
-          let G := .lam `n (mkConst ``Nat) (mkNatMod (mkNatAdd (.bvar 0) w) m) .default
-          pf ← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg G (C ``Nat.mul_comm #[t,L f]))
-            (mkNatEq (mkNatMod (mkNatAdd z w) m) (mkNatMod (mkNatAdd (mkNatMul (L f) t) w) m))) pf
-        if flip then
-          pf ← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg mod (C ``Nat.add_comm #[w,z]))
-            (mkNatEq (mkNatMod (mkNatAdd w z) m) (mkNatMod (mkNatAdd z w) m))) pf
+          let to ← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatMod (mkNatAdd (.bvar 0) w) m) .default) (C ``Nat.mul_comm #[t,L f])
+          pf ← mkEqTrans to pf
+        if flip then pf ← mkEqTrans (← mod (C ``Nat.add_comm #[w,u])) pf
         return some (p,v,d,h,q,qh,← mkExpectedTypeHint pf (mkNatEq (mkNatMod y m) (mkNatMod (mkNatDiv v (L p)) m)))
     if let some (v,p) := quotient y then
       let d := o*p

@@ -13,7 +13,7 @@ MAX = 2**256 - 1
 
 
 def cli(command, source, folder, *, reject=None):
-    args = [sys.executable, "-B", "scripts/hence.py", command, str(source), str(folder), "--trust", "native"]
+    args = [sys.executable, "-B", "scripts/hence_alpha.py", command, str(source), str(folder), "--trust", "native"]
     result = subprocess.run(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if reject is not None:
         assert result.returncode and reject in result.stdout, result.stdout

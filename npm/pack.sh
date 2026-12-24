@@ -69,37 +69,23 @@ for line in Path("requirements-solvers.txt").read_text().splitlines():
         raise SystemExit(f"Bundled {name} differs from requirements-solvers.txt")
 PY
 
-# Package tracked engine inputs only. Exclude the builder's caches and proofs.
-git ls-files -z -- LICENSE npm/licenses Hence Hence.lean scripts backend examples lean-toolchain lakefile.toml \
-    trusted/DeliveryClosure.lean.in trusted/delivery-roots.txt \
-    trusted/ProtocolClaims.lean.in trusted/ProtocolCheck.lean.in \
-    trusted/FactoryClaim.lean.in trusted/factory-roots.txt \
-    trusted/PoolClosure.lean.in trusted/{Stable,V1,Liquidity}Closure.lean.in trusted/{stable,v1,liquidity}-roots.txt \
-    lake-manifest.json requirements-solvers.txt bench/run.py bench/toolchain.py experiment/erc20/chain.py \
-    experiment/dispatch/erc20.selectors.json experiment/curve/abi.json experiment/curve/LICENSE.3pool \
-    experiment/uniswap/original.hex experiment/uniswap/upstream/{exchange,SOURCE}.txt \
-    experiment/uniswap/upstream/uniswap_exchange.json ':!*.md' | tar -cf - --null -T - | tar -xf - -C "$root"
-# The pathspec above drops Markdown, so copy the GPL text of the Uniswap files separately.
-cp experiment/uniswap/upstream/LICENSE.md "$root/experiment/uniswap/upstream/"
-# Include exactly the bounded receipt inputs accepted by the public verifier.
-"$python" -IB - "$root" <<'PY'
+# Package tracked inputs of the engine only: no caches, no proofs, no tests, no Markdown.
+"$python" -IB - <<'PY' | tar -cf - --null -T - | tar -xf - -C "$root"
 from pathlib import Path
-import sys
-root = Path(sys.argv[1]).resolve()
-sys.path.insert(0, str(root / "scripts"))
-from protocol_package import snapshot_trace
-from test_factory_requests import encode, workload
-
-out = root / "examples/historical"
-(out / "Factory.full.json").write_bytes(encode(workload(Path("bench/results/v1-market/replay"))[0]))
-snapshot_trace("market", Path("bench/results/v1-market/replay"), out / "market", True)
-snapshot_trace("three-pool-linked", Path("bench/results/three_pool"), out / "three-pool", False)
-for name in ("Public.hence", "ThreePool.hence"):
-    (out / "three-pool" / name).write_bytes((root / "Hence/DSL/ThreePool" / name).read_bytes())
+import re, subprocess, sys
+tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "LICENSE", "npm/licenses", "lean-toolchain", "lakefile.toml",
+    "lake-manifest.json", "requirements-solvers.txt", "scripts/hence.py", "scripts/core*", "scripts/solver_server.py",
+    "scripts/solver_unknowns.py", "backend/core", "Hence", "examples/core", "examples/auto", "examples/fixed/Token.hence",
+    ":!*.md", ":!scripts/core_corpus.py", ":!scripts/core_migrate.py"], text=True).split("\0")[:-1]
+# What the engine imports, and nothing else from this folder.
+known = {x for x in tracked if x.startswith("Hence/")}
+found, todo = set(), [x for x in known if x.startswith("Hence/Core/")]
+while todo:
+    if (x := todo.pop()) not in found:
+        found.add(x)
+        todo += [y for m in re.findall(r"^(?:public )?import (?:all )?(Hence[\w.]*)", Path(x).read_text(), re.M) if (y := m.replace(".", "/") + ".lean") in known]
+sys.stdout.write("\0".join(sorted({x for x in tracked if x not in known} | found)))
 PY
-for solver in z3 cvc5; do
-    "$python" -IB "$root/scripts/solver_query.py" "$solver" '(assert false)' | grep -qx unsat
-done
 # Lean asks this Python about linear conditions, and the engine does not start without both solvers.
 "$python" -E -s -B "$root/scripts/core_solvers.py" --probe | grep -qx ready
 tar --sort=name --mtime=@0 --owner=0 --group=0 --mode='u+rwX,go+rX,go-w' -C "$root" -cf - . \

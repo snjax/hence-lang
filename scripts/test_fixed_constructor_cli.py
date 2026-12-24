@@ -12,7 +12,7 @@ SUFFIX = "--allow-constructor-suffix"
 
 
 def hence(*args, reject=None):
-    p = subprocess.run([sys.executable, "-B", "scripts/hence.py", *args], cwd=ROOT, text=True,
+    p = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", *args], cwd=ROOT, text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if reject:
         assert p.returncode and reject in p.stdout and '"gas":' not in p.stdout, p.stdout

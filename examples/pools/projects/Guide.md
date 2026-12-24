@@ -18,10 +18,10 @@ from the repository root. In an empty directory, run `hence examples` first.
 
 ```sh
 pool=examples/pools/projects/FullStable.hence
-hence explain "$pool"
-hence prove "$pool" --no-round-trip --out .work/StableFlow.lean
-hence build "$pool" .work/Stable
-hence verify "$pool" .work/Stable
+hence explain "$pool" --engine alpha
+hence prove "$pool" --no-round-trip --out .work/StableFlow.lean --engine alpha
+hence build "$pool" .work/Stable --engine alpha
+hence verify "$pool" .work/Stable --engine alpha
 ```
 
 `explain` previews the addresses, CREATE order, image hashes and pool
@@ -163,8 +163,8 @@ If most trades go from C to B or from C to A, try a second build from the same s
 
 ```sh
 pool=examples/pools/projects/FullStable.hence
-hence build "$pool" .work/Weighted --call-weight swapCB=9 --call-weight swapCA=4
-hence prove "$pool" --no-round-trip --package .work/Weighted
+hence build "$pool" .work/Weighted --call-weight swapCB=9 --call-weight swapCA=4 --engine alpha
+hence prove "$pool" --no-round-trip --package .work/Weighted --engine alpha
 ```
 
 The compiler considers 12 orders with the same code size. It minimizes the weighted

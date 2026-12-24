@@ -17,7 +17,7 @@ DENIED = "Token: --direct-entry requires a local --peer provider in a mixed-tabl
 
 
 def reject(*args, expected=DENIED):
-    proc = subprocess.run([sys.executable, "-B", "scripts/hence.py", *args, "--trust", "native"],
+    proc = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", *args, "--trust", "native"],
                           cwd=ROOT, capture_output=True, text=True)
     if proc.returncode != 1 or expected not in proc.stderr:
         raise AssertionError((args, proc.returncode, proc.stdout, proc.stderr))
@@ -31,7 +31,7 @@ def check(pool, guarded, direct):
     assert (guarded / "assumptions.json").read_bytes() == (direct / "assumptions.json").read_bytes()
     with TemporaryDirectory() as tmp:
         out = Path(tmp) / "Linked.lean"
-        subprocess.run([sys.executable, "-B", "scripts/hence.py", "link-roles", POOL, pool,
+        subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "link-roles", POOL, pool,
                         "--peer", "coinX", TOKEN, guarded, "--peer", "coinY", TOKEN, direct,
                         "--pair-scope", POOL.with_suffix(".scope.json"),
                         "--peer-scope", TOKEN.with_suffix(".scope.json"),

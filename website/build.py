@@ -15,31 +15,17 @@ from urllib.parse import quote, unquote, urlsplit
 
 from markdown_it import MarkdownIt
 
-if __package__:
-    from .gas import checked_tables
-else:
-    from gas import checked_tables
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUTPUT = ROOT / "dist/site"
 MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 SECTIONS = {
-    "Start here": {"docs/index.md": "First contract", "docs/language.md": "Language guide",
-                   "docs/core-language.md": "Core language (beta)",
-                   "docs/cli.md": "CLI commands", "docs/troubleshooting.md": "Troubleshooting",
-                   "docs/development.md": "Development workflow"},
-    "Examples": {"docs/transfers.md": "Token transfers", "docs/pool.md": "AMM invariants",
-                 "docs/no-arbitrage.md": "No-arbitrage proof",
-                 "docs/amm.md": "Balancer and Bunny", "docs/incidents.md": "DeFi incidents",
-                 "docs/fixed.md": "Calling a token",
-                 "docs/flash-policy.md": "Flash loans"},
-    "Verification": {"docs/reentrancy-guide.md": "Reentrancy", "docs/network.md": "Linked contracts",
-                     "docs/verification.md": "Proof coverage", "docs/conformance.md": "Bytecode conformance",
-                     "docs/gas.md": "Gas benchmarks"},
-    "Release": {"docs/alpha.md": "Alpha release", "docs/status.md": "Supported profiles",
-                "docs/beta.md": "Moving to the beta", "docs/pair-brief.md": "Brief for independent authors",
-                "docs/trust.md": "Trust assumptions"},
+    "Start here": {"docs/index.md": "First contract", "docs/core-language.md": "Language",
+                   "docs/cli.md": "Commands", "docs/troubleshooting.md": "Troubleshooting"},
+    "Examples": {"docs/transfers.md": "Token transfers", "docs/incidents.md": "DeFi incidents",
+                 "docs/amm.md": "Balancer and Bunny"},
+    "The beta": {"docs/beta.md": "State of the beta", "docs/trust.md": "What you have to trust",
+                 "docs/gas.md": "Gas", "docs/pair-brief.md": "Brief for independent authors"},
 }
 ANCHOR = re.compile(r'<a (?:id|name)="([\w-]+)"></a>')
 LAYOUT = (HERE / "layout.html").read_text()
@@ -82,35 +68,26 @@ def tracked():
 
 
 def check_examples(docs):
-    # Complete contracts and indented excerpts both come from runnable sources.
+    """The contracts and excerpts in a guide come from sources that are tested."""
     examples = {
-        "index": ["auto/Allocation.hence"],
-        "language": ["auto/Guardian.hence", "auto/curves/ExactOut.hence", "auto/curves/Redemption.hence",
-                     "pools/projects/FullStable.hence"],
-        "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],
-        "pool": ["auto/curves/Join.hence", "auto/curves/ProductBand.hence"],
-        "no-arbitrage": ["pools/NoArbitrage.lean", "pools/projects/FullStable.hence"],
-        "amm": ["auto/curves/ExactOut.hence"],
-        "incidents": ["auto/incidents/" + name + ".hence"
-                      for name in ("Solvency", "ShareBurn", "Ballot", "Exercise")],
-        "fixed": ["fixed/Collection.lean"],
-        "network": ["fixed/PublishBatch.lean"],
-        "flash-policy": ["flash/FullFlash.hence"],
-        "reentrancy-guide": ["fixed/PublishPair.lean"],
+        "index": ["auto/Allocation.hence", "core/properties/Allocation.hence"],
+        "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.hence"],
+        "amm": ["core/ExactOut.hence"],
+        "incidents": ["auto/incidents/" + name + ".hence" for name in ("Solvency", "ShareBurn", "Ballot", "Exercise")],
     }
     for name, sources in examples.items():
-        doc = docs[f"docs/{name}.md"]
-        blocks = [t.content.strip() for t in doc.tokens if t.type == "fence" and t.info in {"hence", "lean"}]
-        matched = set()
+        blocks = [t.content.strip() for t in docs[f"docs/{name}.md"].tokens if t.type == "fence" and t.info == "hence"]
         for src in sources:
             code = (ROOT/"examples"/src).read_text()
-            excerpts = {block for block in blocks if any(
-                indent(block, " " * depth) in code for depth in (0, 2, 4))}
-            if not excerpts:
-                raise ValueError(f"Update the example from {src} in {doc.file}")
-            matched.update(excerpts)
-        if name == "no-arbitrage" and set(blocks) != matched:
-            raise ValueError(f"Unmatched pricing or theorem excerpt in {doc.file}")
+            if not any(indent(block, " " * depth) in code for block in blocks for depth in (0, 2, 4)):
+                raise ValueError(f"Update the example from {src} in docs/{name}.md")
+
+
+def gas_table(docs):
+    """The rows of the token, as the guide shows them."""
+    lines = (ROOT/"docs/gas.md").read_text().splitlines()
+    head = next(i for i, line in enumerate(lines) if line.startswith("| History |"))
+    return "\n".join([*lines[head:head + 2], *(x.replace("Token, d", "D").replace("Token, ", "") for x in lines if x.startswith("| Token, "))]) + "\n"
 
 
 def share_burn_example(docs):
@@ -149,8 +126,6 @@ class Document:
                            f"([SHA-256]({cli_url}.sha256)).\n\n"
                            f"```sh\nnpm install --global '{cli_url}'\n```\n")
             source = before + install + after
-        if file == "docs/gas.md":
-            source = re.sub(r"^<!-- (pool|token|book|performance|matrix|images|end) -->$", "", source, flags=re.M)
         self.tokens = MD.parse(source)
         self.ids, self.toc, self.links, self.parts = set(), [], [], []
         self.title = self.description = ""
@@ -275,8 +250,7 @@ def render(doc, docs, files, out, repo, revision, prefix):
     content = MD.renderer.render(doc.tokens, MD.options, {})
     content = content.replace("<table>", '<div class="scroll-table" tabindex="0"><table>').replace("</table>", "</table></div>")
     if doc.file == "docs/gas.md":
-        content = content.replace('<table>', '<table class="receipts">', 3)
-        content = content.replace('<table>', '<table class="receipts builds">')
+        content = content.replace('<table>', '<table class="receipts">', 1)
     if not any(t.tag == "h1" for t in doc.tokens):
         content = "<h1>" + escape(doc.title) + "</h1>" + content
     return content
@@ -297,8 +271,6 @@ def build(out, base, repo, revision, with_cli=False):
         dest.with_suffix(".tgz.sha256").write_text(f"{digest}  {name}\n")
         cli_url = base + dest.relative_to(out).as_posix()
     docs = load_docs(files, cli_url)
-    if docs["docs/alpha.md"].title != f"Hence {version}":
-        raise ValueError("Update docs/alpha.md for the release in package.json")
     check_examples(docs)
     order = list(docs)
     urls, search = [], []
@@ -319,10 +291,9 @@ def build(out, base, repo, revision, with_cli=False):
         folder.mkdir(parents=True, exist_ok=True)
         (folder/"index.html").write_text(html)
 
-    gas = checked_tables()
     landing = fill((HERE/"home.html").read_text(), BURN=share_burn_example(docs),
                    CHART=(HERE/"withdrawal.svg").read_text(),
-                   GAS=MD.render(gas["home"]), SAVING=gas["saving"])
+                   GAS=MD.render(gas_table(docs)))
     write("", "Hence — A declarative language for verified EVM contracts",
           "Specify a smart contract in Hence. Prove economic properties in Lean before compiling, then verify the EVM bytecode against the same specification.",
           landing, "home")

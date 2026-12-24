@@ -74,7 +74,7 @@ def run(folder, first, second):
             raise AssertionError("malformed template accepted")
 
     out, deploy = folder / "Template.lean", folder / "init.hex"
-    cmd = [sys.executable, "-B", "scripts/hence.py", "upgrade", SOURCE, first.resolve(), SOURCE,
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", "upgrade", SOURCE, first.resolve(), SOURCE,
            second.resolve(), "--engine", "fixed", "--trust", "native", "--keep-behavior",
            "--proxy-config", *roles, "--proxy-init", deploy, "--out", out]
     conflict = subprocess.run([*cmd, "--proxy", folder / "history.json"], cwd=ROOT, text=True,

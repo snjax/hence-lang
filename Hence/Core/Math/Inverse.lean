@@ -1,4 +1,5 @@
 import Hence.Core.Math.Basic
+import Hence.EVM.Machine
 
 /-!
 Division by a constant without `DIV`. A number that `d` divides is `d` times its quotient, so its
@@ -34,13 +35,14 @@ theorem join {f a c n : Nat} (pos : 0 < p) (hf : f = 2^n) (hm : f*p = m) (hc : c
     ← Nat.mul_mod_mul_left,Nat.mod_add_mod]
 
 /-- The same if the two parts are added. -/
-theorem join_sum {f a c : Nat} (pos : 0 < p) (hm : f*p = m) (hc : c = v % m) (ha : a % p = v/m % p) :
+theorem join_sum {f a c n : Nat} (pos : 0 < p) (hf : f = 2^n) (hm : f*p = m) (hc : c = v % m) (ha : a % p = v/m % p) :
     (f*a + c/p) % m = v/p % m := by
-  subst hm hc
-  have q : v/p = v % (f*p) / p + f*(v/(f*p)) := by
-    conv => lhs; rw [show v = v % (f*p) + f*(v/(f*p))*p by have := Nat.mod_add_div v (f*p); grind]
-    exact Nat.add_mul_div_right _ _ pos
-  rw [q,Nat.add_comm (f*a),Nat.add_mod,Nat.mul_mod_mul_left,ha,← Nat.mul_mod_mul_left,← Nat.add_mod]
+  have low : c/p < 2^n := by
+    subst hf hm hc
+    exact (Nat.div_lt_iff_lt_mul pos).mpr (Nat.mod_lt _ (Nat.mul_pos (Nat.two_pow_pos n) pos))
+  rw [← join pos hf hm hc ha,← Nat.mod_add_mod]
+  subst hf hm
+  rw [Nat.mul_mod_mul_left,Nat.two_pow_add_eq_or_of_lt low]
 
 /-- A dividend without its remainder. -/
 theorem rounded {n r : Nat} (h : r = n % d) : (n-r) % d = 0 ∧ (n-r)/d = n/d := by
@@ -75,33 +77,45 @@ theorem high_pos {n r : Nat} (lt : n % m < r) (le : r ≤ n) : 1 ≤ n/m := by
   have e := Nat.div_add_mod n m
   rw [z] at e; omega
 
+/-- The code may have reduced the high word by the divisor before. The bits that count do not change. -/
+theorem high_reduced {n r : Nat} (hr : r = n % d) (hd : d % p = 0) (le : r ≤ n % m) :
+    n/m % d % p = (n-r)/m % p := by
+  rw [high le,Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero hd)]
+
+theorem high_reduced_borrow {n r : Nat} (hr : r = n % d) (hd : d % p = 0) (lt : n % m < r) (small : r ≤ m) :
+    (n/m % d - 1) % p = (n-r)/m % p := by
+  rw [high_borrow lt (hr ▸ Nat.mod_le _ _) small]
+  have one : 0 < n/m % d := by
+    refine Nat.pos_of_ne_zero fun z => ?_
+    have e : r = n % m % d := by
+      rw [hr]
+      conv => lhs; rw [← Nat.div_add_mod n m]
+      rw [Nat.add_mod,Nat.mul_mod,z,Nat.mul_zero,Nat.zero_mod,Nat.zero_add,Nat.mod_mod]
+    have := Nat.mod_le (n % m) d
+    omega
+  obtain ⟨k,rfl⟩ := Nat.dvd_of_mod_eq_zero hd
+  conv => rhs; rw [← Nat.div_add_mod (n/m) (p*k),Nat.mul_assoc]
+  rw [Nat.add_sub_assoc one,Nat.mul_add_mod]
+
+/-- Whether there is a borrow does not have to be known. -/
+theorem high_flag {n r : Nat} [Decidable (n % m < r)] (hr : r = n % d) (small : r ≤ m) :
+    (n/m - EVM.flag (n % m < r)) % p = (n-r)/m % p := by
+  unfold EVM.flag
+  split
+  · next lt => rw [high_borrow lt (hr ▸ Nat.mod_le _ _) small]
+  · next ge => rw [high (Nat.le_of_not_lt ge),Nat.sub_zero]
+
+theorem high_reduced_flag {n r : Nat} [Decidable (n % m < r)] (hr : r = n % d) (hd : d % p = 0) (small : r ≤ m) :
+    (n/m % d - EVM.flag (n % m < r)) % p = (n-r)/m % p := by
+  unfold EVM.flag
+  split
+  · next lt => exact high_reduced_borrow hr hd lt small
+  · next ge => exact high_reduced hr hd (Nat.le_of_not_lt ge)
+
 /-- `c` is what a longer number leaves for each unit of its high word. -/
 theorem radix {n c : Nat} (hc : m % d = c) : (n/m*c % d + n%m % d) % d = n % d := by
   subst hc
   conv => rhs; rw [← Nat.div_add_mod n m]
   rw [Nat.mul_mod_mod,Nat.mul_comm (n/m),← Nat.add_mod]
-
-private theorem less_one {A B p : Nat} (h : A % p = B % p) (a : 1 ≤ A) (b : 1 ≤ B) : (A-1) % p = (B-1) % p := by
-  have far {A B : Nat} (h : A % p = B % p) (a : 1 ≤ A) (le : A/p ≤ B/p) : (A-1) % p = (B-1) % p := by
-    obtain ⟨c,hc⟩ := Nat.exists_eq_add_of_le le
-    have x := Nat.div_add_mod A p
-    have y := Nat.div_add_mod B p
-    rw [hc,Nat.mul_add] at y
-    rw [show B-1 = (A-1) + p*c by omega,Nat.add_mul_mod_self_left]
-  exact (Nat.le_total (A/p) (B/p)).elim (far h a) fun le => (far h.symm b le).symm
-
-/-- The high word where the borrow is not decided: `A` has the last bits of the high word of `n`, and `k` is the
-borrow. -/
-theorem high_flag {n r A k p : Nat} [Decidable (n % m < r)] (hk : k = if n % m < r then 1 else 0) (le : r ≤ n)
-    (small : r ≤ m) (hA : A % p = n/m % p) (enough : k ≤ A) : (A-k) % p = (n-r)/m % p := by
-  by_cases lt : n % m < r
-  · rw [if_pos lt] at hk
-    subst hk
-    rw [high_borrow lt le small]
-    exact less_one hA enough (high_pos lt le)
-  · rw [if_neg lt] at hk
-    subst hk
-    rw [high (Nat.le_of_not_lt lt)]
-    exact hA
 
 end Hence.Core.Math.Inverse

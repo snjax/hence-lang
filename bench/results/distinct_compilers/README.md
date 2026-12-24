@@ -84,6 +84,6 @@ Omitting `--distinct` selects the original MeasuredMarket directory.
 export LEAN_NUM_THREADS=2
 python3 bench/toolchain.py
 python3 bench/measured_compilers.py --distinct --check
-python3 scripts/hence.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
+python3 scripts/hence_alpha.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
 python3 bench/measured_compilers.py --distinct --package .work/DistinctMarket --check
 ```

@@ -57,7 +57,7 @@ def collect(market, token):
 
 
 def hence(action, source, folder, engine, *args):
-    subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", action, source, folder,
+    subprocess.run([sys.executable, "-B", ROOT / "scripts/hence_alpha.py", action, source, folder,
                     "--engine", engine, "--trust", "native", *args], cwd=ROOT, check=True)
 
 

@@ -1412,7 +1412,7 @@ def build_share_pool(source, folder, version=SHARE_POOL_FORMAT):
     command = "build" if version == 1 else "certify"
     flags = [] if version == 1 else ["--optimize", "--rules", SHARE_POOL_RULES, "--pair-scope", SHARE_POOL_REQUESTS]
     controls = [] if version == 1 else ["--linked"]
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", command, SHARE_POOL_SOURCE, folder,
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", command, SHARE_POOL_SOURCE, folder,
                     "--engine", "fixed", "--trust", "native", *flags, "--expected-calls", "100"],
                    cwd=source, check=True)
     subprocess.run([sys.executable, "-B", "scripts/test_release_share_pool.py", folder, *controls],
@@ -1673,7 +1673,7 @@ def market_project_record(folder, source, version=MARKET_PROJECT_FORMAT):
 
 
 def build_market_project(source, folder, version=MARKET_PROJECT_FORMAT):
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "build", MARKET_PROJECT_SOURCES[version], folder,
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "build", MARKET_PROJECT_SOURCES[version], folder,
                     "--engine", "project", "--trust", "native"], cwd=source, check=True)
     return market_project_record(folder, source, version)
 

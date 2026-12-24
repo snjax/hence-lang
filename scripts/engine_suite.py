@@ -77,7 +77,7 @@ def run(label, profile, src, parent=None):
         if profile == "solver":
             args = ["scripts/checked.py", src, "--solver", "--controls", "--out", fresh]
         else:
-            args = ["scripts/hence.py", "build", src, fresh, "--engine", profile]
+            args = ["scripts/hence_alpha.py", "build", src, fresh, "--engine", profile]
         if label == "UpdatePoolView":
             args.extend(["--layout", Path(src).with_suffix(".layout.json")])
         if parent is not None:
@@ -121,7 +121,7 @@ def migration(label, first, second):
         if label == "AutoTreasuryUpgrade":
             args = ["scripts/test_auto_batch.py", "--packages", WORK / first, WORK / second]
         else:
-            args = ["scripts/hence.py", "upgrade", EXAMPLES[first][1], WORK / first,
+            args = ["scripts/hence_alpha.py", "upgrade", EXAMPLES[first][1], WORK / first,
                     EXAMPLES[second][1], WORK / second]
             if label in RETENTION:
                 args.append("--keep-" + RETENTION[label])
@@ -154,7 +154,7 @@ def packages():
 
 if __name__ == "__main__":
     packages()
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "prove", EXAMPLES["AutoProduct"][1],
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "prove", EXAMPLES["AutoProduct"][1],
                     "--nondecreasing", "x * y", "--package", WORK / "AutoProduct"], cwd=ROOT, check=True)
     for label, (first, second) in MIGRATIONS.items():
         migration(label, first, second)

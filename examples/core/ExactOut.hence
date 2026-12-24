@@ -1,0 +1,9 @@
+// The least normalized amount that covers a payout, for a token with an exchange rate.
+contract ExactOut {
+  const WAD = 10^18
+
+  external view quote(amountOut: UInt, rate: UInt) {
+    let scaledOut = min ? { scaledOut * WAD >= amountOut * rate }
+    return scaledOut
+  }
+}

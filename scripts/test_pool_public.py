@@ -61,7 +61,7 @@ def run(root, linked, anvil=False):
     package = root / "delivery"
 
     def cli(command, *, reject=None):
-        args = [sys.executable, "-B", ROOT / "scripts/hence.py", command, source]
+        args = [sys.executable, "-B", ROOT / "scripts/hence_alpha.py", command, source]
         if command != "explain":
             args.extend([package, "--trust", "native"])
         result = subprocess.run([*args, "--engine", "three-pool-linked"], cwd=root, text=True,

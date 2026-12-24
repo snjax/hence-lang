@@ -136,8 +136,6 @@ article pre b {color:#a7baff}
 .numbers :is(th,td) {white-space:nowrap;padding:9px 12px}
 .numbers strong,.receipts strong {color:#173ac6;font-weight:800}
 .numbers th {background:#eff3ff}
-.numbers tr:last-child td {background:#eff3ff;font-weight:700}
-.numbers tr:nth-last-child(3) td {border-top:2px solid #9bafd9}
 .studies {border-top:1px solid var(--line);padding:52px 0 64px;display:grid;grid-template-columns:1fr 1.8fr;gap:6%}
 .studies a {display:grid;grid-template-columns:9em 1fr auto;align-items:baseline;gap:10px;line-height:1.45;padding:15px 0;color:#36435c}
 .studies a+a {border-top:1px solid var(--line)}
