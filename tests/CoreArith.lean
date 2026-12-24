@@ -978,6 +978,15 @@ example (a b c k d : Nat) (_ : ¬a = 0) (_ : ¬b = 0 ∧ ¬c = 0 ∨ k < c*(a*b)
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (a b c k : Nat) (_ : k < a*b ∨ ¬c = 0) : 0 < c := by core_arith
+-- The code tests both words of a product for zero, and one of its factors is a sum.
+example (x y z A : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^18) (_ : z ≤ 10^18) (_ : A < 10^6)
+    (_ : ¬(z*(x*y)*(A*(z*10^12 + (x + y*10^12)))/modulus = 0 ∧
+      ¬(z*(x*y)*(A*(z*10^12 + (x + y*10^12)))/modulus = 0 ∧ ¬z*(x*y)*(A*(z*10^12 + (x + y*10^12)))%modulus = 0))) :
+    0 < 81*(x*(y*(z*A)))*(x + (10^12*y + 10^12*z)) := by core_arith
+-- The sum is positive, its parts need not be.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c : Nat) (_ : ¬(a*(b+c)/modulus = 0 ∧ ¬(a*(b+c)/modulus = 0 ∧ ¬a*(b+c)%modulus = 0))) : 0 < b := by core_arith
 
 /-! ### The upper part of a quotient that fits its words -/
 
