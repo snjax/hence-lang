@@ -161,9 +161,10 @@ def seat(families, name, keys):
 
 
 def cells(contract):
-    """Slot, place in the word, home and value of all that is not zero."""
+    """Slot, place in the word, home and value of all that is not zero and has a slot."""
     for (name, keys), v in stock_test.stored(contract.spec, contract.state).items():
-        yield *seat(contract.spec["families"], name, keys), v
+        if name not in contract.spec["gone"]:
+            yield *seat(contract.spec["families"], name, keys), v
 
 
 class Solution:

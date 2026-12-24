@@ -36,7 +36,7 @@ import core
 import core_altered
 import core_small
 import core_tries
-from backend.core import chain
+from backend.core import chain, computed
 from backend.core.evm import keccak
 from core_corpus import CORPUS
 from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded
@@ -45,7 +45,7 @@ from core_mutants import encoded
 
 # Files without a contract that can be called, and sources that the reader or the compiler refuses.
 LEFT_OUT = {f"{x}.hence" for x in (
-    "examples/core/properties/ShareLedger", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
+    "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
     "examples/core/migrated/auto/WideBid", "examples/core/migrated/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
     "tests/core/unseen/MultiSig", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther", "tests/core/unseen/adapted/Raffle")}
 # Methods without an example in sources that cannot say so in their first line.
@@ -323,8 +323,13 @@ def searched(source, others):
 
 
 def version(path, creation, runtime, hints):
-    abi = json.loads(core.interface(path))
-    return Version(creation, runtime, declared(hints, abi), specified(path) | {"families": hints["families"]}, abi)
+    abi, spec = json.loads(core.interface(path)), specified(path)
+    placed = {f["name"] for where in ("families", "transient") for d in hints[where] for f in d["fields"]}
+    # A field without a slot shows only in what the methods return. An invariant has to say what it is.
+    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"} - placed
+    if unknown := gone - {name for name, *_ in computed.candidates(spec, {})}:
+        raise SystemExit(f"{path.stem} has no slot for {', '.join(sorted(unknown))}, and no invariant determines it")
+    return Version(creation, runtime, declared(hints, abi), spec | {"families": hints["families"], "gone": gone}, abi)
 
 
 def specified(path):
@@ -387,7 +392,7 @@ def changed(source, part):
             other = Path(tmp) / source.name
             other.write_text(text.replace(old, new))
             spec = specified(other)
-        yield kind, new, replace(part, spec=spec | {"families": part.spec["families"]})
+        yield kind, new, replace(part, spec=spec | {k: part.spec[k] for k in ("families", "gone")})
 
 
 @dataclass
