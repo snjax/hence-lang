@@ -1653,7 +1653,7 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
 the code depends on and that it is going to speak about. Before that the test
 cannot contradict it. A number that a solver has found is such a thing while the
 specification still has a choice to make and does not name it. -/
-private def heard (g : MVarId) : MetaM Bool := g.withContext do
+def heard (g : MVarId) : MetaM Bool := g.withContext do
   let coming ← numbers (← instantiateMVars (← g.getType))
   let mut tests := #[]
   let mut defs : Array (Expr × Array Expr) := #[]
@@ -1666,7 +1666,8 @@ private def heard (g : MVarId) : MetaM Bool := g.withContext do
     if d.userName.eraseMacroScopes == `test then
       tests := tests ++ xs
       cases := cases || (t.find? fun e => e.isAppOf ``And || e.isAppOf ``Or || e.isAppOf ``ite).isSome
-    else if let some (_,a,b) := t.eq? then
+      continue
+    if let some (_,a,b) := t.eq? then
       if a.isFVar && !a.occurs b then defs := defs.push (a,← numbers b)
       else if b.isFVar && !b.occurs a then defs := defs.push (b,← numbers a)
     -- linear arithmetic has tried what is said about one number, unless it has to split
