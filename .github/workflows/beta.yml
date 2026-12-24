@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * *'
 
 permissions:
   contents: read
@@ -34,7 +36,7 @@ jobs:
           python3 -B untrusted/test_core_round.py
           python3 -B untrusted/core_suite.py --check
       - id: jobs
-        run: python3 -B untrusted/beta_ci.py jobs ${{ github.event_name == 'workflow_dispatch' && '--candidate' || '' }} >> "$GITHUB_OUTPUT"
+        run: python3 -B untrusted/beta_ci.py jobs ${{ github.event_name == 'workflow_dispatch' && '--candidate' || github.event_name == 'schedule' && '--nightly' || '' }} >> "$GITHUB_OUTPUT"
 
   # Compile the engine and the library of its tactics once. The other jobs get the result.
   engine:
@@ -45,6 +47,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/beta-setup
+      # A push can start with the engine of an earlier run, if nothing that it is made from has changed. The key has to name
+      # all of that, and no similar key will do. A release candidate, the nightly run and a pull request compile it from nothing.
+      - if: github.event_name == 'push'
+        uses: actions/cache@v6
+        with:
+          path: .lake/build
+          key: engine-ubuntu-24.04-${{ hashFiles('Hence/**', 'Hence.lean', 'lakefile.toml', 'lake-manifest.json', 'lean-toolchain', 'scripts/core_native.py') }}
+      # Lake compares the sources with the cached build too, and compiles again what differs.
       - run: python3 -B scripts/core_native.py
       - run: tar -C .lake -cf - build | zstd -T0 -3 -o "$RUNNER_TEMP/engine.tar.zst"
       - uses: actions/upload-artifact@v4
@@ -114,7 +124,7 @@ jobs:
           compression-level: 0
 
   installed:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     needs: [plan, archive]
     strategy:
       fail-fast: false
