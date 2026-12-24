@@ -473,7 +473,8 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
   for a in [`core_word,`core_flow,`core_trace] do
     let some ext ← getSimpExtension? a | throwError "no rules {a}"
     sets := sets.push (← ext.getTheorems)
-  let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := sets)
+  -- the heartbeats limit the work, not the number of steps
+  let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false, maxSteps := 5000000}) (simpTheorems := sets)
     (congrTheorems := ← getSimpCongrTheorems)
   let mut own ← ({} : Simprocs).add ``Spec.named_brief true
   own ← own.add ``Spec.piece_known true
@@ -3050,8 +3051,8 @@ private structure Seen where
   limits : Option FVarId := none
 
 /-- What turns the trace of a method into cases over numbers. -/
-private def tracing (k : Known) (row : Name) : List Name :=
-  [row,k.method,``Spec.Spread,``Spec.Cause.Holds,``Spec.Truth,
+private def tracing (k : Known) (row : Option Name) : List Name :=
+  row.toList ++ [k.method,``Spec.Spread,``Spec.Cause.Holds,``Spec.Truth,
     ``Spec.Lacks,``Spec.Track.bind,``Spec.Here.point,``Spec.Frame.eval,``Spec.Frame.evalAll,
     ``Spec.Frame.bind,``Spec.Expr.eval,``Spec.evalAll,``Spec.Op.apply,``Spec.Change.eval,
     ``Spec.Reason.eval,``Spec.Ctx.get,``Spec.accepts,``Spec.flat,``Spec.Slot.accepts,``Spec.Ty.has,
@@ -3076,12 +3077,12 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
     let (here,good) ← good.intro `here
     let (stored,good) ← note good (← good.withContext <| mkAppM ``Package.Between.stored #[.fvar here]) `stored
     let (valid,good) ← note good (← good.withContext <| mkAppM ``Package.Between.valid #[.fvar here]) `valid
-    let some good ← simpGoal good true (tracing k row) | return
+    let some good ← Verify.stage "trace after a call" (simpGoal good true (tracing k row)) | return
     exclude k row good ({state := s, valid, stored} :: seen)
   else if t.isAppOf ``Spec.Trace.Avoids && t.appArg!.isAppOfArity ``Spec.named 3 then
     let [g] ← g.applyConst ``Spec.avoids_named | throwError "a named value"
     let (_,g) ← g.introN 2 [`x,`named]
-    if let some g ← simpGoal g true (tracing k row) then again g
+    if let some g ← Verify.stage "trace after a name" (simpGoal g true (tracing k row)) then again g
   else if t.isAppOf ``Spec.Trace.Avoids then
     for g in ← g.applyConst ``Spec.avoids_ended do
       if let some g ← simpGoal g true (reasons ++ lists) (← keyFacts g) then again g
@@ -3108,20 +3109,37 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
       let g? ← match x.stored with | some h => words k g' (.fvar h) (some x.state) | none => pure (some g')
       let some g' := g? | return
       g := g'
-    arith g
+    Verify.stage "reason" (arith g)
 where
   reasons : List Name := [``Spec.Cause.Holds,``Spec.Expr.True,``Spec.Truth,``Spec.Lacks,``Spec.Track.blame,
     ``Spec.Track.bind,``Spec.Here.point,``Spec.Frame.eval,``Spec.Frame.evalAll,``Spec.Expr.eval,
     ``Spec.evalAll,``Spec.Op.apply,``Spec.Ctx.get]
 
-/-- No failure of the method satisfies this row of the list. -/
-def never (k : Known) (row : Name) (g : MVarId) : TacticM Unit := do
-  let gs ← applyWith g ``Package.never_intro [(`n,mkNatLit (Spec.flat k.inputs).length)]
+/-- The cases of a method as a function of what a reason says about a failure, with the proof of
+`Package.Cases`. To write them out takes longer than most reasons, and a method has many of these. -/
+def casesOf (k : Known) : MetaM (Expr × Expr) := do
+  let own ← if k.first then mkAppM ``Spec.creation #[← mkAppM ``Package.spec #[k.package]] else pure (.const k.method [])
+  let blames := mkAppN (mkConst ``Package.Blames) #[k.package,toExpr k.first,own,mkNatLit (Spec.flat k.inputs).length]
+  forallTelescope (← inferType blames) fun xs _ => do
+    let (short,same) ← Verify.stage "cases" <| simpTerm (mkAppN blames xs) true (``Package.Blames :: tracing k none)
+    let X ← mkLambdaFVars xs short
+    let proof ← withLocalDeclD `h short fun h => do mkLambdaFVars (xs.push h) (← mkEqMPR same h)
+    return (X,proof)
+
+/-- No failure of the method satisfies this row of the list. `cases` names a proof of `Package.Cases`. -/
+def never (k : Known) (row : Name) (cases : Option Name) (g : MVarId) : TacticM Unit := do
+  let gs ← match cases with
+    | none => applyWith g ``Package.never_intro [(`n,mkNatLit (Spec.flat k.inputs).length)]
+    | some h => do g.apply (← mkAppOptM ``Package.Cases.never (Array.replicate 5 none |>.push (mkConst h)))
   let [len,line,all] := gs | throwError "never"
   len.refl
   line.assign (← mkDecideProof (← line.getType))
   let (xs,g) ← all.introN 4 [`s,`c,`start,`real]
   let #[s,_,start,real] := xs | throwError "never"
+  let g ← if cases.isNone then pure g else g.withContext do
+    let t ← instantiateMVars (← g.getType)
+    let some t' ← unfoldDefinition? t | throwError "the cases of a method"
+    g.change t'.headBeta
   let (valid,stored,limits,g) ← if k.first then
       let (h,g) ← note g (← g.withContext <| mkAppM ``Package.Begin.blank #[.fvar start]) `blank
       pure (h,none,none,g)
@@ -3142,7 +3160,7 @@ def never (k : Known) (row : Name) (g : MVarId) : TacticM Unit := do
     let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
     let some g ← simplify g h | return
     goal := g
-  let some g ← simpGoal goal true (tracing k row) | return
+  let some g ← Verify.stage "trace" (simpGoal goal true (tracing k row)) | return
   -- What was paid is in the balance. Two more unknowns make every search longer, so this is only for a
   -- reason that speaks of the balance. The bound of the balance itself is one fact.
   let speaks ← g.withContext do

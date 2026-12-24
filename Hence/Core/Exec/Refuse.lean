@@ -12,6 +12,13 @@ satisfies it, and the rows that are left still explain every failure. -/
 namespace Hence.Core
 open EVM
 namespace Spec
+
+/-! The simplifier evaluates the condition of an `if` and leaves the instance that decides it as it was, with
+the state before the evaluation inside. No rule can match this `if` unless the two states are the same
+at sight, so what makes the one from the other has to be unfolded there. -/
+set_option allowUnsafeReducibility true in
+attribute [reducible] Track.bind Frame.bind
+
 variable {p : Core.Spec} {first : Bool} {c : Ctx} {h : Here} {t : Track} {G : State → Prop} {Q : Point → Prop}
 
 /-- Every failure of this run blames only points in `Q`, if calls with an open window leave
@@ -442,6 +449,24 @@ theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : 
       · cases pay : m.payable with
         | true => rfl
         | false => exact absurd ⟨v,pay⟩ free
+
+/-- What `Q` has to say about the failures of one run, whose arguments it gets as a list. -/
+def Package.Blames (P : Package) (first : Bool) (m : Spec.Method) (n : Nat) (Q : List Nat → Spec.Point → Prop)
+    (s : Spec.State) (c : Spec.Ctx) : Prop :=
+  Spread n fun args => accepts m.inputs args = true → (c.value ≠ 0 → m.payable = true) →
+    (m.body.trace P.spec first c ⟨m.line,[]⟩ {state := s, env := args}
+      (fun pt => ending P.spec first m.outputs [pt]) (ending P.spec first m.outputs [] [])).Avoids (P.Between first) (Q args)
+
+/-- The cases of a method, written out once for all reasons. -/
+def Package.Cases (P : Package) (first : Bool) (m : Spec.Method) (n : Nat)
+    (X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop) : Prop := ∀ Q s c, X Q s c → P.Blames first m n Q s c
+
+theorem Package.Cases.never {P : Package} {first : Bool} {m : Spec.Method} {n : Nat}
+    {X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop} (cases : P.Cases first m n X) {r : Spec.Revert}
+    (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
+    (all : ∀ s c, P.Begin first m s → c.Real →
+      X (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) : P.Never first m r :=
+  never_intro n len line fun s c start real => cases _ s c (all s c start real)
 
 /-- The rows without the dropped ones. -/
 def keep (skip : List Nat) (rows : List Spec.Revert) : List Spec.Revert :=
