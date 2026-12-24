@@ -1,0 +1,32 @@
+// Senior shares have a fixed claim, junior shares own the rest.
+contract Classes {
+  entity Holder(owner: address) { senior: uint256 junior: uint256 }
+  state assets, seniors, juniors: uint256
+  invariant sum(Holder.senior) = seniors
+  invariant sum(Holder.junior) = juniors
+  invariant seniors <= assets
+  external joinSenior(amount: UInt) {
+    assets += amount
+    seniors += amount
+    Holder(caller).senior += amount
+  }
+  external leaveSenior(amount: UInt) {
+    Holder(caller).senior -= amount
+    seniors -= amount
+    assets -= amount
+  }
+  external joinJunior(amount: UInt) {
+    let minted = if juniors == 0 then amount else amount * juniors / (assets - seniors)
+    assets += amount
+    juniors += minted
+    Holder(caller).junior += minted
+    return minted
+  }
+  external leaveJunior(shares: UInt) {
+    let out = shares * (assets - seniors) / juniors
+    Holder(caller).junior -= shares
+    juniors -= shares
+    assets -= out
+    return out
+  }
+}

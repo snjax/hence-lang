@@ -1,0 +1,21 @@
+// Nobody loses by the withdrawal of another one: the price of a share does not fall.
+contract PriceKept {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant nondecreasing((assets + 1) / (supply + 1))
+  external join(amount: UInt) {
+    let minted = amount * (supply + 1) / (assets + 1)
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+  external leave(shares: UInt) {
+    let out = shares * (assets + 1) / (supply + 1)
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= out
+    return out
+  }
+}

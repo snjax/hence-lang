@@ -1,0 +1,19 @@
+// The loans stay below 80 percent of the deposits.
+contract LoanLimit {
+  state deposits, loans: uint256
+  invariant loans <= deposits * 80 / 100
+  external put(n: UInt) {
+    deposits += n
+  }
+  external lend(n: UInt) {
+    require loans + n <= deposits * 80 / 100
+    loans += n
+  }
+  external back(n: UInt) {
+    loans -= n
+  }
+  external take(n: UInt) {
+    require n <= deposits && loans <= (deposits - n) * 80 / 100
+    deposits -= n
+  }
+}

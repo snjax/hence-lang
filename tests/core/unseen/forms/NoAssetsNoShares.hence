@@ -1,0 +1,22 @@
+// The other way round: shares exist only if there are assets behind them. The last one may leave a rest.
+contract NoAssetsNoShares {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant assets >= supply
+  external join(amount: UInt) {
+    let minted = if supply == 0 then amount else amount * supply / assets
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+  external leave(shares: UInt) {
+    require shares > 0
+    let out = max ? { out * supply <= shares * assets }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= out
+    return out
+  }
+}

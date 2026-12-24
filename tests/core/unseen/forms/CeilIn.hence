@@ -1,0 +1,15 @@
+// Buying shares by number, the price rounded up in favour of the pool.
+contract CeilIn {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || assets == 0
+  external mint(shares: UInt) {
+    require shares > 0
+    let cost = if supply == 0 then shares else (shares * assets + supply - 1) / supply
+    assets += cost
+    supply += shares
+    Holder(caller).shares += shares
+    return cost
+  }
+}

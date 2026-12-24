@@ -1,0 +1,24 @@
+// A pool of two tokens. A share takes its part of both, and the last one empties the pool.
+contract PoolOut {
+  entity Holder(owner: address) { shares: uint256 }
+  state x, y, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || x == 0 && y == 0
+  external seed(dx: UInt, dy: UInt) {
+    require supply == 0 && dx > 0 && dy > 0
+    x += dx
+    y += dy
+    supply += dx
+    Holder(caller).shares += dx
+  }
+  external leave(shares: UInt) {
+    require shares > 0
+    let dx = shares * x / supply
+    let dy = shares * y / supply
+    Holder(caller).shares -= shares
+    supply -= shares
+    x -= dx
+    y -= dy
+    return (dx, dy)
+  }
+}

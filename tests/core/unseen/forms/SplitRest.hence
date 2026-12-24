@@ -1,0 +1,13 @@
+// Income is split by weights, and the last one gets the rest, so that nothing is lost.
+contract SplitRest {
+  state a, b, c, total: uint256
+  invariant a + b + c == total
+  external split(amount: UInt) {
+    let first = amount * 50 / 100
+    let second = amount * 30 / 100
+    a += first
+    b += second
+    c += amount - first - second
+    total += amount
+  }
+}

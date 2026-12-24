@@ -1,0 +1,25 @@
+// Leaving costs a fee for the others and one for the owner. The last one pays only the owner.
+contract TwoFees {
+  const BPS = 10000
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply, owned: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || assets == 0
+  external seed(amount: UInt) {
+    require supply == 0 && amount > 0
+    assets += amount
+    supply += amount
+    Holder(caller).shares += amount
+  }
+  external leave(shares: UInt) {
+    require shares > 0
+    let gross = shares * assets / supply
+    let stays = if shares == supply then 0 else gross * 20 / BPS
+    let owner = (gross - stays) * 10 / BPS
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= gross - stays
+    owned += owner
+    return gross - stays - owner
+  }
+}

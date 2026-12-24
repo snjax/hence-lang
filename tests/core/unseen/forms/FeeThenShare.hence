@@ -1,0 +1,19 @@
+// A fee rounded down in front of the share formula, and a second one rounded down behind it.
+contract FeeThenShare {
+  const BPS = 10000
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply, fees: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply == 0 || assets > 0
+  external join(amount: UInt) {
+    let net = amount - amount * 25 / BPS
+    let gross = if supply == 0 then net else net * supply / assets
+    let kept = gross * 10 / BPS
+    require gross - kept > 0
+    assets += net
+    fees += amount - net
+    supply += gross - kept
+    Holder(caller).shares += gross - kept
+    return gross - kept
+  }
+}

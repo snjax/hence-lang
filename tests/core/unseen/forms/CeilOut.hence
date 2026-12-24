@@ -1,0 +1,22 @@
+// What stays is rounded up in favour of the pool, what goes out is the rest.
+contract CeilOut {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || assets == 0
+  external seed(amount: UInt) {
+    require supply == 0 && amount > 0
+    assets += amount
+    supply += amount
+    Holder(caller).shares += amount
+  }
+  external leave(shares: UInt) {
+    require shares > 0
+    let left = ((supply - shares) * assets + supply - 1) / supply
+    let out = assets - left
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets = left
+    return out
+  }
+}

@@ -1,0 +1,24 @@
+// A fee with 18 decimals is rounded up in front of the share formula.
+contract WadFeeShare {
+  const WAD = 10^18
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply, fees, rate: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply == 0 || assets > 0
+  invariant rate <= WAD / 100
+  external setRate(r: UInt) {
+    require r <= WAD / 100
+    rate = r
+  }
+  external join(amount: UInt) {
+    let fee = (amount * rate + WAD - 1) / WAD
+    let net = amount - fee
+    let minted = if supply == 0 then net else net * supply / assets
+    require minted > 0
+    assets += net
+    fees += fee
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+}

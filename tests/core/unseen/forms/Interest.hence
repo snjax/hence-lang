@@ -1,0 +1,18 @@
+// Debts are units of a sum that grows by interest. Nothing is owed without units.
+contract Interest {
+  entity Borrower(owner: address) { units: uint256 }
+  state owed, units: uint256
+  invariant sum(Borrower.units) = units
+  invariant units > 0 || owed == 0
+  external borrow(amount: UInt) {
+    require amount > 0
+    let more = if units == 0 then amount else (amount * units + owed - 1) / owed
+    owed += amount
+    units += more
+    Borrower(caller).units += more
+  }
+  external accrue(rate: UInt) {
+    require rate <= 1000
+    owed += owed * rate / 10000
+  }
+}

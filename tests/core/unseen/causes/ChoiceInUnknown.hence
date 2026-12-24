@@ -1,0 +1,10 @@
+// The first deposit as a choice inside of `max ?`. With an `if` statement around the unknown it verifies.
+contract ChoiceInUnknown {
+  state assets, supply: uint256
+  external join(amount: UInt) {
+    let minted = max ? { if supply == 0 then minted <= amount else minted * assets <= amount * supply }
+    assets += amount
+    supply += minted
+    return minted
+  }
+}

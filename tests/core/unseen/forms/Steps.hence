@@ -1,0 +1,14 @@
+// A discount by steps. Who buys more never pays more for one piece.
+contract Steps {
+  const PRICE = 1000
+  state sold, income: uint256
+  invariant income <= sold * PRICE
+  function percent(n: UInt) = if n >= 100 then 80 else if n >= 10 then 90 else 100
+  external buy(n: UInt) {
+    require n > 0
+    let cost = n * PRICE * percent(n) / 100
+    sold += n
+    income += cost
+    return cost
+  }
+}

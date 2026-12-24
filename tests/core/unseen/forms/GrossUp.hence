@@ -1,0 +1,13 @@
+// The amount before the fee, so that the wanted rest arrives.
+contract GrossUp {
+  const BPS = 10000
+  state sent, fees: uint256
+  invariant fees * 9970 >= sent * 30
+  external pay(net: UInt) {
+    let gross = (net * BPS + 9970 - 1) / 9970
+    let fee = gross - net
+    sent += net
+    fees += fee
+    return gross
+  }
+}

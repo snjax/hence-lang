@@ -1,0 +1,20 @@
+// The price falls evenly from the first to the last. A sale never costs less than the last one.
+contract Falling {
+  const LENGTH = 86400
+  state first, last, start, income, sold: uint256
+  invariant last <= first
+  invariant income >= sold * last
+  constructor(a: uint256, b: uint256) {
+    require b <= a
+    first = a
+    last = b
+    start = now
+  }
+  function price() = if now >= start + LENGTH then last else first - (first - last) * (now - start) / LENGTH
+  external buy() {
+    let p = price()
+    income += p
+    sold += 1
+    return p
+  }
+}

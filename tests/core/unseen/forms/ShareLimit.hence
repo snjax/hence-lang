@@ -1,0 +1,17 @@
+// Nobody holds more than a tenth of all votes after a purchase, once there are enough of them.
+contract ShareLimit {
+  entity Voter(owner: address) { votes: uint256 }
+  state total: uint256
+  invariant sum(Voter.votes) = total
+  invariant total >= 1000
+  constructor(first: address) {
+    Voter(first).votes = 1000
+    total = 1000
+  }
+  external buy(n: UInt) {
+    let me = Voter(caller)
+    require me.votes + n <= (total + n) * 10 / 100
+    me.votes += n
+    total += n
+  }
+}

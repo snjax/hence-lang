@@ -6,6 +6,7 @@ Specifications of common kinds of contracts. They were written on 24 December 20
 - `adapted/` has a copy of the four that the reader refused. Only two kinds of lines differ: those that it refused, and fields that got the type `uint256` because the build asked for a limit.
 - `second/` has eight more contracts, written when the engine already proved most of the first twelve. See [below](#second-set).
 - `third/` has eight contracts of kinds that need more of the language and of the prover. See [below](#third-set).
+- `forms/` has 46 small contracts, one for each way of writing shares, fees and rounding. See [below](#small-forms).
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. `StockPlusOne` and `ShareLessFee` come from the [vault of the rehearsal round](../round/Cellar/Cellar.hence). When a cause is repaired, copy the file to `tests/core/small`.
 - `earlier/` has `NextD`, an example of alpha.3 in the present notation. It divides by a value of five words, and the compiler refuses it. Four others verify by now and are in `examples/`.
 
@@ -96,3 +97,28 @@ What the language could not say:
 
 - A batch whose length the caller chooses. BatchPayments has eight lines, and unused ones are zero.
 - A hash or a signature. SealedBids asks another contract for the hash, and its users have to trust that code.
+
+## Small forms
+
+Each of these contracts has one to four methods and the one or two invariants that an author would write. They show the formulas of vaults and loans at their edges: the last holder leaves, nothing is owed any more, somebody gives to an empty pool. The second set puts two roundings one after the other, for example a fee in front of a share formula, and adds minimum and maximum, decimals, limits in percent, and prices and releases that follow the time.
+
+They were written from the guide between two candidates, when the last holder of a vault had just been found open. The author had worked on the engine. Each set ran once with 90 s for each contract.
+
+| Set | Engine | First run |
+| --- | --- | --- |
+| 24 forms | e6b08aa1d | 15 verified, one rightly refused, 8 without a proof |
+| 24 forms | the same with the first two repairs below | 23 verified, one without a proof |
+
+What the runs found:
+
+- **The last holder.** Who holds all `n` shares takes `n * a / n`, and the proof did not see that this is `a`. Six forms: AverageCost, ClaimAll, FeeBehind, FloorOut, PoolOut, RepayAll. Repaired (e1ac5f89c).
+- **A fee rounded up by a division in front of a share formula.** FeeFront. Repaired (1897201cc).
+- **A fee rounded up by `min ?` behind a share formula.** No answer. `causes/FeeOfShare` shows it. With `(x * rate + 9999) / 10000` instead it verifies.
+- **There and back.** `x` into shares and back at the same price is no more than `x`. This is true, and there was no proof. `causes/ThereAndBack` shows it.
+- **A choice inside of `max ?`,** as in the first deposit of a vault. It turned up when the forms were written once more with unknowns. `causes/ChoiceInUnknown` shows it. With an `if` statement around the unknown it verifies.
+
+45 of the 46 forms here verify. **ExactOut is wrong on purpose:** the last shares can go for a part of the assets. The build refuses it and shows such a call. So its entry in `results.json` is `open`, and that has to stay. ExactOutRight has the condition that is missing. The two forms of the third and the fourth point are not in this folder.
+
+One source was completed after its first run: in Classes nobody could get junior shares, so `leaveJunior` could never succeed.
+
+`scripts/test_core_examples.py` plays the example calls of all of them on Anvil, and they do what the sources say.

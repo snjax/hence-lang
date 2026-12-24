@@ -1,0 +1,15 @@
+// Interest by utilisation. Without loans there is none.
+contract Utilisation {
+  const UNIT = 10^18
+  state cash, loans: uint256
+  function used() = if cash + loans == 0 then 0 else loans * UNIT / (cash + loans)
+  external view rate() = used() * 2000 / 10000
+  external view earned(time: UInt) = loans * (used() * 2000 / 10000) * time / (365 * 86400 * UNIT)
+  external supplyCash(amount: UInt) {
+    cash += amount
+  }
+  external borrow(amount: UInt) {
+    cash -= amount
+    loans += amount
+  }
+}

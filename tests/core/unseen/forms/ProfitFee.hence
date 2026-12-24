@@ -1,0 +1,28 @@
+// The manager gets a tenth of the gain in new shares. The others lose no more than that.
+contract ProfitFee {
+  entity Holder(owner: address) { shares: uint256 }
+  state manager: address
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply == 0 || assets > 0
+  constructor(m: address) {
+    manager = m
+  }
+  external join(amount: UInt) {
+    require amount > 0
+    let minted = if supply == 0 then amount else amount * supply / assets
+    require minted > 0
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+  }
+  external gain(amount: UInt) {
+    require supply > 0
+    let fee = amount * 10 / 100
+    let minted = fee * supply / (assets + amount - fee)
+    assets += amount
+    supply += minted
+    Holder(manager).shares += minted
+    return minted
+  }
+}

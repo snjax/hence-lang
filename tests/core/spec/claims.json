@@ -895,12 +895,186 @@
  "tests/core/unseen/causes/MintTotal.hence": [
   "5 refuted"
  ],
+ "tests/core/unseen/causes/ThereAndBack.hence": [
+  "4 open"
+ ],
  "tests/core/unseen/causes/ThreeRecords.hence": [
   "5 proved"
  ],
  "tests/core/unseen/causes/TotalAndEnd.hence": [
   "6 refuted",
   "7 proved"
+ ],
+ "tests/core/unseen/forms/AverageCost.hence": [
+  "4 proved"
+ ],
+ "tests/core/unseen/forms/CeilIn.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/CeilOut.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/ClaimAll.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/ClaimParts.hence": [
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/Classes.hence": [
+  "5 proved",
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/Decimals.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/DecimalsUp.hence": [
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/Donation.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/ExactOut.hence": [
+  "5 proved",
+  "6 refuted"
+ ],
+ "tests/core/unseen/forms/ExactOutRight.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/Falling.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/FeeBehind.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/FeeBounds.hence": [
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/FeeFront.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/FeeThenShare.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/FeeUpThenPercent.hence": [
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/FloorOut.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/GrossUp.hence": [
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/Interest.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/Liquidate.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/LoanLimit.hence": [
+  "4 proved"
+ ],
+ "tests/core/unseen/forms/Loss.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/MovedShares.hence": [
+  "4 proved",
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/NoAssetsNoShares.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/Percent.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/PoolOut.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/PriceKept.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/ProfitFee.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/QuotientOfQuotient.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/Rate.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/Referral.hence": [
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/Release.hence": [
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/ReleaseBetween.hence": [
+  "4 proved",
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/RepayAll.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/RewardPerShare.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/ShareLimit.hence": [
+  "5 proved",
+  "6 proved"
+ ],
+ "tests/core/unseen/forms/ShareThenFee.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/SplitRest.hence": [
+  "4 proved"
+ ],
+ "tests/core/unseen/forms/SplitWeights.hence": [
+  "4 proved",
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/Steps.hence": [
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/SwapWithFee.hence": [
+  "4 proved",
+  "5 proved"
+ ],
+ "tests/core/unseen/forms/TwoFees.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/Wad.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/WadFeeShare.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
  ],
  "tests/core/unseen/second/BondingCurve.hence": [
   "8 proved",

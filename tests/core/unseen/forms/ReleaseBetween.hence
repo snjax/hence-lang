@@ -1,0 +1,21 @@
+// A sum is released evenly between two times that stand in the storage.
+contract ReleaseBetween {
+  entity Plan(owner: address) { total: uint256 released: uint256 start: uint64 end: uint64 }
+  invariant each p: Plan, p.released <= p.total
+  invariant each p: Plan, p.start <= p.end
+  external grant(who: address, total: UInt, start: UInt, end: UInt) {
+    let p = Plan(who)
+    require p.total == 0 && start < end
+    p.total = total
+    p.start = start
+    p.end = end
+  }
+  external release() {
+    let p = Plan(caller)
+    require now >= p.start && p.start < p.end
+    let due = if now >= p.end then p.total else p.total * (now - p.start) / (p.end - p.start)
+    require due > p.released
+    p.released = due
+    return due - p.released
+  }
+}

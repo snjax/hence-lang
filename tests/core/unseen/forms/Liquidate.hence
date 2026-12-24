@@ -1,0 +1,27 @@
+// Somebody closes a whole debt and takes collateral for it with a bonus, but no more than there is.
+contract Liquidate {
+  entity Loan(owner: address) { collateral: uint256 debt: uint256 }
+  state pledged, lent: uint256
+  invariant sum(Loan.collateral) = pledged
+  invariant sum(Loan.debt) = lent
+  external open(collateral: UInt, debt: UInt) {
+    let me = Loan(caller)
+    require me.debt == 0 && debt * 150 <= collateral * 100
+    me.collateral += collateral
+    me.debt += debt
+    pledged += collateral
+    lent += debt
+  }
+  external liquidate(who: address, price: UInt) {
+    let loan = Loan(who)
+    require loan.debt > 0 && price > 0
+    require loan.collateral * price * 100 < loan.debt * 120 * 10^18
+    let fair = loan.debt * 105 * 10^18 / (price * 100)
+    let seized = if fair < loan.collateral then fair else loan.collateral
+    pledged -= seized
+    lent -= loan.debt
+    loan.collateral -= seized
+    loan.debt = 0
+    return seized
+  }
+}

@@ -1,0 +1,23 @@
+// A rate for a second from a rate for a year, and the interest of a time.
+contract Rate {
+  const YEAR = 365 * 86400
+  const WAD = 10^18
+  state debt, last, yearly: uint256
+  invariant yearly <= WAD
+  invariant debt <= 10^30
+  constructor(rate: uint256) {
+    require rate <= WAD
+    yearly = rate
+    last = now
+  }
+  external accrue() {
+    let more = debt * (yearly / YEAR) * (now - last) / WAD
+    require debt + more <= 10^30
+    debt += more
+    last = now
+  }
+  external borrow(n: UInt) {
+    require debt + n <= 10^30
+    debt += n
+  }
+}

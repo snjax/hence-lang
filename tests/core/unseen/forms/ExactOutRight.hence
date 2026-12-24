@@ -1,0 +1,22 @@
+// The caller names the assets. All shares can only go for all assets, so that nothing stays behind.
+contract ExactOutRight {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || assets == 0
+  external seed(amount: UInt) {
+    require supply == 0 && amount > 0
+    assets += amount
+    supply += amount
+    Holder(caller).shares += amount
+  }
+  external withdraw(amount: UInt) {
+    require amount > 0
+    let burned = min ? { burned * assets >= amount * supply }
+    require burned < supply || amount == assets
+    Holder(caller).shares -= burned
+    supply -= burned
+    assets -= amount
+    return burned
+  }
+}

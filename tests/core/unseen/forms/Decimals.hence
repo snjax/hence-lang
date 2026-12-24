@@ -1,0 +1,21 @@
+// A token of 6 decimals is kept with 18. Out goes what fits into 6 decimals, the dust stays.
+contract Decimals {
+  const SCALE = 10^12
+  entity Holder(owner: address) { units: uint256 }
+  state units, tokens: uint256
+  invariant sum(Holder.units) = units
+  invariant units <= tokens * SCALE
+  external put(amount: UInt) {
+    tokens += amount
+    units += amount * SCALE
+    Holder(caller).units += amount * SCALE
+  }
+  external take(wanted: UInt) {
+    let out = wanted / SCALE
+    require out > 0
+    Holder(caller).units -= out * SCALE
+    units -= out * SCALE
+    tokens -= out
+    return out
+  }
+}

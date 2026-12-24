@@ -1,0 +1,21 @@
+// Wrong: the caller names the assets, and the last shares can go for less than all assets. ExactOutRight has the condition for it.
+contract ExactOut {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || assets == 0
+  external seed(amount: UInt) {
+    require supply == 0 && amount > 0
+    assets += amount
+    supply += amount
+    Holder(caller).shares += amount
+  }
+  external withdraw(amount: UInt) {
+    require amount > 0
+    let burned = min ? { burned * assets >= amount * supply }
+    Holder(caller).shares -= burned
+    supply -= burned
+    assets -= amount
+    return burned
+  }
+}

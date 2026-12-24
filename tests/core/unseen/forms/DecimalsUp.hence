@@ -1,0 +1,18 @@
+// A payment named with 18 decimals is taken with 6, rounded up.
+contract DecimalsUp {
+  const SCALE = 10^12
+  state owed, tokens: uint256
+  invariant owed <= tokens * SCALE
+  external pay(value: UInt) {
+    let taken = (value + SCALE - 1) / SCALE
+    tokens += taken
+    owed += value
+    return taken
+  }
+  external settle(value: UInt) {
+    let out = value / SCALE
+    owed -= value
+    tokens -= out
+    return out
+  }
+}

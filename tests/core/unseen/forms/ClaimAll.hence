@@ -1,0 +1,22 @@
+// A sum is paid out in parts of what is left, and nothing stays behind.
+contract ClaimAll {
+  entity Heir(owner: address) { weight: uint256 }
+  state left, weights: uint256
+  invariant sum(Heir.weight) = weights
+  invariant weights > 0 || left == 0
+  external fund(who: address, weight: UInt, amount: UInt) {
+    require weight > 0
+    Heir(who).weight += weight
+    weights += weight
+    left += amount
+  }
+  external claim() {
+    let me = Heir(caller)
+    require me.weight > 0
+    let out = left * me.weight / weights
+    weights -= me.weight
+    me.weight = 0
+    left -= out
+    return out
+  }
+}
