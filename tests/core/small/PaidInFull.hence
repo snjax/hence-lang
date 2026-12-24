@@ -5,6 +5,13 @@
 contract PaidInFull {
   state principal, interest, rate, warned: uint256
 
+  external owe(amount: UInt, yearly: UInt) {
+    require principal + interest == 0
+    principal = amount
+    rate = yearly
+    warned = 1
+  }
+
   external pay(amount: UInt) {
     require amount > 0
     let debt = principal + interest + (principal * rate + 9999) / 10000
