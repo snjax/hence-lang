@@ -88,8 +88,8 @@ partial def borrowless (m x : Expr) (factor := false) : M (Option (Expr × Expr)
 
 /-- `a*b%m = n%m` for equal polynomials, also when one side is already free of inner
 reductions. -/
-private def sameLow (m a b n : Expr) : MetaM (Option Expr) := do
-  let ab := mkNatMul a b
+private def sameLow (m a b n : Expr) : MetaM (Option Expr) := congruent? m (mkNatMul a b) n
+where congruent? (m ab n : Expr) : MetaM (Option Expr) := do
   if ab == n then return some (← mkEqRefl (mkNatMod ab m))
   let bare (x : Expr) : MetaM (Expr × Expr) := do
     return (← strip m x).getD (x,← mkEqRefl (mkNatMod x m))
@@ -509,6 +509,26 @@ def rejoinCarry (e : Expr) : M (Option Simp.Result) := do
       return ← done r p
   return none
 
+/-- `a+b ≤ 1` if one of them is the carry out of the middle words of a sum `A`, and the other one appears
+when the carry of the lowest words is added. The numbers may be long, so no general comparison is asked. -/
+def oneCarry? (a b : Expr) : M (Option Expr) := do
+  for (f,c,rule) in [(a,b,``carry_once),(b,a,``carry_once')] do
+    let some (p,_) := flag? f | continue
+    let some (u,v) := rel? p ``LT.lt | continue
+    let (some (S,m),some (B,k)) := (bin? u ``HMod.hMod,bin? v ``HMod.hMod) | continue
+    let (some (X,k'),some (A,k'')) := (bin? S ``HDiv.hDiv,bin? c ``HDiv.hDiv) | continue
+    let some N := lit? m | continue
+    unless k == m && k' == m && k'' == m && 0 < N do continue
+    let some (n,two) ← hi A | continue
+    unless n+2 ≤ 2*N do continue
+    let some same ← sameLow.congruent? m A B | continue
+    let some (R,h) ← upperParts X B m | continue
+    let some small ← under R (L (2*N)) | continue
+    let two := C ``le_of_ends #[mkNatAdd A (L 2),mkNatMul (L 2) m,L (n+2),L (2*N),
+      C ``Nat.add_le_add_right #[A,L n,two,L 2],C ``Nat.le_of_ble_eq_true #[L (2*N),mkNatMul (L 2) m,yes],yes]
+    return some (C rule #[m,X,B,R,A,C ``lit_lt #[L 0,m,yes],h,small,two,same])
+  return none
+
 /-- The carry `flag (S%m < B)` of a sum in normal form: `B` is a part of the polynomial `S`. -/
 def carryOf (e u v : Expr) : M (Option Simp.Result) := do
   let some (S,m) := bin? u ``HMod.hMod | return none
@@ -809,7 +829,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if (flag? a).isNone || (flag? b).isNone then
       let bit (x : Expr) : M Bool := return (← hi x).any (·.1 ≤ 1)
       if (← bit a) && (← bit b) then
-        if let some h ← proveLe (mkNatAdd a b) (L 1) then
+        if let some h ← (← oneCarry? a b).elim (proveLe (mkNatAdd a b) (L 1)) (pure ∘ some) then
           return ← done (mkNatAdd a b) (C ``bit_or #[a,b,h])
     for (x,y,flip) in [(a,b,false),(b,a,true)] do
       -- `D%m/p ||| D/m*2^s`, or the low word of the second part.

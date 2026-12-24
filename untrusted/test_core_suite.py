@@ -230,7 +230,7 @@ changed = dict({{"narrow": dict(histories="transactions"), "empty": dict(example
                  "no-clock": dict(clock=None), "axiom": dict(axioms=["sorryAx"]), "unexplained": dict(uncalled=None)}}.get(FAULT, dict(example=dict(arguments=[], value=0, time=0, sender=1) | asks)))
 finish(0, **(report(source.encode(), creation, runtime, limit, rows[0], rows[1:], clock=args.clock, callees=bound, premises=premises,
                     libraries=libraries, deployment=deployment, solvers=["an answer for " + args.action],
-                    tactics=args.tactics or ("compiled" if args.action == "build" or FAULT == "compiled" else "interpreted")) | changed))
+                    tactics=None if FAULT == "unnamed-tactics" and args.action == "verify" else args.tactics or "compiled") | changed))
 '''
 # Proves a claim if the source credits `give` and the claim says so.
 PROVER = '''
@@ -521,7 +521,7 @@ class Gate(unittest.TestCase):
             "axiom": "unexpected axioms", "narrow": "covers only these histories: transactions",
             "empty": "so the theorem may be empty", "any-creation": "which creations the theorem covers",
             "no-call": "does not say whether a call", "unexplained": "does not explain why the example",
-            "compiled": "not verified with interpreted tactics",
+            "unnamed-tactics": "how the tactics ran",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)

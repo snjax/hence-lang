@@ -70,8 +70,7 @@ def report(found, package):
     yield from item("Storage", f"Two table entries share a slot with a probability of at most {found['storage']['bound']}.",
                     "hashes counts what anybody ever computes, gas is what all calls together use.")
     yield from item("Accepted without a proof in the kernel of Lean",
-                    f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
-                    *["The tactics ran as machine code. Rely on the report of verify, which interprets them."] * (found["tactics"] == "compiled"))
+                    f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.")
 
 
 def rejection(exc):

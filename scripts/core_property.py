@@ -7,8 +7,8 @@ The file imports a contract and states properties of it. No bytecode takes
 part. With --package the package of that contract, made by scripts/core.py, is
 verified too, and one theorem says that the properties hold for its bytecode.
 A package that was built with --clock needs the same option here.
-The tactics are interpreted. --tactics compiled uses the library of
-scripts/core_native.py, which is faster and adds the C compiler to what you trust.
+The tactics run as machine code from scripts/core_native.py. --tactics interpreted is
+several times slower and needs no C compiler.
 The exit code is 0 if everything is proved, 3 if the file or the package is
 refused or a claim stays open, and 1 for any other failure.
 """
@@ -158,7 +158,7 @@ def main(argv=None, command=None):
     parser.add_argument("--package", type=Path, help="state the properties for this package of the contract")
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
-    parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="interpreted", help="default: %(default)s")
+    parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
     args = parser.parse_args(argv)
     if args.clock is not None and (args.clock < 32 or not args.package):
         parser.error("--clock is a number of bits from 32 on and belongs to a --package")

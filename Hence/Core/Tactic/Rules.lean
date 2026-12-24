@@ -246,6 +246,31 @@ theorem carry_last {m K X B R : Nat} (pos : 0 < m) (k : Nat.beq (m*m) K = true) 
     flag (X/m%m < B) = X/K := by
   have := carry_next pos k e small
   rwa [Nat.mod_eq_of_lt b,Nat.div_eq_of_lt b,Nat.add_zero] at this
+/-- The middle words of a sum of two numbers give one carry at most: either their own sum `A` leaves the
+word, or the carry `R/m` of the lowest words is what does it. -/
+theorem carry_once {m X B R A : Nat} (pos : 0 < m) (e : X = m*B+R) (small : R < 2*m) (two : A+2 ≤ 2*m)
+    (same : A%m = B%m) : flag (X/m%m < B%m) + A/m ≤ 1 := by
+  subst e
+  have q : (m*B+R)/m = B+R/m := by rw [Nat.add_comm,Nat.add_mul_div_left _ _ pos,Nat.add_comm]
+  have less : R/m < 2 := Nat.div_lt_of_lt_mul (by omega)
+  have top : A/m < 2 := Nat.div_lt_of_lt_mul (by omega)
+  have a := Nat.div_add_mod A m
+  have low := Nat.mod_lt B pos
+  rw [q,← Nat.mod_add_mod]
+  rw [same] at a
+  generalize R/m = r at *; generalize A/m = c at *; generalize B%m = b at *
+  unfold flag
+  by_cases h : b+r < m
+  · rw [Nat.mod_eq_of_lt h,ite_eq_right (by omega)]; omega
+  · have : c = 0 := by
+      rcases (by omega : c = 0 ∨ c = 1) with z | z
+      · exact z
+      · subst z; omega
+    subst this
+    split <;> omega
+theorem carry_once' {m X B R A : Nat} (pos : 0 < m) (e : X = m*B+R) (small : R < 2*m) (two : A+2 ≤ 2*m)
+    (same : A%m = B%m) : A/m + flag (X/m%m < B%m) ≤ 1 := by
+  rw [Nat.add_comm]; exact carry_once pos e small two same
 theorem no_carry {m X B R : Nat} (pos : 0 < m) (e : X = m*B+R) : (X/m < B) = False := by
   refine eq_false (Nat.not_lt_of_le ?_)
   rw [Nat.le_div_iff_mul_le pos,Nat.mul_comm,e]
