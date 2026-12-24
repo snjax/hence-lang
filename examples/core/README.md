@@ -33,7 +33,7 @@ The theorem says what happens then, and not that every token is usable. The inte
 
 `certified` is a choice. Without it the theorem has no condition on the other contract, and says which calls are made and what follows from each answer. `Exchange` verifies in this form too, also with `bool?`. For `ThreePool` this is planned after the beta, without a date.
 
-The certificate cannot see how another contract was created. Its report lists the condition under `deployment`.
+The certificate cannot see how another contract was created. Its report lists this condition under `deployment`, and an assumption like that of `TrustingShop` under `premises`.
 
 ## Commands
 
