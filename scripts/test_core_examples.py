@@ -54,8 +54,7 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "tests/core/unseen/third/BasketSwap", "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/third/SealedBids",
     "tests/core/unseen/causes/CreatedAtOnce", "tests/core/unseen/causes/ListBesideValue")}
 # Methods without an example in sources that cannot say so in their first line.
-UNCALLED = {"tests/core/unseen/third/BatchPayments.hence": {"payEther(address[8],uint256[8])", "credit(address[8],uint256[8])", "take()"},
-            "tests/core/unseen/third/Governor.hence": {"vote(uint256,bool)", "execute(uint256)"}}
+UNCALLED = {}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.
 # Without an earlier version, these contracts also have to fail with half of the promised gas.
 CHANGES = {
