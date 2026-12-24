@@ -344,6 +344,9 @@
  "tests/core/small/AddQuotient.hence": [
   "5 proved"
  ],
+ "tests/core/small/BookedFee.hence": [
+  "8 open"
+ ],
  "tests/core/small/BurnAtPrice.hence": [
   "6 refuted",
   "7 proved",
@@ -351,6 +354,9 @@
  ],
  "tests/core/small/BurnShare.hence": [
   "5 proved"
+ ],
+ "tests/core/small/ChargedFee.hence": [
+  "7 open"
  ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
@@ -488,6 +494,9 @@
  ],
  "tests/core/small/RampedRoot.hence": [
   "5 proved"
+ ],
+ "tests/core/small/RelayedFee.hence": [
+  "7 open"
  ],
  "tests/core/small/Ringing.hence": [
   "0 proved"
