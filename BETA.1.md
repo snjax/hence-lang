@@ -72,7 +72,9 @@ Measured with all packages verified, against the cheapest result of solc, Solar 
 
 Core loses the calls of Allocation because it stores a field that the invariant determines. Most of its loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
 
-The market of Uniswap V1 and 3pool are not in this table, because they are not verified. Their packages cost clearly more than the references so far.
+The market of Uniswap V1, its factory and 3pool are not in this table, because they are not verified. The packages of the market and of 3pool cost clearly more than the references so far. The factory has no reference, so its row will show only its own price and bound.
+
+First task after the beta: write large functions into the code once. The code of 3pool has 16,925 bytes, and the shortest reference has 6,459. Two causes make up 6,849 of the 10,466 additional bytes: the solver for the balance of a coin is there three times, and `amplification()` is written out at each of its ten uses. Sharing both could save about 1.1 million gas at deployment, for a slightly higher price of each call. The sizes come from packages that were not verified, and the saving is an estimate. Sharing changes the hardest paths of the proof, so 3pool has to verify first.
 
 ## Changes since alpha.3
 
