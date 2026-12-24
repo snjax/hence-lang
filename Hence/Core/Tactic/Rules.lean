@@ -14,7 +14,7 @@ attribute [word_simp] EVM.modulus Nat.shiftLeft_eq Nat.lt_add_one_iff Nat.add_on
   and_true true_and and_false false_and or_true true_or or_false false_or not_true_eq_false
   not_false_eq_true ite_true ite_false iff_true true_iff iff_false false_iff eq_self
   and_self or_self iff_self ite_self forall_const true_implies implies_true false_implies
-  Nat.zero_or Nat.or_zero Nat.zero_and Nat.and_zero
+  Nat.zero_or Nat.or_zero Nat.or_eq_zero_iff Nat.zero_and Nat.and_zero
   Nat.min_self Nat.max_self dite_true dite_false dite_eq_ite
 
 @[word_simp] theorem flag_ne (p : Prop) [Decidable p] : (1 = flag p) = p := by
@@ -635,6 +635,16 @@ half of the test says nothing new. As a choice it would hide that the product is
   · rintro rfl; rw [Nat.mul_zero] at h; exact Nat.not_lt_zero _ h
 @[word_simp] theorem or_product_positive {k a b : Nat} : (¬a = 0 ∧ ¬b = 0 ∨ k < a*b) = (¬a = 0 ∧ ¬b = 0) := by
   rw [or_comm]; exact product_positive_or
+/-- The same if one factor is known to be positive. -/
+@[word_simp] theorem product_or_left {k a b : Nat} : (k < a*b ∨ ¬a = 0) = ¬a = 0 := by
+  refine propext ⟨fun h => h.elim (fun h => ?_) id,.inr⟩
+  rintro rfl; rw [Nat.zero_mul] at h; exact Nat.not_lt_zero _ h
+@[word_simp] theorem product_or_right {k a b : Nat} : (k < a*b ∨ ¬b = 0) = ¬b = 0 := by
+  rw [Nat.mul_comm]; exact product_or_left
+@[word_simp] theorem or_product_left {k a b : Nat} : (¬a = 0 ∨ k < a*b) = ¬a = 0 := by
+  rw [or_comm]; exact product_or_left
+@[word_simp] theorem or_product_right {k a b : Nat} : (¬b = 0 ∨ k < a*b) = ¬b = 0 := by
+  rw [or_comm]; exact product_or_right
 
 /-! Long division of a double word: the high word is reduced first. -/
 @[word_simp] theorem rest (x d : Nat) : x - x/d*d = x%d := by rw [Nat.mod_def,Nat.mul_comm]

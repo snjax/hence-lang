@@ -6,7 +6,8 @@
 
 Lean interprets the tactics of a module that it imports. Lake has already written each
 module as C, and the compiler that ships with Lean turns these files into one library.
-`core.py build`, core_corpus.py and the suites load it. `core.py verify` never does, so no
+`core.py build`, core_corpus.py and the suites load it. `core.py verify` does so only with
+`--tactics compiled`, and its report then says "tactics": "compiled". Without that option no
 C compiler takes part in what a verified package relies on.
 
 The name of the library holds two hashes. The first is over the version of Lean, the

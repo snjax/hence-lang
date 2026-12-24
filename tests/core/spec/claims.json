@@ -392,6 +392,18 @@
  "tests/core/small/Portions.hence": [
   "6 proved"
  ],
+ "tests/core/small/Purse.hence": [
+  "8 proved",
+  "0 proved"
+ ],
+ "tests/core/small/PurseV2.hence": [
+  "40 proved",
+  "0 proved"
+ ],
+ "tests/core/small/PurseV3.hence": [
+  "44 proved",
+  "0 proved"
+ ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
   "7 proved"

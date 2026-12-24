@@ -10,7 +10,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 * A call that succeeds returns, stores and logs what the specification says.
 * A call reverts only for a reason in the specification, and the report lists these reasons for each method.
-* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called contracts use comes on top.
+* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called contracts use comes on top. A call after an upgrade needs more, and the report states that number as well.
 * Two table entries share a storage slot only if two hashes collide. The report states a bound for the probability.
 * An entry that the source does not allow during an external call reverts, views included.
 
@@ -38,7 +38,7 @@ How far this carries beyond them: the engine proved the runtime code of 38 of 39
 | The model of the EVM | It describes Cancun. It does not describe other forks or errors in a client |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
-The compiler, its hints and the C compiler for faster builds are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. `verify` checks a package without them.
+The compiler, its hints and the C compiler for faster builds are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. `verify` checks a package without them, unless you ask for `--tactics compiled`.
 
 There was no independent audit.
 

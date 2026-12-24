@@ -1,4 +1,4 @@
-// VERIFIED without a successful listed(address,uint256)
+// VERIFIED
 // The contract's own address is one number, whether an argument or an answer is compared with it.
 contract NotSelf {
   interface Registry { view place(item: address): address }
