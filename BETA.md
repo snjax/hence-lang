@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Six of eleven Core milestones pass in development, `limits`, `token`, `external`, `upgrade`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. The exchange of [three coins](examples/core/Exchange.hence) and [Pot](examples/core/Pot.hence) verify too, but their reports still list reasons to revert that cannot occur. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** Six of eleven Core milestones pass in development, `limits`, `token`, `external`, `upgrade`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. The exchange of [three coins](examples/core/Exchange.hence) and [Pot](examples/core/Pot.hence) verify too, but their reports still list reasons to revert that cannot occur. The LP token of 3pool, [CurveLP](examples/core/CurveLP.hence), verifies. Its milestone needs the pool as well. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 
@@ -41,7 +41,7 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once from the source and hold for the bytecode of every package | Passes |
 | `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Pending |
 
-A pending milestone has its specifications, expected reverts and negative controls. A draft does not have all of them yet: the language can declare a [migration](docs/core-language.md#upgrades), but the engine refuses a contract with one, so the two versions of `upgrade` are still separate contracts. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists, for each part of the engine, what is still missing. The last six come from the [release criteria](TASK.md#release-criteria). Today the legacy profiles cover parts of them for specific examples: [library placement](scripts/test_placement.py), [migrations](scripts/test_bounded_upgrade.py), [published state](scripts/test_publication.py), [flash loans](scripts/test_land_flash.py), [properties](untrusted/property_pairs.py) and the `gas` suite.
+A pending milestone has its specifications, expected reverts and negative controls, and the engine does not pass all of them. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists, for each part of the engine, what is still missing. The last six come from the [release criteria](TASK.md#release-criteria). Today the legacy profiles cover parts of them for specific examples: [library placement](scripts/test_placement.py), [migrations](scripts/test_bounded_upgrade.py), [published state](scripts/test_publication.py), [flash loans](scripts/test_land_flash.py), [properties](untrusted/property_pairs.py) and the `gas` suite.
 
 "Entirely in `.hence`" excludes Lean definitions of the protocol's mathematics. The historical ThreePool profile still has some, so its package does not satisfy the milestone.
 
@@ -87,12 +87,12 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
 | `stable-baseline`, `stable-view`, `stable-fees`, `stable-curve` | Proof, replay and execution of eight Stable variants, two per job |
 | `gas` | Fresh gas measurements against solc, Solar and Lithe |
-| `archive` | The npm archive and an offline installation |
+| `archive` | The npm archive and an offline installation. From there, Core [builds and verifies](npm/core.sh) a contract with the Python and the solvers of the archive |
 | `protocols`, `holdouts`, `holdouts-third`, `properties` | The same archive, installed outside the checkout |
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
 
-During development, `python3 -B scripts/core_native.py` compiles the engine and a library of its tactics. Builds, the corpus and the negative controls then run faster. `untrusted/core_suite.py --milestone ID --part K/N` runs every N-th check of a milestone, so that several machines can share it. Neither counts for a release: the suites above interpret the tactics, and only a run without `--part` passes a milestone. All of them need Z3 from [requirements-solvers.txt](requirements-solvers.txt).
+During development, `python3 -B scripts/core_native.py` compiles the engine and a library of its tactics. Builds, the corpus and the negative controls then run faster. `untrusted/core_suite.py --milestone ID --part K/N` runs every N-th check of a milestone, so that several machines can share it. Neither counts for a release: the suites above interpret the tactics, and only a run without `--part` passes a milestone. All of them need the solvers in [requirements-solvers.txt](requirements-solvers.txt). They stop without them, and name the [command](scripts/core_solvers.py) that installs them.
 
 A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `core-corpus`, `spec-properties`, `spec-upgrades`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
 
@@ -107,10 +107,11 @@ The legacy profiles stay in the gates as regressions until Core replaces them. T
 ## Before publishing
 
 1. The Core milestones and the unseen projects pass on the candidate.
-2. `summary` accepts all reports, and its output is published with the archive.
-3. The documentation describes the candidate. Its "pending" notes match what the candidate passes.
-4. Gas losses against other compilers are published next to the gains.
-5. The version changes in one commit: `package.json`, the release page whose title must match it, and the archive names in the installation guides.
+2. The [`hence` command](design/CoreCLI.md) builds and verifies with Core. So far only `scripts/core.py` does.
+3. `summary` accepts all reports, and its output is published with the archive.
+4. The documentation describes the candidate. Its "pending" notes match what the candidate passes.
+5. Gas losses against other compilers are published next to the gains.
+6. The version changes in one commit: `package.json`, the release page whose title must match it, and the archive names in the installation guides.
 
 ## Outside the beta
 

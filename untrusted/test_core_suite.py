@@ -27,6 +27,9 @@ import json
 from pathlib import Path
 import sys
 
+sys.path.insert(0, {tools!r})
+from core_report import entry, report
+
 FAULT, ACCEPT, STORE, METHODS = {fault!r}, {accept!r}, Path({store!r}), {methods!r}
 parser = argparse.ArgumentParser()
 parser.add_argument("action", choices=["build", "verify"])
@@ -170,9 +173,11 @@ else:
             reject("gas", row["signature"])
 if limit < GAS + 53_000 and FAULT != "expensive":
     reject("gas", NAMES[0])
-rows = [dict(signature=m, gas=GAS, calls=0 if FAULT == "uncounted" else kinds.count("external-call"),
-             reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]], **(dict() if FAULT == "no-call" else dict(example=None)))
+rows = [entry(m, GAS, 0 if FAULT == "uncounted" else kinds.count("external-call"), [dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]])
         for m, kinds in KINDS.items()]
+if FAULT == "no-call":
+    for row in rows:
+        row.pop("example", None)
 if FAULT == "extra-revert":
     rows[1]["reverts"].append(dict(kind="require", condition="registry is full", line=None))
 if FAULT == "moved" and args.action == "verify":
@@ -189,15 +194,11 @@ if FAULT == "unbound-library":
     libraries = []
 if FAULT == "unbound":
     bound = bound[1:]
-finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.verified",
-       histories="transactions" if FAULT == "narrow" else "foreign code at any point",
-       example=None if FAULT == "empty" else dict(arguments=[], value=0, time=0, sender=1),
-       creations="" if FAULT == "any-creation" else "with the standard encoding",
-       sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
-       blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
-       storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
-       axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=["an answer for " + args.action],
-       tactics=args.tactics or ("compiled" if args.action == "build" or FAULT == "compiled" else "interpreted"))
+changed = dict({{"narrow": dict(histories="transactions"), "empty": dict(example=None), "any-creation": dict(creations=""),
+                 "no-clock": dict(clock=None), "axiom": dict(axioms=["sorryAx"]), "unexplained": dict(uncalled=None)}}.get(FAULT, {{}}))
+finish(0, **(report(source.encode(), creation, runtime, limit, rows[0], rows[1:], clock=args.clock, callees=bound, premises=premises,
+                    libraries=libraries, solvers=["an answer for " + args.action],
+                    tactics=args.tactics or ("compiled" if args.action == "build" or FAULT == "compiled" else "interpreted")) | changed))
 '''
 # Proves a claim if the source credits `give` and the claim says so.
 PROVER = '''
@@ -252,7 +253,7 @@ class Gate(unittest.TestCase):
         path, store = self.root / "engine.py", self.root / "store"
         store.unlink(missing_ok=True)
         methods = {Path(c["source"]).stem: c["methods"] for m in self.data["milestones"] for c in m["cases"]}
-        path.write_text(ENGINE.format(fault=fault, accept=accept, store=str(store), methods=methods))
+        path.write_text(ENGINE.format(tools=str(Path(__file__).parent), fault=fault, accept=accept, store=str(store), methods=methods))
         return sys.executable, "-B", str(path)
 
     def add_shop(self):
@@ -446,7 +447,7 @@ class Gate(unittest.TestCase):
             "extra-revert": "reverts for", "moved": "reports differ", "premise": "has the premises",
             "axiom": "unexpected axioms", "narrow": "covers only these histories: transactions",
             "empty": "so the theorem may be empty", "any-creation": "which creations the theorem covers",
-            "no-call": "does not say whether a call",
+            "no-call": "does not say whether a call", "unexplained": "does not explain why the example",
             "compiled": "not verified with interpreted tactics",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):

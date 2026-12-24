@@ -3,8 +3,9 @@
     python3 -B scripts/test_core_clock.py
 
 The driver gives all packages of a certificate the same limits. The report does not rely on that: it reads
-them from the theorem. Here one package gets a limit of the time and another one a smaller block, and the
-report has to state the lowest limit of the time and the largest block.
+them from the theorem. Here two packages get different limits of the time, and one of them a smaller block. The
+report has to state the lowest limit of the time and the largest block, and Lean has to confirm that no
+history reaches a later block time.
 """
 from pathlib import Path
 import sys
@@ -19,26 +20,40 @@ from core_suite import DRIVER, FAST, accept, need, reject
 SMALL = ROOT / "tests/core/small"
 LESS = core.BLOCK - 1000
 RECORD = "def package : Package := "
-# The theorem about two versions takes the limit of the first one as a premise of every step.
-STATED = """
-example : ¬ verified.contract.Ticks (2^64) := fun h => absurd (h.1 64 rfl) (by decide)
+MAIN, OTHER = 64, 48
+# The theorem about two versions takes both limits as a premise of every step, so the lower one counts.
+VERSIONS = f"""
+example : ¬ verified.contract.Ticks (2^{OTHER}) := fun h => absurd (h.1 {OTHER} rfl) (by decide)
+example : verified.contract.Ticks (2^{OTHER} - 1) :=
+  ⟨fun n h => by cases (show some {OTHER} = some n from h); decide,fun n h => by cases (show some {MAIN} = some n from h); decide,
+    fun n h => by cases (show none = some n from h)⟩
+example {{me : World.Address}} {{j k : World.Execution.State}} (h : Between me (verified.contract.Keeps me) verified.contract.Ticks j k) :
+    Sound.blockTime k < 2^{OTHER} := h.time.1 {OTHER} rfl
 example (init : EVM.Bytes) (need : Nat) (h : Succession.Guarantee verified.contract init need) :
     verified.contract.base.whole.Pledge init need verified.contract.course .first verified.contract.Keeps verified.contract.Ticks := h.lives
-end Certificate
+"""
+# A new transaction of a family finds a block time that every member allows.
+FAMILY = f"""
+example : ∃ x ∈ verified.guarantee.others, x.2.package = Other1.package := ⟨_,List.mem_cons_self,rfl⟩
+example {{cs : List Child}} {{C : Child}} (mine : C ∈ cs) (same : C.package = Other1.package) {{w : Open.Chain}} {{k : World.Execution.State}}
+    (h : Open.Opens cs w k) : Sound.blockTime k < 2^{OTHER} := (same ▸ h.ticks C mine) {OTHER} rfl
 """
 
 
 def altered(text, second):
-    """The text of a certificate in which the other package has a clock, and the main one a smaller block. The
-    second version comes before the first one, and a contract after those that it creates."""
+    """The text of a certificate in which the other package has the lower clock, and the main one a smaller block.
+    The second version comes before the first one, and a contract after those that it creates."""
     head, *packages = text.split(RECORD)
     need(len(packages) == 2, "expected two packages")
     main, other = (0, 1) if second else (1, 0)
-    for i, old, new in (other, "clock := none", "clock := some 64"), (main, f"block := {core.BLOCK}", f"block := {LESS}"):
+    for i, old, new in ((other, "clock := none", f"clock := some {OTHER}"), (main, "clock := none", f"clock := some {MAIN}"),
+                        (main, f"block := {core.BLOCK}", f"block := {LESS}")):
         need(old in packages[i], f"no {old} in a package")
         packages[i] = packages[i].replace(old, new, 1)
     text = RECORD.join([head, *packages])
-    return text.replace("\nend Certificate\n", STATED) if second else text
+    end = "\nend Certificate\n"
+    need(text.endswith(end), "the certificate ends in another way")
+    return text.removesuffix(end) + (VERSIONS if second else FAMILY) + end
 
 
 def main():
@@ -61,9 +76,9 @@ def main():
             write = core.certificate
             with patch.object(core, "certificate", lambda *args: altered(write(*args), parts[0].replaces)):
                 found = core.check(parts[0], parts[1:], core.BLOCK, False)
-            need((found["clock"], found["blockGasLimit"]) == (64, core.BLOCK),
-                 f"the report of {name} states clock {found['clock']} and block {found['blockGasLimit']}, but {other} has 64 and {core.BLOCK}")
-    print("clock: two versions verify with it and not without it, two reports state the limits of the other package")
+            need((found["clock"], found["blockGasLimit"]) == (OTHER, core.BLOCK),
+                 f"the report of {name} states clock {found['clock']} and block {found['blockGasLimit']}, but {other} has {OTHER} and {core.BLOCK}")
+    print("clock: two versions verify with it and not without it, two reports state the lowest limit, and no history goes beyond it")
 
 
 if __name__ == "__main__":

@@ -32,23 +32,24 @@ A journal can demonstrate that each pool entry succeeded at least once. It does 
 
 ## Features now and in the beta
 
-The beta replaces these profiles with [one engine](../design/Core.md). It is in development and has verified a few small contracts. "Pending" names the [milestone](../BETA.md#milestones) that must pass first.
+The beta replaces these profiles with [one engine](../design/Core.md). It is in development and not released. "Passes" and "pending" refer to the [milestone](../BETA.md#milestones) that covers the feature.
 
 | Feature | Available in alpha.3 | Beta engine |
 |---|---|---|
-| Local state, events, typed errors | Auto | Pending, `limits` |
-| Balances by address | Auto, account book | Pending, `token` |
-| Relation between two arbitrary addresses | Indexed Auto, limited to 2^95 − 2 spenders. The account book has no limit but assumes separated keys | Pending, `token`. No limit and no assumption about keys, with a proved collision bound |
+| Local state, events, typed errors | Auto | Passes, `limits` |
+| Balances by address | Auto, account book | Passes, `token` |
+| Relation between two arbitrary addresses | Indexed Auto, limited to 2^95 − 2 spenders. The account book has no limit but assumes separated keys | Passes, `token`. No limit and no assumption about keys, with a proved collision bound |
 | Least and greatest solutions, curves | Auto for the [documented forms](language.md#local-choices-and-curves). Stable for its curve family | Pending, `slice` |
 | Iterative formulas | Separate `solver`, `prepared` and `pipeline` profiles with a stated iteration limit | Pending, `slice`. The equation alone, without iterations in the source |
-| Calls to other contracts with rollback | Fixed contracts in Lean, linked projects | Pending, `slice` |
+| Calls to other contracts with rollback | Fixed contracts in Lean, linked projects | Passes, `external` |
 | 3pool | Specialized profile. Part of the mathematics is in Lean | Pending, `three-pool`. Entirely in `.hence` |
 | Uniswap V1 with its factory | Specialized profile | Pending, `uniswap-v1`. Entirely in `.hence` |
-| Gas bound for every method | Optional, `--qualify` on Auto | Pending. Always required, checked against the transaction gas limit |
-| List of every revert condition | Auto lists guards and implicit arithmetic conditions. Indexed Auto and the other profiles print less | Pending. Every condition of every method, with source lines |
-| Flash loans and other permitted reentry | Fixed contracts in Lean | Pending, `reentrancy` |
-| Separate libraries, upgrades | Separate profiles and commands | Pending, `libraries` and `upgrade` |
-| Properties of the model, applied to a package | `hence prove` for the [documented properties](cli.md#prove-a-property) | Pending, `property` |
+| Gas bound for every method | Optional, `--qualify` on Auto | In every package, checked against the transaction gas limit |
+| List of every revert condition | Auto lists guards and implicit arithmetic conditions. Indexed Auto and the other profiles print less | In every report, for every method and with source lines. The list can contain a condition that never occurs |
+| Flash loans and other permitted reentry | Fixed contracts in Lean | Passes, `reentrancy` |
+| Separate libraries | Separate profiles and commands | Pending, `libraries` |
+| Upgrades | Separate profiles and commands | Passes, `upgrade`. At most two versions |
+| Properties of the model, applied to a package | `hence prove` for the [documented properties](cli.md#prove-a-property) | Passes, `property` |
 
 See [Moving to the beta](beta.md) before you rely on an alpha package for longer than a trial.
 

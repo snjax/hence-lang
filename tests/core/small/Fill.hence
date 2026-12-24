@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // The least amount that covers a share, with a product of two words.
 contract Fill {
   external need(paid: UInt, reserve: UInt, eth: UInt) {
