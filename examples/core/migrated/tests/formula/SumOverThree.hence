@@ -1,3 +1,0 @@
-contract SumOverThree {
-  external view quote(x: UInt, y: UInt) = (x + y) / 3
-}

@@ -1,0 +1,10 @@
+contract Pair {
+  state x, y: UInt
+  invariant x <= 2^128 && y <= 2^128
+  external push(a: UInt) {
+    require y + a <= 2^128
+    x = y + a
+    y = y + a
+    return x + 2 * y + a
+  }
+}

@@ -102,6 +102,10 @@
   "9 refuted",
   "10 refuted"
  ],
+ "examples/auto/curves/FeeBand.hence": [
+  "5 proved",
+  "5 proved"
+ ],
  "examples/auto/curves/Join.hence": [
   "5 proved",
   "6 proved",
@@ -134,6 +138,20 @@
   "9 refuted",
   "10 refuted"
  ],
+ "examples/auto/curves/TwoWay.hence": [
+  "5 proved",
+  "5 proved"
+ ],
+ "examples/auto/formulas/Pair.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved",
+  "14 proved",
+  "15 proved"
+ ],
+ "examples/auto/formulas/Seats.hence": [
+  "6 proved"
+ ],
  "examples/auto/incidents/Ballot.hence": [
   "5 proved"
  ],
@@ -143,6 +161,9 @@
  "examples/auto/incidents/Solvency.hence": [
   "5 refuted",
   "6 refuted"
+ ],
+ "examples/cells/Pair.hence": [
+  "3 proved"
  ],
  "examples/core/CurveLP.hence": [
   "12 proved",
@@ -202,28 +223,6 @@
   "13 proved",
   "15 proved"
  ],
- "examples/core/migrated/auto/formulas/Pair.hence": [
-  "11 proved",
-  "12 proved",
-  "13 proved",
-  "14 proved",
-  "15 proved"
- ],
- "examples/core/migrated/auto/formulas/Seats.hence": [
-  "6 proved"
- ],
- "examples/core/migrated/tokens/OpenToken.hence": [
-  "21 refuted"
- ],
- "examples/core/migrated/tokens/OpenTwo.hence": [
-  "22 refuted"
- ],
- "examples/core/migrated/tokens/Silver.hence": [
-  "22 refuted"
- ],
- "examples/core/migrated/tokens/StableB.hence": [
-  "22 refuted"
- ],
  "examples/core/uniswap/Exchange.hence": [
   "18 proved",
   "21 proved"
@@ -246,6 +245,12 @@
  "examples/historical/LiquidityToken.hence": [
   "5 refuted"
  ],
+ "examples/inventory/Inventory.hence": [
+  "4 proved"
+ ],
+ "examples/inventory/Warehouse.hence": [
+  "4 proved"
+ ],
  "examples/ledgers/Credits.hence": [
   "5 refuted"
  ],
@@ -261,11 +266,36 @@
  "examples/ledgers/Split.hence": [
   "5 proved"
  ],
+ "examples/pools/Flash.hence": [
+  "19 open"
+ ],
+ "examples/pools/Pool.hence": [
+  "20 refuted unchecked",
+  "21 proved",
+  "22 proved",
+  "22 proved",
+  "23 refuted unchecked"
+ ],
+ "examples/rates/Clock.hence": [
+  "3 proved"
+ ],
  "examples/rates/Policy.hence": [
   "3 proved"
  ],
  "examples/static/Limits.hence": [
   "3 proved"
+ ],
+ "examples/tokens/OpenToken.hence": [
+  "21 refuted"
+ ],
+ "examples/tokens/OpenTwo.hence": [
+  "22 refuted"
+ ],
+ "examples/tokens/Silver.hence": [
+  "22 refuted"
+ ],
+ "examples/tokens/StableB.hence": [
+  "22 refuted"
  ],
  "tests/auto/holdout-1/ReserveCredit.hence": [
   "11 proved",
@@ -571,6 +601,10 @@
  "tests/core/small/RelayedFee.hence": [
   "7 open"
  ],
+ "tests/core/small/Repayment.hence": [
+  "8 proved",
+  "9 proved"
+ ],
  "tests/core/small/Ringing.hence": [
   "0 proved"
  ],
@@ -684,6 +718,10 @@
  "tests/core/small/Vat.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/WriteOff.hence": [
+  "15 proved",
+  "16 proved"
  ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",

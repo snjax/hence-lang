@@ -1027,9 +1027,9 @@ class Gate(unittest.TestCase):
 
         check()
         for change in (lambda m, c: m.update(cases=[]), lambda m, c: m.update(ready="yes"),
-                       lambda m, c: m.update(missing={"core-spec": ["a migration check"]}),
-                       lambda m, c: m.update(ready=False, missing={"somebody": ["a migration check"]}),
-                       lambda m, c: m.update(ready=False, missing={"core-spec": []}),
+                       lambda m, c: m.update(missing=["a migration check"]),
+                       lambda m, c: m.update(ready=False, missing="a migration check"),
+                       lambda m, c: m.update(ready=False, missing=[]),
                        lambda m, c: c.update(impossible=[{"kind": "debit", "because": ""}]),
                        lambda m, c: c.update(impossible=[{"kind": "gas", "because": "never"}]),
                        lambda m, c: c.update(clock=0),

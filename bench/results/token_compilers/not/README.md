@@ -1,6 +1,6 @@
 # Checking unlimited allowances in Token
 
-In [Token.lean](../../../../examples/fixed/Token.lean), the `limits[owner, msg.sender] -= n unless max` record leaves the maximum allowance unchanged. On the word EVM, both `x + 1 == 0` and `NOT x == 0` are true for the maximum. Replacing `DUP1 PUSH1 1 ADD` with `DUP1 NOT` in `transferFrom` reduced the **two-byte** creation and execution code in each profile. On the Anvil Cancun, deployment became cheaper on the 432–434 gas, a series of 47 transactions on the 41–54 gas.
+In [Token.lean](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Token.lean), the `limits[owner, msg.sender] -= n unless max` record leaves the maximum allowance unchanged. On the word EVM, both `x + 1 == 0` and `NOT x == 0` are true for the maximum. Replacing `DUP1 PUSH1 1 ADD` with `DUP1 NOT` in `transferFrom` reduced the **two-byte** creation and execution code in each profile. On the Anvil Cancun, deployment became cheaper on the 432–434 gas, a series of 47 transactions on the 41–54 gas.
 
 | Profile | Creation, byte | Runtime, byte | Deployment | Initial calls | Control calls |
 |---|---:|---:|---:|---:|---:|
@@ -22,7 +22,7 @@ python3 -B bench/toolchain.py
 python3 -B bench/token_not.py --check
 ```
 
-This comparison predates the Hence namespace, the `UInt` annotations, late log windows and the early allowance check. The [script](../../../token_not.py) confirms the original source digest after reversing the two spelling changes and pins the pre-optimization layouts. It regenerates their proofs with the current verifier, runs `hence verify` without optimization hints and requires the published creation bytes, runtime bytes, method results and gas figures. The current proof additionally covers callbacks. Its source and trust report have new digests, which are checked against the regenerated artifacts instead of the archived proof text. Both layouts accept a suffix after the required constructor argument. Creation sizes exclude that argument and gas receipts include it.
+This comparison predates the Hence namespace, the `UInt` annotations, late log windows and the early allowance check. The [script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/token_not.py) confirms the original source digest after reversing the two spelling changes and pins the pre-optimization layouts. It regenerates their proofs with the current verifier, runs `hence verify` without optimization hints and requires the published creation bytes, runtime bytes, method results and gas figures. The current proof additionally covers callbacks. Its source and trust report have new digests, which are checked against the regenerated artifacts instead of the archived proof text. Both layouts accept a suffix after the required constructor argument. Creation sizes exclude that argument and gas receipts include it.
 
 Use `--write` to refresh the archived measurements and proof metadata.
 

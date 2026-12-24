@@ -1,19 +1,19 @@
 # MarketGuided on the history from which the profile is selected
 
-[MarketGuided](../../../../examples/fixed/MarketGuided.json) spends **3 749 019** on [63 transactions](../history.jsonl). Relative to [MarketShared](../shared/README.md), the savings amounted to 5 161 gas, of which 4 809 accounted for market calls and 352 for direct token calls. The cost of the deployment matched. Of the 59 calls, the 52 has fallen. Seven became more expensive - two `totalShares`s per 154 gas each, two `allowance`s on the 66 and three unsuccessful `seed`s on the 44.
+[MarketGuided](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketGuided.json) spends **3 749 019** on [63 transactions](../history.jsonl). Relative to [MarketShared](../shared/README.md), the savings amounted to 5 161 gas, of which 4 809 accounted for market calls and 352 for direct token calls. The cost of the deployment matched. Of the 59 calls, the 52 has fallen. Seven became more expensive - two `totalShares`s per 154 gas each, two `allowance`s on the 66 and three unsuccessful `seed`s on the 44.
 
 | Assembly | Four deployments | 59 calls | Totally. |
 |---|---:|---:|---:|
-| [Market](../../../../examples/fixed/Market.json) | 1 002 603 | 2 847 803 | 3 850 406 |
-| [MarketProfiled](../../../../examples/fixed/MarketProfiled.json) | 945 651 | 2 838 265 | 3 783 916 |
-| [MarketCompact](../../../../examples/fixed/MarketCompact.json) | 919 515 | 2 838 568 | 3 758 083 |
-| [MarketShared](../../../../examples/fixed/MarketShared.json) | 915 405 | 2 838 775 | 3 754 180 |
-| [MarketGuided](../../../../examples/fixed/MarketGuided.json) | 915 405 | 2 833 614 | 3 749 019 |
+| [Market](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Market.json) | 1 002 603 | 2 847 803 | 3 850 406 |
+| [MarketProfiled](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketProfiled.json) | 945 651 | 2 838 265 | 3 783 916 |
+| [MarketCompact](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketCompact.json) | 919 515 | 2 838 568 | 3 758 083 |
+| [MarketShared](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketShared.json) | 915 405 | 2 838 775 | 3 754 180 |
+| [MarketGuided](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketGuided.json) | 915 405 | 2 833 614 | 3 749 019 |
 | Solar m14-t07 | 923 658 | 2 845 726 | 3 769 384 |
 | Lithe m01-t01 | 1 144 345 | 2 867 241 | 4 011 586 |
 | solc m24-t41 | 1 205 113 | 2 876 498 | 4 081 611 |
 
-For each external compiler, the table shows one assembly with a minimum sum. [Script](../../../project_market.py) re-measurs eight pairs, [pre-selected](../README.md) on separate market and token tests. [Settings](settings.tsv) and [receipt](gas.tsv) include all eight. [Entering 1 653 pairs](../frontier/README.md) confirmed all three lows on the same history, and improved two results on calls.
+For each external compiler, the table shows one assembly with a minimum sum. [Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/project_market.py) re-measurs eight pairs, [pre-selected](../README.md) on separate market and token tests. [Settings](settings.tsv) and [receipt](gas.tsv) include all eight. [Entering 1 653 pairs](../frontier/README.md) confirmed all three lows on the same history, and improved two results on calls.
 
 | Compiler | Minimum 59 calls among selected pairs | Minimum full grid. | Couple from full grid |
 |---|---:|---:|---|
@@ -25,11 +25,11 @@ Relatively, the [top-of-the-line](../frontier/frontier.tsv) MarketGuided saved 2
 
 ## Profile and limits of verification
 
-MarketGuided and MarketShared have the same optimization options and executable code sizes – 976 bytes for the market and 443 for the token. MarketShared sets 50 calls per instance. For the MarketGuided, [compiler](../../../../scripts/fixed_project_history.py) counts the frequency of methods by history, including reverts. It turns out 41 call market and 130 call tokens, including 18 direct and 112 nested. The forecast for the token instance after rounding is 43. The [metadata](inputs.json) has frequencies, tool versions, and image hashes.
+MarketGuided and MarketShared have the same optimization options and executable code sizes – 976 bytes for the market and 443 for the token. MarketShared sets 50 calls per instance. For the MarketGuided, [compiler](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/fixed_project_history.py) counts the frequency of methods by history, including reverts. It turns out 41 call market and 130 call tokens, including 18 direct and 112 nested. The forecast for the token instance after rounding is 43. The [metadata](inputs.json) has frequencies, tool versions, and image hashes.
 
 The same transactions are used for profile selection and for this measurement. The [On another load.](../holdout/README.md) unchanged MarketGuided saved 11 040 gas relative to MarketShared for 117 transactions. There are seven external pairs repeated. A complete search only applies to the first history.
 
-Gas is taken from Anvil Cancun top-level receipts. The enclosed calls have already been paid. View calls are taken into account in transactions, 1 018 checks through `eth_call` are excluded. [Testing in Lean](../../../../Hence/IR/Auto/Batch/PairObserved.lean) confirms that access to permissions from history fits into [key-field](../../../../examples/fixed/LiquidityInterleave.scope.json). The transaction results and the gas cost are verified upon playback. They are not preconditions of proof. Another burden can change the cost ratio.
+Gas is taken from Anvil Cancun top-level receipts. The enclosed calls have already been paid. View calls are taken into account in transactions, 1 018 checks through `eth_call` are excluded. [Testing in Lean](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/IR/Auto/Batch/PairObserved.lean) confirms that access to permissions from history fits into [key-field](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/LiquidityInterleave.scope.json). The transaction results and the gas cost are verified upon playback. They are not preconditions of proof. Another burden can change the cost ratio.
 
 ## Repeat
 

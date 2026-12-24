@@ -8,11 +8,11 @@ LEAN_NUM_THREADS=2 python3 bench/portfolio.py --check
 LEAN_NUM_THREADS=2 python3 bench/portfolio_weights.py --check
 ```
 
-The [runner](../../portfolio.py) builds [Portfolio](../../../examples/fixed/Portfolio.lean)
-and [Count](../../../examples/fixed/Count.lean) with
+The [runner](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/portfolio.py) builds [Portfolio](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Portfolio.lean)
+and [Count](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Count.lean) with
 `hence.py build --engine fixed --trust native`. To verify an existing native Portfolio
 build instead, append `--package .work/Portfolio`. Count is always rebuilt.
-The [weighted replay](../../portfolio_weights.py) builds with selector counts
+The [weighted replay](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/portfolio_weights.py) builds with selector counts
 and independently verifies the new package without passing those counts.
 Use `--write` in place of `--check` in the same order to regenerate both runs.
 The archived [shared-helper measurements](legacy/measurements.json) came from
@@ -103,7 +103,7 @@ bind the two full reports by hash.
 ## Controls and scope
 
 * All candidates start at the same Anvil snapshot after deploying Count and the
-  [token](../../../backend/token.creation.hex) with real CREATEs. These common
+  [token](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/token.creation.hex) with real CREATEs. These common
   deployments cost 70,324 and 231,713 gas respectively. The client gets the
   same two constructor addresses in the same order. Setup, approvals, counter
   increments, rejected deployments and test doubles are outside the score.
@@ -137,6 +137,6 @@ bind the two full reports by hash.
 * Portfolio uses eight additional `native_decide` facts and Count uses seven.
   The Portfolio package's ABI-only profile requires `Coverage.SupportedSeries`
   and reports `Timed.TotalWithPeers`. The separate [joint role certificate
-  test](../../../scripts/test_fixed_roles.py) is outside this benchmark.
+  test](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_fixed_roles.py) is outside this benchmark.
   These runs compare concrete histories. They leave universal equivalence,
   huge return data and behavior at low gas untested.

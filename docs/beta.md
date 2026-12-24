@@ -16,14 +16,16 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 
 ## How general the engine is
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 24 December 2026, at db163ef9, gave:
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 107 of 115:
 
-| Specifications | Proved | Not proved |
-| --- | --- | --- |
-| The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
-| [More examples](../examples/core/migrated) | 23 of 25 | Two are refused for the same reason |
+| Not proved | Reason |
+| --- | --- |
+| [WideBid](../examples/auto/WideBid.hence), [ExactOut](../examples/auto/curves/ExactOut.hence) | The compiler refuses them, because a number can outgrow a storage word |
+| [Boundary](../examples/auto/curves/Boundary.hence), [ProductBand](../examples/auto/curves/ProductBand.hence), [Rate](../examples/auto/curves/Rate.hence), [StoredBand](../examples/auto/curves/StoredBand.hence) | One or two conditions stay open |
+| [Join](../examples/auto/curves/Join.hence) | No answer in 120 seconds. With more time four conditions stay open |
+| [Pool](../examples/pools/Pool.hence) | No answer in 120 seconds. `hence build` verifies it in about 7 minutes |
 
-The time limit was 150 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
+Six of the specifications were written [from the guide of alpha.3, without running Hence](../tests/auto), as a test of the engine before this one. All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
 How far this carries to a contract that nobody tried before:
 

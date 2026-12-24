@@ -1,9 +1,0 @@
-contract Reserve {
-  external checked reserve(x: UInt, z: UInt, amp: UInt, d: UInt) {
-    let gain = 3 * amp
-    let c = d * d / (3 * x) * d / (3 * z) * d / (3 * gain)
-    let b = x + z + d / gain
-    let y = d
-    return iterate(y, 255, (y * y + c) / (2 * y + b - d))
-  }
-}

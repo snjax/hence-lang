@@ -1,6 +1,6 @@
 # Method entry costs
 
-[MarketEntry](../../../../examples/fixed/MarketEntry.json) includes `"optimization": "auto-entry"`. Weights are taken from the first history, including nested and rolled back calls. The second series executes the same bytes. Both histories were available in the development of the optimizer.
+[MarketEntry](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketEntry.json) includes `"optimization": "auto-entry"`. Weights are taken from the first history, including nested and rolled back calls. The second series executes the same bytes. Both histories were available in the development of the optimizer.
 
 For the client, the maximum cost from the selector extraction to the end of the length check and CALLVALUE is minimized, and for a miss to a general failure. At the same maximum, deploy and search cost forecast are compared. The header costs 18 gas for the no-argument method and 29 for the rest. With a zero junior selector byte, checking the length of up to four bytes is mandatory and costs another 22 gas. That is why this API can be allowed a second comparison in terms of cells without increasing the maximum in 108 gas. The top index with the direct addresses of transitions is selected. In each chain, the compiler puts the rarest selector within this limit on the last free place. For the token, the average cost is taken into account. At equal frequency, a method with a more expensive header is put earlier. Weights and search order are not prerequisites of proof.
 

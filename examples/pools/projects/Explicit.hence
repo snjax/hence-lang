@@ -1,5 +1,0 @@
-deploy V1 {
-  pool   = 256
-  assetA = 30
-  assetB = 40
-}

@@ -1,4 +1,0 @@
-contract Weights {
-  external view share(x: UInt, y: UInt) = x * 997 / 1000 + y * 3 / 1000
-  external view rebate(x: UInt, y: UInt) = x * 997 / 1000 + y * 4 / 1000
-}

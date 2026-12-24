@@ -1,5 +1,7 @@
 # Shares on Cancun Anvil
 
+> **A record of the compilers before [Core](../../design/Core.md).** They are no longer in this repository. The programs and sources that this page names are those of [0.1.0-alpha.3](https://github.com/snjax/hence-lang/tree/v0.1.0-alpha.3). The present comparison is in the [gas guide](../../docs/gas.md).
+
 Run from the repository root on x86-64 Linux with the repository Lean toolchain.
 
 ```sh
@@ -7,7 +9,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=2 python3 bench/shares/measure.py --check --verify --expected-calls 100
 ```
 
-The runner builds [Shares](../../examples/fixed/Shares.lean) twice with
+The runner builds [Shares](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Shares.lean) twice with
 `scripts/hence_alpha.py build SOURCE DIR --engine accounts`. Use trusted local
 Lean sources only. Both builds include deployment and conservation
 (the `--deploy --conserve` policy of `scripts/fixed_accounts.py` is
@@ -129,8 +131,8 @@ calldata and values. No external calls or events are required.
   checks transient opcode costs and static failures for every probe image.
 * The two other policies keep the historical controls. `local` runs
   the sources as written with no transient operations. `guarded` uses
-  [with_lock](../fixed_profile.py) to check the lock in every method
-  and surround updates with writes of one and zero. [measure.py](measure.py)
+  [with_lock](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/fixed_profile.py) to check the lock in every method
+  and surround updates with writes of one and zero. [measure.py](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/shares/measure.py)
   derives the probe sources from those same guarded sources.
 * For each policy, solc legacy and viaIR and Solar gas and size run with
   budgets of 1, 200, 10,000 and 1,000,000. Lithe targets Prague. Every

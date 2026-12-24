@@ -5,7 +5,7 @@ python3 bench/toolchain.py
 python3 bench/auto_compare.py --check
 ```
 
-The second command from the root of the project assembles the [Allocation](../examples/auto/Allocation.hence) and [Reserve](../examples/auto/Reserve.hence) through the [CLI](../scripts/hence.md) with Lean validation. It then compiles implementations on Solidity and Lithe, runs them in local Anvil, and compares the result with [raw-measure](results/auto.json). To update your measurements after you change your optimizer, use `--write`. If packages are already collected in the `.work/auto/Allocation` and `.work/auto/Reserve` directories, you can add `--packages .work/auto`. In this case, CLI will run an independent `verify` for both packages.
+The second command from the root of the project assembles the [Allocation](../examples/auto/Allocation.hence) and [Reserve](../examples/auto/Reserve.hence) through the [CLI](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/hence.md) with Lean validation. It then compiles implementations on Solidity and Lithe, runs them in local Anvil, and compares the result with [raw-measure](results/auto.json). To update your measurements after you change your optimizer, use `--write`. If packages are already collected in the `.work/auto/Allocation` and `.work/auto/Reserve` directories, you can add `--packages .work/auto`. In this case, CLI will run an independent `verify` for both packages.
 
 ## Comparable transitions
 
@@ -41,7 +41,7 @@ python3 scripts/test_auto_exits.py
 python3 bench/auto_denials.py --check
 ```
 
-[Stand.](auto_denials.py) collects the source before and after optimization, saving ABI, layout and dispatcher circuitry. For Redemption, the booth also collects variants from the `--router fused` and `--router local` through the [compiler](../scripts/auto.py). They can be [play through CLI](../examples/auto/README.md). Each bytecode kit is independently verified in Lean. The same transactions are executed from a single Cancun Anvil image. [Report.](results/denials.json) contains the full gas cost on receipts, including cases of rise in price.
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/auto_denials.py) collects the source before and after optimization, saving ABI, layout and dispatcher circuitry. For Redemption, the booth also collects variants from the `--router fused` and `--router local` through the [compiler](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/auto.py). They can be [play through CLI](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/auto/README.md). Each bytecode kit is independently verified in Lean. The same transactions are executed from a single Cancun Anvil image. [Report.](results/denials.json) contains the full gas cost on receipts, including cases of rise in price.
 
 | Script | Do. | After |
 |---|---:|---:|
@@ -106,11 +106,11 @@ Below are one successful creation and all 24 `Redemption` transactions, each wit
 | Lithe Prague | 125 548 | 224 774 | 335 767 | 686 089 |
 | solc viaIR 1 | 153 864 | 225 454 | 336 751 | 716 069 |
 
-The winner of the `grouped-early-hot-tail-filtered-value` among the 25 measured images consumes less gas per 27 575 than the standard variant. Successful calls are more expensive than standard 172 gases and cheaper than Solar on 99 and Lithe on 90. On failures, Solar wins the winner of 176 gas, Lithe wins 305. For [load](../examples/auto/Redemption.workload.json) with 300-fold weight of successful `redeem` from 21 image selected `fused-early-hot-tail`. In it, the frequent selector is the first. [Management](../scripts/hence.md#selecting-bytecode-under-load) describes the weights, the exact composition of the report, and the boundary of formal verification.
+The winner of the `grouped-early-hot-tail-filtered-value` among the 25 measured images consumes less gas per 27 575 than the standard variant. Successful calls are more expensive than standard 172 gases and cheaper than Solar on 99 and Lithe on 90. On failures, Solar wins the winner of 176 gas, Lithe wins 305. For [load](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/auto/Redemption.workload.json) with 300-fold weight of successful `redeem` from 21 image selected `fused-early-hot-tail`. In it, the frequent selector is the first. [Management](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/hence.md#selecting-bytecode-under-load) describes the weights, the exact composition of the report, and the boundary of formal verification.
 
 ### General query length checks and common recording blocks
 
-The `grouped` mode combines minimum length checks for methods with the same number of static arguments. [Stand.](auto_grouped.py) compares the best option without `grouped` and shared entry blocks with the entire set of candidates, and separately saves the winners before each search extension that changed the selection. All versions run the same history, including failed transactions. Each cell on the left shows the cost before the search extension, on the right the cost after. The last three columns give the full price of the same history to external compilers. For each compiler, one image is selected for the entire history.
+The `grouped` mode combines minimum length checks for methods with the same number of static arguments. [Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/auto_grouped.py) compares the best option without `grouped` and shared entry blocks with the entire set of candidates, and separately saves the winners before each search extension that changed the selection. All versions run the same history, including failed transactions. Each cell on the left shows the cost before the search extension, on the right the cost after. The last three columns give the full price of the same history to external compilers. For each compiler, one image is selected for the entire history.
 
 | History. | Creation | Success. | Revert | Sum | Solar | Lithe | solc |
 |---|---:|---:|---:|---:|---:|---:|---:|

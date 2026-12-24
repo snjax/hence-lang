@@ -15,13 +15,13 @@ because the entry path supplies the token slots before the first read.
 | Shared body | 419 | 357 | 176,257 | 240,982 | 232,582 | 473,564 | 649,821 |
 
 [Transaction receipts](gas.tsv) follow the order of the
-[shared test driver](../../../scripts/test_fixed_measured_market.py). The
+[shared test driver](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_fixed_measured_market.py). The
 `internal-selector` row attempts to call the private transition through
 the external ABI. Negative differences indicate savings.
 
 ## Conditions
 
-The two builds use the same [source](../../../examples/fixed/MeasuredMarket.lean),
+The two builds use the same [source](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MeasuredMarket.lean),
 ABI, default dispatch policy and transient lock. On a complete swap, both
 perform three `STATICCALL` balance reads and two strict ERC-20 calls in the
 same order. The shared body keeps each loaded target address on the stack,

@@ -1,6 +1,6 @@
 # Fixed-issue token
 
-[Token](../../../examples/fixed/Token.lean) and 47 direct calls **base assembly Fixed spends more gas on 50 572 than Solar** and 40 105 more Lithe. Solc has the same scenario more expensive than Fixed on 34 984 gas. Seven zero translations explain the 41 534 gas difference from Solar. When compiling a forecast in 20% zero translations, the backlog of Fixed from Solar in this scenario is reduced to 14 054 gas.
+[Token](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Token.lean) and 47 direct calls **base assembly Fixed spends more gas on 50 572 than Solar** and 40 105 more Lithe. Solc has the same scenario more expensive than Fixed on 34 984 gas. Seven zero translations explain the 41 534 gas difference from Solar. When compiling a forecast in 20% zero translations, the backlog of Fixed from Solar in this scenario is reduced to 14 054 gas.
 
 ## Measurements Anvil Cancun
 
@@ -45,7 +45,7 @@ The second build is still more expensive than the Lithe v37 on the 3 587 gas wit
 
 ## What's the comparison
 
-[Stand.](../../token_compilers.py) runs each of the 58 unique code pairs of creation and execution on a fresh chain. Of the 99 settings, one is on the Fixed with 100 call prediction and equal weights. For [Solidity](../../fixed_profile/Token.sol), solc 0.9.0 (viaIR and legacy) and Solar 0.3.1 (gas and size), `runs` 1, 200, 10 000 and 1 000 000 are checked. Each mode has three storage schemes with and without `-skip` optimization. In `mapping`, both tables are normal, in `array` the balance lies in a direct slot, in `tag` [one hash with the 161 bit installed](../../fixed_profile/SharePool.pair.sol.part) is additionally used for allowance, as in Fixed. [Lithe 0.7.0](../../fixed_profile/Token.lithe) has two versions with regular tables, the purpose of compiling Prague. All performances take place on Cancun.
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/token_compilers.py) runs each of the 58 unique code pairs of creation and execution on a fresh chain. Of the 99 settings, one is on the Fixed with 100 call prediction and equal weights. For [Solidity](../../fixed_profile/Token.sol), solc 0.9.0 (viaIR and legacy) and Solar 0.3.1 (gas and size), `runs` 1, 200, 10 000 and 1 000 000 are checked. Each mode has three storage schemes with and without `-skip` optimization. In `mapping`, both tables are normal, in `array` the balance lies in a direct slot, in `tag` [one hash with the 161 bit installed](../../fixed_profile/SharePool.pair.sol.part) is additionally used for allowance, as in Fixed. [Lithe 0.7.0](../../fixed_profile/Token.lithe) has two versions with regular tables, the purpose of compiling Prague. All performances take place on Cancun.
 
 The constructor gives the creator 10²⁴ units without an event. Zero address can store funds and obtain permissions. The `transferFrom` requires permission even from the owner, and a maximum of uint256 is retained when written off. Each successful record returns `true` and one event. If there is a lack of balance or allowance, the revert returns empty data. There are no metadata or typed errors in this version.
 
@@ -61,7 +61,7 @@ In [second](call/settings.tsv), the early entry has been removed from the standa
 
 ## Certificate and repetition
 
-The Fixed certificate with six additional Lean Native facts is being verified. [PairHistory.Total](../../../Hence/IR/Auto/Batch/PairHistory.lean) links execution after successful creation to a model for finite sequences of direct calls. A permission table requires different keys to store different pairs of addresses (`LP.Separate`) and cover all calls with one area (`PairHistory.Covers`). The additional [PairScope](../../../Hence/IR/Auto/Batch/PairScope.lean) checks these conditions for pairs from [47 requests](strict/requests.json) with the seventh fact of Lean Native. The area does not automatically include all addresses and additional checks of the booth. Comparison with other compilers and gas costs have been tested experimentally.
+The Fixed certificate with six additional Lean Native facts is being verified. [PairHistory.Total](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/IR/Auto/Batch/PairHistory.lean) links execution after successful creation to a model for finite sequences of direct calls. A permission table requires different keys to store different pairs of addresses (`LP.Separate`) and cover all calls with one area (`PairHistory.Covers`). The additional [PairScope](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/IR/Auto/Batch/PairScope.lean) checks these conditions for pairs from [47 requests](strict/requests.json) with the seventh fact of Lean Native. The area does not automatically include all addresses and additional checks of the booth. Comparison with other compilers and gas costs have been tested experimentally.
 
 From the root of the Lean and Python environment-installed repository, run the following commands: For two builds, you need free paths `.work/Token47` and `.work/TokenZero47`.
 

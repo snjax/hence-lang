@@ -21,9 +21,9 @@ forecast weights the two methods equally. Six extra runtime bytes cost
 checks this difference against the linked creation cost model.
 
 Each completed swap saves 100 gas. At this rate 13 calls recover the
-deployment premium. The runner checks the [compiler's selection](../../../backend/fixed_update_image.py)
+deployment premium. The runner checks the [compiler's selection](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/fixed_update_image.py)
 at forecasts of 12, 13 and 200 calls against the two verified images.
-The [full-path estimate](../../../backend/fixed_sends.py) assumes that
+The [full-path estimate](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/fixed_sends.py) assumes that
 execution reaches all three reads.
 
 The observed mix saves 78.9 gas per call, so the projected break-even

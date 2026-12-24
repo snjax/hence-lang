@@ -1,6 +1,6 @@
 # Automatic assembly selection
 
-[MarketAuto](../../../../examples/fixed/MarketAuto.json) and [PoolAuto](../../../../examples/fixed/PoolAuto.json) set the same `"optimization": "auto"` setting. In each project, only the first history influences the choice of code. In the second market history, the same bytes work. In each line, the deployment cost includes the client and all instances of the token.
+[MarketAuto](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketAuto.json) and [PoolAuto](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/PoolAuto.json) set the same `"optimization": "auto"` setting. In each project, only the first history influences the choice of code. In the second market history, the same bytes work. In each line, the deployment cost includes the client and all instances of the token.
 
 | History on the Cancun | Transactions | Embedded calls | Deployment | Calls | Totally. |
 |---|---:|---:|---:|---:|---:|

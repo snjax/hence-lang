@@ -1,0 +1,11 @@
+contract Checks {
+  external view weighted(x: UInt, y: UInt, scale: UInt) = (x * y) / (x + y) * scale
+  external view portion(quantity: UInt, basisPoints: UInt) = quantity * basisPoints / 10000
+  external view squaredSpread(high: UInt, low: UInt) = (high - low) * (high - low)
+  external view squareSum(x: UInt, y: UInt) = (x + y) * (x + y)
+  external view nextY(b: UInt, c: UInt, d: UInt, y: UInt) = (y * y + c) / (2 * y + b - d)
+  external view root(x: UInt, y: UInt) {
+    let mean = max ? { mean * mean <= x * y }
+    return mean
+  }
+}

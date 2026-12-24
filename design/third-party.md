@@ -43,7 +43,7 @@ Source: [Uniswap/v1-contracts at c10c08d8](https://github.com/Uniswap/v1-contrac
 
 ### Files written here that follow another protocol
 
-`examples/historical/*.hence`, `Hence/DSL/ThreePool/*.hence`, `Hence/ThreePool/` and similar modules describe the behavior and interfaces of Curve and Uniswap. The search found no copied bytecode in them. Whether such a description is a derived work is a legal question that this page does not answer.
+`examples/core/uniswap/*.hence`, `examples/core/ThreePool.hence`, `examples/core/CurveLP.hence`, `examples/core/Exchange.hence` and `examples/historical/LiquidityToken.hence` describe the behavior and interfaces of Curve and Uniswap. The search found no copied bytecode in them. Whether such a description is a derived work is a legal question that this page does not answer.
 
 ## Npm archive
 

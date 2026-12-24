@@ -1,3 +1,0 @@
-contract ProRata {
-  external view net(x: UInt, y: UInt) = x * 997 / 1000 + y / 1000
-}

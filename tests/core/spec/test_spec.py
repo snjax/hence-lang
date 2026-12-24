@@ -10,12 +10,7 @@ import test_grammar
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
 GOLDEN = {"Token": "examples/fixed/Token.hence", "Limits": "examples/auto/Limits.hence"}
-# Address-constant columns and `boundary` have no counterpart in the Core grammar.
-# `formula` is written `function`.
 UNSUPPORTED = {
-    "examples/auto/CreditLines.hence", "examples/auto/curves/FeeBand.hence", "examples/auto/curves/TwoWay.hence",
-    "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
-    "examples/auto/WideBid.hence", "examples/auto/curves/ExactOut.hence",
     "examples/core/tokens/FixedToken.hence",  # Lacks the constants that a token declares.
     "examples/core/tokens/ERC20.hence",  # An interface without a contract.
 }
@@ -407,10 +402,29 @@ def signatures(spec):
     return out
 
 
+def plain(spec):
+    """A specification without its lines, the names of its inputs and the order of its methods."""
+    methods = [m | {"inputs": [s | {"name": ""} for s in m["inputs"]]} for m in spec["methods"]]
+    rest = {k: v for k, v in spec.items() if k not in ("file", "methods")}
+    return re.sub(r'"line": \d+', '"line": 0', json.dumps([rest, sorted(methods, key=lambda m: m["signature"])]))
+
+
+def library_token():
+    """A token that extends the one of the library is the same specification as a token that says everything itself."""
+    text = (ROOT / "examples/tokens/OpenTwo.hence").read_text().replace("Open Two", "Open Token").replace("OP2", "OPN")
+    with tempfile.TemporaryDirectory() as tmp:
+        for library in (ROOT / "examples/core/tokens").glob("*.hence"):
+            (Path(tmp) / library.name).write_text(library.read_text())
+        path = Path(tmp) / "OpenTwo.hence"
+        path.write_text(text.replace("../core/tokens/", ""))
+        short, whole = run(path), run("examples/tokens/OpenToken.hence")
+    if short.returncode or whole.returncode or plain(json.loads(short.stdout)) != plain(json.loads(whole.stdout)):
+        yield f"the token of the library differs from OpenToken\n    {short.stderr}{whole.stderr}"
+
+
 def main():
-    failures = []
-    files = subprocess.run(["git", "ls-files", "examples/auto/*.hence", "examples/ledgers/*.hence", "examples/core/*.hence",
-                            "examples/fixed/*.hence", "tests/auto/*.hence"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    failures = list(library_token())
+    files = subprocess.run(["git", "ls-files", "examples/*.hence", "tests/auto/*.hence", "tests/formula/*.hence"], cwd=ROOT, capture_output=True, text=True).stdout.split()
     files = [f for f in files if "/properties/" not in f]  # See test_properties.py.
     for texts, expected in PROTOCOLS:
         with tempfile.TemporaryDirectory() as tmp:

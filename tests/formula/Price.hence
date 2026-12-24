@@ -1,3 +1,3 @@
 contract Price {
-  external pure price(x: Nat, y: Nat) = (x / 10) / y
+  external view price(x: UInt, y: UInt) = (x / 10) / y
 }

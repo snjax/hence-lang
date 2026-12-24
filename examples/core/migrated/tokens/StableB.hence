@@ -1,8 +1,0 @@
-import "../../tokens/FixedToken.hence"
-
-contract StableB extends FixedToken {
-  const label = "Stable B"
-  const ticker = "STB"
-  const places = 6
-  const supply = 10^24
-}

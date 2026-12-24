@@ -1,0 +1,52 @@
+// VERIFIED
+// Someone else pays a debt and takes the collateral. If it does not cover the debt, the rest is written off. Such an equation
+// with zero once went round in circles.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract WriteOff {
+  endpoint Token using ERC20
+  const UNIT = 10^18
+  entity Borrower(owner: address) { collateral: uint256  principal: uint256  interest: uint256  warned: uint256 }
+  state loanToken, collateralToken: Token
+  state price: uint256
+  state cash, lent, fees, pledged: uint256
+  invariant sum(Borrower.principal) = lent
+  invariant sum(Borrower.collateral) = pledged
+  event Repaired(address, address, UInt, UInt)
+  constructor(l: Token, c: Token) { loanToken = l  collateralToken = c }
+  external put(a: UInt, p: UInt) { Borrower(caller).collateral += a  pledged += a  Borrower(caller).principal += p  lent += p }
+  external setPrice(p: uint256) { price = p }
+
+  external repair(b: Borrower, most: UInt) {
+    let debt = b.principal + b.interest
+
+    if 105 * debt * UNIT <= 100 * b.collateral * price {
+      let payment = min ? { 10000 * debt * UNIT <= 6000 * b.collateral * price + 3700 * payment * UNIT }
+      require payment <= most
+      let taken = max ? { 100 * taken * price <= 105 * payment * UNIT }
+      receive payment of loanToken
+      pay taken of collateralToken
+      b.collateral -= taken
+      b.warned = 0
+      pledged -= taken
+      emit Repaired(b, caller, payment, taken)
+      return (payment, taken)
+    } else {
+      let payment = min ? { 105 * payment * UNIT >= 100 * b.collateral * price }
+      require payment <= most
+      receive payment of loanToken
+      pay b.collateral of collateralToken
+      b.collateral = 0
+      b.principal = 0
+      b.interest = 0
+      b.warned = 0
+      pledged -= b.collateral
+      lent -= b.principal
+      cash += payment
+      emit Repaired(b, caller, payment, b.collateral)
+      return (payment, b.collateral)
+    }
+  }
+}

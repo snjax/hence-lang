@@ -1,3 +1,0 @@
-contract Weighted {
-  external view blend(x: UInt, y: UInt) = (x / 4) * 3 + y / 4
-}

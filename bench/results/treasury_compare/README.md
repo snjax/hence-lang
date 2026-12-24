@@ -7,7 +7,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=2 python3 -B bench/treasury_compare.py --check
 ```
 
-The check builds [Treasury](../../../examples/fixed/Treasury.lean) twice through
+The check builds [Treasury](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Treasury.lean) twice through
 `scripts/hence_alpha.py build --engine fixed --trust native`. To verify an existing
 default package instead of rebuilding that variant, add `--package .work/Treasury`.
 Use `--write` to regenerate this directory. The [original Fixed-only
@@ -67,8 +67,8 @@ on each of the two successful `fund` calls. No other call cost changes.
   [Lithe](../../fixed_profile/Treasury.lithe) implement the same address
   constructor, four function signatures, return types and mutability. The
   deploying account is the manager. A separate payer owns the tokens.
-* The benchmark takes the [existing Treasury history](../../treasury.py)
-  from the [integration test](../../../scripts/test_fixed_treasury.py).
+* The benchmark takes the [existing Treasury history](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/treasury.py)
+  from the [integration test](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_fixed_treasury.py).
   Each image starts from the same snapshot with the same minted token.
   After client creation it replays every transaction with the same sender,
   recipient, value, gas limit and input. It compares the entire call tree

@@ -1,27 +1,27 @@
 # Comparison with Uniswap V1 Exchange and Curve 3pool
 
-**There is no full historical protocol certificate for either of the two pools.** for both have source and reproducible local dimensions. Current [V1](../../../Hence/DSL/Contracts/V1.lean), [Liquidity](../../../Hence/DSL/Contracts/Liquidity.lean) and [Stable](../../../Hence/DSL/Contracts/Stable.lean) describe their own transitions. Even a matching ABI does not prove equality of transitions.
+**There is no full historical protocol certificate for either of the two pools.** for both have source and reproducible local dimensions. Current [V1](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/Contracts/V1.lean), [Liquidity](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/Contracts/Liquidity.lean) and [Stable](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/Contracts/Stable.lean) describe their own transitions. Even a matching ABI does not prove equality of transitions.
 
 | standard | Profile | Functions in profile | Function selectors | Full declarations of functions | Events | Mistakes. |
 |---|---|---:|---:|---:|---:|---:|
-| [ERC‑20 Reference](../../../experiment/erc20/Reference.sol) | [Token](../../../Hence/DSL/FixedToken.lean) | 9 | 9 / 9 | 9 / 9 | 2 / 2 | 6 / 6 |
+| [ERC‑20 Reference](../../../experiment/erc20/Reference.sol) | [Token](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/FixedToken.lean) | 9 | 9 / 9 | 9 / 9 | 2 / 2 | 6 / 6 |
 | [Exchange](uniswap.tsv) | V1 | 9 | 1 / 34 | 1 / 34 | 0 / 6 | — |
 | [Exchange](uniswap.tsv) | Liquidity | 12 | 2 / 34 | 2 / 34 | 1 / 6 | — |
 | [Exchange](uniswap.tsv) | [LP](../../../examples/historical/LiquidityToken.hence) | 9 | 9 / 34 | 9 / 34 | 2 / 6 | — |
-| [Exchange](uniswap.tsv) | [ExchangeSpec](../../../examples/historical/Exchange.hence) | 16 | 16 / 34 | 16 / 34 | 2 / 6 | — |
-| Exchange | [Market](../../../examples/historical/ExchangeActions.hence) | 34 | 34 / 34 | 34 / 34 | 6 / 6 | — |
+| [Exchange](uniswap.tsv) | [ExchangeSpec](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/historical/Exchange.hence) | 16 | 16 / 34 | 16 / 34 | 2 / 6 | — |
+| Exchange | [Market](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/historical/ExchangeActions.hence) | 34 | 34 / 34 | 34 / 34 | 6 / 6 | — |
 | [StableSwap3Pool](curve.tsv) | Stable | 10 | 0 / 38 | 0 / 38 | 0 / 11 | — |
-| [StableSwap3Pool](curve.tsv) | [ThreePool](../../../Hence/DSL/ThreePool/Contract.lean) | 38 | 38 / 38 | 38 / 38 | 11 / 11 | — |
+| [StableSwap3Pool](curve.tsv) | [ThreePool](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/ThreePool/Contract.lean) | 38 | 38 / 38 | 38 / 38 | 11 / 11 | — |
 | [CurveTokenV2](curve_lp.tsv) | Token | 9 | 9 / 14 | 8 / 14 | 2 / 2 | — |
-| [CurveTokenV2](curve_lp.tsv) | [CurveLP](../../../examples/historical/CurveLP.hence) | 14 | 14 / 14 | 14 / 14 | 2 / 2 | — |
+| [CurveTokenV2](curve_lp.tsv) | [CurveLP](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/historical/CurveLP.hence) | 14 | 14 / 14 | 14 / 14 | 2 / 2 | — |
 | Shares of Exchange, ERC–20 sample | Token | 9 | 9 / 9 | 6 / 9 | 2 / 2 | — |
 | Shares of Exchange, ERC–20 sample | LP | 9 | 9 / 9 | 9 / 9 | 2 / 2 | — |
 
-For LP, [bytecode](../../../Hence/LP/Certified.lean) and [call-history](../../../Hence/LP/History.lean) have been tested against the share specification. A single image starts with zero emission and has no release method. In [call-up](../v1-lp/README.md), both contracts received agreed initial balances. The old Vyper allows for the absence of the last word, while the LP rejects such requests. The ExchangeSpec string only reflects the declarations of the two DSL files and is not a certified image.
+For LP, [bytecode](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/LP/Certified.lean) and [call-history](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/LP/History.lean) have been tested against the share specification. A single image starts with zero emission and has no release method. In [call-up](../v1-lp/README.md), both contracts received agreed initial balances. The old Vyper allows for the absence of the last word, while the LP rejects such requests. The ExchangeSpec string only reflects the declarations of the two DSL files and is not a certified image.
 
-[Market](../../../examples/historical/Exchange.md) matches all 34 named signatures and six events. ETH without data handles `receive`. Unknown selectors are deflected. [Comparison with Archival Fallback](../v1-market/README.md) highlights these differences and shows the costs of real transactions.
+[Market](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/historical/Exchange.md) matches all 34 named signatures and six events. ETH without data handles `receive`. Unknown selectors are deflected. [Comparison with Archival Fallback](../v1-market/README.md) highlights these differences and shows the costs of real transactions.
 
-[Summary](coverage.tsv) compares contracts separately. 34 does not include the payable fallback exchange. 38 and 14 do not include constructors. All three entry points are placed in separate rows of detailed tables. For Exchange, `balanceOf(address)` matches in both profiles, additionally `transfer(address,uint256)` and `Transfer` event in Liquidity. In particular, the historical transfer of shares allows addresses that exclude Liquidity. A separate Token serves as a benchmark for the LP token Curve. The Stable profile does not create such a contract. The CurveLP matched the constructor. In [Lean](../../../Hence/DSL/CurveLP/Source.lean), the translation of the source text is checked. The ABI comparison does not verify the execution of methods and the limitation of line length.
+[Summary](coverage.tsv) compares contracts separately. 34 does not include the payable fallback exchange. 38 and 14 do not include constructors. All three entry points are placed in separate rows of detailed tables. For Exchange, `balanceOf(address)` matches in both profiles, additionally `transfer(address,uint256)` and `Transfer` event in Liquidity. In particular, the historical transfer of shares allows addresses that exclude Liquidity. A separate Token serves as a benchmark for the LP token Curve. The Stable profile does not create such a contract. The CurveLP matched the constructor. In [Lean](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/CurveLP/Source.lean), the translation of the source text is checked. The ABI comparison does not verify the execution of methods and the limitation of line length.
 
 The historic booth addresses all 34 Exchange and Fallback features. These six histories recorded 334 direct calls. For 3pool, successful transactions cover the 23 method from 38, the rest of 15 are verified by separate reads. In the tracks of these operations, only 3 of the 14 methods are invoked by the LP contract. The pool reads the general sentence 8 times, releases LP 2 times and burns LP 3 times. Such a sample cannot be considered a check of all permissible transitions.
 
@@ -107,7 +107,7 @@ The example for C3 is checked in the script on the saved track. The quote for 1 
 
 1. To fix the comparison boundary, including dependencies, time model, permitted addresses, gas meters and compatibility of non-standard queries. [Basic model DSL](../../../Hence/DSL/Core.lean) requires extensions for payable, call value, time, `int128`, `bytes32`, fixed arrays, and multiple results. For old behavior, you need to accurately identify decoding and errors.
 2. The relationship between historical state and model. Prove it after creation and after any call, including enclosed calls, failure and insufficient gas. Compare return and error data, order of calls, logs and visible states. In case of different gas use, stipulate sufficient budgets of both parties for equality of successful outcomes and separately prove the results in case of gas shortage.
-3. Link to this model specific creation/runtime of both parties or explicitly indicate that the specification is an approved translation of the source without proof of conformance to the original. Proof of execution of [V1](../../../Hence/V1/Certified.lean), [Liquidity](../../../Hence/Liquidity/Certified.lean), [Stable](../../../Hence/Stable/Certified.lean) and theorems for [V1 histories](../../../Hence/V1/Scope.lean), [Liquidity histories](../../../Hence/Liquidity/HistoryWorld.lean), [Stable histories](../../../Hence/Stable/Scope.lean) are available for our profiles.
+3. Link to this model specific creation/runtime of both parties or explicitly indicate that the specification is an approved translation of the source without proof of conformance to the original. Proof of execution of [V1](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/V1/Certified.lean), [Liquidity](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Liquidity/Certified.lean), [Stable](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Stable/Certified.lean) and theorems for [V1 histories](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/V1/Scope.lean), [Liquidity histories](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Liquidity/HistoryWorld.lean), [Stable histories](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Stable/Scope.lean) are available for our profiles.
 4. Compare the cost after the same deployments and on the same input data in equivalent states. Display separately the gas of dependencies, creations, successful transactions and failures. Differential runs complement the check of all inputs to Lean.
 
 ## Root reproduction
@@ -119,16 +119,16 @@ lake build Hence.DSL.Exchange.Source Hence.DSL.Source.Json Hence.DSL.Examples.V1
 python3 bench/history.py
 ```
 
-[Script](../../history.py) compares tables by byte. [Lean](../../History.lean) issues ABI valid declarations and computes Keccak. `--write` flag only recreates TSV. Transition links and commitment texts remain manually parsed source codes.
+[Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/history.py) compares tables by byte. [Lean](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/History.lean) issues ABI valid declarations and computes Keccak. `--write` flag only recreates TSV. Transition links and commitment texts remain manually parsed source codes.
 
-The [Independent reconciliation](../../history_abi.py) additionally requires a local Foundry `cast` (checked with 1.8.1). The script matches Keccak all signatures from the exported DSL and archival ABI with the calculation of Lean, compares the previous TSV lines, checks the ambiguity of selectors, archive hashes ERC-20 and method identifiers. For ERC-20, [MIT license](../../../experiment/erc20/vendor/OpenZeppelin/LICENSE) is saved. The `--replay-erc20` option also reassembles the benchmark with local solc 0.8.34 and compares ABI, selectors, build parameters, creation and runtime. The checks work without an external RPC.
+The [Independent reconciliation](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/history_abi.py) additionally requires a local Foundry `cast` (checked with 1.8.1). The script matches Keccak all signatures from the exported DSL and archival ABI with the calculation of Lean, compares the previous TSV lines, checks the ambiguity of selectors, archive hashes ERC-20 and method identifiers. For ERC-20, [MIT license](../../../experiment/erc20/vendor/OpenZeppelin/LICENSE) is saved. The `--replay-erc20` option also reassembles the benchmark with local solc 0.8.34 and compares ABI, selectors, build parameters, creation and runtime. The checks work without an external RPC.
 
 ```sh
 python3 bench/history_abi.py --replay-erc20
 python3 bench/test_history_abi.py
 ```
 
-Without solc, use `python3 bench/history_abi.py`. Its `--write` updates only three `abi-*.tsv` files. [Tests.](../../test_history_abi.py) changes inputs to memory and checks that a change in result type, mutability, indexed, anonymous, typed error, selector conflict, and fallback-receive mixing are detected. The reconciliation describes the interfaces. It does not establish the matching of transitions or decoding of arbitrary calldata.
+Without solc, use `python3 bench/history_abi.py`. Its `--write` updates only three `abi-*.tsv` files. [Tests.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/test_history_abi.py) changes inputs to memory and checks that a change in result type, mutability, indexed, anonymous, typed error, selector conflict, and fallback-receive mixing are detected. The reconciliation describes the interfaces. It does not establish the matching of transitions or decoding of arbitrary calldata.
 
 To repeat historical measurements, Anvil 1.8.1 in PATH, solc 0.8.34 and Python 3.8.20 environment with [dependencies Vyper](../../../experiment/curve/requirements.txt) are required.The path to solc is the default `~/.svm/0.8.34/solc-0.8.34`, it can be changed via `SOLC`.
 

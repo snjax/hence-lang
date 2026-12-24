@@ -354,7 +354,7 @@ def listed(tmp):
             ("a new rule in a known source", {**full, known[1]: []}, ("--stored", *known), 1, f"{known[1]}: has 1 rules and 0 stored results"),
             ("a rule that moved to another line", {**full, known[1]: ["99 proved"]}, known[1:], 0, "moved, please store it"),
             ("a rule with a worse result", {**full, known[1]: ["99 refuted"]}, known[1:], 1, "WORSE"),
-            ("nothing to check", full, ("examples/Weighted.hence",), 1, "none of these sources has a rule"),
+            ("nothing to check", full, ("tests/formula/Average.hence",), 1, "none of these sources has a rule"),
             ("a complete list", full, ("--stored", *known), 0, "2 sources, 2 rules, 0 sources have changed")):
         path = tmp / f"{name.replace(' ', '_')}.json"
         if store is not None:

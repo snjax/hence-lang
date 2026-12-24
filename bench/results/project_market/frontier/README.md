@@ -38,7 +38,7 @@ Of the 4 900 setup combinations, only variants with the same **and** bytes of 
 
 ## Restrictions
 
-The 1 653 external pairs accounted for 104 139 transactions and 1 682 754 control reads. In each run, [same-scene](../../../project_market.py) on a separate chain, Anvil checks arguments, answers, bounces, logs, child calls, and 1 018 state reads. Gas is only taken from top-level receipts. Enclosed calls have already been paid, and additional state requests are not included in the amount. The comparison covers specific settings and source codes. Other versions of tools, contract forms, and loads can change the outcome. The MarketCompact and MarketShared were chosen with this in mind. The match of observations on it does not prove the equivalence of arbitrary calls.
+The 1 653 external pairs accounted for 104 139 transactions and 1 682 754 control reads. In each run, [same-scene](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/project_market.py) on a separate chain, Anvil checks arguments, answers, bounces, logs, child calls, and 1 018 state reads. Gas is only taken from top-level receipts. Enclosed calls have already been paid, and additional state requests are not included in the amount. The comparison covers specific settings and source codes. Other versions of tools, contract forms, and loads can change the outcome. The MarketCompact and MarketShared were chosen with this in mind. The match of observations on it does not prove the equivalence of arbitrary calls.
 
 ## Repeat
 

@@ -1,5 +1,5 @@
 contract Rates {
-  external pure floor(x: UInt) = 997 * x / 1000
-  external pure ceil(x: UInt) = (x * 997 + 999) / 1000
-  external pure gross(x: UInt) = x * 1001 / 1000
+  external view floor(x: UInt) = 997 * x / 1000
+  external view ceil(x: UInt) = (x * 997 + 999) / 1000
+  external view gross(x: UInt) = x * 1001 / 1000
 }

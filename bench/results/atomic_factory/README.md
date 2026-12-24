@@ -1,6 +1,6 @@
 # Atomic Market factory
 
-The [benchmark](../../atomic_factory.py) mines the same five transactions for each distinct factory on Cancun Anvil 1.4.4. Each row below uses the build with the lowest **sum of all five receipts** for its compiler. Gas includes intrinsic costs. The [full table](gas.tsv) gives all 66 configurations, covering 30 distinct pairs of deployment and runtime bytes. Identical pairs share measurements.
+The [benchmark](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/atomic_factory.py) mines the same five transactions for each distinct factory on Cancun Anvil 1.4.4. Each row below uses the build with the lowest **sum of all five receipts** for its compiler. Gas includes intrinsic costs. The [full table](gas.tsv) gives all 66 configurations, covering 30 distinct pairs of deployment and runtime bytes. Identical pairs share measurements.
 
 | Factory build | Init / runtime bytes | Deploy | Empty lookup | Create | Full lookup | Duplicate | Sum |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -20,9 +20,9 @@ python3 bench/toolchain.py
 python3 -B bench/atomic_factory.py --check
 ```
 
-Omit `--check` to print the TSV or use `--write` to refresh it. The runner pins the exact [Market initcode](../../../backend/market.creation.hex) and [runtime](../../../backend/market.runtime.hex) by SHA-256. It builds the [compact Hence factory](../../../backend/atomic_factory.py) and two external implementations.
+Omit `--check` to print the TSV or use `--write` to refresh it. The runner pins the exact [Market initcode](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/market.creation.hex) and [runtime](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/market.runtime.hex) by SHA-256. It builds the [compact Hence factory](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/atomic_factory.py) and two external implementations.
 
-* The [Solidity template](../../factory/AtomicFactory.sol.in) uses the same address-indexed storage, CREATE and strict setup checks in inline assembly. solc 0.9.0 viaIR and legacy and Solar 0.3.1 gas and size each run at 1, 200, 10,000 and 1,000,000 optimizer runs. In `literal` builds the compiler embeds a bytes literal and provides the constructor. In `suffix` builds the benchmark appends the initcode to the compiled runtime for CODECOPY and uses the same [constructor generator](../../../scripts/inventory_boot.py) as Hence. Both forms use either normal ABI return encoding or a direct assembly RETURN (`raw`).
+* The [Solidity template](../../factory/AtomicFactory.sol.in) uses the same address-indexed storage, CREATE and strict setup checks in inline assembly. solc 0.9.0 viaIR and legacy and Solar 0.3.1 gas and size each run at 1, 200, 10,000 and 1,000,000 optimizer runs. In `literal` builds the compiler embeds a bytes literal and provides the constructor. In `suffix` builds the benchmark appends the initcode to the compiled runtime for CODECOPY and uses the same [constructor generator](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/inventory_boot.py) as Hence. Both forms use either normal ABI return encoding or a direct assembly RETURN (`raw`).
 * The [Lithe 0.7.0 template](../../factory/AtomicFactory.lithe.in) targets Prague and runs on the same Cancun node. This implementation computes the return address before deferred CREATE using the standard library and a stored count of successful creations. A direct read of the registry for the return expression produced the previous entry before the deferred call. The extra counter write affects gas. We check the returned address against the actual CREATE destination, including a retry and a second creation.
 
 ## Controls
@@ -33,7 +33,7 @@ Unbilled probes cover truncated calldata, dirty address words, unknown selector,
 
 ## Fast state regression
 
-Run the [ABI and state regression](../../test_atomic_equivalence.py) separately with the same pinned tools.
+Run the [ABI and state regression](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/test_atomic_equivalence.py) separately with the same pinned tools.
 
 ```sh
 python3 -B bench/test_atomic_equivalence.py

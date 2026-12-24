@@ -1,6 +1,0 @@
-contract PoolMath {
-  external view average(x: UInt, y: UInt) = (x + y) / 2
-  external view difference(x: UInt, y: UInt) = x - y
-  external view total(x: UInt, y: UInt) = x + y
-  external view ratio(x: UInt, y: UInt) = x / y
-}

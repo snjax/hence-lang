@@ -58,7 +58,7 @@ LEAN_NUM_THREADS=2 python3 bench/product_weights.py --check
 ```
 
 Use `--write` to regenerate this directory. The test builds four temporary
-[Product](../../../examples/fixed/Product.lean) packages with
+[Product](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Product.lean) packages with
 `scripts/hence_alpha.py build examples/fixed/Product.lean DIR --engine fixed --trust native`.
 Only use trusted Lean sources. The forecast is fixed before deploying any
 contract. Each weight translates to one `--call-weight METHOD=N` option.
@@ -87,7 +87,7 @@ per-method checks. Each successive comparison costs 22 gas.
 
 ## What runs
 
-The [driver](../../product_weights.py) uses the [Product fixture](../../product.py).
+The [driver](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/product_weights.py) uses the [Product fixture](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/product.py).
 Each distinct creation and runtime pair starts from the same Cancun Anvil
 snapshot with two deployed ERC-20s. Every build runs all of the following
 transactions in order, including the period outside its forecast.
@@ -102,7 +102,7 @@ sells 10 X and then 20 Y with a minimum of one output unit per trade.
 The periods are synthetic. All 240 calls, including reads, use mined
 transactions. The checks compare return and revert data, both token calls,
 event order, reserves, balances, allowances and lock operations. The
-[dispatch cost model](../../../backend/fixed_dispatch.py) predicts the
+[dispatch cost model](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/fixed_dispatch.py) predicts the
 difference from default for each successful call. The test checks that
 prediction independently against receipt gas.
 

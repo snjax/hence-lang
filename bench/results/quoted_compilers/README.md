@@ -1,6 +1,6 @@
 # Quotes and deals QuotedMarket on Cancun
 
-The [Contract for DSL](../../../examples/fixed/QuotedMarket.lean) uses two ERC-20s. The `quoteX` and `quoteY` receive reserves through `balanceOf`. In the transaction, the price is considered by the actually credited amount of the input token. All variants have the same ABI, checking different addresses when creating and blocking nested calls, including reads. Fixed has 518 bytes, runtime 444.
+The [Contract for DSL](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/QuotedMarket.lean) uses two ERC-20s. The `quoteX` and `quoteY` receive reserves through `balanceOf`. In the transaction, the price is considered by the actually credited amount of the input token. All variants have the same ABI, checking different addresses when creating and blocking nested calls, including reads. Fixed has 518 bytes, runtime 444.
 
 | Gas on Anvil receipts | Fixed | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
@@ -17,7 +17,7 @@ Compared to the previous Fixed build (485 byte runtime), the common price calcul
 
 ## Conditions
 
-[Stand.](../../measured_compilers.py) compares the 51 build variant, including Fixed, to 20 unique bytecode pairs. [Solidity](../../fixed_profile/QuotedMarket.sol) and [Lithe](../../fixed_profile/QuotedMarket.lithe) compare the loading of the second address before and after the first call. For Solidity, the option with the transfer of slots numbers is additionally checked. Versions of tools and hashes are given in [inputs.json](inputs.json). For the Lithe target fork Prague, the execution of all images is tested on the Anvil Cancun on these scenarios.
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/measured_compilers.py) compares the 51 build variant, including Fixed, to 20 unique bytecode pairs. [Solidity](../../fixed_profile/QuotedMarket.sol) and [Lithe](../../fixed_profile/QuotedMarket.lithe) compare the loading of the second address before and after the first call. For Solidity, the option with the transfer of slots numbers is additionally checked. Versions of tools and hashes are given in [inputs.json](inputs.json). For the Lithe target fork Prague, the execution of all images is tested on the Anvil Cancun on these scenarios.
 
 The prediction for an Fixed optimizer is equal to 100 calls distributed equally between the four methods. A separate history of 19 transactions is measured. Initial reserves after replenishment are equal to 1 000 and 2 000, allowances - according to 500. The first checks of revert go before replenishment. The amounts include the base transaction price and calldata. Deployment of tokens, replenishments and permissions are excluded. Verifications with additional contracts, including incorrect length answers, overflows, and attempts at nested reading, are not included in the measurement.
 
@@ -32,7 +32,7 @@ From the root of the repository with [tool](../../README.md) installed, build an
 python3 -B bench/measured_compilers.py --quoted --check
 ```
 
-You can also check [Obtain a certificate for two tokens](../../../examples/fixed/README.md#quotes-and-transactions) and check the same bytecode.
+You can also check [Obtain a certificate for two tokens](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/README.md#quotes-and-transactions) and check the same bytecode.
 
 ```sh
 python3 -B bench/measured_compilers.py --quoted --package .work/MarketFlow/package --check

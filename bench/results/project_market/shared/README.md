@@ -1,6 +1,6 @@
 # General verification of response to payments of different lengths
 
-[MarketShared](../../../../examples/fixed/MarketShared.json) adds to [MarketCompact](../../../../examples/fixed/MarketCompact.json) one option `sharePayments` at the pool. The token code is the same. `transfer` and `transferFrom` retain their own selectors, arguments, and return addresses. The common section performs CALL and checks the success, length, and value of the response. The optimizer evaluates additional transitions taking into account the forecast of the number of calls. Lean checks the tracks of each method on the final bytes.
+[MarketShared](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketShared.json) adds to [MarketCompact](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketCompact.json) one option `sharePayments` at the pool. The token code is the same. `transfer` and `transferFrom` retain their own selectors, arguments, and return addresses. The common section performs CALL and checks the success, length, and value of the response. The optimizer evaluates additional transitions taking into account the forecast of the number of calls. Lean checks the tracks of each method on the final bytes.
 
 | Assembly | Runtime pool size | Pool deployment | All four deployments | 59 calls | Totally. |
 |---|---:|---:|---:|---:|---:|

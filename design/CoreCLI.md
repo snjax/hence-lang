@@ -1,6 +1,6 @@
 # The `hence` command
 
-Status: **done.** There is one engine. The release stream owns this page and [scripts/hence.py](../scripts/hence.py). The checker stream owns [scripts/core.py](../scripts/core.py), whose interface is defined in [untrusted/core_suite.py](../untrusted/core_suite.py).
+Status: **done.** There is one engine. [scripts/hence.py](../scripts/hence.py) is the command of a user. It calls [scripts/core.py](../scripts/core.py), whose interface is defined in [untrusted/core_suite.py](../untrusted/core_suite.py).
 
 ## Commands
 

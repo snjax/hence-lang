@@ -2,7 +2,7 @@ contract ExactOut {
   const WAD = 10^18
   state scaledOut: UInt
 
-  external quote(amountOut: UInt@uint256, rate: UInt@uint256)
+  external quote(amountOut: UInt, rate: UInt)
     where rate > 0
   {
     invariant scaledOut * WAD >= amountOut * rate

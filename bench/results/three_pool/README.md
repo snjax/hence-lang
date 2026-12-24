@@ -1,6 +1,6 @@
 # ThreePool on Cancun
 
-[History.](history.jsonl) covers all [limit-test](../../../scripts/test_three_pool_limits.py) transactions on the new Anvil chain. Each of the 38 pool methods has been successfully executed at least once. There are also four reverts in the history. For example, in an 17 transaction, an `transferFrom` invested returned success, then the pool rolled back the exchange. The call is visible on the track, and the receipt does not contain events.
+[History.](history.jsonl) covers all [limit-test](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_three_pool_limits.py) transactions on the new Anvil chain. Each of the 38 pool methods has been successfully executed at least once. There are also four reverts in the history. For example, in an 17 transaction, an `transferFrom` invested returned success, then the pool rolled back the exchange. The call is visible on the track, and the receipt does not contain events.
 
 | Transactions | Number of | gas |
 |---|---:|---:|
@@ -13,7 +13,7 @@
 
 ## Data format
 
-[Exporter](../../anvil_history.py) reads blocks in order from the beginning of the chain. Each row has the `timestamp` block time in seconds, gas limit, call details, `logs` receipt events, and `children` nested calls. There's one level of nesting in this history. In CREATE lines, the `input` field stores only the constructor's arguments. The exporter checks the initial code and the returned image before writing the `output: "runtime"` label.
+[Exporter](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/anvil_history.py) reads blocks in order from the beginning of the chain. Each row has the `timestamp` block time in seconds, gas limit, call details, `logs` receipt events, and `children` nested calls. There's one level of nesting in this history. In CREATE lines, the `input` field stores only the constructor's arguments. The exporter checks the initial code and the returned image before writing the `output: "runtime"` label.
 
 [manifesto](inputs.json) specifies the paths from the root of the repository, the dimensions and SHA-256 of the decoded bytecode. Deployment order - `coin0`, `coin1`, `coin2`, `lp`, `pool`. They correspond to the image indexes `[1, 1, 1, 2, 0]`. All three coins use the same Token code. The first four designers have no arguments. The pool receives the address of the owner, the addresses of the three coins and LP, then 2000, 4000000 and 5000000000.
 
@@ -35,4 +35,4 @@ python3 -B bench/three_pool_history.py --package .work/ThreePool --report .work/
 python3 -B scripts/test_three_pool_limits.py
 ```
 
-The [Script](../../three_pool_history.py) with the `--check` requires a byte match of all artifacts. The `--write` flag records them from a local build. The latter command separately compares trails, events and roots of storage facilities on a large budget and with limits from the report.
+The [Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/three_pool_history.py) with the `--check` requires a byte match of all artifacts. The `--write` flag records them from a local build. The latter command separately compares trails, events and roots of storage facilities on a large budget and with limits from the report.

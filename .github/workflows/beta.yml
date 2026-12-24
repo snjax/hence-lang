@@ -16,6 +16,8 @@ jobs:
   plan:
     runs-on: ubuntu-24.04
     outputs:
+      packages: ${{ steps.jobs.outputs.packages }}
+      parts: ${{ steps.jobs.outputs.parts }}
       checks: ${{ steps.jobs.outputs.checks }}
       installed: ${{ steps.jobs.outputs.installed }}
     steps:
@@ -64,6 +66,88 @@ jobs:
           path: ${{ runner.temp }}/engine.tar.zst
           if-no-files-found: error
           compression-level: 0
+
+  # Build and prove the packages of a long milestone once. Its parts take them from here.
+  packages:
+    needs: [plan, engine]
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.packages) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/beta-setup
+      - name: Install solvers
+        run: |
+          python3 -m pip install --only-binary=:all: -r requirements-solvers.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: hence-${{ github.run_id }}-engine
+          path: ${{ runner.temp }}
+      # Lake compares the content of every source with this build and compiles again what differs.
+      - run: mkdir -p .lake && tar --zstd -C .lake -xf "$RUNNER_TEMP/engine.tar.zst"
+      - name: Run ${{ matrix.suite }}
+        run: python3 -B untrusted/beta_ci.py ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hence-${{ github.run_id }}-packages-${{ matrix.suite }}
+          overwrite: true
+          path: dist/packages
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hence-${{ github.run_id }}-report-${{ matrix.suite }}
+          overwrite: true
+          path: |
+            dist/checks/${{ matrix.suite }}.json
+            dist/checks/${{ matrix.suite }}-*.log
+          if-no-files-found: error
+
+  # A part fails without the packages of its milestone. Those of other milestones do not stop it.
+  parts:
+    needs: [plan, engine, packages]
+    if: ${{ !cancelled() && needs.engine.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/beta-setup
+      - name: Install solvers
+        run: |
+          python3 -m pip install --only-binary=:all: -r requirements-solvers.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: hence-${{ github.run_id }}-engine
+          path: ${{ runner.temp }}
+      # Lake compares the content of every source with this build and compiles again what differs.
+      - run: mkdir -p .lake && tar --zstd -C .lake -xf "$RUNNER_TEMP/engine.tar.zst"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hence-${{ github.run_id }}-packages-*
+          path: dist/packages
+          merge-multiple: true
+      - name: Run ${{ matrix.suite }}
+        run: python3 -B untrusted/beta_ci.py ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hence-${{ github.run_id }}-report-${{ matrix.suite }}
+          overwrite: true
+          path: |
+            dist/checks/${{ matrix.suite }}.json
+            dist/checks/${{ matrix.suite }}-*.log
+          if-no-files-found: error
 
   check:
     needs: [plan, engine]
@@ -157,7 +241,7 @@ jobs:
 
   summary:
     if: github.event_name == 'workflow_dispatch'
-    needs: [plan, archive, check, installed]
+    needs: [plan, archive, packages, parts, check, installed]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6

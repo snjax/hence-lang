@@ -7,6 +7,7 @@ Specifications of common kinds of contracts. They were written on 24 December 20
 - `second/` has eight more contracts, written when the engine already proved most of the first twelve. See [below](#second-set).
 - `third/` has eight contracts of kinds that need more of the language and of the prover. See [below](#third-set).
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. `StockPlusOne` and `ShareLessFee` come from the [vault of the rehearsal round](../round/Cellar/Cellar.hence). When a cause is repaired, copy the file to `tests/core/small`.
+- `earlier/` has `NextD`, an example of alpha.3 in the present notation. It divides by a value of five words, and the compiler refuses it. Four others verify by now and are in `examples/`.
 
 Build one with `hence build tests/core/unseen/Vesting.hence out`.
 

@@ -33,4 +33,4 @@ python3 -B bench/token_mixed.py --check
 python3 -B bench/token_debits.py --check
 ```
 
-The second command reassembles and verifies the original Fixed, Solar, Lithe, and solc variants. [Three.](../../../token_debits.py) takes their published results, re-certifies both new Fixed builds, and repeats the measurements. The last command's `--write` option only updates this folder.
+The second command reassembles and verifies the original Fixed, Solar, Lithe, and solc variants. [Three.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/token_debits.py) takes their published results, re-certifies both new Fixed builds, and repeats the measurements. The last command's `--write` option only updates this folder.

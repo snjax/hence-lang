@@ -194,8 +194,8 @@ property. "package" has the hashes of the bytes with the "blockGasLimit" and the
 same as for a package, or the first two are null for a claim that is open. "limits" says in a sentence what
 the result leaves open, or is null. The "reading" of a claim shows it with all parentheses.
 
-A pending milestone lists what it "shows" and what is still "missing", by the
-stream that owns the work. It cannot become ready while something is missing.
+A pending milestone lists what it "shows" and what is still "missing". It cannot
+become ready while something is missing.
 
 This program is not trusted. A mistake here can hide a missing test but cannot
 create a proof.
@@ -227,8 +227,6 @@ PROVER = (sys.executable, "-B", str(ROOT / "scripts/core_property.py"))
 FILES = {"source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"}
 KINDS = {"require", "debit", "undefined", "no-solution", "result-width", "abi",
          "static-write", "reentry", "external-call", "gas"}
-STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-math", "core-release", "core-callee",
-           "core-upgrade", "core-create", "core-reentry", "core-paths", "core-audit", "core-gas"}
 # Every entry can reject a malformed request or run out of gas.
 COMMON = {"abi", "gas"}
 REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported",
@@ -278,9 +276,8 @@ def load(path=MANIFEST):
         need(type(row["ready"]) is bool, f"{row['id']}: ready must be true or false")
         need(row["cases"] or not row["ready"], f"{row['id']}: a ready milestone needs a case")
         need(not (row["ready"] and row.get("missing")), f"{row['id']}: still missing {row.get('missing')}")
-        for stream, needs in row.get("missing", {}).items():
-            need(stream in STREAMS and needs and all(isinstance(x, str) and x for x in needs),
-                 f"{row['id']}: list what {stream} has to do")
+        gaps = row.get("missing")
+        need(gaps is None or isinstance(gaps, list) and gaps and all(isinstance(x, str) and x for x in gaps), f"{row['id']}: list what is missing")
         for case in row["cases"]:
             source = joined(ROOT / case["source"])
             need(set(case["methods"]) >= {"constructor"}, f"{case['source']}: list the constructor")

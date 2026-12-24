@@ -2,9 +2,9 @@ contract Pair {
   state x, y: UInt
   const cap = 2^112 - 1
   const net = 997
-  formula product() = x * y
-  formula weighted(amount: UInt) = amount * net
-  formula quote(input: UInt, output: UInt, amount: UInt) =
+  function product() = x * y
+  function weighted(amount: UInt) = amount * net
+  function quote(input: UInt, output: UInt, amount: UInt) =
     weighted(amount) * output / (input * 1000 + weighted(amount))
 
   constructor() { x = 1000000 y = 5000000 }

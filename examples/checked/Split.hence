@@ -1,3 +1,0 @@
-contract Split {
-  external checked portion(quantity: UInt, basisPoints: UInt) = quantity * basisPoints / 10000
-}

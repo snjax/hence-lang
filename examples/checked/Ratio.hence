@@ -1,3 +1,0 @@
-contract Ratio {
-  external checked weighted(x: UInt, y: UInt, scale: UInt) = (x * y) / (x + y) * scale
-}

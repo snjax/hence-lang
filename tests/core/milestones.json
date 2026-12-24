@@ -130,15 +130,10 @@
         "All methods of both contracts are specified in .hence",
         "The pool and its LP token are deployed and verified together"
       ],
-      "missing": {
-        "core-paths": [
-          "Prove path 74 of remove_liquidity_one_coin, the revert before \"Not enough coins removed\". On ca6f44cb7 each of the other 942 paths of ThreePool is proved by itself"
-        ],
-        "core-create": [
-          "Build and verify the whole package of ThreePool. One process has to prove all paths, since parts of them cannot be joined. With the paths taken as given, the rest of the certificate took 9 minutes and its report agrees with this manifest",
-          "Run all 226 checks in parts of one commit. --list makes every control and finds its place in the code. Only the first check proves all paths of ThreePool again"
-        ]
-      },
+      "missing": [
+        "Build and verify the whole package of ThreePool. One process has to prove all paths, since parts of them cannot be joined. With the paths taken as given, the rest of the certificate took 9 minutes and its report agrees with this manifest",
+        "Run all 226 checks in parts of one commit. --list makes every control and finds its place in the code. Only the first check proves all paths of ThreePool again"
+      ],
       "cases": [
         {
           "source": "examples/core/CurveLP.hence",
@@ -708,14 +703,10 @@
         "No measured frame exceeds the bound in the certificate",
         "Losses are published next to the gains"
       ],
-      "missing": {
-        "core-gas": [
-          "Measure the market and the factory on their final packages, and publish the losses next to the gains. The deployment of the market costs 733,308 gas more than Solar's shortest"
-        ],
-        "core-paths": [
-          "Verify the market and 3pool. Their packages are measured without a proof so far"
-        ]
-      },
+      "missing": [
+        "Measure the market and the factory on their final packages, and publish the losses next to the gains. The deployment of the market costs 733,308 gas more than Solar's shortest",
+        "Verify the market and 3pool. Their packages are measured without a proof so far"
+      ],
       "cases": [
         {
           "source": "examples/auto/Allocation.hence",

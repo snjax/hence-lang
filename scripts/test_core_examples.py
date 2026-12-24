@@ -43,15 +43,14 @@ from backend.core import chain, computed
 from backend.core.evm import keccak
 from core_corpus import CORPUS
 from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded
-from core_migrate import current
 from core_mutants import encoded
 
 # Files without a contract that can be called, sources that the reader or the compiler refuses, and Safes, whose created
 # contract stands in the same file: this test compiles the created ones from their own files.
 LEFT_OUT = {f"{x}.hence" for x in (
     "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
-    "examples/core/migrated/auto/WideBid", "examples/core/migrated/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
-    "tests/core/unseen/MultiSig", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther",
+    "examples/auto/WideBid", "examples/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
+    "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther",
     "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/causes/CreatedAtOnce")}
 # Methods without an example in sources that cannot say so in their first line.
 UNCALLED = {}
@@ -400,7 +399,7 @@ def certified(source, options):
 def sources():
     """Every contract that verifies, and those that the engine had not seen, whether it can prove them or not."""
     small = [p for p, (mark, _) in core_small.sources().items() if mark == "VERIFIED"]
-    found = dict.fromkeys([*map(current, CORPUS), *small, *sorted((ROOT / "examples/core").rglob("*.hence")),
+    found = dict.fromkeys([*CORPUS, *small, *sorted((ROOT / "examples/core").rglob("*.hence")),
                            *sorted((ROOT / "tests/core/unseen").rglob("*.hence"))])
     # The long ones first, so that no job waits for them at the end.
     return sorted((p for p in found if str(p.relative_to(ROOT)) not in LEFT_OUT), key=lambda p: -p.stat().st_size)

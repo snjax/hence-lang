@@ -1,7 +1,0 @@
-contract ThreePool {
-  const maxFee = 3000000
-  const maxAdminFee = 7000000000
-  const adminDelay = 2 * 86400
-
-  checked lpRate(fee: UInt) = fee * 3 / 8
-}

@@ -7,7 +7,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=2 python3 bench/schedule.py --check
 ```
 
-The runner builds [Schedule](../../../examples/fixed/Schedule.lean) through
+The runner builds [Schedule](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Schedule.lean) through
 `scripts/hence_alpha.py build --engine fixed --trust native`. Pass `--package DIR` to
 verify an existing package against the example instead. The recorded build
 used no additional trusted facts. Use `--write` to refresh the data.
@@ -30,7 +30,7 @@ the main history total.
   The [Solidity](../../fixed_profile/Schedule.sol) and
   [Lithe](../../fixed_profile/Schedule.lithe) sources are local-only.
   The guarded variants add the same transient lock policy as Fixed via
-  [with_lock](../../fixed_profile.py). A compiler may eliminate redundant
+  [with_lock](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/fixed_profile.py). A compiler may eliminate redundant
   stores because none of these methods makes external calls.
 * Both reference languages check the rate before evaluating the price, as
   the Fixed compiler does. Failures return empty data. The interpolation

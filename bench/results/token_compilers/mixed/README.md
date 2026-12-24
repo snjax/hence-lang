@@ -40,7 +40,7 @@ Fixed is inferior to Solar in sum to 3 924 and 6 715 gas. For the price of one c
 
 [strictness](../README.md) is being used. All contracts are local. The track of each measured transaction is checked for no embedded calls. All versions retain the early STATICCALL exclusion on properly decoded modifying operations, including a lack of funds. The stand compares status, return data, events, balances and permissions. The arbitrary contexts of `DELEGATECALL` are not checked. Additional design checks, ABI and STATICCALL are not included in the price. Results include the base transaction price, data and gas returns.
 
-For direct entry, the Lean checks for no external calls and free locking in an achievable history. In this area, reentrancy through a callback is not possible. A local direct-entry token can be [pool](../../../../examples/fixed/README.md#pool-and-two-tokens-from-dsl) via `link-roles --peer`, where the client and all vendors store balances and permissions. In such a history, Lean tests the freedom to block the token from the moment the client is deployed. Calls through the pool are not included in the measurements. For the client, `--token`, `upgrade`, and `--gas`, use a regular lock-check input.
+For direct entry, the Lean checks for no external calls and free locking in an achievable history. In this area, reentrancy through a callback is not possible. A local direct-entry token can be [pool](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/README.md#pool-and-two-tokens-from-dsl) via `link-roles --peer`, where the client and all vendors store balances and permissions. In such a history, Lean tests the freedom to block the token from the moment the client is deployed. Calls through the pool are not included in the measurements. For the client, `--token`, `upgrade`, and `--gas`, use a regular lock-check input.
 
 For four Fixed packages, the script runs `certify` and independent `verify` without a profile. `--trust native` and `--allow-constructor-suffix` are used. PairScope verifies the separation of address-pair keys for 47 of the original queries and seven modified variants. There is no claim that there are no collisions for arbitrary keys. Gas prices are obtained from receipts. [bytecode hashes and checks](inputs.json) is tied to the inputs of both scenarios.
 
@@ -53,4 +53,4 @@ python3 -B bench/toolchain.py
 python3 -B bench/token_mixed.py --check
 ```
 
-[Script](../../../token_mixed.py) repeats build and both runs. The `--write` option only updates files in this series.
+[Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/token_mixed.py) repeats build and both runs. The `--write` option only updates files in this series.

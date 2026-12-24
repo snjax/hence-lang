@@ -1,3 +1,0 @@
-contract Square {
-  external checked squareSum(x: UInt, y: UInt) = (x + y) * (x + y)
-}

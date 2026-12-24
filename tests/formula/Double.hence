@@ -1,3 +1,3 @@
 contract Double {
-  external pure quote(x: Nat, y: Nat) = x * (x / y)
+  external view quote(x: UInt, y: UInt) = x * (x / y)
 }

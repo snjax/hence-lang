@@ -1,22 +1,22 @@
 contract Warehouse {
-  state dock, shelf, recovery: UInt
-  constructor() { dock = 60 shelf = 40 }
-  invariant dock + shelf + recovery == 100
-
-  transition move(src: storage UInt, dst: storage UInt, n: UInt) {
-    require n <= src
-    src -= n
-    dst += n
+  enum Place { dock, shelf, recovery }
+  state stored: UInt[Place]
+  invariant sum k in Place { stored[k] } == 100
+  constructor() {
+    stored[dock] = 60
+    stored[shelf] = 40
   }
-
-  external stock(q: UInt) = move(dock, shelf, q)
-  external restock(q: UInt) = move(recovery, shelf, q)
+  external stock(q: UInt) {
+    stored[dock] -= q
+    stored[shelf] += q
+  }
+  external restock(q: UInt) {
+    stored[recovery] -= q
+    stored[shelf] += q
+  }
   external refund(q: UInt) {
-    require shelf >= q
-    shelf -= q
-    recovery += q
+    stored[shelf] -= q
+    stored[recovery] += q
   }
-  external view inbound() = dock
-  external view onHand() = shelf
-  external view returned() = recovery
+  abi { view amounts = stored }
 }

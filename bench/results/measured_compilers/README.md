@@ -40,7 +40,7 @@ or 82 on sellY before this interval and another 20 on exit. The 53 gas
 difference includes checked arithmetic, stack management and transfer
 encoding.
 
-The [Fixed compiler](../../../backend/fixed_updates.py) now uses the
+The [Fixed compiler](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/fixed_updates.py) now uses the
 nonzero factors 997 and 1000 as divisors when checking the low products
 for overflow. This saves 15 gas per product. It also tracks positivity
 of immutable values through successful checked additions and products.
@@ -54,7 +54,7 @@ Seven transactions reach all three operations. These checks reduced the
 [357-byte shared body](../measured_market/README.md) to 340 bytes at
 revision `52d49181`, saving 3,680 gas on deployment and 385 on these calls.
 
-The [call generator](../../../backend/fixed_sends.py) now keeps the second
+The [call generator](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/fixed_sends.py) now keeps the second
 target address on the stack and consumes temporary values at their last
 use. This cuts four more bytes and 864 deployment gas. Eight calls save
 3 gas each when loading the second address. Seven of those save another
@@ -63,7 +63,7 @@ save 3 each when writing the final argument. These savings total 78 gas.
 
 ## Comparison and limits
 
-The [Fixed source](../../../examples/fixed/MeasuredMarket.lean) and the
+The [Fixed source](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MeasuredMarket.lean) and the
 [Solidity](../../fixed_profile/MeasuredMarket.sol) and
 [Lithe](../../fixed_profile/MeasuredMarket.lithe) references share the
 same two nonpayable functions without return values and a nonpayable
@@ -86,8 +86,8 @@ function calldata and reject short and payable calls.
   the full suite on Cancun. The 51 settings including Fixed produce
   22 distinct creation/runtime pairs.
 * Each pair starts on a fresh Anvil 1.4.4 Cancun chain. Two identical
-  [ERC-20 deployments](../../../backend/token.creation.hex) precede the
-  market. The [common driver](../../../scripts/test_fixed_measured_market.py)
+  [ERC-20 deployments](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/token.creation.hex) precede the
+  market. The [common driver](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_fixed_measured_market.py)
   checks the private selector and empty reserve before funding with 1,000
   and 2,000 units and approving 500 of each. It searches for each maximum
   payout independently. It compares exact child calldata, replies, logs,

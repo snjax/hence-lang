@@ -1,17 +1,20 @@
 contract CreditLines {
   const prime = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8
   const reserve = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc
-  entity Borrower(owner: address) { limit[prime, reserve]: UInt }
+  entity Borrower(owner: address) { }
+  relation limit(Borrower, address): UInt
 
   external authorize(lender: address, amount: UInt) {
     let borrower = Borrower(msg.sender)
-    borrower.limit[lender] = amount
+    require lender == prime || lender == reserve
+    limit(borrower, lender) = amount
   }
 
   external draw(borrower: Borrower, amount: UInt) {
-    borrower.limit[msg.sender] -= amount
+    require msg.sender == prime || msg.sender == reserve
+    limit(borrower, msg.sender) -= amount
   }
 
-  external view primeLimit(borrower: Borrower) = borrower.limit[prime]
-  external view reserveLimit(borrower: Borrower) = borrower.limit[reserve]
+  external view primeLimit(borrower: Borrower) = limit(borrower, prime)
+  external view reserveLimit(borrower: Borrower) = limit(borrower, reserve)
 }

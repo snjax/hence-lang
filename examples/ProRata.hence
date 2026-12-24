@@ -1,3 +1,3 @@
 contract ProRata {
-  external pure net(x: UInt, y: UInt) = x * 997 / 1000 + y / 1000
+  external view net(x: UInt, y: UInt) = x * 997 / 1000 + y / 1000
 }

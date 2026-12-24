@@ -1,16 +1,12 @@
 contract Inventory {
-  state left, right: UInt
-  constructor() { left = 100 }
-  invariant left + right == 100
-
-  transition shift(src: storage UInt, dst: storage UInt, n: UInt) {
-    require n <= src
-    src -= n
-    dst += n
+  enum Side { left, right }
+  state stored: UInt[Side]
+  invariant sum k in Side { stored[k] } == 100
+  constructor() { stored[left] = 100 }
+  external shift(src: Side, dst: Side, n: UInt) {
+    require src != dst
+    stored[src] -= n
+    stored[dst] += n
   }
-
-  external view leftBalance() = left
-  external view rightBalance() = right
-  external toRight(amount: UInt) = shift(left, right, amount)
-  external toLeft(amount: UInt) = shift(right, left, amount)
+  abi { view amounts = stored }
 }

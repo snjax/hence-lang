@@ -30,7 +30,7 @@ The [seven-fold](settings.tsv) selection is based on the [first](../frontier/REA
 
 Two participants request both quotes before each exchange. 12 sales of X and 18 sales of Y. Two inflated lows result in a revert after an input debit. Between exchanges, a third-party authorisation shall replenish the X reserve. At the end, both participants take the remaining liquidity.
 
-For each build on a separate Anvil Cancun chain, four CREATE addresses, five [permit-key](../../../../examples/fixed/LiquidityInterleave.scope.json) addresses, answers, reverts, 93 events, 230 child STATICCALL, 83 child CALL and 2 499 state control reads are checked. Gas is recorded on top-level receipts. Quotes are sent as paid transactions. Test reads via `eth_call` are not included in the flow rate. It's the final test. For another mix of transactions and free quotes, the cost ratio may change.
+For each build on a separate Anvil Cancun chain, four CREATE addresses, five [permit-key](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/LiquidityInterleave.scope.json) addresses, answers, reverts, 93 events, 230 child STATICCALL, 83 child CALL and 2 499 state control reads are checked. Gas is recorded on top-level receipts. Quotes are sent as paid transactions. Test reads via `eth_call` are not included in the flow rate. It's the final test. For another mix of transactions and free quotes, the cost ratio may change.
 
 ## Repeat
 

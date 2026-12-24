@@ -1,3 +1,0 @@
-contract Spread {
-  external checked squaredSpread(high: UInt, low: UInt) = (high - low) * (high - low)
-}

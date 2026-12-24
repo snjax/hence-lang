@@ -1,8 +1,8 @@
 contract Seats {
   state available, taken: UInt
   const capacity = 2000
-  formula seats(groups: UInt) = groups * 4
-  formula total() = available + taken
+  function seats(groups: UInt) = groups * 4
+  function total() = available + taken
   invariant total() == capacity
   constructor() { available = capacity }
 

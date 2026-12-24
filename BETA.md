@@ -41,7 +41,7 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once from the source and hold for the bytecode of every package | Passes |
 | `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Pending |
 
-A pending milestone has its specifications, expected reverts and negative controls, and the engine does not pass all of them. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists, for each part of the engine, what is still missing. The last six come from the [release criteria](TASK.md#release-criteria).
+A pending milestone has its specifications, expected reverts and negative controls, and the engine does not pass all of them. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists what is still missing. The last six come from the [release criteria](TASK.md#release-criteria).
 
 "Entirely in `.hence`" excludes Lean definitions of the protocol's mathematics.
 
@@ -77,7 +77,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 | Suites | What they check |
 | --- | --- |
-| `core-limits`, `core-token` and at least one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. GitHub ends a job after six hours, so the longest milestones are divided: `core-slice-1` runs the first check of the case and every fourth control, and so on. `core-gas` also [measures](bench/core_packages.py) the token, Allocation, the Uniswap V1 market and 3pool against solc, Solar and Lithe, and the factory of the market without a reference. The token and Allocation run with exactly their certified gas. The others call further contracts, so the trace of each frame is compared with its bound |
+| `core-limits`, `core-token` and at least one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. GitHub ends a job after six hours, so the longest milestones are divided: `core-slice-packages` builds and verifies the packages of the milestone, then `core-slice-1` to `core-slice-4` take them from there and share all checks. `core-gas` also [measures](bench/core_packages.py) the token, Allocation, the Uniswap V1 market and 3pool against solc, Solar and Lithe, and the factory of the market without a reference. The token and Allocation run with exactly their certified gas. The others call further contracts, so the trace of each frame is compared with its bound |
 | `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs. The [EVM model](tests/core/machine/test_model.py) agrees with Anvil on random programs. A package with one [altered instruction](untrusted/core_mutants.py) is rejected, or random calls find no difference to the original. The runner of the independent round replays its rehearsal pair |
 | `core-first`, `core-first-1` to `core-first-3` | The unaltered contracts of every ready milestone build with a proof, and their properties are proved. The other three jobs divide the paths of the contracts that take long. These jobs have no negative controls and do not verify the packages again, so they decide about no milestone. They show early that a change broke one |
 | `core-small` | The [smallest contracts](tests/core/small) that show one step of the engine verify. The [report](scripts/test_core_trust.py) takes over nothing from a package, and its [example calls](scripts/test_core_shown.py) are run again |
@@ -95,13 +95,13 @@ Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a sepa
 
 `python3 -B scripts/core_native.py` compiles the engine and a library of its tactics, which every suite uses. `untrusted/core_suite.py --milestone ID --part K/N` runs every N-th check of a milestone, so that several machines can share it. Before that, `--milestone ID --build --packages DIR` can build and verify the unaltered packages once, and `--part K/N --packages DIR` takes them from there. A release accepts the parts of a milestone only together, from one commit, from the same list of checks and for the same packages. All of them need the solvers in [requirements-solvers.txt](requirements-solvers.txt). They stop without them, and name the [command](scripts/core_solvers.py) that installs them.
 
-A [workflow run](.github/workflows/beta.yml) on a push covers `core-first` with its three parts, `core-library`, `core-small`, `core-faults`, `core-backend`, `core-chain`, `core-corpus`, `spec-properties`, `spec-upgrades`, `archive` and the ready Core milestones, of a divided one only the first part. A nightly run covers every suite but those of the milestones that are not ready. Starting the workflow by hand runs every suite and then reconciles the reports.
+A [workflow run](.github/workflows/beta.yml) on a push covers `core-first` with its three parts, `core-library`, `core-small`, `core-faults`, `core-backend`, `core-chain`, `core-corpus`, `spec-properties`, `spec-upgrades`, `archive` and the ready Core milestones, of a divided one only its packages and one part. A nightly run covers every suite but those of the milestones that are not ready, and of `three-pool`: its complete proof is one process and needs a machine with many threads, so only the check of a release candidate has it. Starting the workflow by hand runs every suite and then reconciles the reports.
 
 ```sh
 python3 -B untrusted/beta_ci.py summary
 ```
 
-The summary requires a report from every suite, the same clean commit at the start and end of each run, the exact commands, successful exits, matching log digests, all parts of the divided milestones and one archive digest. For reports from several checkouts, pass the JSON paths. Keep the logs next to them and the archive one directory above. The summary checks that the evidence is consistent. It does not authenticate the machine that produced it.
+The summary requires a report from every suite, the same clean commit at the start and end of each run, the exact commands, successful exits, matching log digests, all parts of the divided milestones about the same packages, and one archive digest. For reports from several checkouts, pass the JSON paths. Keep the logs next to them and the archive one directory above. The summary checks that the evidence is consistent. It does not authenticate the machine that produced it.
 
 ## Before publishing
 

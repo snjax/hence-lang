@@ -1,6 +1,8 @@
-contract Silver is FixedToken {
-  name = "S"
-  symbol = "X"
-  decimals = 0
-  supply = 1234567
+import "../core/tokens/FixedToken.hence"
+
+contract Silver extends FixedToken {
+  const label = "S"
+  const ticker = "X"
+  const places = 0
+  const supply = 1234567
 }

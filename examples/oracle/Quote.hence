@@ -1,3 +1,0 @@
-contract Quote {
-  external view quote(x: UInt, y: UInt) via Market
-}

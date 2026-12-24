@@ -1,6 +1,0 @@
-{
-  "client": "LiquidityMarket.lean",
-  "providers": "Token.lean",
-  "rules": {"infer": true},
-  "optimization": "auto-latest"
-}

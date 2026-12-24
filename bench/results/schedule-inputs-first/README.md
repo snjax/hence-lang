@@ -7,7 +7,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=2 python3 bench/schedule.py --forecast --inputs-first --check
 ```
 
-Use `--write` to refresh only this directory. The [runner](../../schedule.py)
+Use `--write` to refresh only this directory. The [runner](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/schedule.py)
 moves the owner check in temporary copies of [Solidity](../../fixed_profile/Schedule.sol)
 and [Lithe](../../fixed_profile/Schedule.lithe) to match the compiled Fixed order
 in `schedule`. Each version checks the deadline, then the rate, then the owner,

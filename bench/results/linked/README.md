@@ -1,6 +1,6 @@
 # Pools after CREATE
 
-[Stand.](../../linked_compare.py) starts every history on a clean Anvil 1.4.4 Cancun local area network. The first Anvil account deploys all tokens and pools in a row with nonce from zero. The tokens for all comparison participants are the same. The script compares the actual address, nonce, code, issue cost and event. There are no changes to code and storage via RPC.
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/linked_compare.py) starts every history on a clean Anvil 1.4.4 Cancun local area network. The first Anvil account deploys all tokens and pools in a row with nonce from zero. The tokens for all comparison participants are the same. The script compares the actual address, nonce, code, issue cost and event. There are no changes to code and storage via RPC.
 
 In `bench/` sources, only the token address constants change before compilation. Settings match the [basic measurement](../../README.md). Solc 0.9.0 uses legacy and viaIR, Solar 0.3.1 gas and size modes, for both runs 1, 200, 10000 and 1000000. Lithe 0.7.0 receives the Prague target. Its execution on the Cancun is tested in the script paths. Total 17 settings. When the bytes of creation and execution match, the history is executed once for the entire group.
 
@@ -10,15 +10,15 @@ For each step, the answer, order and arguments of the nested calls, events and s
 
 ## Stable
 
-[On call.](stable.tsv) · [By settings.](stable.json) · [Script](../../linked_stable.py)
+[On call.](stable.tsv) · [By settings.](stable.json) · [Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/linked_stable.py)
 
 Tokens A, B, C have 18, 6 and 6 decimal places and 10²⁴ minimum units. The pool is created for 457 779 gas against 459 603 in the nearest Solar variant. The proven version is cheaper in all 17 successful transactions and 13 failures. The smallest difference is 8 gases when reading reserves and fees.
 
-In the first replenishment of 10⁹ lots, the third transfer is rejected, and the two previous debits of balances and final allowances are rolled back. After successful replenishment, six directions of exchange are checked with a minimum output per unit above the calculated and precisely according to the calculation. [Integer model](../../stable.py) computes both boundaries with binary search. After reading the state, three more exchanges with inputs 10²⁴ - 10¹² units B, 10²² units A and 10⁹ units C take place. Successful execution is checked for all three.
+In the first replenishment of 10⁹ lots, the third transfer is rejected, and the two previous debits of balances and final allowances are rolled back. After successful replenishment, six directions of exchange are checked with a minimum output per unit above the calculated and precisely according to the calculation. [Integer model](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/stable.py) computes both boundaries with binary search. After reading the state, three more exchanges with inputs 10²⁴ - 10¹² units B, 10²² units A and 10⁹ units C take place. Successful execution is checked for all three.
 
 ## V1 and Liquidity
 
-[V1 on call](v1.tsv) · [V1 for settings](v1.json) · [Liquidity on call](liquidity.tsv) · [Liquidity on settings](liquidity.json) · [Script](../../linked_pair.py)
+[V1 on call](v1.tsv) · [V1 for settings](v1.json) · [Liquidity on call](liquidity.tsv) · [Liquidity on settings](liquidity.json) · [Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/linked_pair.py)
 
 Both pools use two tokens with 18 characters. The first deposit is 20 and 37 tokens. Before it, the revert is checked if the second translation is refused. Directly enumerating another 17 of the minimum A units changes the pool balance and retains the reserve. For exchanges with fixed input and output, the scenario checks both sides of the exact price boundary.
 
