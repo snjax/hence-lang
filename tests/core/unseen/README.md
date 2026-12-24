@@ -31,12 +31,12 @@ Commit 500f8bdd, 16 threads for four contracts at a time. The gas is the proved 
 
 Written later on the same day from the guide alone, where the engine had needed the most repairs: a share price that grows, a reward for each unit, several rounding directions in one method, and fees on both sides. Before the first run two mistakes of the author were corrected: a `min ?` without a `let` in SavingsRate, and arguments of TwoFeePool with the names of enum members. The first run is that of commit 88ba5a00.
 
-| Contract | Result | Time | Gas or cause |
-| --- | --- | --- | --- |
-| ManagedFund | verified | 109 s | 98,643 and 455,513 |
-| SavingsRate | verified | 105 s | 98,386 and 787,095 |
-| Farm | refused | | The compiler names an operation `_timestamp` in a hint, which the prover does not know |
-| TwoFeePool | open | | 17 of 88 paths, all in `swap`. The prover does not solve `max ?` for an unknown that is subtracted |
+| Contract | Result | Time | Gas or cause | After the repairs |
+| --- | --- | --- | --- | --- |
+| ManagedFund | verified | 109 s | 98,643 and 455,513 | verified, 135 s |
+| SavingsRate | verified | 105 s | 98,386 and 787,095 | verified, 98 s |
+| Farm | refused | | The compiler names an operation `_timestamp` in a hint, which the prover does not know | verified, 279 s. Gas 155,238 and 755,726 |
+| TwoFeePool | open | | 17 of 88 paths, all in `swap`. The prover does not solve `max ?` for an unknown that is subtracted | verified, 446 s. Gas 101,576 and 628,962 |
 
 What the language could not say:
 

@@ -13,8 +13,7 @@
   ]
  },
  "Farm.hence": {
-  "result": "refused",
-  "reason": "hints"
+  "result": "verified"
  },
  "Loan.hence": {
   "result": "verified",
@@ -50,10 +49,7 @@
   "result": "verified"
  },
  "TwoFeePool.hence": {
-  "result": "open",
-  "methods": [
-   "swap(uint256,uint256,uint256,uint256)"
-  ]
+  "result": "verified"
  },
  "Vesting.hence": {
   "result": "verified"
