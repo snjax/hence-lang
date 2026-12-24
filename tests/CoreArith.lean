@@ -1903,4 +1903,58 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
 
+/-! ### Numbers that lie between each other
+
+The bound of each of them asks for the bounds of all others, and they come back to it. Without the results on the
+way every order of the nine numbers would be computed. -/
+
+set_option maxHeartbeats 50000 in
+example (x0 x1 x2 x3 x4 x5 x6 x7 x8 y : Nat)
+    (_ : x0 ≤ x1+y) (_ : x0 ≤ x2+y) (_ : x0 ≤ x3+y) (_ : x0 ≤ x4+y) (_ : x0 ≤ x5+y) (_ : x0 ≤ x6+y) (_ : x0 ≤ x7+y)
+    (_ : x0 ≤ x8+y) (_ : x1 ≤ x0+y) (_ : x1 ≤ x2+y) (_ : x1 ≤ x3+y) (_ : x1 ≤ x4+y) (_ : x1 ≤ x5+y) (_ : x1 ≤ x6+y)
+    (_ : x1 ≤ x7+y) (_ : x1 ≤ x8+y) (_ : x2 ≤ x0+y) (_ : x2 ≤ x1+y) (_ : x2 ≤ x3+y) (_ : x2 ≤ x4+y) (_ : x2 ≤ x5+y)
+    (_ : x2 ≤ x6+y) (_ : x2 ≤ x7+y) (_ : x2 ≤ x8+y) (_ : x3 ≤ x0+y) (_ : x3 ≤ x1+y) (_ : x3 ≤ x2+y) (_ : x3 ≤ x4+y)
+    (_ : x3 ≤ x5+y) (_ : x3 ≤ x6+y) (_ : x3 ≤ x7+y) (_ : x3 ≤ x8+y) (_ : x4 ≤ x0+y) (_ : x4 ≤ x1+y) (_ : x4 ≤ x2+y)
+    (_ : x4 ≤ x3+y) (_ : x4 ≤ x5+y) (_ : x4 ≤ x6+y) (_ : x4 ≤ x7+y) (_ : x4 ≤ x8+y) (_ : x5 ≤ x0+y) (_ : x5 ≤ x1+y)
+    (_ : x5 ≤ x2+y) (_ : x5 ≤ x3+y) (_ : x5 ≤ x4+y) (_ : x5 ≤ x6+y) (_ : x5 ≤ x7+y) (_ : x5 ≤ x8+y) (_ : x6 ≤ x0+y)
+    (_ : x6 ≤ x1+y) (_ : x6 ≤ x2+y) (_ : x6 ≤ x3+y) (_ : x6 ≤ x4+y) (_ : x6 ≤ x5+y) (_ : x6 ≤ x7+y) (_ : x6 ≤ x8+y)
+    (_ : x7 ≤ x0+y) (_ : x7 ≤ x1+y) (_ : x7 ≤ x2+y) (_ : x7 ≤ x3+y) (_ : x7 ≤ x4+y) (_ : x7 ≤ x5+y) (_ : x7 ≤ x6+y)
+    (_ : x7 ≤ x8+y) (_ : x8 ≤ x0+y) (_ : x8 ≤ x1+y) (_ : x8 ≤ x2+y) (_ : x8 ≤ x3+y) (_ : x8 ≤ x4+y) (_ : x8 ≤ x5+y)
+    (_ : x8 ≤ x6+y) (_ : x8 ≤ x7+y)
+    (_ : y ≤ 5) (_ : x8 ≤ 5) : x1*y ≤ 50 := by core_arith
+
+/-! ### The number of a coin
+
+The code keeps the two other balances in words and tests a polynomial in its own order. The specification chooses in
+the middle of a product which balance the unknown stands for, and writes the share of the fee the other way round.
+Three cases are enough: the words keep their names, and no case is needed for the sign of a difference. -/
+
+section
+variable (A Q z fee w1 w2 R1 R2 : Nat)
+
+example (_ : 0 < 81*(A*((R1-3*fee/8*w1/10^10)*(R2-3*fee/8*w2/10^10))))
+    (_ : (3*A*(z+(R1-w1*(fee*3/8)/10^10)+(R2-w2*(fee*3/8)/10^10))+(1+Q))*(27*(z*(R1-w1*(fee*3/8)/10^10)*(R2-w2*(fee*3/8)/10^10))) <
+      (1+Q)^4 + 3*A*(1+Q)*(27*(z*(R1-w1*(fee*3/8)/10^10)*(R2-w2*(fee*3/8)/10^10)))) :
+    1 + z*(27*((R1-3*fee/8*w1/10^10)*(R2-3*fee/8*w2/10^10))*(1+(3*(A*(R1-3*fee/8*w1/10^10))+(3*(A*(R2-3*fee/8*w2/10^10))+Q))) +
+        z*(81*(A*((R1-3*fee/8*w1/10^10)*(R2-3*fee/8*w2/10^10))))) ≤
+      81*(A*((R1-3*fee/8*w1/10^10)*(R2-3*fee/8*w2/10^10)))*(1+Q)*z + (1+Q)*((1+Q)*((1+Q)*(1+Q))) := by core_arith
+
+set_option maxHeartbeats 100000 in
+example (i R0 X0 X1 X2 w0 y w N : Nat) (_ : i ≤ 2)
+    (_ : w0 = if X0 < (if i = 0 then N else R0) then (if i = 0 then N else R0) - X0 else X0 - (if i = 0 then N else R0))
+    (_ : w1 = if X1 < (if i = 1 then N else R1) then (if i = 1 then N else R1) - X1 else X1 - (if i = 1 then N else R1))
+    (_ : w2 = if X2 < (if i = 2 then N else R2) then (if i = 2 then N else R2) - X2 else X2 - (if i = 2 then N else R2))
+    (_ : y = if i = 0 then R1 - w1*(3*fee/8)/10^10 else R0 - w0*(3*fee/8)/10^10)
+    (_ : w = if i = 0 then R2 - w2*(3*fee/8)/10^10 else if i = 1 then R2 - w2*(3*fee/8)/10^10 else R1 - w1*(3*fee/8)/10^10) :
+    let r0 := if i = 0 then z else R0 - (if X0 < (if i = 0 then N else R0) then (if i = 0 then N else R0) - X0 else X0 - (if i = 0 then N else R0))*(fee*3/8)/10^10
+    let r1 := if i = 1 then z else R1 - (if X1 < (if i = 1 then N else R1) then (if i = 1 then N else R1) - X1 else X1 - (if i = 1 then N else R1))*(fee*3/8)/10^10
+    let r2 := if i = 2 then z else R2 - (if X2 < (if i = 2 then N else R2) then (if i = 2 then N else R2) - X2 else X2 - (if i = 2 then N else R2))*(fee*3/8)/10^10
+    (3*A*(r0+r1+r2)+(1+Q))*(27*(r0*r1*r2)) < (1+Q)^4 + 3*A*(1+Q)*(27*(r0*r1*r2)) ↔
+      1 + z*(27*(y*w)*(1+(3*(A*y)+(3*(A*w)+Q))) + z*(81*(A*(y*w)))) ≤ 81*(A*(y*w))*(1+Q)*z + (1+Q)*((1+Q)*((1+Q)*(1+Q))) := by
+  intro r0 r1 r2; subst r0 r1 r2; core_arith
+end
+
+-- The upper words of two numbers are ordered, and the lower ones only if the upper ones are equal.
+example (a b c d : Nat) (_ : a*b%2^512 ≤ c*d%2^512 ∨ ¬a*b/2^512 = c*d/2^512) (_ : a*b/2^512 ≤ c*d/2^512) : a*b ≤ c*d := by core_arith
+
 end Hence.Core.Tactic.Tests
