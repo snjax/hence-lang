@@ -3,11 +3,9 @@
 Each line holds SMT-LIB declarations and assertions. The answer is unsat, sat or
 unknown; an error is unknown as well. Only unsat is ever used as a proof.
 
-An easy query goes to Z3 alone. A hard one goes to Z3 as a whole, to Z3 case by case, and to cvc5 at the same
-time, and the first answer counts. Many hard queries have no proof, and Z3 finds values for hundreds of unknowns
-as a whole in less than a second where the other two take half a minute. These queries are linear. One that
-multiplies unknowns says so in its first word and goes to Z3 alone. One that begins with quick is put to Z3 once,
-with a small limit.
+An easy query goes to Z3 alone. A hard one goes to Z3, case by case, and to cvc5 at the same time, and the
+first answer counts. These queries are linear. One that multiplies unknowns says so in its first word and
+goes to Z3 alone. One that begins with quick is put to Z3 once, with a small limit.
 
 The same query gets the same answer on every machine and after any other queries: it has a context of
 its own, and the limits count the work of the solver. A solver that these limits do not stop ends after a time on
@@ -24,9 +22,9 @@ import z3
 
 import solver_unknowns
 
-# Units of work, for one question to Z3 and for a whole query. Z3 does 200,000 to 600,000 in a second, and more
-# than 5,000,000 on a query with many unknowns. What it takes to build the cases does not count.
-FIRST, WHOLE, STEP, LAST, SEARCH, TOTAL = 60_000, 5_000_000, 20_000, 400_000, 50_000, 2_000_000
+# Units of work, for one question to Z3 and for a whole query. Z3 does 200,000 to 600,000 in a second,
+# so no query comes near the limit of the clock.
+FIRST, STEP, LAST, SEARCH, TOTAL = 60_000, 20_000, 400_000, 50_000, 2_000_000
 SECONDS, CLOCK = 60, 900
 # For a query that only asks whether a proof is worth its effort. The answers that say so come early.
 QUICK = 400_000
@@ -133,7 +131,7 @@ def decide(text):
         return name(query.check(QUICK))
     said = query.check(FIRST)
     if said == z3.unknown:
-        return race(lambda: name(query.check(WHOLE)), lambda: name(query.cases()), lambda: other(text))
+        return race(lambda: name(query.cases()), lambda: other(text))
     return name(said)
 
 

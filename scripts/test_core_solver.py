@@ -162,17 +162,11 @@ class Solver(unittest.TestCase):
                              input="\n".join(["(assert true)", *EASY, "(assert (= v0 1))", "(check-sat!)", HARD[0]]) + "\n")
         self.assertEqual(run.stdout.split(), ["sat", "unsat", "unsat", "sat", "sat", "unsat", "unknown", "unknown", "unsat"])
 
-    def test_a_query_that_the_cases_do_not_decide(self):
-        # cvc5 and Z3 as a whole both do, each without the other. The second query has values.
-        no_whole, no_other = patch.object(solver_server, "WHOLE", 1), patch.object(solver_server, "other", lambda _: "unknown")
-        for file, said in ("solver_second.smt2", "unsat"), ("solver_values.smt2", "sat"):
-            text = (ROOT / "tests/core" / file).read_text()
-            with self.subTest(file):
-                with no_whole, no_other:
-                    self.assertEqual(solver_server.answer(text), "unknown")
-                for one in no_whole, no_other:
-                    with one:
-                        self.assertEqual(solver_server.answer(text), said)
+    def test_the_second_solver_decides_what_the_first_does_not(self):
+        text = (ROOT / "tests/core/solver_second.smt2").read_text()
+        with patch.object(solver_server, "other", lambda _: "unknown"):
+            self.assertEqual(solver_server.answer(text), "unknown")
+        self.assertEqual(solver_server.answer(text), "unsat")
 
     def test_a_quick_question_ends_early(self):
         """It gets one attempt of Z3. A hard one stays open then, and the same question without the word is decided."""
