@@ -2,13 +2,15 @@
 
     python3 -B untrusted/core_cases.py             replay the recorded calls
     python3 -B untrusted/core_cases.py --search    look for missing calls and record them
+    python3 -B untrusted/core_cases.py --doubt 20  spend 20 seconds on each case to look for a call that should not exist
 
 A case lists the kinds of revert that a certificate must state. This program
 compares them with the complete list of core_spec.lean, which can contain
 conditions that never hold. For each expected kind tests/core/witnesses.json has
 a call that starts in an allowed state and fails for this reason first. For each
-other kind the case has to say why no such call exists. Nothing checks these
-reasons here. They are what the engine has to prove.
+other kind the case has to say why no such call exists. The engine has to prove
+that. The certificate leaves such a kind out, so a call that --doubt finds shows
+that its list of reasons is wrong, or the interpreter of the tests.
 
 Each edited source needs a call that it answers differently. Otherwise the old
 package could be right for the new source, and the control would be void. A
@@ -155,6 +157,35 @@ def spoil(goal, draw, end):
     return None, None
 
 
+def runs(source, draw, names, seconds):
+    """Random calls of these methods, how each ended and what it asked."""
+    late, end = {}, time.monotonic() + seconds
+    while time.monotonic() < end:
+        name = draw.rng.choice(names)
+        method = reach.entry(source, name)
+        kept = late.setdefault(name, [])
+        call = draw.change(method, draw.rng.choice(kept)) if kept and draw.rng.random() < .5 else draw.call(method)
+        if call is None:
+            continue
+        ended, asked = reach.play(source, method, call, draw.reply, draw.guest)
+        # Calls that get far are the best start for another one.
+        if len(kept) < 40:
+            kept.append(call)
+        elif ended[0] == "done" or asked:
+            kept[draw.rng.randrange(40)] = call
+        yield name, call, ended
+
+
+def doubt(job):
+    """Look for a call that fails for a reason that the case does not list."""
+    spec, methods, clock, seconds, seed = job
+    for name, call, ended in runs(spec, reach.Draw(spec, seed, clock), list(methods), seconds):
+        if ended[0] == "fail" and ended[1] not in STATIC | set(methods[name]):
+            call = reach.shrink(spec, name, call, lambda c: fails(spec, name, ended[1], c))
+            return f"{name} fails for {ended[1]}, which the case calls impossible, after {json.dumps(reach.pack(call))}"
+    return None
+
+
 def search(job):
     """Look for a call that shows GOAL. Also return a call that breaks an invariant of the source, if one turns up."""
     spec, goal, clock, seconds, seed = job
@@ -164,31 +195,19 @@ def search(job):
     draw = reach.Draw(source, seed, clock, honest=goal["edit"] is not None, others=[other] if other else ())
     names = [goal["method"]] if goal["method"] else [
         m["signature"] for m in (source["constructor"], *filter(None, [source["receive"]]), *source["methods"])]
-    late, broken, end = {}, None, time.monotonic() + seconds
-    while time.monotonic() < end:
-        name = draw.rng.choice(names)
-        method = reach.entry(source, name)
-        kept = late.setdefault(name, [])
-        call = draw.change(method, draw.rng.choice(kept)) if kept and draw.rng.random() < .5 else draw.call(method)
-        if call is None:
-            continue
-        ended, asked = reach.play(source, method, call, draw.reply, draw.guest)
+    broken = None
+    for name, call, ended in runs(source, draw, names, seconds):
         if ended[0] == "stuck" and source is spec:
             broken = broken or f"{name}: {ended[1]} after {json.dumps(reach.pack(call))}"
-        # Calls that get far are the best start for another one.
-        if len(kept) < 40:
-            kept.append(call)
-        elif ended[0] == "done" or asked:
-            kept[draw.rng.randrange(40)] = call
         if shows(spec, goal, name, call):
             call = reach.shrink(source, name, call, lambda c: shows(spec, goal, name, c))
-            reach.play(source, method, call)
+            reach.play(source, reach.entry(source, name), call)
             return dict(method=name, call=reach.pack(call)), broken
     return None, broken
 
 
-def examine(case, known, seconds, pool, workers, seed):
-    """Replay the known calls of one case. With SECONDS, look for the others."""
+def examine(case, known, seconds, pool, workers, seed, doubts=0):
+    """Replay the known calls of one case. With SECONDS, look for the others. With DOUBTS, look so long for calls that should not exist."""
     spec, listed, edits = read(case)
     clock, source, goals = case.get("clock"), case["source"], {}
     for name, kind in compare(case, listed):
@@ -217,6 +236,9 @@ def examine(case, known, seconds, pool, workers, seed):
             if row:
                 found.setdefault(label, row)
         missing = [label for label in goals if label not in found]
+    if doubts:
+        for fault in pool.map(doubt, [(spec, case["methods"], clock, doubts, seed + i) for i in range(workers)]):
+            need(not fault, f"{source}: {fault}")
     print(f"{source}  {len(found)} of {len(goals)}", flush=True)
     need(not broken or "relies" in case, f"{source} breaks its own invariants. {broken}")
     return found, [f"{source}: no call shows '{label}'" for label in missing]
@@ -234,6 +256,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("sources", nargs="*", help="only these cases")
     parser.add_argument("--search", action="store_true", help="look for missing calls and record them")
+    parser.add_argument("--doubt", type=float, default=0, metavar="SECONDS", help="look so long in each case for a call that fails for an impossible reason")
     parser.add_argument("--seconds", type=float, default=60, help="limit for each missing call")
     parser.add_argument("--seed", type=int, default=0, help="start of the random numbers, change it to repeat a search")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
@@ -247,7 +270,7 @@ def main():
             if args.sources and source not in args.sources:
                 continue
             try:
-                fresh[source], lost = examine(case, known.get(source, {}), args.seconds if args.search else 0, pool, args.jobs, args.seed)
+                fresh[source], lost = examine(case, known.get(source, {}), args.seconds if args.search else 0, pool, args.jobs, args.seed, args.doubt)
                 missing += lost
                 if args.search:
                     record({**known, **fresh})

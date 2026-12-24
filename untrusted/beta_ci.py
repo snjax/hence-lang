@@ -129,7 +129,7 @@ SUITES = {
         (*PY, "tests/core/spec/test_pools.py"),
         (*PY, "tests/core/spec/test_replay.py"),
         (*PY, "tests/core/spec/test_migrate.py"),
-        (*PY, "untrusted/core_cases.py"),
+        (*PY, "untrusted/core_cases.py", "--doubt", "5"),
         (*PY, "scripts/test_core_token.py"),
         (*PY, "scripts/test_core_stock.py"),
         (*PY, "scripts/test_core_random.py"),
