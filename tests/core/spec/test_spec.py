@@ -322,6 +322,13 @@ READ = [
      [(1, "invariant each u: U, u.x <= (t + 1)"), (1, "invariant each k in E { (w[k] * 2) <= t }"), (1, "invariant sum(U.x) == (t + 1)")]),
     ("interface F { now(): UInt }  assumption A of F { now() > 0 && now() < 9\n now() != 7 }  external f(x: UInt) where x > 1 + 2 { }",
      [(1, "assumption A: (now() > 0) && (now() < 9)"), (2, "where x > (1 + 2)")]),
+    # Values are shown if they multiply a rounded quotient and leave out a pair of parentheses.
+    ("state a, b, c: UInt  function f(x) = x / 3 * 2  external g(x: UInt) {\n let y = a / b * c + 1\n b = x * (a / b)  c += (a / b + 1) * x\n"
+     " let z = a * b / c  a -= if x > b + 1 then x / 2 * 3 else 0  return b * x / c * 2 }",
+     [(1, "= (x / 3) * 2"), (2, "= ((a / b) * c) + 1"), (3, "+= ((a / b) + 1) * x"), (4, "-= if x > (b + 1) then (x / 2) * 3 else 0"),
+      (4, "return ((b * x) / c) * 2")]),
+    ("state a, b: UInt  external f(x: UInt) { let y = min ? { a / 3 * y >= x + 1 }  a = if x > b + 1 then x / 2 else 0  b = x * a / 2 }",
+     [(1, "min ? { ((a / 3) * y) >= (x + 1) }"), (1, "if x > (b + 1)")]),
 ]
 
 
