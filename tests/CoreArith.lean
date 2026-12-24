@@ -417,6 +417,16 @@ example (A S d : Nat) (hA : 0 < A) (hS : 0 < S) (h1 : A < 2^112) (h2 : S < 2^112
 #guard_msgs (error, substring := true) in
 example (x y s b : Nat) (hx : 0 < x) (hy : 0 < y) (hs : 0 < s) (h : IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) b) :
   b + 1 < y := by core_arith
+-- a least and a greatest number leave the numbers in their conditions hardly any choice
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y s x' y' s' dx m : Nat) (_ : dx * s ≤ x * m) (_ : ¬ x = 0) (_ : ¬ y = 0) (_ : ¬ s = 0) (_ : x < 2^60) (_ : s < 2^60) (_ : y < 2^60)
+    (_ : ¬ x' = 0) (_ : ¬ y' = 0) (_ : ¬ s' = 0) (_ : x' < 2^60) (_ : s' < 2^60) (_ : x * y * s' ^ 2 ≤ x' * y' * s ^ 2)
+    (_ : ¬ y' - 1 = 0 → x' * (y' - 1) * s ^ 2 < x * y * s' ^ 2) (_ : s' = s + m) (_ : x' = x + dx) : y' < 2^60 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c d n : Nat) (_ : 0 < a) (_ : 0 < b) (_ : c < 2^60) (_ : d < 2^60) (_ : a*b*n ≤ c*d^2) (_ : c*d^2 < a*b*(n+1)) :
+  n ≤ 2^100 := by core_arith
 -- fee over the limit
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -899,7 +909,27 @@ example (x y n m : Nat) (_ : IsMax (fun n => n^2 ≤ x) n) (_ : IsMax (fun n => 
 #guard_msgs (error, substring := true) in
 example (a v : Nat) (_ : v = 0) (_ : a ≤ 10^30) (_ : ∀ x, ¬ (x^2 ≤ a ∧ ∀ y, y^2 ≤ a → y ≤ x)) : False := by core_arith
 
-end Hence.Core.Tactic.Tests
+/-! ### A coefficient that is a choice: a value on its way between two others -/
+
+section
+variable (now beg fin a b r s q : Nat) (_ : now < 2^64) (_ : a < 10^6) (_ : b < 10^6) (_ : 0 < a) (_ : 0 < b)
+  (_ : r ≤ 10^30) (_ : s ≤ 10^18) (_ : q ≤ 10^18)
+include now beg fin a b r s q
+
+/-- The code and the statement spell the choice in different ways, and it is the same number. -/
+example (d : Nat)
+    (_ : 27*(r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1))))*d + d^4 ≤ 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q))
+    (_ : Math.Top ({ p := [0,27*(r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
+    Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
+  core_arith
+
+/-- The product is a word because the share stays below the way, and only the case of the choice tells that. -/
+example (d : Nat)
+    (_ : 27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256)*d + d^4 ≤ 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q))
+    (_ : Math.Top ({ p := [0,27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
+    Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
+  core_arith
+end
 
 /-! ### Several reasons to refuse, collected in one word -/
 
@@ -1004,3 +1034,5 @@ example (a b D : Nat) (ha : ¬a = 0) : D^4 ≤ 27*(a*b*D^5) := by core_arith
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (a D : Nat) (ha : ¬a = 0) : 3*(a*D) + 1 ≤ 3*(a*D^2) := by core_arith
+
+end Hence.Core.Tactic.Tests

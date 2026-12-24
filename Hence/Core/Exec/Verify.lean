@@ -19,6 +19,11 @@ register_option hence.core.effort : Nat := {
 with a filter never ends in a certificate. -/
 register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
 
+/-- The runtime bytes, in hexadecimal digits, of another version of the code with the same hints. Paths that it has as well
+are not proved again, only their gas is compared with the claim. The constructor is left out. For tests that change a few
+instructions of a long contract: such a run never ends in a certificate either. -/
+register_option hence.core.since : String := {defValue := "", descr := "leave out the paths of an earlier version"}
+
 register_option hence.core.jobs : Nat := {
   defValue := 6
   descr := "how many paths of a method are proved at the same time"
@@ -416,7 +421,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
-    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) :
+    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := []) :
     TermElabM (Expr × Array Name) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
@@ -442,6 +447,9 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     unless need ≤ claim do
       debts := ({debt with reason := "gas", goal := s!"{need} ≤ {claim}"},
         m!"{at_}: needs {need} gas, but {claim} is claimed") :: debts
+    if debts.isEmpty && before.contains l then
+      s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
+      continue
     let locked := l.held s.P doors
     let mut table : Option Expr := none
     let mut seen : Option Expr := none
@@ -587,18 +595,20 @@ private def wayName : Exec.Way → String
   | .method m => m.canonical
 
 /-- Proves for any arguments what a function owes, if more than one path comes there. With the option
-`hence.core.only` it is proved for the chosen paths. -/
+`hence.core.only` it is proved for the chosen paths, and with `hence.core.since` for those that `before` has not. -/
 private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.Way × Nat))
-    (walked : Array (Except String (List Exec.Leaf))) : TermElabM (Array Common) := do
+    (walked : Array (Except String (List Exec.Leaf))) (before : Array (List Exec.Leaf)) : TermElabM (Array Common) := do
   let some back := code.dead | return #[]
   let all := walked.toList.flatMap fun | .ok ls => ls.filter (·.loops) | .error _ => []
   let own := (s.routines.flatMap (·.owes code back fuel)).eraseDups
   let counted := own.map fun g => (g,(all.filter fun l => (l.guess g).isSome).length)
   let filter := hence.core.only.get (← getOptions)
-  let chosen := if filter.isEmpty then all else ways.flatMap fun (w,i) => match walked[i]? with
-    | some (.ok ls) => (ls.zipIdx.filter fun (l,j) => l.loops && ((pathName i j (wayName w) l).splitOn filter).length > 1).map (·.1)
+  let whole := filter.isEmpty && before.isEmpty
+  let chosen := if whole then all else ways.flatMap fun (w,i) => match walked[i]? with
+    | some (.ok ls) => (ls.zipIdx.filter fun (l,j) => l.loops && !(before.getD i []).contains l &&
+        (filter.isEmpty || ((pathName i j (wayName w) l).splitOn filter).length > 1)).map (·.1)
     | _ => []
-  let used := (counted.filter fun (g,n) => 1 < n && (filter.isEmpty || chosen.any fun l => (l.guess g).isSome)).toArray
+  let used := (counted.filter fun (g,n) => 1 < n && (whole || chosen.any fun l => (l.guess g).isSome)).toArray
   let jobs ← used.zipIdx.mapM fun ((g,n),i) => do
     let name := s.root ++ Name.mkSimple s!"shared_{i}"
     let leaf ← define (name ++ `leaf) (.const ``Exec.Leaf []) (toExpr g)
@@ -650,7 +660,13 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let mut proofs : Array Term := .replicate ways.length default
   let known ← s.learnt
   let walked := (ways.map fun (w,_) => Exec.exec code fuel (s.start w)).toArray
-  let common ← s.common code ways walked
+  let since := hence.core.since.get (← getOptions)
+  let before ← if since.isEmpty then pure #[] else do
+    unless hexOk since do throwError "hence.core.since is no hexadecimal number"
+    let old := Core.hex since
+    let old := if calls then {s.P with runtime := old}.code.cutting s.cuts else Exec.Code.ofBytes old
+    pure (ways.map fun (w,_) => match Exec.exec old fuel (s.start w) with | .ok ls => ls | .error _ => []).toArray
+  let common ← s.common code ways walked before
   -- Methods first. Other calldata can run into a faulty method, which should be named.
   for (w,i) in ways.drop 2 ++ ways.take 2 do
     let method := s.root ++ (`method).appendIndexAfter i
@@ -668,8 +684,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         unless filter.isEmpty do
           if let some (.ok leaves) := walked[i]? then
             unless leaves.zipIdx.any fun (l,j) => ((pathName i j title l).splitOn filter).length > 1 do
-              s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"}
-                m!"{title}: skipped"
+              s.debts.modify (·.push {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"})
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
         try s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
@@ -707,7 +722,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
           | .method m | .receive m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
-          | _ => none) common
+          | _ => none) common (before.getD i [])
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
   s.settle
@@ -755,13 +770,14 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
     let (part,names) ← s.paths 1000 "constructor" (some "constructor") leaves [0] need deposit
       (fun l => if l.plain && l.owed.isNone && l.state.sent.isEmpty then none else some "the path makes no call and writes no transient storage")
       (fun leaf low => return mkAppN (.const ``Exec.Founding []) #[s.package,mkNatLit code.length,leaf,low])
-      fun leaf low l => some fun g => do
+      (fun leaf low l => some fun g => do
         if l.kind == .returned && !l.carries s.P code then
           throwError "the constructor does not return the runtime"
         founding {
           package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
-          start := code.length, texts := s.texts s.P.spec.creation.inputs} g
+          start := code.length, texts := s.texts s.P.spec.creation.inputs} g)
+      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     s.computed (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
@@ -943,7 +959,9 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
       m!"a claimed gas bound does not fit the limit of {s.P.block}"
   -- both halves report before one of them stops
   try s.creation (root ++ `built) init code need catch e =>
-    if hence.core.first.get (← getOptions) then throw e else logException e
+    -- a constructor that is left out is no reason to stop
+    let all := (hence.core.only.get (← getOptions)).isEmpty && (hence.core.since.get (← getOptions)).isEmpty
+    if hence.core.first.get (← getOptions) && all then throw e else logException e
   s.runtime (root ++ `runtime) true closed
   s.settle
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
@@ -1040,7 +1058,8 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/
-elab "core_audit " name:ident : command => liftTermElabM do
+elab "core_audit " name:ident : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   audit (← realizeGlobalConstNoOverloadWithInfo name)
 
 end Hence.Core.Verify

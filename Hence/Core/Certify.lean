@@ -304,7 +304,8 @@ private def sampleJson (x : Sample) : Json :=
 
 private def shownJson (x : Shown) : Json :=
   let fields (a : Attempt) := [("arguments",.arr (a.args.map toJson).toArray),("value",toJson a.value),("time",toJson a.time),
-    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),("at",.arr (o.places.map toJson).toArray),
+    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),
+      ("replies",.arr (o.replies.map fun (m,w) => Json.mkObj [("method",.str m),("answer",toJson w)]).toArray),("at",.arr (o.places.map toJson).toArray),
       ("callsBack",(o.back.map fun (m,args,pays) => Json.mkObj [("method",.str m),("arguments",.arr (args.map toJson).toArray),("pays",(pays.map toJson).getD .null)]).getD .null)]).getD .null)]
   .mkObj (fields x.call ++ [("creation",(x.creation.map sampleJson).getD .null),("inside",.bool x.inside),("after",.arr (x.before.map fun a => .mkObj (("method",.str a.method) :: fields a)).toArray)])
 
@@ -341,7 +342,9 @@ private def narrowed (old new : Core.Spec) : List String :=
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
-elab "core_report " name:ident : command => liftTermElabM do
+elab "core_report " name:ident : command =>
+  -- the report of a contract with many reasons to revert takes more than the usual limit
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
   let (says,args) := info.type.getAppFnArgs
