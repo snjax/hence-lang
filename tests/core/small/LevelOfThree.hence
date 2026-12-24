@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // The equation of a three-coin pool: a Newton loop of degree four over numbers of two words.
 contract LevelOfThree {
   state a, b, c: UInt

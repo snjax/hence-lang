@@ -810,8 +810,12 @@ private partial def search (g : MVarId) : TacticM Unit := do
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
   let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
-    -- A round needs almost everything that is known, so all facts come early and with a large part.
-    else if Core.Tactic.aboutLoop t then [(24,true,[2]),(2,true,[1]),(4,true,[2]),(10,true,[0,40,200]),(4,true,[40,200,0])]
+    -- A round needs almost everything that is known, so all facts come early and with a large part. A start
+    -- often needs only the light ones. A round has its law and its rank in one goal and more effort (`owing`).
+    else if Core.Tactic.aboutLoop t then
+      let round := t.isAppOfArity ``And 2
+      [(24,true,[2]),(if round then 30 else 10,true,[200]),(2,true,[1]),(4,true,[2]),
+        (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
     else [(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   for (part,again,selections) in rounds do
@@ -840,14 +844,18 @@ private partial def search (g : MVarId) : TacticM Unit := do
         | .stuck _ => return false
       let out ← IO.mkRef false
       let start ← IO.monoMsNow
+      let spent ← IO.getNumHeartbeats
       let done ← tryCatchRuntimeEx run fun e => do
         if e.isInterrupt then throw e
         out.set e.isRuntime
         return false
+      let beats := ((← IO.getNumHeartbeats) - spent) / 1000
+      -- The large early attempt must not take away what the later ones need.
+      if !done && selection = 1 && part = 2 then IO.setNumHeartbeats spent
       if hence.core.steps.get (← getOptions) then
         let stopped ← out.get
         let how := if done then "found" else if stopped then "stopped" else "ended"
-        say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms"
+        say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
       if done then return
       saved.restore
       if let some r := ← wrong.get then throwError r
@@ -857,6 +865,55 @@ private partial def search (g : MVarId) : TacticM Unit := do
   | .proved => return
   | .refuted _ r => throwError r
   | .stuck r => throwError r
+
+/-- What a name stands for says what its length and its words are. For a choice between texts this is a choice between
+numbers, and for a known text a number. The names in it come next, so a choice can contain names of other choices.
+`found` are the lengths and words in question. -/
+private def parted (g : MVarId) (found : Array Expr) : MetaM (MVarId × Array Expr) := do
+  let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (congrTheorems := ← getSimpCongrTheorems)
+    (simpTheorems := #[← ({} : SimpTheorems).addConst ``Spec.piece_ite])
+  let known ← ({} : Simprocs).add ``Spec.piece_known true
+  let mut g := g
+  let mut all := found.toList
+  let mut found := found
+  let mut used : Array (Expr × FVarId) := #[]
+  while true do
+    let e :: rest := all | break
+    all := rest
+    let (part,x) := (e.getArg! 0,e.getArg! 1)
+    unless x.isFVar do continue
+    for (h,t) in ← g.withContext factsOf do
+      let some (_,a,b) := t.eq? | continue
+      let v := if a == x then b else a
+      unless (a == x || b == x) && v != x && !used.contains (part,h) do continue
+      unless v.isAppOfArity ``ite 5 || v.isFVar || v.nat?.isSome || v.isRawNatLit do continue
+      used := used.push (part,h)
+      let (proof,all') ← g.withContext do
+        let is ← mkCongrArg (e.appFn!) (← if a == x then pure (.fvar h) else mkEqSymm (.fvar h))
+        let (r,_) ← Lean.Meta.simp (mkApp2 (.const ``Piece.of []) part v) ctx (simprocs := #[known])
+        let more ← IO.mkRef (#[] : Array Expr)
+        r.expr.forEach fun p => do
+          if p.isAppOfArity ``Piece.of 2 && !p.hasLooseBVars && !found.contains p then
+            unless (← more.get).contains p do more.modify (·.push p)
+        return (← mkExpectedTypeHint (← mkEqTrans is (← r.getProof)) (← mkEq e r.expr),(← more.get))
+      g := (← note g proof `part).2
+      all := all ++ all'.toList
+      found := found ++ all'
+  return (g,found)
+
+/-- A word whose last bytes are cleared is still a word. -/
+private def trims (g : MVarId) : MetaM MVarId := g.withContext do
+  let hits ← IO.mkRef (#[] : Array Expr)
+  let facts ← factsOf
+  for t in #[← instantiateMVars (← g.getType)] ++ facts.map (·.2) do t.forEach fun e => do
+    if !e.hasLooseBVars && e.isAppOfArity ``Piece.trimmed 2 then
+      unless (← hits.get).contains e do hits.modify (·.push e)
+  let mut g := g
+  for e in ← hits.get do
+    let (n,x) := (e.getArg! 0,e.getArg! 1)
+    let some (h,_) := facts.find? fun (_,t) => t.isAppOfArity ``LT.lt 4 && t.getArg! 2 == x && (t.getArg! 3).nat? == some (2^256) | continue
+    g := (← note g (← g.withContext <| mkAppM ``Piece.trimmed_lt #[n,.fvar h]) `bound).2
+  return g
 
 /-- The lengths and the words of strings become plain numbers. -/
 private def pieced (g : MVarId) : MetaM MVarId := do
@@ -868,10 +925,11 @@ private def pieced (g : MVarId) : MetaM MVarId := do
     visit (← instantiateMVars (← g.getType))
     for (_,t) in ← factsOf do visit t
     hits.get
-  let mut g := g
+  let (g,found) ← parted g found
+  let mut g ← trims g
   for e in found do
     let word := (e.getArg! 0).isAppOf ``Piece.word
-    if word then g := (← note g (← mkAppM ``Piece.word_lt #[(e.getArg! 0).appArg!,e.getArg! 1]) `bound).2
+    if word then g := (← note g (← g.withContext <| mkAppM ``Piece.word_lt #[(e.getArg! 0).appArg!,e.getArg! 1]) `bound).2
     let hyps ← g.withContext do
       return (← factsOf).filterMap fun (h,t) => if e.occurs t then some h else none
     let (_,_,g') ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := if word then `bytes else `length}] hyps
@@ -968,16 +1026,43 @@ private def applyWith (g : MVarId) (rule : Name) (args : List (Name × Expr)) : 
 def discharge (g : MVarId) : TacticM Unit := do
   for g in ← compute g do for g in ← pieces g do arith g
 
-/-- A flag that is not zero is one. -/
-private def flagged (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
-  let t ← instantiateMVars (← h.getType)
-  let some x := t.not?.bind fun t => t.eq?.map (·.2.1) | return g
-  unless x.isFVar && t == mkNot (← mkEq x (mkNatLit 0)) do return g
-  for d in ← getLCtx do
-    if (← instantiateMVars d.type) == (← mkLt x (mkNatLit 2)) then
-      let (h,g) ← Core.Tactic.haveFact g `one (← mkEq x (mkNatLit 1)) (← mkAppM ``Spec.flag_one #[d.toExpr,.fvar h])
-      return ((← observing? (substCore g h (symm := true) (clearH := true))).map (·.2)).getD g
-  return g
+/-- `h` decides a flag: it is zero, or it is not and so it is one. The flag becomes this number, and the facts about
+it are computed. A word that the code selects with the flag becomes the one that it selects, also in the facts about
+this word. `none` if one of the facts is false then. -/
+private def flagged (g : MVarId) (h : FVarId) : MetaM (Option MVarId) := do
+  let t ← g.withContext do instantiateMVars (← h.getType)
+  let some (_,x,zero) := (t.not?.getD t).eq? | return g
+  unless x.isFVar && zero.nat? == some 0 do return g
+  let facts ← g.withContext factsOf
+  let small ← g.withContext <| mkLt x (mkNatLit 2)
+  let some (d,_) := facts.find? (·.2 == small) | return g
+  let (h,g) ← if t.not?.isNone then pure (h,g)
+    else g.withContext do Core.Tactic.haveFact g `one (← mkEq x (mkNatLit 1)) (← mkAppM ``Spec.flag_one #[.fvar d,.fvar h])
+  let rules := [``Nat.one_mul,``Nat.mul_one,``Core.Tactic.xor_back,``Core.Tactic.xor_back',``Core.Tactic.xor_forth,``Core.Tactic.xor_forth',
+    ``Spec.select_small,``Spec.select_word,``Spec.select_trimmed,``Spec.select_same,``Spec.select_same']
+  let words := fun (g : MVarId) (but : Option FVarId) => g.withContext do
+    return (← factsOf).filterMap fun (h,t) =>
+      if but != some h && t.isAppOfArity ``LT.lt 4 && (t.getArg! 3).nat? == some (2^256) then some (.fvar h) else none
+  let mut g := g
+  let mut names := #[(h,x)]
+  while true do
+    let some (h,x) := names.back? | break
+    names := names.pop
+    let about := (← g.withContext factsOf).filterMap fun (h',t) => if h' != h && x.occurs t then some h' else none
+    let symm := (← g.withContext do instantiateMVars (← h.getType)).eq?.any (·.2.2 == x)
+    let some (new,g') ← observing? (substCore g h (symm := symm) (clearH := true)) | continue
+    g := g'
+    let move := fun (h : FVarId) => match new.get h with | .fvar h => h | _ => h
+    names := names.map fun (h,x) => (move h,new.apply x)
+    for h in about.map move do
+      unless (← g.getDecl).lctx.contains h do continue
+      let some (h,g') ← simpFact g h true rules (← words g (some h)) | return none
+      g := g'
+      -- the word that is selected, by its name
+      if let some (_,a,b) := (← g.withContext do instantiateMVars (← h.getType)).eq? then
+        let (a,b) := if a.isFVar then (a,b) else (b,a)
+        if a.isFVar && !a.occurs b then names := names.push (h,a)
+  simpGoal g true rules (← words g none)
 
 /-- If `a` begins with memory that the code never wrote, takes the first word of `b` from it. That word has to
 be zero. -/
@@ -1023,8 +1108,12 @@ partial def same (g : MVarId) : TacticM Unit := g.withContext do
   if b.isAppOfArity ``ite 5 then
     for g in ← g.applyConst ``Spec.eq_ite do
       let (h,g) ← g.intro1
-      unless ← dead? g do same (← flagged g h)
+      unless ← dead? g do
+        if let some g ← flagged g h then for g in ← compute g do same g
     return
+  -- the code selects with the same flag, but without a condition
+  if a.isAppOfArity ``ite 5 then if let some (_,x,zero) := (a.getArg! 1).eq? then
+    if x.isFVar && zero.nat? == some 0 && (b.find? (·.isAppOf ``ite)).isNone then return ← same (← g.applySymm)
   -- a text that has a name
   if b.isAppOfArity ``Abi.text 1 && b.appArg!.isAppOfArity ``Abi.unpack 1 then
     let v := b.appArg!.appArg!
@@ -1634,6 +1723,27 @@ private def rewriting (g : MVarId) (proofs : Array Expr) (more : List Name := []
   let hyps := (← factsOf).filterMap fun (h,_) => if proofs.contains (.fvar h) then none else some h
   return (← Lean.Meta.simpGoal g ctx (simprocs := #[← Simp.getSimprocs]) (fvarIdsToSimp := hyps)).1.map (·.2)
 
+theorem choice_le {c : Prop} [Decidable c] {a b n : Nat} (ha : a ≤ n) (hb : b ≤ n) : (if c then a else b) ≤ n := by
+  split <;> assumption
+
+/-- A bound on a length, also if the string is a choice, or a name for one. Then both texts need the bound. -/
+private partial def bounded (g : MVarId) (depth : Nat := 8) : MetaM Bool := do
+  if ← linear g then return true
+  let depth+1 := depth | return false
+  let g ← pieced g
+  g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  unless t.isAppOfArity ``LE.le 4 do return false
+  let a := t.getArg! 2
+  if a.isAppOfArity ``ite 5 then return ← (← g.applyConst ``choice_le).allM (bounded · depth)
+  for (h,t) in ← factsOf do
+    let some (_,x,v) := t.eq? | continue
+    if x == a && v.isAppOfArity ``ite 5 then
+      let m ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LE.le #[v,(← g.getType').getArg! 3])
+      g.assign (← mkAppM ``Nat.le_trans #[← mkAppM ``Nat.le_of_eq #[.fvar h],m])
+      return ← bounded m.mvarId! depth
+  return ← linear g
+
 /-- An equation between strings becomes one between their lengths and words. The words that the code computes
 from the input get the form that the string has. `none` if the goal has no such equation. -/
 private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Option MVarId)) := g.withContext do
@@ -1658,7 +1768,7 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
     for n in [1:most+1] do
       let bound := fun (e : Expr) => do
         let m ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LE.le #[mkApp2 (.const ``Piece.of []) (.const ``Piece.length []) e,mkNatLit (32*n)])
-        if let some g ← Hence.Core.Verify.simpGoal m.mvarId! false [] then unless ← linear g do return none
+        if let some g ← Hence.Core.Verify.simpGoal m.mvarId! false [] then unless ← bounded g do return none
         return some (← instantiateMVars m)
       let some x ← bound a | continue
       let some y ← bound b | continue

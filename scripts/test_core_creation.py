@@ -5,7 +5,11 @@
 If the bytes do not encode arguments of the right types, the creation has to fail. So a package whose
 constructor lacks one of its checks must not verify, although it does the right thing for every encoding
 that a compiler would write. On Anvil the packages that verify refuse the malformed creations, and accept
-those that only look unusual: surplus bytes, and a string that stands somewhere else.
+those that only look unusual: surplus bytes, and a string that stands somewhere else. A transaction creates
+each of them, and so does a foreign contract by CREATE.
+
+The child of a verified contract is checked in the same way. Its constructor is altered in its own package
+and in the code of its creator, which alone would never send malformed bytes.
 """
 from functools import partial
 import json
@@ -18,9 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "untrusted"), str(ROOT)]
 from backend.core import chain
 from backend.core.evm import selector
-from core_suite import DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
+from core_suite import DRIVER, ENOUGH, FAST, NEVER, accept, need, parallel, read_hex, reject, write_image
 
-SENDER = 0xa11ce001
+SENDER, FACTORY = 0xa11ce001, 0xa11ce002
+# Creates a contract from its input by CREATE and returns the address, or zero.
+CREATE = bytes.fromhex("365f5f37365f5ff05f5260205ff3")
+MAKER, BOX = ROOT / "tests/core/small/Maker.hence", ROOT / "tests/core/small/Box.hence"
 FEED = 0xfeed
 TEXT = b"a title"
 
@@ -45,17 +52,17 @@ def title(node, a, _):
 
 
 # For each source: how to read what the constructor stored, creations with this value, malformed ones, and
-# checks of the constructor that an altered image lacks. END is the least size of a creation code with
-# arguments, SIZE the size without them. Caption does not need the check of the least size: its only argument
-# is a string, and a string that lies inside of the bytes takes 32 of them. An image without it verifies.
+# checks of the constructor that an altered image lacks. SIZE is that of the creation code without arguments.
+# Caption does not need the check of the least size: its only argument is a string, and a string that lies
+# inside of the bytes takes 32 of them. An image without it verifies.
 CASES = {
     "examples/core/external/OpenShop.hence": (
         feed, FEED,
         {"the usual argument": words(FEED), "surplus bytes": words(FEED) + b"\xff" * 45},
         {"no argument": b"", "one byte too few": words(FEED)[:-1], "more than an address": words(2**160 + FEED)},
-        # PUSH2 END, CODESIZE, LT and PUSH1 160, SHR.
-        {"any length": lambda end, size: (b"\x61" + end + b"\x38\x10", b"\x61\0\0\x38\x10"),
-         "any word as an address": lambda end, size: (b"\x60\xa0\x1c", b"\x60\xff\x1c")}),
+        # PUSH1 160, SHR.
+        {"any length": lambda size: (ENOUGH, NEVER),
+         "any word as an address": lambda size: (b"\x60\xa0\x1c", b"\x60\xff\x1c")}),
     "tests/core/small/Caption.hence": (
         title, TEXT,
         {"the usual argument": string(32), "surplus bytes": string(32) + b"\xff" * 45, "a string somewhere else": string(101),
@@ -64,61 +71,75 @@ CASES = {
          "a string that begins behind the last byte": words(4096), "a string at 2^64": words(2**64, 7) + TEXT,
          "a string at 2^256 - 32": words(2**256 - 32, 7) + TEXT, "a string that is too long for its type": string(32, b"x" * 41)},
         # PUSH1 64, SHR. PUSH2 SIZE, CODESIZE, SUB. PUSH1 40, DUP3, GT.
-        {"a string far behind the last byte": lambda end, size: (b"\x60\x40\x1c", b"\x60\xff\x1c"),
-         "a string that ends behind the last byte": lambda end, size: (b"\x61" + size + b"\x38\x03", b"\x61\0\0\x38\x03"),
-         "a string that is too long for its type": lambda end, size: (b"\x60\x28\x82\x11", b"\x60\x29\x82\x11")}),
+        {"a string far behind the last byte": lambda size: (b"\x60\x40\x1c", b"\x60\xff\x1c"),
+         "a string that ends behind the last byte": lambda size: (b"\x61" + size + b"\x38\x03", b"\x61\0\0\x38\x03"),
+         "a string that is too long for its type": lambda size: (b"\x60\x28\x82\x11", b"\x60\x29\x82\x11")}),
     "tests/core/small/Titles.hence": (
         lambda node, a, _: node.rpc("eth_call", {"to": chain.address(a), "data": f"0x{selector('both()'):08x}"}, "latest"),
         "0x" + (words(64, 128, len(TEXT)) + TEXT.ljust(32, b"\0") + words(0)).hex(),
         {"the usual arguments": words(64, 128, len(TEXT)) + TEXT.ljust(32, b"\0") + words(0),
          "the strings in the other order": words(96, 64, 0, len(TEXT)) + TEXT},
         {"no argument": b"", "32 zeros, which would be two empty strings at 0": words(0)},
-        {"any length": lambda end, size: (b"\x61" + end + b"\x38\x10", b"\x61\0\0\x38\x10")}),
+        {"any length": lambda size: (ENOUGH, NEVER)}),
 }
 
 
-def arguments(package):
-    """How many the constructor takes. Here each of them has one word in the head."""
-    row, = (x for x in json.loads((package / "abi.json").read_text()) if x["type"] == "constructor")
-    return len(row["inputs"])
-
-
-def altered(package, folder, change, count):
+def altered(package, folder, change):
     """The same package without one check of the constructor."""
     shutil.copytree(package, folder)
     creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
     start, size = json.loads((package / "hints.json").read_text())["creation"]["runtimeOffset"], len(creation)
-    old, new = change((size + 32 * count).to_bytes(2), size.to_bytes(2))
+    old, new = change(size.to_bytes(2))
     need(creation[:start].count(old) == 1 and len(old) == len(new), f"{folder.name}: the constructor does not have this check exactly once")
     write_image(folder, creation=creation[:start].replace(old, new) + creation[start:], runtime=runtime)
 
 
 def create(node, creation, data):
-    """The address of the new contract, or None."""
+    """The new contracts, None where there is none: one by a transaction, one by the factory."""
     tx = {"from": chain.address(SENDER), "data": "0x" + (creation + data).hex(), "gas": hex(5_000_000), "gasPrice": "0x0"}
     got = node.receipt(node.rpc("eth_sendTransaction", tx))
-    return int(got["contractAddress"], 16) if int(got["status"], 16) == 1 else None
+    yield int(got["contractAddress"], 16) if int(got["status"], 16) == 1 else None
+    tx["to"] = chain.address(FACTORY)
+    child = int(node.rpc("eth_call", tx, "latest"), 16)
+    need(int(node.receipt(node.rpc("eth_sendTransaction", tx))["status"], 16) == 1, "the factory fails itself")
+    yield child or None
+
+
+def child(tmp):
+    """A contract whose child takes any number of bytes."""
+    box, maker, folder, bad = (tmp / name for name in ("box", "maker", "any-box", "any-maker"))
+    accept(DRIVER, "build", BOX, box)
+    accept(DRIVER, "build", MAKER, maker, "--callee", str(BOX), str(box))
+    altered(box, folder, lambda size: (ENOUGH, NEVER))
+    old, new = (read_hex(x / "creation.hex") for x in (box, folder))
+    shutil.copytree(maker, bad)
+    images = {name: read_hex(maker / f"{name}.hex") for name in ("creation", "runtime")}
+    need(all(code.count(old) == 1 for code in images.values()), "the creator does not contain its child exactly once")
+    write_image(bad, **{name: code.replace(old, new) for name, code in images.items()})
+    return partial(reject, DRIVER, "the child of Maker takes any length", "verify", MAKER, bad, "--callee", str(BOX), str(folder), *FAST,
+                   reasons={"callee"}, methods=["constructor"], goal="size")
 
 
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="creation-") as tmp:
-        tasks, made = [], 0
+        tasks, made = [child(Path(tmp))], 0
         for k, (name, (read, value, good, bad, checks)) in enumerate(CASES.items()):
             package = Path(tmp) / f"good{k}"
             accept(DRIVER, "build", ROOT / name, package)
             creation, hints = read_hex(package / "creation.hex"), json.loads((package / "hints.json").read_text())
             with chain.anvil() as node:
-                node.many([("anvil_setBalance", chain.address(SENDER), hex(10**20)), ("anvil_impersonateAccount", chain.address(SENDER))])
+                node.many([("anvil_setBalance", chain.address(SENDER), hex(10**20)), ("anvil_impersonateAccount", chain.address(SENDER)),
+                           ("anvil_setCode", chain.address(FACTORY), "0x" + CREATE.hex())])
                 for what, data in good.items():
-                    a = create(node, creation, data)
-                    need(a is not None and read(node, a, hints) == value, f"{name}: a creation with {what} does not store its argument")
+                    need(all(a is not None and read(node, a, hints) == value for a in create(node, creation, data)),
+                         f"{name}: a creation with {what} does not store its argument")
                 for what, data in bad.items():
-                    need(create(node, creation, data) is None, f"{name}: a creation with {what} succeeds")
-            made += len(good) + len(bad)
+                    need(list(create(node, creation, data)) == [None, None], f"{name}: a creation with {what} succeeds")
+            made += 2 * (len(good) + len(bad))
             for j, (what, change) in enumerate(checks.items()):
                 folder = Path(tmp) / f"bad{k}-{j}"
-                altered(package, folder, change, arguments(package))
+                altered(package, folder, change)
                 tasks.append(partial(reject, DRIVER, f"{Path(name).stem} takes {what}", "verify", ROOT / name, folder, *FAST,
                                      reasons={"condition"}, methods=["constructor"]))
         parallel(tasks, 2)

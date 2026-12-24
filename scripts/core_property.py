@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Prove the properties of a protocol from its specification alone.
 
-Usage: scripts/core_property.py [--json] [--package PACKAGE] FILE.hence
+Usage: scripts/core_property.py [--json] [--package PACKAGE [--clock N]] FILE.hence
 
 The file imports a contract and states properties of it. No bytecode takes
 part. With --package the package of that contract, made by scripts/core.py, is
 verified too, and one theorem says that the properties hold for its bytecode.
+A package that was built with --clock needs the same option here.
 The tactics are interpreted. --tactics compiled uses the library of
 scripts/core_native.py, which is faster and adds the C compiler to what you trust.
 The exit code is 0 if everything is proved, 3 if the file or the package is
@@ -21,10 +22,15 @@ import core
 
 ENGINE = "Hence.Core.Spec.Prove"
 CARRY = "Hence.Core.Spec.Carry"
+ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package "
+         "with --package. Without it nobody has checked that such a contract can exist: if the conditions of a constructor contradict each "
+         "other, every claim is proved. The proof also leaves out each call that would break an invariant. The specification gives it no "
+         "result, and scripts/core.py builds no contract with such a call.")
+TIMED = "The claims hold as long as every block time is below 2^{0} seconds. Nothing is said about the contract after that."
 
 
 def read(path):
-    """The joined source and a function that finds a line of it in its file."""
+    """The joined source, a function that finds a line of it in its file, and by the line how a claim is read."""
     out, err, code = core.lean("--run", core.ROOT / "scripts/core_spec.lean", "--properties", path)
     if code:
         raise core.Rejected("source", err.strip() or out.strip())
@@ -36,19 +42,22 @@ def read(path):
                 return name, line
             line -= count
         return found["files"][-1][0], line
-    return found["source"], place
+    *imported, (main, _) = found["files"]
+    before = sum(count for _, count in imported)
+    return found["source"], place, {before + r["line"]: r["reading"].split(": ", 1)[1] for r in found["readings"]
+                                    if r["file"] == Path(main).name and r["reading"].startswith("property ")}
 
 
-def prove(path, package=None, limit=None):
+def prove(path, package=None, limit=core.BLOCK, clock=None):
     """One report for each property."""
-    source, place = read(path)
+    source, place, readings = read(path)
     text = f"def claimed : String := {core.quote(source)}\ncore_properties proved := claimed\n"
     if package is None:
         text = f"import {ENGINE}\n{text}"
     else:
         creation, runtime, hints = core.read(package)
         # Everything stands in one file, the certificate first.
-        about = core.certificate(core.Part("", (package / "source.hence").read_text(), creation, runtime, hints), [], limit, False)
+        about = core.certificate(core.Part("", (package / "source.hence").read_text(), creation, runtime, hints), [], limit, False, clock)
         text = f"import {CARRY}\n{about}\n{text}core_carried carried : Certificate.verified proved\n"
     with TemporaryDirectory(prefix="hence-property-") as tmp:
         file = Path(tmp) / "Properties.lean"
@@ -78,12 +87,16 @@ def prove(path, package=None, limit=None):
     if not reports or done == open_ or (code == 0) != (done and carried == (package is not None)):
         raise RuntimeError("the proof failed for no stated reason\n" + "\n".join(failures or [out, err]))
     if carried:
-        if (verified["creation"], verified["runtime"]) != (creation.hex(), runtime.hex()):
+        if [verified[x] for x in ("creation", "runtime", "blockGasLimit", "clock")] != [creation.hex(), runtime.hex(), limit, clock]:
             raise RuntimeError("the theorem is about a different package")
         for r in reports:
-            r["package"] = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime)}
+            r["package"] = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime), "blockGasLimit": limit, "clock": clock}
+    for r in reports:
+        r["limits"] = ALONE if package is None else TIMED.format(clock) if clock else None
+    lines = [c["line"] for r in reports for c in r["claims"]]
     for r in reports:
         for c in r["claims"]:
+            c["reading"] = readings.get(c["line"]) if lines.count(c["line"]) == 1 else None
             c["file"], c["line"] = place(c["line"])
         for o in r["open"]:
             o["claim"], (o["file"], o["line"]) = place(o["claim"])[1], place(o["line"])
@@ -98,6 +111,8 @@ def show(report):
     yield f"{report['name']} of {report['contract']}: {report['status']}"
     for c in report["claims"]:
         yield f"  {c['text']}"
+        if c["reading"]:
+            yield f"    with all parentheses: {c['reading']}"
         if report["status"] != "proved" and all(o["claim"] != c["line"] for o in report["open"]):
             yield "    is not proved, because another claim is open"
         for o in report["open"]:
@@ -126,21 +141,27 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--package", type=Path, help="state the properties for this package of the contract")
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
+    parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="interpreted", help="default: %(default)s")
     args = parser.parse_args()
+    if args.clock is not None and (args.clock < 32 or not args.package):
+        parser.error("--clock is a number of bits from 32 on and belongs to a --package")
     engine = CARRY if args.package else ENGINE
     core.core_solvers.find()
     core.built("core_property", engine)
     core.tactics(args.tactics, "core_property")
     try:
-        reports = prove(args.source, args.package, args.block_gas_limit)
+        reports = prove(args.source, args.package, args.block_gas_limit, args.clock)
     except core.Rejected as exc:
-        print("\n".join([str(exc)] + [o["goal"] for o in exc.open if o.get("goal") and o["goal"] != str(exc)]), file=sys.stderr)
+        print("\n".join(x for x in dict.fromkeys([str(exc)] + [o.get("goal") for o in exc.open]) if x), file=sys.stderr)
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"core_property: {exc}", file=sys.stderr)
         return 1
-    print(json.dumps(reports, ensure_ascii=False, indent=1) if args.json else "\n".join(x for r in reports for x in show(r)))
+    if args.json:
+        print(json.dumps(reports, ensure_ascii=False, indent=1))
+    else:
+        print("\n".join([x for r in reports for x in show(r)] + [""] * bool(reports[0]["limits"]) + [reports[0]["limits"] or ""]).rstrip())
     return 0 if all(r["status"] == "proved" for r in reports) else 3
 
 
