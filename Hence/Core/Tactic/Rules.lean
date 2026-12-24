@@ -177,6 +177,11 @@ theorem carry_bit {m x : Nat} (pos : 0 < m) (h : x < 2*m) : flag (m ≤ x) = x/m
     have e : x = x-m+m := by omega
     rw [e,Nat.add_div_right _ pos,this]
   · rw [Nat.div_eq_of_lt (by omega)]
+/-- The same test against the greatest word. -/
+theorem carry_bit' {m x k : Nat} (e : Nat.beq (k+1) m = true) (h : x < 2*m) : flag (k < x) = x/m := by
+  have e := Nat.eq_of_beq_eq_true e
+  subst e
+  exact carry_bit (Nat.succ_pos k) h
 theorem carry_left {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < a) = (a+b)/m := by
   rw [← carry_bit (by omega) (by omega)]
   unfold flag; simp only [test_add ha hb]

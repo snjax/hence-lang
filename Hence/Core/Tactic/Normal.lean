@@ -716,6 +716,13 @@ def step (e : Expr) : M (Option Simp.Result) := do
           if let some lt ← under x (L (2*K)) then
             return ← done (mkNatDiv x k) (← mkExpectedTypeHint
               (← mkAppM ``carry_bit #[C ``lit_lt #[L 0,k,yes],lt]) (mkNatEq e (mkNatDiv x k)))
+    if let some (k,x) := rel? p ``LT.lt then
+      if (lit? k).any (· + 1 = EVM.modulus) then
+        let m := L EVM.modulus
+        if let some lt ← under x (L (2*EVM.modulus)) then
+          let next ← mkExpectedTypeHint yes (← mkEq (mkApp2 (mkConst ``Nat.beq) (mkNatAdd k (L 1)) m) (mkConst ``Bool.true))
+          return ← done (mkNatDiv x m) (← mkExpectedTypeHint
+            (← mkAppM ``carry_bit' #[next,lt]) (mkNatEq e (mkNatDiv x m)))
     if let some (u,v) := rel? p ``LT.lt then return ← carryOf e u v
     return none
   if let some (x,m) := bin? e ``HMod.hMod then
