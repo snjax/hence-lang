@@ -680,7 +680,9 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
     let {defs,named,names,..} ← get
     -- a choice that got its name after this fact, except in the fact that gives the name
     let names := names && (eq? p).all fun (_,t) => !named.contains t
-    unless (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e || names && named.contains e) p).isEmpty do
+    -- a later fact can have decided the condition of an implication, and then the other half holds
+    unless !p.isArrow &&
+        (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e || names && named.contains e) p).isEmpty do
       let r ← g.withContext <| Verify.stageOf (return m!"settle {← Verify.brief p}") <| withoutFact f <| normalize p
       if r.expr != p then
         changed := true
