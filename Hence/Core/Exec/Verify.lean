@@ -490,6 +490,11 @@ private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :
 private def chosenBy (filter name : String) : Bool :=
   (filter.splitOn "|").any fun part => (name.splitOn part).length > 1
 
+/-- Whether an earlier version has the same path, and nothing else is to be said about it: it does nothing `bad` and keeps to
+the `claim`. -/
+private def repeated (before : List Exec.Leaf) (bad : Exec.Leaf → Option String) (claim : Nat) (l : Exec.Leaf) : Bool :=
+  before.contains l && (bad l).isNone && max l.state.need l.state.cost ≤ claim
+
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 names of the proofs. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
@@ -773,11 +778,12 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         let head := match w with
           | .receive _ => ``Exec.Way.receive
           | _ => ``Exec.Way.method
-        -- a method without a chosen path needs no normal form
+        -- a method without a chosen path needs no normal form, nor does one that an earlier version has as well
         let filter := hence.core.only.get (← getOptions)
-        unless filter.isEmpty do
+        unless filter.isEmpty && before.isEmpty do
           if let some (.ok leaves) := walked[i]? then
-            unless leaves.zipIdx.any fun (l,j) => chosenBy filter (pathName i j title l) do
+            unless leaves.zipIdx.any fun (l,j) => (filter.isEmpty || chosenBy filter (pathName i j title l)) &&
+                !repeated (before.getD i []) (bad (w.doors s.P)) (w.claim s.P) l do
               s.debts.modify (·.push {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"})
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
