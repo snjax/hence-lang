@@ -12,7 +12,7 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * a contract that is upgraded to a second version,
 * a share ledger with properties that are proved from its source.
 
-The market of Uniswap V1 with all its methods and the factory that creates it verify too. Their complete test is not finished. Of 3pool, the LP token verifies and the pool does not yet.
+The market of Uniswap V1 with all its methods and the factory that creates it verify too. Their complete test is not finished, and that of 3pool as a whole is not either. The LP token of 3pool verifies.
 
 ## How general the engine is
 

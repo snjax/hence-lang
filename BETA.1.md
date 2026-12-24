@@ -16,7 +16,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 [The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
 
-Eight of the eleven [milestones](BETA.md#milestones) of the beta pass. The market of Uniswap V1, 3pool as a whole and the gas comparison of these two are open.
+Eight of the eleven [milestones](BETA.md#milestones) of the beta pass. Three are open: the complete test of the market of Uniswap V1, that of 3pool, which is Curve's pool of three stablecoins, and the gas comparison of both.
 
 These contracts pass together with all their faulty variants, at least 20 for each. A faulty variant is a copy whose bytecode or source was changed so that it is wrong, and every one has to be rejected:
 
@@ -25,7 +25,7 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 | [Limits](examples/auto/Limits.hence), [Token](examples/fixed/Token.hence) | Allowances for any number of spenders |
 | [PriceFeed](examples/core/external/PriceFeed.hence) and three shops | A called contract that is known [by its interface](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) or [by its certificate](examples/core/external/BoundShop.hence) |
 | [Pot](examples/core/Pot.hence) | Shared mathematics in the contract or in a library, with the same theorem |
-| [Exchange](examples/core/Exchange.hence) | One exchange of 3pool, Curve's pool of three stablecoins, with two verified tokens. The curve is an equation in the source |
+| [Exchange](examples/core/Exchange.hence) | One exchange of 3pool with two verified tokens. The curve is an equation in the source |
 | [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
 | [Lender](examples/core/Lender.hence) and [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call, and only those |
 | [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
@@ -66,10 +66,10 @@ There was no independent audit.
 ## Limits
 
 * **Promises about the ether of a contract.** An `invariant` or a `property` cannot mention `self.balance`. So a contract that holds ether for others, such as a wrapped token, an escrow, an auction or a splitter, cannot promise that its ether covers what it owes. You can still state the total that it owes, such as `invariant sum(Holder.balance) = supply`, and the certificate proves that every call changes this total and sends ether as the source says. Check the last step yourself: every payment out has to lower the total by at least the same amount, and nothing but a payment in may raise it.
-* **What the language cannot say.** There is no hash function and no check of signatures, so a contract has to ask another one for them. A `permit` for a token cannot be written. A view returns values or single fields, not a whole record by its name. A list has a fixed length, such as `address[3]`. So callers cannot choose the length of a batch: it has a fixed number of lines, and unused ones are zero ([example](tests/core/unseen/third/BatchPayments.hence)). No method takes or passes on data of any length, such as the `bytes` of a multisignature wallet. If a call to another contract reverts, the reason that it gave is lost, and your contract [reverts without data](docs/core-language.md#the-data-of-a-revert).
+* **What the language cannot say.** There is no hash function and no check of signatures, so a contract has to ask another one for them. A `permit` for a token cannot be written. A view returns values or single fields, not a whole record by its name. A list has a fixed length, such as `address[3]`. So callers cannot choose the length of a batch: it has a fixed number of lines, and unused ones are zero ([example](tests/core/unseen/third/BatchPayments.hence)). A token with many ids verifies, also if it sends a fixed number of them in one call ([example](tests/core/small/Items.hence)). But `safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)` of ERC-1155 cannot be written, since its lists and its data have any length. No method takes or passes on data of any length, such as the `bytes` of a multisignature wallet. If a call to another contract reverts, the reason that it gave is lost, and your contract [reverts without data](docs/core-language.md#the-data-of-a-revert).
 * **What a claim cannot say.** An `invariant` or a `property` speaks only about the fields of the contract. It cannot mention the balance of a token, the answer of a price source or the result of one call. `nondecreasing(...) except (settle)` leaves out every call of `settle`, not only some of them.
-* **Large protocols.** 3pool as a whole does not verify yet. Its LP token and one exchange of three coins do.
-* **Extra reasons to revert.** The report marks a reason as `undecided` if no proof excludes it. For a `require` that a call can fail this is what you expect. This does not show that each of them can really occur. Reasons about the curve of a pool can stay undecided although they may be impossible. A reason that needs a stored moment to be later than the block is marked as `backwards` and is not printed, if the engine proves that no call gives the field a value later than its own block time. Such a reason can only occur if block times run backwards, for example on a test chain whose clock you set back. The engine has no such proof for the state after a call with `during` and for a version with `upgrade from`. In 3pool the report still lists eight reasons that we believe impossible. They concern the fee and the payment when somebody withdraws in one coin. The list never leaves out a reason that can occur while block times do not decrease.
+* **Large protocols.** 3pool as a whole has not passed its complete test yet. Its LP token verifies, and one exchange of three coins has passed.
+* **Extra reasons to revert.** The report leaves out a reason to revert only if a proof shows that it is impossible. So a reason in the list may be impossible, too. For a `require` that a call can fail, being listed is what you expect. Reasons about the curve of a pool can stay although they may be impossible. In 3pool we believe this of eight. They concern the fee and the payment when somebody withdraws in one coin. One kind of reason needs a stored time that is later than the block. If the engine proves that no call gives this field a value later than its own block time, the report does not print the reason and only counts it: "Not shown: 1 reason that needs a block time before that of an earlier call". Such a reason can only occur if block times run backwards, for example on a test chain whose clock you set back. The engine has no such proof for the state after a call with `during` and for a version with `upgrade from`. With `--json` every reason without a proof has `"undecided": true`, and those that are only counted also have `"backwards": true`. The list never leaves out a reason that can occur while block times do not decrease.
 * **Which reason a report names.** The size of the arguments and of the ether of a call is checked before the debits of the method. So the report can list that an amount does not fit such a call, although the debit would refuse the same transaction. A result of a method comes after the debits. If it does not fit, the report names the line of the statement before the `return`.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
@@ -79,8 +79,14 @@ There was no independent audit.
   * Each payment or branch that a call can leave out doubles the cases, and about doubles the time for the proof. With four such payments the build took 28 seconds on 8 threads, with five 61.
   * Paying into the accounts of eight people makes 4,140 cases, since any of them may be one person. In a contract that credits several accounts in one call and logs each amount that is not zero, four people verify in under three minutes and five are refused. Without the condition around the log, five verify as well. Such a contract also logs amounts of zero. Eight payments in one call verify if none of them stands under a condition.
   * Handle fewer people in one call, or let each of them claim.
+* **Formulas that are not proved yet.** Hence refuses some shapes, or gives no answer in minutes, although they are correct:
+  * three factors divided by two, such as `amount * price * unitB / (priceB * unitA)` ([example](tests/core/formulas/ThreeByTwo.hence)),
+  * a quotient that can exceed one word, from which something is subtracted before the next product. A running sum of rewards for each token has this shape ([example](tests/core/formulas/RewardPerToken.hence)),
+  * a product of two products, `(a * b) * (a * c)`. Without the parentheses it verifies ([example](tests/core/formulas/ProductOfProducts.hence)),
+  * three terms of a series for compound interest ([example](tests/core/formulas/CompoundSeries.hence)).
+
+  The [same folder](tests/core/formulas) has the usual formulas for fees, shares, interest, vesting and auctions that do verify.
 * **Time for a proof.** The limit for a path counts the work of Lean but hardly that of the solvers, and one question to a solver may take up to a minute of processor time. So a path with many hard questions can run far longer than its limit suggests. The build names it once a minute.
-* **Entries under swapped keys.** A method that changes both `pair(a, b)` and `pair(b, a)` does not verify yet if `a` and `b` can be equal ([example](tests/core/small/Swapped.hence)). With `require a != b` it does.
 * **Equations in both directions.** If a method knows the same equation between state variables in both directions, for example from `invariant x + y == z` and `require z == x + y`, Hence rejects the contract although it is correct. The open condition says "the search ran out of its budget" with "maximum recursion depth has been reached". Write the second equation in the same direction as the first, here `require x + y == z`, and the contract verifies.
 * **Roots after an open call.** After a call that leaves methods open with `during`, a method cannot search for a root with a loop or ask a library ([example](tests/core/small/RootAfter.hence)). Compute such a value before the call.
 * **Constructors that search.** A constructor cannot search for a root yet, except for that of a constant. So one that needs the root of its argument is refused ([example](tests/core/small/RootOfArgument.hence)). Take the root as an argument as well and require that it is the right one: `require r^2 <= a && a < (r + 1)^2`. Methods can search.
@@ -111,7 +117,7 @@ Hence does not win everywhere, and with large contracts it loses clearly. The ta
 | 3pool, deployment | open | open | open | open | open |
 | 3pool, calls | open | open | open | open | open |
 
-The token and Allocation were measured at `7c5e8acde`, each verified first. An open row waits for its verified package.
+The token and Allocation were measured at `7c5e8acde`, each verified first. An open row has not been measured on the final package yet.
 
 <!-- /gas-table -->
 
@@ -139,7 +145,7 @@ hence prove examples/core/properties/ShareLedger.hence
 
 The first build compiles the engine, which takes several minutes. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
 
-To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers.
+To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers. The proof of 3pool as a whole is one process and needs a machine with many threads. We have not measured how long it takes on four processors, the size of a machine of GitHub.
 
 ## Where the numbers come from
 

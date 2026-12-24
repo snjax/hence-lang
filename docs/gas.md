@@ -18,7 +18,7 @@ Hence does not always win. This page shows what verified packages cost next to t
 | 3pool, deployment | open | open | open | open | open |
 | 3pool, calls | open | open | open | open | open |
 
-The token and Allocation were measured at `7c5e8acde`, each verified first. An open row waits for its verified package.
+The token and Allocation were measured at `7c5e8acde`, each verified first. An open row has not been measured on the final package yet.
 
 <!-- /gas-table -->
 
