@@ -775,6 +775,32 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
+/-! What the search for sample values has found is kept. -/
+
+open Lean Meta Elab Command in
+/-- An assumption that no known values satisfy is searched for once: the next fact with it uses the answer. -/
+elab "check_assumed" : command => liftTermElabM do
+  let nat := mkConst ``Nat
+  withLocalDeclD `x nat fun x => withLocalDeclD `y nat fun y => withLocalDeclD `c nat fun c => do
+  let cube := fun a => mkNatMul (mkNatMul a a) a
+  let fact := mkNatLE (cube x) (cube y)
+  let less ← mkLt y x
+  let part ← mkAppM ``HSub.hSub #[mkNatAdd y (mkNatLit 7),← mkAppM ``ite #[less,mkNatLit 1,mkNatLit 0]]
+  let term := fun (k : Expr) => do mkAppM ``HMod.hMod #[mkNatMul k (← mkAppM ``ite #[less,part,c]),mkNatLit (2^256)]
+  let run : M Unit := do
+    sampled #[fact] (← Refute.setup #[fact] (mkConst ``False))
+    if (← get).models.isEmpty then throwError "no values for the fact"
+    discard <| normalize (← term (mkNatLit 3))
+    let first := (← get).assumed
+    unless first.toList.any (·.2.isEmpty) do throwError "the futile search is forgotten"
+    -- an answer that no search gives shows that none has run
+    let known := (← get).models
+    modify fun s => {s with assumed := s.assumed.insert (mkAnd fact s.under) #[]}
+    restrict fact
+    unless known.size > 0 && (← get).models.isEmpty do throwError "the search runs again"
+  run.run' {}
+check_assumed
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in

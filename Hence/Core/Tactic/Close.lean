@@ -270,8 +270,10 @@ private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) :
         normalizeWith ref q
       finally
         -- What is open under the assumption is open without it.
-        let inner := (← ref.get).asked
-        ref.set {s with asked := inner.fold (fun m q r => if r.isNone then m.insert q none else m) s.asked}
+        let inner ← ref.get
+        ref.set {s with
+          asked := inner.asked.fold (fun m q r => if r.isNone then m.insert q none else m) s.asked
+          assumed := inner.assumed}
     if r.expr == q then return none
     return some (r.expr,← mkLambdaFVars #[h] (← r.getProof))
 end

@@ -39,6 +39,11 @@ structure State where
   models : Array Refute.Env := #[]
   /-- The last choices that were known before an assumption that none of them satisfies. -/
   before : Array Refute.Env := #[]
+  /-- The assumptions in force, as one proposition. -/
+  under : Expr := mkConst ``True
+  /-- The values that a search under some assumptions has found, or none. Many facts of a path make the same
+  assumption, such as the borrow of a long difference, and one search for it is enough. -/
+  assumed : ExprMap (Array Refute.Env) := {}
   /-- Tests of facts that are not learned yet, when no values are known that satisfy all facts. -/
   coming : Array (Expr × Array (Refute.Code Bool)) := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
@@ -1013,10 +1018,19 @@ def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   | none => modify fun s => {s with problem := none, models := #[]}
   | some c =>
     let p := p.add c
-    let left := p.keep c s.models
-    let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
+    let under := mkAnd e s.under
+    let search := fun (_ : Unit) =>
+      let left := p.keep c s.models
+      if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
+    let left := match s.assumed[under]? with
+      | some old =>
+        -- more facts may hold by now
+        let left := old.filterMap (Refute.valid p)
+        if left.isEmpty && !old.isEmpty then search () else left
+      | none => search ()
     let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
-    modify fun s => {s with problem := some p, models := left, before}
+    let assumed := if s.models.isEmpty then s.assumed else s.assumed.insert under left
+    modify fun s => {s with problem := some p, models := left, before, under, assumed}
 
 /-- No choice of values satisfies the assumptions, but the condition was false before the last of
 them. It holds now only if that one says so, and a long search for another reason is wasted. -/
