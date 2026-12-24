@@ -42,13 +42,15 @@ The last line of stdout is a JSON object. A verified package reports
                "dropped": [FIELD, ...],
                "trust": TEXT, "example": as below, with "creator": N and "sender": A} or null,
    "constructor": ENTRY, "creations": TEXT,
-   "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N},
+   "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N, "asks": ASKED or null},
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
-   "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
+   "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,
+                  "runtimeSha256": H, "calls": N, "methods": [{"signature": S, "gas": N, "bounds": [TEXT, ...]}, ...],
+                  "bounds": TEXT, "depth": TEXT}, ...],
    "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
    "premises": [{"assumption": NAME, "method": S, "condition": TEXT, "line": N}, ...],
    "readings": [{"file": NAME, "line": N, "reading": TEXT}, ...],
@@ -87,13 +89,15 @@ that this code is not limited to instructions which the model of the EVM knows.
 verification. Without it the theorem can be empty: if no creation succeeds, no history
 contains the contract. So the reason "example" rejects a package for which none is found.
 "creations" says which creations the theorem covers.
+"asks" is there if the contract has a library. ASKED is a call after the creation in which the library
+answers, {"signature": S, "arguments": [N, ...]}.
 
 CALL is one successful call of the method, run in the same way. It is {"arguments": [N, ...],
 "value": N, "time": N, "sender": N, "others": OTHERS, "inside": BOOL, "creation": like "example",
 or null if it is the one of the report, "after": [CALL with "method", ...]}. "after" are the calls
-before it. OTHERS is what every contract does that is called, {"answer": N, "at": [A, ...], "callsBack":
-{"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "at" has
-their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
+before it. OTHERS is what every contract does that is called, {"answer": N, "replies": [{"method": S, "answer": N}, ...], "at": [A, ...], "callsBack":
+{"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "replies"
+are the methods that answer with another word than "answer". "at" has their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
 too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
 call, the example is null. This is no error: the method may be hard to call, or it always fails.
 
@@ -103,9 +107,11 @@ code. It asks for this of each account by itself: an account with another contra
 at that address loses its own guarantee, and the others keep theirs. "deployment"
 says what the reader has to check for this when deploying. Its "condition" is a
 sentence, one for each CONTRACT and the CALLEE that it relies on. The list is empty
-without certified callees and upgrades. "libraries" names the library, which is a
-part of the contract: its gas counts in the bounds, and asking it does not count as
-a call. "premises" lists the stated behavior of contracts that nobody verified, as
+without certified callees, libraries and upgrades. "libraries" lists the shared mathematics
+in contracts of its own. It is a part of "contract": its gas counts in the bounds, and asking
+it does not count as a call. The theorem covers chains where its address holds exactly these
+bytes or no code, and "deployment" says what this needs. The library was proved only for
+arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
 "assumptions" of the exported specification shows it. "line" is the line of the
 package's source that declares the assumption, and may be missing. A callee known
 only by its interface adds no premise. "readings" lists the conditions of the source that are read with more
@@ -358,15 +364,18 @@ def confirm(driver, said, source, package, *options, what="reports"):
     return report
 
 
-def reject(driver, name, *args, reasons=FOUND, methods=None, goal="", step=None):
+def reject(driver, name, *args, reasons=FOUND, methods=None, goal="", step=None, contract=None):
     """Require a rejection. With METHODS, require an open condition in one of them, and GOAL in its
-    text. With STEP, a rejection of an unsupported step must name this one."""
+    text. With CONTRACT, these are methods of another contract, and all that is open has to be there.
+    With STEP, a rejection of an unsupported step must name this one."""
     data = invoke(driver, *args)
     need(data["status"] == "rejected", f"negative control '{name}' was accepted")
     need(data["reason"] in reasons, f"'{name}' was rejected for {data['reason']} before its fault was checked")
     if methods is not None:
         shown = {row["method"] for row in data["open"] if row["goal"] and goal in row["goal"]}
         need(shown & set(methods), f"'{name}' was rejected without an open condition in the altered code")
+    where = {row.get("contract") for row in data["open"]}
+    need(contract is None or where == {contract}, f"'{name}' was rejected for a fault in {where}, not in {contract}")
     if step is not None and data["reason"] == "unsupported":
         need(any(step in (row["goal"] or "") for row in data["open"]),
              f"'{name}' was rejected for another unsupported step than {step}")
@@ -569,6 +578,12 @@ def write_image(package, **images):
     for name, code in images.items():
         write_hex(package / f"{name}.hex", code)
         hints[name] |= {"size": len(code), "sha256": sha256(code).hexdigest()}
+    if "runtime" in images:
+        # A loop that the new code does not have would be named before the fault of the code.
+        code = images["runtime"]
+        hints["cuts"] = [c for c in hints.get("cuts", []) if code[c["pc"]] == JUMPDEST]
+        left = {c.get("id") for c in hints["cuts"]}
+        hints["loops"] = [x for x in hints.get("loops", []) if x["cut"] in left]
     (package / "hints.json").write_text(json.dumps(hints))
 
 
@@ -635,7 +650,16 @@ def check_package(report, package, source, limit, premises=(), others=()):
     # The address comes from the build option. The hints repeat it for the checker.
     places = [dict(address=json.loads((package / "hints.json").read_text())["placement"]["address"], **image_digests(folder))
               ] if folder.exists() else []
-    need(report.get("libraries", []) == places, f"report binds the libraries {report.get('libraries')}, expected {places}")
+    libraries = report.get("libraries", [])
+    need([{k: row.get(k) for k in ("address", "creationSha256", "runtimeSha256")} for row in libraries] == places,
+         f"report binds the libraries {libraries}, expected {places}")
+    for row in libraries:
+        need(row["sourceSha256"] == sha256((folder / "source.hence").read_bytes()).hexdigest(), "report names another source of the library")
+        need(row["calls"] and row["methods"] and all(m["gas"] and m["bounds"] for m in row["methods"]) and row["bounds"] and row["depth"],
+             "report does not say how far the library was proved")
+        need(any(x["callee"] == row["name"] and x["condition"] for x in report.get("deployment", [])),
+             "report does not say what it needs of the account of the library")
+        need(report["example"].get("asks"), "no call is known to succeed in which the library answers")
     need(set(report["axioms"]) <= AXIOMS, f"unexpected axioms: {report['axioms']}")
     need(isinstance(report["native"], list) and isinstance(report["solvers"], list), "incomplete trust report")
     need(report["storage"]["queries"] and report["storage"]["bound"], "report states no storage bound")
@@ -709,7 +733,8 @@ def prove(source, premises=(), package=None, limit=None, options=()):
     except (KeyError, TypeError, ValueError) as exc:
         raise Failure(f"no valid report about {source.name}") from exc
     need(rows and bool(open_) == bool(run.returncode), f"the report about {source.name} contradicts its exit code")
-    need(not package or open_ or all(row.get("package") == image_digests(package) for row in rows),
+    clock = int(options[options.index("--clock") + 1]) if "--clock" in options else None
+    need(not package or open_ or all(row.get("package") == {**image_digests(package), "blockGasLimit": limit, "clock": clock} for row in rows),
          f"{source.name} is not proved for the bytes of the package")
     need(all(a in premises for a in assumed), f"{source.name} is proved under other premises: {assumed}")
     return not open_
@@ -952,18 +977,23 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                         copy, runtime=new, creation=read_hex(copy / "creation.hex").replace(code, new)),
                         reasons=BEHAVIOR, methods=anywhere)[1]()
 
-            def shared(change):
-                return lambda copy: write_library(copy, change(read_hex(copy / "library/runtime.hex")))
+            def shared(word, change):
+                """Another library. The open condition has to be in its code, and the rejection names it."""
+                def check():
+                    made()
+                    own = json.loads((folder / "library/hints.json").read_text())
+                    bad(word, lambda copy: write_library(copy, change(read_hex(copy / "library/runtime.hex"))),
+                        reasons={"callee"}, methods=[r["signature"] for r in own["methods"]], contract=own["name"])[1]()
+                return word, check
 
             item = next(e for e in case["edits"] if e["expect"] == "stale")
             builds.append(made)
             controls.extend([(f"the package, {name}", honest), bad(f"{item['name']}, {name}", stale, reasons=BEHAVIOR, methods=anywhere)])
             if "library" in row:
                 for word, body in ("stops", STOP), ("reverts", REVERT), ("is invalid", INVALID):
-                    controls.append(bad(f"library {word}", shared(partial(whole, body=body)), reasons=BEHAVIOR, methods=anywhere))
+                    controls.append(shared(f"library {word}", partial(whole, body=body)))
                 controls.extend([
-                    bad("library subtracts instead of adding", shared(lambda code: swap(code, "ADD", "SUB")), reasons=BEHAVIOR,
-                        methods=anywhere),
+                    shared("library subtracts instead of adding", lambda code: swap(code, "ADD", "SUB")),
                     bad("library at another address", elsewhere),
                     bad("library is missing", lambda copy: shutil.rmtree(copy / "library"), reasons=FOUND | {"callee"}),
                     ("failed library calls are ignored", ignored)])

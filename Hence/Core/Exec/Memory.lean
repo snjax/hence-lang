@@ -269,6 +269,12 @@ def Mem.toWord : Mem → Option W
 section Words
 omit H
 
+theorem write_append (m n x : Nat) : write (m+n) x = write m (x/256^n) ++ write n x := by
+  induction m with
+  | zero => simp [write]
+  | succ m ih =>
+    rw [Nat.succ_add,write,write,ih,List.cons_append,Nat.div_div_eq_div_mul,← Nat.pow_add,Nat.add_comm n m]
+
 theorem read_append (n : Nat) (bs zs : Bytes) (h : n ≤ bs.length) :
     read n (bs ++ zs) = read n bs := by
   induction n generalizing bs with

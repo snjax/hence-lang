@@ -28,6 +28,7 @@ def Move.Sound (ρ : Val) (p : Process) : Move → Prop
   -- see `Exec.Call` and `Exec.Make`
   | .call .. => True
   | .make .. => True
+  | .aid .. => True
   | .stuck _ => True
 
 variable {ρ : Val} {s : Sym} {p : Process} {c : Code}
@@ -631,6 +632,7 @@ theorem call_trivial (o : Outside) (static : Bool) (g a v i n out m : W) (r : Li
   repeat' first
     | trivial
     | split
+    | (unfold symAid; dsimp only)
 
 theorem make_trivial (o : Outside) (v i n : W) (r : List W) : (symMake c o s v i n r).Sound ρ p := by
   unfold symMake

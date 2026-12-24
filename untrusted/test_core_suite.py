@@ -63,7 +63,7 @@ def finish(code, **data):
     print(json.dumps(data))
     raise SystemExit(code)
 
-def reject(reason, method=None):
+def reject(reason, method=None, **more):
     global blind
     if ACCEPT is not None and not blind:
         count = int(STORE.read_text()) + 1 if STORE.exists() else 1
@@ -78,7 +78,7 @@ def reject(reason, method=None):
     if FAULT == "wrong-method" and method in NAMES:
         method = NAMES[NAMES.index(method) - 1]
     finish(3, status="rejected", reason=reason,
-           open=[] if FAULT == "silent" else [dict(method=method, goal="implied by the source", line=1)])
+           open=[] if FAULT == "silent" else [dict(method=method, goal="implied by the source", line=1, **more)])
 
 def read(package):
     return [bytes.fromhex((package / f).read_text().strip()[2:]) for f in ("creation.hex", "runtime.hex")]
@@ -127,7 +127,10 @@ if args.action == "build":
         (package / "library").mkdir()
         for k in ("creation", "runtime"):
             (package / f"library/{{k}}.hex").write_text("0x" + LIBRARY.hex())
-        (package / "library/hints.json").write_text(json.dumps({{k: dict(size=len(LIBRARY), sha256=digest(LIBRARY)) for k in ("creation", "runtime")}}))
+        (package / "library/source.hence").write_text("contract Shared")
+        (package / "library/hints.json").write_text(json.dumps(dict(
+            name="Shared", methods=[dict(signature="solve(uint256)")],
+            **{{k: dict(size=len(LIBRARY), sha256=digest(LIBRARY)) for k in ("creation", "runtime")}})))
     (package / "source.hence").write_text(source)
     (package / "creation.hex").write_text("0x" + creation.hex())
     (package / "runtime.hex").write_text("0x" + runtime.hex())
@@ -167,7 +170,8 @@ else:
                 hints["placement"][k]["sha256"] if k in hints["placement"] else digest(LIBRARY) for k in ("creation", "runtime")]:
             raise SystemExit("the suite left stale hints for the library")
         elif "runtime" in hints["placement"]:
-            reject("condition")
+            # an open condition of the library, or of the contract that asks it
+            reject("callee", "solve(uint256)", contract="Sample" if FAULT == "blames-caller" else "Shared")
     for row in hints.get("methods", ()):
         if row["gas"]["max"] < GAS:
             reject("gas", row["signature"])
@@ -189,15 +193,21 @@ if FAULT == "premise":
     premises.append(dict(assumption="Separate", method="", condition="separate keys"))
 if FAULT == "hidden-premise":
     premises = premises[1:]
-libraries = [dict(address=f"{{place:#042x}}", creationSha256=digest(LIBRARY), runtimeSha256=digest(LIBRARY))] if place is not None else []
+libraries = [dict(contract="Sample", name="Shared", address=f"{{place:#042x}}", sourceSha256=digest(b"contract Shared"),
+                  creationSha256=digest(LIBRARY), runtimeSha256=digest(LIBRARY), calls=1, bounds="" if FAULT == "unlimited-library" else "stated",
+                  depth="stated", methods=[dict(signature="solve(uint256)", gas=9, bounds=["a < 2^200"])])] if place is not None else []
+deployment = [dict(contract="Sample", callee="Shared", condition="stated") for _ in libraries]
 if FAULT == "unbound-library":
     libraries = []
+if FAULT == "unexplained-library":
+    deployment = []
 if FAULT == "unbound":
     bound = bound[1:]
+asks = dict(asks=dict(signature="spend(uint256)", arguments=[1]) if FAULT != "silent-library" else None) if libraries else {{}}
 changed = dict({{"narrow": dict(histories="transactions"), "empty": dict(example=None), "any-creation": dict(creations=""),
-                 "no-clock": dict(clock=None), "axiom": dict(axioms=["sorryAx"]), "unexplained": dict(uncalled=None)}}.get(FAULT, {{}}))
+                 "no-clock": dict(clock=None), "axiom": dict(axioms=["sorryAx"]), "unexplained": dict(uncalled=None)}}.get(FAULT, dict(example=dict(arguments=[], value=0, time=0, sender=1) | asks)))
 finish(0, **(report(source.encode(), creation, runtime, limit, rows[0], rows[1:], clock=args.clock, callees=bound, premises=premises,
-                    libraries=libraries, solvers=["an answer for " + args.action],
+                    libraries=libraries, deployment=deployment, solvers=["an answer for " + args.action],
                     tactics=args.tactics or ("compiled" if args.action == "build" or FAULT == "compiled" else "interpreted")) | changed))
 '''
 # Proves a claim if the source credits `give` and the claim says so.
@@ -211,9 +221,11 @@ parser.add_argument("source", type=Path)
 parser.add_argument("--json", action="store_true")
 parser.add_argument("--package", type=Path)
 parser.add_argument("--block-gas-limit", type=int)
+parser.add_argument("--clock", type=int)
 parser.add_argument("--tactics")
 args = parser.parse_args()
 path = args.source
+limits = dict(blockGasLimit=args.block_gas_limit + (FAULT == "other-limit"), clock=args.clock) if args.package else {{}}
 hashes = {{f"{{k}}Sha256": sha256(bytes.fromhex((args.package / f"{{k}}.hex").read_text().strip()[2:])).hexdigest()
           for k in ("creation", "runtime")}} if args.package and FAULT != "unbound" else None
 claims = path.read_text()
@@ -221,7 +233,7 @@ source = (path.parent / re.match('import "(.*)"', claims)[1]).read_text()
 good = FAULT == "gullible" or "limit += amount" in claims and "give: limit += amount" in source
 print(json.dumps([dict(name="Grows", contract="Sample", claims=[], status="proved" if good else "open", open=[] if good else [1],
                        assumptions=[dict(name="Kind", method="ask()", condition="x > 0")] if FAULT == "premise" else [],
-                       **(dict(package=hashes) if hashes else {{}}))]))
+                       **(dict(package=hashes | limits) if hashes else {{}}))]))
 raise SystemExit(3 * (not good))
 '''
 SOURCE = "contract Sample\ninvariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
@@ -400,7 +412,9 @@ class Gate(unittest.TestCase):
             "credit, runs 1", f"credit, runs 2, library {7:#042x}",
             *(f"library {x}" for x in ("stops", "reverts", "is invalid", "subtracts instead of adding",
                                        "at another address", "is missing")), "failed library call 1 is ignored"])
-        for fault, message in (("deaf", "did not change the code"), ("unbound-library", "report binds the libraries")):
+        for fault, message in (("deaf", "did not change the code"), ("unbound-library", "report binds the libraries"),
+                               ("unlimited-library", "how far the library was proved"), ("silent-library", "in which the library answers"),
+                               ("unexplained-library", "needs of the account of the library"), ("blames-caller", "for a fault in")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)
 
@@ -418,7 +432,7 @@ class Gate(unittest.TestCase):
         suite(None)
         self.assertLessEqual({"it falls", "property after 'debit twice'"}, set(self.rejected()))
         for fault, message in (("gullible", "'it falls' was accepted"), ("premise", "under other premises"),
-                               ("unbound", "not proved for the bytes")):
+                               ("unbound", "not proved for the bytes"), ("other-limit", "not proved for the bytes")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
                 suite(fault)
         (self.root / "Claims.hence").write_text('import "Coin.hence"\nproperty Grows of Coin { limit += amount }\n')
