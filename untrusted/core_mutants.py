@@ -21,6 +21,8 @@ With --only a mutant is checked in one method, and there on the paths that the o
 contract whose whole proof takes too long to repeat. The script does not prove the original, so SOURCE has to be one that
 verifies. Only instructions that calls of the method have reached change, and only these calls are compared. The first rejected
 mutant gives a control: there the paths of the original that the mutant does not have have to pass the same check.
+There is no report, so the examples come from core_tries.py. Partners play the certified callees, as in the examples. They may
+do what a certified callee never does, so look at such a difference before you call it a hole.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
@@ -50,6 +52,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import core
+import core_tries
 from backend.core.evm import NAMES, OPS, disassemble, keccak
 
 WORD = 2**256
@@ -58,8 +61,9 @@ ME, PEOPLE = 0xC0DE00000000000000000001, (0xA11CE, 0xB0B)
 PARTNERS = {0x57000001: "word", 0x57000002: "word", 0x57000003: "fails", 0x57000004: "silent", 0x57000005: "back", 0x57000006: "insists"}
 # What the called contracts do: all the same if there is a kind and otherwise as the table says, the word
 # that they answer with, and the input of the call back. It pays the ether that they got and `more`.
-# `replies` are pairs of a selector and the word with which it is answered instead.
-Play = namedtuple("Play", "kind word back more replies", defaults=(None, 1, b"", None, ()))
+# `replies` are pairs of a selector and the word with which it is answered instead. `main` is the code of the contract,
+# for a callee that asks it something.
+Play = namedtuple("Play", "kind word back more replies main", defaults=(None, 1, b"", None, (), b""))
 GAS = 10**7
 # The balance of the contract and the number of its creations stand next to its storage. The slots of
 # another contract with real code are pairs of its address and the slot, and its code is there too.
@@ -79,11 +83,13 @@ class Fault(Exception):
     pass
 
 
-def execute(code, storage, data, caller, value, *rest, **where):
+def execute(code, storage, data, caller, value, time=1, play=Play(), me=ME):
     """The outcome of one call: status, answer, events and storage. Gas is not counted. The calls to
     others are events too, together with what a call back has seen."""
     storage, transient, events = dict(storage), {}, []
-    status, out = enter(code, (storage, transient, events), data, caller, value, *rest, **where)
+    if me == ME:
+        play = play._replace(main=code)
+    status, out = enter(code, (storage, transient, events), data, caller, value, time, play, me=me)
     if left := {k: v for k, v in transient.items() if v}:
         # The next call of the same transaction would find this, for example a lock that is still closed.
         events.append(("left", left))
@@ -134,17 +140,15 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         kind = play.kind or PARTNERS.get(to)
         if storage[seat(me, ETHER)] < value or depth > 20:
             return False, b""
-        if to == me or (to, CODE) in storage:
+        if to in (me, ME) or (to, CODE) in storage:
             storage[seat(me, ETHER)] -= value
-            status, out = enter(storage.get((to, CODE), code), (storage, transient, events), data, me, value, time, play, quiet, depth + 1, me=to)
+            status, out = enter(storage.get((to, CODE), code if to == me else play.main), (storage, transient, events), data, me, value, time, play, quiet, depth + 1, me=to)
             storage[seat(me, ETHER)] += value * (status != "returned")
             return status == "returned", out
-        if me != ME:
-            raise RuntimeError("the interpreter has no calls from the other contracts to anybody else")
         if kind == "fails":
             return False, b"\x01\x02\x03\x04"
-        storage[ETHER] -= value
-        if kind in ("back", "insists") and depth == 0:
+        storage[seat(me, ETHER)] -= value
+        if kind in ("back", "insists") and depth == 0 and me == ME:
             paid = 0 if play.more is None else value + play.more
             events.append(("back", *enter(code, (storage, transient, events), play.back, to, paid, time, play, quiet, 1)))
             if kind == "insists" and events[-1][1] != "returned":
@@ -438,7 +442,7 @@ class Calls:
             storage = {(LIBRARY, CODE): library} if library else {}
             for place, (folder, init, inputs, _) in crew.items():
                 for _ in range(500):
-                    status, out, _, after = execute(init + arguments(rng, inputs, clients, number=rich), storage, b"", PEOPLE[0], 0, 1_700_000_000, me=place)
+                    status, out, _, after = execute(init + arguments(rng, inputs, clients, number=rich), storage, b"", rng.choice(clients), 0, 1_700_000_000, me=place)
                     if status == "returned":
                         break
                 else:
@@ -450,7 +454,7 @@ class Calls:
             """The storage after somebody has called a certified callee, for example to approve a payment."""
             place = rng.choice(list(crew))
             _, data, inputs = rng.choice(crew[place][3])
-            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients, number=rich), rng.choice(PEOPLE), 0, time, me=place)[3]
+            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients, number=rich), rng.choice(PEOPLE), 0, time, Play(main=code), me=place)[3]
             return storage if after is None else after
 
         def install(x, args):
@@ -710,11 +714,14 @@ def run():
                 core.build(path, folder, core.BLOCK)
             report = core.build(args.source.resolve(), package, core.BLOCK, linked, address=LIBRARY if args.library else None)
         whole, others = core.member(args.source.resolve(), package), [core.member(*row) for row in linked]
+        if args.only:
+            found, *_, example = core_tries.search([whole, *others]) or ({}, None)
+            report = dict(example=example, methods=[dict(signature=name, example=x) for name, x in found.items()])
         creation, runtime, hints = whole.creation, whole.runtime, whole.hints
         if args.library and not whole.library:
             raise SystemExit(f"{args.source.name} has no mathematics that a library could compute")
         calls = Calls(package, creation, runtime, args.calls, args.seed, report,
-                      [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers],
+                      [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers and not args.only],
                       whole.library and whole.library.runtime)
         print(json.dumps({"calls": len(calls.rows), "successful": calls.passed, "creations": calls.made}), flush=True)
         # A record that changes later could hide a difference or invent one. The original shows both.

@@ -31,6 +31,7 @@ SEARCH = """#eval show IO Unit from do
     match r with
     | none => IO.println s!"MISSED {n}"
     | some r => IO.println s!"FOUND {n} {r.json.compress}"
+  IO.println s!"CREATION {x.json.compress}"
   IO.println s!"SEARCH {states.length} {runs}"
 """
 
@@ -76,13 +77,14 @@ def run(parts, commands):
 
 
 def search(parts):
-    """The examples by method, None where there is none, the number of states and that of calls. None without a creation."""
+    """The examples by method, None where there is none, the number of states and that of calls, and the creation of those
+    examples that name none. None without a creation."""
     out = run(parts, SEARCH)
     end = re.search(r"^SEARCH (.*)$", out, re.M)
     if end[1] == "none":
         return None
     rows = {name: json.loads(call) if call else None for _, name, call in re.findall(r"^(FOUND|MISSED) (\S+) ?(.*)$", out, re.M)}
-    return rows, *map(int, end[1].split())
+    return rows, *map(int, end[1].split()), json.loads(re.search(r"^CREATION (.*)$", out, re.M)[1])
 
 
 def main():
@@ -96,7 +98,7 @@ def main():
     if found is None:
         print("no successful creation found")
         return 1
-    rows, states, runs = found
+    rows, states, runs, _ = found
     for name, call in rows.items():
         if args.calls and call:
             print(f"{name}: {json.dumps(call)}")

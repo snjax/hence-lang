@@ -68,7 +68,9 @@ for that in the upgraded contract, if the call sends only a selector.
 "reverts" omits a condition that the proof shows to be impossible. An "undecided"
 condition stays in the list because no such proof was found, so it may be impossible too.
 The others come from the call or from another contract. A
-condition is possible if some call fails because of it before any other. The call
+condition is possible if some call fails because of it before any other. If a debit is not
+covered and a result does not fit, the debit counts. With a "clock" only calls at block times below
+2^clock count, as in the theorem. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"

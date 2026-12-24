@@ -532,9 +532,11 @@ noncomputable def Body.trace (p : Spec) (first : Bool) (c : Ctx) :
     | none => .fail .empty [(Here.mk line h.path).point t.toFrame]
     | some vs => body.trace p first c {h with line} {t with env := vs} (fun _ => after) (after [])
 
+/-- The end of a run. If the results do not fit and the changes cannot be booked either, the changes are blamed:
+a caller can do something about a debit that is not covered. -/
 noncomputable def ending (p : Spec) (first : Bool) (outputs : List Slot) (at' : List Point) (vs : List Nat)
     (t : Track) : Trace :=
-  if ¬ accepts outputs vs then .fail .empty at'
+  if ¬ accepts outputs vs then .fail .empty (match commit p first t.state t.updates with | .fail => t.blame | _ => at')
   else match commit p first t.state t.updates with
     | .ok u => .done ⟨u,vs,t.logs⟩
     | .fail => .fail .empty t.blame
@@ -659,7 +661,8 @@ theorem method_flow {first : Bool} (m : Method) (s : State) (args : List Nat) :
 /- ## What a row says -/
 
 /-- The condition of a row is true at this statement. A choice is judged where it is made and not
-where its value is written, and an unknown is blamed only if all debits are covered. -/
+where its value is written. In the same way the width of a number is judged where the number leaves the method and
+not at an update on the same line. An unknown is blamed only if all debits are covered. -/
 def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List Nat) (pt : Point) : Cause → Prop
   | .arguments _ => accepts m.inputs input = false
   | .ether => c.value ≠ 0 ∧ m.payable = false
@@ -667,7 +670,7 @@ def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List N
   | .undefined o x y => Lacks pt.frame c o x y
   | .unsolvable k _ test =>
     pt.updates = [] ∧ ¬ ∃ n, k.Picks (fun n => test.True pt.frame.state c (pt.frame.env ++ [n])) n
-  | .large _ _ limit e => ∃ v, pt.frame.eval c e = some v ∧ limit ≤ v
+  | .large _ _ limit e => pt.updates = [] ∧ ∃ v, pt.frame.eval c e = some v ∧ limit ≤ v
   | .call sig _ => ∃ r, pt.reply = some r ∧ ∀ vs, r = .returned vs → accepts sig.outputs vs = false
   | .send _ => pt.reply = some .failed
   | .create _ => ∃ r, pt.reply = some r ∧ ∀ a, r = .returned [a] → a = 0 ∨ 2^160 ≤ a
@@ -860,7 +863,7 @@ theorem Fits.slots {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real 
     rw [accepts,evalAll_length ev,len] at bad
     simpa [allFit] using bad
   obtain ⟨s,e,v,n,mem,e1,lim,big⟩ := refused ev len this
-  refine fit.single (cause := .large use s.wire.abi n e) (rows ?_) none ⟨v,e1,big⟩
+  refine fit.single (cause := .large use s.wire.abi n e) (rows ?_) none ⟨rfl,v,e1,big⟩
   exact List.mem_flatMap.mpr ⟨(s,e),mem,by simp [Site.large,lim,fit.exceeds real low e1 big]⟩
 
 theorem Fits.ether {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real : c.Real)
@@ -868,7 +871,7 @@ theorem Fits.ether {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real 
     (big : 2^256 ≤ v) (rows : w.large cap use abi (some (2^256)) e ⊆ R) :
     Explained p G first c m input R (.fail .empty [h.point f]) :=
   fit.single (cause := .large use abi (2^256) e)
-    (rows (by simp only [Site.large,fit.exceeds real low ev big]; simp)) none ⟨v,ev,big⟩
+    (rows (by simp only [Site.large,fit.exceeds real low ev big]; simp)) none ⟨rfl,v,ev,big⟩
 
 /- ### Changes that cannot be committed -/
 
@@ -1644,7 +1647,11 @@ theorem method_explained (fine : Fine p first l G K) (real : c.Real) (m : Method
     intro pts vs g hg bad
     unfold ending
     split
-    · next no => exact bad (by simpa using no)
+    · next no =>
+      cases committed : commit p first g.state g.updates with
+      | fail => exact hg.blame fine real committed
+      | ok u => exact bad (by simpa using no)
+      | stuck => exact bad (by simpa using no)
     · cases committed : commit p first g.state g.updates with
       | ok u => exact explained_done
       | fail => exact hg.blame fine real committed

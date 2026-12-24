@@ -59,7 +59,7 @@ def report(found, package):
         yield from item(f"Library {x['name']} at {x['address']}", f"creation code SHA-256 {x['creationSha256']}", f"runtime code  SHA-256 {x['runtimeSha256']}",
                         x["bounds"], *(f"{m['signature']}: {b}" for m in x["methods"] for b in m["bounds"]), x["depth"])
     if found["clock"]:
-        yield from item("Block times", f"The theorem assumes that every block time is below 2^{found['clock']} seconds.")
+        yield from item("Block times", f"The theorem and the reasons to revert assume that every block time is below 2^{found['clock']} seconds.")
     if found["premises"]:
         yield from item("Assumptions about other contracts",
                         *(f"{p['assumption']}, line {p['line']}: {p['condition']}" for p in found["premises"]))
