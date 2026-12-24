@@ -1,0 +1,31 @@
+// VERIFIED
+// A token with many ids that sends three of them at once. The ids may be the same, and the receiver may be the payer, so
+// anything from none to all six of the changes can meet in one entry.
+contract Items {
+  state owner: address
+  relation balance(address, uint256): uint256
+  relation operator(address, address): bool
+
+  event ApprovalForAll(address, address, bool)
+
+  constructor() { owner = caller }
+
+  external mint(to: address, id: uint256, n: uint256) {
+    require caller == owner && to != zero
+    balance(to, id) += n
+  }
+  external setApprovalForAll(who: address, ok: bool) {
+    operator(caller, who) = ok
+    emit ApprovalForAll(caller, who, ok)
+  }
+  external safeBatchTransferFrom(from: address, to: address, ids: uint256[3], ns: uint256[3]) {
+    require to != zero && (caller == from || operator(from, caller))
+    balance(from, ids[0]) -= ns[0]
+    balance(from, ids[1]) -= ns[1]
+    balance(from, ids[2]) -= ns[2]
+    balance(to, ids[0]) += ns[0]
+    balance(to, ids[1]) += ns[1]
+    balance(to, ids[2]) += ns[2]
+  }
+  abi { view balanceOf = balance, isApprovedForAll = operator }
+}

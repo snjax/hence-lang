@@ -1,0 +1,21 @@
+// VERIFIED
+// A spender has an amount and a last day, both in one word. The owner moves a part of it to another spender, who gets
+// the later one of both days.
+contract Grants {
+  relation grant(address, address) { amount: uint128 until: uint64 }
+
+  external give(spender: address, n: uint128, day: uint64) {
+    grant(caller, spender).amount = n
+    grant(caller, spender).until = day
+  }
+  external move(from: address, to: address, n: uint128) {
+    require now <= grant(caller, from).until && grant(caller, to).amount + n < 2^128
+    grant(caller, from).amount -= n
+    grant(caller, to).amount += n
+  }
+  external extend(first: address, second: address, more: uint32) {
+    require grant(caller, first).until + 2 * more < 2^64 && grant(caller, second).until + 2 * more < 2^64
+    grant(caller, first).until += more
+    grant(caller, second).until += more
+  }
+}

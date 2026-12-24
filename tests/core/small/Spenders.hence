@@ -1,0 +1,27 @@
+// VERIFIED
+// An allowance for each id, that its spender or its owner hands on, perhaps to the same spender.
+contract Spenders {
+  relation balance(address, uint256): uint256
+  relation allowance(address, address, uint256): uint256
+
+  external wrap(id: uint256, n: uint256) { balance(caller, id) += n }
+
+  external approve(spender: address, id: uint256, n: uint256) { allowance(caller, spender, id) = n }
+
+  // A spender hands a part of its allowance to somebody else, perhaps to itself.
+  external delegate(owner: address, to: address, id: uint256, n: uint256) {
+    allowance(owner, caller, id) -= n
+    allowance(owner, to, id) += n
+  }
+  // The owner takes it from one spender and gives it to another.
+  external move(from: address, to: address, id: uint256, n: uint256) {
+    allowance(caller, from, id) -= n
+    allowance(caller, to, id) += n
+  }
+  external spend(owner: address, to: address, id: uint256, n: uint256) {
+    require n > 0
+    allowance(owner, caller, id) -= n
+    balance(owner, id) -= n
+    balance(to, id) += n
+  }
+}

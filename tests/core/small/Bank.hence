@@ -1,0 +1,25 @@
+// VERIFIED
+// Deposits by token and account, with an exchange of two of them and a fee to the keeper.
+contract Bank {
+  state keeper: address
+  relation held(address, address): uint256
+
+  constructor(first: address) { keeper = first }
+
+  external credit(asset: address, to: address, n: uint256) {
+    require caller == keeper
+    held(asset, to) += n
+  }
+  external swap(sold: address, bought: address, maker: address, n: uint256, m: uint256) {
+    held(sold, caller) -= n
+    held(sold, maker) += n
+    held(bought, maker) -= m
+    held(bought, caller) += m
+  }
+  external pay(asset: address, to: address, n: uint256) {
+    let fee = n / 100
+    held(asset, caller) -= n
+    held(asset, to) += n - fee
+    held(asset, keeper) += fee
+  }
+}
