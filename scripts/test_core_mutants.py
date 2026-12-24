@@ -84,6 +84,12 @@ class Mutants(unittest.TestCase):
                 self.assertRaises(RuntimeError):
             self.run_with(every("sstore", "tstore"), "--only", method)
 
+    def test_a_lock_that_stays_closed_is_noticed(self):
+        # PUSH1 1, PUSH0, TSTORE, STOP. The next call of the same transaction finds the word.
+        closed, nothing = (core_mutants.execute(bytes.fromhex(x), {}, b"", 1, 0) for x in ("60015f5d00", "00"))
+        self.assertEqual((closed[0], nothing[0]), ("returned", "returned"))
+        self.assertNotEqual(closed, nothing)
+
     def test_a_check_without_an_end(self):
         code, _, last = self.run_with(every("or", "add"), "--seconds", "1")
         self.assertEqual((code, last["no answer"]), (0, last["mutants"]))
