@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def check(action, source, folder, error=None, *, stage=None, options=()):
-    cmd = [sys.executable, "-B", "scripts/hence.py", action, source, folder, "--engine", "accounts", *options]
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", action, source, folder, "--engine", "accounts", *options]
     run = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     log = run.stdout + run.stderr
     if error is None:

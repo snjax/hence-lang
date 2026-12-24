@@ -46,12 +46,11 @@ def work(text):
     return said, queries[0].asked, queries[0].searched
 
 
-# Only Z3 closes the first goal. The second one is false.
+# No choice of these ten numbers has the sum 30000. Lean's own rules do not try all of them. The second goal is false.
 GOALS = """import Hence.Core.Tactic
-open Hence.EVM
-example (n r : Nat) (_ : r = n/modulus*936%1000 + n%modulus%1000) (_ : r < 1000) (_ : r ≤ n%modulus) (_ : n/1000 < modulus) :
-  77812283967476483324639701925838274077397429695310459034515496453317623118037 *
-    (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+example (a b c d e f g h i j : Nat) (_ : a ≤ 1) (_ : b ≤ 1) (_ : c ≤ 1) (_ : d ≤ 1) (_ : e ≤ 1) (_ : f ≤ 1) (_ : g ≤ 1)
+    (_ : h ≤ 1) (_ : i ≤ 1) (_ : j ≤ 1) :
+  1235*a + 2347*b + 3469*c + 4583*d + 5693*e + 6803*f + 7919*g + 8537*h + 9649*i + 10753*j ≠ 30000 := by core_arith
 example (x y : Nat) (_ : x ≤ y) : x < y := by core_arith
 """
 

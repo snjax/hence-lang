@@ -16,7 +16,7 @@ In the [first-line](../settings.tsv), the cheapest Solar calls cost the 2â€¯843â
 
 ```sh
 for name in MarketLeanOps PoolLeanOps; do
-  python3 -B scripts/hence.py build examples/fixed/$name.json .work/$name --engine project --trust native
+  python3 -B scripts/hence_alpha.py build examples/fixed/$name.json .work/$name --engine project --trust native
   python3 -B bench/project_auto.py $name .work/$name --check
   python3 -B bench/project_router.py $name .work/$name
 done

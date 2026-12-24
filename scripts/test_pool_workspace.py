@@ -186,7 +186,7 @@ def linked(root):
     def replay(cmd, selected=source, reject=None):
         start = monotonic()
         result = subprocess.run(
-            [sys.executable, "-Bu", "scripts/hence.py", cmd, selected, package,
+            [sys.executable, "-Bu", "scripts/hence_alpha.py", cmd, selected, package,
              "--engine", "three-pool-linked", "--trust", "native"],
             env=env, cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(f"{cmd} {'reject' if reject else 'accept'} {monotonic() - start:.2f}s", flush=True)

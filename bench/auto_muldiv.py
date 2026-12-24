@@ -31,7 +31,7 @@ def compare(name):
         path, op = ROOT / "examples" / (name + ".hence"), spec[1]
     with TemporaryDirectory(dir=ROOT / ".work") as work:
         package = Path(work) / name
-        subprocess.run([sys.executable, ROOT / "scripts/hence.py", "build",
+        subprocess.run([sys.executable, ROOT / "scripts/hence_alpha.py", "build",
                         path, package, "--engine", "auto"], cwd=ROOT, check=True)
         report = run(hexfile(package / "creation.hex"), hexfile(package / "runtime.hex"),
                      op, contract=name, spec=spec)

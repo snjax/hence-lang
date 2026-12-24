@@ -293,32 +293,47 @@ def Source.uses : Source → Array Nat
   | .best _ _ c => c.uses
 
 /-- Boundary of a monotone condition by doubling and halving. A sum that wraps changes its truth
-once among the words and again above them, so `top` can be 256. -/
-def boundary (p : Nat → Bool) (top : Nat := 300) : Option Nat := Id.run do
-  let first := p 0
-  if p (if top = 256 then 2^256-1 else 2^top) == first then return none
+once among the words and again above them, so `top` can be 256. The condition gives back the values that it was
+given: hundreds of numbers are tried, and all are written to the same place of one array. A copy of the array for each
+takes longer than the condition itself. -/
+@[specialize] def boundaryIn (p : Env → Nat → Bool × Env) (ρ : Env) (top : Nat := 300) : Option Nat := Id.run do
+  let (first,ρ₁) := p ρ 0
+  let mut ρ := ρ₁
+  let (last,ρ₁) := p ρ (if top = 256 then 2^256-1 else 2^top)
+  ρ := ρ₁
+  if last == first then return none
   -- First the power of two below the boundary, then the bits after it.
   let mut a := 0
   let mut b := top
-  if p 1 != first then return some 0
+  let (one,ρ₁) := p ρ 1
+  ρ := ρ₁
+  if one != first then return some 0
   while b-a > 1 do
     let m := (a+b)/2
-    if p (2^m) == first then a := m else b := m
+    let (same,ρ₁) := p ρ (2^m)
+    ρ := ρ₁
+    if same == first then a := m else b := m
   let mut lo := 2^a
   let mut hi := if b = 256 && top = 256 then 2^256-1 else 2^b
   while hi-lo > 1 do
     let mid := (lo+hi)/2
-    if p mid == first then lo := mid else hi := mid
+    let (same,ρ₁) := p ρ mid
+    ρ := ρ₁
+    if same == first then lo := mid else hi := mid
   return some lo
+
+/-- The boundary of a condition in the unknown `i`. -/
+def boundary (c : Env → Bool) (ρ : Env) (i : Nat) (top : Nat := 300) : Option Nat :=
+  boundaryIn (fun ρ z => let ρ := put ρ i z; (c ρ,ρ)) ρ top
 
 def Source.pick (s : Source) (ρ : Env) : Option Nat :=
   match s with
   | .free => none
   | .value c => some (c.run ρ)
   | .best max slot c =>
-    let p := fun z => c.run (put ρ slot z)
-    if max then if p 0 then boundary p else none
-    else if p 0 then some 0 else (boundary p).map (·+1)
+    let zero := c.run (put ρ slot 0)
+    if max then if zero then boundary c.run ρ slot else none
+    else if zero then some 0 else (boundary c.run ρ slot).map (·+1)
 
 structure Problem where
   atoms : Array Expr
@@ -351,6 +366,9 @@ structure Problem where
   /-- The tests once more, each with the number of its fact and its place. What holds of all facts has the
   number behind the last one. -/
   placed : Array (Nat × Nat × Code Bool) := #[]
+  /-- What `raise` has found for a choice and an unknown. Many comparisons in a row ask for the same. It holds for
+  these sources, tests and this goal, so whoever changes one of them has to forget it. -/
+  peaks : Std.HashMap (UInt64 × Nat) (Env × Option Env) := {}
 
 /-- Finds the groups again. Values for one group say nothing about another, so each is found alone. -/
 def Problem.regroup (p : Problem) : Problem := Id.run do
@@ -429,14 +447,14 @@ def attemptUntil (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (q
     let shared := seed % 9 = 4 || seed % 9 = 8
     let places := p.tests[k]! ++ (if quick then #[] else p.slopes[k]!) ++ (if shared then p.limits[k]! else #[])
     let lead := if fixed || seed % 5 = 4 then none else
-      (p.leads.find? (·.1 == i)).bind fun (_,c) => boundary fun z => c.run (ρ.set! i z)
+      (p.leads.find? (·.1 == i)).bind fun (_,c) => boundary c.run ρ i
     let edges := if fixed || lead.isSome || places.isEmpty || seed % 9 = 2 || seed % 3 = 2 && g % 3 = 0 && !shared then #[]
       else places.flatMap fun c =>
         let q := fun z => c.run (ρ.set! i z)
         -- An equation may ask for a value next to that of another unknown.
         let near := if quick || c.uses.size > 4 then #[] else c.uses.flatMap fun j =>
           if j = i then #[] else #[ρ[j]!+1,ρ[j]!,ρ[j]!-1].filter q
-        match (boundary q).orElse fun _ => if quick then none else boundary q 256 with
+        match (boundary c.run ρ i).orElse fun _ => if quick then none else boundary c.run ρ i 256 with
         | some z => #[z+1,z] ++ near
         | none => near
     let edges := if seed % 3 = 0 then edges.qsort (· > ·) else if seed % 3 = 1 then edges.qsort (· < ·) else edges
@@ -469,8 +487,8 @@ def attemptUntil (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (q
         if quick || asked ≥ 3 then continue
         asked := asked+1
         let part := behind.extract 0 m
-        let q := fun z => c.run (compute p part (ρ.set! i z))
-        if let some z := boundary q then wanted := wanted.push (if q z then z else z+1)
+        let q := fun (ρ : Env) z => let ρ := compute p part (ρ.set! i z); (c.run ρ,ρ)
+        if let some z := boundaryIn q ρ then wanted := wanted.push (if (q ρ z).1 then z else z+1)
       | .error (_,none) => continue
     unless ok do return .error (k,ρ)
   return .ok ρ
@@ -506,6 +524,28 @@ def valid (p : Problem) (ρ : Env) : Option Env := Id.run do
            ρ := ρ.set! i v
     unless p.tests[k]!.all (·.run ρ) do return none
   if p.goal.run ρ then return none else return some ρ
+
+/-- The same after one unknown of a valid choice got another value. Only what depends on it is computed and
+tested again: a problem has dozens of definitions, and a search for the greatest value asks many times. -/
+def renewed (p : Problem) (ρ : Env) (i v : Nat) : Option Env := Id.run do
+  let mut ρ := ρ.set! i v
+  let mut changed := (Array.replicate (frame+4) false).set! i true
+  let mut found := false
+  for k in [0:p.order.size] do
+    let j := p.order[k]!
+    if j = i then found := true
+    unless found do continue
+    if j ≠ i then
+      match p.sources[j]! with
+      | .free => pure ()
+      | s => if s.uses.any (changed[·]!) then
+          let some w := s.pick ρ | return none
+          if w ≠ ρ[j]! then
+            ρ := ρ.set! j w
+            changed := changed.set! j true
+    unless p.tests[k]!.all fun c => !c.uses.any (changed[·]!) || c.run ρ do return none
+  if p.goal.uses.any (changed[·]!) && p.goal.run ρ then return none
+  return some ρ
 
 /-- Lowers the values one at a time while the example stays valid. -/
 def shrink (p : Problem) (ρ : Env) : Env := Id.run do
@@ -770,12 +810,12 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
 def Problem.without (p : Problem) (left : Nat → Bool) : Problem := Id.run do
   let mut tests : Array (Array (Code Bool)) := Array.replicate p.order.size #[]
   for (n,k,c) in p.placed do unless left n do tests := tests.modify k (·.push c)
-  return ({p with tests} : Problem).regroup
+  return ({p with tests, peaks := {}} : Problem).regroup
 
 /-- The problem for a solver that has not finished. Its last result is at least the solution, not the solution
 itself: with that value no further round would follow. The unknowns keep their order. -/
 def Problem.released (p : Problem) : Problem := Id.run do
-  let mut p := p
+  let mut p := {p with peaks := {}}
   for i in p.bounded do
     if let .best _ slot c := p.sources[i]! then
       p := {p with
@@ -815,11 +855,11 @@ def Problem.change (p : Problem) (ρ : Env) (place v : Nat) : Option Env := Id.r
 
 private def isFree (p : Problem) (i : Nat) : Bool := match p.sources[i]? with | some .free => true | _ => false
 
-/-- The choice with one unknown as large as the facts allow. -/
+/-- A valid choice with one unknown as large as the facts allow. -/
 private def raise (p : Problem) (ρ : Env) (i : Nat) : Option Env := Id.run do
   -- The conditions between free unknowns are cheap. The others need the consequences of the value.
   let own := p.tests.flatten.filter fun c => c.uses.contains i && c.uses.all (isFree p)
-  let fits := fun v => let ρ := ρ.set! i v; if own.all (·.run ρ) then valid p ρ else none
+  let fits := fun v => let new := ρ.set! i v; if own.all (·.run new) then renewed p ρ i v else none
   let mut best := none
   -- the greatest length that fits, by halving
   let mut lo := ρ[i]!.log2
@@ -831,15 +871,24 @@ private def raise (p : Problem) (ρ : Env) (i : Nat) : Option Env := Id.run do
     | none => hi := k
   return best
 
-/-- A choice that satisfies the facts and not `c`, from the given ones, by raising the unknowns of `c`.
+/-- The same, asked only once for each choice and unknown. -/
+private def raiseOnce (i : Nat) (ρ : Env) : StateM Problem (Option Env) := do
+  -- a plain hash of numbers sees only their last 64 bits, and many of these are powers of 2
+  let key := (ρ.foldl (fun h n => mixHash h (hash (n % (2^61-1)))) 7,i)
+  if let some (ρ',r) := (← get).peaks[key]? then if ρ' == ρ then return r
+  let r := raise (← get) ρ i
+  modify fun p => {p with peaks := p.peaks.insert key (ρ,r)}
+  return r
+
+/-- A choice that satisfies the facts and not `c`, from the given valid ones, by raising the unknowns of `c`.
 A bound may hold for one of them only until another is raised, such as the factors of a product and the
 number that divides it, so every unknown has a second turn. -/
-def Problem.escape (p : Problem) (c : Code Bool) (ρs : Array Env) : Option Env := Id.run do
+def Problem.escape (p : Problem) (c : Code Bool) (ρs : Array Env) : Option Env × Problem := Id.run <| StateT.run (s := p) do
   let free := p.order.filter fun i => isFree p i && c.uses.contains i
   for ρ in ρs do
     let mut ρ := ρ
     for i in free ++ free do
-      if let some ρ' := raise p ρ i then
+      if let some ρ' ← raiseOnce i ρ then
         if !c.run ρ' then return some ρ'
         ρ := ρ'
   return none
@@ -884,7 +933,7 @@ def Problem.add (p : Problem) (c : Code Bool) : Problem := Id.run do
   if p.order.isEmpty then return p
   let mut last := 0
   for k in [0:p.order.size] do if c.uses.contains p.order[k]! then last := k
-  return ({p with tests := p.tests.modify last (#[c] ++ ·)} : Problem).regroup
+  return ({p with tests := p.tests.modify last (#[c] ++ ·), peaks := {}} : Problem).regroup
 
 /-- Other values for the last unknown of the condition, if a choice does not satisfy it. -/
 def Problem.repair (p : Problem) (c : Code Bool) (ρ : Env) (tries : Nat := 9) : Option Env := Id.run do

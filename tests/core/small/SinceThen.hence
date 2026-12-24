@@ -1,0 +1,10 @@
+// VERIFIED
+// The largest number whose price has been paid for by now. The time since the start is a difference inside of the
+// choice, so there is no number before the start.
+contract SinceThen {
+  state start: UInt
+  external view bought(rate: UInt) {
+    let n = max ? { n * 1000 <= rate * (now - start) }
+    return n
+  }
+}

@@ -44,7 +44,7 @@ from unittest.mock import patch
 
 import auto
 import auto_trust
-import hence
+import hence_alpha as hence
 import solver_query
 import verify_auto as checker
 

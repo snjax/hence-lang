@@ -7,7 +7,7 @@ import auto_trust
 import checked
 import lake_build
 from auto_upgrade import read_hex
-from hence import discover  # Resolve before an Anvil sandbox prepends bench/hence.py.
+from hence_alpha import discover  # Resolve before an Anvil sandbox prepends bench/hence.py.
 import verify_auto
 import view_link
 import view_router

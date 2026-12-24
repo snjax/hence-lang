@@ -21,7 +21,7 @@ def package(path, expected_calls, verify, weights=()):
     flags = ["--expected-calls", str(expected_calls)] if expected_calls is not None else []
     for entry in weights:
         flags.extend(["--call-weight", entry])
-    driver = [sys.executable, ROOT / "scripts/hence.py"]
+    driver = [sys.executable, ROOT / "scripts/hence_alpha.py"]
     subprocess.run([*driver, "build", *args, *flags], check=True, cwd=ROOT)
     if verify:
         subprocess.run([*driver, "verify", *args], check=True, cwd=ROOT)

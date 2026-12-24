@@ -202,6 +202,7 @@ example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library 
         twin = rooted("Twin", 2, "TwinLibrary", "solve1")
         assert twin.library.name == "TwinLibrary"
         bad["the callee has the code of the library"] = twin, "callee", twin.library
+        bad["the library of the callee computes another number, and proves it"] = far(ADDRESS+1), "condition", replace(near, library=twin.library)
 
     def positive(item):
         name, x = item

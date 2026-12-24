@@ -36,7 +36,7 @@ The indexed [plain](../Hence/IR/Auto/Relation/Lifecycle.lean) and [constructor](
 
 Run [the indexed token](../scripts/hence.md#indexed-auto-bytecode) with `--qualify` to check both parts. The `--cover` check finds a successful example of each method. The `--gas` check proves a creation budget and per-method frame bounds. For valid storage, a decoded request with sufficient gas has a unique source outcome. The [indexed theorem](../Hence/IR/Auto/Relation/Funding.lean) requires the corresponding receipt and state or an allocation failure with a successful source witness, an exhausted registry and a complete rollback. More gas cannot supply a missing ID.
 
-For [Token](cli.md#check-an-indexed-token), a [separate theorem](../Hence/IR/Auto/Relation/Property.lean) lifts a scalar property such as constant supply from the model to the indexed deployment, including failed calls. The [account book proof](fixed.md#checking-the-deployed-token) uses different storage assumptions.
+For [Token](../scripts/hence.md), a [separate theorem](../Hence/IR/Auto/Relation/Property.lean) lifts a scalar property such as constant supply from the model to the indexed deployment, including failed calls. The [account book proof](fixed.md#checking-the-deployed-token) uses different storage assumptions.
 
 ### Linked ThreePool calls
 

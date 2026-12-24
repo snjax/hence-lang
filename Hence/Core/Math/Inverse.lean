@@ -1,4 +1,5 @@
 import Hence.Core.Math.Basic
+import Hence.EVM.Machine
 
 /-!
 Division by a constant without `DIV`. A number that `d` divides is `d` times its quotient, so its
@@ -33,6 +34,16 @@ theorem join {f a c n : Nat} (pos : 0 < p) (hf : f = 2^n) (hm : f*p = m) (hc : c
   rw [Nat.mul_mod_mul_left,ha,← Nat.two_pow_add_eq_or_of_lt low,q,Nat.add_comm (v % (2^n*p) / p),
     ← Nat.mul_mod_mul_left,Nat.mod_add_mod]
 
+/-- The same if the two parts are added. -/
+theorem join_sum {f a c n : Nat} (pos : 0 < p) (hf : f = 2^n) (hm : f*p = m) (hc : c = v % m) (ha : a % p = v/m % p) :
+    (f*a + c/p) % m = v/p % m := by
+  have low : c/p < 2^n := by
+    subst hf hm hc
+    exact (Nat.div_lt_iff_lt_mul pos).mpr (Nat.mod_lt _ (Nat.mul_pos (Nat.two_pow_pos n) pos))
+  rw [← join pos hf hm hc ha,← Nat.mod_add_mod]
+  subst hf hm
+  rw [Nat.mul_mod_mul_left,Nat.two_pow_add_eq_or_of_lt low]
+
 /-- A dividend without its remainder. -/
 theorem rounded {n r : Nat} (h : r = n % d) : (n-r) % d = 0 ∧ (n-r)/d = n/d := by
   subst h
@@ -65,6 +76,41 @@ theorem high_pos {n r : Nat} (lt : n % m < r) (le : r ≤ n) : 1 ≤ n/m := by
   refine Nat.pos_of_ne_zero fun z => ?_
   have e := Nat.div_add_mod n m
   rw [z] at e; omega
+
+/-- The code may have reduced the high word by the divisor before. The bits that count do not change. -/
+theorem high_reduced {n r : Nat} (hr : r = n % d) (hd : d % p = 0) (le : r ≤ n % m) :
+    n/m % d % p = (n-r)/m % p := by
+  rw [high le,Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero hd)]
+
+theorem high_reduced_borrow {n r : Nat} (hr : r = n % d) (hd : d % p = 0) (lt : n % m < r) (small : r ≤ m) :
+    (n/m % d - 1) % p = (n-r)/m % p := by
+  rw [high_borrow lt (hr ▸ Nat.mod_le _ _) small]
+  have one : 0 < n/m % d := by
+    refine Nat.pos_of_ne_zero fun z => ?_
+    have e : r = n % m % d := by
+      rw [hr]
+      conv => lhs; rw [← Nat.div_add_mod n m]
+      rw [Nat.add_mod,Nat.mul_mod,z,Nat.mul_zero,Nat.zero_mod,Nat.zero_add,Nat.mod_mod]
+    have := Nat.mod_le (n % m) d
+    omega
+  obtain ⟨k,rfl⟩ := Nat.dvd_of_mod_eq_zero hd
+  conv => rhs; rw [← Nat.div_add_mod (n/m) (p*k),Nat.mul_assoc]
+  rw [Nat.add_sub_assoc one,Nat.mul_add_mod]
+
+/-- Whether there is a borrow does not have to be known. -/
+theorem high_flag {n r : Nat} [Decidable (n % m < r)] (hr : r = n % d) (small : r ≤ m) :
+    (n/m - EVM.flag (n % m < r)) % p = (n-r)/m % p := by
+  unfold EVM.flag
+  split
+  · next lt => rw [high_borrow lt (hr ▸ Nat.mod_le _ _) small]
+  · next ge => rw [high (Nat.le_of_not_lt ge),Nat.sub_zero]
+
+theorem high_reduced_flag {n r : Nat} [Decidable (n % m < r)] (hr : r = n % d) (hd : d % p = 0) (small : r ≤ m) :
+    (n/m % d - EVM.flag (n % m < r)) % p = (n-r)/m % p := by
+  unfold EVM.flag
+  split
+  · next lt => exact high_reduced_borrow hr hd lt small
+  · next ge => exact high_reduced hr hd (Nat.le_of_not_lt ge)
 
 /-- `c` is what a longer number leaves for each unit of its high word. -/
 theorem radix {n c : Nat} (hc : m % d = c) : (n/m*c % d + n%m % d) % d = n % d := by

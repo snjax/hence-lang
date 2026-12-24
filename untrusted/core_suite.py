@@ -68,7 +68,9 @@ for that in the upgraded contract, if the call sends only a selector.
 "reverts" omits a condition that the proof shows to be impossible. An "undecided"
 condition stays in the list because no such proof was found, so it may be impossible too.
 The others come from the call or from another contract. A
-condition is possible if some call fails because of it before any other. The call
+condition is possible if some call fails because of it before any other. If a debit is not
+covered and a result does not fit, the debit counts. With a "clock" only calls at block times below
+2^clock count, as in the theorem. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
@@ -127,6 +129,9 @@ parentheses than they were written with, as they are read. It is a help for the 
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
+
+There "line" is the line in the source itself, or in the imported file that "file" names. "hint" can say in words what is
+missing. A build that is stopped has the exit code 130 and says on the error output which methods it was busy with.
 
 The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
 KINDS and REASONS below list the values of K and R. "method" is null when the

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import hence
+import hence_alpha as hence
 import pool_project as pool
 import pool_property as prop
 

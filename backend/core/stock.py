@@ -253,7 +253,7 @@ class Stock:
         self.count, self.versions = 0, 0
         self.notes = []             # what a certificate still has to prove
         self.large, self.probe = [], probe      # values that may need more than a word. A probe logs them
-        self.solvers, self.functions = {}, {}
+        self.solvers, self.functions, self.asked = {}, {}, {}
         self.guess = lambda: None   # a likely start for the solver of the current choice
         # A first pass counts what occurs several times and with which operands.
         self.uses, self.once = {}, None
@@ -853,7 +853,7 @@ class Stock:
             place = table, p.line
             if place not in self.large:
                 self.large.append(place)
-            self.note(p, f"the new value of {table} must be proved to fit a word")
+            self.note(p, f"the new value of {table} has to fit one word of the storage")
             if self.probe:
                 log = Node("log", (), (self.large.index(place),), {"event": excess.EVENT}, line=p.line)
                 p.out.append(Node("if", (), (p.truth(compare("le", new, lit(MAX))),), line=p.line,
@@ -1001,6 +1001,24 @@ class Stock:
         xs = [p.one(target), p.one(amount), *wires(p, args, m["inputs"])]
         opened = self.entrance(p, st, s, later)
         outs = flat(m["outputs"])
+        # Literals stay in the function. Without ether, for one, the call is much cheaper.
+        shape = json.dumps([m["signature"], m["view"], m["outputs"], [x if isinstance(x, int) else None for x in xs]])
+        if shape not in self.asked:
+            q = Path(self)
+            q.line = p.line
+            names = [x if isinstance(x, int) else f"x{i}" for i, x in enumerate(xs)]
+            q.emit("return", *self.ask(q, names, m, outs))
+            self.asked[shape] = self.function("ask", [x for x in names if isinstance(x, str)], sum(2 if abi == PAIR else 1 for abi, _, _ in outs), q.out)
+        words = [self.fresh() for _ in range(sum(2 if abi == PAIR else 1 for abi, _, _ in outs))]
+        p.emit("invoke", *(x for x in xs if not isinstance(x, int)), out=tuple(words), function=self.asked[shape])
+        if opened:
+            self.reopen(p, st)
+        for abi, top, flag in outs:
+            r, words = (words[:2], words[2:]) if abi == PAIR else (words[:1], words[1:])
+            st.env.append(word(r[::-1], 1 if flag and len(outs) == 1 else top))
+
+    def ask(self, p, xs, m, outs):
+        """Send one call and check what comes back. The words of the answer."""
         replies = [[self.fresh() for _ in range(2 if abi == PAIR else 1)] for abi, _, _ in outs]
         ok, size, *ws = names = [self.fresh(), self.fresh(), *(w for r in replies for w in r)]
         p.emit("staticcall" if m["view"] else "call", *xs, out=names, signature=m["signature"])
@@ -1014,8 +1032,6 @@ class Stock:
         silent.guard(silent.op("ne", code, 0))
         if not outs:
             p.out += silent.out
-        if opened:
-            self.reopen(p, st)
         if len(outs) == 1 and outs[0][2]:
             q = Path(self, p)
             q.guard(q.op("ge", size, 32))
@@ -1023,14 +1039,12 @@ class Stock:
             v = self.fresh()
             p.out.append(Node("if", (v,), (size,), line=p.line,
                               blocks=(q.out + [Node("yield", (), (ws[0],))], silent.out + [Node("yield", (), (1,))])))
-            st.env.append(word((v,), 1))
-            return
+            return [v]
         if outs:
             p.guard(p.op("ge", size, 32*len(ws)))
         for r, (_, top, _) in zip(replies, outs):
-            t = word(r[::-1], (1 << 256*len(r))-1)
-            self.fit(p, t, top)
-            st.env.append(t)
+            self.fit(p, word(r[::-1], (1 << 256*len(r))-1), top)
+        return ws
 
     def send(self, p, st, s, later):
         target = self.eval(p, st, s["target"])
@@ -1325,6 +1339,7 @@ def lower(spec, gone=None):
             table, line = probe.large[found[0]]
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
     program.others = tuple(partial(lower, source, gone | {t: sums}) for t, *sums in computed.candidates(spec, gone))
+    program.notes = s.notes
     return program, s.notes
 
 

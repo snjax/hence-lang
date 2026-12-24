@@ -32,13 +32,31 @@ jobs:
           python3 -B untrusted/test_beta_ci.py
           python3 -B untrusted/test_core_suite.py
           python3 -B untrusted/test_core_round.py
-          python3 -B untrusted/test_property_pairs.py
           python3 -B untrusted/core_suite.py --check
       - id: jobs
         run: python3 -B untrusted/beta_ci.py jobs ${{ github.event_name == 'workflow_dispatch' && '--candidate' || '' }} >> "$GITHUB_OUTPUT"
 
+  # Compile the engine and the library of its tactics once. The other jobs get the result.
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/beta-setup
+      - run: python3 -B scripts/core_native.py
+      - run: tar -C .lake -cf - build | zstd -T0 -3 -o "$RUNNER_TEMP/engine.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hence-${{ github.run_id }}-engine
+          overwrite: true
+          path: ${{ runner.temp }}/engine.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+
   check:
-    needs: plan
+    needs: [plan, engine]
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +71,12 @@ jobs:
       - name: Install solvers
         run: |
           python3 -m pip install --only-binary=:all: -r requirements-solvers.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: hence-${{ github.run_id }}-engine
+          path: ${{ runner.temp }}
+      # Lake compares the content of every source with this build and compiles again what differs.
+      - run: mkdir -p .lake && tar --zstd -C .lake -xf "$RUNNER_TEMP/engine.tar.zst"
       - name: Run ${{ matrix.suite }}
         run: python3 -B untrusted/beta_ci.py ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4

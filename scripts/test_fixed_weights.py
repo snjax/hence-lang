@@ -11,7 +11,7 @@ from test_fixed_dispatch import ROOT, TAGS, SHORT, SKEW, getters
 from auto_tune import sandbox
 from backend import constructor, fixed_dispatch, fixed_updates
 from backend.fixed_update_image import compile_runtime
-import hence
+import hence_alpha as hence
 import subprocess
 
 
@@ -192,7 +192,7 @@ class WeightedDispatch(unittest.TestCase):
             for action, options in (("build", ["--call-weight", "move=6", "--call-weight", "appoint=3",
                                                "--call-weight", "0xffffffff=1"]),
                                     ("verify", [])):
-                subprocess.run([sys.executable, "-B", "scripts/hence.py", action, source, target,
+                subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", action, source, target,
                                 "--engine", "fixed", *options], cwd=ROOT, check=True)
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")

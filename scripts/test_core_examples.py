@@ -37,9 +37,13 @@ from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, S
 from core_migrate import current
 from core_mutants import encoded
 
-# Files without a contract that can be called, and two that the compiler refuses since their numbers can need more than one word.
-LEFT_OUT = {f"examples/core/{x}.hence" for x in (
-    "properties/ShareLedger", "tokens/ERC20", "tokens/FixedToken", "tokens/TokenABI", "migrated/auto/WideBid", "migrated/auto/curves/ExactOut")}
+# Files without a contract that can be called, and sources that the reader or the compiler refuses.
+LEFT_OUT = {f"{x}.hence" for x in (
+    "examples/core/properties/ShareLedger", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
+    "examples/core/migrated/auto/WideBid", "examples/core/migrated/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
+    "tests/core/unseen/MultiSig", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther", "tests/core/unseen/adapted/Raffle")}
+# Methods without an example in sources that cannot say so in their first line.
+UNCALLED = {"tests/core/unseen/Loan.hence": {"liquidate(address,uint256)"}}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.
 # Without an earlier version, these contracts also have to fail with half of the promised gas.
 CHANGES = {
@@ -200,7 +204,9 @@ def replay(node, report, first, second=None, plans={}):
         if places:
             node.many([("anvil_setCode", chain.address(a), "0x" + code.hex()) for a in places])
 
-    for row in report["methods"]:
+    # A contract without methods is only created.
+    alone = [{"signature": "constructor", "example": {"creation": None, "after": [], "inside": True}}]
+    for row in report["methods"] or alone:
         goal, x = row["signature"], row["example"]
         if x is None:
             continue
@@ -329,9 +335,10 @@ def certified(source, options):
 
 
 def sources():
-    """Every contract that verifies, with the options of its first line."""
+    """Every contract that verifies, and those that the engine had not seen, whether it can prove them or not."""
     small = [p for p, (mark, _) in core_small.sources().items() if mark == "VERIFIED"]
-    found = dict.fromkeys([*map(current, CORPUS), *small, *sorted((ROOT / "examples/core").rglob("*.hence"))])
+    found = dict.fromkeys([*map(current, CORPUS), *small, *sorted((ROOT / "examples/core").rglob("*.hence")),
+                           *sorted((ROOT / "tests/core/unseen").rglob("*.hence"))])
     # The long ones first, so that no job waits for them at the end.
     return sorted((p for p in found if str(p.relative_to(ROOT)) not in LEFT_OUT), key=lambda p: -p.stat().st_size)
 
@@ -395,11 +402,11 @@ def play(source, prove):
             _, found, _ = replay(node, report, replace(first, methods=first.methods | small), plans=plans)
             if not any("fails with the promised gas" in x for x in found):
                 wrong.append(f"half of the promised gas is enough: {found}")
-    if not ran:
+    if not ran and report["methods"]:
         wrong.append("no example of a call")
     gates = {p.spec["upgradeable"]["method"] for p in parts if p.spec["upgradeable"]}     # these run in the examples of the second version
     missed = [m["signature"] for m in report["methods"] if m["example"] is None and m["signature"] not in gates]
-    known = set(mark[4].split(", ")) if mark and mark[4] else set()
+    known = set(mark[4].split(", ")) if mark and mark[4] else UNCALLED.get(str(source.relative_to(ROOT)), set())
     if set(missed) != known:
         wrong.append(f"no example of {', '.join(missed) or 'none'}, expected of {', '.join(sorted(known)) or 'none'}")
     return ran, wrong, taken, missed
@@ -424,7 +431,7 @@ def main():
             total, bad, values = total + ran, bad + len(wrong), values + taken
             note = f", no example of {', '.join(missed)}" if missed else ""
             print(f"{name}: {ran} calls, {took:.0f} s{note}", *(w[:1500] for w in wrong), sep="\n  ", flush=True)
-    print(f"{len(todo)} contracts, {total} calls with the promised gas, {bad} differences from the specification"
+    print(f"{len(todo)} contracts, {total} calls with the promised gas, {bad} wrong"
           + (f"; {values} values of the state are those of the chain, judged by the rules" if values else ""))
     return bool(bad)
 

@@ -2,7 +2,7 @@
 
     mkdir -p .work
     python3 -B scripts/test_mobile_pool_evm.py --source > .work/MobilePool.lean
-    python3 -B scripts/hence.py certify .work/MobilePool.lean .work/MobilePool \\
+    python3 -B scripts/hence_alpha.py certify .work/MobilePool.lean .work/MobilePool \\
         --engine fixed --trust native --expected-calls 100 --rules examples/fixed/PoolShares.rules
     python3 -B scripts/test_mobile_pool_evm.py .work/MobilePool/package
 """

@@ -75,7 +75,7 @@ def run(folder, packages=None):
         {"from": sender, "data": f"0x095ea7b3{42:064x}{7:064x}"},
         {"from": sender, "data": f"0xdd62ed3e{11:064x}{22:064x}"},
     ]))
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "upgrade", old, first, new, second,
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "upgrade", old, first, new, second,
                     "--engine", "fixed", "--trust", "native", "--keep-behavior",
                     "--pair-scope", scope, "--out", out], cwd=ROOT, check=True)
     for package, names in ((first, {"approve"}), (second, {"approve", "allowance"})):
