@@ -1190,9 +1190,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
-  let rounds : List (Nat × Bool × List Nat) := if once then [(8,false,[8]),(4,false,[0])]
+  let rounds : List (Nat × Bool × List Nat) := if own then [(1,false,[6])]
+    else if once then [(8,false,[8]),(4,false,[0])]
     else if brief then [(96,false,[40,2]),(24,false,[40,200,2])]
-    else if own then [(1,false,[6])]
     else if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
     else if optimum then [(8,false,[8]),(4,false,[0]),(4,true,[0,1,200])]
     -- that an optimum exists is mostly decided by now
@@ -1281,7 +1281,8 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       -- a complete search finds nothing new the second time
       if ← out.get then spentOn := spentOn.push (part,again,selection)
       else if again || complete then ended := ended.push selection
-  if once || brief || own then throwError "a few attempts do not decide it"
+  if once || brief then throwError "a few attempts do not decide it"
+  if own then throwError "not from what its numbers are computed from"
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
@@ -1357,9 +1358,8 @@ private def pieced (g : MVarId) : MetaM MVarId := do
     g := g'
   return g
 
-/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind` and `sizes` choose the
-order of its attempts, see `search`. With `once` it makes only one for an optimum, with `brief` a few small ones, and with
-`own` one with what the numbers of the goal are computed from. -/
+/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind`, `sizes` and `own` choose
+the order of its attempts, see `search`. With `once` it makes only one for an optimum, and with `brief` a few small ones. -/
 def arith (goal : MVarId) (behind := false) (sizes := false) (once := false) (brief := false) (own := false) : TacticM Unit :=
   Core.Tactic.Seal.part goal fun g => do
   let g ← pieced g
