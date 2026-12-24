@@ -46,24 +46,24 @@ class Command(unittest.TestCase):
         """The report names the field that has to fit one word, and not only the arithmetic of the bytecode."""
         source = self.folder / "Box.hence"
         source.write_text("contract Box {\n  state held: UInt\n  external payable put() { held += paid }\n}\n")
-        text = self.hence("build", "Box.hence", "out/Box", "--engine", "core", code=3)
+        text = self.hence("build", "Box.hence", "out/Box", code=3)
         self.assertIn("Rejected  condition\n  put(), line 3, ", text)
         self.assertIn("    line 3: the new value of held has to fit one word of the storage\n    If nothing limits", text)
         self.assertNotIn("--clock", text)
         source.write_text(source.read_text().replace("held: UInt", "held: uint256"))
-        self.assertIn("Verified  out/Box\n", self.hence("build", "Box.hence", "out/Box", "--engine", "core"))
+        self.assertIn("Verified  out/Box\n", self.hence("build", "Box.hence", "out/Box"))
 
     def test_a_time_without_a_limit(self):
         (self.folder / "Clock.hence").write_text("contract Clock {\n  state end: UInt\n  external start() { end = now + 100 }\n}\n")
-        text = self.hence("build", "Clock.hence", "out/Clock", "--engine", "core", code=3)
+        text = self.hence("build", "Clock.hence", "out/Clock", code=3)
         self.assertIn("    line 3: the new value of end has to fit one word of the storage\n", text)
         self.assertIn("    With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them\n", text)
-        self.hence("build", "Clock.hence", "out/Clock", "--engine", "core", "--clock", "64")
+        self.hence("build", "Clock.hence", "out/Clock", "--clock", "64")
 
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
         source = ROOT / "tests/core/unseen/causes/DebtOverTime.hence"
-        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Debt", "--engine", "core"],
+        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Debt"],
                                cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             run.communicate(timeout=60)
