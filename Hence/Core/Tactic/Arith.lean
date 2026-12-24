@@ -40,6 +40,8 @@ structure State where
   models : Array Refute.Env := #[]
   /-- The last choices that were known before an assumption that none of them satisfies. -/
   before : Array Refute.Env := #[]
+  /-- Conditions that no values were found against. More facts only leave fewer values, so nobody looks again. -/
+  unbroken : ExprSet := {}
   /-- Tests of facts that are not learned yet, when no values are known that satisfy all facts. -/
   coming : Array (Expr × Array (Refute.Code Bool)) := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
@@ -1108,7 +1110,7 @@ def falsified (e : Expr) (look := false) : M Bool :=
   let some p := s.problem | return false
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
-  unless look do return false
+  if !look || s.unbroken.contains e then return false
   -- The unknowns are raised from a few of the choices: the others mostly lead to the same place.
   let n := s.models.size
   let starts := if n ≤ 3 then s.models else #[0,n/2,n-1].filterMap (s.models[·]?)
@@ -1116,7 +1118,9 @@ def falsified (e : Expr) (look := false) : M Bool :=
   let found := match found with
     | some ρ => #[ρ]
     | none => (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
-  modify fun s => {s with models := s.models ++ found, problem := some p}
+  modify fun s => {s with
+    models := s.models ++ found, problem := some p
+    unbroken := if found.isEmpty then s.unbroken.insert e else s.unbroken}
   return !found.isEmpty
 
 /-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it

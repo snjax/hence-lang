@@ -1975,6 +1975,23 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
 
+-- After a check for an underflow, a difference that is not zero says that the greater number is not zero.
+example (_ : ¬x = a) (_ : a ≤ x) (_ : ¬y = b) (_ : b ≤ y) (_ : ¬z = c) (_ : c ≤ z) (_ : 1 ≤ w) : 40 < 27*(x*(y*(z*(w*3-1)))) := by
+  core_arith
+example (_ : a ≤ x) (_ : ¬0 = (x + modulus - a)%modulus) (_ : b ≤ y) (_ : ¬0 = (y + modulus - b)%modulus) (_ : c ≤ z)
+    (_ : ¬0 = (z + modulus - c)%modulus) (_ : x ≤ 1000) (_ : y ≤ 1000) (_ : z ≤ 1000) (_ : 1 ≤ w) (_ : w ≤ 1000) :
+    40 < 27*(x*(y*(z*(w*3-1)))) := by core_arith
+-- Without the check it says nothing.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (_ : ¬x = a) (_ : ¬y = b) (_ : 1 ≤ w) : 40 < 27*(x*(y*(w*3-1))) := by core_arith
+
+-- The remainder of a number with two words, computed from the words: the kernel must not look into the number, where a
+-- comparison with a product of `2^256` would take it minutes.
+example (a w x y z : Nat) :
+    (3129639936*((a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))/modulus) + (a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))%modulus)%10000000000 =
+      (a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))%10000000000 := by core_arith
+
 /-! ### A number and a literal are subtracted from a product
 
 The code rounds `(p*h - l)/p` up as `1 + (p*h - l - 1)/p`. The literal has become one number with the modulus. -/
@@ -1988,6 +2005,24 @@ example (_ : ¬ h*p ≤ l) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l 
 /-- error: core_arith -/
 #guard_msgs (error, substring := true) in
 example (_ : l ≤ h*p) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
+end
+
+/-! A choice between two words without a jump, with the flag as the second factor. A product that is zero has a
+factor that is zero, and the choice has none if neither of its numbers is. -/
+
+example (p : Prop) [Decidable p] (x y : Nat) : x ^^^ (x ^^^ y) * flag p = if p then y else x := by core_arith
+example (p : Prop) [Decidable p] (x y : Nat) : (x ^^^ y) * flag p ^^^ y = if p then x else y := by core_arith
+section
+variable (i a x y : Nat) (_ : i < 3) (_ : a ≤ 1000000) (_ : x ≤ 2^100) (_ : y ≤ 2^100) (_ : 0 < a) (_ : ¬x = 0)
+  (_ : a * (x ^^^ (x ^^^ y) * flag (i = 1)) % modulus = 0)
+include i a x y
+
+example (_ : ¬y = 0) : False := by core_arith
+example : i = 1 := by core_arith
+-- With `i = 1` the choice is `y`, and this is zero.
+example : True := by
+  refuted ¬i = 1 ∨ ¬y = 0
+  trivial
 end
 
 end Hence.Core.Tactic.Tests
