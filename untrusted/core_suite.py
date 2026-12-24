@@ -104,9 +104,10 @@ answers, {"signature": S, "arguments": [N, ...]}.
 CALL is one successful call of the method, run in the same way. It is {"arguments": [N, ...],
 "value": N, "time": N, "sender": N, "others": OTHERS, "inside": BOOL, "creation": like "example",
 or null if it is the one of the report, "after": [CALL with "method", ...]}. "after" are the calls
-before it. OTHERS is what every contract does that is called, {"answer": N, "replies": [{"method": S, "answer": N}, ...], "at": [A, ...], "callsBack":
-{"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "replies"
-are the methods that answer with another word than "answer". "at" has their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
+before it. OTHERS is what every contract does that is called, {"answer": N, "replies": [{"method": S, "answer": N}, ...],
+"later": {"after": S, "method": S, "answer": N} or null, "at": [A, ...], "callsBack": {"method": S, "arguments": [N, ...],
+"pays": N or null} or null}, or null if nobody is called. "replies" are the methods that answer with another word than
+"answer". After a call of the method "after", the one in "later" answers the word there, as a balance does after a transfer. "at" has their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
 too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the package shows no
 such call, the example is null. This is no error: the method may be hard to call, or it always fails. "build"
 searches the calls and keeps them in hints.json, and "verify" only runs them again.

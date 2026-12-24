@@ -1,0 +1,17 @@
+// VERIFIED
+// Seven branches make 128 ways through the constructor. Each one is easy, but together they are a long list.
+contract ManyWays {
+  state steps: uint256
+
+  constructor(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool) {
+    if a { steps += 1 }
+    if b { steps += 2 }
+    if c { steps += 4 }
+    if d { steps += 8 }
+    if e { steps += 16 }
+    if f { steps += 32 }
+    if g { steps += 64 }
+  }
+
+  external view count() = steps
+}
