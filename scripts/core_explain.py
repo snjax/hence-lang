@@ -48,7 +48,7 @@ def report(found, package):
                     "you expect. Nothing here shows that each of these reasons can really occur."]
     if late := sum(bool(r.get("backwards")) for r in listed):
         yield from ["", f"Not shown: {late} reason{'s' * (late > 1)} that need{'s' * (late == 1)} a block time before that of an earlier call. {', '.join(found['moments'])} "
-                    "only ever receive the time of a call, zero or the value of another such field, so this is proved. The code still checks these cases. "
+                    "never receive a value later than the time of the call, so this is proved. The code still checks these cases. "
                     "--json shows them as \"backwards\"."]
 
     def item(title, *lines):

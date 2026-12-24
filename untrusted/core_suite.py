@@ -79,7 +79,7 @@ for that in the upgraded contract, if the call sends only a selector.
 "reverts" omits a condition that the proof shows to be impossible. An "undecided"
 condition stays in the list because no such proof was found, so it may be impossible too.
 "backwards" means that it is impossible in every history whose block times never decrease. The fields in "moments"
-receive nothing but the time of a call, zero or the value of another such field, and the condition needs one of them to
+never receive a value later than the time of the call, and the condition needs one of them to
 be later than the block. The theorem says nothing about this, a second one with the name NAME.onTime does.
 The others come from the call or from another contract. A
 condition is possible if some call fails because of it before any other. If a debit is not
