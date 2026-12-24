@@ -12,6 +12,13 @@ satisfies it, and the rows that are left still explain every failure. -/
 namespace Hence.Core
 open EVM
 namespace Spec
+
+/-! The simplifier evaluates the condition of an `if` and leaves the instance that decides it as it was, with
+the state before the evaluation inside. No rule can match this `if` unless the two states are the same
+at sight, so what makes the one from the other has to be unfolded there. -/
+set_option allowUnsafeReducibility true in
+attribute [reducible] Track.bind Frame.bind
+
 variable {p : Core.Spec} {first : Bool} {c : Ctx} {h : Here} {t : Track} {G : State → Prop} {Q : Point → Prop}
 
 /-- Every failure of this run blames only points in `Q`, if calls with an open window leave

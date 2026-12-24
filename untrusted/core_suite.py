@@ -709,7 +709,8 @@ def prove(source, premises=(), package=None, limit=None, options=()):
     except (KeyError, TypeError, ValueError) as exc:
         raise Failure(f"no valid report about {source.name}") from exc
     need(rows and bool(open_) == bool(run.returncode), f"the report about {source.name} contradicts its exit code")
-    need(not package or open_ or all(row.get("package") == image_digests(package) for row in rows),
+    clock = int(options[options.index("--clock") + 1]) if "--clock" in options else None
+    need(not package or open_ or all(row.get("package") == {**image_digests(package), "blockGasLimit": limit, "clock": clock} for row in rows),
          f"{source.name} is not proved for the bytes of the package")
     need(all(a in premises for a in assumed), f"{source.name} is proved under other premises: {assumed}")
     return not open_

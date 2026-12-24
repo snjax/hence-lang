@@ -417,6 +417,16 @@ example (A S d : Nat) (hA : 0 < A) (hS : 0 < S) (h1 : A < 2^112) (h2 : S < 2^112
 #guard_msgs (error, substring := true) in
 example (x y s b : Nat) (hx : 0 < x) (hy : 0 < y) (hs : 0 < s) (h : IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) b) :
   b + 1 < y := by core_arith
+-- a least and a greatest number leave the numbers in their conditions hardly any choice
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y s x' y' s' dx m : Nat) (_ : dx * s ≤ x * m) (_ : ¬ x = 0) (_ : ¬ y = 0) (_ : ¬ s = 0) (_ : x < 2^60) (_ : s < 2^60) (_ : y < 2^60)
+    (_ : ¬ x' = 0) (_ : ¬ y' = 0) (_ : ¬ s' = 0) (_ : x' < 2^60) (_ : s' < 2^60) (_ : x * y * s' ^ 2 ≤ x' * y' * s ^ 2)
+    (_ : ¬ y' - 1 = 0 → x' * (y' - 1) * s ^ 2 < x * y * s' ^ 2) (_ : s' = s + m) (_ : x' = x + dx) : y' < 2^60 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c d n : Nat) (_ : 0 < a) (_ : 0 < b) (_ : c < 2^60) (_ : d < 2^60) (_ : a*b*n ≤ c*d^2) (_ : c*d^2 < a*b*(n+1)) :
+  n ≤ 2^100 := by core_arith
 -- fee over the limit
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -1024,5 +1034,18 @@ example (a b D : Nat) (ha : ¬a = 0) : D^4 ≤ 27*(a*b*D^5) := by core_arith
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (a D : Nat) (ha : ¬a = 0) : 3*(a*D) + 1 ≤ 3*(a*D^2) := by core_arith
+/-! ### A remainder that leaves the number as it is -/
+
+-- A share of `w`, rounded up. Its bound needs the products behind it, not only the sizes of the numbers.
+example (a b w : Nat) (_ : a < modulus) (_ : b < a) (_ : w ≤ 2^112) :
+    (1 + (w*(a-b) + (a-b) - 1)/a) % modulus = (w*(a-b) + (a-b) - 1)/a + 1 := by core_arith
+example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w ≤ 2^112) :
+    ((w+1)*d - 1)/a + 1 = (1 + ((w+1)*d - 1)/a) % modulus := by core_arith
+-- It does not matter on which side of the sum the number stands.
+example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w ≤ 2^112) : 1 + (w*d + d - 1)/a ≤ 2^113 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w < modulus) :
+    (1 + ((w+1)*d - 1)/a) % modulus = ((w+1)*d - 1)/a + 1 := by core_arith
 
 end Hence.Core.Tactic.Tests

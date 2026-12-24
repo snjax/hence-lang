@@ -893,6 +893,13 @@ def step (e : Expr) : M (Option Simp.Result) := do
       return ← done (mkConst ``True) (mkApp2 (mkConst ``eq_true) e p)
     if let some p ← proveLeCheap (mkNatAdd b (L 1)) a then
       return ← done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e (C ``Nat.not_le_of_lt #[b,a,p]))
+    -- `x+k` and `k+x` give the same bound of `x`
+    if let (some (k,x),some n) := (bin? a ``HAdd.hAdd,lit? b) then
+      if let some K := lit? k then
+        if K ≤ n && (lit? x).isNone then return ← done (mkNatLE x (L (n-K))) (← mkExpectedTypeHint (C ``left_lit_le #[k,x,b,yes]) (← mkEq e (mkNatLE x (L (n-K)))))
+    if let (some (k,x),some n) := (bin? b ``HAdd.hAdd,lit? a) then
+      if let some K := lit? k then
+        if (lit? x).isNone then return ← done (mkNatLE (L (n-K)) x) (← mkExpectedTypeHint (C ``le_left_lit #[k,x,a]) (← mkEq e (mkNatLE (L (n-K)) x)))
     return ← overflow b a ``test_add_le ``test_add_le'
   if let some (a,b) := eq? e then
     if a == b then return ← done (mkConst ``True) (← mkAppM ``eq_self #[a])
