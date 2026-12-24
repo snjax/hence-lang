@@ -501,6 +501,9 @@
  "tests/core/small/TermV2.hence": [
   "0 proved"
  ],
+ "tests/core/small/ThreeRecords.hence": [
+  "6 proved"
+ ],
  "tests/core/small/Tips.hence": [
   "6 proved",
   "7 proved"
