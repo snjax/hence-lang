@@ -1,0 +1,9 @@
+// VERIFIED
+// The health of a loan, as a fraction of 10^18
+contract HealthFactor {
+  const WAD = 10^18
+  external view health(collateral: UInt, price: UInt, threshold: UInt, debt: UInt) =
+    if debt == 0 then 2^256 - 1 else collateral * price * threshold / 10000 / debt
+  external view healthy(collateral: UInt, price: UInt, threshold: UInt, debt: UInt) =
+    collateral * price * threshold / 10000 >= debt * WAD
+}

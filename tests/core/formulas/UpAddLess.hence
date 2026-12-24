@@ -1,0 +1,8 @@
+// VERIFIED
+// Rounding up, first form: add the divisor less one
+contract UpAddLess {
+  const PART = 1000
+  state owed: uint256
+  external charge(x: UInt) { owed += (x + PART - 1) / PART }
+  external view up(x: UInt, d: UInt) = (x + d - 1) / d
+}

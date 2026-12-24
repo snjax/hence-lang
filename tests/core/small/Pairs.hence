@@ -1,0 +1,11 @@
+// VERIFIED
+// Two entries with two keys each, and nothing says which of the four names are the same.
+contract Pairs {
+  relation pair(address, address): uint64
+
+  external cross(a: address, b: address, c: address, d: address, n: UInt) {
+    require pair(a, b) + 2 * n < 2^64 && pair(c, d) + n < 2^64
+    pair(a, b) += n
+    pair(c, d) += n
+  }
+}

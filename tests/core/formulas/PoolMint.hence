@@ -1,0 +1,16 @@
+// VERIFIED
+// Liquidity shares for two amounts, the smaller part counts
+contract PoolMint {
+  state x, y, supply: uint256
+  external mint(a: UInt, b: UInt) {
+    require supply > 0
+    let p = a * supply / x
+    let q = b * supply / y
+    let minted = if p < q then p else q
+    x += a
+    y += b
+    supply += minted
+    return minted
+  }
+  external first(a: UInt, b: UInt) { require supply == 0 && a > 0 && b > 0 x = a y = b supply = a }
+}

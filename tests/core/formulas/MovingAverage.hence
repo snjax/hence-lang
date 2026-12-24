@@ -1,0 +1,10 @@
+// VERIFIED
+// A moving average with a weight of one eighth
+contract MovingAverage {
+  state price: UInt
+  invariant price <= 10^30
+  external push(x: UInt) {
+    require x <= 10^30 else "too high"
+    price = (price * 7 + x) / 8
+  }
+}

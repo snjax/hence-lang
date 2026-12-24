@@ -1,0 +1,8 @@
+// VERIFIED
+// Full words in the state, with a product between them
+contract WideWords {
+  state price, amount: uint256
+  external set(p: uint256, a: uint256) { price = p amount = a }
+  external view value() = price * amount / 10^18
+  external view high() = price * amount / 2^256
+}

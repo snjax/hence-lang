@@ -1,0 +1,18 @@
+// VERIFIED
+// Linear vesting with a cliff
+contract VestingCliff {
+  const CLIFF = 90 * 86400
+  const LENGTH = 365 * 86400
+  state total, start: uint256
+  state released: uint256
+  invariant released <= total
+  constructor(amount: UInt) { total = amount start = now }
+  function vested() = if now < start + CLIFF then 0 else if now >= start + LENGTH then total else total * (now - start) / LENGTH
+  external release() {
+    let free = vested()
+    require free > released else "nothing"
+    released = free
+    return free - released
+  }
+  external view releasable() = if vested() > released then vested() - released else 0
+}

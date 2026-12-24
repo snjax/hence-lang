@@ -1,0 +1,15 @@
+// VERIFIED
+// Rewards with a debt, as in a farm
+contract FarmDebt {
+  const UNIT = 10^12
+  entity User(owner: address) { amount: uint256 debt: uint256 }
+  state per: uint256
+  external gain(x: UInt, staked: UInt) { per += x * UNIT / staked }
+  external deposit(amount: UInt) {
+    let me = User(caller)
+    let due = me.amount * per / UNIT - me.debt
+    me.amount += amount
+    me.debt = (me.amount + amount) * per / UNIT
+    return due
+  }
+}

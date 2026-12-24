@@ -1,0 +1,16 @@
+// VERIFIED
+// Both parts of a pool for its shares
+contract PoolBurn {
+  state x, y, supply: uint256
+  constructor(a: UInt, b: UInt) { x = a y = b supply = a }
+  external burn(shares: UInt) {
+    require shares <= supply
+    let a = x * shares / supply
+    let b = y * shares / supply
+    require a > 0 && b > 0 else "too little"
+    x -= a
+    y -= b
+    supply -= shares
+    return (a, b)
+  }
+}

@@ -1,0 +1,16 @@
+// VERIFIED
+// A fee as a fraction of 10^18
+contract FeeWad {
+  const WAD = 10^18
+  state rate: UInt
+  invariant rate <= 10^17
+  state income, volume: uint256
+  invariant income <= volume
+  external setRate(x: UInt) { require x <= WAD / 10 rate = x }
+  external trade(amount: UInt) {
+    let fee = amount * rate / WAD
+    income += fee
+    volume += amount
+    return amount - fee
+  }
+}

@@ -1,0 +1,6 @@
+// VERIFIED
+// The right side of the search is zero, so only the number 0 is left.
+contract NothingLeft {
+  external view none(a: UInt) { let s = max ? { s * s <= a - a } return s }
+  external view constant() { let s = max ? { s * s <= 0 } return s }
+}

@@ -1,0 +1,17 @@
+// VERIFIED
+// An index that grows by interest per second
+contract InterestIndex {
+  const RAY = 10^27
+  const YEAR = 365 * 86400
+  state index, last, rate: uint256
+  constructor(r: UInt) {
+    require r <= RAY
+    index = RAY
+    rate = r
+    last = now
+  }
+  external accrue() {
+    index += index * rate * (now - last) / YEAR / RAY
+    last = now
+  }
+}

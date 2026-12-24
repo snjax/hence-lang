@@ -1,0 +1,3 @@
+// OPEN
+// Three factors divided by two
+contract ThreeByTwo { external view f(a: UInt, p: UInt, u: UInt, q: UInt, v: UInt) = a * p * u / (q * v) }

@@ -1,0 +1,3 @@
+// OPEN
+// A subtraction from a quotient that can exceed one word, then a product
+contract QuotientLess { external view f(a: UInt, b: UInt, s: UInt, m: UInt, k: UInt) = (a * b / s - m) * k }

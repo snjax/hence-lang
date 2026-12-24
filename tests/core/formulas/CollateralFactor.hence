@@ -1,0 +1,20 @@
+// VERIFIED
+// A loan up to a part of the collateral
+contract CollateralFactor {
+  const FACTOR = 7500
+  entity User(owner: address) { collateral: uint256 debt: uint256 }
+  state price: uint256
+  external setPrice(x: UInt) { price = x }
+  external supply(amount: UInt) { User(caller).collateral += amount }
+  external borrow(amount: UInt) {
+    let me = User(caller)
+    require (me.debt + amount) * 10000 <= me.collateral * price / 10^18 * FACTOR else "too much"
+    me.debt += amount
+  }
+  external withdraw(amount: UInt) {
+    let me = User(caller)
+    require amount <= me.collateral
+    require me.debt * 10000 * 10^18 <= (me.collateral - amount) * price * FACTOR else "too much"
+    me.collateral -= amount
+  }
+}

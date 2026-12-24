@@ -1,0 +1,13 @@
+// VERIFIED
+// A discount in percent
+contract Discount {
+  state price: uint256
+  state sold: uint256
+  external setPrice(x: UInt) { price = x }
+  external buy(units: UInt, percent: UInt) {
+    require percent <= 50 else "too much"
+    let cost = units * price * (100 - percent) / 100
+    sold += units
+    return cost
+  }
+}

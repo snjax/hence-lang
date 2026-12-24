@@ -1,0 +1,14 @@
+// VERIFIED
+// An offer with a deadline that every bid extends
+contract Deadline {
+  const EXTRA = 15 * 60
+  state end, best: uint256
+  constructor(length: UInt) { require length <= 365 * 86400 end = now + length }
+  external bid(x: UInt, deadline: UInt) {
+    require now <= deadline else "expired"
+    require now < end else "over"
+    require x * 100 >= best * 105 else "too low"
+    best = x
+    end = if end - now < EXTRA then now + EXTRA else end
+  }
+}

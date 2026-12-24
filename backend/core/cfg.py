@@ -626,10 +626,13 @@ class Graph:
         A loop comes between them as well. Its bounds, and so its gas, rest on the checks before it.
         """
         def locked(x, defs):
-            i = defs.get(x)
-            return i is not None and (i.attrs.get("transient") or any(locked(a, defs) for a in i.args if isinstance(a, str)))
+            # A long product uses each of its words several times, so every name is followed once.
+            if x not in known:
+                i = defs.get(x)
+                known[x] = i is not None and bool(i.attrs.get("transient") or any(locked(a, defs) for a in i.args if isinstance(a, str)))
+            return known[x]
         for b in self.blocks.values():
-            defs = {i.out: i for i in b.insts if i.out}
+            defs, known = {i.out: i for i in b.insts if i.out}, {}
             last, out = None, []
             for i in b.insts:
                 if i.op == "guard" and locked(i.args[0], defs):

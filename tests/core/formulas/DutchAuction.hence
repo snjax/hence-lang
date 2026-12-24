@@ -1,0 +1,20 @@
+// VERIFIED
+// A price that falls in a straight line
+contract DutchAuction {
+  state first, last, start, length: uint256
+  invariant last <= first
+  constructor(a: UInt, b: UInt, t: UInt) {
+    require b <= a && t > 0
+    first = a last = b start = now length = t
+  }
+  function price() = if now >= start + length then last else first - (first - last) * (now - start) / length
+  external view current() = price()
+  state sold: bool
+  external buy(offer: UInt) {
+    require !sold else "sold"
+    let cost = price()
+    require offer >= cost else "too low"
+    sold = true
+    return offer - cost
+  }
+}
