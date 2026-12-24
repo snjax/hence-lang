@@ -191,6 +191,27 @@ def falsifiedReason : String := "false for some values"
 
 private theorem lt_offset {a b c : Nat} (h : a+1 = c) : (a < b) = (c ≤ b) := h ▸ rfl
 
+private theorem less_more {a c k l m : Nat} (h : Nat.beq (l+m) k = true) : a+k-(c+l) = a+m-c := by
+  have := Nat.eq_of_beq_eq_true h; omega
+private theorem less_fewer {a c k l m : Nat} (h : Nat.beq (k+m) l = true) : a+k-(c+l) = a-(c+m) := by
+  have := Nat.eq_of_beq_eq_true h; omega
+private theorem less_same (a c k : Nat) : a+k-(c+k) = a-c := Nat.add_sub_add_right a k c
+
+/-- Takes the same constant from both sides of a difference. The simplifier has the same rule, but leaves the
+difference of the constants to the kernel, which counts to them. -/
+private def offsets (e : Expr) : Option Simp.Result := do
+  let (x,y) ← bin? e ``HSub.hSub
+  let (a,k') ← bin? x ``HAdd.hAdd
+  let (c,l') ← bin? y ``HAdd.hAdd
+  let (k,l) := (← lit? k',← lit? l')
+  let yes := mkApp2 (.const ``Eq.refl [1]) (.const ``Bool []) (.const ``Bool.true [])
+  if k = l then return {expr := mkNatSub a c, proof? := mkApp3 (.const ``less_same []) a c k'}
+  if l < k then
+    let m := mkNatLit (k-l)
+    return {expr := mkNatSub (mkNatAdd a m) c, proof? := mkAppN (.const ``less_more []) #[a,c,k',l',m,yes]}
+  let m := mkNatLit (l-k)
+  return {expr := mkNatSub a (mkNatAdd c m), proof? := mkAppN (.const ``less_fewer []) #[a,c,k',l',m,yes]}
+
 /-- Takes the same constant from both sides of an inequality. The rules for `n+1` would take it away
 one by one, and for an offset such as the seconds of a day they do not come to an end. -/
 private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
@@ -243,6 +264,7 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
       base.pre e
     post := fun e => do
       if let some r ← cancelled e then return .visit r
+      if let some r := offsets e then return .visit r
       if let some r ← step e ref then return .visit r
       if let some r ← exactQuotient e ref then return .visit r
       match ← base.post e with
@@ -981,6 +1003,19 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if (← quickLe a b).isNone then
       modify fun s => {s with normal := {}, fruitless := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
       order a b p
+  -- The facts that fix a quotient are products with its divisor. Only an inequality can be multiplied by it, and the
+  -- negation of an equation is none.
+  if let some (a,b) := eq? t then
+    if (t.find? fun e => (bin? e ``HDiv.hDiv).any (lit? ·.2 |>.isNone)).isSome then
+      let ok ← Verify.stage "two inequalities" <| quickly do
+        let below ← mkFreshExprSyntheticOpaqueMVar (mkNatLE a b)
+        let above ← mkFreshExprSyntheticOpaqueMVar (mkNatLE b a)
+        g.assign (mkAppN (mkConst ``Nat.le_antisymm) #[a,b,below,above])
+        let s ← get
+        unless (← solve below.mvarId! 0).isNone do return false
+        set s
+        return (← solve above.mvarId! 0).isNone
+      if ok then return none
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
     if ← Verify.stageOf (pure m!"products {level}, {focus}") <| quickly (contradictionOf g level focus) then return none
