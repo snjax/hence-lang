@@ -55,7 +55,7 @@ If the code of a package can come to one of them, `verify` rejects it with the r
 
 ### When `verify` gives no answer
 
-`verify` need not come to an end on a package that somebody made to keep it busy. It follows a constructor step by step, so an endless loop in the creation code can cost it hours. The compiler writes no such code. If you check packages of others by a program, set a time limit. Only the status `verified` accepts a package. No answer, a time limit or a crash does not.
+`verify` need not come to an end on a package that somebody made to keep it busy. It follows the code path by path. A path of the creation code may take 10,000 steps, so an endless loop there is rejected. But nothing limits the number of paths, and 40 independent branches in a row make 2^40 of them. If you check packages of others by a program, set a time limit. Only the status `verified` accepts a package. No answer, a time limit or a crash does not.
 
 A [test](../tests/core/machine/test_model.py) runs random programs in the model and in Anvil. In all our runs the two agreed. A program that comes to a refused instruction compares nothing, and the test says how many did.
 
