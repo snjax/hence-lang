@@ -28,6 +28,7 @@ class Node:
     def __init__(self, port):
         self.conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
         self.now = START+1000
+        self.floored = 0        # calls that got more gas than promised, see `charges_floor`
 
     def many(self, calls):
         """Batch of (method, *params). Reverts come back as Reverted objects."""

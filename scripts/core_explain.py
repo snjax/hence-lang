@@ -44,7 +44,7 @@ def report(found, package):
 
     if any(r.get("undecided") for m in [found["constructor"], *found["methods"]] for r in m["reverts"]):
         yield from ["", "A reason with a line stays in the list unless a proof excludes it. For a `require` that a call can fail this is what "
-                    "you expect. Only a few of these reasons may be impossible."]
+                    "you expect. Nothing here shows that each of these reasons can really occur."]
 
     def item(title, *lines):
         yield from ["", title, *(f"  {x}" for x in lines)]
