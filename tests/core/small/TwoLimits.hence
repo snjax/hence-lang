@@ -1,0 +1,22 @@
+// VERIFIED
+// Several limits for one number, and the factor in each of them can be zero. Then only the others count.
+// If all are zero there is no greatest number, and the call reverts.
+contract TwoLimits {
+  external view most(a: UInt, b: UInt, x: UInt, y: UInt) {
+    require a <= 2^64 && b <= 2^64 && x <= 2^128 && y <= 2^128
+    let n = max ? { n * a <= x && n * b <= y }
+    return n
+  }
+
+  external view mostOfThree(a: UInt, b: UInt, c: UInt, x: UInt) {
+    require a <= 2^64 && b <= 2^64 && c <= 2^64 && x <= 2^128
+    let n = max ? { n * a <= x && n * b <= x && n * c <= x }
+    return n
+  }
+
+  external view least(a: UInt, b: UInt, x: UInt, y: UInt) {
+    require a <= 2^64 && b <= 2^64 && x <= 2^128 && y <= 2^128
+    let n = min ? { n * a >= x && n * b >= y }
+    return n
+  }
+}
