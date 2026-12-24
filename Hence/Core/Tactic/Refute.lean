@@ -18,13 +18,18 @@ values that are chosen, and it ends when many choices satisfy all facts and the 
 it is `known` that there is an example. A fact about all numbers is tested on many of them each time, so there is
 a limit in thousands of heartbeats as well, about 4000 in a second. One run computes with numbers only, where nobody
 looks at the heartbeats, so they are read here before each. The clock ends only a search that takes many times
-longer than its heartbeats say. Without an example the search for a proof goes on, so no proof is lost by it. -/
-def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) (limit : Nat := 40000) : MetaM (Option Example) := do
+longer than its heartbeats say. Without an example the search for a proof goes on, so no proof is lost by it.
+`near` are the values of an example for a part of the goal. They are tried first. -/
+def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) (limit : Nat := 40000)
+    (near : Array (Expr × Nat) := #[]) : MetaM (Option Example) := do
   let p ← try setup hyps goal catch _ => return none
   if p.atoms.size ≥ frame || p.order.size < p.atoms.size then return none
   -- A solver has finished or not: half of the runs take the solution, the others a number above it. When only
   -- one of the two agrees with the facts, the later runs do not try the other.
   let above := p.released
+  let result (ρ : Env) : Example := {values := p.atoms.mapIdx (fun i a => (a,ρ[i]!)), sampled := p.sampled, exact := !p.loose && !p.guessed}
+  unless near.isEmpty do
+    if let some ρ := (p.recall #[Ordered.Map.ofArray near])[0]? then return some (result (shrink p ρ))
   let mut fits := (false,false)
   let mut best : Option (Nat × Env) := none
   let mut found := 0
@@ -53,7 +58,7 @@ def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := fals
       found := found+1
       if found ≥ 2 then break
   let some (_,ρ) := best | return none
-  return some {values := p.atoms.mapIdx (fun i a => (a,ρ[i]!)), sampled := p.sampled, exact := !p.loose && !p.guessed}
+  return some (result ρ)
 
 /-- Why no example can be looked for: the goal or a fact cannot be evaluated. -/
 def unreadable? (hyps : Array Expr) (goal : Expr) : MetaM (Option MessageData) := do

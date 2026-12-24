@@ -55,8 +55,8 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
     if e.isInterrupt then throw e
     pure (some ⟨g,s!"stopped: {← e.toMessageData.toString}"⟩)
   let some o := result | return .proved
-  let find (h : MVarId) : MetaM (Option Refute.Example) := h.withContext do
-    Refute.search (← factsOf h) (← instantiateMVars (← h.getType)) (known := o.reason == falsifiedReason)
+  let find (h : MVarId) (near : Array (Expr × Nat) := #[]) : MetaM (Option Refute.Example) := h.withContext do
+    Refute.search (← factsOf h) (← instantiateMVars (← h.getType)) (known := o.reason == falsifiedReason) (near := near)
   let rest ← o.goal.withContext do
     ppExpr (← instantiateMVars (← o.goal.getType))
   -- The part that stays open can be false even if the whole goal is not executable.
@@ -64,7 +64,7 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
   let shown ← part.mapM fun e => o.goal.withContext do values e
   saved.restore
   let (_,h) ← (← mkFreshExprSyntheticOpaqueMVar (← g.getType) |> fun m => g.withContext m).mvarId!.intros
-  let example? ← find h
+  let example? ← find h ((part.map (·.values)).getD #[])
   let unreadable ← h.withContext do Refute.unreadable? (← factsOf h) (← instantiateMVars (← h.getType))
   let condition ← ppGoal h
   match example? with
