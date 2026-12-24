@@ -1270,8 +1270,10 @@ private def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
       | some (_,t) => (behind fuel (unknowns t)).foldl (fun out a => if out.contains a then out else out.push a) out
       | none => if out.contains e then out else out.push e
   let mut start := unknowns (← instantiateMVars (← g.getType))
+  -- the least number is one above the number of which the loop speaks
+  let found := (collectFVars {} x).fvarIds
   for (_,t) in facts do
-    if t.isAppOfArity ``Math.Top 2 && x.occurs t || t.isAppOfArity ``Math.Halving.Inv 4 && x.occurs t then
+    if (t.isAppOfArity ``Math.Top 2 || t.isAppOfArity ``Math.Halving.Inv 4) && found.any t.containsFVar then
       start := unknowns t start
   let known := behind 64 start
   let mut g := g
@@ -1871,7 +1873,19 @@ private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array E
     | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
     | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
     | _ => pure ()
-  let (old,new) := out.partition (·.occurs f)
+  -- A number that an earlier choice has taken stands in the goal, or behind the names in it. A later solver has
+  -- found the number of this choice, and the wrong one costs a long search.
+  let named := (namesOf (← factsOf)).foldl (init := ({} : Core.Tactic.VarMap Expr)) fun m (a,t,_) =>
+    match a with | .fvar v => m.insert v t | _ => m
+  let mut taken : Core.Tactic.VarSet := {}
+  let mut todo := (collectFVars {} f).fvarIds
+  while !todo.isEmpty do
+    let v := todo.back!
+    todo := todo.pop
+    if taken.contains v then continue
+    taken := taken.insert v
+    if let some t := named.get? v then todo := todo ++ (collectFVars {} t).fvarIds
+  let (old,new) := out.partition fun x => (collectFVars {} x).fvarIds.any taken.contains
   return new ++ old
 
 /-- The number that a choice without unknowns asks for, if its condition holds up to it or from it on. The search is
