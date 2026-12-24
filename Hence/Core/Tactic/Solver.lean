@@ -90,6 +90,8 @@ private partial def number (scope : Scope) (e : Expr) : Read String := do
       guard (← read)
       let some k := lit? b | failure
       guard (0 < k && k ≤ 8)
+      -- that the literal is this number
+      discard <| number scope b
       let op := e.stripArgsN 2
       guard (← withReducibleAndInstances <| isDefEqGuarded op (mkConst ``Nat.pow))
       let s ← number scope a

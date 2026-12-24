@@ -410,6 +410,10 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/Halved.hence": [
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/small/Jar.hence": [
   "0 proved"
  ],
