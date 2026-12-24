@@ -1,0 +1,73 @@
+// Collects ether for one project until a day. If the goal is reached, the creator gets everything. Otherwise
+// everybody can take the own part back.
+contract Crowdfund {
+  entity Backer(account: address) { given: UInt }
+  state creator: address
+  state goal: UInt
+  state end: uint256
+  state raised: uint256
+  state finished: bool
+  invariant sum(Backer.given) = raised
+  invariant goal > 0
+
+  event Given(address, UInt)
+  event TakenBack(address, UInt)
+  event Finished(UInt)
+
+  constructor(target: UInt, length: UInt) {
+    require target > 0
+    require length <= 365 * 86400
+    creator = caller
+    goal = target
+    end = now + length
+  }
+
+  transition give() {
+    require now < end else "too late"
+    require paid > 0
+    Backer(caller).given += paid
+    raised += paid
+    emit Given(caller, paid)
+  }
+
+  external payable contribute() { give() }
+  receive() { give() }
+
+  // Before the end anybody can change their mind.
+  external takeBack(amount: UInt) {
+    require now < end else "too late"
+    Backer(caller).given -= amount
+    raised -= amount
+    send(caller, amount)
+    emit TakenBack(caller, amount)
+  }
+
+  external refund() {
+    require now >= end else "too early"
+    require raised < goal else "the goal is reached"
+    let mine = Backer(caller).given
+    require mine > 0
+    Backer(caller).given = 0
+    // The goal stays missed, because this only gets less.
+    raised -= mine
+    send(caller, mine)
+    emit TakenBack(caller, mine)
+  }
+
+  external finish() {
+    require caller == creator else "not the creator"
+    require now >= end else "too early"
+    require raised >= goal else "the goal is missed"
+    require !finished
+    finished = true
+    send(creator, raised)
+    emit Finished(raised)
+  }
+
+  external view missing() = if raised < goal then goal - raised else 0
+
+  abi {
+    view creator, goal, end, raised, finished
+    view givenBy = Backer.given
+  }
+}
