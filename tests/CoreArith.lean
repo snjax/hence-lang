@@ -2047,4 +2047,22 @@ example (_ : ¬ h*p ≤ l) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l 
 example (_ : l ≤ h*p) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
 end
 
+/-! A choice between two words without a jump, with the flag as the second factor. A product that is zero has a
+factor that is zero, and the choice has none if neither of its numbers is. -/
+
+example (p : Prop) [Decidable p] (x y : Nat) : x ^^^ (x ^^^ y) * flag p = if p then y else x := by core_arith
+example (p : Prop) [Decidable p] (x y : Nat) : (x ^^^ y) * flag p ^^^ y = if p then x else y := by core_arith
+section
+variable (i a x y : Nat) (_ : i < 3) (_ : a ≤ 1000000) (_ : x ≤ 2^100) (_ : y ≤ 2^100) (_ : 0 < a) (_ : ¬x = 0)
+  (_ : a * (x ^^^ (x ^^^ y) * flag (i = 1)) % modulus = 0)
+include i a x y
+
+example (_ : ¬y = 0) : False := by core_arith
+example : i = 1 := by core_arith
+-- With `i = 1` the choice is `y`, and this is zero.
+example : True := by
+  refuted ¬i = 1 ∨ ¬y = 0
+  trivial
+end
+
 end Hence.Core.Tactic.Tests
