@@ -972,7 +972,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
         return false
       let beats := ((← IO.getNumHeartbeats) - spent) / 1000
       -- The large early attempt must not take away what the later ones need.
-      if !done && selection = 1 && part = 2 then IO.setNumHeartbeats spent
+      if !done && selection = 1 && part = 2 then setBack spent
       if hence.core.steps.get (← getOptions) then
         let stopped ← out.get
         let how := if done then "found" else if stopped then "stopped" else "ended"
@@ -2592,7 +2592,7 @@ private partial def evaluated (g : MVarId) (keep : FVarSubst) : MetaM (Option (M
 /-- One of a few cases, with an effort of its own that the others do not pay for. -/
 private def separately (x : TacticM Unit) : TacticM Unit := do
   let spent ← IO.getNumHeartbeats
-  try withCurrHeartbeats x finally IO.setNumHeartbeats spent
+  try withCurrHeartbeats x finally setBack spent
 
 /-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
 once `i` is one of these numbers. So a key is replaced by the numbers that the

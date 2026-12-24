@@ -1456,7 +1456,7 @@ example (p : Nat) (_ : w*(if modulus-1 < b+r then 1 else 0) + w*((b+r)%modulus)/
     (_ : (modulus*(w*((b+r)%modulus)/modulus + w*(if modulus-1 < b+r then 1 else 0) -
       W*((w*(if modulus-1 < b+r then 1 else 0) + w*((b+r)%modulus)/modulus)/W)) + w*(b+r)%modulus)/W < p) : False := by core_arith
 -- The carry begins one above the greatest word.
-/-- This part is false for w = 1, b = 0, r = 2^256-1, W = 1 -/
+/-- the condition is false for w = 1, b = 0, r = 2^256-1, W = 1 -/
 #guard_msgs (error, substring := true) in
 example : w*((b+r)%modulus)/modulus + w*(if modulus-2 < b+r then 1 else 0) = w*(b+r)/modulus := by core_arith
 end

@@ -18,7 +18,7 @@ import core
 
 SHIFTS = 0, 1, 2, 5, 17
 # How far the heartbeats of two shifts, in thousands, may be apart. Lean's own tables still differ a little.
-SPREAD, SMALL = 0.02, 20
+SPREAD, SMALL = 0.005, 3
 # A contract, with the paths to prove or none for all of them.
 CONTRACTS = ("examples/auto/Grant.hence", ""), ("examples/core/Lender.hence", "3.4 ")
 # These tables have no order of their own. NameSet and NameMap are only asked for members.
@@ -30,8 +30,8 @@ class Certificate(Exception):
 
 
 def certificate(source, folder):
-    def stop(main, others, limit, first, clock=None, alone=False, scope=None):
-        raise Certificate(core.certificate(main, others, limit, first, clock, alone, scope))
+    def stop(*args, **options):
+        raise Certificate(core.certificate(*args, **options))
     old, core.check = core.check, stop
     try:
         core.build(ROOT / source, folder / "package", core.BLOCK)
