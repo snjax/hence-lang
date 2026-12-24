@@ -30,6 +30,17 @@ The first build compiles Lean modules and can take several minutes. `hence examp
 
 Lean files can run code. Review them and their imports before passing `--engine fixed`. The default verification policy uses the Lean kernel. Pass the same `--trust z3` or `--trust cvc5` to both build and verify to admit solver results. Inspect `trust.json` for actual dependencies. The separate Anvil benchmarks and workload tools require a source checkout and the benchmark toolchain.
 
+## Try the Core engine
+
+The engine of the beta is selected by name. It is not released yet and changes from version to version.
+
+```sh
+hence build examples/core/Lender.hence .work/Lender --engine core
+hence verify examples/core/Lender.hence .work/Lender --engine core
+```
+
+The first build compiles the engine and takes several minutes. `hence build --engine core --help` lists the options.
+
 ## Replay two deployed systems
 
 The npm examples include the exact Cancun inputs for the two-pool exchange and the three-coin pool. After `hence examples` the following commands work outside the checkout. The initial Lean compilation can take several minutes.

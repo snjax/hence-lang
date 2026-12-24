@@ -87,7 +87,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
 | `stable-baseline`, `stable-view`, `stable-fees`, `stable-curve` | Proof, replay and execution of eight Stable variants, two per job |
 | `gas` | Fresh gas measurements against solc, Solar and Lithe |
-| `archive` | The npm archive and an offline installation. From there, Core [builds and verifies](npm/core.sh) a contract with the Python and the solvers of the archive |
+| `archive` | The npm archive and an offline installation. From there, Core [builds, verifies and proves](npm/core.sh) through the `hence` command alone |
 | `protocols`, `holdouts`, `holdouts-third`, `properties` | The same archive, installed outside the checkout |
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
@@ -107,7 +107,7 @@ The legacy profiles stay in the gates as regressions until Core replaces them. T
 ## Before publishing
 
 1. The Core milestones and the unseen projects pass on the candidate.
-2. The [`hence` command](design/CoreCLI.md) builds and verifies with Core. So far only `scripts/core.py` does.
+2. It is decided whether `hence build` without `--engine` [chooses Core](design/CoreCLI.md#routing-without---engine). The command already builds, verifies, explains and proves with `--engine core`.
 3. `summary` accepts all reports, and its output is published with the archive.
 4. The documentation describes the candidate. Its "pending" notes match what the candidate passes.
 5. Gas losses against other compilers are published next to the gains.

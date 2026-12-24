@@ -88,7 +88,7 @@ Some queries are too hard for one question. Then a [small program](../scripts/so
 
 `verify` asks Z3 again and accepts only answers from the same run. It also evaluates every fact under `native` once more before it prints the report. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limit counts the work of Z3 and not the time. Two runs can still find different proofs of the same theorem, so their lists can differ. The programs of the engine stop if they find no Python with the [pinned versions](../requirements-solvers.txt) of Z3 and cvc5, and print the command that installs them. Core itself asks only Z3.
 
-**Machine code.** `scripts/core.py build` can run the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. This only shortens the search. `verify` interprets them, so its report does not depend on that compiler. Rely on the report of `verify`.
+**Machine code.** `hence build --engine core` runs the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. This only shortens the search. `verify` interprets them, so its report does not depend on that compiler. Rely on the report of `verify`.
 
 Replacing solver answers and native checks with kernel proofs is planned after the release.
 
