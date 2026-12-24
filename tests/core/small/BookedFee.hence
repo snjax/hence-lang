@@ -1,0 +1,15 @@
+// VERIFIED
+// The borrower may only repay during the call, and repaying writes no table. So the bound that was tested before the
+// call still holds after it.
+contract BookedFee {
+  interface Client { onFlash(amount: UInt): bool }
+  endpoint Borrower using Client
+  state fees, paid: UInt
+  invariant fees <= 2^200
+  external loan(borrower: Borrower, amount: UInt) {
+    require amount > 0 && amount <= 2^100 && fees + amount <= 2^200
+    require call borrower.onFlash(amount) during (repay)
+    fees += amount
+  }
+  external payable repay() { require msg.value > 0 }
+}

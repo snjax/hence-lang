@@ -10,7 +10,8 @@ Three calls of examples/core/Pot.hence share a solver. What its loops owe is pro
 each caller shows that its condition is an instance. A fault in the solver has to reach the callers.
 
 Equal external calls of tests/core/small/Shapes.hence leave from one place in the code. A fault there has to be
-found in every method that comes there.
+found in every method that comes there. A method that comes there in a wrong way, or does not get its answer back,
+has to be found as well.
 """
 import json
 from pathlib import Path
@@ -76,6 +77,26 @@ ASK_FAULTS = {
     "a shared call of another method": ("n()", "632e52d606", "632e52d607", ["c(address)", "f(address,uint256)"]),
 }
 
+
+def visits(code, hints, entry):
+    """Where the methods jump to the function at ENTRY: the place of PUSH2 back, PUSH2 entry, JUMP, back: JUMPDEST, by method."""
+    found = {}
+    for at in range(len(code) - 8):
+        back = at + 7
+        if code[at:back + 1] == b"\x61" + back.to_bytes(2) + b"\x61" + entry.to_bytes(2) + b"\x56\x5b":
+            found[max((m for m in hints["methods"] if m["entry"] <= at), key=lambda m: m["entry"])["signature"]] = at
+    return found
+
+
+def strays(code, hints, enter):
+    """What c(address) can do wrong around its shared call of n(): the name, the place, the old bytes and the new ones."""
+    at = visits(code, hints, enter["n()"])["c(address)"]
+    other = visits(code, hints, enter["ping()"])["a(address)"]
+    yield "a shared call that asks the caller of the method", at - 1, b"\x80", b"\x33"        # DUP1 becomes CALLER
+    yield "a shared call whose answer goes to another method", at + 1, code[at+1:at+3], (other + 7).to_bytes(2)
+    yield "a method that comes to the shared call of another one", at + 4, code[at+4:at+6], enter["ping()"].to_bytes(2)
+
+
 def shared(tmp, tasks):
     """Faults in a function, and a wrong hint about it."""
     good = Path(tmp) / "shared"
@@ -130,18 +151,26 @@ def asked(tmp, tasks):
     hints = json.loads((good / "hints.json").read_text())
     code, creation = (read_hex(good / f"{k}.hex") for k in ("runtime", "creation"))
     need(creation.count(code) == 1, "the creation code does not hold the runtime code once")
-    for name, (signature, old, new, methods) in ASK_FAULTS.items():
-        call = next(c["pc"] for c in hints["calls"] if c["signature"] == signature)
-        entry = max(f["entry"] for f in hints["functions"] if f["entry"] <= call)
-        end = min([f["entry"] for f in hints["functions"] if f["entry"] > call] + [len(code)])
-        old, new = bytes.fromhex(old), bytes.fromhex(new)
-        need(code.count(old, entry, end) == 1, f"the place for '{name}' is not unique")
-        at = code.index(old, entry)
+
+    def fault(name, at, old, new, methods):
+        need(code[at:at+len(old)] == old != new and len(old) == len(new), f"the place for '{name}' has other bytes")
         altered = code[:at] + new + code[at+len(old):]
         bad = Path(tmp) / f"asked{len(tasks)}"
         shutil.copytree(good, bad)
         write_image(bad, runtime=altered, creation=creation.replace(code, altered))
-        tasks.append(lambda bad=bad, name=name, methods=methods: everywhere(name, bad, methods))
+        tasks.append(lambda: everywhere(name, bad, methods))
+
+    calls = {c["signature"]: c["pc"] for c in hints["calls"]}
+    enter = {signature: max(f["entry"] for f in hints["functions"] if f["entry"] <= pc) for signature, pc in calls.items()
+             if any(f["entry"] <= pc for f in hints["functions"])}
+    for name, (signature, old, new, methods) in ASK_FAULTS.items():
+        entry = enter[signature]
+        end = min([f["entry"] for f in hints["functions"] if f["entry"] > entry] + [len(code)])
+        old, new = bytes.fromhex(old), bytes.fromhex(new)
+        need(code.count(old, entry, end) == 1, f"the place for '{name}' is not unique")
+        fault(name, code.index(old, entry), old, new, methods)
+    for row in strays(code, hints, enter):
+        fault(*row, ["c(address)"])
 
 
 def first(hints):
