@@ -1140,7 +1140,11 @@ def arith (goal : MVarId) (behind := false) : TacticM Unit := Core.Tactic.Seal.p
     let find := do
       let some r ← culprit (← instantiateMVars (.mvar g)) | return
       say m!"slow for the kernel:\n{r}"
-    tryCatchRuntimeEx find fun e => say m!"slow for the kernel, but the search for the reason fails: {e.toMessageData}"
+    -- the report is not part of the proof and must not cost the path its effort
+    let spent ← IO.getNumHeartbeats
+    tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := 20000*1000}) <| withCurrHeartbeats find) fun e =>
+      say m!"slow for the kernel, but the search for the reason fails: {e.toMessageData}"
+    IO.setNumHeartbeats spent
 
 /-- Keeps the facts whose unknowns, all or all but one, occur in the goal, in the condition
 of the loop that found `x`, or in the definitions behind them. -/
@@ -2884,7 +2888,8 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
     Core.Tactic.Undecided.replace {}
     let plain ← saveState
     let some short ← stage "condense" <| condensed g | return
-    if short == g then follow k g valid s else
+    -- a normal form that was not found must not cost the path its own effort
+    if short == g then withCurrHeartbeats <| follow k g valid s else
     let ready ← saveState
     let effort := (← readThe Core.Context).maxHeartbeats
     -- The normal form makes most long paths easier and a few harder. A path that ends at its budget gets
