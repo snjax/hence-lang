@@ -1366,6 +1366,8 @@ example (a b c : Nat) (ha : a < modulus) (hb : b < modulus) :
 -- The low word of a quotient by an unknown number, with the dividend as a product in one place and as a sum in another.
 example (a b c w : Nat) : (modulus*(c*(a+b)/modulus - (a*c+b*c)/(modulus*w)*w) + c*(a+b)%modulus)/w = (a+b)*c/w%modulus := by
   core_arith
+-- Two parts of a quotient by a number, with the factors of the dividend in another order.
+example (a p : Nat) : (modulus*(105*10^18*a/(modulus*100)) + a*(105*10^18)/100%modulus)/p = 105*10^18*a/(100*p) := by core_arith
 -- The two words of a quotient that is too large, less a word.
 example (X w r : Nat) (hX : X < 10000*2^257) (hr : r < modulus) (hw : ¬10000 < w) (w0 : ¬w = 0) (z : ¬X/w/modulus = 0)
     (l : X/w - r < modulus) : X/w%modulus < r := by core_arith

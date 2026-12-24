@@ -32,6 +32,8 @@ FAULTS = [
     ("a high word in the wrong place", "GrownPart", "part(uint256,uint256,uint256,uint256)", "60e71b", "60e61b"),
     # TIMESTAMP DUP2 TIMESTAMP SUB SWAP2 GT asks whether the start is later than now.
     ("a time before the start", "SinceThen", "bought(uint256)", "4281420391 11", "4281420391 10"),
+    # PUSH1 254 SHL: the last two bits of the high word, for a division by 100.
+    ("two bits in the wrong place", "SeizedPart", "seized(uint256,uint256)", "60fe1b", "60fd1b"),
     # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
     ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
     # The borrow of the last difference decides whether a quotient of two words is accepted.

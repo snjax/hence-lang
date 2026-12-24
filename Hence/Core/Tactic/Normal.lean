@@ -296,8 +296,10 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
     else for (t,j) in S.zipIdx do
       let some (a,b) := bin? t ``HMul.hMul | continue
       let some (W,k) := bin? (if a == m then b else a) ``HDiv.hDiv | continue
-      unless k == m && (a == m || b == m) do continue
-      let some h ← Mono.equal? W V | continue
+      unless a == m || b == m do continue
+      let some h ← (if k == m then Mono.equal? W V else match bin? V ``HDiv.hDiv, bin? q ``HDiv.hDiv with
+        | some (U,_), some (_,d) => if k == d then Mono.equal? W U else pure none
+        | _, _ => pure none) | continue
       let r := without j
       if let some p ← omega? [h] (mkNatEq e r) then return ← done r p
   for i in [0:S.size] do
