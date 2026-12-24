@@ -148,7 +148,7 @@ An invariant depends only on the fields of the contract. It cannot mention `call
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
-An equation between single fields, such as `free + reserved + fees == 10000`, determines each of them from the others. The compiler may then leave out the storage slot of one field and compute its value wherever the contract reads it, if that lowers the estimated gas. The meaning of the contract does not change. Programs that read its storage directly do not find the field there, so the report lists it under `computed`, with the line of the invariant.
+An equation between single fields, such as `free + reserved + fees == 10000`, determines each of them from the others. The compiler may then leave out the storage slot of one field and compute its value wherever the contract reads it, if that lowers the estimated gas. The meaning of the contract does not change. Programs that read its storage directly do not find the field there, so the report lists it under `computed`, together with the invariant.
 
 ## Methods
 
