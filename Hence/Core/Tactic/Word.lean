@@ -268,8 +268,15 @@ theorem mul_div_le_left (h : b ≤ c) : a*b/c ≤ a := by
 /-- Roots compare like the powers. -/
 theorem root_lt {X : Nat} (k : Nat) (h : a^k ≤ X) (g : X < b^k) : a < b :=
   Nat.lt_of_not_le fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le g (Nat.le_trans (Nat.pow_le_pow_left le k) h))
-theorem root_lt_square {X : Nat} (h : a*a ≤ X) (g : X < b*b) : a < b :=
-  Nat.lt_of_not_le fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le g (Nat.le_trans (Nat.mul_le_mul le le) h))
+/-- `x*(x*..)` with `k` further factors. Polynomials in normal form have powers of this shape. -/
+def chain (x : Nat) : Nat → Nat
+  | 0 => x
+  | k+1 => x * chain x k
+theorem chain_power (x : Nat) : ∀ k, chain x k = x^(k+1)
+  | 0 => (Nat.pow_one x).symm
+  | k+1 => by rw [chain,chain_power x k,Nat.pow_succ x (k+1),Nat.mul_comm]
+theorem root_lt_chain {a b X : Nat} (k : Nat) (h : chain a k ≤ X) (g : X < chain b k) : a < b :=
+  root_lt a b (k+1) (chain_power a k ▸ h) (chain_power b k ▸ g)
 theorem common_factor {g x y : Nat} (ea : a = g*x) (eb : b = g*y) (h : x ≤ y) : a ≤ b := by
   rw [ea,eb]; exact Nat.mul_le_mul_left g h
 /-- What is left after a rounded share is at least the exact rest. -/

@@ -96,6 +96,23 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
     owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}", contract}
   return rows.isEmpty
 
+/-- A library has an address that belongs to nobody else. The code tells it from the contracts of the family, see
+`Open.Elsewhere`. Two libraries at one address have to be the same, or one of them is never there. -/
+private def separate (at_ : Syntax) (cs : List Child) : CommandElabM Bool := do
+  let rows := cs.flatMap fun C => C.package.libraries.map (C.name,·)
+  let mut faults := []
+  for (caller,L) in rows do
+    for D in cs do
+      if D.package.runtime = L.runtime then
+        faults := s!"{D.name} has the same code as the library of {caller}, so nothing says that their addresses differ" :: faults
+  for ((caller,L),i) in rows.zipIdx do
+    for (other,M) in rows.drop (i+1) do
+      if M.place = L.place ∧ M.runtime ≠ L.runtime then
+        faults := s!"the libraries of {caller} and {other} have the same address and different code, so one of them is not there" :: faults
+  for goal in faults.reverse do
+    owe at_ {reason := "callee", method := none, path := "", pc := 0, goal}
+  return faults.isEmpty
+
 /-- An example that comes with the package. -/
 syntax tryingThis := " trying " term
 
@@ -167,6 +184,12 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   -- a member that is still open has reported why
   for m in members do
     if (← liftTermElabM <| observing? (realizeGlobalConstNoOverloadWithInfo m)).isNone then return
+  let family ← liftTermElabM <| members.mapM fun m => do
+    let (``Member,#[_,child]) := (← getConstInfo (← realizeGlobalConstNoOverloadWithInfo m)).type.getAppFnArgs
+      | throwErrorAt m "{m} is not about a member of a family"
+    evalAs Child (.const ``Child []) child
+  let family := P.alone code need ++ family.toList
+  unless ← separate name family do return
   elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?
       $[$helps:helpsFrom]? $[$others:membersWith]?))
   unless (← getEnv).contains (full ++ `guarantee) do return
@@ -179,6 +202,12 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
       $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   liftTermElabM (audit full)
+  if family.any (!·.package.libraries.isEmpty) then
+    let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).holds,$rest⟩)
+    elabCommand (← `(theorem $(mkIdent (name.getId ++ `elsewhere)) :
+        Open.Elsewhere (Package.alone $pkg $init $(quote need) ++ List.map Prod.snd $(mkIdent (part.getId ++ `others))) :=
+      Child.elsewhere (others := $(mkIdent (part.getId ++ `others))) $(mkIdent (part.getId ++ `holds)) $each $(mkIdent (part.getId ++ `related)) (by native_decide)))
+    liftTermElabM (audit (full ++ `elsewhere))
   discard <| exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_replaceable c : source version package code init` proves the statement about a version with
@@ -310,6 +339,13 @@ private def answered (root pkg init : Name) (need : Nat) (x : Sample) : TermElab
   let .method sig args := Abi.input P.spec (← evalAs EVM.Bytes (toTypeExpr EVM.Bytes) data) | throwError "{info.name} calls no method"
   return [("asks",.mkObj [("signature",sig),("arguments",.arr (args.map toJson).toArray)])]
 
+/-- The libraries of these contracts have addresses of their own. This is a theorem next to the one that is reported. -/
+private def placed (root : Name) (family : Expr) (cs : List Child) : TermElabM Unit := do
+  if cs.all (·.package.libraries.isEmpty) then return
+  let some (.thmInfo info) := (← getEnv).checked.get.find? (root ++ `elsewhere) | throwError "nothing says where the libraries are"
+  unless ← isDefEq info.type (.app (.const ``Open.Elsewhere []) family) do throwError "{info.name} is about other contracts"
+  audit info.name (again := true)
+
 /-- The example of an upgrade that belongs to a certificate. -/
 private def renewal (root : Name) : TermElabM (Option (Sample × World.Address)) := do
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | return none
@@ -406,6 +442,11 @@ elab "core_report " name:ident libs:(librariesFrom)? : command =>
   let q := "(hashes + gas/30)"
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
+  if let some e := othersE then
+    if says == ``VerifiedOpen then
+      let family ← mkAppM ``HAppend.hAppend #[← mkAppM ``Package.alone #[pkgE,initE,needE],
+        ← mkAppM ``List.map #[← mkAppOptM ``Prod.snd #[some (.const ``String []),some (.const ``Child [])],e]]
+      placed root family ((P.alone [] need) ++ others.map (·.2))
   let example_ ← founded (root ++ `example) pkg init need
   let asks ← match example_ with
     | some x => answered (root ++ `example) pkg init need x

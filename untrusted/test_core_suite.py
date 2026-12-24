@@ -227,15 +227,16 @@ parser.add_argument("--clock", type=int)
 parser.add_argument("--tactics")
 args = parser.parse_args()
 path = args.source
-limits = dict(blockGasLimit=args.block_gas_limit + (FAULT == "other-limit"), clock=args.clock) if args.package else {{}}
 hashes = {{f"{{k}}Sha256": sha256(bytes.fromhex((args.package / f"{{k}}.hex").read_text().strip()[2:])).hexdigest()
           for k in ("creation", "runtime")}} if args.package and FAULT != "unbound" else None
+if hashes:
+    hashes |= dict(blockGasLimit=args.block_gas_limit + (FAULT == "more-gas"), clock=64 if FAULT == "timed" else None)
 claims = path.read_text()
 source = (path.parent / re.match('import "(.*)"', claims)[1]).read_text()
 good = FAULT == "gullible" or "limit += amount" in claims and "give: limit += amount" in source
 print(json.dumps([dict(name="Grows", contract="Sample", claims=[], status="proved" if good else "open", open=[] if good else [1],
                        assumptions=[dict(name="Kind", method="ask()", condition="x > 0")] if FAULT == "premise" else [],
-                       **(dict(package=hashes | limits) if hashes else {{}}))]))
+                       **(dict(package=hashes) if hashes else {{}}))]))
 raise SystemExit(3 * (not good))
 '''
 SOURCE = "contract Sample\ninvariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
@@ -434,7 +435,8 @@ class Gate(unittest.TestCase):
         suite(None)
         self.assertLessEqual({"it falls", "property after 'debit twice'"}, set(self.rejected()))
         for fault, message in (("gullible", "'it falls' was accepted"), ("premise", "under other premises"),
-                               ("unbound", "not proved for the bytes"), ("other-limit", "not proved for the bytes")):
+                               ("unbound", "not proved for the bytes"), ("more-gas", "not proved for the bytes"),
+                               ("timed", "not proved for the bytes")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
                 suite(fault)
         (self.root / "Claims.hence").write_text('import "Coin.hence"\nproperty Grows of Coin { limit += amount }\n')
@@ -620,6 +622,13 @@ class Gate(unittest.TestCase):
         for entry, message in ((2, "not an instruction"), (4, "too short"), (6, "too short")):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.patch(code, entry, core_suite.REVERT)
+
+    def test_an_empty_image_keeps_the_jump_destinations(self):
+        """The hints of a loop name one. If it is gone, the checker refuses the hints and never sees the code."""
+        # JUMPDEST, PUSH2 5b5b, POP, STOP, JUMPDEST, STOP
+        code = bytes.fromhex("5b615b5b50005b00")
+        for body, expected in (core_suite.STOP, "00fefefefefe5bfe"), (core_suite.REVERT, "5f5ffdfefefe5bfe"):
+            self.assertEqual(core_suite.whole(code, body), bytes.fromhex(expected))
 
     def test_images_with_a_wrong_lock(self):
         # test the lock, take it for a window, put the old value back, release it

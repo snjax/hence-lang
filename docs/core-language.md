@@ -97,7 +97,7 @@ An `if` can also stand after an operator, as in `n + if c then a else b`. Its la
 
 Line breaks and spaces have no meaning, also for the order.
 
-To see how the conditions were read, print them with all parentheses. This is the command and one line of its answer:
+To see how the conditions of a source were read, print them with all parentheses. This is the command and one line of its answer:
 
 ```sh
 lake env lean --run scripts/core_spec.lean --readings Payout.hence
@@ -107,7 +107,9 @@ lake env lean --run scripts/core_spec.lean --readings Payout.hence
 Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
 ```
 
-The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the equation of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there. Values, such as the one behind `let x =`, are not listed.
+The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the equation of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there.
+
+A value is listed only if it multiplies a rounded quotient and leaves out parentheses. `let fee = amount / 1000 * 3` appears as `= (amount / 1000) * 3`: it can be almost 3 too low, while `amount * 3 / 1000` is less than 1 too low. This covers the values behind `=`, `+=`, `-=` and `return`. A quotient that has a name of its own, as in `let part = amount / 1000`, is not followed.
 
 `hence build` and `hence verify` print the same list, which the JSON report has under `readings`. `hence prove` prints the reading below the claim. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
 

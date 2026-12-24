@@ -225,7 +225,7 @@ class Part:
     peers: list = field(default_factory=list)
     version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
     replaces: str = ""          # the name of the version before
-    readings: list = field(default_factory=list)  # the conditions that are read with more parentheses than written
+    readings: list = field(default_factory=list)  # what is read with more parentheses than written
     library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
 
     def said(self):
@@ -667,10 +667,11 @@ SILENT = ("no call was found in which the library answers. If there is none, the
 # What the certificate says about a library and cannot see for itself. Lasts in Hence/Core/Sound/Ages.lean is the reason.
 STANDING = ("The code of {caller} asks this library at {address} and nowhere else. The theorem covers {caller} as long as that account has the "
             "runtime code of the library or no code at all. While it has none, a method that asks the library can revert without effect, but "
-            "it never does anything wrong. Nothing is claimed once the account has other code. The code of the library cannot remove or replace itself. So under the rules of Cancun "
-            "it stays, if the account was created with the creation code of this package or in an earlier transaction. Otherwise its creator "
-            "may be able to delete it and put other code there. The certificate cannot see this, so check the transaction that created that "
-            "account.")
+            "it never does anything wrong. Under this condition neither {caller} nor any other contract of this certificate stands at that "
+            "address, which is proved as well. Nothing is claimed once the account has other code. The code of the library cannot remove or "
+            "replace itself. So under the rules of Cancun it stays, if the account was created with the creation code of this package or in "
+            "an earlier transaction. Otherwise its creator may be able to delete it and put other code there. The certificate cannot see "
+            "this, so check the transaction that created that account.")
 SINGLE = ("The library was proved only for arguments within these bounds, and {caller} shows them at each call. It does not test them itself, so "
           "no other contract should ask it.")
 DEEPEST = ("The EVM allows 1024 calls inside of each other. A method that asks the library and is called at that depth can revert without "

@@ -23,6 +23,40 @@ from backend.core import codegen, ir, placement, stock
 import core
 
 ADDRESS = 0xabc123
+# A root in two methods, so that the compiler shares it. The argument can be any word, so the library is a contract
+# that can be verified by itself as well.
+ROOTS = """contract {name} {{
+{more}
+  transition rootOf(a: UInt) {{
+    let r = max ? {{ r^{power} <= a }}
+    return r
+  }}
+
+  external view of(a: UInt) {{
+    return rootOf(a)
+  }}
+
+  external view next(a: UInt, b: UInt) {{
+    require b < 10
+    let r = rootOf(a)
+    return r + b
+  }}
+}}
+"""
+# The same contract with a certified callee.
+RELIES = """  interface Root {{
+    {method}(a: UInt): UInt
+  }}
+  endpoint Source using Root certified {callee}
+  state source: Source
+
+  constructor(from: Source) {{ source = from }}
+
+  external far(a: UInt) {{
+    let r = call source.{method}(a)
+    return r
+  }}
+"""
 
 
 def split(source):
@@ -32,10 +66,11 @@ def split(source):
     return core.Part(out.program.name, text, out.creation, out.runtime, out.hints)
 
 
-def asking(source, edit=lambda nodes: nodes, library=None):
+def asking(source, edit=lambda nodes: nodes, library=None, address=ADDRESS):
     """A contract with its library. `edit` changes the code that asks, and `library` replaces what is asked."""
     source = source.resolve()
-    program, _ = stock.lower(json.loads(core.specification(source)))
+    spec = json.loads(core.specification(source))
+    program, _ = stock.lower(spec)
     options = codegen.Options(packing=False)
     whole = placement.split
 
@@ -45,10 +80,10 @@ def asking(source, edit=lambda nodes: nodes, library=None):
         return replace(main, methods=[change(m) for m in main.methods], functions={k: change(f) for k, f in main.functions.items()}), other
     placement.split = spoiled
     try:
-        main, _, _ = placement.compile(program, ADDRESS, options)
+        main, _, _ = placement.compile(program, address, options)
     finally:
         placement.split = whole
-    return core.Part(program.name, core.joined(source), main.creation, main.runtime, main.hints, library=library or split(source))
+    return core.Part(program.name, core.joined(source), main.creation, main.runtime, main.hints, peers=core.relied(spec), library=library or split(source))
 
 
 def without(test):
@@ -65,10 +100,10 @@ def compiled(name, body, source):
     return core.Part(name, source, out.creation, out.runtime, out.hints | {"requires": []})
 
 
-def conditions(part, more=""):
-    """The conditions that stay open. None if the library is proved, or the contract with its library. `more` is
-    checked as well."""
-    text = (core.certificate(part, [], core.BLOCK, False) if part.library else
+def conditions(part, more="", others=()):
+    """The conditions that stay open. None if the library is proved, or the contract with its library and with `others`
+    as its callees. `more` is checked as well."""
+    text = (core.certificate(part, list(others), core.BLOCK, False) if part.library else
             f"import {core.ENGINE}\nnamespace Certificate\nopen Hence Hence.Core\n\n{core.library(part, core.BLOCK)}\nend Certificate\n")
     end = "end Certificate\n"
     text = text.removesuffix(end) + more + end
@@ -143,7 +178,7 @@ example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library 
         cubes = split(cube)
     assert cubes.hints["requires"][0]["signature"] == whole.library.hints["requires"][0]["signature"]
     changed = lambda **changes: core.Part(**{**vars(whole), **changes})
-    good["a contract with a library that also calls another contract"] = whole, apart
+    good["a contract with a library that also calls another contract"] = dict(part=whole, more=apart)
     bad |= {
         # An account without code answers a call with success and no data.
         "the contract does not test the length of the answer": (asking(root, without("'fine")), "condition"),
@@ -154,16 +189,29 @@ example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library 
         "the library is asked at a place without a name": (changed(hints=whole.hints | {
             "calls": [c | {"pc": c["pc"]+1} if c.get("library") else c for c in whole.hints["calls"]]}), None),
     }
+    # Nobody else has the address of a library. The proof needs that its code tells it from the contracts of the family.
+    with TemporaryDirectory(prefix="hence-roots-") as tmp:
+        def rooted(name, power, callee=None, method=None, **options):
+            path = Path(tmp) / f"{name}.hence"
+            path.write_text(ROOTS.format(name=name, power=power, more=RELIES.format(callee=callee, method=method) if callee else ""))
+            return asking(path, **options)
+        near = rooted("Near", 3)
+        far = lambda address: rooted("Far", 2, "Near", "of", address=address)
+        good["a contract and its callee have a library each"] = dict(part=far(ADDRESS+1), others=[near])
+        bad["both libraries have the same address"] = far(ADDRESS), "callee", near
+        twin = rooted("Twin", 2, "TwinLibrary", "solve1")
+        assert twin.library.name == "TwinLibrary"
+        bad["the callee has the code of the library"] = twin, "callee", twin.library
 
     def positive(item):
         name, x = item
-        found = conditions(*x) if isinstance(x, tuple) else conditions(x)
+        found = conditions(**x) if isinstance(x, dict) else conditions(x)
         assert found is None, f"{item[0]}: {found}"
         print(f"{item[0]}: proved, {time.time()-start:.0f} s", flush=True)
 
     def control(item):
-        name, (part, reason) = item
-        found = conditions(part)
+        name, (part, reason, *others) = item
+        found = conditions(part, others=others)
         assert found is not None, f"{name}: proved"
         assert reason is None or found[0]["reason"] == reason, f"{name}: {found[0]}"
         print(f"{name}: {found[0]['reason']}, {found[0]['goal'].splitlines()[0][:90]!r}", flush=True)

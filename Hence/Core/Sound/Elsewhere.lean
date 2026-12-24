@@ -1,0 +1,45 @@
+import Hence.Core.Sound.History
+
+/-! Where the libraries of a contract stand.
+
+A certificate names the address of a library and its code. That this address belongs to nobody else is no premise. It
+follows from the one that is there, that the account has the code of the library or none when it is asked: every contract
+of the family has code, and another one. -/
+namespace Hence.Core
+open EVM (Bytes Hash modulus)
+open World hiding Bytes
+open World.Calls World.Execution Storage Sound
+
+namespace Open
+
+/-- Computed: no contract of the family has the code of a library. -/
+def Separate (cs : List Child) : Prop :=
+  ∀ C ∈ cs, ∀ L ∈ C.package.libraries, ∀ D ∈ cs, D.package.runtime ≠ L.runtime
+
+instance (cs : List Child) : Decidable (Separate cs) := inferInstanceAs (Decidable (∀ C ∈ cs, _))
+
+/-- When a contract of a closed group asks a library, no contract of the family stands at the address of the library.
+`v.ours` are all of them that existed when the visit began. The contract itself is one, and by `Package.bound` its
+certified callees are others. -/
+def Elsewhere (cs : List Child) : Prop :=
+  ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Deed) (w : Chain),
+    History cs asked ⟨j,[]⟩ log w → ¬ Collides H (width cs) asked → ∀ G, Closed asked log G →
+    ∀ v, .visit v ∈ log → G v.frame.owner v.contract → (v.frame.owner,v.contract) ∈ v.ours ∧
+      ∀ x ∈ v.talks, ∀ t b, x.result = .called t b → ∀ L, v.contract.package.library x = some L →
+        ∀ a D, (a,D) ∈ v.ours → a ≠ L.place
+
+theorem Certificate.elsewhere {cs : List Child} (cert : Certificate cs) (separate : Separate cs) : Elsewhere cs := by
+  intro H asked j log w past safe G closed v mem inside
+  have ⟨fits,_,_⟩ := (past.plain G.wide).explained (K := .plain cs G.wide) cert (cert.loose rfl rfl) safe
+    (.none j) closed.wide
+  have ⟨mine,known,codes⟩ := (fits _ mem (.inl inside)).placed
+  refine ⟨mine,fun x m t b e L look a D there same => ?_⟩
+  have member : D ∈ cs := known _ there
+  have code := codes x m t b e a D there
+  subst same
+  rcases (closed v mem inside).2 x m L look t b e with h | h
+  · exact separate _ (known _ mine) L (List.mem_of_find?_eq_some look) D member (code.symm.trans h.code)
+  · exact cert.code D member (code.symm.trans h.code)
+
+end Open
+end Hence.Core
