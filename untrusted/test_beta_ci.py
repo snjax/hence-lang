@@ -298,7 +298,7 @@ class Evidence(unittest.TestCase):
     def test_core_library_runs_on_every_push(self):
         self.assertLessEqual({"core-library", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
         # One stage builds the modules that the next one imports.
-        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:10]],
+        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:11]],
                          ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean",
                           "tests/CoreSolver.lean", "tests/CoreSeal.lean", "tests/CoreAbi.lean",
                           "tests/CoreShared.lean", "tests/CoreFollow.lean", "tests/CoreSearch.lean", "scripts/test_core_math.py"])
