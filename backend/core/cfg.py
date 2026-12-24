@@ -251,9 +251,7 @@ class Builder:
         elif op == "revert":
             self.revert(n)
         elif op == "note":
-            # A definition of a word that does not reach the join says nothing.
-            idle = n.attrs["gives"] and not any(a in self.block.params for a in n.args[:n.attrs["gives"]])
-            if self.block.id.startswith("join") and not self.block.insts and not idle:
+            if self.block.id.startswith("join") and not self.block.insts:
                 self.block.notes.append(Inst("note", None, n.args, attrs=n.attrs, line=line))
         elif op == "if":
             self.conditional(n)
@@ -486,13 +484,9 @@ class Graph:
                 todo += preds[b]
         return inside
 
-    def shared(self):
-        """Places where paths meet and can go on as one: block -> (where they part, the blocks between, the last ones).
-
-        The invariant of a loop says all that is known at its head. Other places are used only if `meets` names them,
-        because their notes have to say it. A path that calls, writes or logs on its way leaves another state behind,
-        so such paths stay apart.
-        """
+    def above(self):
+        """The last block that all paths to a block share, without the ways back in loops, and where each block is
+        entered from: (block -> block, block -> blocks)."""
         order = self.order()
         at = {b: k for k, b in enumerate(order)}
         came = {b: [] for b in order}
@@ -513,6 +507,17 @@ class Graph:
                     while at[p] > at[d]:
                         p = above[p]
             above[b] = d
+        return above, came
+
+    def shared(self):
+        """Places where paths meet and can go on as one: block -> (where they part, the blocks between, the last ones).
+
+        The invariant of a loop says all that is known at its head. Other places are used only if `meets` names them,
+        because their notes have to say it. A path that calls, writes or logs on its way leaves another state behind,
+        so such paths stay apart.
+        """
+        order = self.order()
+        above, came = self.above()
         out = {}
         for head in order:
             if self.blocks[head].loop is None and head not in self.meets:
@@ -563,11 +568,10 @@ class Graph:
         return total
 
     def told(self):
-        """Joins whose notes say what every word is. It is not enough that a note uses the word."""
+        """Joins whose notes say where every word comes from."""
         out = []
         for b, block in self.blocks.items():
-            given = {a for n in block.notes for a in n.args[:n.attrs["gives"]]}
-            if block.loop is None and block.notes and given.issuperset(block.params):
+            if block.loop is None and block.notes and all(any(p in n.args for n in block.notes) for p in block.params):
                 out.append(b)
         return out
 

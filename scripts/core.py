@@ -196,6 +196,7 @@ class Part:
     peers: list = field(default_factory=list)
     version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
     replaces: str = ""          # the name of the version before
+    readings: list = field(default_factory=list)  # the conditions that are read with more parentheses than written
 
     def said(self):
         return self.source, self.creation.hex(), self.runtime.hex()
@@ -580,14 +581,14 @@ def member(source, package):
     if number and len(runtime) < upgrade.BEGIN:
         raise Rejected("bytes", "the code is shorter than its prologue")
     replaces = version["upgrade"]["from"] if version["upgrade"] else ""
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces)
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"])
 
 
-CREATIONS = ("The theorem covers a contract that was created with exactly this creation code{}, followed by the standard ABI encoding "
-             "of the arguments. It says nothing about any other creation, for example with arguments that are too short, "
-             "too long or outside of their types.")
+CREATIONS = ("The theorem covers every creation with exactly this creation code{} and any bytes behind it. If they encode arguments "
+             "that the constructor accepts, the contract gets these arguments. Otherwise the creation fails. Surplus bytes are ignored. "
+             "The theorem says nothing about a contract with the same runtime code that was created in another way.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
-              "of this package and the standard ABI encoding of its arguments. The certificate cannot see this, so check the transaction that created that contract. "
+              "of this package and any arguments. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has. "
               "Check the values of these arguments too. The theorem holds for all of them, also for an owner or a limit that you would not accept.")
 
@@ -647,6 +648,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None):
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
+            "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 

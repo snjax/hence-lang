@@ -375,7 +375,6 @@ def thread(nodes, names, merged, defs=None):
     What stands between them is copied into both arms, where it often becomes trivial.
     Every merge halves the paths behind it. `merged` lists the lines of the merges.
     """
-    from .meet import copied_notes
     defs = {} if defs is None else defs
     out = []
     for n in nodes:
@@ -391,8 +390,7 @@ def thread(nodes, names, merged, defs=None):
             merged.append(out[j].line)
             # What stands in the middle becomes a result of the conditional, so the notes stay true behind it.
             notes = [n for n in out[i+1:j] if n.op == "note"]
-            middle = [n for n in out[i+1:j] if n.op != "note"]
-            out[i:j+1] = [merge(out[i], middle, out[j], names, defs), *notes, *copied_notes(middle)]
+            out[i:j+1] = [merge(out[i], [n for n in out[i+1:j] if n.op != "note"], out[j], names, defs), *notes]
     return out
 
 

@@ -5,8 +5,7 @@ which says what the words are. It produces no code. If the paths go on as one fr
 becomes the statement that every path owes and that the rest may use, see `hints.cut`.
 
 `$a3` in such a text is the fourth argument of the note, `$l0` a storage word that some arm loads
-and that has not changed since before the branch. The first `gives` arguments are the words that the note
-defines. The others it only uses.
+and that has not changed since before the branch.
 """
 from .ir import Node
 from .nat import ONE, ZERO, boolean, value
@@ -115,20 +114,17 @@ class Speech:
                     out += [f"({c} => {x})" for x in self.needs(os)]
         return [x for x in out if x != "0 = 0"]
 
-    def emit(self, p, laws, gives=0):
+    def emit(self, p, laws):
         """The note, at the path that goes on after the conditional."""
         if laws:
-            p.out.append(Node("note", (), tuple(self.args), {"law": "; ".join(laws), "loads": self.loads, "gives": gives},
-                              line=p.line))
+            p.out.append(Node("note", (), tuple(self.args), {"law": "; ".join(laws), "loads": self.loads}, line=p.line))
 
 
 def value_note(p, before, names, t):
     """The words are the number t."""
     s = Speech(before)
     try:
-        words = s.words(names)
-        gives = len(s.args)
-        s.emit(p, [f"{words} = {s.number(t)}"], gives)
+        s.emit(p, [f"{s.words(names)} = {s.number(t)}"])
     except Unknown:
         pass
 
@@ -139,36 +135,3 @@ def needs_note(p, before, obligations):
         s.emit(p, s.needs(obligations))
     except Unknown:
         pass
-
-
-# Operations on words as numbers. Division and remainder by zero are zero.
-SPOKEN = {"add": f"(({{}} + {{}}) % {1 << 256})", "sub": f"(({{}} + {1 << 256} - {{}}) % {1 << 256})",
-          "mul": f"({{}} * {{}} % {1 << 256})", "div": "({} / {})", "mod": "ite({1} = 0, 0, {0} % {1})",
-          "lt": "ite({} < {}, 1, 0)", "gt": "ite({1} < {0}, 1, 0)", "le": "ite({} <= {}, 1, 0)", "ge": "ite({1} <= {0}, 1, 0)",
-          "eq": "ite({} = {}, 1, 0)", "ne": "ite({} = {}, 0, 1)", "iszero": "ite({} = 0, 1, 0)"}
-LONG = 4000
-
-
-def copied_notes(middle):
-    """What the results of operations are that a merge of two conditionals moves into both arms.
-
-    An operand that is such a result itself has a second spelling, because it may not outlive the arms.
-    """
-    defs, notes = {n.out[0]: n for n in middle if n.out and n.op in SPOKEN}, []
-    for out, n in defs.items():
-        args = [out]
-
-        def say(a, depth):
-            if isinstance(a, int):
-                return str(a)
-            if a not in args:
-                args.append(a)
-            name = f"$a{args.index(a)}"
-            return f"first({name}, {tell(defs[a], depth-1)})" if a in defs and depth else name
-
-        def tell(n, depth):
-            return SPOKEN[n.op].format(*(say(a, depth) for a in n.args))
-        law = f"$a0 = {tell(n, DEPTH)}"
-        if len(law) <= LONG:
-            notes.append(Node("note", (), tuple(args), {"law": law, "loads": [], "gives": 1}, line=n.line))
-    return notes

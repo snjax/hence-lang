@@ -277,10 +277,15 @@ def decided(g, terms, branch, between):
     return out
 
 
+FLAGS = {"eq", "lt", "gt", "slt", "sgt", "iszero"}
+
+
 def statement(routine, b, branch, terms, params, kept, found):
     """What the notes of a join say, over its words and those that were there at the branch.
 
     `kept` are words that have not changed, though the checker may show them in another form.
+    A word that every arm computes in the same way from those at the branch has that value, and what
+    every arm has checked about them holds. The compiler may have copied such code into the arms.
     """
     # The JUMPI finds its target and the condition on top.
     stack = [None, None, *routine.layouts["end", branch]]
@@ -296,10 +301,50 @@ def statement(routine, b, branch, terms, params, kept, found):
         if kind and kind[0] in ("arg", "callvalue", "caller", "self", "timestamp"):
             return list(kind)
         i = terms.defs.get(x)
-        if kind or i is None or x in terms.free or depth > 12 or i.op not in KNOWN:
+        if kind or i is None or x in terms.free or depth > 12 or i.op not in {*KNOWN, "sub"}:
             raise Lost(x)
-        return [KNOWN[i.op], *(place(a, depth+1) for a in i.args)]
+        args = [place(a, depth+1) for a in i.args]
+        return ["%", ["-", ["+", args[0], 1 << 256], args[1]], 1 << 256] if i.op == "sub" else [KNOWN[i.op], *args]
     law = [["=", x, place(x)] for x in sorted(kept) if x in stack]
+    above, came = routine.g.above()
+    arms = [routine.g.blocks[x].term for x in came[b]]
+    for x, *given in zip(routine.g.blocks[b].params, *(t[2] for t in arms if t[0] == "jump")):
+        try:
+            first, *others = map(place, given)
+        except Lost:
+            continue
+        if x in params and all(e == first for e in others):
+            law.append(["=", x, first])
+
+    def test(x, side):
+        """The condition that the word x is not zero, or that it is."""
+        i = terms.defs.get(x)
+        op, args = (i.op, i.args) if i else ("", ())
+        if op == "iszero":
+            return test(args[0], not side)
+        if op in ("eq", "lt", "gt"):
+            left, right = map(place, args if op != "gt" else args[::-1])
+            return ["=" if op == "eq" else "<", left, right] if side else \
+                ["not", ["=", left, right]] if op == "eq" else ["<=", right, left]
+        if op == "or" or op == "and" and all(terms.defs[a].op in FLAGS if a in terms.defs else False for a in args):
+            return ["or" if (op == "or") == side else "and", *(test(a, side) for a in args)]
+        zero = ["=", place(x), 0]
+        return ["not", zero] if side else zero
+
+    def checked(x):
+        """What the code has checked between the branch and the end of the block x."""
+        out = []
+        while x != branch:
+            for i in routine.g.blocks[x].insts:
+                if i.op == "guard":
+                    try:
+                        out.append(test(i.args[0], False))
+                    except Lost:
+                        pass
+            x = above[x]
+        return out
+    first, *others = map(checked, came[b])
+    law += [e for e in first if e not in law and all(e in o for o in others)]
     for n in routine.g.blocks[b].notes:
         def name(t):
             kind, k = t[1], t[2:]

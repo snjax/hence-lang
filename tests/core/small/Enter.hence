@@ -1,0 +1,19 @@
+// VERIFIED
+// Both ways to the amount compute the balance before the payment, and the share needs it again after they meet.
+contract Enter {
+  state shares: UInt
+
+  external payable start() {
+    require shares == 0
+    shares = paid
+  }
+
+  external payable enter(reserve: UInt, limit: UInt) {
+    require paid > 0
+    let eth = self.balance - paid
+    let tokens = min ? { tokens * eth >= paid * reserve }
+    let minted = paid * shares / eth
+    require tokens <= limit
+    return minted
+  }
+}

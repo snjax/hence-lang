@@ -857,6 +857,11 @@ example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < 
     (hh : h = (p*r/modulus + modulus - flag (w = 0))%modulus) (hv : v = (h%e*modulus + l)/e)
     (test : (h/e + flag ((v+1)%modulus < v))%modulus = 0)
     (hu : u = if p*r = 0 then 0 else 1 + (p*r-1)/e) : (v+1)%modulus = u ∧ u < modulus := by core_arith
+-- One factor is known to be positive, so the test for a product of zero is about the other one. No size is known for the result.
+example (p r h w l e v : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < modulus) (e0 : e ≠ 0) (p0 : p ≠ 0) (hw : w = p*r % modulus)
+    (pos : ¬(p*r/modulus = 0 ∧ ¬(¬w = 0 ∧ p*r/modulus = 0))) (hl : l = (w + (modulus-1))%modulus)
+    (hh : h = (p*r/modulus + modulus - flag (w = 0))%modulus) (hv : v = (h%e*modulus + l)/e) :
+    (v+1)%modulus + (h/e + flag ((v+1)%modulus < v))%modulus*modulus = if p*r = 0 then 0 else 1 + (p*r-1)/e := by core_arith
 /-- error: core_arith: no proof -/
 #guard_msgs (error, substring := true) in
 example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < modulus) (e0 : e ≠ 0) (hw : w = p*r % modulus)
@@ -917,3 +922,12 @@ example (n d q0 q1 q2 : Nat) (_ : 0 < d) (_ : q0 = n/(997*d)%modulus) (_ : q1 = 
 -- `ok = 1` says that `a` is not zero, and the operations before it need that.
 example (a b ok w : Nat) (_ : a < modulus) (_ : w = (a + modulus - 1)%modulus) (_ : ok = flag (0 < a)) (_ : ok = 1) :
     w = a-1 := by core_arith
+
+/-! ### A product above a number has no factor that is zero -/
+
+example (a b c k : Nat) (_ : k < a*b*c ∨ ¬b = 0) : 0 < b := by core_arith
+example (a b c k d : Nat) (_ : ¬a = 0) (_ : ¬b = 0 ∧ ¬c = 0 ∨ k < c*(a*b)) (_ : d = b*c) : 0 < d := by core_arith
+-- a number that is no factor says something of its own
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c k : Nat) (_ : k < a*b ∨ ¬c = 0) : 0 < c := by core_arith
