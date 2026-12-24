@@ -31,7 +31,9 @@ def world : State :=
 def gas : Nat := EVM.Deployment.base (init ++ Abi.encode P.spec.creation.inputs x.args) + need
 
 /-- A transaction with exactly the gas that the certificate asks for. -/
-def order : Order := {world := x.world, sender := x.deployer, me := place, value := x.value, gas := x.gas P init need, args := x.args}
+def order : Order := {
+  world := x.world, sender := x.deployer, me := place, value := x.value, gas := x.gas P init need
+  data := Abi.encode P.spec.creation.inputs x.args}
 
 /-- Computed: the contract exists afterwards. -/
 def founds : Bool :=
@@ -80,7 +82,7 @@ theorem Package.Founded.history {C : Child} {cs : List Child} {x : Sample} (mem 
   have made : Open.Steps cs ((birthGame o (C.package.initcode C.init o)).asked Hash.keccak) false ⟨x.world,[]⟩
       [.birth C o (birth o (C.package.initcode C.init o))]
       ⟨k,[(Sample.place,C)]⟩ :=
-    .create ⟨mem,rfl,⟨nofun,rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,sized⟩,h.lawful,h.args⟩ (fun _ m => m)
+    .create ⟨mem,rfl,⟨nofun,rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,sized⟩,h.lawful⟩ (fun _ m => m)
       (by rw [after]; exact .done _)
   exact ⟨_,_,k,.next ⟨nofun,nofun,nofun,h.lawful.ether,sized,ticks⟩ made (.done _)⟩
 

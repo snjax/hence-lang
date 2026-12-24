@@ -295,10 +295,10 @@ theorem birth_after [H : Hash] {o : Order} {c : Bytes} (lawful : o.Lawful) (h : 
 def Package.Unfolds (P : Package) (init : Bytes) {Stage : Type} (K : Hash → List Bytes → Address → Course Stage)
     (first : Spec.State → Stage) (Link : Address → State → State → Prop) (Time : Nat → Prop) [H : Hash] (need : Nat) (o : Order)
     (l : List Entrance) : Prop :=
-  o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true → P.Ticks (blockTime o.world) → Time (blockTime o.world) →
+  o.Lawful → P.Ticks (blockTime o.world) → Time (blockTime o.world) →
     ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.fieldBits asked ∧
       P.Begins init asked need o b ∧
-      (o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
+      ((P.initcode init o).length ≤ 49152 → o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
       ∀ j e, b = .created j → Among o.me (Link o.me) Time j l e →
         (∀ i ∈ l, ∀ p ∈ (runGame i.world i.frame).asked H, p ∈ asked) ∧
         ∀ s, P.At asked (account o.me j) (.idle s) → (K H asked o.me).Explains (first s) Time l e
@@ -311,6 +311,7 @@ structure Package.Pledge (P : Package) (init : Bytes) (need : Nat) {Stage : Type
   affordable : P.Affordable init need
   /-- No two methods share a selector. -/
   wire : Abi.static P.spec = true
+  usual : P.Usual
   /-- For every hash function, a creation and a history in which no two hashed inputs collide. -/
   exact : ∀ [H : Hash] (asked : List Bytes) (o : Order) (l : List Entrance),
     (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
@@ -342,8 +343,8 @@ theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → L
       (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
         ∀ b ∈ hashedRuns (H := H) Entrance.turn l j, b ∈ asked) →
       ¬ Collides H P.layout.fieldBits asked → P.Unfolds init K first Link Time (H := H) need o l := by
-    intro H asked o l made called safe ok args tick time
-    obtain ⟨b,done,begins⟩ := creation.creates ok args tick made safe
+    intro H asked o l made called safe ok tick time
+    obtain ⟨b,done,begins⟩ := creation.creates ok tick made safe
     refine ⟨asked,b,done,safe,begins,begins.decided,fun j e eq among => ?_⟩
     subst eq
     have all : ∀ i ∈ l, ∀ p ∈ (runGame i.world i.frame).asked H, p ∈ asked := fun i m p mp =>
@@ -354,7 +355,7 @@ theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → L
       (start_ H (by rw [same]; exact time) ready)
     have own := among.owned i m
     exact all i m x (by rw [runGame_asked H (by rw [own.2]; exact ok.native)]; exact mx)
-  exact ⟨affordable,wire,fun asked o l made called safe => lives _ asked o l made called safe,
+  exact ⟨affordable,wire,creation.usual,fun asked o l made called safe => lives _ asked o l made called safe,
     fun A queries gas less cheap _ nodup cover H =>
       A.among_sound P init P.layout.fieldBits (fun G o l => P.Unfolds init K first Link Time (H := G) need o l)
         lives queries gas less cheap nodup cover H⟩

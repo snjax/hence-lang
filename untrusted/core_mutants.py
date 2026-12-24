@@ -13,7 +13,7 @@ hints lie too: the checker also gets each mutant without the law of the joins an
 without the joins, and none of these may hide what the change does.
 
 Half of the sequences start with the calls that the report names as an example of
-some method, and go on with calls like them. Each example has to succeed here too.
+some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
 Other contracts are played by partners that answer with one word, fail, say
 nothing or call back once. Contracts that SOURCE creates or calls as certified
 run their own code. Name the source of each with --callee. A rejected mutant that no call tells from the
@@ -265,6 +265,16 @@ def number(rng, bits):
     return rng.getrandbits(rng.randrange(1, bits + 1))
 
 
+def rich(rng, bits):
+    """Mostly large amounts, for what people own and allow in other contracts."""
+    return number(rng, bits) if rng.random() < 0.3 else min(10**rng.randrange(18, 30), 2**bits - 1)
+
+
+def poor(rng, bits):
+    """Often a number that also names a member of an enum."""
+    return number(rng, bits) if rng.random() < 0.5 else rng.randrange(3) % 2**bits
+
+
 def kinds(inputs):
     """The ABI types of all single values, with arrays written out."""
     each = [(m[1], int(m[2])) if (m := re.fullmatch(r"(.*)\[(\d+)\]", x["type"])) else (x["type"], 1) for x in inputs]
@@ -307,7 +317,7 @@ def encoded(inputs, values, rng=None):
     return head + behind
 
 
-def arguments(rng, inputs, people=PEOPLE, wild=False):
+def arguments(rng, inputs, people=PEOPLE, wild=False, number=number):
     def value(kind):
         if kind == "address":
             return rng.choice(people)
@@ -349,7 +359,7 @@ class Calls:
 
         def draw():
             name, data, inputs = rng.choice(methods)
-            return name, data + arguments(rng, inputs, people, True)
+            return name, data + arguments(rng, inputs, people, True, poor if crew else number)
 
         selectors = {name: (data, inputs) for name, data, inputs in methods}
 
@@ -391,7 +401,7 @@ class Calls:
             storage = {}
             for place, (folder, init, inputs, _) in crew.items():
                 for _ in range(500):
-                    status, out, _, after = execute(init + arguments(rng, inputs, clients), storage, b"", PEOPLE[0], 0, 1_700_000_000, me=place)
+                    status, out, _, after = execute(init + arguments(rng, inputs, clients, number=rich), storage, b"", PEOPLE[0], 0, 1_700_000_000, me=place)
                     if status == "returned":
                         break
                 else:
@@ -403,7 +413,7 @@ class Calls:
             """The storage after somebody has called a certified callee, for example to approve a payment."""
             place = rng.choice(list(crew))
             _, data, inputs = rng.choice(crew[place][3])
-            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients), rng.choice(PEOPLE), 0, time, me=place)[3]
+            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients, number=rich), rng.choice(PEOPLE), 0, time, me=place)[3]
             return storage if after is None else after
 
         def install(x, args):
@@ -438,14 +448,14 @@ class Calls:
             # A copy, since the state is also the recorded outcome of the last call.
             storage = dict(follow(storage, steps[:-1]))
             storage[ETHER] += rng.choice([0, 10**6, 10**18])
-            for _ in range(25):
+            for _ in range(100 if crew else 25):
                 time += rng.choice([0, 0, 1, 100, 10**5])
                 for _ in range(rng.randrange(8) if crew else 0):
                     storage = visit(storage, time)
                 if steps and rng.random() < 0.4:
-                    name, data, caller, value, play = similar(*steps[-1])
+                    name, data, caller, value, play = similar(*rng.choice(list({step[0]: step for step in steps}.values())))
                 else:
-                    (name, data), caller, value = draw(), rng.choice(people), rng.choice([0, 0, 0, 0, 0, 0, 1, 10**18])
+                    (name, data), caller, value = draw(), rng.choice(PEOPLE if crew else people), rng.choice([0, 0, 0, 0, 0, 0, 1, 10**18])
                     play = Play(None, rng.choice([0, 1, 1, 1, number(rng, 256)]), draw()[1], rng.choice([None, 0, 1]))
                 if data and rng.random() < 0.03:
                     data = data[:rng.randrange(len(data) + 1)]
@@ -454,7 +464,7 @@ class Calls:
                 self.rows.append((name, storage, call, result))
                 if result[0] == "returned":
                     self.passed[name] += 1
-                    storage = result[3]
+                    storage, steps = result[3], [*steps, (name, *call)]
 
     def differ(self, other):
         """The first call that tells another image from the original, or None."""

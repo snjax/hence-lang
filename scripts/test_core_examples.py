@@ -8,8 +8,8 @@ and that the gas bound of a method is enough. So a client has to agree. The crea
 the cost of the transaction. A call also gets what the called contracts used, since the bound does not
 cover them. Those run the same code as in the search of Lean (Hence/Core/Exec/Tries.lean), written here
 once more. A contract with a second version is created as the first one, called and upgraded, also with
-the promised gas. Without arguments: contracts with calls back, loans, tables, times, children, strings,
-an upgrade, and called contracts that have to answer with the caller or with the contract itself.
+the promised gas. Without arguments: contracts with calls back, loans, tables, times, children, strings
+and an upgrade, and three whose callee has to answer with the caller or with the contract itself.
 """
 import json
 from pathlib import Path
@@ -25,8 +25,7 @@ from core_small import MARKS, build
 
 SOURCES = [ROOT / f"{x}.hence" for x in (
     "tests/core/small/NestedOffer", "tests/core/small/Season", "tests/core/small/Shapes", "tests/core/small/Pause",
-    "tests/core/small/DeskVisits", "examples/core/Lender", "tests/core/small/Titles", "tests/core/small/NotSelf", "tests/core/small/Asker",
-    "examples/core/CurveLP", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
+    "tests/core/small/DeskVisits", "tests/core/small/NotSelf", "tests/core/small/Asker", "examples/core/CurveLP", "examples/core/Lender", "tests/core/small/Titles", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
 # Where Lean puts the contract. Here the sender and its nonce decide about that.
 PLACE = 0xc0de00000000000000000001
 MOST = 2**24
