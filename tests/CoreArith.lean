@@ -959,6 +959,13 @@ example (d : Nat)
     (_ : Math.Top ({ p := [0,27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
     Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
   core_arith
+/-- The statement has a name for the choice, and its unknown stands in one of two places. The place is
+known first, the choice stays a number. -/
+example (j v d : Nat) (_ : j < 3) (_ : ¬2 = j) (_ : v = if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg)) (_ : 0 < r) (_ : 0 < q)
+    (_ : Math.Top ({ p := [0,9*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*((if j = 0 then q else r)*s))],c := (if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*s*(r+q) } : Math.Convex).Below d)
+    (_ : 9*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*((if j = 0 then q else r)*s))*d ≤ (if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*s*(r+q)) :
+    Math.IsMax (fun n => 9*v*((if ¬0 = j then r else n)*(if ¬1 = j then q else n))*s ≤ v*(r+q)*s) d := by
+  core_arith
 end
 
 /-! ### Several reasons to refuse, collected in one word -/

@@ -319,6 +319,24 @@ def powerExit? (p pf : Expr) : M (Option Expr) := do
     | none => mkEqRefl (mkNatLit 0)
   return some (← mkAppM rule #[pf,← mkExpectedTypeHint zero (mkNatEq l (mkNatLit 0))])
 
+/-- `a ≤ b` from this fact about the low parts and a known one about the high parts, which is returned as well. -/
+def wholeNumbers? (p pf : Expr) : M (Option (Expr × Expr × Expr)) := do
+  let .app (.app (.const ``Or _) (.app (.const ``Not _) e)) low := p | return none
+  let some (x,y) := eq? e | return none
+  let some (r,s) := rel? low ``LE.le | return none
+  let some (a,m) := bin? r ``HMod.hMod | return none
+  let some (b,m') := bin? s ``HMod.hMod | return none
+  let some k := lit? m | return none
+  unless m == m' && 0 < k do return none
+  let up := mkNatDiv a m; let vp := mkNatDiv b m
+  let rule ← if x == up && y == vp then pure ``lex_join else if x == vp && y == up then pure ``lex_join' else return none
+  let high := mkNatLE up vp
+  for f in (← get).facts do
+    if (← inferType f) == high then
+      let pos := mkApp3 (mkConst ``lit_lt) (mkNatLit 0) m yes
+      return some (f,mkNatLE a b,mkAppN (mkConst rule) #[m,a,b,pos,f,pf])
+  return none
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -366,6 +384,9 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     modify fun s => {s with normal := {}, optima := s.optima.push (false,P,x,pf)}
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | _ =>
+    if let some (f,whole,h) ← wholeNumbers? p pf then
+      modify fun s => {s with facts := s.facts.filter (· != f)}
+      return ← learn g whole h
     let (h,g) ← haveFact g `h p pf
     g.withContext do
       let mut seen := true
