@@ -46,7 +46,8 @@ from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, S
 from core_migrate import current
 from core_mutants import encoded
 
-# Files without a contract that can be called, and sources that the reader or the compiler refuses.
+# Files without a contract that can be called, sources that the reader or the compiler refuses, and Safes, whose created
+# contract stands in the same file: this test compiles the created ones from their own files.
 LEFT_OUT = {f"{x}.hence" for x in (
     "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
     "examples/core/migrated/auto/WideBid", "examples/core/migrated/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
