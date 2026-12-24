@@ -603,11 +603,6 @@
   "7 proved",
   "8 proved"
  ],
- "tests/core/small/Uneven.hence": [
-  "10 refuted",
-  "11 proved",
-  "11 proved"
- ],
  "tests/core/small/Vat.hence": [
   "6 proved",
   "7 proved"
