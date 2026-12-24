@@ -1,0 +1,10 @@
+// VERIFIED
+// The divisor is a stored word plus one, so it can be 2^256. The code then leaves out the highest word of the remainder,
+// because the dividend has only 513 bits.
+contract StakesWorth {
+  state cash, lent, stakes: uint256
+  external view worthOf(count: UInt) {
+    let worth = max ? { worth * (stakes + 1) <= count * (cash + lent + 1) }
+    return worth
+  }
+}

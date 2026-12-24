@@ -66,7 +66,9 @@ private partial def unify (p e : Expr) : MetaM Bool := do
     if let some k := ground? p then return k == n
   if p.isAppOfArity ``EVM.flag 2 && e.isAppOfArity ``ite 5 then
     if lit? (e.getArg! 3) == some 1 && lit? (e.getArg! 4) == some 0 then
-      return (← unify (p.getArg! 0) (e.getArg! 1)) && (← isDefEq (p.getArg! 1) (e.getArg! 2))
+      -- the instances only for the same test: comparing those of two different ones can count down a large literal
+      unless ← unify (p.getArg! 0) (e.getArg! 1) do return false
+      return ← isDefEq (p.getArg! 1) (e.getArg! 2)
   let e := match e with
     | .app (.app (.app (.app (.const ``GT.gt us) t) _) a) b =>
       mkApp4 (mkConst ``LT.lt us) t Nat.mkInstLT b a
@@ -134,7 +136,7 @@ private def matchOne (code : Code) (rule : Name) (e : Expr) : MetaM (Option Foun
       match t.eq? with
       | some (_,l,r) => if l.isMVar then eqs := (m.mvarId!,l,r) :: eqs else sides := sides ++ [m.mvarId!]
       | none => sides := sides ++ [m.mvarId!]
-  unless ← isDefEq x e do return none
+  unless ← unify x e do return none
   let some used ← follow code (← IO.mkRef 400) eqs [] | return none
   return some ⟨e,← instantiateMVars value,mkAppN c ms,sides,used⟩
 

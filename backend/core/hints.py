@@ -109,8 +109,9 @@ class Terms:
     """SSA names of one routine as expressions over the call and earlier state."""
     def __init__(self, routine, selector):
         self.r, self.selector = routine, selector
-        # A word that lives in memory has its own name only in the code before the spill.
-        self.defs = {i.out: i for g in (routine.source, routine.g) for b in g.blocks.values() for i in b.insts if i.out}
+        self.defs = {i.out: i for b in routine.g.blocks.values() for i in b.insts if i.out}
+        # A word that lives in memory is computed under another name, but it can still be on the stack under its own.
+        self.defs |= {i.out: i for b in routine.source.blocks.values() for i in b.insts if i.out in routine.spilled}
         self.free = {p for b in routine.source.blocks.values() for p in b.params}
 
     def term(self, a, depth=0):

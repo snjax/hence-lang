@@ -108,6 +108,8 @@ theorem start (a b : Nat) : Inv a b 0 a := by unfold Inv; omega
 
 theorem start' {a q : Nat} (none_ : q = 0) (all : r = a) : Inv a b q r := by subst none_ all; exact start ..
 
+theorem rest_le {a q : Nat} (h : Inv a b q r) : r ≤ a := by unfold Inv at h; omega
+
 theorem exit {a q : Nat} (h : Inv a b q r) (last : r < b) : q = a/b ∧ r = a%b := by
   subst h
   have pos : 0 < b := by omega

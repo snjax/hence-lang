@@ -334,6 +334,14 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
   let Q := mkNatDiv (mkNatDiv R (L 2)) (mkNatAdd (mkNatDiv B (L 2)) (L 1))
   let zero := mkNatEq Q (L 0)
   let value ← mkAppOptM ``EVM.flag #[zero,none]
+  -- After a shift by one bit the code can leave out the highest word, since the dividend has only one bit there.
+  -- The size of the words does not say so, but no remainder is larger than the dividend.
+  let bounds ← if !fixed || rs.size < 2 then pure bounds else do
+    let state ← saveState
+    let rest ← mkAppM ``Division.rest_le #[h]
+    match ← ask known (sizes.push (← inferType rest,rest)) (mkNatLT r (L (2^(256*(rs.size-1)+1)))) with
+    | .ok pf => pure (bounds.push (← inferType pf,pf))
+    | .error _ => state.restore; pure bounds
   let he ← match ← ask (if fixed then known else #[R,B] ++ rt ++ bt) (if fixed then sizes ++ bounds else re ++ be ++ bounds)
       (mkNatEq E (mkNatAdd value Q)) with
     | .ok pf => pure pf
