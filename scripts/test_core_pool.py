@@ -44,6 +44,27 @@ class Worlds:
         self.compare()
         return a
 
+    def place(self, sender, out):
+        """Deploy code without a specification, such as a library."""
+        self.pair.deploy(sender, out)
+
+    def fund(self, a):
+        """Let the contract A send transactions of its own."""
+        self.node.many([("anvil_impersonateAccount", chain.address(a)), ("anvil_setBalance", chain.address(a), hex(10**18))])
+        self.pair.world.at(a).balance = self.ref.ether[a] = 10**18
+        self.pair.world.at(a).nonce = int(self.node.rpc("eth_getTransactionCount", chain.address(a), "latest"), 16)
+
+    def creates(self, spec, out):
+        """Some contract here creates this one."""
+        self.ref.plans[spec["name"]], self.pair.world.library[spec["name"]] = spec, out.program
+
+    def child(self, a, spec, out):
+        """The address of the next contract that A creates, which will be this one."""
+        b = interp.create_address(a, self.pair.world.at(a).nonce)
+        self.ref.next = b-1
+        self.pair.places[b], self.specs[b], self.ref.at[b] = out.places, spec, simulate.Contract(spec)
+        return b
+
     def compare(self):
         for a in self.specs:
             got = {(f, k): v for (_, k, f), v in self.pair.world.at(a).storage.items() if v}
@@ -120,7 +141,7 @@ def apart(w, sender, spec):
     nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
     program, _ = stock.lower(spec)
     out, other, _ = placement.compile(program, interp.create_address(sender, nonce), options)
-    w.pair.deploy(sender, other)
+    w.place(sender, other)
     print(f"{spec['name']}: {len(out.runtime):,} B with a library of {len(other.runtime):,} B")
     return spec, out
 
@@ -153,15 +174,12 @@ def exchange(node, token, pool):
 
 def drain(w, a, coins, amount, method):
     """The pool pays with coins it does not have: the first transfer must be undone."""
-    cell = ("Account", (a,), "Account.balance")
-    held = w.pair.world.at(coins[1]).storage[cell]
-    w.node.many([("anvil_impersonateAccount", chain.address(a)), ("anvil_setBalance", chain.address(a), hex(10**18))])
-    w.pair.world.at(a).balance = w.ref.ether[a] = 10**18
-    w.pair.world.at(a).nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(a), "latest"), 16)
-    assert w.call(a, coins[1], "transfer", PEOPLE[2], held), "the drain fails"
-    before = w.pair.world.at(coins[0]).storage[cell]
+    held = lambda coin: w.ref.at[coin].state["Account.balance", (a,)]
+    w.fund(a)
+    assert w.call(a, coins[1], "transfer", PEOPLE[2], held(coins[1])), "the drain fails"
+    before = held(coins[0])
     assert not w.call(PEOPLE[1], a, method, 0, 1, amount, 0), "a trade without funds succeeds"
-    assert w.pair.world.at(coins[0]).storage[cell] == before
+    assert held(coins[0]) == before
 
 
 def quote(w, a, amount):
@@ -191,6 +209,12 @@ def pool3(node, token, pool, shares, calls, scales=(10**18, 10**24, 10**28, 10**
             for p in people:
                 w.call(p, c, "approve", a, MAX)
         assert w.call(people[0], a, "add_liquidity", *(max(1, scale*rng.randrange(1, 9)//u) for u in unit), 0)
+        # Another pool may not mint its shares. They refuse after all coins have been paid.
+        t = w.deploy(people[0], *shares, single.counted(b"Shares"), single.counted(b"S"), 18, 0)
+        b = w.deploy(people[0], *pool, people[0], *coins, t, 100, 0, 0)
+        for c in coins:
+            assert w.call(people[0], c, "approve", b, MAX)
+        assert not w.call(people[0], b, "add_liquidity", *(max(1, scale//u) for u in unit), 0), "a pool mints without the right to"
         name = {m["name"]: m for m in pool[0]["methods"]}
         rare = [n for n, m in name.items() if not m["view"] and n not in ("exchange", "add_liquidity")
                 and "liquidity" not in n]
@@ -264,15 +288,12 @@ def market(node, token, pool, factory, calls):
     for seed, scale in enumerate((10**18, 10**12, 10**20)):
         rng = random.Random(seed)
         w = Worlds(node, people)
-        w.ref.plans, w.pair.world.library = {"Exchange": pool[0]}, {"Exchange": pool[1].program}
+        w.creates(*pool)
         coins = [w.deploy(people[0], *token, 10**40) for _ in range(3)]
         f = w.deploy(people[0], *factory)
         pools = []
         for c in coins[:2]:
-            a = interp.create_address(f, w.pair.world.at(f).nonce)
-            w.ref.next = a-1
-            w.pair.places[a], w.specs[a] = pool[1].places, pool[0]
-            w.ref.at[a] = simulate.Contract(pool[0])
+            a = w.child(f, *pool)
             assert w.call(people[1], f, "createExchange", c), "the factory fails"
             assert int.from_bytes(w.reply, "big") == a
             assert w.node.rpc("eth_getCode", chain.address(a), "latest") == "0x"+pool[1].runtime.hex()
@@ -291,6 +312,16 @@ def market(node, token, pool, factory, calls):
         methods = {m["name"]: m for m in pool[0]["methods"]}
         trades = [n for n in methods if "To" in n and not methods[n]["view"]]
         views = [n for n in methods if methods[n]["view"]]
+
+        def fair(name, other, owner, **given):
+            """Arguments with which the method should succeed, but for those that are GIVEN."""
+            args = []
+            for x in methods[name]["inputs"]:
+                n = x["name"]
+                args.append(given[n] if n in given else soon()+100 if n == "deadline" else other if n == "peer" else coins[pools.index(other)] if n == "asset"
+                            else rng.choice(people) if n in ("recipient", "to", "spender") else owner if x["type"] == "address"
+                            else MAX if n.startswith("max") else 1 if n.startswith("min") else rng.randrange(1, scale//50))
+            return args
         for turn in range(calls):
             who, a, other = rng.choice(people), *rng.sample(pools, 2)
             size = lambda: rng.choice([0, 1, 1000, *[rng.randrange(1, scale//5) for _ in range(6)]])
@@ -298,13 +329,7 @@ def market(node, token, pool, factory, calls):
             if turn < 2*len(methods):       # every method gets calls that should succeed
                 name, owner = list(methods)[turn % len(methods)], people[0]
                 w.call(owner, a, "approve", who, scale)
-                args = []
-                for x in methods[name]["inputs"]:
-                    n = x["name"]
-                    args.append(soon()+100 if n == "deadline" else other if n == "peer" else coins[pools.index(other)] if n == "asset"
-                                else rng.choice(people) if n in ("recipient", "to", "spender") else owner if x["type"] == "address"
-                                else MAX if n.startswith("max") else 1 if n.startswith("min") else rng.randrange(1, scale//50))
-                w.call(who, a, name, *args, value=scale//10 if methods[name]["payable"] else 0)
+                w.call(who, a, name, *fair(name, other, owner), value=scale//10 if methods[name]["payable"] else 0)
             elif kind < .1:
                 w.call(who, a, "addLiquidity", rng.choice([0, 1, 1]), rng.choice([MAX, MAX, size()]), soon(), value=size())
             elif kind < .18:
@@ -330,6 +355,26 @@ def market(node, token, pool, factory, calls):
                         args[-1] = rng.choice([MAX, MAX, MAX, size()]) if x["name"].startswith("max") else (
                             rng.choice([1, 1, 1, size()]) if x["name"].startswith("min") else size())
                 w.call(who, a, n, *args, value=rng.choice([size(), size(), 0]) if methods[n]["payable"] else 0)
+        # Now others refuse: a token that is not approved, a recipient that takes no ether, and the other market.
+        who, (a, other) = people[1], pools
+        pays = [n for n in methods if n.startswith("tokenTo") or n == "addLiquidity"]
+        w.call(who, coins[0], "approve", a, 0)
+        for n in pays:
+            assert not w.call(who, a, n, *fair(n, other, who), value=scale//10 if methods[n]["payable"] else 0), f"{n} without an approval"
+        w.call(who, coins[0], "approve", a, MAX)
+        for n in pays:
+            if n.startswith("tokenToEthTransfer"):
+                assert not w.call(who, a, n, *fair(n, other, who, recipient=coins[0])), f"{n} to a token"
+            elif not n.startswith("tokenToEth") and n != "addLiquidity":
+                assert not w.call(who, a, n, *fair(n, other, who, minTokens=MAX, bought=10**60)), f"{n} beyond the other market"
+                if "Transfer" in n:
+                    assert not w.call(who, a, n, *fair(n, other, who, recipient=other)), f"{n} to the other market itself"
+        # The third token has no use for ether either, neither for the rest of a payment nor for its part of the market.
+        w.fund(coins[2])
+        for n in ("ethToTokenSwapOutput", "ethToTokenTransferOutput"):
+            assert not w.call(coins[2], a, n, *fair(n, other, who, bought=1000), value=scale//10**4), f"{n} gives change to a token"
+        assert w.call(people[0], a, "transfer", coins[2], 10**6)
+        assert not w.call(coins[2], a, "removeLiquidity", 10**6, 1, 1, soon()+100), "a token takes its ether"
         w.report(f"Uniswap at 10^{len(str(scale))-1}", ["Exchange."+n for n in (
             "addLiquidity", "removeLiquidity", "receive", "ethToTokenSwapInput", "tokenToEthSwapInput",
             "tokenToTokenSwapInput", "tokenToTokenSwapOutput")])
@@ -413,8 +458,8 @@ def answers(node, caller):
     print(f"  {len(table)} kinds of peers are understood correctly")
 
 
-def pots(node, pot, calls):
-    """One source with its mathematics inline and in a library."""
+def twins(node, pot, calls):
+    """One source with its mathematics inline and in a library: both contracts give the same answers."""
     w, rng = Worlds(node, PEOPLE), random.Random(7)
     both = [w.deploy(PEOPLE[0], *pot), w.deploy(PEOPLE[0], *apart(w, PEOPLE[0], pot[0]))]
     for _ in range(calls):
@@ -424,6 +469,12 @@ def pots(node, pot, calls):
         args = {"add": (size(), size()), "remove": (rng.choice([units, units//3, units+1, 1, 0]),), "unitsOf": (who,)}.get(name, ())
         same = {(w.call(who, a, name, *args), w.reply) for a in both}
         assert len(same) == 1, f"the two packages differ in {name}{args}"
+    return w
+
+
+def pots(node, pot, calls):
+    """The two of `twins`, and libraries that do something else."""
+    w = twins(node, pot, calls)
     # Nothing but the right library lets a computation through.
     options = codegen.Options(packing=False)
     program, _ = stock.lower(pot[0])
