@@ -519,13 +519,21 @@ def saturate (goal : Expr) : M (Array Expr) := do
         out := out.push (C ``mul_pos' #[a,b,C ``pos_of_lo #[a,L A,p,yes],C ``pos_of_lo #[b,L B,q,yes]])
   return out
 
-/-- Runs `k` with its own limit of heartbeats, in thousands. Exceeding it is an ordinary failure. -/
+/-- The heartbeats that are left here, if there is a limit. -/
+def left? : MetaM (Option Nat) := do
+  let c ← readThe Core.Context
+  if c.maxHeartbeats = 0 then return none
+  return some (c.maxHeartbeats - ((← IO.getNumHeartbeats) - c.initHeartbeats))
+
+/-- Runs `k` with its own limit of heartbeats, in thousands, and with no more than what is left. Exceeding it is an
+ordinary failure. -/
 def limited {α : Type} (limit : Nat) (k : MetaM α) : MetaM (Option α) := do
+  -- An attempt often consists of nothing but such parts, and nothing else would notice that its own effort is used up.
+  Core.checkSystem "limited"
+  let most := match ← left? with | some n => Nat.max 1 (min n (limit*1000)) | none => limit*1000
   let saved ← saveState
   tryCatchRuntimeEx
-    (withCurrHeartbeats <| withTheReader Core.Context (fun c =>
-      {c with maxHeartbeats := if c.maxHeartbeats = 0 then limit*1000 else min c.maxHeartbeats (limit*1000)})
-      (some <$> k))
+    (withCurrHeartbeats <| withTheReader Core.Context ({· with maxHeartbeats := most}) (some <$> k))
     (fun e => do if e.isInterrupt then throw e else saved.restore; return none)
 
 /-- Terms that a linear solver treats as unknowns. With `whole` these include quotients and
@@ -687,8 +695,7 @@ private def abstractly (name : Name) (facts : List Expr) (target : Expr) (solve 
   let store ← Undecided.store
   if (← store.get).refused.contains question then return none
   -- What ends for lack of work can be proved with more of it, unless it had all that a question gets.
-  let limit := (← readThe Core.Context).maxHeartbeats
-  let finished ← IO.mkRef (limit = 0 || 20000*1000 ≤ limit : Bool)
+  let finished ← IO.mkRef ((← left?).all (20000*1000 ≤ ·))
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
     let (_,m) ← g.mvarId!.introNP (terms.size + facts.size)
