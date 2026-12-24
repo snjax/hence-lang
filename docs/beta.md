@@ -5,15 +5,16 @@ The beta is not released. This page says what the engine does today. The [plan](
 These contracts verify, and every faulty variant of them was rejected, at least 20 for each contract:
 
 * tables of allowances and a token, for any number of spenders,
-* one exchange of 3pool, where the curve is an equation. Its theorem holds only if both tokens were created with the package of our [Token](../examples/fixed/Token.hence), so not for DAI, USDC or USDT,
+* one exchange of 3pool, where the curve is an equation, with the same condition for its tokens as the whole pool below,
 * shops that ask other contracts for a price,
 * a flash loan during which the contract allows chosen methods and no others,
 * a contract with its mathematics in a library,
 * a contract that is upgraded to a second version,
 * a share ledger with properties that are proved from its source,
-* the market of Uniswap V1 with all its methods, for any token, and the factory that creates it.
+* the market of Uniswap V1 with all its methods, for any token, and the factory that creates it,
+* the mathematics and the interface of Curve's 3pool with all its methods, together with its LP token.
 
-The complete test of 3pool as a whole is not finished. The LP token of 3pool verifies.
+**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 42 minutes on 28 threads.
 
 ## How general the engine is
 

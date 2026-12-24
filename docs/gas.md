@@ -11,18 +11,25 @@ Hence does not always win. This page shows what verified packages cost next to t
 | Token, 47 calls, none of zero | **1,472,404** | 1,481,746 | 1,472,584 | 1,475,840 | −180 (−0.01 %) |
 | Allocation, deployment | 93,862 | 102,228 | **93,442** | 96,581 | +420 (+0.4 %) |
 | Allocation, 18 calls | **451,434** | 452,331 | 451,526 | 451,562 | −92 (−0.02 %) |
-| Uniswap V1 market, deployment | open | open | open | open | open |
-| Uniswap V1 market, calls | open | open | open | open | open |
-| Uniswap V1 factory, deployment | open | – | – | – | – |
-| Uniswap V1 factory, calls | open | – | – | – | – |
-| 3pool, deployment | open | open | open | open | open |
-| 3pool, calls | open | open | open | open | open |
+| Uniswap V1 market, deployment | 1,335,469 | 1,180,329 | **752,034** | 1,055,681 | +583,435 (+77.6 %) |
+| Uniswap V1 market, 27 calls | 1,703,035 | 1,607,766 | **1,587,382** | 1,606,149 | +115,653 (+7.3 %) |
+| Uniswap V1 factory, deployment | 1,380,959 | – | – | – | – |
+| Uniswap V1 factory, 6 calls | 2,752,610 | – | – | – | – |
+| 3pool, deployment | 3,807,030 | 2,147,655 | **1,501,966** | 1,965,610 | +2,305,064 (+153.5 %) |
+| 3pool, 30 calls | 2,509,862 | 1,841,142 | **1,801,777** | 1,812,925 | +708,085 (+39.3 %) |
 
-The token and Allocation were measured at `7c5e8acde`, each verified first. An open row has not been measured on the final package yet.
+| Single calls | Hence is cheaper | Hence costs more | Largest gain | Largest loss |
+| --- | ---: | ---: | ---: | ---: |
+| Uniswap V1 market | 2 of 27 | 25 of 27 | −273 (−0.5 %) in `transfer approved shares` | +10,787 (+13.2 %) in `tokenToTokenSwapOutput` |
+| 3pool | 5 of 30 | 25 of 30 | −8,497 (−9.9 %) in `withdraw_admin_fees` | +52,629 (+58.5 %) in `add one coin` |
+
+The factory has no reference. Its `createExchange` cost 1,337,545 gas, with the creation of the market. The frame of the factory used 124,070 of it, and its bound is 124,070.
+
+Measured at `115e90086`. Every package was verified first, and no frame used more gas than its proved bound.
 
 <!-- /gas-table -->
 
-The lowest number of each row is in bold. For every number of a compiler we take its cheapest build, so the numbers of one column can come from different settings. They will be measured again for the release.
+The lowest number of each row is in bold. For every number of a compiler we take its cheapest build, so the numbers of one column can come from different settings.
 
 ## Where Hence loses
 

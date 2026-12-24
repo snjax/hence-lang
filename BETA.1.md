@@ -16,7 +16,9 @@ The certificate of a package covers any number of transactions, with code of oth
 
 [The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
 
-Nine of the eleven [milestones](BETA.md#milestones) of the beta pass. Two are open: 3pool as a whole, which is Curve's pool of three stablecoins, and the gas comparison.
+All eleven [milestones](BETA.md#milestones) of the beta pass.
+
+**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. Its theorem holds only if all three coins were created with the package of our [Token](examples/fixed/Token.hence), and the share token with that of [CurveLP](examples/core/CurveLP.hence). The code of the real coins is not ours. So the theorem says nothing about a pool that holds them, nor about the pool that runs on Ethereum. The same holds for Exchange, one trade of this pool. The market of Uniswap V1 has no such condition: its token may have any code. A [table](examples/core/README.md#other-contracts-that-they-call) says for each example which contracts it can call.
 
 These contracts pass together with all their faulty variants, at least 20 for each. A faulty variant is a copy whose bytecode or source was changed so that it is wrong, and every one has to be rejected:
 
@@ -25,13 +27,12 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 | [Limits](examples/auto/Limits.hence), [Token](examples/fixed/Token.hence) | Allowances for any number of spenders |
 | [PriceFeed](examples/core/external/PriceFeed.hence) and three shops | A called contract that is known [by its interface](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) or [by its certificate](examples/core/external/BoundShop.hence) |
 | [Pot](examples/core/Pot.hence) | Shared mathematics in the contract or in a library, with the same theorem |
-| [Exchange](examples/core/Exchange.hence) | One exchange of 3pool with two tokens from the package of our Token. The curve is an equation in the source |
+| [Exchange](examples/core/Exchange.hence) | One exchange of 3pool with two of our own tokens. The curve is an equation in the source |
 | [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
 | [Lender](examples/core/Lender.hence) and [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call, and only those |
 | [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
 | The [market](examples/core/uniswap/Exchange.hence) of Uniswap V1 and its [factory](examples/core/uniswap/Factory.hence) | A whole protocol. One theorem covers the factory and every market that it creates, with any token |
-
-**Exchange is proved with the token of this repository, not with DAI, USDC or USDT.** Its theorem holds only if both coins were created with the package of our [Token](examples/fixed/Token.hence). The code of the real coins is not ours, so the theorem says nothing about a pool that holds them. BoundShop has the same condition for its price feed. The market of Uniswap V1, Lender and the other two shops have no such condition: the other contract may have any code. TrustingShop also assumes that the price is never zero.
+| [ThreePool](examples/core/ThreePool.hence) and its share token [CurveLP](examples/core/CurveLP.hence) | The mathematics and the interface of Curve's 3pool, with all methods. The coins are our own Token, see above |
 
 How far this carries beyond them: the engine proved the runtime code of 112 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) names the other three with the reasons.
 
@@ -70,7 +71,7 @@ There was no independent audit.
 * **Promises about the ether of a contract.** An `invariant` or a `property` cannot mention `self.balance`. So a contract that holds ether for others, such as a wrapped token, an escrow, an auction or a splitter, cannot promise that its ether covers what it owes. You can still state the total that it owes, such as `invariant sum(Holder.balance) = supply`, and the certificate proves that every call changes this total and sends ether as the source says. Check the last step yourself: every payment out has to lower the total by at least the same amount, and nothing but a payment in may raise it.
 * **What the language cannot say.** There is no hash function and no check of signatures, so a contract has to ask another one for them. A `permit` for a token cannot be written. A view returns values or single fields, not a whole record by its name. A list has a fixed length, such as `address[3]`. So callers cannot choose the length of a batch: it has a fixed number of lines, and unused ones are zero ([example](tests/core/unseen/third/BatchPayments.hence)). A token with many ids verifies, also if it sends a fixed number of them in one call ([example](tests/core/small/Items.hence)). But `safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)` of ERC-1155 cannot be written, since its lists and its data have any length. No method takes or passes on data of any length, such as the `bytes` of a multisignature wallet. If a call to another contract reverts, the reason that it gave is lost, and your contract [reverts without data](docs/core-language.md#the-data-of-a-revert).
 * **What a claim cannot say.** An `invariant` or a `property` speaks only about the fields of the contract. It cannot mention the balance of a token, the answer of a price source or the result of one call. `nondecreasing(...) except (settle)` leaves out every call of `settle`, not only some of them.
-* **Large protocols.** 3pool as a whole has not passed its complete test yet. Its LP token verifies, and one exchange of three coins has passed.
+* **Large protocols take long.** The proof of 3pool as a whole has 943 paths and took 42 minutes on 28 threads, with up to 10.3 GB of memory for one process. It is one process, so more machines do not help.
 * **Extra reasons to revert.** The report leaves out a reason to revert only if a proof shows that it is impossible. So a reason in the list may be impossible, too. For a `require` that a call can fail, being listed is what you expect. Reasons about the curve of a pool can stay although they may be impossible. In 3pool we believe this of eight. They concern the fee and the payment when somebody withdraws in one coin. One kind of reason needs a stored time that is later than the block. If the engine proves that no call gives this field a value later than its own block time, the report does not print the reason and only counts it: "Not shown: 1 reason that needs a block time before that of an earlier call". Such a reason can only occur if block times run backwards, for example on a test chain whose clock you set back. The engine has no such proof for the state after a call with `during` and for a version with `upgrade from`. With `--json` every reason without a proof has `"undecided": true`, and those that are only counted also have `"backwards": true`. The list never leaves out a reason that can occur while block times do not decrease.
 * **Which reason a report names.** The size of the arguments and of the ether of a call is checked before the debits of the method. So the report can list that an amount does not fit such a call, although the debit would refuse the same transaction. A result of a method comes after the debits. A reason inside a `return` is shown with the line of the statement before it, or of the method head if there is none. The proof is not affected.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
@@ -127,14 +128,21 @@ Hence does not win everywhere, and with large contracts it loses clearly. The ta
 | Token, 47 calls, none of zero | **1,472,404** | 1,481,746 | 1,472,584 | 1,475,840 | −180 (−0.01 %) |
 | Allocation, deployment | 93,862 | 102,228 | **93,442** | 96,581 | +420 (+0.4 %) |
 | Allocation, 18 calls | **451,434** | 452,331 | 451,526 | 451,562 | −92 (−0.02 %) |
-| Uniswap V1 market, deployment | open | open | open | open | open |
-| Uniswap V1 market, calls | open | open | open | open | open |
-| Uniswap V1 factory, deployment | open | – | – | – | – |
-| Uniswap V1 factory, calls | open | – | – | – | – |
-| 3pool, deployment | open | open | open | open | open |
-| 3pool, calls | open | open | open | open | open |
+| Uniswap V1 market, deployment | 1,335,469 | 1,180,329 | **752,034** | 1,055,681 | +583,435 (+77.6 %) |
+| Uniswap V1 market, 27 calls | 1,703,035 | 1,607,766 | **1,587,382** | 1,606,149 | +115,653 (+7.3 %) |
+| Uniswap V1 factory, deployment | 1,380,959 | – | – | – | – |
+| Uniswap V1 factory, 6 calls | 2,752,610 | – | – | – | – |
+| 3pool, deployment | 3,807,030 | 2,147,655 | **1,501,966** | 1,965,610 | +2,305,064 (+153.5 %) |
+| 3pool, 30 calls | 2,509,862 | 1,841,142 | **1,801,777** | 1,812,925 | +708,085 (+39.3 %) |
 
-The token and Allocation were measured at `7c5e8acde`, each verified first. An open row has not been measured on the final package yet.
+| Single calls | Hence is cheaper | Hence costs more | Largest gain | Largest loss |
+| --- | ---: | ---: | ---: | ---: |
+| Uniswap V1 market | 2 of 27 | 25 of 27 | −273 (−0.5 %) in `transfer approved shares` | +10,787 (+13.2 %) in `tokenToTokenSwapOutput` |
+| 3pool | 5 of 30 | 25 of 30 | −8,497 (−9.9 %) in `withdraw_admin_fees` | +52,629 (+58.5 %) in `add one coin` |
+
+The factory has no reference. Its `createExchange` cost 1,337,545 gas, with the creation of the market. The frame of the factory used 124,070 of it, and its bound is 124,070.
+
+Measured at `115e90086`. Every package was verified first, and no frame used more gas than its proved bound.
 
 <!-- /gas-table -->
 
@@ -142,11 +150,11 @@ The token and Allocation were measured at `7c5e8acde`, each verified first. An o
 
 * **Token.** Most of the loss in the first history comes from transfers of zero: the reference skips the storage for them, and Hence does not.
 * **Allocation** has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state).
-* **The market** cost 7 % more than the best reference in its calls and 78 % more in its deployment, in a measurement before its proof was complete. It reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. This makes the deployment cheaper and each call a little dearer, so it pays for a market with up to about 1,300 calls.
-* **3pool** loses most. In a measurement before its proof was complete, its calls cost 39 % more than the best reference and its deployment 153 % more. Hence gives every field a slot of its own, and the references keep several small values in one. This is most of the additional gas of an exchange. The rest is arithmetic, since each round of a search for a root needs more instructions. The deployment is dear because some large formulas stand in the code several times.
+* **The market** costs 7 % more than the best reference in its calls and 78 % more in its deployment. It reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. This makes the deployment cheaper and each call a little dearer, so it pays for a market with up to about 1,300 calls.
+* **3pool** loses most. Its calls cost 39 % more than the best reference and its deployment 153 % more. Hence gives every field a slot of its own, and the references keep several small values in one. This is most of the additional gas of an exchange. The rest is arithmetic, since each round of a search for a root needs more instructions. The deployment is dear because some large formulas stand in the code several times.
 * **The references of the market and of 3pool accept less** than the specification: the market refuses amounts from 2^122 on, and 3pool the times from 2^56 on. An equal contract would cost more. We did not measure how much.
 
-The 1,300 calls and the shares of storage and arithmetic come from the same early measurements as the percentages.
+The 1,300 calls and the shares of storage and arithmetic come from an earlier measurement, before the proofs of these two were complete.
 
 ## Try it
 
@@ -178,9 +186,8 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
 | Four more: two of four on the first run, all four after repairs | The same page | 88ba5a00 and 5e17d070 |
 | The third set: two of eight on the first run, six after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and adf62cac |
-| Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, in the clean container | 115e90086 |
 | Rules of the examples, tried as properties: 486 in 451 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 115e90086 |
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice`. It passes on 115e90086 too, but the stored log of that run does not show the number | Number from 8fb2c0cd |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages 456804aea63c95de | 115e90086 |
-| 3pool as a whole | **Open**, no proof yet | |
-| Gas of all five contracts | **Open**. `bench/core_packages.py --build --packages DIR --packages DIR --write` replaces the table here and in the guide. The folders hold the packages of `uniswap-v1` and `three-pool` from `untrusted/core_suite.py --build --packages` | The frozen state |
+| 3pool as a whole: 37 methods, 943 paths, 42 minutes on 28 threads | `untrusted/core_suite.py --milestone three-pool` in eight parts, packages 4eb0f8cbc72746c9 | 115e90086 |
+| Gas of all five contracts | `untrusted/beta_ci.py core-gas` in the clean container, with the packages of `uniswap-v1` and `three-pool` above | 115e90086 |

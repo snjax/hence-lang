@@ -12,7 +12,7 @@
 | [upgrade/](upgrade) | A savings programme and its second version with other fields | Verified |
 | [Lender](Lender.hence) | A flash loan of ether. While it is open, only `repay` and `owed` answer | Verified |
 | [uniswap/](uniswap) | The market of Uniswap V1 and the factory, which imports it | Verified |
-| [CurveLP](CurveLP.hence), [ThreePool](ThreePool.hence) | The share token of 3pool, and the whole pool | Only the token is verified |
+| [CurveLP](CurveLP.hence), [ThreePool](ThreePool.hence) | The share token of 3pool, and the whole pool with our own [Token](../fixed/Token.hence) as its three coins | Verified |
 | [tokens/](tokens) | The interface of ERC-20, its events and errors, and a token with a fixed supply, to be extended | Parts of other files |
 
 "Verified" means that `hence build` gives a package. The [milestones](../../BETA.md#milestones) say what a certificate has to state, and which contracts have passed together with their faulty variants. The folder [auto](../auto) has more small contracts.
