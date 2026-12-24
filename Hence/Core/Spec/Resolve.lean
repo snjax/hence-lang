@@ -386,7 +386,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
           | _, _ => pure (x,y)
         unless g.comparable x y do
           throw s!"{x.kind.print} and {y.kind.print} cannot be compared{emptyValue x.kind y}{emptyValue y.kind x}"
-        unless op == "==" || op == "!=" || x.kind == .nat do throw "only numbers are ordered"
+        unless op == "==" || op == "!=" || x.kind == .nat || y.kind == .nat do throw "only numbers are ordered"
         return value .bool (compare (← x.one) (← y.one))
       let some o := arithmetic op | throw s!"unknown operator {op}"
       let x ← g.term sc n x
