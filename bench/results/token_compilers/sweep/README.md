@@ -24,7 +24,7 @@ In [separate-calculation](sensitivity.tsv), the same multipliers are applied to 
 
 ## Repetition
 
-[Script](../../../token_profiles.py) finds ten different bytecode creation and execution pairs. For each, it independently runs `hence.py certify` with one of the equivalent predictions, checks all bytes, and checks for a matching hash of the history of responses, events, and states. [mainline](../README.md) applies, including the PairScope address pair area from 47 requests only and the Lean Native trust. The gas was measured experimentally. [Parameters and hashes](inputs.json) and [transaction costs](gas.tsv) are shown for each assembly.
+[Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/token_profiles.py) finds ten different bytecode creation and execution pairs. For each, it independently runs `hence.py certify` with one of the equivalent predictions, checks all bytes, and checks for a matching hash of the history of responses, events, and states. [mainline](../README.md) applies, including the PairScope address pair area from 47 requests only and the Lean Native trust. The gas was measured experimentally. [Parameters and hashes](inputs.json) and [transaction costs](gas.tsv) are shown for each assembly.
 
 From the root of this version of the repository with Lean and Python installed
 

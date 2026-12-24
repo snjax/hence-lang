@@ -1,6 +1,6 @@
 # PoolMath
 
-[Stand.](../../pool_math.py) deploys one contract with four methods. Each configuration has a separate snapshot of one local network Anvil 1.4.4 Cancun. [Solidity](../../PoolMath.sol) and [Lithe](../../PoolMath.lithe) perform the same operations with an empty revert in case of error. The average is calculated without overflowing even with two maximum arguments. The expected results yield integers Python of arbitrary accuracy.
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/pool_math.py) deploys one contract with four methods. Each configuration has a separate snapshot of one local network Anvil 1.4.4 Cancun. [Solidity](../../PoolMath.sol) and [Lithe](../../PoolMath.lithe) perform the same operations with an empty revert in case of error. The average is calculated without overflowing even with two maximum arguments. The expected results yield integers Python of arbitrary accuracy.
 
 The 17 [compiler](../../toolchain.py) is being used. The solc 0.9.0 includes legacy and viaIR, while the Solar has 0.3.1 gas and size modes. For both runs are 1, 200, 10 000 and 1 000 000. The Lithe has a 0.7.0 target Prague. Tests run its code on Cancun within the listed histories. Identical pairs of bytecodes for creation and execution are run once.
 
@@ -144,7 +144,7 @@ For the new package, use `python3 bench/pool_math.py .work/PoolMath --write .wor
 
 ## Built-in function and separate library
 
-[Location stand](../../placement.py) creates three contracts in Anvil using ordinary transactions from a single sender with nonce 0, 1 and 2. The first is the PoolMath library. Two clients with the same ABI then provide a single `ratio(uint256,uint256)` method. The first computes the private itself, the second calls the library through `STATICCALL`.
+[Location stand](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/placement.py) creates three contracts in Anvil using ordinary transactions from a single sender with nonce 0, 1 and 2. The first is the PoolMath library. Two clients with the same ABI then provide a single `ratio(uint256,uint256)` method. The first computes the private itself, the second calls the library through `STATICCALL`.
 
 [Full results](../placement.tsv) contains hashes of bytecodes and gas in groups. The minimum successful transaction is taken from seven pairs of arguments. The execution price includes the nested call when there is one.
 
@@ -168,7 +168,7 @@ python3 bench/placement.py .work/Ratio --check bench/results/placement.tsv
 
 ## PoolMath deployment and Pricing deployment
 
-[Pricing inspection](../../pricing.py) deploys a compact PoolMath and a client with a single `view` `ratio` method. This option checks the length of the library response and uses normal CREATE addresses with nonce 0 and 1. The total cost of deployment is 145 746 gas. You need a separate Pricing package to run.
+[Pricing inspection](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/pricing.py) deploys a compact PoolMath and a client with a single `view` `ratio` method. This option checks the length of the library response and uses normal CREATE addresses with nonce 0 and 1. The total cost of deployment is 145 746 gas. You need a separate Pricing package to run.
 
 ```sh
 python3 scripts/oracle.py examples/oracle/Pricing.hence \

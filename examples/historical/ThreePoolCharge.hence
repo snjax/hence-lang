@@ -1,4 +1,0 @@
-contract ThreePool {
-  checked lpRate(fee: UInt) = fee * 3 / 8
-  checked charge(amount: UInt, rate: UInt) = amount * rate / 20000000000
-}

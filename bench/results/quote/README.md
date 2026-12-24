@@ -1,6 +1,6 @@
 # One External Call to ABI
 
-[Stand.](../../quote.py) · [Summary](quote.tsv) · [All configurations and calls](quote.json) · [Solidity](../../Quote.sol) · [Lithe](../../Quote.lithe)
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/quote.py) · [Summary](quote.tsv) · [All configurations and calls](quote.json) · [Solidity](../../Quote.sol) · [Lithe](../../Quote.lithe)
 
 The `quote(uint256,uint256)` method takes two words and returns one. The client transmits the first 68 bytes of the request via `STATICCALL` to `0x2222222222222222222222222222222222222222`. If the call is successful and the response contains at least 32 bytes, the client returns the first word. In all other cases, with enough gas left over, it reverts a call with empty data. The client does not know the meaning of the answer.
 

@@ -1,6 +1,0 @@
-contract Quotes {
-  external view latest() via Market
-  external view gross(amount: UInt, fee: UInt) via Market
-    assume result = amount + fee
-  external view net(amount: UInt, fee: UInt) via Market
-}

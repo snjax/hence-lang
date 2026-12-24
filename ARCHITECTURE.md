@@ -1,8 +1,10 @@
 # Hence protocol architecture
 
+> **Written before the [Core engine](design/Core.md).** This page describes the goal and the reasons for it. Where the two differ, the design of Core holds. Links to the earlier profiles lead to [0.1.0-alpha.3](https://github.com/snjax/hence-lang/tree/v0.1.0-alpha.3).
+
 **A release covers one version of a contract system and the allowed transitions into that version.** The developer specifies behavior over unbounded `UInt` values. The protocol owner approves the specification before implementation. The optimizer chooses algorithms, storage layout, library boundaries and bytecode. The verifier checks a theorem about execution of **those exact bytes**.
 
-This document defines the target architecture. In [0.1.0-alpha.3](ALPHA.3.md), the verifier constructs a separate statement for each [supported profile](docs/status.md). The general `Release D B` below describes the acceptance criteria for a complete system. Check the [theorem and ABI inventories](trusted/README.md) and the [trust report](docs/trust.md) to determine what a particular certificate establishes.
+This document defines the target architecture. In [0.1.0-alpha.3](ALPHA.3.md), the verifier constructs a separate statement for each [supported profile](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/docs/status.md). The general `Release D B` below describes the acceptance criteria for a complete system. Check the [theorem and ABI inventories](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/trusted/README.md) and the [trust report](docs/trust.md) to determine what a particular certificate establishes.
 
 [Proofs](#proofs) · [Trust](#trust) · [DSL and ABI](#dsl) · [Contracts and libraries](#world) · [Storage and upgrades](#upgrade) · [Code generation](#generation) · [Release](#release) · [Example](#example) · [Verification plan](#status)
 
@@ -32,7 +34,7 @@ flowchart TB
 | `Implementation` | Execution of the bytes `B` on fork `F` implements `S`. | Generator and proof decomposition |
 | `Properties` | A property `P` holds for all admitted histories of `S`. | Economic theorems and optional ideal models |
 
-Both proof branches start from the same protocol. The property proof can use an ideal model over real numbers without importing bytecode or the EVM. The implementation proof establishes which execution histories satisfy the specification. A transfer theorem then applies the property to those histories. For a concrete example, compare the [indexed token's model proof](Hence/DSL/Property/Relation.lean) with its [history theorem](Hence/IR/Auto/Relation/Property.lean).
+Both proof branches start from the same protocol. The property proof can use an ideal model over real numbers without importing bytecode or the EVM. The implementation proof establishes which execution histories satisfy the specification. A transfer theorem then applies the property to those histories. For a concrete example, compare the [indexed token's model proof](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/Property/Relation.lean) with its [history theorem](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/IR/Auto/Relation/Property.lean).
 
 ### Meaning of the root theorem
 
@@ -80,7 +82,7 @@ Trace inclusion transfers universal properties of one or two histories. Existenc
 <a id="trust"></a>
 ## 2. Minimal trusted computing base
 
-In alpha.3, both reference packages use kernel replay. The [verification policy](scripts/auto_trust.py) also permits native evaluation and, for supported profiles, Z3 or cvc5 when explicitly selected. Review the [additional assumptions](docs/trust.md) of each request, including the verifier that constructs the statement, imported Lean modules and local toolchain. See [TASK.md](TASK.md) for the release policy.
+In alpha.3, both reference packages use kernel replay. The [verification policy](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/auto_trust.py) also permits native evaluation and, for supported profiles, Z3 or cvc5 when explicitly selected. Review the [additional assumptions](docs/trust.md) of each request, including the verifier that constructs the statement, imported Lean modules and local toolchain. See [TASK.md](TASK.md) for the release policy.
 
 The following table describes the longer-term goal of reducing trust. Even a correct proof depends on the approved invariant, tolerance and semantics of the selected EVM fork.
 
@@ -108,7 +110,7 @@ The following table describes the longer-term goal of reducing trust. Even a cor
 
 Each contract lives in the same file as the imports. One interface source specifies the constructor, external methods, reads, events, errors, and types of outgoing calls. `implements ABI.Token` requires precise coverage of the selected interface version. Extensions are announced separately. The relationship of the arguments on the position is checked along with the roles. Mathematical roles that are lost in the ABI JSON are assigned once in the imported adapter.
 
-The fragment below illustrates the [early Lean prototype](experiment/FixedToken.lean), with the current `UInt` spelling for amounts. It omits the other interface members. For a complete alpha.3 source, see [Token.hence](examples/fixed/Token.hence) and the [two supported layouts](scripts/hence.md).
+The fragment below illustrates the [early Lean prototype](experiment/FixedToken.lean), with the current `UInt` spelling for amounts. It omits the other interface members. For a complete alpha.3 source, see [Token.hence](examples/fixed/Token.hence) and the [two supported layouts](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/hence.md).
 
 ```lean
 contract FixedToken implements ABI.Token {
@@ -146,9 +148,9 @@ contract FixedToken implements ABI.Token {
 
 ### Equations and errors
 
-* Amounts use `UInt`. The Lean implementation uses `Nat` with [domain checks](docs/language.md#state-and-values) for subtraction and division. ABI widths constrain inputs and outputs. Intermediate values can grow beyond one word.
+* Amounts use `UInt`. The Lean implementation uses `Nat` with [domain checks](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/docs/language.md#state-and-values) for subtraction and division. ABI widths constrain inputs and outputs. Intermediate values can grow beyond one word.
 * All keys begin at zero before the constructor equations apply. Later transitions preserve unmentioned keys. A field sum covers the entire finite support without duplicates.
-* `let` binds a value in the current phase. State reads use the entry snapshot. After resolving aliases, the [semantics](Hence/DSL/Equations.lean) combine updates to each key into a single equation. The base is the entry value unless `= value` supplies one or `= ?` asks the constraints to determine it.
+* `let` binds a value in the current phase. State reads use the entry snapshot. After resolving aliases, the [semantics](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/Equations.lean) combine updates to each key into a single equation. The base is the entry value unless `= value` supplies one or `= ?` asks the constraints to determine it.
 
 ```text
 debits ≤ base                     result + debits = base + credits
@@ -156,7 +158,7 @@ debits ≤ base                     result + debits = base + credits
 
 In the example, conservation of supply forces the unknown base `x` to satisfy `x + value = available`. If the addresses match, the credit applies to that same key, leaving its balance unchanged. The explicit `require` selects a typed error for insufficient funds. A debit written with `-=` has a built-in funding check even on a self-transfer. Credits cannot fund a debit in the same equation.
 
-[Execution](Hence/DSL/Semantics.lean) distinguishes an explicit failure from an unsatisfied constraint. An uncovered debit causes an empty revert if no earlier failure applies. Inconsistent assignments or a missing solution do not justify an extra revert. For inferred results, the verifier must discharge the [determinacy obligations](docs/conformance.md#unique-results) of the selected profile.
+[Execution](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/DSL/Semantics.lean) distinguishes an explicit failure from an unsatisfied constraint. An uncovered debit causes an empty revert if no earlier failure applies. Inconsistent assignments or a missing solution do not justify an extra revert. For inferred results, the verifier must discharge the [determinacy obligations](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/docs/conformance.md#unique-results) of the selected profile.
 
 ### ABI and context
 
@@ -183,7 +185,7 @@ Only a set of properties defines the ideal surface, proves the existence and cho
 
 ### Reference machine
 
-Alpha.3 implements a subset of Cancun in [Hence.EVM](Hence/EVM/Machine.lean) and [Hence.World](Hence/World/README.md). The [execution inventory](scripts/EVMClosure.lean) starts at eight entry points and two input predicates. For example, [LocalCreate](Hence/World/LocalCreate.lean) supports a parent runtime executing `CREATE` with a local constructor. Nested creation and nonlocal constructors are outside that entry point.
+Alpha.3 implements a subset of Cancun in [Hence.EVM](Hence/EVM/Machine.lean) and [Hence.World](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/World/README.md). The [execution inventory](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/EVMClosure.lean) starts at eight entry points and two input predicates. For example, [LocalCreate](Hence/World/LocalCreate.lean) supports a parent runtime executing `CREATE` with a local constructor. Nested creation and nonlocal constructors are outside that entry point.
 
 The table below describes the broader target. Compare the definitions with the [Ethereum execution specifications](https://github.com/ethereum/execution-specs) and recheck affected theorems before changing forks. Passing conformance tests alone cannot establish equivalence.
 
@@ -245,7 +247,7 @@ For compatibility with existing proxies, [slots ERC-1967](https://eips.ethereum.
 
 ### Two proofs per upgrade
 
-The developer specifies `Carry₁₂(s,t)` independently of the migration algorithm. By default, migration preserves logical fields for all keys, rights, roles and units. New fields begin at zero. Changes of scale, ownership or authorization require explicit rules. The [indexed migration example](scripts/hence.md#migrating-indexed-user-rights) moves a scalar while preserving balances and allowances.
+The developer specifies `Carry₁₂(s,t)` independently of the migration algorithm. By default, migration preserves logical fields for all keys, rights, roles and units. New fields begin at zero. Changes of scale, ownership or authorization require explicit rules. The [indexed migration example](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/hence.md#migrating-indexed-user-rights) moves a scalar while preserving balances and allowances.
 
 **The math part.** The update area is predefined. For a normal update, it covers all achievable states of the older version in the permitted phase.
 
@@ -293,9 +295,9 @@ For several contracts, either one atomic edge for the version vector has been pr
 
 ### Verified ERC-20 example
 
-In [double-pack](examples/tokens/README.md#proxy), the addresses of both implementations are fixed in the runtime proxy. The issue runs only by the proxy constructor. [Migration](Hence/Token/Migration.lean) states that every achievable state of the first version is permissible in the second version. In this profile, only the contract name, token name and symbol change. Scale, issue, balance sheets and permits are maintained. [Launch](Hence/Token/Launch.lean) associates three creations with the initial state, [Audit](Hence/Token/ProxyHistory.lean) associates each call with the states of both specifications and the actual receipt.
+In [double-pack](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/tokens/README.md#proxy), the addresses of both implementations are fixed in the runtime proxy. The issue runs only by the proxy constructor. [Migration](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Token/Migration.lean) states that every achievable state of the first version is permissible in the second version. In this profile, only the contract name, token name and symbol change. Scale, issue, balance sheets and permits are maintained. [Launch](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Token/Launch.lean) associates three creations with the initial state, [Audit](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Token/ProxyHistory.lean) associates each call with the states of both specifications and the actual receipt.
 
-[Lifetime.checked](Hence/Token/ProxyScope.lean) allows you to check the location of slots on the final set of the initial owner, the call trail and additional cells of interest. [Lifetime.collision](Hence/Token/ProxyScope.lean) gives you the exact limit of the guarantee. Under the conditions of deployment and direct calls, a violation of the approval entails the match of slot data with the service slot or the match of slots of two different keys from this set. Keccak’s global injectivity is not added to the theory. Protection is valid for a fixed pair of implementations. Replacing one of them requires new proof.
+[Lifetime.checked](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Token/ProxyScope.lean) allows you to check the location of slots on the final set of the initial owner, the call trail and additional cells of interest. [Lifetime.collision](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Token/ProxyScope.lean) gives you the exact limit of the guarantee. Under the conditions of deployment and direct calls, a violation of the approval entails the match of slot data with the service slot or the match of slots of two different keys from this set. Keccak’s global injectivity is not added to the theory. Protection is valid for a fixed pair of implementations. Replacing one of them requires new proof.
 
 ### Authorization of future code
 
@@ -339,7 +341,7 @@ The proof of this implication is responsible for the completeness of the list of
 3. For cycles and recursion, the invariant preservation, completion in the area of mandatory success and the cost limit are separately checked. Tags and local budgets are proven from the entry. In particular, proof of a formula after a cycle requires proof that the actual code reaches it with the right data.
 4. The proof for local effects boils down to a single relation to the world. The composition of calls, the installation of artifacts, the change of versions and the transfer of history are checked. To do this, you can combine independent local theorems with explicit, mutually agreed terms for addresses and other people's records.
 
-In alpha.3, [automatic proof selection](scripts/auto_trust.py) tries `omega` before forwarding residual arithmetic goals to an explicitly trusted solver. An `unsat` result for the premises and the negated goal can discharge the obligation under that policy. A timeout, error or `unknown` establishes nothing. Kernel-only reconstruction of all solver proofs remains a longer-term goal. The [earlier arithmetic experiment](experiment/amm/Certificates.lean) explored reusable lemmas for that approach.
+In alpha.3, [automatic proof selection](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/auto_trust.py) tries `omega` before forwarding residual arithmetic goals to an explicitly trusted solver. An `unsat` result for the premises and the negated goal can discharge the obligation under that policy. A timeout, error or `unknown` establishes nothing. Kernel-only reconstruction of all solver proofs remains a longer-term goal. The [earlier arithmetic experiment](experiment/amm/Certificates.lean) explored reusable lemmas for that approach.
 
 ### Optimizer and small edits
 
@@ -360,7 +362,7 @@ A theorem with its type, transitive definitions and applicability parameters is 
 <a id="release"></a>
 ## 7. Release contents and acceptance criteria
 
-The target release model separates five responsibilities. For the files shipped in alpha.3, follow the [archive guide](docs/alpha.md#verify-the-archive) and [directory map](docs/trust.md).
+The target release model separates five responsibilities. For the files shipped in alpha.3, follow the [archive guide](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/docs/alpha.md#verify-the-archive) and [directory map](docs/trust.md).
 
 | Part | Contents |
 |---|---|
@@ -411,7 +413,7 @@ The script collects modules in the time directory from `--trust=0` and checks fo
 <a id="status"></a>
 ## 9. Historical experiments and current coverage
 
-The table records the starting points under `experiment/` and their original targets. Alpha.3 uses separate [Market and ThreePool profiles](scripts/hence.md#multi-file-protocols). The default Market model has 34 named methods and ETH reception. ThreePool has 38 methods by default and supports additional indexed swaps. The [release results](ALPHA.3.md#results-at-the-alpha-freeze) record a 39-method linked case. Read each certificate with its deployment, history and peer assumptions.
+The table records the starting points under `experiment/` and their original targets. Alpha.3 uses separate [Market and ThreePool profiles](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/hence.md#multi-file-protocols). The default Market model has 34 named methods and ETH reception. ThreePool has 38 methods by default and supports additional indexed swaps. The [release results](ALPHA.3.md#results-at-the-alpha-freeze) record a 39-method linked case. Read each certificate with its deployment, history and peer assumptions.
 
 | Phase | Early experiment | Original target |
 |---|---|---|
@@ -421,6 +423,6 @@ The table records the starting points under `experiment/` and their original tar
 | [Uniswap V1](experiment/full/README.md) | The AMM model covers 34 methods and empty calldata. It assumes external transfers, LP layout and an environment response model. | Link deployment, actual balances and calls to a factory, token and two pools in one world. Prove interaction rules, reads during swaps, ETH refunds, events and rollback for all inputs. |
 | [Curve 3pool](experiment/full/README.md) | Dispatch for 38 methods, common equations for 22 bodies, local proofs for precision and search. Entry conditions for verified blocks remain open at contract level. | Prove the remaining 16 bodies including loops, payouts and liquidity. Check all 38 methods together with deployment and external contracts in one semantics. Move discrete constraints to level `S` and study ideal roots and future users in [protocol properties](experiment/rounding/README.md). |
 
-For current work on implementation reuse, see the [inline and linked library check](scripts/hence.md#inline-and-linked-prices) and [beta acceptance criteria](BETA.md).
+For current work on implementation reuse, see the [inline and linked library check](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/hence.md#inline-and-linked-prices) and [beta acceptance criteria](BETA.md).
 
 [Previous edition of architecture](ARCHITECTURE.v0.md) is saved for comparison.

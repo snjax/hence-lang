@@ -1,5 +1,0 @@
-contract NextD {
-  external checked nextD(a: UInt, b: UInt, c: UInt, u: UInt, v: UInt, d: UInt) =
-    (u + 3 * (d * d / a * d / b * d / c)) * d /
-    (v * d + 4 * (d * d / a * d / b * d / c))
-}

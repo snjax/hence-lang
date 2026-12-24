@@ -1,6 +1,6 @@
 # Liquidity, quotes and transactions on Cancun
 
-[LiquidityMarket](../../../examples/fixed/LiquidityMarket.lean) combines eight methods. The two ERC-20s serve as reserves. The third, with a fixed release, is transmitted to the pool in advance. When liquidity is introduced, the pool issues shares from this reserve, when withdrawn, it receives them back. The stake meter is stored in the pool itself. This scheme limits the number of shares and requires a separate replenishment before the first successful `seed` call.
+[LiquidityMarket](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/LiquidityMarket.lean) combines eight methods. The two ERC-20s serve as reserves. The third, with a fixed release, is transmitted to the pool in advance. When liquidity is introduced, the pool issues shares from this reserve, when withdrawn, it receives them back. The stake meter is stored in the pool itself. This scheme limits the number of shares and requires a separate replenishment before the first successful `seed` call.
 
 | Gas on Anvil receipts | Fixed | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
@@ -28,9 +28,9 @@ In Fixed, the creation code takes 1 114 bytes, the executable code is 999. The S
 
 ## What checks the stand
 
-[Stand.](../../liquidity_compilers.py) collects the 51 variant and measures the 30 of different bytecode pairs. In [Solidity](../../fixed_profile/LiquidityMarket.sol) and [Lithe](../../fixed_profile/LiquidityMarket.lithe), the moment of loading the address of the second token changes when calculating the price. For Solidity, the option with the transfer of slots numbers is added. Lithe compiles for Prague. All measurements were made on the Anvil Cancun. The Fixed forecast is equal to 100 calls with the same weight of methods.
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/liquidity_compilers.py) collects the 51 variant and measures the 30 of different bytecode pairs. In [Solidity](../../fixed_profile/LiquidityMarket.sol) and [Lithe](../../fixed_profile/LiquidityMarket.lithe), the moment of loading the address of the second token changes when calculating the price. For Solidity, the option with the transfer of slots numbers is added. Lithe compiles for Prague. All measurements were made on the Anvil Cancun. The Fixed forecast is equal to 100 calls with the same weight of methods.
 
-For each build, [scripture](../../../scripts/test_liquidity_market_evm.py) starts on a clean network. Two vendors deposit and take liquidity, exchange tokens in both directions, completely empty the pool and reopen it. After each call to the pool, balances, permits and the number of shares are checked. The statuses, responses, events, order and content of the enclosed calls, including gas spent by tokens, are verified. The gas provided to the child call may vary. Receipts include base cost and calldata. The amounts do not include the deployment of tokens, their replenishment and issuance of permits.
+For each build, [scripture](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_liquidity_market_evm.py) starts on a clean network. Two vendors deposit and take liquidity, exchange tokens in both directions, completely empty the pool and reopen it. After each call to the pool, balances, permits and the number of shares are checked. The statuses, responses, events, order and content of the enclosed calls, including gas spent by tokens, are verified. The gas provided to the child call may vary. Receipts include base cost and calldata. The amounts do not include the deployment of tokens, their replenishment and issuance of permits.
 
 Outside of the measured history, overflows, incorrect share token responses, reverts, and attempted nested calls of all eight methods are checked. There is a difference in processing the incorrect input of the constructor. If you assign one zero byte to three addresses, Fixed rejects the creation, the rest of the builds accept it. The `constructor_suffix` field in [inputs.json](inputs.json) captures this result. When measuring, the constructor always gets exactly three addresses. Script checks do not prove the equivalence of builds on arbitrary inputs.
 
@@ -46,7 +46,7 @@ From the root of the repository with [tool](../../README.md) installed, build wi
 python3 -B bench/liquidity_compilers.py --check
 ```
 
-You can separately obtain a certificate for [three-part](../../../examples/fixed/LiquidityMarket.rules) and compare the bytes of the basic package with the same report.
+You can separately obtain a certificate for [three-part](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/LiquidityMarket.rules) and compare the bytes of the basic package with the same report.
 
 ```sh
 python3 -B scripts/hence_alpha.py certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
@@ -54,6 +54,6 @@ python3 -B scripts/hence_alpha.py certify examples/fixed/LiquidityMarket.lean .w
 python3 -B bench/liquidity_compilers.py --package .work/LiquidityFlow/package --check
 ```
 
-The stand checks the base package with the `Coverage.SupportedSeries` assumption. For him, the report lists seven Lean Native facts. A separate `RoleLink.lean` certificate with 18 facts Lean Native creates and validates the `certify` command. Translations require a predetermined bytecode of three tokens, matching their storages to the model, and separating the used keys. The rules for making reserves apply to `sellX` and `sellY`. In successful `addLiquidity` and `removeLiquidity`, the [`LiquidityHistory`](../../../Hence/IR/Auto/Batch/RoleLiquidity.lean) rules link the amount of each transfer to the responses of the two tokens and the number of shares before the call. The contribution is rounded up, the payment is down. The stand doesn't double-check the `RoleLink.lean`.
+The stand checks the base package with the `Coverage.SupportedSeries` assumption. For him, the report lists seven Lean Native facts. A separate `RoleLink.lean` certificate with 18 facts Lean Native creates and validates the `certify` command. Translations require a predetermined bytecode of three tokens, matching their storages to the model, and separating the used keys. The rules for making reserves apply to `sellX` and `sellY`. In successful `addLiquidity` and `removeLiquidity`, the [`LiquidityHistory`](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/IR/Auto/Batch/RoleLiquidity.lean) rules link the amount of each transfer to the responses of the two tokens and the number of shares before the call. The contribution is rounded up, the payment is down. The stand doesn't double-check the `RoleLink.lean`.
 
 In the scenario, there are no direct transfers of the shares already given back to the pool bypassing `removeLiquidity`, which does not reduce the `supply` counter.

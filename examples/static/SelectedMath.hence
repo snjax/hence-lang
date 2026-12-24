@@ -1,4 +1,0 @@
-contract SelectedMath {
-  external view ratio(x: UInt, y: UInt) via PoolMath certified
-  external view average(a: UInt, b: UInt) via PoolMath certified
-}

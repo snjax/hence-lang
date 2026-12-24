@@ -1,6 +1,6 @@
 # Reuse of arguments and memory in a local token
 
-[MarketStack](../../../../examples/fixed/MarketStack.json) includes `"optimization": "auto-stack"`. The [MarketStackTopic](../../../../examples/fixed/MarketStackTopic.json) uses a more compact client and `providers.stackWindows` option. For each pair with [old profiles](../packed/README.md), client bytes and call forecast are saved. In both new builds, the supplier has the same bytes. The forecast is based on the first history, taking into account the calls involved. The second history is played on the same images. Both histories were known in development.
+[MarketStack](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketStack.json) includes `"optimization": "auto-stack"`. The [MarketStackTopic](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketStackTopic.json) uses a more compact client and `providers.stackWindows` option. For each pair with [old profiles](../packed/README.md), client bytes and call forecast are saved. In both new builds, the supplier has the same bytes. The forecast is based on the first history, taking into account the calls involved. The second history is played on the same images. Both histories were known in development.
 
 ## Comparison on Cancun
 
@@ -34,7 +34,7 @@ Stack has 190958 deployments, 1458426 gas calls. Solar has 198709 and 1459773, r
 
 ## What has changed in the compiler
 
-After selecting the layout, [optimizer](../../../../backend/fixed_stack.py) saves the index reading argument on the stack through DUP1, reuses the sizes of the two recorded memory words when calculating the keys, and tries to embed the output of the event and Boolean response instead of moving to a common code. Only local entry points are considered. Routing mode and selector order are maintained. As the estimated cost of deployment increases, the original option is retained. For an erroneous index with non-zero high bits, a failure after DUP1 costs 3 more gases. Such a request is checked separately in the regression test.
+After selecting the layout, [optimizer](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/fixed_stack.py) saves the index reading argument on the stack through DUP1, reuses the sizes of the two recorded memory words when calculating the keys, and tries to embed the output of the event and Boolean response instead of moving to a common code. Only local entry points are considered. Routing mode and selector order are maintained. As the estimated cost of deployment increases, the original option is retained. For an erroneous index with non-zero high bits, a failure after DUP1 costs 3 more gases. Such a request is checked separately in the regression test.
 
 Lean checks the bytes and exact value of two histories on each profile in native mode. In the first 63 receipt and 112 nested calls, in the second 117 and 313. For these histories, the conditions for admission and separation of keys have been verified. The general theorem retains Linked.lean’s premises about locality, activation, query tolerance, and key sharing. All measurements were made on Cancun. Lithe compiles for Prague.
 

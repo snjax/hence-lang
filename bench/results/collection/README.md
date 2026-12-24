@@ -7,7 +7,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=1 python3 bench/collection.py --check
 ```
 
-The check rebuilds [Collection](../../../examples/fixed/Collection.lean) from
+The check rebuilds [Collection](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Collection.lean) from
 trusted sources with `scripts/hence_alpha.py build --engine fixed --trust native`, compiles
 both references and repeats the transactions on a private Anvil. To verify an
 existing native build, add `--package .work/Collection`. Replace `--check` with
@@ -63,7 +63,7 @@ malformed inputs. This costs 100 gas even on an empty call. The last column of
   and runtime code share one measurement. Lithe targets Prague. All measured
   transactions run on Cancun.
 * Each configuration starts from the same snapshot with a real
-  [ERC-20](../../../backend/token.creation.hex) deployed by its own creation
+  [ERC-20](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/token.creation.hex) deployed by its own creation
   code. Collection is created with the same token address. The runner checks
   exact calldata, empty outer reverts, typed ERC-20 errors, ERC-20 logs, balances,
   allowances including unlimited approval, client storage and ETH balance.

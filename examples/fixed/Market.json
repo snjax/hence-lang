@@ -1,6 +1,0 @@
-{
-  "client": "LiquidityMarket.lean",
-  "providers": "Token.lean",
-  "rules": "LiquidityMarket.peers.rules",
-  "peerScope": "LiquidityInterleave.scope.json"
-}

@@ -1,3 +1,0 @@
-contract Cycle {
-  external checked alternate(x: UInt, ceiling: UInt) = iterate(x, 3, ceiling - x)
-}

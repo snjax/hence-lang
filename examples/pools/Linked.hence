@@ -1,5 +1,0 @@
-link Liquidity nonzero outsideCancunPrecompiles {
-  pool   := 0xfedcba98765432100123456789abcdef01234567,
-  assetA := 0x11223344556677889900aabbccddeeff00112233,
-  assetB := 0xaabbccddeeff11223344556677889900aabbccdd
-}

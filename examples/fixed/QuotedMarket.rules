@@ -1,7 +1,0 @@
-token coinX
-token coinY
-distinct coinX coinY
-
-product sellX coinX coinY 997 1000
-product sellY coinY coinX 997 1000
-funded

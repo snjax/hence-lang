@@ -23,7 +23,7 @@ done
 python3 -B bench/accounts.py --offline --require-win
 ```
 
-The check compares the package bytes, recalculates the candidate costs and rebuilds the table. With the historical research archive, add `--artifacts artifacts` to check its manifest. The [alpha.3 archive](../docs/alpha.md) has a different set of reference contracts.
+The check compares the package bytes, recalculates the candidate costs and rebuilds the table. With the historical research archive, add `--artifacts artifacts` to check its manifest. The [alpha.3 archive](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/docs/alpha.md) has a different set of reference contracts.
 
 To measure every implementation again, keep the generated packages and run the following commands with the pinned Anvil and compiler versions.
 
@@ -32,7 +32,7 @@ python3 bench/toolchain.py
 python3 bench/accounts.py --check --require-win
 ```
 
-Use `--candidate-only` to run only the Hence contracts on Anvil. The `--write` flag replaces the recorded results and table. [verify_cell.py](../scripts/verify_cell.py) checks Lean certificates independently.
+Use `--candidate-only` to run only the Hence contracts on Anvil. The `--write` flag replaces the recorded results and table. [verify_cell.py](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/verify_cell.py) checks Lean certificates independently.
 
 ## Methods
 
@@ -45,7 +45,7 @@ Use `--candidate-only` to run only the Hence contracts on Anvil. The `--write` f
 
 ## Early denial at MixedAccount
 
-[General theorem](../Hence/Proof/Account/Early/Backend.lean) allows you to exclude reading storage with zero argument. To do this, the optimizer proves that it is this argument that fully defines the scope of arithmetic over `Nat`. Verification of the feasibility of the result in `uint256` is still performed at the end.
+[General theorem](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/Proof/Account/Early/Backend.lean) allows you to exclude reading storage with zero argument. To do this, the optimizer proves that it is this argument that fully defines the scope of arithmetic over `Nat`. Verification of the feasibility of the result in `uint256` is still performed at the end.
 
 | Indicator | With an overall ABI inspection | With separate check (`--standard`) |
 | --- | ---: | ---: |

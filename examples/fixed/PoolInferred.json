@@ -1,6 +1,0 @@
-{
-  "client": "SharePool.lean",
-  "providers": "Token.lean",
-  "rules": {"infer": true},
-  "optimization": "auto-latest"
-}

@@ -1,3 +1,0 @@
-contract Band {
-  external checked reflect(x: UInt, ceiling: UInt) = iterate(x, 4, ceiling - x, 513)
-}

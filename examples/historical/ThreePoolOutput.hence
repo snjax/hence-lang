@@ -1,4 +1,0 @@
-contract ThreePool {
-  checked lpRate(fee: UInt) = fee * 3 / 8
-  checked swapOutput(delta: UInt) = delta - (delta + 9999) / 10000
-}

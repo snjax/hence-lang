@@ -11,7 +11,7 @@ Each row measures a single deployment and 47 calls. The positive history changes
 | Positive | Default | 433 | 191,822 | 1,156,815 | 317,532 | 1,474,347 | 1,666,169 |
 | Positive | Deployment only | 426 | 190,310 | 1,158,263 | 317,406 | 1,475,669 | 1,665,979 |
 
-The automatic build [estimates the cost of a first call](../../../../docs/fixed.md#optimizing-for-a-workload) without reading either history. A fast path skips redundant writes on zero transfers. The overflow check on a credit reuses the amount kept for the event. It tests the destination balance after the debit, including when both addresses coincide. Both ordinary debit paths share a static failure check on rejection, while successful transfers enforce the static restriction at their first effect.
+The automatic build [estimates the cost of a first call](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/docs/fixed.md#optimizing-for-a-workload) without reading either history. A fast path skips redundant writes on zero transfers. The overflow check on a credit reuses the amount kept for the event. It tests the destination balance after the debit, including when both addresses coincide. Both ordinary debit paths share a static failure check on rejection, while successful transfers enforce the static restriction at their first effect.
 
 The direct transfer now branches on the amount itself. Compared with the 434-byte build at `140535ca`, this saves 14 gas on a positive direct transfer and costs 8 gas more on a zero direct transfer. The strict history has 10 positive and 3 zero direct transfers, saving 116 gas across the calls. The positive history saves 182 gas. Both histories were available during development. Other workloads can change the ranking.
 
@@ -40,7 +40,7 @@ Run `python3 -B bench/beta_performance.py --alpha-token .work/alpha-token` after
 
 Install the [pinned tools](../../../toolchain.py) with `python3 bench/toolchain.py`. Run the following from the repository root. The first comparison recompiles all 57 reference images and checks their hashes and gas rows on both histories. Subsequent comparisons use the archived receipts.
 
-`--lean` also replays Default and every reference in [ProjectReplay](../../../../Hence/IR/Auto/Batch/ProjectReplay.lean). Each history has a separate Lean proof and native trust report. The proof checks the creation and runtime bytes, every transaction's result, logs, child calls and gas, then compares deployment and call totals. The [Default receipts](receipts.tsv) include both deployments and all 94 calls. See [gas targets](../../../../docs/gas.md) for the model limits and pool comparison.
+`--lean` also replays Default and every reference in [ProjectReplay](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/IR/Auto/Batch/ProjectReplay.lean). Each history has a separate Lean proof and native trust report. The proof checks the creation and runtime bytes, every transaction's result, logs, child calls and gas, then compares deployment and call totals. The [Default receipts](receipts.tsv) include both deployments and all 94 calls. See [gas targets](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/docs/gas.md#independent-gas-targets) for the model limits and pool comparison.
 
 ```sh
 set -eu

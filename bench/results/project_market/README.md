@@ -1,6 +1,6 @@
 # The Market and Three Tokens on Cancun
 
-In each build, [one-shot](../../../scripts/test_liquidity_market_evm.py) runs from scratch on a separate Anvil chain. Three instances of Token are deployed, participants replenish balance sheets, transfer stock of LP tokens and allow debits to the future market. Then the LiquidityMarket is deployed. Between operations with liquidity, quotations and exchanges there are direct transfers of tokens, withdrawal of permission and debit by a third party.
+In each build, [one-shot](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_liquidity_market_evm.py) runs from scratch on a separate Anvil chain. Three instances of Token are deployed, participants replenish balance sheets, transfer stock of LP tokens and allow debits to the future market. Then the LiquidityMarket is deployed. Between operations with liquidity, quotations and exchanges there are direct transfers of tokens, withdrawal of permission and debit by a third party.
 
 [General inspection of Lean](replay.md) maps bytecode, receipts and gas amounts for two histories, including builds of solc, Solar and Lithe.
 
@@ -21,15 +21,15 @@ At this **MarketCompact consumes 3 758 083 gas** load. This is 92 323 less
 
 [Settings and all sums](settings.tsv) refers to entire builds. External compiler profile names reflect the **choice** criterion in previous measurements. For each compiler, the minimums for deployment, calls and full cost in [history](../liquidity_compilers/settings.tsv) and [token history](../token_compilers/strict/settings.tsv) are selected separately. The two settings of the same criterion have been applied together throughout history. Matching pairs are combined. Eight pairs were obtained, the rest of the combinations were not evaluated. In the table above, for each external compiler, there is one pair with the minimum full value in the new history.
 
-* The [Market](../../../examples/fixed/Market.json) uses the usual settings.
-* [MarketProfiled](../../../examples/fixed/MarketProfiled.json) changes only Token. The weights of the six methods are derived from a separate token history, the horizon is 100 calls, the expected share of zero transfers is 20%.
-* [MarketCompact](../../../examples/fixed/MarketCompact.json) uses an 50 call horizon for each image and zero translations of 0%. This option is selected after the first measurement with the current load in mind. There are no zero translations in history, feedback through `approve(0)` is.
+* The [Market](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Market.json) uses the usual settings.
+* [MarketProfiled](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketProfiled.json) changes only Token. The weights of the six methods are derived from a separate token history, the horizon is 100 calls, the expected share of zero transfers is 20%.
+* [MarketCompact](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketCompact.json) uses an 50 call horizon for each image and zero translations of 0%. This option is selected after the first measurement with the current load in mind. There are no zero translations in history, feedback through `approve(0)` is.
 
 ## What counts
 
 Gas is taken from the [63 receipts](gas.tsv) top tier, including transaction data cost and gas returns. These are four deployments, 41 call to the market, and 18 direct token calls. Of the 59 calls, the 23 has rolled back. View calls sent as transactions are paid. The 41 market transaction already includes 71 nested STATICCALL and 41 CALL. They are not separately accrued. Auxiliary state requests via eth_call are not included in the calculation.
 
-Comparison requires the same ABI constructors, functions and events, state modifiers, and indexing features. For all options, [call sequence and results](history.jsonl) is checked, including addresses, arguments, returns, bounces, 44 published events, nested calls and responses. When creating, the arguments of the constructor and the address are compared. Each returned executable code is checked against its compiled image. The [Entry points](inputs.json) contains byte sizes and hashes, tool versions, and 1 018 hashes of additional state requests with expected responses verified on each run. The permission keys are compared to [field of inquiry](../../../examples/fixed/LiquidityInterleave.scope.json).
+Comparison requires the same ABI constructors, functions and events, state modifiers, and indexing features. For all options, [call sequence and results](history.jsonl) is checked, including addresses, arguments, returns, bounces, 44 published events, nested calls and responses. When creating, the arguments of the constructor and the address are compared. Each returned executable code is checked against its compiled image. The [Entry points](inputs.json) contains byte sizes and hashes, tool versions, and 1 018 hashes of additional state requests with expected responses verified on each run. The permission keys are compared to [field of inquiry](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/LiquidityInterleave.scope.json).
 
 The `history_only=True, interleave=True` mode checks one final history. Extraneous data after the arguments of the constructor, arbitrary incorrect requests and substitution of external contracts are not included in it. Reference tokens use [strict variant of behavior in STATICCALL](../token_compilers/README.md#static-calls). Lithe compiles for Prague, all images are executed on Cancun.
 

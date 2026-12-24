@@ -17,7 +17,7 @@ Transaction 173 passes only the `balanceOf` selector. Market reverts and V1 read
 
 ## Format and scope
 
-The manifests for [Market](inputs.json) and [V1](v1/inputs.json) contain repository-relative paths and SHA-256 digests of the decoded images. Deployment order is `tokenA`, `tokenB`, `poolA`, `poolB`, `registry` with image indices `[1, 1, 0, 0, 2]`. For CREATE the [exporter](../../../anvil_history.py) checks the initcode prefix and the returned runtime, then records only constructor arguments and the marker `runtime`. The role identifies the registry even though its deployment shares the `deployToken` group with the other support contracts.
+The manifests for [Market](inputs.json) and [V1](v1/inputs.json) contain repository-relative paths and SHA-256 digests of the decoded images. Deployment order is `tokenA`, `tokenB`, `poolA`, `poolB`, `registry` with image indices `[1, 1, 0, 0, 2]`. For CREATE the [exporter](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/anvil_history.py) checks the initcode prefix and the returned runtime, then records only constructor arguments and the marker `runtime`. The role identifies the registry even though its deployment shares the `deployToken` group with the other support contracts.
 
 Each block contains one transaction. Timestamps start at 2,100,000,000 and advance by ten seconds. The manifests give the initial ETH balances. Each row records the post-transaction balances of all three users and five contracts in wei, the effective gas price and transaction gas limit. The comparison adds back cumulative fees for each sender only when comparing balances across runs. The JSON preserves actual balances.
 
@@ -32,7 +32,7 @@ python3 -B bench/toolchain.py
 python3 -B bench/v1_market_history.py --check
 ```
 
-The [runner](../../../v1_market_history.py) checks both executions against the [pinned observations](../record.json) and [per-transaction costs](../gas.tsv). It requires a byte-for-byte match of the exported files. Use `--write` to regenerate them.
+The [runner](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/v1_market_history.py) checks both executions against the [pinned observations](../record.json) and [per-transaction costs](../gas.tsv). It requires a byte-for-byte match of the exported files. Use `--write` to regenerate them.
 
 ## Lean replay
 

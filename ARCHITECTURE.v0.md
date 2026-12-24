@@ -91,7 +91,7 @@ The exact coordinates have both tolerances zero. The balance equation, payouts, 
 
 In [3pool specification](experiment/full/Spec.lean), `δ = 4` normalized units and `ε = 10⁻¹⁸` are selected for the output reserve. Input and third reserves are accurate. There are two different evidences. [Two-point checks](experiment/full/Path.lean) allows you to take the result of Newton's method, if it passes the test, and roll back the calculation when the boundaries are violated. [A separate binary search module](experiment/full/Solution.lean) is guaranteed to return the acceptable result to [given](experiment/full/Reachable.lean). For it, [dismissal](experiment/full/Ideal.lean) is obtained from the ideal curve through the initial reserves. The cost and limitations of both implementations are listed in [report](experiment/full/README.md).
 
-In [pool-like](examples/PoolRounding.lean), the exact x > 0 and the number of shares s are given. The ideal reserve is s²/x. For rounding up with an absolute tolerance δ, the requirement is equivalent.
+In [pool-like](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/PoolRounding.lean), the exact x > 0 and the number of shares s are given. The ideal reserve is s²/x. For rounding up with an absolute tolerance δ, the requirement is equivalent.
 
 ```text
 s² ≤ x · y ≤ s² + x · δ
@@ -149,6 +149,6 @@ Keep the dependency graph of individual definitions and theorems. For each node,
 
 ## First inspection of the project
 
-In [PoolRounding.lean](examples/PoolRounding.lean), seven rounding theorems have been tested. From the root of the project on Lean, 4.36.0, it is enough to run `lean examples/PoolRounding.lean`. No external packages are needed. The example does not measure the speed of SMT or rebuild.
+In [PoolRounding.lean](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/PoolRounding.lean), seven rounding theorems have been tested. From the root of the project on Lean, 4.36.0, it is enough to run `lean examples/PoolRounding.lean`. No external packages are needed. The example does not measure the speed of SMT or rebuild.
 
 The next experiment is to repeat the [token declaration to bytes](experiment/token/README.md) path to calculate a quote with two rounding options. Compare the time of full and repeated verification, the number of newly constructed proof, the instructions executed and the gas in the same scenarios. Interactions between multiple contracts will require a separate experiment with nested calls.

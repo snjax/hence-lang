@@ -1,6 +1,6 @@
 # Holdout benchmark for SharePool and two tokens
 
-[Script](../../../project_pool_holdout.py) is composed after [12 pairs of programs](../compilers/settings.tsv) is fixed in commit `f9d860aa`. The addresses of all five senders and three expanded contracts are different from those of [feed-in](../history.jsonl). The weights of the optimizer are taken only from it. The booth compares the settings, tool versions and hashes of creation and runtime for both contracts of each pair. The same nine combinations of solc, Solar and Lithe were taken, selected from separate pool and token measurements. Other possible combinations have not been tested.
+[Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/project_pool_holdout.py) is composed after [12 pairs of programs](../compilers/settings.tsv) is fixed in commit `f9d860aa`. The addresses of all five senders and three expanded contracts are different from those of [feed-in](../history.jsonl). The weights of the optimizer are taken only from it. The booth compares the settings, tool versions and hashes of creation and runtime for both contracts of each pair. The same nine combinations of solc, Solar and Lithe were taken, selected from separate pool and token measurements. Other possible combinations have not been tested.
 
 ## What's tested
 

@@ -6,7 +6,7 @@ The frequencies are taken from the measured histories. The result shows the effe
 
 ## Pool and three tokens
 
-Basic build uses [MarketCompact](../../../examples/fixed/MarketCompact.json) settings with `compactPairs` from vendors. All builds assume 50 calls per image. `placed` adds `placeMethods` to both images, `history` also sets `callHistory` separately for client and vendors.
+Basic build uses [MarketCompact](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketCompact.json) settings with `compactPairs` from vendors. All builds assume 50 calls per image. `placed` adds `placeMethods` to both images, `history` also sets `callHistory` separately for client and vendors.
 
 | Option | Pool, byte. | Every Token, byte | 4 deployments | 59 transactions | Totally. |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -16,7 +16,7 @@ Basic build uses [MarketCompact](../../../examples/fixed/MarketCompact.json) set
 
 The booth alternates trades and liquidity management with direct token calls, including permission revocations, reverts, and full exit from the pool. In 41, the pool entry and 130 token inputs, of which 18 are direct and 112 are nested. Frequencies also include unsuccessful calls. Gas is taken from receipts of external transactions, so enclosed calls are paid once. `eth_call` test reads are excluded from price and frequency.
 
-All three builds matched requests, deployment addresses, results, events, and call sequences, including nested answers and errors. The project is assembled with a strict design length and a joint `Linked.lean` test. Assumptions include correct deployment and activation, local direct token calls, and coverage of used key pairs. [Eight requests.](../../../examples/fixed/LiquidityInterleave.scope.json) covers five permission keys in this history.
+All three builds matched requests, deployment addresses, results, events, and call sequences, including nested answers and errors. The project is assembled with a strict design length and a joint `Linked.lean` test. Assumptions include correct deployment and activation, local direct token calls, and coverage of used key pairs. [Eight requests.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/LiquidityInterleave.scope.json) covers five permission keys in this history.
 
 ## Token separately
 
@@ -42,4 +42,4 @@ python3 -B bench/toolchain.py
 python3 -B bench/fixed_placement.py --check
 ```
 
-[Stand.](../../fixed_placement.py) reassembles all packages in the time folder and compares the entire table. Option `--write` updates only `gas.tsv`.
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/fixed_placement.py) reassembles all packages in the time folder and compares the entire table. Option `--write` updates only `gas.tsv`.

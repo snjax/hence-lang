@@ -204,8 +204,8 @@ class Evidence(unittest.TestCase):
         """Outside of a project elan takes its default version and downloads it. A start has to name its folder."""
         found = []
         for path in subprocess.run(["git", "ls-files", "*.py"], cwd=beta_ci.ROOT, capture_output=True, text=True, check=True).stdout.split():
-            # check.py enters the repository first, and the experiments are closed.
-            if path == "scripts/check.py" or path.startswith("experiment/"):
+            # The experiments are closed.
+            if path.startswith(("experiment/", "independent/")):
                 continue
             for call in ast.walk(ast.parse((beta_ci.ROOT / path).read_text())):
                 if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.args

@@ -1,3 +1,0 @@
-contract Supply {
-  external view totalSupply() via Asset
-}

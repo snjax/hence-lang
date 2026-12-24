@@ -1,3 +1,0 @@
-contract Exact {
-  external checked halve(x: UInt) = iterate(x, 255, x / 2, 0)
-}

@@ -1,3 +1,0 @@
-contract NextY {
-  external checked nextY(b: UInt, c: UInt, d: UInt, y: UInt) = (y * y + c) / (2 * y + b - d)
-}

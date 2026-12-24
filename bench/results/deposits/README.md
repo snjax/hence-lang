@@ -7,7 +7,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=1 python3 bench/deposits.py --check
 ```
 
-The check rebuilds [Deposits](../../../examples/fixed/Deposits.lean) through
+The check rebuilds [Deposits](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Deposits.lean) through
 `scripts/hence_alpha.py build --engine fixed --trust native`, compiles both references
 and repeats the transactions on a private Anvil. Add `--package .work/Deposits`
 to verify an existing native build. Use `--write` to replace the measurements.
@@ -49,7 +49,7 @@ lock before input validation on every rejected input. The last column of
 ## Semantics and limits
 
 * Each run starts from the same snapshot with a real
-  [ERC-20](../../../backend/token.creation.hex) deployed via its constructor.
+  [ERC-20](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/token.creation.hex) deployed via its constructor.
   The benchmark deploys the clients with the same token address, checks the ABI
   and selectors and compares exact call data, return bytes, event order, balances,
   finite and unlimited allowances, client storage and ETH balance. Every short

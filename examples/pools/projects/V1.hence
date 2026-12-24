@@ -1,6 +1,0 @@
-deploy V1 {
-  creator = 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
-  nonce = 0
-  maxPoolGas = 237510
-  maxPoolBytes = 852
-}

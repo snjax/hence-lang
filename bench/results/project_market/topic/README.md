@@ -1,6 +1,6 @@
 # Placing the LOG3 topic early
 
-The [MarketTopic](../../../../examples/fixed/MarketTopic.json) uses the same contracts, weights and options as the [MarketLeanOps](../compact/README.md), with one `providers.earlyTopic` add-on. The option extends the layout search from `compactIndexed`. When multiple methods use common LOG3 and respond to `true`, some methods may put a topic on the stack just below the size and bias of the data. Such branches jump over the SWAP2. The DUP displacements for both key words in memory change in concert, the event remains after SSTORE. This project saved the **3 gases to approve**. The bytecode provider takes the same 438 bytes. The rest of the receipts haven't changed.
+The [MarketTopic](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketTopic.json) uses the same contracts, weights and options as the [MarketLeanOps](../compact/README.md), with one `providers.earlyTopic` add-on. The option extends the layout search from `compactIndexed`. When multiple methods use common LOG3 and respond to `true`, some methods may put a topic on the stack just below the size and bias of the data. Such branches jump over the SWAP2. The DUP displacements for both key words in memory change in concert, the event remains after SSTORE. This project saved the **3 gases to approve**. The bytecode provider takes the same 438 bytes. The rest of the receipts haven't changed.
 
 | History. | Deployment | Calls | Totally. | Savings over MarketLeanOps |
 |---|---:|---:|---:|---:|

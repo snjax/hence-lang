@@ -1,4 +1,0 @@
-contract Proportional {
-  external view quote(x: UInt, y: UInt) via Market
-  assume result = x / y
-}

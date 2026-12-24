@@ -1,4 +1,0 @@
-contract Estimated {
-  external view portion(quantity: UInt, basisPoints: UInt) via Split
-    assume result = quantity * basisPoints / 10000
-}

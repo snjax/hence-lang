@@ -31,7 +31,7 @@ In [second](../call/settings.tsv), standards behave differently for some static 
 
 ## Verification and reproduction
 
-[Stand.](../../../share_pool_profiles.py) gets [frequency](inputs.json) over [57 requests](../strict/requests.json) selectors for 26 failures. The same queries are used to measure. This is a sensitivity test on one sample, without independently checking the forecast on another load.
+[Stand.](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/share_pool_profiles.py) gets [frequency](inputs.json) over [57 requests](../strict/requests.json) selectors for 26 failures. The same queries are used to measure. This is a sensitivity test on one sample, without independently checking the forecast on another load.
 
 The stand calls `hence.py certify` four times with `--engine fixed --trust native --optimize --allow-constructor-suffix --pair-scope` parameters, changing `--expected-calls` and `--call-weight`. Weights in frequency pass only the number of calls of each method. The separate `--call-history` flag also allows for [license-free](../unlimited/README.md)’s share, which can change bytecode over long-term use. On a pure Anvil Cancun, the booth compares the ABI, assumptions, queries, and hash of the observed history with the main series. The original build also checks the bytecode match and all [receipt](gas.tsv). The [Settings table](settings.tsv) shares successes and failures. [limitations of the certificate](../README.md#verification-and-limits-of-the-result) is saved, including `Coverage.SupportedSeries` for external calls.
 

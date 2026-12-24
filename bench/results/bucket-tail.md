@@ -21,7 +21,7 @@ python3 -B scripts/test_bucket_tail.py
 python3 -B bench/bucket_tail.py --check
 ```
 
-The first test compares the size to a complete brute force permutation on the 510 synthetic tables. The second collects both variants from the same sources and runs Anvil 1.4.4+05794498 checks from the toolkit. Both histories compare the results, events, attached calls, status and gas of each transaction. Existing [Market](../v1_market.py) and [ThreePool](../three_pool_runtime.py) scenarios are used.
+The first test compares the size to a complete brute force permutation on the 510 synthetic tables. The second collects both variants from the same sources and runs Anvil 1.4.4+05794498 checks from the toolkit. Both histories compare the results, events, attached calls, status and gas of each transaction. Existing [Market](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/v1_market.py) and [ThreePool](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/three_pool_runtime.py) scenarios are used.
 
 The Anvil version is significant in comparison to the [A snapshot of ThreePool's historic calls](history/three-pool-runtime.json). When launched with the system Anvil 1.8.1, the same `same_index_revert` and `overflow_revert` failures cost 22270 and 23110 gas. On the fixed version, we get 21804 and 22165 gases, respectively. The difference between 1411 gas and the historical series is not included in the savings from the layout.
 
@@ -37,4 +37,4 @@ python3 -B scripts/test_three_pool_compact.py
 
 The first command shows the dimensions of the old layout, the second checks the match of the standard generation with the Lean files. To compare the two layouts, the third test in an isolated copy reassembles the previous table and makes sure that checking the current profile rejects it. It then restores the compact version, checks the hashes of both runtime with the snapshot, and starts exporting the package via `verify_three_pool.py --export --link-peers`. The selected `ThreePool.hence`, bytes of creation and execution, the image of LP and the image of the three tokens in `ThreePool.Linked` are checked.
 
-In the report of the final theorem, the `Remote.networkChecks` test uses `native_decide`. By default, the Lean kernel checks the four image equalitys. With the `--native-images` option, the test allows and reconciles four additional native tests. [Boundaries of the certificate](../../examples/historical/ThreePool.md) stays the same.
+In the report of the final theorem, the `Remote.networkChecks` test uses `native_decide`. By default, the Lean kernel checks the four image equalitys. With the `--native-images` option, the test allows and reconciles four additional native tests. [Boundaries of the certificate](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/historical/ThreePool.md) stays the same.

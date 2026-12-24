@@ -1,6 +1,6 @@
 # Transition table for local token
 
-[MarketPacked](../../../../examples/fixed/MarketPacked.json) includes `"optimization": "auto-packed"`. This profile extends the search for the [MarketMemory](../memory/README.md) layout. [MarketPackedTopic](../../../../examples/fixed/MarketPackedTopic.json) uses the compact client MemoryTopic and `providers.packedEntry`. In each pair, client bytes and call forecast are the same. Both histories were available during development. Forecast uses only the former, including nested calls. In the second, the same bytes are executed.
+[MarketPacked](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketPacked.json) includes `"optimization": "auto-packed"`. This profile extends the search for the [MarketMemory](../memory/README.md) layout. [MarketPackedTopic](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketPackedTopic.json) uses the compact client MemoryTopic and `providers.packedEntry`. In each pair, client bytes and call forecast are the same. Both histories were available during development. Forecast uses only the former, including nested calls. In the second, the same bytes are executed.
 
 ## Price for Cancun
 

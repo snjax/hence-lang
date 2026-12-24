@@ -1,6 +1,6 @@
 # Checking the length of the calldata in the MarketSized Manager
 
-[MarketSized](../../../../examples/fixed/MarketSized.json) includes an `auto-sized` profile. With respect to [MarketStack](../stack/README.md), only client bytes change. Three tokens have the same code. The forecast takes into account the first history along with the calls involved. The second history is played on the same images. Both were known in development.
+[MarketSized](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/MarketSized.json) includes an `auto-sized` profile. With respect to [MarketStack](../stack/README.md), only client bytes change. Three tokens have the same code. The forecast takes into account the first history along with the calls involved. The second history is played on the same images. Both were known in development.
 
 ## Results on Cancun
 
@@ -28,7 +28,7 @@ When choosing between profiles, the share of deployment costs is important. Mark
 
 ## How the compiler chooses the option
 
-When reading the first four bytes, EVM complements the short input with zeros. A selector with zero at the end may match that input. The method with arguments already has a check of the minimum size of the entire tuple. [Optimizer](../../../../backend/fixed_sized.py) tries to steer the branch straight to this check. For methods without arguments, a separate four-byte check is maintained. Lean checks the transition to the actual address, the length check code, the zero value condition, and the exact price of each branch.
+When reading the first four bytes, EVM complements the short input with zeros. A selector with zero at the end may match that input. The method with arguments already has a check of the minimum size of the entire tuple. [Optimizer](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/fixed_sized.py) tries to steer the branch straight to this check. For methods without arguments, a separate four-byte check is maintained. Lean checks the transition to the actual address, the length check code, the zero value condition, and the exact price of each branch.
 
 Free bytes allow you to try tables on the older and younger five bits without collisions. In addition, the compiler tries to use one word return code for both simple reading from the repository and for existing transitions from other methods. The estimate takes into account two gases for an additional JUMPDEST and a replacement for MSIZE for PUSH1. The option is allowed if the estimated price of the deployment and each correct input does not exceed the original. The [Routes](routing.tsv) shows that the price of choosing the `quoteY` and `totalShares` has dropped from the 79 to the 57 gas. The `quoteX` saves 22 gas on its length.
 

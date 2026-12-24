@@ -14,7 +14,7 @@ Savings per call were 115 gas in 46 cases and 92 in `transferFrom.allEqual` case
 
 [Receipts for each call](gas.tsv) takes into account the cost of the transaction itself. Verification compares status, outcome and events, checks the state after each operation and behavior at STATICCALL. Additional checks of ABI and the constructor are not included in the amount.
 
-Both packages pass `hence.py certify` and `hence.py verify` with `--trust native`. Both check the splitting of keys for pairs from the request list. In this series, the token is called directly. A token without external calls can also be used as [pooler](../../../../examples/fixed/README.md#pool-and-two-tokens-from-dsl). In the second case, Lean deduces the freedom of locking from the pool call history. The costs of calls through the pool are not included in the table. By default, the entry remains with a lock check.
+Both packages pass `hence.py certify` and `hence.py verify` with `--trust native`. Both check the splitting of keys for pairs from the request list. In this series, the token is called directly. A token without external calls can also be used as [pooler](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/README.md#pool-and-two-tokens-from-dsl). In the second case, Lean deduces the freedom of locking from the pool call history. The costs of calls through the pool are not included in the table. By default, the entry remains with a lock check.
 
 ## Reproduction
 

@@ -10,7 +10,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=1 python3 bench/treasury.py --check
 ```
 
-The runner builds [Treasury](../../../examples/fixed/Treasury.lean) with
+The runner builds [Treasury](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Treasury.lean) with
 `scripts/hence_alpha.py build --engine fixed --trust native`. Add
 `--package .work/Treasury` to verify an existing native package. Use
 `--write` to regenerate the tables. Only build trusted local Lean sources.
@@ -44,8 +44,8 @@ the Fixed compiler only.
   direct Treasury transactions in block order. Gas includes calldata,
   child execution and refunds. Caller indices refer to Anvil accounts
   starting at zero. The manager is account 2 and the payer is account 1.
-* The [integration test](../../../scripts/test_fixed_treasury.py) deploys
-  a real [ERC-20](../../../backend/token.creation.hex) and checks exact
+* The [integration test](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_fixed_treasury.py) deploys
+  a real [ERC-20](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/token.creation.hex) and checks exact
   token requests, balances, allowances, logs, Treasury state and rollback.
   The test also verifies that a call through a relay lacks the manager's
   authority. Token setup and transactions sent to the relay are excluded.

@@ -8,7 +8,7 @@ LEAN_NUM_THREADS=1 python3 bench/product.py --check
 ```
 
 The source and bytecode generator match revision `5fe34993`. The check builds
-[Product](../../../examples/fixed/Product.lean) through
+[Product](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Product.lean) through
 `scripts/hence_alpha.py build --engine fixed --trust native`, compiles the references
 and replays the history on a private Anvil node. Add `--package .work/Product`
 to verify an existing native package. Use `--write` to regenerate the data.
@@ -73,7 +73,7 @@ malformed calldata.
 ## Comparability
 
 * Every implementation starts from the same snapshot after two real
-  [ERC-20 deployments](../../../backend/token.creation.hex). The harness
+  [ERC-20 deployments](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/token.creation.hex). The harness
   checks ABI, deployed bytes, exact inner calldata and replies, outer return
   data, event order, all four slots, reserves, token balances, finite and
   unlimited allowances. A rejection by the second token must undo the

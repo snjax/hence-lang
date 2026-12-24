@@ -1,3 +1,0 @@
-contract Pricing {
-  external view ratio(x: UInt, y: UInt) via PoolMath
-}

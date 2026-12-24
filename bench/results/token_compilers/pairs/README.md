@@ -1,6 +1,6 @@
 # A shared return path for balances and allowances
 
-On [Token](../../../../examples/fixed/Token.lean), the `--compact-pairs` option reduced the executable code by 5 bytes. Deployment has become cheaper on 1 080 gas. Reading became more expensive on 20 gas over the entire series, the cost of changes in condition remained the same. One `totalSupply` call went up on the 12 gas, three `balanceOf` and five `allowance` on one gas each. Savings for deployment and 47 requests amounted to 1 060 gas on each of the two sets.
+On [Token](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Token.lean), the `--compact-pairs` option reduced the executable code by 5 bytes. Deployment has become cheaper on 1 080 gas. Reading became more expensive on 20 gas over the entire series, the cost of changes in condition remained the same. One `totalSupply` call went up on the 12 gas, three `balanceOf` and five `allowance` on one gas each. Savings for deployment and 47 requests amounted to 1 060 gas on each of the two sets.
 
 ## Two series on the Anvil Cancun
 
@@ -29,6 +29,6 @@ python3 -B bench/toolchain.py
 python3 -B bench/token_pairs.py --check
 ```
 
-[Script](../../../token_pairs.py) runs `certify` with `--trust native`, `--allow-constructor-suffix`, `--direct-entry`, `--mixed-jumps`, `--compact-debits`, `--fuse-widths`, `--compact-indexed` and table parameters. For each package, it runs `verify` without a profile and checks for matching results, logs, read results, bounces and behaviors at `STATICCALL`. Tests of the ABI, the constructor and the static call are carried out beyond the gas sum. The transaction price is taken from Anvil receipts.
+[Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/token_pairs.py) runs `certify` with `--trust native`, `--allow-constructor-suffix`, `--direct-entry`, `--mixed-jumps`, `--compact-debits`, `--fuse-widths`, `--compact-indexed` and table parameters. For each package, it runs `verify` without a profile and checks for matching results, logs, read results, bounces and behaviors at `STATICCALL`. Tests of the ABI, the constructor and the static call are carried out beyond the gas sum. The transaction price is taken from Anvil receipts.
 
 The certificate refers to direct calls after successful creation. Key separation is verified for address pairs of 54 input requests of both series. For arbitrary pairs, the absence of collisions is not proven. The contract does not invoke other contracts and does not transfer control to the user. Gas prices were measured experimentally. [heshi](inputs.json) is tied to inputs, packages, and trust reports.

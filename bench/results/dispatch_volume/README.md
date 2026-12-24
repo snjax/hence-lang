@@ -25,7 +25,7 @@ repeats each history on Cancun Anvil and checks all three data files.
 Use `--write` to regenerate them. Only use trusted local Lean inputs.
 
 In these measurements, the default selects an indexed table for all three
-contracts. The flag selects linear dispatch here. The [cost model](../../../backend/fixed_dispatch.py)
+contracts. The flag selects linear dispatch here. The [cost model](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/fixed_dispatch.py)
 compares deployment plus the estimated routing and helper costs of 100
 valid calls uniformly distributed across the methods. For Product and
 Treasury it keeps the shared `CALL` helper in both builds. The forecast

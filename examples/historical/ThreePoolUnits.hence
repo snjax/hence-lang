@@ -1,5 +1,0 @@
-contract ThreePool {
-  const pairedDecimals = 8
-
-  checked lpRate(fee: UInt) = fee * 3 / 8
-}

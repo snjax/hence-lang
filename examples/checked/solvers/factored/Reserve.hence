@@ -1,4 +1,0 @@
-contract Reserve {
-  external checked refineY(r: UInt, b: UInt, c: UInt, d: UInt) =
-    iterate(r, 255, (r * r + c) / (2 * r + b - d))
-}

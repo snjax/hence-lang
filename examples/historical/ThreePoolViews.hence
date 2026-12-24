@@ -1,6 +1,0 @@
-contract ThreePool {
-  checked lpRate(fee: UInt) = fee * 3 / 8
-  external view deadline() = killDeadline
-  external view lp() = token
-  external view paused() = killed
-}

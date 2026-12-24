@@ -1,9 +1,9 @@
 # DistinctMarket across compilers
 
 Every constructor compares its two address arguments before storing them.
-[DistinctMarket](../../../examples/fixed/DistinctMarket.lean) adds
+[DistinctMarket](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/DistinctMarket.lean) adds
 `require (token ≠ other)` to the Fixed source. The
-[runner](../../measured_compilers.py) inserts the same condition in the
+[runner](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/measured_compilers.py) inserts the same condition in the
 [Solidity](../../fixed_profile/MeasuredMarket.sol) and
 [Lithe](../../fixed_profile/MeasuredMarket.lithe) constructors before deriving
 the same source variants as [MeasuredMarket](../measured_compilers/README.md).
@@ -43,7 +43,7 @@ minima table still uses a single build.
 
 Each distinct bytecode pair starts on a fresh chain. The runner deploys
 two copies of the same ERC-20 and then deploys the exchange with those
-addresses. The [ten-call history](../../../scripts/test_fixed_measured_market.py)
+addresses. The [ten-call history](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/scripts/test_fixed_measured_market.py)
 checks the maximum payouts, child calldata and replies, logs, reserves,
 allowances and rollback. Token deployment, funding and approvals stay
 outside the totals. Successful deployment includes the two encoded

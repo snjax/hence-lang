@@ -61,7 +61,7 @@ accumulators against 2^112 − 1, and returns floor(budget / units).
 | biased | same packing with units − 1 in the high field, so initialization costs no nonzero store |
 
 The ordinary auto image uses two words for Rate. With
-[`--pack`](../../../examples/auto/packing.md), the planner selects one
+[`--pack`](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/auto/packing.md), the planner selects one
 word, including the bias of one for units. For every transaction the
 benchmark decodes the physical word independently by division and
 remainder, checks both logical fields and checks the derived rate.

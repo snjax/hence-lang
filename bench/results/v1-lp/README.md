@@ -1,6 +1,6 @@
 # Uniswap V1 LP fragment comparison
 
-The [standalone LP component](../../../backend/lp.py) provides nine methods from the historical [Uniswap V1 Exchange](../../../experiment/uniswap/README.md). The exchange also implements swaps, liquidity management, the factory setup and a payable fallback. This experiment measures only the nine shared methods. The smaller dispatch table, a different storage layout and constant metadata all contribute to the observed savings. **No deployment comparison is made.**
+The [standalone LP component](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/backend/lp.py) provides nine methods from the historical [Uniswap V1 Exchange](../../../experiment/uniswap/README.md). The exchange also implements swaps, liquidity management, the factory setup and a payable fallback. This experiment measures only the nine shared methods. The smaller dispatch table, a different storage layout and constant metadata all contribute to the observed savings. **No deployment comparison is made.**
 
 ## Matching calls
 
@@ -36,9 +36,9 @@ python3 -B backend/lp.py --check
 python3 -B bench/v1_lp.py --check
 ```
 
-The [harness](../../v1_lp.py) verifies the upstream source, ABI and creation code against the pinned SHA-256 digests at [Uniswap/v1-contracts c10c08d](https://github.com/Uniswap/v1-contracts/tree/c10c08d81d6114f694baa8bd32f555a40f6264da). It checks the runtime returned by simulating the published creation code against the recorded exchange image. Each trial restores a common snapshot, installs one runtime with `anvil_setCode` and initializes LP fields directly with `anvil_setStorageAt`. No factory, ETH or token reserves, or history of liquidity additions is required. The chosen ledgers need not be reachable through exchange operations.
+The [harness](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/v1_lp.py) verifies the upstream source, ABI and creation code against the pinned SHA-256 digests at [Uniswap/v1-contracts c10c08d](https://github.com/Uniswap/v1-contracts/tree/c10c08d81d6114f694baa8bd32f555a40f6264da). It checks the runtime returned by simulating the published creation code against the recorded exchange image. Each trial restores a common snapshot, installs one runtime with `anvil_setCode` and initializes LP fields directly with `anvil_setStorageAt`. No factory, ETH or token reserves, or history of liquidity additions is required. The chosen ledgers need not be reachable through exchange operations.
 
-With `K(x,y) = keccak256(word(x) ++ word(y))`, V1 stores metadata at keys 0–2, supply at 3, balances at `K(4,owner)` and allowances at `K(K(5,owner),spender)`. The fragment stores supply at 1, balances at `2 + owner` and allowances at `2^161 OR K(owner,spender)`. Each trial checks key uniqueness over its finite scope. The [layout proof](../../../Hence/LP/Layout.lean) states the separate assumption for allowance pairs.
+With `K(x,y) = keccak256(word(x) ++ word(y))`, V1 stores metadata at keys 0–2, supply at 3, balances at `K(4,owner)` and allowances at `K(K(5,owner),spender)`. The fragment stores supply at 1, balances at `2 + owner` and allowances at `2^161 OR K(owner,spender)`. Each trial checks key uniqueness over its finite scope. The [layout proof](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/Hence/LP/Layout.lean) states the separate assumption for allowance pairs.
 
 To exercise an arbitrary finite LP ledger, supply JSON with balances and approval triples. Owners and spenders can be alice, bob, carol, pool, zero or explicit 20-byte hex addresses. The supply is the sum of balances. Every amount and the sum must fit uint256. The sequence of callers remains fixed. The custom run prints the table and keeps the published results intact.
 

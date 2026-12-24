@@ -7,8 +7,8 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=1 python3 bench/fixed_profile.py --check
 ```
 
-The runner builds [Count](../../../examples/fixed/Count.lean) and
-[Buckets](../../../examples/fixed/Buckets.lean) with `scripts/hence_alpha.py build
+The runner builds [Count](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Count.lean) and
+[Buckets](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Buckets.lean) with `scripts/hence_alpha.py build
 SOURCE DIR --engine fixed --trust native`. Pass `--packages .work` to run
 `hence.py verify` on existing `.work/Count` and `.work/Buckets` packages
 instead. Both routes check the delivery theorem and record the count of

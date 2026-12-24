@@ -2,7 +2,7 @@
 
 On the [47 direct Token calls](../strict/requests.json), the `--skip-unlimited` option reduces call gas in all five Fixed profiles tested. **Deployment fees for 47 calls don’t pay off on any profile.** With a uniform forecast from 20% zero transfers, calls become cheaper on 432, and deployment costs more on 1 734 gas. The option remains off by default.
 
-In [DSL](../../../../examples/fixed/Token.lean), the `-= n unless max` record retains the maximum allowance. Normally, a code computes a new value and writes it down, even if it matches the one it read. With the option, the code after reading distinguishes between the final allowance and the maximum. At the maximum, he immediately goes to write off the balance. Balance check, event, response, and revert are retained if funds are scarce.
+In [DSL](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/Token.lean), the `-= n unless max` record retains the maximum allowance. Normally, a code computes a new value and writes it down, even if it matches the one it read. With the option, the code after reading distinguishes between the final allowance and the maximum. At the maximum, he immediately goes to write off the balance. Balance check, event, response, and revert are retained if funds are scarce.
 
 ## Two series on the Anvil Cancun
 
@@ -55,6 +55,6 @@ python3 -B bench/toolchain.py
 python3 -B bench/token_unlimited.py --check
 ```
 
-To update these tables, replace `--check` with `--write`. [Script](../../../token_unlimited.py) uses API builds Fixed to customize the project, re-restores the certificate bytes without prompts, and runs Lean in `native` mode. `PairScope` is also checked to combine 47's original and seven modified queries. The proof covers the sharing of keys in this area. Global hash injectivity is not expected. Gas is taken from Anvil receipts, a formal verification refers to the behavior of bytecode Fixed.
+To update these tables, replace `--check` with `--write`. [Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/token_unlimited.py) uses API builds Fixed to customize the project, re-restores the certificate bytes without prompts, and runs Lean in `native` mode. `PairScope` is also checked to combine 47's original and seven modified queries. The proof covers the sharing of keys in this area. Global hash injectivity is not expected. Gas is taken from Anvil receipts, a formal verification refers to the behavior of bytecode Fixed.
 
 As in [comparison](../README.md), all designers take extra bytes after the obligatory word. The stack0 run bytes and all prices are the same as the MarketStack. In the Fixed creation code, the length check is replaced from the exact to the minimum, so its hash is different. The constructor gives the creator 10²⁴ units without an event. Zero address, let's say. Revert returns empty data. Arguments, answers, events, state, and behaviors are compared in `STATICCALL`. Incorrect inputs and additional constructor checks are not included in 47 call gas. These are direct transactions of a local token without child calls.

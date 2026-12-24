@@ -1,6 +1,6 @@
 # Two quotes with an external balance reading
 
-[RemoteQuotes](../../../examples/fixed/RemoteQuotes.lean) gets one reserve from its vault, the other through `balanceOf(address)`. The contract only calculates prices. Exchange of assets and the issuance of shares are not included in this experiment.
+[RemoteQuotes](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/examples/fixed/RemoteQuotes.lean) gets one reserve from its vault, the other through `balanceOf(address)`. The contract only calculates prices. Exchange of assets and the issuance of shares are not included in this experiment.
 
 ## gas cost on Cancun
 
@@ -17,7 +17,7 @@ The Fixed saves 1 972 gas while producing a relatively better Solar result. The 
 
 ## Comparison conditions
 
-* [Script](../../remote_quotes.py) compares eight solc settings, eight Solar and one Lithe. The matching pairs of bytecode creation and runtime are measured once. Solc and Solar compile [Solidity common source with manually optimized arithmetic on Yul](../../fixed_profile/RemoteQuotes.sol). Solc has CBOR metadata turned off. [Lithe](../../fixed_profile/RemoteQuotes.lithe) is targeting Prague. The execution of all measured paths is checked on Cancun.
+* [Script](https://github.com/snjax/hence-lang/blob/v0.1.0-alpha.3/bench/remote_quotes.py) compares eight solc settings, eight Solar and one Lithe. The matching pairs of bytecode creation and runtime are measured once. Solc and Solar compile [Solidity common source with manually optimized arithmetic on Yul](../../fixed_profile/RemoteQuotes.sol). Solc has CBOR metadata turned off. [Lithe](../../fixed_profile/RemoteQuotes.lithe) is targeting Prague. The execution of all measured paths is checked on Cancun.
 * In the track of each successful operation, addresses, arguments, results, reading the lock through `TLOAD`, one `STATICCALL` and no record are checked. The lock key in Lithe is equal to 2, in other versions is equal to 0. Additional checks for incorrect token responses and failures are performed separately from measurements.
 * Measurement uses exact length constructor arguments. Fixed rejects the extra byte at the end, the rest of the implementations accept it. Equivalence of competitor implementations at all inputs is not proven.
 * Lean verifies bytecode Fixed against DSL with an `native` trust profile. The certificate contains seven `native_decide` computations. For an external contract, ABI is verified and completion depends on `Coverage.SupportedSeries`. A token can return an arbitrary word. The truth of the reported balance does not follow from this certificate.
