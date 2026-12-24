@@ -2076,6 +2076,18 @@ example (i R0 X0 X1 X2 w0 y w N : Nat) (_ : i ≤ 2)
   intro r0 r1 r2; subst r0 r1 r2; core_arith
 end
 
+-- The number that the loop has found stands in two words, and the upper one is zero by a later fact. The goal has its
+-- short name.
+set_option maxHeartbeats 200000 in
+example (a b t e x y z w u v A n : Nat) (_ : 0 < a) (_ : a ≤ 10^6) (_ : 0 < b) (_ : b ≤ 10^6) (_ : x ≤ 10^30) (_ : y ≤ 10^18) (_ : z ≤ 10^18)
+    (_ : 0 < x) (_ : 0 < y) (_ : 0 < z) (_ : w + u*modulus ≤ 2^112)
+    (_ : (w+u*modulus)*(27*10^24*(x*(y*(z*((if t < e then a else b)*3-1)))) + (w+u*modulus)*((w+u*modulus)*(w+u*modulus))) ≤
+      81*10^24*(x*(y*(z*(if t < e then a else b))))*(x+(10^12*y+10^12*z)))
+    (_ : Math.Top (Math.Convex.mk [0,27*10^24*(x*(y*(z*((if t < e then a else b)*3-1)))),0,0,1] 0
+      (81*10^24*(x*(y*(z*(if t < e then a else b))))*(x+(10^12*y+10^12*z)))).Below (w+u*modulus))
+    (_ : A = if t < e then a else b) (_ : u = 0) (_ : v = w + u*modulus) :
+    Math.IsMax (fun n => n^4 + 3*A*n*(27*(x*(y*10^12)*(z*10^12))) ≤ (3*A*(x+y*10^12+z*10^12)+n)*(27*(x*(y*10^12)*(z*10^12)))) v := by core_arith
+
 -- The upper words of two numbers are ordered, and the lower ones only if the upper ones are equal.
 example (a b c d : Nat) (_ : a*b%2^512 ≤ c*d%2^512 ∨ ¬a*b/2^512 = c*d/2^512) (_ : a*b/2^512 ≤ c*d/2^512) : a*b ≤ c*d := by core_arith
 

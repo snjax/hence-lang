@@ -764,6 +764,16 @@ private partial def zeros (p : Expr) (ok : Expr → Bool := fun _ => true) : Boo
 /-- One of several numbers is zero, and `t` has an unknown less in every case. -/
 private def someZero (p t : Expr) : Bool := zeros p fun e => (vanishing e).any (·.occurs t)
 
+/-- Reads the facts about loops again. Each was read when some of the equations were not known yet, and the number that
+a loop has found is recognised by its form: `x + 0*2^256` is not the word `y` that the goal has for it. -/
+private def renewLoops : M Unit := do
+  for i in [0:(← get).raw.size] do
+    let (p,h) := (← get).raw[i]!
+    let r ← normalize p
+    if r.expr != p then
+      let h ← r.mkCast h
+      modify fun s => {s with raw := s.raw.set! i (r.expr,h)}
+
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
 partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
@@ -865,6 +875,7 @@ partial def alternatives (g : MVarId) (p h : Expr) (splits : Nat) : M (Option Op
 
 /-- Optima: a known optimum of an equivalent condition, or the definition. -/
 partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  renewLoops
   -- A bound that is itself a solution is the greatest one.
   for (p,h) in (← get).raw do
     let_expr Math.Top Q y := p | continue
