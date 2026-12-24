@@ -10,6 +10,9 @@ SinceThen.hence the condition of the number holds a difference that must not be 
 
 OwedSum.hence divides nothing: it compares a product of three words, which the other sources only have inside.
 StockPlusOne.hence and ShareLessFee.hence divide by numbers of two words that come from storage or have a factor.
+In WideRoot.hence the root of a product of two words starts at a number that can be 2^256.
+In NextY.hence the divisor is a sum of two words less a word. PoolExit.hence needs no division: the code compares two
+fractions, and the call fails where the fraction of an invariant would fall.
 SharePaid.hence divides a sum of 257 bits times a weight by an unknown number. The quotient can need two words.
 """
 from pathlib import Path
@@ -43,6 +46,12 @@ FAULTS = [
     ("a lost carry in a divisor from storage", "StockPlusOne", "share(uint256)", "60018601958610", "60018601958611"),
     # SWAP7 PUSH1 100 MUL: what a round subtracts is the estimate times both factors of the divisor.
     ("a wrong factor of the divisor in a round", "ShareLessFee", "paid(uint256,uint256,uint256)", "96606402808803", "96606302808803"),
+    # SHL PUSH2 257 SWAP1 SWAP2 SUB: the upper word of the start value, which only products from 2^510 on have.
+    ("a start above one word at the wrong bit", "WideRoot", "root(uint256,uint256)", "1b610101909103", "1b610100909103"),
+    # ADD SWAP5 SUB SWAP1 DUP5 LT ADD: the carry of the sum in the divisor.
+    ("a carry of the divisor the wrong way round", "NextY", "nextY(uint256,uint256,uint256,uint256)", "01940390841001", "01940390841101"),
+    # MUL SWAP1 SWAP4 MUL LT PUSH1 JUMPI compares the two fractions by their products.
+    ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "029093021060cc57", "029093021160cc57"),
     # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
     ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
     # The borrow of the last difference decides whether a quotient of two words is accepted.

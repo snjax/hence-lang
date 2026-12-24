@@ -676,7 +676,8 @@ def Leaf.Heeds (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (σ : Val)
 
 /-- Once the specification has come through these calls, the claim holds of what
 remains of it. That it came so far was shown when the last of them began. -/
-def Passed (cs : List Heard) (Q : Spec.Flow → Prop) (f : Spec.Flow) : Prop := ∀ g, Follows f cs g → Q g
+def Passed (p : Core.Spec) (cs : List Heard) (Q : Spec.Flow → Prop) (f : Spec.Flow) : Prop :=
+  ∀ g, Follows f cs g → Stays p f cs → Q g
 
 /-- The condition of one leaf of one method that needs `low` bytes of calldata. -/
 def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : List Row) (σ : Val)
@@ -687,9 +688,9 @@ def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : Lis
   match l.kind with
   | .fault => ¬ lacks m low σ ∧ σ.frame.readOnly = true ∧ m.view = false
   | .reverted => (lacks m low σ ∧ l.data.den σ = []) ∨
-      (¬ lacks m low σ ∧ Passed old (fun f => ∃ why n g, Follows f (new.take n) g ∧ g.Fails why ∧
+      (¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ why n g, Follows f (new.take n) g ∧ g.Fails why ∧
         l.data.den σ = Abi.failure P.spec why) flow)
-  | .returned => ¬ lacks m low σ ∧ Passed old (fun f => ∃ r, Follows f new (.done r) ∧
+  | .returned => ¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ r, Follows f new (.done r) ∧
       l.data.den σ = Abi.encode m.outputs r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Wrote P σ rows (l.tables σ s) r.state) flow
@@ -700,7 +701,7 @@ def Leaf.Offers (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : L
     (s : Spec.State) : Prop :=
   ¬ lacks m low σ ∧ match l.state.sent with
   | [] => False
-  | x :: _ => Passed (l.before.map (·.heard σ)) (fun f => ∃ q t k,
+  | x :: _ => Passed P.spec (l.before.map (·.heard σ)) (fun f => ∃ q t k,
       Follows f (l.since.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
       Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧ Wrote P σ rows (l.tables σ s) t)
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))
@@ -766,10 +767,10 @@ theorem lowered (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) (h
 
 /-- What is claimed of the rest of the specification, after the calls that it has answered. -/
 theorem Passed.whole {Q : Spec.Flow → Prop} {f : Spec.Flow} (past : Past P σ f l.past)
-    (h : Passed (l.before.map (·.heard σ)) Q f) :
+    (h : Passed P.spec (l.before.map (·.heard σ)) Q f) :
     ∃ g, Q g ∧ ∀ (xs : List Heard) (r : Spec.Flow), Follows g xs r → Follows f (l.before.map (·.heard σ) ++ xs) r := by
-  obtain ⟨g,came⟩ := past.came
-  exact ⟨g,h g came,fun _ _ a => came.append a⟩
+  obtain ⟨⟨g,came⟩,stays⟩ := past.came
+  exact ⟨g,h g came stays,fun _ _ a => came.append a⟩
 
 theorem Leaf.heard_split (owed : l.owed = none) :
     l.heard σ = l.before.map (·.heard σ) ++ l.since.map (·.heard σ) := by
