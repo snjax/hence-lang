@@ -277,7 +277,7 @@ The [whole file](../examples/core/Vault.hence) also has `redeem` and a method th
 
 * **Rounding.** `minted` is the greatest number of shares that is worth no more than the deposit. With `min ?` and `>=` the vault would give away a part of a share, and the build would refuse it. [Troubleshooting](troubleshooting.md#a-condition-of-the-proof-is-open) shows how this looks.
 * **The first deposit.** An empty vault has no price. `(assets + 1) / (supply + 1)` always has one, as if one share and one unit of the token were there from the beginning. Use the same formula for `minted` and for the price in the invariant.
-* **Limits.** Both fields can grow, so the vault declares a limit and requires it where they grow.
+* **Limits.** Both fields can grow, so the vault declares `const limit = 10^30` and requires it where they grow.
 * **What the vault believes.** The vault counts `amount` after the token has answered `true`. It does not ask for its own balance. A token that keeps a fee, or changes balances by itself, can leave it with less than `assets`. The certificate promises nothing about the token, unless the endpoint is `certified`.
 
 ## ABI
