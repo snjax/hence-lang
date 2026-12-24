@@ -980,7 +980,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     if ← (try let gs ← script g `(tactic| native_decide); return gs.isEmpty
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
-  if ← linear g then return
+  if ← stage "linear" <| linear g then return
   -- The effort for a loop is large, and none is enough if some numbers satisfy the facts and not the condition.
   if Core.Tactic.aboutLoop t then
     if let some r ← Core.Tactic.refuted? g then throwError r
@@ -1154,7 +1154,7 @@ def arith (goal : MVarId) (behind := false) (sizes := false) : TacticM Unit :=
   unless hence.core.steps.get (← getOptions) do return ← search g none behind sizes
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
-  let shown ← ppGoal g
+  let shown ← aside do addMessageContextFull m!"{← ppGoal g}"
   let slow (what : MessageData) : TacticM Unit := do
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
@@ -1758,41 +1758,63 @@ private def computed (P : Expr) (greatest : Bool) : MetaM (Option Expr) := do
     if (← holds mid) == start then lo := mid else hi := mid
   return mkNatLit (if greatest then lo else hi)
 
-/-- Replaces a choice of the specification by the number that the code found. With `plain` it is a number
-that needs no search, such as the root of zero. -/
-private def choose (g : MVarId) (f : Expr) (plain := false) : TacticM MVarId := do
+/-- One attempt of several, with a part of the budget. -/
+private def attempt {α : Type} (x : TacticM α) (share := 8) : TacticM (Option α) := do
+  let saved ← saveState
+  let part := (← readThe Core.Context).maxHeartbeats / share
+  let run := withTheReader Core.Context ({· with maxHeartbeats := part}) <| withCurrHeartbeats <| some <$> x
+  tryCatchRuntimeEx run fun e => do
+    if e.isInterrupt then throw e
+    saved.restore
+    return none
+
+/-- Replaces a choice of the specification by the number that the code found. A number that some values speak
+against comes last: a long search for its proof would be in vain, but facts about all numbers were tested on some of
+them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it. -/
+private def choose (g : MVarId) (f : Expr) (closed : Bool) : TacticM MVarId := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
   let greatest := kind.isConstOf ``Spec.Choice.greatest
   unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
-  let mut first := none
-  let found ← if plain then pure (#[mkNatLit 0,mkNatLit 1] ++ Exec.sides P)
-    else pure ((← solutions g f greatest) ++ (← computed P greatest).toArray)
-  for x in found do
+  let goalOf := fun (x : Expr) => do
+    let h ← g.withContext <| mkFreshExprSyntheticOpaqueMVar
+      (mkApp2 (.const (if greatest then ``Math.IsMax else ``Math.IsMin) []) P x)
+    return (h,← near h.mvarId! x)
+  let doubtful := fun (x : Expr) => do
     let saved ← saveState
-    try
-      let h ← g.withContext <| mkFreshExprSyntheticOpaqueMVar
-        (mkApp2 (.const (if greatest then ``Math.IsMax else ``Math.IsMin) []) P x)
-      arith (← near h.mvarId! x)
-      return ← g.withContext do
-        let goal ← instantiateMVars (← g.getType)
-        let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
-        g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof)
+    let against ← stage "doubt" <| Core.Tactic.refuted? (← goalOf x).2 (limit := 3000) (exact := false)
+    saved.restore
+    return against
+  let use := fun (x : Expr) => do
+    let (h,m) ← goalOf x
+    arith m
+    g.withContext do
+      let goal ← instantiateMVars (← g.getType)
+      let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
+      g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof)
+  let mut first := none
+  let mut late := #[]
+  let found := (← solutions g f greatest) ++ (← computed P greatest).toArray
+  for x in found do
+    if (← doubtful x).isSome then late := late.push x; continue
+    let saved ← saveState
+    try return ← use x
+    catch e =>
+      if e.isInterrupt then throw e
+      first := first <|> some e
+      saved.restore
+  if closed then
+    for x in #[mkNatLit 0,mkNatLit 1] ++ Exec.sides P do
+      if found.contains x || (← doubtful x).isSome then continue
+      if let some g ← attempt (use x) (share := 2) then return g
+  for x in late do
+    let saved ← saveState
+    try return ← use x
     catch e =>
       if e.isInterrupt then throw e
       first := first <|> some e
       saved.restore
   if let some e := first then throw e
   throwError "no loop has found it"
-
-/-- One attempt of several, with an eighth of the budget. -/
-private def attempt {α : Type} (x : TacticM α) : TacticM (Option α) := do
-  let saved ← saveState
-  let part := (← readThe Core.Context).maxHeartbeats / 8
-  let run := withTheReader Core.Context ({· with maxHeartbeats := part}) <| withCurrHeartbeats <| some <$> x
-  tryCatchRuntimeEx run fun e => do
-    if e.isInterrupt then throw e
-    saved.restore
-    return none
 
 /-- Refutes the assumption `none_` that the specification has no number to pick. -/
 private def meets (g : MVarId) (none_ : FVarId) (P : Expr) (greatest : Bool) : TacticM Unit := do
@@ -2076,7 +2098,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
   let fated := head == ``Exec.Fated
   trace[Hence.core.goal] "flow{indentExpr f}"
   if hence.core.steps.get (← getOptions) then g.withContext do
-    say m!"{(← IO.monoMsNow) % 1000000} ms: follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
+    let beats := ((← IO.getNumHeartbeats) - (← readThe Core.Context).initHeartbeats) / 1000
+    say m!"{(← IO.monoMsNow) % 1000000} ms, {beats} beats: follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
   if let some g ← compared k g f then
     let some g := g | return
     return ← follow k g valid s seen
@@ -2186,15 +2209,15 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     for g in gs do same g
   else if f.isAppOfArity ``Spec.choice 3 then
     let saved ← saveState
-    let found ← try pure (Except.ok (← stage "choose" <| choose g f)) catch e => pure (Except.error e)
+    let kind := f.getArg! 0
+    let greatest := kind.isConstOf ``Spec.Choice.greatest
+    let reverts := !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least)
+    let found ← try pure (Except.ok (← stage "choose" <| choose g f !reverts)) catch e => pure (Except.error e)
     match found with
     | .ok next => follow k next valid s seen
     | .error e =>
       saved.restore
-      let kind := f.getArg! 0
-      let greatest := kind.isConstOf ``Spec.Choice.greatest
-      unless !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least) do
-        if let some next ← attempt (choose g f true) then return ← follow k next valid s seen
+      unless reverts do
         g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
       -- the code reverts first: either no call comes here, or every number leads to this failure
       let some_ ← g.withContext <| observing? do arith (← lastly (← g.exfalso) true)
@@ -3480,6 +3503,11 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
     -- a reason that speaks of the changes needs them for the keys of this case
     for g in ← g.applyConst ``Spec.fails_intro do
       if let some g ← simpGoal g true (reasons ++ lists) (← keyFacts g) then again g
+  else if t.isAppOfArity ``Spec.Commit.Stands 2 then
+    for g in ← g.applyConst ``Spec.stands_intro do
+      let (covered,g) ← g.intro `covered
+      let some g ← simplify g covered (reasons ++ lists) | return
+      again g
   else if t.isAppOfArity ``Spec.Commit.Runs 2 then
     for g in ← g.applyConst ``Spec.runs_intro do again g
   else if t.isAppOfArity ``Spec.Trace.Later 2 then
@@ -3545,8 +3573,8 @@ def never (k : Known) (row : Name) (cases : Option Name) (g : MVarId) : TacticM 
   let [len,line,all] := gs | throwError "never"
   len.refl
   line.assign (← mkDecideProof (← line.getType))
-  let (xs,g) ← all.introN 4 [`s,`c,`start,`real]
-  let #[s,_,start,real] := xs | throwError "never"
+  let (xs,g) ← all.introN 5 [`s,`c,`start,`real,`ticks]
+  let #[s,_,start,real,ticks] := xs | throwError "never"
   let g ← if cases.isNone then pure g else g.withContext do
     let t ← instantiateMVars (← g.getType)
     let some t' ← unfoldDefinition? t | throwError "the cases of a method"
@@ -3571,6 +3599,7 @@ def never (k : Known) (row : Name) (cases : Option Name) (g : MVarId) : TacticM 
     let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
     let some g ← simplify g h | return
     goal := g
+  goal ← (← clocked k goal (pure (.fvar ticks))).tryClear ticks
   let some g ← Verify.stage "trace" (simpGoal goal true (tracing k row)) | return
   -- What was paid is in the balance. Two more unknowns make every search longer, so this is only for a
   -- reason that speaks of the balance. The bound of the balance itself is one fact.

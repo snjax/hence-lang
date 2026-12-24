@@ -19,6 +19,11 @@ namespace Exec
 def outward (op : Nat) : Bool :=
   [0x30,0x31,0x37,0x3b,0x3d,0x3e,0x42,0x47,0x5a,0x5c,0x5d,0x5e,0xf0,0xf1,0xf4,0xfa].contains op
 
+/-- So many steps a path of creation code may take. Its loops are followed round by round, and the time grows with the
+square of the rounds, so a loop without an end would otherwise get no answer. The longest constructor of our examples
+takes less than 500 steps. -/
+def startFuel : Nat := 10000
+
 /-- No path of the code makes a call, creates a contract or leaves the modelled instructions. -/
 def alone (c : Code) : Nat → Sym → Bool
   | 0, _ => false

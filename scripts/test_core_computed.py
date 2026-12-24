@@ -12,11 +12,12 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
-from backend.core import choose, codegen, computed, stock, upgrade
+from backend.core import choose, codegen, computed, ir, stock, upgrade
 from backend.core.evm import OPS, disassemble
 
 SMALL = ROOT / "tests/core/small"
@@ -29,7 +30,19 @@ UPGRADEABLE = """contract Shelf {
   invariant used + free == 100
   constructor() { keeper = caller free = 100 }
   external put(n: UInt) { require n <= free free -= n used += n }
+  external view room() = free
   abi { setCode(address) = upgrade }
+}
+"""
+NEXT = """import "Shelf.hence"
+contract ShelfV2 {
+  upgrade from Shelf { used = old.used free = old.free }
+  state used, free: UInt
+  invariant used + free == 100
+  constructor() { free = 100 }
+  external take(n: UInt) { require n <= used free += n used -= n }
+  external put(n: UInt) { require n <= free free -= n used += n }
+  external view room() = free
 }
 """
 
@@ -41,6 +54,12 @@ def lowered(source):
 def stored(source):
     """The contract with every field in a slot."""
     return codegen.compiled(lowered(source), OPTIONS, None, {})
+
+
+def without(source, field):
+    """The contract with this field computed."""
+    forms = (codegen.compiled(other()[0], OPTIONS, None, {}) for other in lowered(source).others)
+    return next(out for out in forms if field not in out.hints["places"])
 
 
 def judge(source, out, runtime=None, **hints):
@@ -55,14 +74,16 @@ def judge(source, out, runtime=None, **hints):
 
 class Computed(unittest.TestCase):
     def test_every_form(self):
-        for name, fields in ("Vat", {"gross": 6, "tax": 6, "net": 6}), ("Float", {"total": 9, "lent": 9, "idle": 9}), ("Raffle", {"count": 7, "free": 7}):
+        for name, fields in ("Vat", {"gross": 6, "tax": 6, "net": 6}), ("Float", {"total": 10, "lent": 10, "idle": 10}), ("Raffle", {"count": 7, "free": 7}):
             source = SMALL / f"{name}.hence"
             forms = [codegen.compiled(other()[0], OPTIONS, None, {}) for other in lowered(source).others]
             left = [fields.keys() - out.hints["places"].keys() for out in forms]
             self.assertEqual(sorted(x for gone in left for x in gone), sorted(fields))
             for (field,), out in zip(left, forms):
                 with self.subTest(contract=name, field=field):
-                    self.assertEqual(judge(source, out), ("verified", [{"contract": name, "table": field, "line": fields[field]}]))
+                    equation = {"Vat": "net + tax == gross", "Float": "lent + idle == total", "Raffle": "count + free == 500"}[name]
+                    self.assertEqual(judge(source, out), ("verified", [
+                        {"contract": name, "table": field, "line": fields[field], "condition": equation}]))
 
     def test_slots_that_must_not_be_left_out(self):
         """The first contract has a slot for every field, and only the hints say something else."""
@@ -70,14 +91,14 @@ class Computed(unittest.TestCase):
         out = stored(source)
         places = out.hints["places"]
         self.assertEqual(judge(source, out), ("verified", []))
-        without = lambda *gone: {k: v for k, v in places.items() if k not in gone}
+        drop = lambda *gone: {k: v for k, v in places.items() if k not in gone}
         for gone in ("lent", "idle"), ("lent", "total"), ("lent", "idle", "total"):
             with self.subTest(gone=gone):
-                self.assertEqual(judge(source, out, places=without(*gone)), ("layout", UNPLACED))
+                self.assertEqual(judge(source, out, places=drop(*gone)), ("layout", UNPLACED))
         # Here the code still uses the slot, which is no part of the storage any more.
         for field in places:
             with self.subTest(field=field):
-                reason, goal = judge(source, out, places=without(field))
+                reason, goal = judge(source, out, places=drop(field))
                 self.assertEqual(reason, "layout")
                 self.assertRegex(goal, "^pc [0-9]+: read outside the layout$")
 
@@ -97,7 +118,7 @@ class Computed(unittest.TestCase):
     def test_a_wrong_value(self):
         """The value is computed in the code, so a wrong operation has to break the proof."""
         source = SMALL / "Vat.hence"
-        out = next(x for other in lowered(source).others if "net" not in (x := codegen.compiled(other()[0], OPTIONS, None, {})).hints["places"])
+        out = without(source, "net")
         entry = next(m["entry"] for m in out.hints["methods"] if m["signature"] == "gained()")
         after = [(pc, name) for pc, name, _ in disassemble(out.runtime) if pc > entry]
         pc = next(pc for pc, name in after if name == "sub")
@@ -106,6 +127,58 @@ class Computed(unittest.TestCase):
         for op in "add", "xor", "lt":
             with self.subTest(op=op):
                 self.assertEqual(judge(source, out, code(op))[0], "condition")
+
+    def test_a_view_during_a_call(self):
+        """While `visit` waits, others may ask for the field that has no slot. So both numbers behind it have to be there before the call."""
+        source = SMALL / "Float.hence"
+        out = without(source, "idle")
+        entry = {m["signature"]: m["entry"] for m in out.hints["methods"]}
+        code = {pc: name for pc, name, _ in disassemble(out.runtime)}
+        first = lambda op, after: next(pc for pc in code if pc > after and code[pc] == op)
+        put = lambda pc, op: out.runtime[:pc] + bytes([OPS[op][0]]) + out.runtime[pc+1:]
+        view, store = first("sub", entry["left()"]), first("sstore", entry["visit(address,uint256)"])
+        self.assertLess(store, first("call", entry["visit(address,uint256)"]))
+        self.assertEqual(judge(source, out)[0], "verified")
+        self.assertEqual(judge(source, out, put(view, "add"))[0], "condition")
+        self.assertEqual(judge(source, out, put(store, "tstore"))[0], "condition")
+        # The equation does not hold yet when the others come in.
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            late = Path(tmp) / "Float.hence"
+            text, call = source.read_text(), "    call visitor.ring() during (deposit, left)\n"
+            self.assertIn("    idle -= amount\n" + call, text)
+            late.write_text(text.replace("    idle -= amount\n" + call, call + "    idle -= amount\n"))
+            self.refused(late)
+
+    def refused(self, source):
+        """The package is rejected with every field in a slot and in each form without one."""
+        forms = [stored(source), *(codegen.compiled(other()[0], OPTIONS, None, {}) for other in lowered(source).others)]
+        self.assertGreater(len(forms), 1)
+        for out in forms:
+            with self.subTest(places=sorted(out.hints["places"])):
+                self.assertEqual(judge(source, out)[0], "condition")
+
+    def test_equations_that_fail_in_one_method(self):
+        """An equation that some method breaks is no invariant, however close it comes. A difference below zero has no value."""
+        near = (SMALL / "Float.hence").read_text()
+        gap = """contract Gap {
+  state top, used, rest: UInt
+  invariant rest == top - used
+  invariant top <= 1000000
+  external raise(n: UInt) { require n <= 1000000 && top <= 1000000 - n top += n rest += n }
+  external use(n: UInt) { require n <= rest used += n rest -= n }
+  external view left() = rest
+}
+"""
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            source = Path(tmp) / "Near.hence"
+            for text, old, new in (near, "if back { idle += amount }", "if back { idle += amount + 1 }"), (
+                    gap, "require n <= rest used += n rest -= n", "require n <= top used += n if n <= rest { rest -= n } else { rest = 0 }"):
+                self.assertIn(old, text)
+                source.write_text(text.replace(old, new))
+                self.refused(source)
+            source.write_text(gap)
+            for field in "top", "used", "rest":
+                self.assertEqual(judge(source, without(source, field))[0], "verified", field)
 
     def test_the_choice(self):
         # One method writes both numbers, and the view would need two slots for the value of one.
@@ -152,6 +225,48 @@ class Computed(unittest.TestCase):
             self.assertLessEqual({"used", "free"}, out.hints["places"].keys())
             source.write_text(UPGRADEABLE.replace("  upgradeable by keeper\n", "").replace("  abi { setCode(address) = upgrade }\n", ""))
             self.assertEqual(len(codegen.compile(lowered(source), OPTIONS).hints["places"]), 2)
+
+
+    def test_a_field_that_only_one_version_stores(self):
+        """The compiler never does this, so the other form is forced here."""
+        real = stock.lower
+
+        def version(source, gone=None, was=None):
+            said = json.loads(core.specification(source, "--version"))
+            sums = {t: x for t, *x in computed.candidates(said["host"], {}) if t == gone}
+            self.assertEqual(len(sums), gone is not None)
+            with patch.object(stock, "lower", lambda spec: real(spec, sums if spec is said["host"] else None)):
+                program, places = upgrade.lower(said, was and was.hints)
+            out = codegen.compile(program, OPTIONS, places=places, library={})
+            self.assertNotIn(gone, out.hints["places"])
+            return core.Part(said["host"]["name"], core.joined(source), out.creation, out.runtime, out.hints,
+                             version=said["number"] if said["upgradeable"] else 0, replaces=said["upgrade"]["from"] if said["upgrade"] else "")
+
+        def pair(old, new):
+            try:
+                return "verified", [x["table"] for x in core.check(new, [old], core.BLOCK, True)["computed"]]
+            except core.Rejected as exc:
+                return exc.reason, exc.open[0]["goal"]
+
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            first, second = Path(tmp) / "Shelf.hence", Path(tmp) / "ShelfV2.hence"
+            first.write_text(UPGRADEABLE)
+            second.write_text(NEXT)
+            stores, computes = version(first), version(first, "used")
+            new = version(second, was=stores)
+            self.assertEqual(pair(stores, new), ("verified", []))
+            # The second version needs a slot of the first one that nobody has written.
+            with self.assertRaisesRegex(ir.IRError, "has no place for used"):
+                version(second, was=computes)
+            self.assertEqual(pair(computes, new), ("condition", "the change finds the storage of the first version"))
+            # The other way round the value is the same, because the new invariant has to hold after the change.
+            self.assertEqual(pair(stores, version(second, "used", stores)), ("verified", ["used"]))
+            for start in "0", "old.used + 1", "old.free":
+                with self.subTest(start=start):
+                    second.write_text(NEXT.replace("used = old.used", f"used = {start}"))
+                    reason, goal = pair(stores, version(second, "used", stores))
+                    self.assertEqual(reason, "condition")
+                    self.assertIn("an invariant of the new version holds after the upgrade", goal)
 
 
 if __name__ == "__main__":
