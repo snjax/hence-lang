@@ -99,6 +99,7 @@
       "cases": [
         {
           "source": "examples/core/Exchange.hence",
+          "long": true,
           "callees": {"Token": "examples/fixed/Token.hence"},
           "methods": {
             "constructor": ["require"],
@@ -121,9 +122,9 @@
           },
           "edits": [
             {"name": "refuse to sell 7 units", "expect": "undeclared", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["    require i != j\n", "    require i != j\n    require amount != 7\n"]},
-            {"name": "round the level down", "expect": "stale", "replace": ["let D = min ? { level(x, amplification) <= D }", "let D = max ? { level(x, amplification) >= D }"]},
-            {"name": "swap the coins in the reserves", "expect": "stale", "replace": ["reserve[i] += amount\n    reserve[j] -= paid + admin", "reserve[j] += amount\n    reserve[i] -= paid + admin"]},
-            {"name": "keep the admin fee in the reserve", "expect": "stale", "replace": ["reserve[j] -= paid + admin", "reserve[j] -= paid"]}
+            {"name": "round the level down", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["let D = min ? { level(x, amplification) <= D }", "let D = max ? { level(x, amplification) >= D }"]},
+            {"name": "swap the coins in the reserves", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["reserve[i] += amount\n    reserve[j] -= paid + admin", "reserve[j] += amount\n    reserve[i] -= paid + admin"]},
+            {"name": "keep the admin fee in the reserve", "expect": "stale", "method": "exchange(int128,int128,uint256,uint256)", "replace": ["reserve[j] -= paid + admin", "reserve[j] -= paid"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }
@@ -274,6 +275,7 @@
       "cases": [
         {
           "source": "examples/core/uniswap/Exchange.hence",
+          "long": true,
           "methods": {
             "constructor": ["require"],
             "receive()": ["external-call", "reentry", "require", "static-write"],
@@ -340,6 +342,7 @@
         },
         {
           "source": "examples/core/uniswap/Factory.hence",
+          "long": true,
           "callees": {"Exchange": "examples/core/uniswap/Exchange.hence"},
           "creates": {"Exchange": "createExchange(address)"},
           "methods": {
