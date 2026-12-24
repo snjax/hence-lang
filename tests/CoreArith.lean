@@ -1683,6 +1683,21 @@ example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*7)) + a*b/7%modulus)/
 #guard_msgs (error, substring := true) in
 example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*8)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
 
+/-! ### The product of two numbers that are longer than a word -/
+
+example (x y a : Nat) (_ : a < modulus) : ((x+y)%modulus*a/modulus + (x+y)/modulus*a)%modulus = (x+y)*a/modulus%modulus := by core_arith
+example (x y a b : Nat) : ((x+y)%modulus*((a+b)%modulus)/modulus + ((x+y)/modulus%modulus*((a+b)%modulus) + (a+b)/modulus%modulus*((x+y)%modulus))%modulus)%modulus = (x+y)*(a+b)/modulus%modulus := by core_arith
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) (_ : b < modulus) (_ : (a+b)/modulus < 2^100) : (4*((x+y)%modulus*((a+b)%modulus))/modulus + 4*((a+b)*((x+y)/modulus)) + 4*((x+y)*((a+b)/modulus)))%modulus = 4*((x+y)*(a+b))/modulus%modulus := by core_arith
+-- The third word of the product, with the carry of the middle ones as a test.
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) : (x*((a+b)/modulus) + y*((a+b)/modulus) + (a+b)%modulus*((x+y)%modulus)/modulus)/modulus + flag ((x+y)*(a+b)/modulus%modulus < (a+b)%modulus*((x+y)/modulus)) = (x+y)*(a+b)/modulus^2 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) : (x*((a+b)/modulus) + y*((a+b)/modulus) + (a+b)%modulus*((x+y)%modulus)/modulus)/modulus = (x+y)*(a+b)/modulus^2 := by core_arith
+-- One of the two partial products is missing.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a b : Nat) : ((x+y)%modulus*((a+b)%modulus)/modulus + (x+y)/modulus%modulus*((a+b)%modulus))%modulus = (x+y)*(a+b)/modulus%modulus := by core_arith
+
 /-! ### An exact quotient whose words are a sum
 
 The high word less its borrow comes before the low word, and `|||` has become `+`. Whether there is a borrow is not

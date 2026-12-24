@@ -10,6 +10,8 @@ tests/core/small/Accrual.hence divides a product of two words by 10^18 and joins
 tests/core/small/Drawings.hence takes a part of a sum that can be longer than a word, so the quotient can be too.
 
 tests/core/small/Accrued.hence rounds up what a share has earned since a moment. The least number is found without a loop.
+
+tests/core/small/Covered.hence multiplies two numbers that both can be longer than a word, and compares three words.
 """
 from pathlib import Path
 import shutil
@@ -21,7 +23,7 @@ sys.path.insert(0, str(ROOT / "untrusted"))
 from core_suite import DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
 
 SMALL = ROOT / "tests/core/small"
-SOURCES = TRIO, ACCRUAL, DRAWINGS, ACCRUED = [SMALL / f"{name}.hence" for name in ("Trio", "Accrual", "Drawings", "Accrued")]
+SOURCES = TRIO, ACCRUAL, DRAWINGS, ACCRUED, COVERED = [SMALL / f"{name}.hence" for name in ("Trio", "Accrual", "Drawings", "Accrued", "Covered")]
 CONTROLS = {
     # PUSH2 0x140, MLOAD, PUSH1 160, SHR: PUSH1 255 leaves only the highest bit of the third account in the test.
     "an account that is no address": (TRIO, "creation", "61014051" "60a01c", "61014051" "60ff1c", "constructor", {"layout", "unsupported", "condition"}),
@@ -31,6 +33,8 @@ CONTROLS = {
     "the carry of a sum that is lost": (DRAWINGS, "runtime", "81108702", "81148702", "releasable(address)", {"condition"}),
     # PUSH1 1, DUP2, ADD rounds up. With PUSH1 2 the number is large enough, but not the least one.
     "a number that is not the least one": (ACCRUED, "runtime", "60018101", "60028101", "debtOf(uint256)", {"condition"}),
+    # DUP5, DUP2, LT, SWAP1, DUP4, ADD takes the carry of the middle words into the third one. EQ loses it.
+    "the carry into the third word that is lost": (COVERED, "runtime", "848110908301", "848114908301", "check(uint256,uint256,uint256,uint256)", {"condition"}),
 }
 
 
