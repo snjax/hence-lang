@@ -5,6 +5,7 @@ import Hence.Core.Tactic.Cut
 import Hence.Core.Tactic.Less
 import Hence.Core.Tactic.Rest
 import Hence.Core.Tactic.Positive
+import Hence.Core.Tactic.Share
 
 /-! Normal form of facts and goals, and the table of facts. -/
 namespace Hence.Core.Tactic
@@ -855,6 +856,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     let some N := lit? m | do
       if let some p ← proveLeCheap (mkNatAdd x (L 1)) m then return ← done x (C ``Nat.mod_eq_of_lt #[x,m,p])
       if let some r ← digit? x m (rest := true) then return some r
+      if let some r ← wholeShare? proveLt proveLe x m (rest := true) then return some r
       let p ← ordered x false
       let q ← orderedDivisor m
       if p.isNone && q.isNone then return none
@@ -944,6 +946,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if (lit? d).isNone then
       if let some p ← proveLeCheap (mkNatAdd x (L 1)) d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,p])
     if let some r ← digit? x d then return some r
+    if let some r ← wholeShare? proveLt proveLe x d then return some r
     if (lit? d).isNone then
       if let some lt ← belowDivisor x d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,lt])
     let p ← ordered x (lit? d).isSome

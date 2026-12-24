@@ -1,0 +1,24 @@
+// VERIFIED
+// The last debtor pays everything back. The payment is rounded up.
+contract LastOutDebt {
+  entity Holder(owner: address) { debt: uint256 }
+  state owed, units: uint256
+  invariant sum(Holder.debt) = units
+  invariant units > 0 || owed == 0
+
+  external borrow(amount: UInt) {
+    require amount > 0
+    owed += amount
+    units += amount
+    Holder(caller).debt += amount
+  }
+
+  external repay(part: UInt) {
+    require part > 0
+    let due = min ? { due * units >= part * owed }
+    Holder(caller).debt -= part
+    units -= part
+    owed -= due
+    return due
+  }
+}

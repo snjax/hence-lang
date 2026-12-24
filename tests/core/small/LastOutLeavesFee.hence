@@ -1,0 +1,27 @@
+// REFUSED condition
+// The fee stays in the vault, also when nobody holds a share of it any more.
+contract LastOutLeavesFee {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || assets == 0
+
+  external deposit(amount: UInt) {
+    require amount > 0
+    let minted = if supply == 0 then amount else amount
+    require minted > 0
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+
+  external redeem(shares: UInt) {
+    require shares > 0
+    let gross = max ? { gross * supply <= shares * assets }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= gross - gross / 100
+    return gross
+  }
+}

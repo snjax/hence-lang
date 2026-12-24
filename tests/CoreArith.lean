@@ -2352,4 +2352,37 @@ example (a b t e x y z w u v A n : Nat) (_ : 0 < a) (_ : a ≤ 10^6) (_ : 0 < b)
 -- The upper words of two numbers are ordered, and the lower ones only if the upper ones are equal.
 example (a b c d : Nat) (_ : a*b%2^512 ≤ c*d%2^512 ∨ ¬a*b/2^512 = c*d/2^512) (_ : a*b/2^512 ≤ c*d/2^512) : a*b ≤ c*d := by core_arith
 
+/-! ### A share that is the whole
+
+The last holder leaves a vault: the divisor is a factor of the dividend. -/
+
+example (x y : Nat) (_ : y ≠ 0) : x*y/y = x := by core_arith
+example (x y : Nat) (_ : ¬0 = y) : y*x/y = x := by core_arith
+example (x y z : Nat) (_ : z < y) : x - x*y/y = 0 := by core_arith
+example (x y : Nat) (_ : 0 < y) : (x*y + y - 1)/y = x := by core_arith
+example (x y : Nat) (_ : 0 < y) : (y*x + (y - 1))/y = x := by core_arith
+example (x y : Nat) (_ : 0 < y) : x - ((x*y - 1)/y + 1) = 0 := by core_arith
+example (x y : Nat) : x*y%y = 0 := by core_arith
+example (x y r : Nat) (_ : r < y) : (y*x + r)%y = r := by core_arith
+example (x y z : Nat) (_ : 0 < y) : x*y*z/y = x*z := by core_arith
+example (x y z : Nat) (_ : 0 < y) (_ : 0 < z) : x*y*z/(z*y) = x := by core_arith
+example (x y z : Nat) : z*(x*y)%y = 0 := by core_arith
+example (a b x : Nat) : x*(a+b+1)/(a+b+1) = x := by core_arith
+-- The divisor equals the factor only by other facts.
+example (assets shares supply : Nat) (_ : ¬0 = shares) (_ : supply - shares = 0) (_ : shares ≤ supply) :
+    assets - shares*assets/supply = 0 := by core_arith
+example (assets shares supply : Nat) (_ : 0 < supply) (_ : supply = shares) :
+    assets - ((assets*shares - 1)/supply + 1) = 0 := by core_arith
+example (a s t u : Nat) (_ : 0 < t) (_ : s = t) (_ : t = u) : u*a*s/(t*t) = a := by core_arith
+-- Without shares there is nothing to divide by.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) : x*y/y = x := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) (_ : 0 < y) : (x*y - 1)/y = x := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y r : Nat) (_ : r ≤ y) (_ : 0 < y) : (x*y + r)/y = x := by core_arith
+
 end Hence.Core.Tactic.Tests
