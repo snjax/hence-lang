@@ -234,6 +234,12 @@ theorem lo_max_left (h : A ≤ a) : A ≤ max a b := Nat.le_trans h (Nat.le_max_
 theorem lo_max_right (h : B ≤ b) : B ≤ max a b := Nat.le_trans h (Nat.le_max_right _ _)
 theorem lo_ite (p : Prop) [Decidable p] (h : C ≤ a) (g : C ≤ b) : C ≤ (if p then a else b) := by
   split <;> assumption
+theorem lo_cases (p : Prop) [Decidable p] (h : p → C ≤ a) (g : ¬p → C ≤ b) : C ≤ (if p then a else b) := by
+  split
+  · exact h ‹_›
+  · exact g ‹_›
+/-- What goes from `a` towards `b` by at most the way does not go beyond `b`. -/
+theorem lo_back (h : x ≤ a-b) (p : C ≤ a) (q : C ≤ b) : C ≤ a-x := by omega
 theorem lo_weaken (h : A ≤ a) (e : Nat.ble C A = true) : C ≤ a :=
   Nat.le_trans (Nat.le_of_ble_eq_true e) h
 
