@@ -1,6 +1,6 @@
 """Compare the work for some paths of the Core engine with what it was when it was stored.
 
-    python3 -B untrusted/core_costs.py [--jobs J] [--write] [--made NAME=FILE] [SOURCE ...]
+    python3 -B untrusted/core_costs.py [--jobs J] [--long] [--write] [--made NAME=FILE] [SOURCE ...]
     python3 -B untrusted/core_costs.py --all SOURCE       every path of these sources, to choose from
 
 A change of the engine can make a path many times dearer, and it is still proved, so no other check notices it.
@@ -10,6 +10,7 @@ twice as much, is open or does not exist any more. Then look for the reason, or 
 A source has a hash of its code: if the compiler makes other code now, the numbers may differ for this reason.
 "callees" are the sources whose packages it needs, in their order, and "clock" is the limit for block times.
 To add a path, write its number, such as "3.4": 0, and run with --write.
+The paths under "long" take minutes and are only run with --long.
 
 To compile ThreePool takes most of the time. With --made ThreePool=FILE its certificate file is taken from there.
 Whoever keeps such a file has to make it again when the hints change.
@@ -69,7 +70,7 @@ def costs(name, entry, everything=False, made=None):
         text, code = (Path(made).read_text(), None) if made else certificate(ROOT / name, folder / "main", callees, entry.get("clock"))
         file, log = folder / "Certificate.lean", folder / "progress"
         file.write_text(text)
-        only = [] if everything else ["-Dweak.hence.core.only=" + "|".join(path.split("/")[0] + " " for path in entry["paths"])]
+        only = [] if everything else ["-Dweak.hence.core.only=" + "|".join(path.split("/")[0] + " " for path in (*entry["paths"], *entry.get("long", ())))]
         # Each path proves its own loops: which one of them comes first does not matter then.
         out, err, _ = core.lean(f"-Dweak.hence.core.progress={log}", "-Dweak.hence.core.shared=false", *only, "--json", file)
         found, label = {}, ""
@@ -95,6 +96,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("sources", nargs="*", metavar="SOURCE", help="as in costs.json, from the root of the repository")
     parser.add_argument("--jobs", type=int, default=1, help="sources at the same time, which share the threads of Lean")
+    parser.add_argument("--long", action="store_true", help="also the paths that take minutes")
     parser.add_argument("--write", action="store_true", help="store the numbers")
     parser.add_argument("--all", action="store_true", help="print the numbers of every path and compare nothing")
     parser.add_argument("--made", action="append", default=[], metavar="NAME=FILE", help="a certificate file that is there already")
@@ -108,7 +110,7 @@ def main():
     made = dict(row.split("=", 1) for row in args.made)
     failed = []
     with ProcessPoolExecutor(args.jobs) as pool:
-        for name, code, found, took in pool.map(one, [(name, known.get(name, {}), args.all, made.get(Path(name).stem)) for name in names]):
+        for name, code, found, took in pool.map(one, [(name, known.get(name, {}) if args.long else {**known.get(name, {}), "long": {}}, args.all, made.get(Path(name).stem)) for name in names]):
             print(f"{name}  {took:.0f} s", flush=True)
             if args.all:
                 print(*(f"  {beats:8} {path}{'' if state == 'proved' else ' OPEN'}" for path, (state, beats) in found.items()), sep="\n", flush=True)
@@ -116,9 +118,10 @@ def main():
             entry = known[name]
             if code and entry.get("code") not in (None, code):
                 print("  the compiler makes other code than when the numbers were stored")
-            for path, old in list(entry["paths"].items()):
+            groups = [entry["paths"], entry["long"]] if args.long and "long" in entry else [entry["paths"]]
+            for group, path, old in [(group, *row) for group in groups for row in group.items()]:
                 if not old:
-                    del entry["paths"][path]
+                    del group[path]
                     path = next((full for full in found if full.split("/")[0] == path), path)
                 state, now = found.get(path, ("not there", 0))
                 if state != "proved":
@@ -129,7 +132,7 @@ def main():
                     print(f"  {path}: {old} before, {now} now, {now / old:.2f} times")
                 if old and now > MOST * old:
                     failed.append(f"{name}, {path}: {now / old:.1f} times the work")
-                entry["paths"][path] = now
+                group[path] = now
             entry["code"] = code or entry.get("code")
     if args.all:
         return 0
