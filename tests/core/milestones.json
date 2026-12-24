@@ -692,16 +692,12 @@
     {
       "id": "gas",
       "title": "Gas comparison on Core packages",
-      "ready": false,
+      "ready": true,
       "shows": [
         "Deployment and every call of the token, 3pool, Uniswap V1 and one local contract are measured against solc, Solar and Lithe",
         "All compared contracts give the same results on the same recorded calls",
         "No measured frame exceeds the bound in the certificate",
         "Losses are published next to the gains"
-      ],
-      "missing": [
-        "Measure the market and the factory on their final packages, and publish the losses next to the gains: bench/core_packages.py --build --packages DIR --packages DIR --write",
-        "Verify the market and 3pool. Their packages are measured without a proof so far"
       ],
       "cases": [
         {
