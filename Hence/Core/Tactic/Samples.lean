@@ -1,5 +1,5 @@
 import Hence.Core.Tactic.Undecided
-import Hence.Core.Tactic.Model
+import Hence.Core.Tactic.Mend
 import Hence.Core.Tactic.Report
 
 /-!
@@ -32,8 +32,18 @@ def Problem.recall (p : Problem) (known : Array (Std.HashMap Expr Nat)) : Array 
 def Problem.values (p : Problem) (ρ : Env) : Std.HashMap Expr Nat :=
   (Array.range p.atoms.size).foldl (fun m i => m.insert p.atoms[i]! ρ[i]!) {}
 
+/-- Values from a few runs with repair. -/
+def Problem.repaired (p : Problem) (count : Nat := 3) (runs : Nat := 8) : BaseIO (Array Env) := do
+  let nets := p.groups.map p.net
+  let mut out := #[]
+  for seed in [0:runs] do
+    if out.size ≥ count then break
+    if let some ρ ← p.mended nets seed then unless out.contains ρ do out := out.push ρ
+  return out
+
 /-- Values that satisfy the facts, those of earlier goals first, and the problem that they solve. The results of
-solvers are the solutions if such values are found soon, and otherwise numbers above them. -/
+solvers are the solutions if such values are found soon, and otherwise numbers above them. Where hardly any run
+finds values, as on a long path, they are repaired. -/
 def samples (p : Problem) : MetaM (Problem × Array Env) := do
   if p.loose || p.atoms.size ≥ frame || p.order.size < p.atoms.size then return (p,#[])
   let known ← Undecided.known
@@ -42,14 +52,19 @@ def samples (p : Problem) : MetaM (Problem × Array Env) := do
   if old.size ≥ 6 then return (p,old)
   let oldAbove := if p.bounded.isEmpty || !old.isEmpty then #[] else above.recall known.samples
   if oldAbove.size ≥ 6 then return (above,oldAbove)
-  let runs := if p.bounded.isEmpty || !old.isEmpty then [(p,old,0,200)]
-    else if !oldAbove.isEmpty then [(above,oldAbove,0,200)]
-    else [(p,old,0,20),(above,oldAbove,0,200),(p,old,20,180)]
-  for (q,old,start,count) in runs do
-    let new := (q.raised (q.models 6 count start)).filter (!old.contains ·)
-    unless old.isEmpty && new.isEmpty do
-      Undecided.replace {known with samples := (new.map q.values ++ known.samples).extract 0 48}
-      return (q,old ++ new)
+  let finish (q : Problem) (old found : Array Env) : MetaM (Problem × Array Env) := do
+    let new := (q.raised found).filter (!old.contains ·)
+    Undecided.replace {known with samples := (new.map q.values ++ known.samples).extract 0 48}
+    return (q,old ++ new)
+  let mut few := none
+  for (q,old) in if p.bounded.isEmpty || !old.isEmpty then [(p,old)] else [(p,old),(above,oldAbove)] do
+    let found := q.models 6 20
+    if found.size ≥ 3 || !old.isEmpty && !found.isEmpty then return ← finish q old found
+    unless found.isEmpty && old.isEmpty do few := few <|> some (q,old,found)
+  let (q,old) := if p.bounded.isEmpty || !old.isEmpty then (p,old) else (above,oldAbove)
+  let found ← q.repaired
+  if !found.isEmpty then return ← finish q old found
+  if let some (q,old,found) := few then return ← finish q old found
   return (p,#[])
 
 /-- Why there are no values for these facts: a fact that cannot be evaluated, or the unknowns at which most

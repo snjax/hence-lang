@@ -1,4 +1,5 @@
 import Hence.Core.Tactic
+import Hence.Core.Tactic.Parts
 
 /-! Conditions of unrelated contracts through the one tactic `core_arith`. No case has a lemma of
 its own. The last part has false conditions: there the answer must be a counterexample. -/
@@ -1387,5 +1388,92 @@ example (d k : Nat) : (modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modu
 #guard_msgs (error, substring := true) in
 example (a b x y k : Nat) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
     k*(modulus + x - y - flag (a%modulus < b%modulus))%modulus = k*((a-b)/modulus)%modulus := by core_arith
+
+/-! ### Sample values by repair -/
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- No run finds values for these facts, and a few runs with repair do. -/
+elab "repaired_values" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← isProp d.type) then return out.push d.type else return out
+  let p ← Refute.setup facts (mkConst ``False)
+  unless (p.models 6 20).isEmpty do throwError "the runs are enough"
+  let found ← p.repaired
+  if found.isEmpty then throwError "no values"
+  for h in facts do
+    let (c,_) ← (Refute.prop h [] 60).run {atoms := p.atoms}
+    unless found.all (c.run ·) do throwError "values that do not satisfy {h}"
+  (← getMainGoal).assign (mkConst ``True.intro)
+
+-- Answers of calls that have to be 1, each decided by a value that was chosen before, and a sum over all of them.
+example (n a b c d e f u v w x y z k : Nat) (_ : u = if 32 ≤ n then a else b) (_ : v = if 32 ≤ n then c else d)
+    (_ : w = if 32 ≤ n then e else f) (_ : ¬u = 0) (_ : u ≤ 1) (_ : ¬v = 0) (_ : v ≤ 1) (_ : ¬w = 0) (_ : w ≤ 1)
+    (_ : n < 2^64) (_ : x = (u+v+w)*k%modulus) (_ : y = x/10^10) (_ : z = y/3) (_ : z = 7) (_ : k < modulus) :
+    True := by repaired_values
+/-- error: no values -/
+#guard_msgs in
+example (n a b u v k x : Nat) (_ : u = if 32 ≤ n then a else b) (_ : ¬u = 0) (_ : u ≤ 1) (_ : v = u*k) (_ : x = v%7) (_ : x = 7) :
+    True := by repaired_values
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- After the last fact there are still values, changed from those for the facts before it. -/
+elab "values_after" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← isProp d.type) then return out.push d.type else return out
+  let (p,models) ← Refute.samples (← Refute.setup facts.pop (mkConst ``False))
+  if models.isEmpty then throwError "no values before the last fact"
+  let run : Hence.Core.Tactic.M Nat := do
+    modify ({· with problem := some p, models})
+    restrict facts.back!
+    return (← get).models.size
+  if (← run.run' {}) = 0 then throwError "no values after it"
+  (← getMainGoal).assign (mkConst ``True.intro)
+
+-- The last fact is about a word that is computed from the others.
+example (x y z : Nat) (_ : x < modulus) (_ : y = x*3+1) (_ : z = y/2^90) (_ : z = 12345) : True := by values_after
+/-- error: no values after it -/
+#guard_msgs in
+example (x y z : Nat) (_ : x < 100) (_ : y = x*3+1) (_ : z = y/2^90) (_ : z = 12345) : True := by values_after
+
+/-! ### Parts that occur many times are read once -/
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- The form of a term with 2^64 occurrences of its innermost part. -/
+elab "shared_parts" x:term : tactic => withMainContext do
+  let mut e ← elabTermEnsuringType x (some (mkConst ``Nat))
+  for _ in [0:64] do e := mkNatDiv e e
+  for apart in [false,true] do
+    let (r,_) ← (canonicalForm (mkNatLE e (mkNatLit 3)) apart).run #[]
+    if r.isAppOf ``Nat then throwError "no form"
+  (← getMainGoal).assign (mkConst ``True.intro)
+example (a b : Nat) : True := by shared_parts (a+b)*a
+
+/-! ### The sizes of an earlier solver's coefficients -/
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- How many facts `withoutSizes` leaves out. -/
+elab "sizes_left_out" n:num : tactic => withMainContext do
+  let count (g : MVarId) : MetaM Nat := g.withContext do
+    (← getLCtx).foldlM (init := 0) fun k d => do return if ← isProp d.type then k+1 else k
+  let g ← getMainGoal
+  let left := (← count g) - (← count (← withoutSizes g))
+  unless left = n.getNat do throwError "{left} facts are left out"
+  admitGoal g
+
+-- The path defines both words, and the goal is about another number.
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (a b x y z : Nat) (_ : x = a*b%modulus) (_ : y = a*b/modulus) (_ : x+y*modulus < 2037035976334486086268445688409378161051468393665936250636140449354381299763336706183397376) (_ : 5 ≤ x+y*modulus) (_ : x < 2^200)
+    (_ : Math.Top ({p := [0,1], c := x+y*modulus} : Convex).Below z) : z+a < 7 := by sizes_left_out 2
+-- An argument has no definition.
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (a b x y z : Nat) (_ : x = a*b%modulus) (_ : x+y*modulus < 2037035976334486086268445688409378161051468393665936250636140449354381299763336706183397376)
+    (_ : Math.Top ({p := [0,1], c := x+y*modulus} : Convex).Below z) : z+a < 7 := by sizes_left_out 0
+-- The goal is about the coefficient itself.
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (a b x y z : Nat) (_ : x = a*b%modulus) (_ : y = a*b/modulus) (_ : x+y*modulus < 2037035976334486086268445688409378161051468393665936250636140449354381299763336706183397376)
+    (_ : Math.Top ({p := [0,1], c := x+y*modulus} : Convex).Below z) : z*z < x+y*modulus := by sizes_left_out 0
 
 end Hence.Core.Tactic.Tests

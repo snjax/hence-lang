@@ -371,9 +371,9 @@ def Problem.regroup (p : Problem) : Problem := Id.run do
     unless ks.isEmpty do groups := groups.push ks
   return {p with groups := groups.qsort fun a b => a.size > b.size || a.size = b.size && a[0]! < b[0]!}
 
-private def next (g : Nat) : Nat := (g*6364136223846793005+1442695040888963407) % 2^64
+def next (g : Nat) : Nat := (g*6364136223846793005+1442695040888963407) % 2^64
 
-private def choose (pool : Array Nat) (g : Nat) (attempt : Nat) : Nat :=
+def choose (pool : Array Nat) (g : Nat) (attempt : Nat) : Nat :=
   let r := g >>> 20
   match r % 8 with
   | 0 | 1 | 2 => (r/8) % 12
@@ -848,12 +848,13 @@ def Problem.extend (p : Problem) (x : Expr) : Problem :=
     groups := p.groups.push #[p.order.size]
     pools := p.pools.push (p.pools[0]?.getD #[0,1,2,3,2^256-1])}
 
-/-- One more condition for the values. It is tested first: the others hold for most values already. -/
-def Problem.add (p : Problem) (c : Code Bool) : Problem := Id.run do
+/-- One more condition for the values. It is tested first: the others hold for most values already. `slope` is
+`a ≤ b` for an equation `a = b`. -/
+def Problem.add (p : Problem) (c : Code Bool) (slope : Option (Code Bool) := none) : Problem := Id.run do
   if p.order.isEmpty then return p
   let mut last := 0
   for k in [0:p.order.size] do if c.uses.contains p.order[k]! then last := k
-  return ({p with tests := p.tests.modify last (#[c] ++ ·)} : Problem).regroup
+  return ({p with tests := p.tests.modify last (#[c] ++ ·), slopes := p.slopes.modify last (· ++ slope.toArray)} : Problem).regroup
 
 /-- Other values for the last unknown of the condition, if a choice does not satisfy it. -/
 def Problem.repair (p : Problem) (c : Code Bool) (ρ : Env) (tries : Nat := 9) : Option Env := Id.run do
