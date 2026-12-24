@@ -29,7 +29,7 @@ After successful installation, [local Auto](conformance.md#from-creation-to-the-
 * **Can a method succeed?** `--cover` requires a successful path from deployment to each method. For a delegated transfer, the path can begin with approval. A witness establishes one example for that entry.
 * **Can a correct request run out of gas?** `--gas` checks a sufficient creation budget and bounds for entered frames. Under the stated conditions and budget, the implementation must deliver the specified outcome. This can include a typed error. The indexed profile also permits a [capacity failure](conformance.md#indexed-storage) with rollback.
 
-Use `--qualify` for both checks on local Auto. Read the [conformance record](conformance.md#reading-an-auto-conformance-record) for `proved`, `conditional` and `open` checks. Frame bounds exclude transaction overhead and apply before refunds. [Receipt measurements](gas.md#independent-gas-targets) answer a different question about actual cost on a specific workload.
+Use `--qualify` for both checks on local Auto. Read the [conformance record](conformance.md#reading-an-auto-conformance-record) for `proved`, `conditional` and `open` checks. Frame bounds exclude transaction overhead and apply before refunds. [Receipt measurements](gas.md) answer a different question about actual cost on a specific workload.
 
 ## Linked contracts
 

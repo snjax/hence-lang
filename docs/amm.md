@@ -26,45 +26,36 @@ For any balance `B ≥ q` and nonnegative rate `r`, let `a = (B - q) * r` and `b
 
 ### ExactOut in Hence
 
-[ExactOut.hence](../examples/auto/curves/ExactOut.hence) specifies the least normalized output that covers the requested raw transfer. `WAD = 10^18` is the fixed-point unit. The rate 1.0375 is represented by `1037500000000000000`. The harness stores the result so the test can read it through `normalized()`.
+[ExactOut.hence](../examples/core/ExactOut.hence) specifies the least normalized output that covers the requested transfer. `WAD = 10^18` is the fixed-point unit, so the rate 1.0375 is `1037500000000000000`.
 
 ```hence
-external quote(amountOut: UInt@uint256, rate: UInt@uint256)
-  where rate > 0
-{
-  invariant scaledOut * WAD >= amountOut * rate
-  scaledOut = min ?
+contract ExactOut {
+  const WAD = 10^18
+
+  external view quote(amountOut: UInt, rate: UInt) {
+    let scaledOut = min ? { scaledOut * WAD >= amountOut * rate }
+    return scaledOut
+  }
 }
 ```
 
-The only entry condition is a positive rate. Both inputs may use all 256 bits. The `invariant` sets a lower bound without discarding a fraction. Choosing `scaledOut = min ?` adds a strict upper bound. Write **T = amountOut × rate** and **z = scaledOut**. Lean checks both inequalities on every successful call.
+The condition loses no fraction, and `min ?` excludes every larger answer. For **T = amountOut × rate** and the result **z**, this means **T ≤ z · WAD < T + WAD**, or **z = ⌈T / WAD⌉**. For 40 units out the exact value is 41.5, and only 42 fits. For 80 it is 83.
 
-**T ≤ z · WAD < T + WAD**
+Both arguments may use all 256 bits, so the product can need two words. The compiler computes with it exactly. Only the result has to fit one word, and the report lists this as the one reason to revert that comes from the formula.
 
-Equivalently, **z = ⌈T / WAD⌉**. The maximum excess is strictly less than one normalized unit. For 40 units out, the interval is **41.5 ≤ z < 42.5**. For 80 it is **83 ≤ z < 84**. In both cases exactly one integer fits.
-
-After [installing the CLI and examples](index.md#install-hence), run the following commands. Choose an unused package path.
+After [installing the command and the examples](index.md#install-hence):
 
 ```sh
-src=examples/auto/curves/ExactOut.hence
-hence build "$src" .work/ExactOut --engine auto
-hence verify "$src" .work/ExactOut --engine auto
-hence demo exact-out
+src=examples/core/ExactOut.hence
+hence build "$src" .work/ExactOut
+hence verify "$src" .work/ExactOut
 ```
 
-The full-range build has 239 creation bytes and 226 runtime bytes. The compiler computes the product across two words. The rounded result can also exceed one word. Both storage slots belong to `scaledOut`. A successful quote always stores the entire result. The one-word getter `normalized()` reverts if the high word is nonzero.
-
-From a source checkout, run `python3 scripts/test_exact_out.py --gas` to check boundary values, reads and reverts on [Anvil](../bench/README.md). The [test](../scripts/test_exact_out.py) also uses a narrower fixture to isolate two changes to the rounding adjustment in a single-word implementation.
-
-| Adjustment before division | 40 out | 80 out | Certificate |
-| --- | ---: | ---: | --- |
-| WAD − 1 | 42 | 83 | Accepted |
-| 0 | 41 | 83 | Rejected for underpricing |
-| WAD | 42 | 84 | Rejected for overpricing |
+An implementation that rounds down returns 41 for the first payout. One that always adds a whole unit returns 84 for the second. Neither gets a certificate for this source.
 
 ### What a pool certificate would need
 
-The Lean certificate covers the conversion for the declared input domain. It does not cover the rate provider, StableMath, fees, settlement, or the full Balancer contracts. The balance argument above explains why this bound is useful.
+The certificate covers this conversion alone. It does not cover the rate provider, StableMath, fees, settlement, or the full Balancer contracts. The balance argument above explains why this bound is useful.
 
 For a [Balancer stable pool](https://docs.balancer.fi/concepts/explore-available-balancer-pools/stable-pool/stable-math.html), let `D` denote the independently specified StableSwap invariant computed on actual reserves using a single consistent rate snapshot. With rates, curve parameters and share supply fixed, require each successful swap to satisfy
 
@@ -99,6 +90,6 @@ paid after the claim = paid + minted
 
 Now compare any two successful claims with the same entitlement, attributable fees, prior payments and independent valuation. Let unrelated LP balances and temporary spot prices differ. The two claims must mint the same amount. Also check rejected claims for rollback and prove that a legitimate claim can complete. Otherwise a contract that always reverts could pass the comparison.
 
-This is a proposed protocol property. Proving it requires independent definitions of income and valuation, verified accounting across all issuance paths, and explicit [assumptions about external contracts](fixed.md#external-calls-and-trust). The alpha includes no certificate for PancakeBunny. See [proof coverage](verification.md).
+This is a proposed protocol property. Proving it requires independent definitions of income and valuation, verified accounting across all issuance paths, and explicit [assumptions about external contracts](core-language.md#calls-to-other-contracts). There is no certificate for PancakeBunny.
 
-For runnable examples, compare [Euler, Hundred Finance, Beanstalk and Opyn](incidents.md). Each case includes a small contract and a faulty version that violates its specification.
+For runnable examples, compare [Euler, Hundred Finance, Beanstalk and Opyn](incidents.md). Each case has a small contract.

@@ -1,6 +1,6 @@
 // OPEN
-// A constructor that solves for a root of its argument. Creation code is followed without loops, so the search
-// never ends. It does not matter whether the methods ask a library.
+// A constructor that solves for a root of its argument. Creation code is followed round by round, so the engine
+// gives up after 10000 steps. It does not matter whether the methods ask a library.
 contract RootOfArgument {
   state root: UInt
   invariant root <= 10^15

@@ -59,10 +59,13 @@ def report(found, package):
         yield from item(f"Library {x['name']} at {x['address']}", f"creation code SHA-256 {x['creationSha256']}", f"runtime code  SHA-256 {x['runtimeSha256']}",
                         x["bounds"], *(f"{m['signature']}: {b}" for m in x["methods"] for b in m["bounds"]), x["depth"])
     if found["clock"]:
-        yield from item("Block times", f"The theorem assumes that every block time is below 2^{found['clock']} seconds.")
+        yield from item("Block times", f"The theorem and the reasons to revert assume that every block time is below 2^{found['clock']} seconds.")
     if found["premises"]:
         yield from item("Assumptions about other contracts",
                         *(f"{p['assumption']}, line {p['line']}: {p['condition']}" for p in found["premises"]))
+    if found["computed"]:
+        yield from item("Fields without a storage slot, each computed from an invariant",
+                        *(f"{c['table']} of {c['contract']}, line {c['line']}: {c['condition']}" for c in found["computed"]))
     if found["deployment"]:
         yield from item("To check before you rely on it", *(d["condition"] for d in found["deployment"]))
     yield from item("Creation", found["creations"], f"One that succeeds: {json.dumps(found['example'])}")

@@ -3503,6 +3503,11 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
     -- a reason that speaks of the changes needs them for the keys of this case
     for g in ← g.applyConst ``Spec.fails_intro do
       if let some g ← simpGoal g true (reasons ++ lists) (← keyFacts g) then again g
+  else if t.isAppOfArity ``Spec.Commit.Stands 2 then
+    for g in ← g.applyConst ``Spec.stands_intro do
+      let (covered,g) ← g.intro `covered
+      let some g ← simplify g covered (reasons ++ lists) | return
+      again g
   else if t.isAppOfArity ``Spec.Commit.Runs 2 then
     for g in ← g.applyConst ``Spec.runs_intro do again g
   else if t.isAppOfArity ``Spec.Trace.Later 2 then
@@ -3568,8 +3573,8 @@ def never (k : Known) (row : Name) (cases : Option Name) (g : MVarId) : TacticM 
   let [len,line,all] := gs | throwError "never"
   len.refl
   line.assign (← mkDecideProof (← line.getType))
-  let (xs,g) ← all.introN 4 [`s,`c,`start,`real]
-  let #[s,_,start,real] := xs | throwError "never"
+  let (xs,g) ← all.introN 5 [`s,`c,`start,`real,`ticks]
+  let #[s,_,start,real,ticks] := xs | throwError "never"
   let g ← if cases.isNone then pure g else g.withContext do
     let t ← instantiateMVars (← g.getType)
     let some t' ← unfoldDefinition? t | throwError "the cases of a method"
@@ -3594,6 +3599,7 @@ def never (k : Known) (row : Name) (cases : Option Name) (g : MVarId) : TacticM 
     let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
     let some g ← simplify g h | return
     goal := g
+  goal ← (← clocked k goal (pure (.fvar ticks))).tryClear ticks
   let some g ← Verify.stage "trace" (simpGoal goal true (tracing k row)) | return
   -- What was paid is in the balance. Two more unknowns make every search longer, so this is only for a
   -- reason that speaks of the balance. The bound of the balance itself is one fact.

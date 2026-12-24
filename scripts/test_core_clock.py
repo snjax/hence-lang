@@ -6,6 +6,9 @@ The driver gives all packages of a certificate the same limits. The report does 
 them from the theorem. Here two packages get different limits of the time, and one of them a smaller block. The
 report has to state the lowest limit of the time and the largest block, and Lean has to confirm that no
 history reaches a later block time.
+
+The list of reasons to revert has the same limit. A result of `now + 3 * day` can be too large without it, and the
+report has to say so. With it this reason is gone.
 """
 from pathlib import Path
 import sys
@@ -65,6 +68,10 @@ def main():
         old, new = SMALL / "Term.hence", SMALL / "TermV2.hence"
         said = accept(DRIVER, "build", old, tmp / "Term", *clock), accept(DRIVER, "build", new, tmp / "TermV2", *clock, "--callee", old, tmp / "Term")
         need([x["clock"] for x in said] == [64, 64], "the report does not state the limit of the time")
+        wide = [{row["kind"] for m in accept(DRIVER, "build", SMALL / "Later.hence", tmp / f"Later{k}", *options)["methods"]
+                 for row in m["reverts"]} for k, options in enumerate(((), clock))]
+        need("result-width" in wide[0], "without a limit of the time the report does not say that the result can be too large")
+        need("result-width" not in wide[1], "with a limit of the time the report still says that the result can be too large")
         # The same packages without the limit.
         reject(DRIVER, "the first version for every time", "verify", old, tmp / "Term", *FAST, reasons={"condition"}, methods=["extend()"])
         reject(DRIVER, "the second version for every time", "verify", new, tmp / "TermV2", *FAST, "--callee", old, tmp / "Term",
@@ -78,7 +85,8 @@ def main():
                 found = core.check(parts[0], parts[1:], core.BLOCK, False)
             need((found["clock"], found["blockGasLimit"]) == (OTHER, core.BLOCK),
                  f"the report of {name} states clock {found['clock']} and block {found['blockGasLimit']}, but {other} has {OTHER} and {core.BLOCK}")
-    print("clock: two versions verify with it and not without it, two reports state the lowest limit, and no history goes beyond it")
+    print("clock: two versions verify with it and not without it, two reports state the lowest limit, no history goes beyond it, "
+          "and a sum with the block time can only be too large without it")
 
 
 if __name__ == "__main__":

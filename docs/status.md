@@ -55,6 +55,6 @@ See [Moving to the beta](beta.md) before you rely on an alpha package for longer
 
 ## Gas on Anvil Cancun
 
-The [benchmark tables](gas.md#independent-gas-targets) compare deployment and total call gas separately against solc, Solar and Lithe. They split successful calls from reverts and link the individual receipts. The standalone token uses the default account book. The pool workload deploys SharePool and two `Token.lean` instances. Neither measures the indexed token.
+The [benchmark tables](gas.md) compare deployment and total call gas separately against solc, Solar and Lithe. They split successful calls from reverts and link the individual receipts. The standalone token uses the default account book. The pool workload deploys SharePool and two `Token.lean` instances. Neither measures the indexed token.
 
 These figures describe the recorded workloads. To determine a sufficient budget for an Auto method, use [the gas proof](verification.md#gas-and-reachability). A cheap benchmark cannot guarantee that a different request will finish.
