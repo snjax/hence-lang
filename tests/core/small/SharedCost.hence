@@ -1,0 +1,20 @@
+// VERIFIED
+// The price of a market for a given output: the least payment whose output reaches it. Two places use it.
+contract SharedCost {
+  state a, b: UInt
+
+  constructor(x: UInt, y: UInt) {
+    a = x
+    b = y
+  }
+
+  transition costs(x: UInt, y: UInt, bought: UInt) {
+    require x > 0 && y > 0 && bought > 0
+    let sold = min ? { bought * (1000 * x + 997 * sold) <= 997 * sold * y }
+    return sold
+  }
+
+  external costOfB(bought: UInt) = costs(a, b, bought)
+
+  external costOfA(bought: UInt) = costs(b, a, bought)
+}
