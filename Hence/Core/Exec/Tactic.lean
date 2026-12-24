@@ -3,6 +3,7 @@ import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
 import Hence.Core.Exec.Commit
 import Hence.Core.Exec.Meet
+import Hence.Core.Exec.Elsewhere
 import Hence.Core.Tactic
 
 /-! The condition prover `core_path`.
@@ -481,6 +482,7 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     (congrTheorems := ← getSimpCongrTheorems)
   let mut own ← ({} : Simprocs).add ``Spec.named_brief true
   own ← own.add ``Spec.piece_known true
+  own ← own.add ``Spec.end_elsewhere false
   for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks,``Spec.avoids_first,``Spec.spread_first] do
     own ← own.add d false
   return (ctx,#[← Simp.getSimprocs,own])
