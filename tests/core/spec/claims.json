@@ -575,6 +575,28 @@
  "tests/core/small/KioskV2.hence": [
   "0 proved"
  ],
+ "tests/core/small/LastOut.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/LastOutCeil.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted"
+ ],
+ "tests/core/small/LastOutDebt.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/LastOutKeepsOne.hence": [
+  "6 proved",
+  "7 refuted"
+ ],
+ "tests/core/small/LastOutLeavesFee.hence": [
+  "6 proved",
+  "7 refuted"
+ ],
  "tests/core/small/LeastField.hence": [
   "7 proved",
   "8 refuted"
