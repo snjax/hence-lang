@@ -26,11 +26,21 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   if lit? a == some 0 then return
   let old := (← get).above.getD a #[]
   if old.any (·.1 == b) then return
+  -- A number that is no better than the bound so far changes nothing. While the table is built again, the bounds
+  -- are kept, and one that is asked for too early would stay.
+  let asks := (← get).gathering && !(← get).keep
+  let upper : Bool ← match lit? b with
+    | some B => if asks then pure !(← hi a).any (·.1 ≤ B) else pure true
+    | none => pure true
+  let lower : Bool ← match lit? a with
+    | some A => if asks then pure ((← lo b).1 < A) else pure true
+    | none => pure true
   modify fun s => {s with
     above := s.above.insert a (old.push (b,pf))
     below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
     hi := if s.keep then s.hi else {}
-    lo := if s.keep then s.lo else {}}
+    lo := if s.keep then s.lo else {}
+    touched := s.touched ++ (if upper then #[(true,a)] else #[]) ++ (if lower then #[(false,b)] else #[])}
   orderParts a b pf depth
 
 /-- What `a ≤ b` says about the parts of both sides, with the bounds known so far. -/
@@ -97,7 +107,7 @@ def define (a b pf : Expr) : M Unit := do
     if opaque? v && !(← get).defs.contains v then
       unless reaches (← get).defs v t 40 do
         let pf ← if flip then mkEqSymm pf else pure pf
-        modify fun s => {s with defs := s.defs.insert v (t,pf)}
+        modify fun s => {s with defs := s.defs.insert v (t,pf), touched := (s.touched.push (true,v)).push (false,v)}
         return
 where
   reaches (defs : ExprMap (Expr × Expr)) (v t : Expr) : Nat → Bool
@@ -108,8 +118,10 @@ where
 /-- Records a normalized fact. -/
 def record (p pf : Expr) : M Unit := do
   match p.not? with
-  | some q => modify fun s => {s with truths := s.truths.insert q (false,pf)}
-  | none => modify fun s => {s with truths := s.truths.insert p (true,pf)}
+  | some q =>
+    let sides := match eq? q with | some (a,b) => #[q,a,b] | none => #[q]
+    modify fun s => {s with truths := s.truths.insert q (false,pf), touched := s.touched ++ sides.map ((true,·)) ++ sides.map ((false,·))}
+  | none => modify fun s => {s with truths := s.truths.insert p (true,pf), touched := s.touched.push (true,p)}
   if let some (a,b) := rel? p ``LE.le then order a b pf
   if let some (a,b) := rel? p ``LT.lt then
     if let some n := lit? b then
@@ -440,6 +452,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       let old := seen
       modify fun s => {s.afterFact p (fun _ => old) with facts := s.facts.push (.fvar h)}
       record p (.fvar h)
+      reread
       return some g
 
 /-- Runs `k` without one fact. A fact must not be used to simplify itself to `True`. -/

@@ -19,7 +19,7 @@ theorem Top.congr {P Q : Nat → Prop} {x : Nat} (h : Top P x) (e : ∀ z, P z �
 /-- Exit of every search from above. -/
 theorem Top.max {P : Nat → Prop} {x : Nat} (h : Top P x) (p : P x) : IsMax P x := ⟨p,h⟩
 
-/-- Two searches for the same number find the same one. -/
+/-- Two searches for the greatest solution of the same condition end at the same number. -/
 theorem Top.same {P : Nat → Prop} {x y : Nat} (h : Top P x) (k : Top P y) (p : P x) (q : P y) : x = y :=
   Nat.le_antisymm (k x p) (h y q)
 
