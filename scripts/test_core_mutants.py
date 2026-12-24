@@ -135,6 +135,29 @@ class Mutants(unittest.TestCase):
         self.assertGreaterEqual(last["skipped"].get("not checked", 0), 1)
         self.assertNotIn("not checked", last)
 
+    def test_the_original_passes_the_same_check(self):
+        method, real, seen = "allocate(uint256,uint256)", core_mutants.restricted, []
+
+        def noted(*args):
+            check = real(*args)
+
+            def one(main, others, before, idle=False):
+                if not idle:
+                    seen.append((main.runtime, before))
+                return check(main, others, before, idle)
+            return one
+
+        with patch.object(core_mutants, "restricted", noted), patch.object(core_mutants, "told", lambda exc: "condition, somewhere"):
+            code, _, last = self.run_with(every("add", "sub"), "--only", method)
+            self.assertEqual((code, last["original"]), (0, "passes"))
+            # The control does not leave out the paths that the first mutant has in common with the original.
+            runtime = [r for r, before in seen if not before]
+            self.assertEqual(len(runtime), 1)
+            self.assertTrue(all(before == runtime[0] for r, before in seen if before))
+            # With too little effort both are open, and that has to be seen.
+            code, _, last = self.run_with(every("add", "sub"), "--only", method, "--effort", "1")
+        self.assertEqual((code, last["original"]), (0, "open too, condition, somewhere"))
+
     def test_a_limit_of_the_block_time(self):
         # The sum is too large only at the end of all block times, so another comparison is wrong only there.
         later, real, times = ROOT / "tests/core/small/Later.hence", core_mutants.execute, []

@@ -21,14 +21,15 @@ two are not compared, because no specification mentions them.
 
 With --only a mutant is checked in one method, and there on the paths that the original does not have. This is for a
 contract whose whole proof takes too long to repeat. The script does not prove the original, so SOURCE has to be one that
-verifies. Only instructions that calls of the method have reached change, and only these calls are compared. The first rejected
-mutant gives a control: there the paths of the original that the mutant does not have have to pass the same check.
+verifies. Only instructions that calls of the method have reached change, and only these calls are compared. The first mutant
+that is rejected without numbers gives a control: all paths of the original that are checked have to pass the same check. The
+last line repeats its result. If the original is open too, a rejection without numbers says nothing.
 There is no report, so the examples come from core_tries.py. Partners play the certified callees, as in the examples. They may
 do what a certified callee never does, so look at such a difference before you call it a hole.
 Here "equal" speaks about this one method. A partner can call back another one, and a change there is not checked: name that
 method with --only to see it rejected.
 If the proof of the method is long or not complete yet, give each path less with --effort. A path of the original that needs
-more is then open as well, and the control says so. "false for some numbers" needs no control: there the engine has found numbers
+more is then open as well, and the control says so. Take the smallest effort with which the original passes. "false for some numbers" needs no control: there the engine has found numbers
 for which the condition of the mutant is false.
 If the loops of the method have no proof yet, `--paths success,revert` checks only the paths that end the method. It changes
 instructions that such a call comes to after its last loop. Other KINDS are parts of the names of paths in a rejection, for example
@@ -779,7 +780,7 @@ def run():
     # A rejection that a missing solver may have caused says nothing about the mutant.
     core.core_solvers.find()
     core.tactics("compiled", "core_mutants")
-    rng, counts, holes, controlled = random.Random(args.seed), Counter(), 0, False
+    rng, counts, holes, original = random.Random(args.seed), Counter(), 0, {}
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:
         package = Path(tmp) / "package"
         linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
@@ -890,18 +891,19 @@ def run():
                 print(f"{pc:5} {old:>14} -> {new:14} {result:26} {why[:110]}", flush=True)
                 if result in ("HOLE", "LOOK"):
                     print(json.dumps(found), flush=True)
-                if check and why.startswith("condition") and not controlled:
+                if check and why.startswith("condition") and "false for some numbers" not in why and not original:
+                    # All paths that are checked, not only those that this mutant changes: the next one can change others.
                     start = monotonic()
                     try:
-                        check(whole, others, image)
-                        said, controlled = "pass", True
+                        check(whole, others, b"")
+                        original["original"] = "passes"
                     except (core.Rejected, TimeoutError) as exc:
                         # Without --effort SOURCE has to verify, so this would be a fault of the control.
                         if not args.effort:
                             raise
-                        said = "do not pass either: " + (told(exc) if isinstance(exc, core.Rejected) else str(exc))
-                    print(f"      the same paths of the original {said}, after {monotonic() - start:.0f} s", flush=True)
-    print(json.dumps({"source": args.source.name, "mutants": len(taken) if args.supported else len(chosen), **counts}
+                        original["original"] = "open too, " + (told(exc) if isinstance(exc, core.Rejected) else str(exc))
+                    print(f"      the original: {original['original']}, after {monotonic() - start:.0f} s", flush=True)
+    print(json.dumps({"source": args.source.name, "mutants": len(taken) if args.supported else len(chosen), **counts, **original}
                      | ({"skipped": skipped} if args.supported else {})))
     return 1 if holes or counts["crashed"] else 0
 
