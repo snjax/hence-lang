@@ -393,16 +393,16 @@ def params (typeOnly := false) : P (List Param) := do
 
 /- ### Statements -/
 
-/-- A word that is also free as a name. It is one if an index, a field, a change or a mark of `more` follows. -/
-private def acceptWord (word : String) (more : List String := []) : P Bool := do
-  if (← sees word) && !(← (["[",".","=","+=","-="] ++ more).anyM (sees · 1)) then
+/-- A word that is also free as a name. It is one if an index, a field or a change follows. -/
+private def acceptWord (word : String) : P Bool := do
+  if (← sees word) && !(← ["[",".","=","+=","-="].anyM (sees · 1)) then
     skip
     return true
   return false
 
-/-- `value`, `from` and `to` can follow a complete statement. No transition has such a name, because
+/-- These words can follow what is a complete statement without them. No transition has such a name, because
     `value(x)` would be both the end of a call and a statement of its own. -/
-private def continuing : List String := ["value","from","to"]
+private def continuing : List String := ["value","from","to","of"]
 
 private def choice : P (Option String) := do
   if ← accept "?" then return some "only"
@@ -451,7 +451,7 @@ private def orElse {α} (first second : P α) : P α := fun ts =>
     demand that it succeeds. Without `x` it is the caller. -/
 private def payment (line : Nat) (incoming : Bool) : P Stmt := do
   let amount ← expression
-  expect "of"
+  unless ← acceptWord "of" do error "expected of"
   let token ← place
   let other ← if ← acceptWord (if incoming then "from" else "to") then expression
     else pure (.field (.name "msg") "sender")
@@ -498,13 +498,17 @@ def statement : Nat → P Stmt
       return .each line i set (← block n)
     if ← accept "invariant" then return .want line (← expression)
     if ← accept "receive" then return ← payment line true
-    if ← acceptWord "pay" ["("] then return ← payment line false
+    let change : P Stmt := do
+      let place ← place
+      for op in ["=","+=","-="] do
+        if ← accept op then return .assign line place op (← source)
+      return .perform line (.term place)
+    -- `pay (a + b) of token` is a payment, `pay(x)` without `of` a transition.
+    if (← sees "pay") && (← sees "(" 1) then return ← orElse (do skip; payment line false) change
+    if ← acceptWord "pay" then return ← payment line false
     if ← accept "return" then return .ret line (← source)
     if (← sees "call") || (← sees "create") then return .perform line (← source)
-    let place ← place
-    for op in ["=","+=","-="] do
-      if ← accept op then return .assign line place op (← source)
-    return .perform line (.term place)
+    change
 
 /-- After `let x`. -/
 def binding (line : Nat) (x : String) : Nat → P Stmt

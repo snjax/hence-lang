@@ -48,6 +48,16 @@ private def adopt (decl : Declaration) : MetaM Unit := do
     try admit (compile := true) decl catch _ => admit decl
   else admit decl
 
+/-- Adds the declarations of another thread. Two proofs may have asked the solver the same question or
+share a part, which is there already then. -/
+private def adoptAll (decls : Array Declaration) : MetaM Unit := do
+  for d in decls do
+    match d with
+    | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+    | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+    | _ => pure ()
+    adopt d
+
 def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let type ← instantiateMVars type
   let value ← instantiateMVars value
@@ -522,13 +532,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     if (← s.debts.get).isEmpty then for (d,m) in out.same do s.owe d m
     if out.debts.isEmpty then
       -- the kernel checks each proof again, now in the environment of the certificate
-      for d in out.decls do
-        -- two paths may have asked the solver the same question or share a part of their proofs
-        match d with
-        | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
-        | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
-        | _ => pure ()
-        adopt d
+      adoptAll out.decls
       let some (leaf,table,glimpse) := found[i]? | throwError "a path was dropped"
       let table := if out.void then .const ``Exec.Basis.void [] else match table,glimpse with
         | some t, _ => basis t
@@ -618,12 +622,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
       return out : TermElabM Outcome)
   let lists ← IO.mkRef #[]
   together jobs (fun _ => false) fun i out => do
-    for d in out.decls do
-      match d with
-      | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
-      | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
-      | _ => pure ()
-      adopt d
+    adoptAll out.decls
     let some (leaf,uses) := used[i]? | throwError "a condition was dropped"
     let name := s.root ++ Name.mkSimple s!"shared_{i}"
     lists.modify (·.push {leaf, name, uses, proved := !out.void, first := ← IO.mkRef none})
@@ -776,44 +775,56 @@ private def implicit : Spec.Cause → Bool
   | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
   | _ => true
 
-/-- Proves which of the listed reasons cannot occur. A reason that resists stays
-in the list, so nothing is owed here. -/
+/-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
+decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := (s.P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
   let revert := Expr.const ``Spec.Revert []
-  let mut skips : List (List Nat) := []
-  let mut lits : Array Expr := #[]
-  let mut proofs : Array Term := #[]
+  let mut jobs : Array (TermElabM Outcome) := #[]
+  let mut places : Array (Nat × Nat) := #[]
   for ((first,m),i) in s.P.entries.zipIdx do
     -- the methods come after the two ways without one
     let method := s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
     let E := if first then .app (.const ``Spec.creation []) s.spec else .const method []
-    let mut skip := []
-    let mut mine : Array Expr := #[]
-    let mut here : Array Term := #[]
     for (r,j) in (m.reverts s.P.spec).zipIdx do
       unless implicit r.cause do continue
-      let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
-      let row := name ++ Name.mkSimple s!"row_{i}_{j}"
-      let saved ← getEnv
-      let start ← IO.monoMsNow
-      try
-        let R ← define row revert (toExpr r)
-        budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
-          package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
-          method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
-          first := first, homes := homes
-          limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} row
-        skip := skip ++ [j]
-        mine := mine.push R
-        here := here.push ⟨global never_⟩
-        trace[Hence.core] "{m.canonical}: line {r.line}, {r.cause.kind} never occurs, {(← IO.monoMsNow) - start} ms"
-      catch e =>
-        setEnv saved
-        trace[Hence.core] "{m.canonical}: line {r.line}, {r.cause.kind} stays, {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
-    skips := skips ++ [skip]
-    lits := lits.push (← mkListLit revert mine.toList)
-    proofs := proofs.push (← each here)
+      places := places.push (i,j)
+      jobs := jobs.push do
+        let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
+        let row := name ++ Name.mkSimple s!"row_{i}_{j}"
+        let label := s!"{m.canonical}, whether the {r.cause.kind} in line {r.line} can fail"
+        say label
+        let base ← getEnv
+        let start ← IO.monoMsNow
+        try
+          let R ← define row revert (toExpr r)
+          budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
+            package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
+            method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
+            first := first, homes := homes
+            limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} row
+          let decls ← match beyond base (← getEnv) never_ with
+            | .ok ds => pure ds
+            | .error e => throwError "the proof cannot be kept: {e}"
+          say s!"{label}\n  never, after {(← IO.monoMsNow) - start} ms"
+          return {decls}
+        catch e =>
+          setEnv base
+          say m!"{label}\n  not decided, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
+          return {void := true}
+  let excluded ← IO.mkRef (#[] : Array (Nat × Nat))
+  together jobs (fun _ => false) fun i out => do
+    if out.void then return
+    adoptAll out.decls
+    if let some place := places[i]? then excluded.modify (·.push place)
+  let mut skips : List (List Nat) := []
+  let mut lits : Array Expr := #[]
+  let mut proofs : Array Term := #[]
+  for i in [0:s.P.entries.length] do
+    let mine := (← excluded.get).filterMap fun (k,j) => if k = i then some j else none
+    skips := skips ++ [mine.toList]
+    lits := lits.push (← mkListLit revert (mine.map fun j => .const (name ++ Name.mkSimple s!"row_{i}_{j}") []).toList)
+    proofs := proofs.push (← each (mine.map fun j => ⟨global (name ++ Name.mkSimple s!"never_{i}_{j}")⟩))
   let rows ← define (name ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
     (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
   prove (name ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])
@@ -1003,7 +1014,8 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/
-elab "core_audit " name:ident : command => liftTermElabM do
+elab "core_audit " name:ident : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   audit (← realizeGlobalConstNoOverloadWithInfo name)
 
 end Hence.Core.Verify

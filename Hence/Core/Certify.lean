@@ -81,10 +81,11 @@ elab "core_laws " spec:ident : term => do
   let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const (← realizeGlobalConstNoOverloadWithInfo spec) [])
   return toExpr (p.assumes.map (·.name)).eraseDups
 
-/-- The premises of a certificate, in the form of `Spec.assumesJson`. -/
-private def premises (P : Package) : List Json :=
+/-- The premises of a certificate, in the form of `Spec.assumesJson`, with their lines in the source of the package. -/
+private def premises (source : String) (P : Package) : List Json :=
   (P.spec.assumes.filter fun a => P.laws.contains a.name).map fun a =>
-    Json.mkObj [("assumption",a.name),("method",a.method.canonical),("condition",a.print P.spec)]
+    Json.mkObj ([("assumption",toJson a.name),("method",toJson a.method.canonical),("condition",toJson (a.print P.spec))] ++
+      ((Spec.assumedAt source a.name).map (("line",toJson ·))).toList)
 
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
@@ -340,7 +341,9 @@ private def narrowed (old new : Core.Spec) : List String :=
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
-elab "core_report " name:ident : command => liftTermElabM do
+elab "core_report " name:ident : command =>
+  -- the report of a contract with many reasons to revert takes more than the usual limit
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
   let (says,args) := info.type.getAppFnArgs
@@ -417,7 +420,7 @@ elab "core_report " name:ident : command => liftTermElabM do
       let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row
       if bare then later P.passedBare (entry "receive()" P.bare m.body rs)
       else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs)).toArray),
-    ("premises",.arr ((P :: others.map (·.2.package)).flatMap premises).toArray),
+    ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
