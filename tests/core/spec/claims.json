@@ -365,6 +365,11 @@
  "tests/core/small/Distances.hence": [
   "6 proved"
  ],
+ "tests/core/small/Drawings.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved"
+ ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
  ],
