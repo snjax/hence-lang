@@ -718,9 +718,6 @@
         "Losses are published next to the gains"
       ],
       "missing": {
-        "core-storage": [
-          "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,262 gas in the recorded calls because of it"
-        ],
         "core-gas": [
           "Keep a field that only the constructor writes in the code. The market reads token and factory from storage, 2,100 gas for each cold read",
           "Derive the width of a field from the invariants, so that fields share a slot. Packing changes no byte of 3pool or the market today",
