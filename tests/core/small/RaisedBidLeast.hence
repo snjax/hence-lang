@@ -1,0 +1,25 @@
+// REFUSED condition
+// Only the least next bid is booked, not what the bidder gives.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract RaisedBidLeast {
+  endpoint Asset using IToken
+  state asset: Asset
+  state bidder: address
+  state bid, held: uint256
+  invariant held == bid
+  constructor(token: Asset) { asset = token }
+  external raise(amount: UInt) {
+    let least = min ? { least * 100 >= bid * 105 }
+    require amount >= least
+    if bid > 0 {
+      held -= bid
+      pay bid of asset to bidder
+    }
+    held += least
+    bid = amount
+    bidder = caller
+  }
+}

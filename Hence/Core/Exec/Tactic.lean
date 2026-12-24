@@ -2744,7 +2744,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     tryCatchRuntimeEx (arith goal) fun e => do
       unless f.isAppOf ``Spec.Flow.fail || f.isAppOf ``Spec.Flow.done do
         withLCtx context.lctx context.localInstances do
-          throwError "the specification has no normal form here:{indentExpr f}"
+          throwError "the specification has no normal form here:{indentExpr f}{indentD e.toMessageData}"
       let verb := if ended then "rejects" else "accepts"
       throwError "the specification {verb} a request on this path{indentD e.toMessageData}"
 where

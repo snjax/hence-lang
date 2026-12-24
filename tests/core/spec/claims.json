@@ -669,6 +669,12 @@
  "tests/core/small/Raised.hence": [
   "7 proved"
  ],
+ "tests/core/small/RaisedBidKept.hence": [
+  "12 proved"
+ ],
+ "tests/core/small/RaisedBidLeast.hence": [
+  "12 wrong"
+ ],
  "tests/core/small/Ramp.hence": [
   "5 proved"
  ],
