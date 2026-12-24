@@ -89,7 +89,8 @@ def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) (after : Ar
     if !out.contains v && holds v then out := out.push v
   return out
 
-/-- Changes one unknown after the other until all tests hold, or until no change makes fewer of them fail.
+/-- Changes one unknown after the other until all tests hold, or until eight changes in a row have not made fewer of
+them fail. A climb that gets anywhere takes a step up at least every five rounds.
 The result has the tests that are left. A change reaches few unknowns and tests, and only these are looked at again: the
 results of solvers are among them, and each is a search of its own. -/
 def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Array (Nat × Code Bool) := Id.run do
@@ -105,8 +106,9 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
     (after,tests,others)
   let mut reached : Array (Option (Array Nat × Array Nat × Array Nat)) := Array.replicate p.sources.size none
   let mut fails := p.placed.map fun (_,_,c) => !c.run ρ
+  let mut better := 0
   for r in [0:rounds] do
-    if bad.isEmpty then break
+    if bad.isEmpty || r > better+8 then break
     let mut next : Option (Nat × Nat × Env) := none
     -- one test after the other, until a change of an unknown helps
     for k in [0:min bad.size 4] do
@@ -130,7 +132,9 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
     bad := p.broken ρ
     fails := p.placed.map fun (_,_,c) => !c.run ρ
     recent := (i :: recent).take 3
-    if n < best.2.size then best := (ρ,bad)
+    if n < best.2.size then
+      best := (ρ,bad)
+      better := r
   return best
 
 end Refute
@@ -149,7 +153,10 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   for p in #[p] ++ (if p.bounded.isEmpty then #[] else #[p.released]) do
     let bare := p.without (· < facts.size)
     let old := bare.recall known.samples
+    -- another start is worth no more than the search before
+    let stop := (← IO.getNumHeartbeats) + 15000000
     for ρ in if known.barren then old else old.extract 0 2 ++ bare.models 3 60 do
+      if best.isSome && (← IO.getNumHeartbeats) > stop then break
       let new := p.climb ρ (if known.barren then 0 else 40)
       if best.all (new.2.size < ·.2.2.size) then best := some (p,new)
       if new.2.isEmpty then break
