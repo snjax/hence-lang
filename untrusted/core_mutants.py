@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--calls C] [--only METHOD] [--seconds S]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--only METHOD] [--seconds S]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -12,6 +12,10 @@ and the exit code is 1. With --loops only instructions inside of loops change. W
 hints lie too: the checker also gets each mutant without the law of the joins and
 without the joins, and none of these may hide what the change does. With --creation the code changes that runs
 once and installs the contract. Then random creations are compared, also with malformed arguments.
+
+With --library the shared mathematics of SOURCE stands in a contract of its own, as with `hence build --library`. With
+`--library asks` the code of the contract changes and with `--library answers` that of its library. The calls between the
+two are not compared, because no specification mentions them.
 
 With --only a mutant is checked in one method, and there on the paths that the original does not have. This is for a
 contract whose whole proof takes too long to repeat. The script does not prove the original, so SOURCE has to be one that
@@ -60,8 +64,8 @@ GAS = 10**7
 # The balance of the contract and the number of its creations stand next to its storage. The slots of
 # another contract with real code are pairs of its address and the slot, and its code is there too.
 ETHER, BORN, CODE = -1, -2, -3
-# Where the certified callees live.
-PEERS = 0x7E000000
+# Where the certified callees live, and the library.
+PEERS, LIBRARY = 0x7E000000, 0x71B000000
 STEPS = 200_000
 # Where a set stands here, it collects the places that the code of the contract itself comes to.
 REACHED = None
@@ -125,7 +129,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         to %= 2**160
         if static and value:
             raise Fault("ether from a static call")
-        events.append(("call", quiet, gas, to, value, data))
+        if not (to == LIBRARY and quiet):
+            events.append(("call", quiet, gas, to, value, data))
         kind = play.kind or PARTNERS.get(to)
         if storage[seat(me, ETHER)] < value or depth > 20:
             return False, b""
@@ -374,8 +379,9 @@ def surface(package):
 
 class Calls:
     """Random histories of the original: every call with the state before it and the outcome. PEERS are the
-    packages of its certified callees. There are three contracts of each, and people call them too."""
-    def __init__(self, package, creation, code, count, seed, report, peers=()):
+    packages of its certified callees. There are three contracts of each, and people call them too. LIBRARY is the code of
+    its library."""
+    def __init__(self, package, creation, code, count, seed, report, peers=(), library=None):
         first, methods = surface(package)
         rng, self.rows, self.passed = random.Random(seed), [], Counter({name: 0 for name, *_ in methods})
         self.births, self.code = [], code
@@ -429,7 +435,7 @@ class Calls:
 
         def world():
             """The storage of the certified callees after their creation."""
-            storage = {}
+            storage = {(LIBRARY, CODE): library} if library else {}
             for place, (folder, init, inputs, _) in crew.items():
                 for _ in range(500):
                     status, out, _, after = execute(init + arguments(rng, inputs, clients, number=rich), storage, b"", PEOPLE[0], 0, 1_700_000_000, me=place)
@@ -529,10 +535,12 @@ class Calls:
         finally:
             REACHED = None
 
-    def differ(self, other):
-        """The first call that tells another image from the original, or None."""
+    def differ(self, other, library=None):
+        """The first call that tells another image from the original, or None. LIBRARY is another code of the library."""
         for name, storage, call, result in self.rows:
-            found = execute(other, storage, *call)
+            found = execute(other, storage | {(LIBRARY, CODE): library} if library else storage, *call)
+            if library and found[3]:
+                found[3][LIBRARY, CODE] = storage[LIBRARY, CODE]
             if found != result:
                 return dict(method=name, storage={str(k): v.hex() if isinstance(v, bytes) else hex(v) for k, v in storage.items()}, data=call[0].hex(), caller=call[1],
                             value=call[2], time=call[3], others=repr(call[4]), expected=[result[0], result[1].hex()], found=[found[0], found[1].hex()])
@@ -674,6 +682,7 @@ def run():
     ap.add_argument("--count", type=int, default=24)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--library", choices=("asks", "answers"), help="put shared mathematics into a library, and change the contract or the library")
     ap.add_argument("--calls", type=int, default=4000, help="calls that compare a proved mutant with the original")
     ap.add_argument("--seconds", type=int, default=1800, help="how long the check of one mutant may take")
     ap.add_argument("--only", metavar="METHOD", help="check the paths of this method only, for example 'pay(address,uint256)'")
@@ -684,6 +693,9 @@ def run():
     args = ap.parse_args()
     if args.only and args.creation:
         ap.error("--only is about the runtime")
+    inner = args.library == "answers"
+    if inner and (args.only or args.creation or args.joins):
+        ap.error("--library answers changes any place in the runtime of the library, or with --loops those in its loops")
     # A rejection that a missing solver may have caused says nothing about the mutant.
     core.core_solvers.find()
     core.tactics("compiled", "core_mutants")
@@ -696,11 +708,14 @@ def run():
         with patch.object(core, "verify", lambda *_: nothing) if args.only else nullcontext():
             for path, folder in linked:
                 core.build(path, folder, core.BLOCK)
-            report = core.build(args.source.resolve(), package, core.BLOCK, linked)
+            report = core.build(args.source.resolve(), package, core.BLOCK, linked, address=LIBRARY if args.library else None)
         whole, others = core.member(args.source.resolve(), package), [core.member(*row) for row in linked]
         creation, runtime, hints = whole.creation, whole.runtime, whole.hints
+        if args.library and not whole.library:
+            raise SystemExit(f"{args.source.name} has no mathematics that a library could compute")
         calls = Calls(package, creation, runtime, args.calls, args.seed, report,
-                      [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers])
+                      [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers],
+                      whole.library and whole.library.runtime)
         print(json.dumps({"calls": len(calls.rows), "successful": calls.passed, "creations": calls.made}), flush=True)
         # A record that changes later could hide a difference or invent one. The original shows both.
         if calls.differ(runtime) or calls.born(creation):
@@ -715,6 +730,8 @@ def run():
                 check(whole, others, runtime, idle=True)
             except core.Rejected as exc:
                 raise SystemExit(f"hence.core.since does not leave out equal paths: {exc.open[:1]}")
+        if inner:
+            creation, runtime, hints = whole.library.creation, whole.library.runtime, whole.library.hints
         offset = hints["creation"]["runtimeOffset"]
         code = creation[:offset] if args.creation else runtime
         places = (inside(runtime, hints) if args.loops else around(runtime, hints) if args.joins else
@@ -733,7 +750,9 @@ def run():
             answers = []
             for told in stories(hints, args.joins and not args.only):
                 try:
-                    altered = replace(whole, creation=init, runtime=image, hints=told)
+                    altered = replace(whole.library if inner else whole, creation=init, runtime=image, hints=told)
+                    if inner:
+                        altered = replace(whole, library=altered)
                     if check:
                         check(altered, others, runtime)
                     else:
@@ -750,7 +769,7 @@ def run():
         chosen = changes(code, places, rng)[:args.count]
         with ThreadPoolExecutor(args.jobs) as pool:
             for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
-                found = (calls.born if args.creation else calls.differ)(image)
+                found = calls.born(image) if args.creation else calls.differ(whole.runtime, image) if inner else calls.differ(image)
                 result = verdict if verdict != "proved" else "equal" if found is None else "HOLE"
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"
