@@ -115,7 +115,7 @@ def Spec.Method.crowded (m : Spec.Method) : Option (Nat × String) := do
   let ways := go + done
   let forks := m.body.forks.eraseDups
   if ways > most then
-    return (forks.headD m.line,s!"there are {ways} ways through the branches in {shown forks}, and the engine proves each of them on its own. It takes at most {most} for one method")
+    return (forks.headD m.line,s!"there are {ways} ways through the branches in {shown forks}, and the engine proves each of them on its own. It takes at most {most} for one method. Divide the method, or write a branch that only chooses a number as a conditional value")
   let inputs := (Spec.flat m.inputs).zipIdx.map fun (slot,i) =>
     let name := s!"argument {i}"
     -- few values cannot all be different
@@ -125,7 +125,7 @@ def Spec.Method.crowded (m : Spec.Method) : Option (Nat × String) := do
   guard (cases > most)
   let (n,table,lines) := met.foldl (fun a b => if b.1 > a.1 then b else a) (0,"",[])
   let along := if ways > 1 then s!", on up to {ways} ways through the branches in {shown forks}" else ""
-  return (lines.headD m.line,s!"the {n} entries of {table} that {shown lines} writes can coincide in {Spec.coincidences n} ways{along}, and the engine proves each of these cases on its own. It takes at most {most} for one method. A condition that compares the keys can rule cases out")
+  return (lines.headD m.line,s!"the {n} entries of {table} that {shown lines} writes can coincide in {Spec.coincidences n} ways{along}, and the engine proves each of these cases on its own. It takes at most {most} for one method. Let it handle fewer of them in one call or one in each call, or rule cases out by a condition that compares the keys")
 
 /-- The most paths of the code from one entry. -/
 def Exec.crowd : Nat := 8192

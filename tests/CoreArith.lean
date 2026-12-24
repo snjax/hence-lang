@@ -900,6 +900,36 @@ example (x y r d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 c z : Nat)
     (fee : b5 ≤ r) (_ : c = (r + modulus - y*d/7) % modulus)
     (_ : Math.Top (fun n => n*n ≤ c) z) : c = c := by leaves_out; rfl
 
+-- The same if only a test behind the last solver subtracts the fee: the code compares the result with the reserve less
+-- the fee, and pays nothing if it is not smaller.
+example (x y r d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (fee : b5 ≤ r) (_ : Math.Top (fun n => n*n ≤ y) z)
+    (nothing : ¬z+1 < (r + modulus - y*d/7) % modulus) : True := by leaves_out; trivial
+
+-- The same if the code computes the difference before, to choose between two of them.
+example (x y r d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 c z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (fee : b5 ≤ r) (_ : Math.Top (fun n => n*n ≤ y) z)
+    (_ : c = (r + modulus - y*d/7) % modulus)
+    (nothing : ¬z+1 < c) : True := by leaves_out; trivial
+
+-- The same if the code computes this fee in many steps, so that the last test is itself a long one.
+example (x y r d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 c1 c2 c3 c4 c5 z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (fee : b5 ≤ r) (_ : Math.Top (fun n => n*n ≤ y) z)
+    (_ : c1 = y*d % modulus) (_ : c2 = c1/(1+d)) (_ : c3 = c2+1) (_ : c4 = c3*x % modulus) (_ : c5 = c4/7)
+    (nothing : ¬z+1 < (r + modulus - c5) % modulus) : True := by leaves_out; trivial
+
 -- Two solvers with the same condition find the same number, here the value of a pool before and after a fee of zero.
 example (x y fee a b : Nat) (_ : fee = 0) (_ : y = x - fee) (_ : Math.Top (fun n => n*n ≤ x) a) (_ : a*a ≤ x)
     (_ : Math.Top (fun n => n*n ≤ y) b) (_ : b*b ≤ y) : b = a := by condensed; assumption
@@ -2150,6 +2180,13 @@ example : True := by
   refuted ¬i = 1 ∨ ¬y = 0
   trivial
 end
+
+/-! ### A number with itself. The two sides can look different until a difference of words is computed. -/
+example (a g n : Nat) (_ : g ≤ a) (_ : a ≤ n) (_ : n < modulus) : ((a + modulus - g) % modulus) ^^^ (a - g) ≤ 5 := by core_arith
+example (x : Nat) : (x &&& x) + (x ||| x) = 2*x := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) (_ : x ≤ 9) (_ : y ≤ 9) : x ^^^ y ≤ 5 := by core_arith
 
 /-! A goal after a `have`: Lean puts a note around it, and the rules have to see its form nevertheless. -/
 
