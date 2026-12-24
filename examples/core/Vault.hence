@@ -1,0 +1,50 @@
+// A vault for one token. Every share is the same part of the assets, and no call makes a share worth less.
+import "tokens/ERC20.hence"
+
+contract Vault {
+  endpoint Asset using ERC20
+  const limit = 10^30
+
+  entity Holder(owner: address) { shares: UInt }
+  state asset: Asset
+  state assets, supply: UInt
+  invariant sum(Holder.shares) = supply
+  invariant assets <= limit && supply <= limit
+  invariant nondecreasing((assets + 1) / (supply + 1))
+
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    require minted > 0 else "too little"
+    require assets + amount <= limit && supply + minted <= limit else "full"
+    receive amount of asset
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    emit Deposit(caller, amount, minted)
+    return minted
+  }
+
+  external redeem(units: UInt) {
+    let amount = max ? { amount * (supply + 1) <= units * (assets + 1) }
+    Holder(caller).shares -= units
+    supply -= units
+    assets -= amount
+    pay amount of asset
+    emit Withdraw(caller, amount, units)
+    return amount
+  }
+
+  // Anybody can pay in a gain. It belongs to all shares.
+  external gain(amount: UInt) {
+    require assets + amount <= limit else "full"
+    receive amount of asset
+    assets += amount
+  }
+
+  event Deposit(indexed address, UInt, UInt)
+  event Withdraw(indexed address, UInt, UInt)
+
+  constructor(token: Asset) { asset = token }
+
+  abi { view sharesOf = Holder.shares, totalAssets = assets, totalSupply = supply }
+}

@@ -99,21 +99,18 @@ An `if` can also stand after an operator, as in `n + if c then a else b`. Its la
 
 Line breaks and spaces have no meaning, also for the order.
 
-To see how the conditions of a source were read, print them with all parentheses. This is the command and one line of its answer:
-
-```sh
-lake env lean --run scripts/core_spec.lean --readings Payout.hence
-```
+`hence build` and `hence verify` show how they read the conditions of a source, with all parentheses:
 
 ```text
-Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
+How the source was read, with all parentheses
+  Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
 ```
 
 The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the equation of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there.
 
 A value is listed only if it multiplies a rounded quotient and leaves out parentheses. `let fee = amount / 1000 * 3` appears as `= (amount / 1000) * 3`: it can be almost 3 too low, while `amount * 3 / 1000` is less than 1 too low. This covers the values behind `=`, `+=`, `-=` and `return`. A quotient that has a name of its own, as in `let part = amount / 1000`, is not followed.
 
-`hence build` and `hence verify` print the same list, which the JSON report has under `readings`. `hence prove` prints the reading below the claim. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
+The JSON report has the list under `readings`, and `hence prove` prints the reading below the claim. In a checkout, `lake env lean --run scripts/core_spec.lean --readings Payout.hence` prints it without a build. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
 
 ## State
 
@@ -159,7 +156,7 @@ All changes in a method happen at the same time, at the end. **Every expression 
 | `let x = a * b` | Name a value |
 | `require c`, `require c else Error(x)`, `require c else "text"` | Revert unless the condition holds |
 | `x = v`, `x += v`, `x -= v` | Change a field. Several credits and debits of one field add up. All debits together must be covered by the old value. An assignment excludes any other change of that field |
-| `if c { ... } else { ... }` | Choose a branch |
+| `if c { ... } else { ... }` | Choose a branch. A name from a `let` in a branch ends with this branch |
 | `each k in Side { ... }` | Repeat for every member of a finite set |
 | `let xs = each k in Side { ... return e }` | Compute one value for each member |
 | `emit Paid(a, n)`, `return v` | Log an event, return a value. `return (a, b)` returns several |
@@ -187,6 +184,7 @@ contract Quotes {
 ```
 
 * `let n = max ? { ... }` is the greatest number that satisfies the condition, and `min ?` the least. Here `side(10)` is 4. If there is no such number, as for a zero price, the call reverts. State the condition without a rounded division where you can, such as `n * price <= budget` instead of `n <= budget / price`. The compiler solves this form directly.
+* An unknown needs a `let` or a field of its own. `if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`. Give the unknown a name, and use the name in the next line. If it has no solution, the call reverts, also if the next line would not need it. To avoid that, put its `let` into a branch of an `if` statement.
 * `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
@@ -249,6 +247,38 @@ An answer counts as proved only as far as the specification of the callee goes. 
 While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, so they have to satisfy the invariants at that point, and `repay` works with them. After such a call, expressions read the state that it left. The proof knows that the invariants hold in it, and that a field has its old value if no allowed method writes it, nor any method that calls of these allow in turn. If `repay` writes `fees`, a condition on `fees` from before the call has to be tested again. An allowed method can make calls of its own. While several calls are open, the latest one decides which methods may be entered.
 
 `send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`. So `self.balance - paid`, the balance before the call, always has a value.
+
+## A vault
+
+Most of this page meets in a vault. People deposit a token and get shares, and every share is the same part of the assets:
+
+```hence
+  entity Holder(owner: address) { shares: UInt }
+  state asset: Asset
+  state assets, supply: UInt
+  invariant sum(Holder.shares) = supply
+  invariant assets <= limit && supply <= limit
+  invariant nondecreasing((assets + 1) / (supply + 1))
+
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    require minted > 0 else "too little"
+    require assets + amount <= limit && supply + minted <= limit else "full"
+    receive amount of asset
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    emit Deposit(caller, amount, minted)
+    return minted
+  }
+```
+
+The [whole file](../examples/core/Vault.hence) also has `redeem` and a method that pays in a gain. You find it in the examples that `hence examples` copies.
+
+* **Rounding.** `minted` is the greatest number of shares that is worth no more than the deposit. With `min ?` and `>=` the vault would give away a part of a share, and the build would refuse it. [Troubleshooting](troubleshooting.md#a-condition-of-the-proof-is-open) shows how this looks.
+* **The first deposit.** An empty vault has no price. `(assets + 1) / (supply + 1)` always has one, as if one share and one unit of the token were there from the beginning. Use the same formula for `minted` and for the price in the invariant.
+* **Limits.** Both fields can grow, so the vault declares `const limit = 10^30` and requires it where they grow.
+* **What the vault believes.** The vault counts `amount` after the token has answered `true`. It does not ask for its own balance. A token that keeps a fee, or changes balances by itself, can leave it with less than `assets`. The certificate promises nothing about the token, unless the endpoint is `certified`.
 
 ## ABI
 

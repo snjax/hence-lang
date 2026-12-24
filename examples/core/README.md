@@ -6,6 +6,7 @@
 | [ShareLedger](../auto/ShareLedger.hence) with its [properties](properties/ShareLedger.hence) | A ledger of shares, and rules that hold over any history | Verified |
 | [ExactOut](ExactOut.hence) | A price that is rounded up, from the [page about Balancer](../../docs/amm.md) | Verified |
 | [Pot](Pot.hence) | Two assets shared by their geometric mean. The mathematics can go to a library | Verified |
+| [Vault](Vault.hence) | Shares of a token, from the [language page](../../docs/core-language.md#a-vault) | Verified |
 | [Exchange](Exchange.hence) | One trade of a pool with three assets | Verified |
 | [external/](external) | One ticket shop three times: it asks any contract for the price, one with a stated assumption, or the verified `PriceFeed.hence` | Verified |
 | [upgrade/](upgrade) | A savings programme and its second version with other fields | Verified |
