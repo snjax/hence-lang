@@ -3381,8 +3381,10 @@ private def behind (start : Array Expr) (names : Array (Expr × Expr × FVarId))
   return out
 
 /-- The coefficients of a solver as numbers of which only the size is known. Their definitions are
-long, and a round needs them only if its code computes the slope from the same numbers. -/
-private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+long, and a round needs them only if its code computes the slope from the same numbers. The code has tested where the
+first loop starts, so the tests and a bound say enough about that number: it may be the result of an earlier solver from
+which the coefficients are computed as well. -/
+private def opaque_ (g : MVarId) (start := false) : MetaM (Option MVarId) := g.withContext do
   let goal ← instantiateMVars (← g.getType)
   let cs := coefficients goal
   let names := namesOf (← factsOf)
@@ -3390,7 +3392,13 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   for c in cs do own ← numbers c own
   let others := (← numbers goal).filter (!own.contains ·)
   let sources := (← behind own names).filter (!own.contains ·)
-  if (← behind others (names.filter fun (x,_,_) => !own.contains x)).any sources.contains then return none
+  let related (xs : Array Expr) := return (← behind xs (names.filter fun (x,_,_) => !own.contains x)).any sources.contains
+  let mut first : Array Expr := #[]
+  if ← related others then
+    unless start do return none
+    let facts ← factsOf
+    first := others.filter fun x => x.isFVar && facts.any fun (_,t) => bounds t x
+    if first.isEmpty || (← related (others.filter (!first.contains ·))) then return none
   let hits ← IO.mkRef (#[] : Array Expr)
   for c in cs do
     c.forEach' fun e => do
@@ -3415,7 +3423,7 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
     let mut (new,dropped) := (g,false)
     for (h,t) in (← factsOf).reverse do
       let some (_,a,b) := t.eq? | continue
-      let names := fun (x y : Expr) => x.isFVar && known.contains x.fvarId! && y.hasFVar && !y.isFVar
+      let names := fun (x y : Expr) => x.isFVar && (known.contains x.fvarId! || first.contains x) && y.hasFVar && !y.isFVar
       if names a b || names b a then
         new ← new.tryClear h
         dropped := true
@@ -3559,7 +3567,7 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
       unless ← withReducible g.assumptionCore do once g
     -- `opaque_` assigns the goal, so the second attempt needs the state before it
     let saved ← saveState
-    if let some short ← stage "opaque" <| opaque_ g then
+    if let some short ← stage "opaque" <| opaque_ g (start := rank.isAppOf ``LE.le) then
       -- What the round needs is behind the goal now, so the facts there get all of this part.
       let run := do within (effort/4) short (behind := true); return true
       if ← tryCatchRuntimeEx run fun e => do
