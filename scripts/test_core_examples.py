@@ -420,7 +420,7 @@ def callees(source):
 
 def changed(source, part):
     """The version PART of a source with every one of its CHANGES in the specification, and what each has to break."""
-    for kind, old, new in CHANGES.get(str(source.relative_to(ROOT)), ()):
+    for kind, old, new in CHANGES.get(os.path.relpath(source, ROOT), ()):
         text = source.read_text()
         if text.count(old) != 1:
             raise SystemExit(f"{source.stem} does not have {old!r} once")
@@ -522,7 +522,7 @@ def play(source, prove, count):
             _, found, _ = replay(node, report, *((first, part) if second else (part,)), parts=parts)
             if not any(f": {kind} " in x or f" {kind} it" in x for x in found):
                 wrong.append(f"no difference in the {kind} from a specification with {text!r}: {found}")
-        if str(source.relative_to(ROOT)) in CHANGES and not second:
+        if os.path.relpath(source, ROOT) in CHANGES and not second:
             small = {name: m | {"gas": m["gas"] // 2} for name, m in first.methods.items() if name != "constructor"}
             _, found, _ = replay(node, report, replace(first, methods=first.methods | small), parts=parts)
             if not any("fails with the promised gas" in x for x in found):
@@ -533,7 +533,7 @@ def play(source, prove, count):
         wrong.append("no altered image shows that the comparison notices a mistake")
     gates = {p.spec["upgradeable"]["method"] for p in parts if p.spec["upgradeable"]}     # these run in the examples of the second version
     missed = [m["signature"] for m in report["methods"] if m["example"] is None and m["signature"] not in gates]
-    known = set(mark[4].split(", ")) if mark and mark[4] else UNCALLED.get(str(source.relative_to(ROOT)), set())
+    known = set(mark[4].split(", ")) if mark and mark[4] else UNCALLED.get(os.path.relpath(source, ROOT), set())
     if set(missed) != known:
         wrong.append(f"no example of {', '.join(missed) or 'none'}, expected of {', '.join(sorted(known)) or 'none'}")
     return Result(ran, wrong, taken, missed, altered, unseen, floored=node.floored)
