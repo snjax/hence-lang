@@ -802,9 +802,15 @@ class Repository(unittest.TestCase):
 
     def test_a_release_runs_every_milestone(self):
         jobs = {name: commands[:2] for name, commands in beta_ci.SUITES.items() if name in beta_ci.CORE}
-        self.assertEqual(jobs, {f"core-{row['id']}": [beta_ci.ENGINE, (*beta_ci.PY, "untrusted/core_suite.py", "--milestone", row["id"])]
-                                for row in core_suite.load()["milestones"]})
-        ready = {name for name, done in beta_ci.CORE.items() if done}
+        command = beta_ci.ENGINE, (*beta_ci.PY, "untrusted/core_suite.py", "--milestone")
+        expected = {}
+        for row in core_suite.load()["milestones"]:
+            n = beta_ci.PARTS.get(row["id"])
+            for k in range(1, (n or 1) + 1):
+                expected[f"core-{row['id']}" + (f"-{k}" if n else "")] = [command[0], (*command[1], row["id"], *(("--part", f"{k}/{n}") if n else ()))]
+        self.assertEqual(jobs, expected)
+        # A push runs each ready milestone, of a divided one the first part.
+        ready = {name for name, which in beta_ci.CORE.items() if beta_ci.READY[which[0]] and (len(which) == 1 or which[2].startswith("1/"))}
         self.assertEqual(ready, beta_ci.CORE.keys() & set(beta_ci.jobs(False)["checks"]))
 
 

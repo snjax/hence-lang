@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -15,12 +16,16 @@ import core_solvers
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
-# One job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
-CORE = {f"core-{row['id']}": row["ready"]
-        for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
+# GitHub ends a job after six hours. These milestones have several jobs. Each does the first check of a case and its share
+# of the controls, and `summary` accepts them only together. The numbers are a guess until each has run on GitHub.
+PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 8}
+# At least one job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
+READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
+CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part", f"{k}/{PARTS[name]}") if name in PARTS else ()))
+        for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
-# Every push runs these and the ready Core milestones. A release candidate runs all suites.
-PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "core-corpus", "spec-properties",
+# Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
+PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-corpus", "spec-properties",
         "spec-upgrades", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
@@ -38,7 +43,7 @@ def stable(name, *cases):
 
 # Each suite is one CI job and must pass from an empty Lake cache.
 SUITES = {
-    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
+    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in CORE.items()},
     "core-gas": [
         ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
@@ -299,8 +304,24 @@ def validate(path, current):
         return data["archive"]
 
 
+def together(paths):
+    """The parts of a milestone have divided one list of checks, and nothing of it is missing."""
+    for name, n in PARTS.items():
+        lists, ran = set(), 0
+        for k in range(1, n + 1):
+            suite = f"core-{name}-{k}"
+            text = paths[suite].with_name(f"{suite}-{len(SUITES[suite]) - 1}.log").read_text()
+            found = re.findall(rf"^Part {k}/{n} of {name}: (\d+) of (\d+) checks succeeded, list ([0-9a-f]{{16}})\.", text, re.M)
+            if len(found) != 1:
+                raise ValueError(f"{suite} does not say which checks it ran")
+            lists.add(found[0][1:])
+            ran += int(found[0][0])
+        if len(lists) != 1 or ran != int(min(lists)[0]):
+            raise ValueError(f"the parts of {name} do not make up one list of checks")
+
+
 def reconcile(paths, current):
-    reports = {}
+    paths, reports = list(paths), {}
     archive = None
     for path in paths:
         if path.stem in reports:
@@ -314,6 +335,7 @@ def reconcile(paths, current):
     missing = SUITES.keys() - reports.keys()
     if missing:
         raise ValueError("missing checks for " + ", ".join(sorted(missing)))
+    together({path.stem: path for path in paths})
     return dict(source=current, archive=archive, report_sha256=reports)
 
 
