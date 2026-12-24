@@ -9,7 +9,8 @@ import Hence.Core.Spec.Import
    --source prints the file together with everything it imports as one source.
    --properties reads files of properties and prints for each one JSON value with
    that source, the number of lines that every file has in it and its readings.
-   --version prints the specification with who may upgrade it, what an upgrade does and its readings.
+   --version prints the specification with who may upgrade it, what an upgrade does, its readings and its files
+   with the number of lines that each has in the joined text.
    The exit code is 1 if a source is invalid. -/
 
 open Hence.Core.Spec Hence.Core.Spec.Import
@@ -22,6 +23,9 @@ def shown (main name : String) : String :=
 def readings (j : Joined) : Lean.Json :=
   .arr ((j.readings.map fun (name,line,text) =>
     Lean.Json.mkObj [("file",.str name),("line",line),("reading",.str text)]).toArray)
+
+/-- The files in the order of the joined text, with the number of their lines. The last one is the source. -/
+def files (main : String) (j : Joined) : Lean.Json := .arr (j.parts.map fun (n,k) => .arr #[shown main n,k]).toArray
 
 def main (args : List String) : IO UInt32 := do
   let has := args.contains
@@ -36,12 +40,12 @@ def main (args : List String) : IO UInt32 := do
       match readProperties (← readFiles file) with
       | .error e => failed := true; fault file e
       | .ok (_,j) => IO.println (Lean.Json.mkObj [("source",j.text),
-          ("files",.arr (j.parts.map fun (n,k) => .arr #[shown file n,k]).toArray),("readings",readings j)]).compress
+          ("files",files file j),("readings",readings j)]).compress
       continue
     if has "--version" then
       match readVersion (← readFiles file) with
       | .error e => failed := true; fault file e
-      | .ok (v,j) => IO.println (v.json.setObjVal! "readings" (readings j)).compress
+      | .ok (v,j) => IO.println ((v.json.setObjVal! "readings" (readings j)).setObjVal! "files" (files file j)).compress
       continue
     match parseFiles (← readFiles file) with
     | .error e => failed := true; fault file e

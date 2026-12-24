@@ -62,7 +62,11 @@ def lower(version, was=None):
     if version["upgrade"]:
         if gate:
             raise IRError("a second version that can be upgraded again is not supported yet, so there are at most two versions")
-        return follow(program, version, was)
+        try:
+            return follow(program, version, was)
+        except IRError as exc:
+            # What belongs to no single line belongs to the upgrade as a whole.
+            raise IRError(str(exc) if str(exc).startswith("line ") else f"line {version['upgrade']['line']}: {exc}") from exc
     if gate:
         program.version = version["number"]
         for m in program.methods:

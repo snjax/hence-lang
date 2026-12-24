@@ -43,9 +43,19 @@ def build(source, folder, seconds, options=()):
         linked |= rows
     flags = [x for path, package in linked.items() for x in ("--callee", path, package)]
     package = folder / source.stem
-    run = subprocess.run([*BOUND, *DRIVER, "build", source, package, *flags, *options], cwd=ROOT,
-                         capture_output=True, text=True, timeout=seconds)
-    return linked | {source: package}, outcome("build", run.returncode, run.stdout)
+    with subprocess.Popen([*BOUND, *DRIVER, "build", source, package, *flags, *options], cwd=ROOT,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as run:
+        try:
+            out, _ = run.communicate(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            run.terminate()     # then the driver says what it was busy with
+            raise subprocess.TimeoutExpired(run.args, seconds, stderr=run.communicate()[1]) from None
+    return linked | {source: package}, outcome("build", run.returncode, out)
+
+
+def late(exc):
+    """What the driver said when the time was over."""
+    return f"no answer in {exc.timeout} seconds, {exc.stderr.strip().splitlines()[-1].strip()}"
 
 
 def sources():
@@ -65,8 +75,8 @@ def attempt(source, seconds):
     with TemporaryDirectory(dir=ROOT / ".work", prefix="small-") as tmp:
         try:
             _, data = build(source, Path(tmp), seconds, options)
-        except subprocess.TimeoutExpired:
-            return False, None, f"no answer in {seconds} seconds"
+        except subprocess.TimeoutExpired as exc:
+            return False, None, late(exc)
         except Failure as exc:
             return False, None, str(exc)
     if data["status"] == "verified":

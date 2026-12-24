@@ -81,10 +81,11 @@ def rejection(exc):
     """The lines about a source or a package that was not accepted."""
     yield f"Rejected  {exc.reason}"
     for o in exc.open:
-        line = f"line {o['line']}" if o.get("line") else ""
+        line = ", ".join(filter(None, [o.get("file"), f"line {o['line']}" if o.get("line") else ""]))
         where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
         if any(where):
             yield "  " + ", ".join(x for x in where if x)
+        yield from (f"    {x}" for x in o.get("hint", "").splitlines())
         yield from (f"    {x}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
         if known:

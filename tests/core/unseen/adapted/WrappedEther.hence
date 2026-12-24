@@ -2,7 +2,7 @@
 contract WrappedEther {
   entity Holder(owner: address) { balance: UInt }
   relation allowed(Holder, Holder): UInt
-  state supply: UInt
+  state supply: uint256
   invariant sum(Holder.balance) = supply
 
   event Transfer(indexed address, indexed address, UInt)

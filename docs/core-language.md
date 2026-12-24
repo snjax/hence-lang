@@ -64,18 +64,20 @@ Put each field of an `entity` on its own line if there are several. A file can h
 | --- | --- |
 | `UInt` | Any natural number. Arithmetic is exact and never wraps |
 | `uint8` … `uint256` | Numbers below the limit. Use them where the limit is part of the protocol |
-| `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number |
-| `enum Side { buy, sell }` | A finite set |
-| `UInt[Side]` | One value for each member of a finite set |
+| `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number. The values of `bool` are `true` and `false` |
+| `enum Side { buy, sell }` | A finite set. Its members are written `buy` or `Side.buy`. A field of this type has the first member until something else is assigned, also before the constructor |
+| `UInt[Side]` | One value for each member of a finite set, such as `x[buy]` |
+| `address[3]` | A list of fixed length, from `x[0]` to `x[2]`. It can be an argument, also of the constructor. `each`, `sum` and `product` need an `enum` instead, such as `address[Seat]` with three members. There are no lists whose length the caller chooses |
 
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
-* If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts.
+* If a `UInt` in the state can grow without limit, the build fails and names the field. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts. An amount of ether needs this too, as in `state held: uint256` for `held += paid`: the engine does not know how much ether exists.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
-* The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. If such a sum has to fit a storage word, give `hence build` and `hence verify` the option `--clock N`. The certificate then assumes block times below 2^N seconds. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
+* The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. A `UInt` in the state cannot take such a sum without further help, and the build says so. Either declare the field as `uint256`: then the call reverts if the sum does not fit. Or give `hence build` and `hence verify` the option `--clock N`. It also helps if a product with a time, such as `rate * (now - start)`, has to fit. The certificate then assumes block times below 2^N seconds. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
 * A `String[n]` can be an argument or a result of a method, an argument of the constructor, and a field in the storage. The build still refuses strings in calls to other contracts and in their answers, in `create`, in events and errors, and in a contract that is [upgraded](#upgrades). There is no notation for an array of strings.
-* `const`, `function` and `enum` give names to values and formulas. The value of a function is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
+* `const`, `function` and `enum` give names to values and formulas. A function can have parameters, also records, as in `function due(p: Payee) = income * p.weight / weights - p.released`. It can use fields, `now`, `caller`, `paid` and `self.balance`. Its value is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
+* There is no hash function yet. A contract that has to compare hashes can ask another one: `interface Hasher { view hash(x: UInt): bytes32 }`.
 
 ### Order of operators
 
@@ -117,7 +119,8 @@ A value is listed only if it multiplies a rounded quotient and leaves out parent
 
 * `state a, b: UInt` declares fields. All state is zero before the constructor runs.
 * `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(caller)` names one. An address `a` is not a record, so write `Buyer(a).deposit`. A record can be used as an address without conversion.
-* `relation limit(Buyer, Buyer): UInt` stores a value for each pair. More keys are allowed, and `{ ... }` declares several fields.
+* The key of a record can also be a number or a `bytes32`. With `entity Payment(id: UInt) { to: address amount: UInt }`, the third payment is `Payment(3)`, and `Payment(3).to` its receiver. A method can take the record itself: `external cancel(p: Payment)` has the signature `cancel(uint256)`.
+* `relation limit(Buyer, Buyer): UInt` stores a value for each pair. Read and change it as `limit(from, Buyer(caller)) -= n`, where `from` is an argument of type `Buyer`. More keys are allowed, and `{ ... }` declares several fields.
 
 A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
 
@@ -125,7 +128,7 @@ A contract that nobody can create would satisfy every specification. The build t
 hence build Contract.hence package --engine core --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
 ```
 
-Arguments are numbers in the order of the signature, with arrays written out.
+Arguments are numbers in the order of the signature. An `address[3]` takes three of them, and a `UInt[Side]` one for each member.
 
 A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. `build` searches these calls and keeps them in `hints.json`. `verify` does not search: it runs the calls from the package again and leaves out each one that does not do what it says. Called contracts do not exist in these calls. Each of them is played by a simple one that gives one answer for each method and may call back once. If there is no successful call, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
 
@@ -140,6 +143,8 @@ An `invariant` holds after the constructor and after every successful call:
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
 | `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round: `nondecreasing(assets / shares * price)` is an error, write `nondecreasing(assets * price / shares)`. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
+
+An invariant depends only on the fields of the contract. It cannot mention `caller`, `now`, `paid`, `self` or `self.balance`. So the ether of the contract cannot be compared with what it owes yet. State the total that it owes, such as `invariant sum(Buyer.deposit) = held`, and check yourself that no payment leaves without lowering it.
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
@@ -271,7 +276,7 @@ contract Market {
 }
 ```
 
-* `view name = value` lets everybody read a value. If the value is a whole table, its keys become parameters: here `balances(uint256)` and `points(address)`. `view x` is short for `view x = x`.
+* `view name = value` lets everybody read a value. If the value is a whole table, its keys become parameters: here `balances(uint256)` and `points(address)`. A table is one field of an `entity` or a `relation`, such as `Member.points`. A whole record `Member` is not a value, so give each of its fields a view, or write a method: `external view member(m: Member) { return (m.points, m.joined) }`. `view x` is short for `view x = x`.
 * A signature lists all types of one method, `constructor` or `event`. The number of values tells methods of the same name apart. `Interface.method(...)` does the same for a method of another contract.
 * The types only change how a value travels. A `UInt` or a member of an `enum` can use any `uintN` or `intN`. If a value does not fit, the call reverts. A `UInt` can also use `(uint256, uint256)`, two words with the high one first. `string` can become `bytes32` in the result of a method that returns a written text. After `Interface.method(...)`, the result `bool?` accepts an empty answer as `true`.
 * A call may encode its strings in any way that `abi.decode` of Solidity accepts: gaps, another order and shared bytes are fine, and the bytes after the last one of a string have no meaning. The call reverts if a position is 2^64 or more, if a string reaches behind the end of the calldata, or if it is longer than its type allows. Arguments cannot be arrays of strings.
