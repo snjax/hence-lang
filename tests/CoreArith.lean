@@ -922,3 +922,12 @@ example (n d q0 q1 q2 : Nat) (_ : 0 < d) (_ : q0 = n/(997*d)%modulus) (_ : q1 = 
 -- `ok = 1` says that `a` is not zero, and the operations before it need that.
 example (a b ok w : Nat) (_ : a < modulus) (_ : w = (a + modulus - 1)%modulus) (_ : ok = flag (0 < a)) (_ : ok = 1) :
     w = a-1 := by core_arith
+
+/-! ### A product above a number has no factor that is zero -/
+
+example (a b c k : Nat) (_ : k < a*b*c ∨ ¬b = 0) : 0 < b := by core_arith
+example (a b c k d : Nat) (_ : ¬a = 0) (_ : ¬b = 0 ∧ ¬c = 0 ∨ k < c*(a*b)) (_ : d = b*c) : 0 < d := by core_arith
+-- a number that is no factor says something of its own
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c k : Nat) (_ : k < a*b ∨ ¬c = 0) : 0 < c := by core_arith
