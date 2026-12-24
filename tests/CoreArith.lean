@@ -1674,6 +1674,15 @@ example : (modulus*(a*1000/modulus - W*(1000*a/(modulus*W))) + 1000*a%modulus)%W
 example : (modulus*(a*1000/modulus%W) + 1001*a%modulus)%W = a*1000%W := by core_arith
 end
 
+/-! ### The words of a quotient whose dividend is written in two orders -/
+
+example (a p : Nat) (_ : 0 < p) : (modulus*(105000000000000000000*a/(modulus*100)) + a*105000000000000000000/100%modulus)/p = 105000000000000000000*a/(100*p) := by core_arith
+example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*7)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
+-- The high word belongs to another quotient.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*8)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
+
 /-! ### An exact quotient whose words are a sum
 
 The high word less its borrow comes before the low word, and `|||` has become `+`. Whether there is a borrow is not
