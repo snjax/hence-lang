@@ -2198,12 +2198,17 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   if next.isAppOfArity ``Spec.named 3 && !Spec.brief (next.getArg! 1) then return (false,seen)
   unless ← heard g do return (false,seen)
   let saved ← saveState
-  let goal ← lastly (← tidy (← g.exfalso)) true
+  let type ← g.getType
+  let part ← g.withContext do mkFreshExprSyntheticOpaqueMVar type (← g.getTag)
+  let goal ← lastly (← tidy (← part.mvarId!.exfalso)) true
   let near := (← nearby goal true).getD goal
   let count := (← facts near).length
   if count ≤ seen || (← near.getType).isConstOf ``False then
     saved.restore; return (false,seen)
-  if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2 (again := false)) then return (true,count)
+  if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2 (again := false)) then
+    -- the steps around it would copy the proof once for each of them
+    g.withContext do g.assign (← Core.Tactic.Seal.sealed part type)
+    return (true,count)
   saved.restore; return (false,count)
 
 /-- Two fixed answers that differ. -/
