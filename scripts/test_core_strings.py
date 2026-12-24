@@ -28,7 +28,7 @@ END = stock.Stock, "decode", 'p.guard(p.op("ge", size, p.op("add", p.op("add", h
 WORD = stock.Stock, "decode", 'p.op("shl", bits, p.op("shr", bits, raw))'
 STORE = stock.Stock, "store", "p.out.append("
 EQUAL = texts.Scope, "expr", "zip(*level(self.words(xs[0]), self.words(xs[1])))"
-# The constructor decodes its argument in the same way, and the theorem covers a creation with any bytes.
+# Everything that decodes a string. The constructor does it as well: any bytes may follow the creation code.
 READERS = {CREATE, PUT, SAME, ECHO}
 # What stands there instead, and the methods that are wrong then.
 CASES = {

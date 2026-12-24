@@ -3,6 +3,7 @@ import Hence.Core.Tactic.Rules
 import Hence.Core.Tactic.Digit
 import Hence.Core.Tactic.Less
 import Hence.Core.Tactic.Rest
+import Hence.Core.Tactic.Positive
 
 /-! Normal form of facts and goals, and the table of facts. -/
 namespace Hence.Core.Tactic
@@ -579,6 +580,7 @@ def arranged (e : Expr) : MetaM (Option (Expr × Expr)) := do
 
 /-- Numbers compared part by part: the high parts, then the low parts if the high ones agree. -/
 partial def byParts (e : Expr) : M (Option Simp.Result) := do
+  if let some r ← positiveParts? e then return r
   if let some (e',h) ← arranged e then
     if e' != e then
       let some r ← byParts e' | return none

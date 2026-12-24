@@ -1,0 +1,36 @@
+// VERIFIED
+// Names for texts that conditions choose, one inside of another, in a transition, stored and compared.
+// The length and the words of such a name follow from the choice.
+contract ChosenText {
+  enum Size { Small, Middle, Large }
+  state label: String[40]
+
+  transition title(size: Size, plain: bool) {
+    let long = if size == Large then "a text that needs more than one word" else "medium"
+    let text = if size == Small then "" else long
+    return if plain then "none" else text
+  }
+
+  external view named(size: Size) {
+    let text = if size == Small then "small" else if size == Middle then "" else "a text that needs more than one word"
+    return text
+  }
+  external view titled(size: Size, plain: bool) {
+    let text = title(size, plain)
+    return text
+  }
+  external store(size: Size) {
+    let long = if size == Large then "a text that needs more than one word" else "medium"
+    let text = if size == Small then "" else long
+    label = text
+  }
+  external view current(first: bool) {
+    let text = if first then label else "-"
+    return text
+  }
+  external expect(size: Size) {
+    let text = if size == Large then "a text that needs more than one word" else "x"
+    require label == text
+    label = "seen"
+  }
+}

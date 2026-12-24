@@ -3,7 +3,8 @@
 The printer below follows that table and does not look at the parser. It writes a random expression with the
 fewest parentheses, and the parser has to read the same expression. Without any one pair of them it has to read
 something else or refuse the text, otherwise the parentheses were not needed. The reading of an expression, which
-has all parentheses, must be the same expression, and a report shows it if the source has fewer. The last part takes
+has all parentheses, must be the same expression, and a report shows it if the source has fewer. Random statements
+must be read as the same statements, also if fields and values have names such as `value`, `to` or `pay`. The last part takes
 the words in which a report shows an invariant: as a source they must mean the same invariant.
 
     test_grammar.py [--count N] [--seed N]"""
@@ -52,6 +53,8 @@ def write(t, row_=0, last=True):
         return [*write(t[1], POSTFIX, False), "[", *write(t[2]), "]"]
     if kind == "app":
         return [t[1], "(", *row(t[2]), ")"]
+    if kind == "invoke":
+        return [*write(t[1], POSTFIX, False), ".", t[2], "(", *row(t[3]), ")"]
     if kind == "vector":
         return ["[", *row(t[1]), "]"]
     if kind == "over":
@@ -139,6 +142,135 @@ def condition(rng, size):
     return ["if", condition(rng, k), condition(rng, size - k), condition(rng, size - k)]
 
 
+# `self` always is the contract, so nothing else can have this name.
+FREE = [x for x in NAMES if x != "self"]
+
+
+# ### Statements, written as the sections "Methods", "Unknown values" and "Calls to other contracts" say
+
+def value(rng, size):
+    """An expression that can follow `value`, `from`, `to`, `pay` and `receive`: a number or an address, no list."""
+    while True:
+        t = tree(rng, size)
+        if write(t)[0] != "[":
+            return t
+
+
+def place(rng, last=("name", "at", "field")):
+    """Something that can be changed."""
+    kind = rng.choice(last)
+    if kind == "name":
+        return ["name", rng.choice(NAMES)]
+    if kind == "at":
+        return ["at", place(rng), tree(rng, rng.randint(1, 3))]
+    return ["field", rng.choice([place(rng), ["app", "Buyer", [tree(rng, 1)]]]), rng.choice(["x", "from", "value"])]
+
+
+def request(rng):
+    return ["invoke", rng.choice([place(rng), ["app", "Token", [["name", "a"]]]]), rng.choice(["f", "transfer", "value", "to"]),
+            [tree(rng, rng.randint(1, 3)) for _ in range(rng.randint(0, 2))]]
+
+
+def given(rng, choice=True):
+    """What can stand behind `=`, `return` and `require`: the words and the tree."""
+    kind = rng.choices(["term", "choose", "call", "create"], [50, 20 if choice else 0, 20, 10])[0]
+    if kind == "term":
+        t = tree(rng, rng.randint(1, 5))
+        return write(t), ["term", t]
+    if kind == "choose":
+        how = rng.choice(["min", "max", "only"])
+        t = tree(rng, rng.randint(1, 5)) if rng.random() < .8 else None
+        return [*([] if how == "only" else [how]), "?", *(["{", *write(t), "}"] if t else [])], ["choose", how, t]
+    sent = value(rng, rng.randint(1, 3)) if rng.random() < .5 else None
+    behind = ["value", *write(sent)] if sent else []
+    if kind == "call":
+        t = request(rng)
+        during = rng.sample(["repay", "to", "pay"], rng.randint(1, 2)) if rng.random() < .3 else []
+        return ["call", *write(t), *behind, *(["during", "(", *", ".join(during).replace(",", " ,").split(), ")"] if during else [])], ["call", t, sent, during]
+    xs = [tree(rng, rng.randint(1, 3)) for _ in range(rng.randint(0, 2))]
+    return ["create", "Child", "(", *row(xs), ")", *behind], ["create", "Child", xs, sent]
+
+
+def block(rng, size):
+    words, trees = [], []
+    for _ in range(rng.randint(1, 4)):
+        w, t = statement(rng, size)
+        words += w
+        trees.append(t)
+    return ["{", *words, "}"], trees
+
+
+def statement(rng, size=2, kind=None):
+    """The words of a statement and its tree."""
+    kind = kind or rng.choices(["let", "several", "gather", "require", "assign", "emit", "send", "perform", "each", "if", "want", "return", "receive", "pay"],
+                       [12, 3, 4, 12, 16, 4, 3, 8, 4, 6, 3, 5, 10, 10])[0]
+    if kind in ("gather", "each", "if") and not size:
+        kind = "assign"
+    name = rng.choice(FREE)
+    if kind == "let":
+        w, t = given(rng)
+        ty, words = rng.choice([(None, []), (["UInt", None], [":", "UInt"]), (["UInt", "Side"], [":", "UInt", "[", "Side", "]"])])
+        return ["let", name, *words, "=", *w], ["let", [name], ty, t]
+    if kind == "several":
+        w, t = given(rng, False)
+        xs = rng.sample(FREE, 2)
+        return ["let", "(", xs[0], ",", xs[1], ")", "=", *w], ["let", xs, None, t]
+    if kind == "gather":
+        # A single expression in the braces would be a value for each member.
+        w, t = block(rng, size - 1)
+        v, r = given(rng, False)
+        return ["let", name, "=", "each", "k", "in", "Side", *w[:-1], "return", *v, "}"], ["gather", name, "k", "Side", [*t, ["return", r]]]
+    if kind == "require":
+        w, t = given(rng)
+        why = rng.choice([None, None, "text", "error"])
+        if why == "text":
+            return ["require", *w, "else", '"to few"'], ["require", t, ["to few", "", []]]
+        if why == "error":
+            xs = [tree(rng, 2) for _ in range(rng.randint(0, 2))]
+            return ["require", *w, "else", "Few", "(", *row(xs), ")"], ["require", t, [None, "Few", xs]]
+        return ["require", *w], ["require", t, None]
+    if kind == "assign":
+        p, op, (w, t) = place(rng), rng.choice(["=", "+=", "-="]), given(rng)
+        return [*write(p), op, *w], ["assign", p, op, t]
+    if kind == "emit":
+        xs = [tree(rng, 2) for _ in range(rng.randint(0, 2))]
+        return ["emit", "Paid", "(", *row(xs), ")"], ["emit", "Paid", xs]
+    if kind == "send":
+        a, b = tree(rng, 2), tree(rng, 2)
+        return ["send", "(", *write(a), ",", *write(b), ")"], ["send", a, b]
+    if kind == "perform":
+        if rng.random() < .3:
+            w, t = given(rng, False)
+            if t[0] in ("call", "create"):
+                return w, ["perform", t]
+        t = ["app", rng.choice(["settle", "pay", "min", "sum"]), [tree(rng, 2) for _ in range(rng.randint(0, 2))]]
+        return write(t), ["perform", ["term", t]]
+    if kind == "each":
+        w, t = block(rng, size - 1)
+        return ["each", "k", "in", "Side", *w], ["each", "k", "Side", t]
+    if kind == "if":
+        c = tree(rng, rng.randint(1, 4))
+        (w, yes), (v, no) = block(rng, size - 1), block(rng, size - 1)
+        if rng.random() < .5:
+            return ["if", *write(c), *w], ["branch", c, yes, []]
+        if size > 1 and rng.random() < .5:
+            other, t = statement(rng, size - 1, "if")
+            return ["if", *write(c), *w, "else", *other], ["branch", c, yes, [t]]
+        return ["if", *write(c), *w, "else", *v], ["branch", c, yes, no]
+    if kind == "want":
+        t = tree(rng, 3)
+        return ["invariant", *write(t)], ["want", t]
+    if kind == "return":
+        w, t = given(rng)
+        return ["return", *w], ["return", t]
+    # The short forms for tokens stand for a call.
+    n, token, other = value(rng, rng.randint(1, 3)), place(rng), value(rng, rng.randint(1, 3)) if rng.random() < .6 else None
+    who = other or ["field", ["name", "msg"], "sender"]
+    word = "from" if kind == "receive" else "to"
+    t = (["invoke", token, "transferFrom", [who, ["name", "self"], n]] if kind == "receive" else ["invoke", token, "transfer", [who, n]])
+    return [kind, *write(n), "of", *write(token), *([word, *write(other)] if other else [])], ["require", ["call", t, None, []], None]
+
+
 def ask(rows):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "questions"
@@ -182,6 +314,10 @@ def check(count=2000, seed=1):
             words = ["sum", "(", "U", ".", "x", ")", "=", *write(number(rng, rng.randint(1, 5)))]
         questions.append({"claim": spaced(rng, words), "before": BEFORE})
         expected.append(("shows", None))
+    for _ in range(count):
+        words, t = block(rng, 2)
+        questions.append({"body": spaced(rng, words)})
+        expected.append(("does", t))
     failures = []
     for question, (what, t), answer in zip(questions, expected, ask(questions)):
         if what == "reads" and answer != t:
@@ -192,6 +328,8 @@ def check(count=2000, seed=1):
             failures.append(f"{question['reading']!r}\n    its reading means something else: {json.dumps(answer)}")
         elif what == "fully" and answer["complete"] != (answer["text"].count("(") == "".join(write(t)).count("(")):
             failures.append(f"{question['reading']!r}\n    complete: {answer['complete']}, but the reading is {answer['text']!r}")
+        elif what == "does" and answer != t:
+            failures.append(f"{question['body']!r}\n    expected: {json.dumps(t)}\n    read as:  {json.dumps(answer)}")
         elif what == "shows" and "claims" in answer:
             claims += 1
             failures += [f"{question['claim']!r}\n    a report shows it as {c['text']!r}, which means something else"
@@ -209,7 +347,7 @@ def main():
     count, pairs, claims, failures = check(args.count, args.seed)
     for f in failures[:20]:
         print("FAIL", f)
-    print(f"{count} expressions, {pairs} without a pair of parentheses, {claims} claims as a report shows them, {len(failures)} failures")
+    print(f"{count} expressions and as many lists of statements, {pairs} without a pair of parentheses, {claims} claims as a report shows them, {len(failures)} failures")
     return bool(failures)
 
 

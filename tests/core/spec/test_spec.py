@@ -47,6 +47,7 @@ REJECTED = [
     ("state n: UInt transition from(x: UInt) { n = x }", "from cannot name a transition"),
     ("state n: UInt transition to(x: UInt) { n = x }", "to cannot name a transition"),
     ("state n: UInt transition value(x: UInt) { n = x }", "value cannot name a transition"),
+    ("state n: UInt transition of(x: UInt) { n = x }", "of cannot name a transition"),
     # Only the division outside is exact.
     ("state a, b, c: UInt invariant nondecreasing(a / b * c)", "a division inside of it rounds"),
     ("state a, b, c: UInt invariant nondecreasing(a / b / c)", "a division inside of it rounds"),
@@ -454,7 +455,7 @@ def main():
     failures += wrong
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {count} random expressions, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(READ)} lists of readings, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {count} random expressions and lists of statements, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(READ)} lists of readings, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 
