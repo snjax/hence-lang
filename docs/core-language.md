@@ -273,7 +273,7 @@ contract Quotes {
 
 ## Calls to other contracts
 
-`call asset.transfer(to, n)` calls a method of an `interface`, and `value n` after it sends ether along. Mark methods that change nothing with `view`. The call reverts if the other contract reverts or returns malformed data, or if the address has no code. The compiler does not check for missing code yet. `require call` also needs the result `true`.
+`call asset.transfer(to, n)` calls a method of an `interface`, and `value n` after it sends ether along. Mark methods that change nothing with `view`. The call reverts if the other contract reverts or returns malformed data, or if the address has no code. `require call` also needs the result `true`.
 
 For ERC-20 tokens there is a short form. The interface has to contain the method that it uses:
 
