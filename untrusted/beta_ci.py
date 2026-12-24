@@ -23,16 +23,17 @@ PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 6}
 # The complete proof of ThreePool is one process that nothing can divide. Its paths add up to more than seven hours of one
 # thread, so it belongs to a release candidate only, on a machine with many threads. The gas comparison needs its package.
 RELEASE = {"three-pool", "gas"}
-# Hours for one command of a suite, instead of the three that core_suite.py allows. Part 1 of a divided milestone is the job
-# with the complete proofs. Like every job of a matrix it can be started again alone.
-HOURS = {"core-three-pool-1": 5}
+# Hours for one command of a suite, instead of the three that core_suite.py allows. These two jobs have the complete proof of
+# ThreePool. Like every job of a matrix each can be started again alone.
+HOURS = {"core-three-pool-packages": 5, "core-three-pool-1": 5}
 # At least one job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
 READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 MADE = {f"core-{name}-packages": (name, "--build", "--packages", f"dist/packages/{name}") for name in PARTS}
 CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""):
         (name, *(("--part", f"{k}/{PARTS[name]}", "--packages", f"dist/packages/{name}") if name in PARTS else ()))
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
-CORE |= {job: (*CORE[job], "--hours", str(hours)) for job, hours in HOURS.items()}
+for some in MADE, CORE:
+    some |= {job: (*some[job], "--hours", str(hours)) for job, hours in HOURS.items() if job in some}
 # The suites that take packages from such a job, and so wait for it.
 WAIT = {*(job for job, (name, *_) in CORE.items() if name in PARTS), "core-gas"}
 INSTALLED = {"round"}
@@ -56,7 +57,7 @@ SUITES = {
     # The unaltered contracts of all ready milestones. This is the first answer whether a merge broke one of them. The paths
     # of a long contract are divided, since they would take longer than all the others together.
     "core-first": [ENGINE, (*PY, "untrusted/core_suite.py", "--first", "--jobs", "2")],
-    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--first", "--part", f"{k}/{len(FIRST)}")] for k, name in enumerate(FIRST, 1)},
+    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--first", "--part", f"{k}/{len(FIRST)}", "--without", "three-pool")] for k, name in enumerate(FIRST, 1)},
     "core-gas": [
         ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),

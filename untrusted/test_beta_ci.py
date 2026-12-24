@@ -283,7 +283,7 @@ class Evidence(unittest.TestCase):
 
     def test_only_the_complete_proof_of_three_pool_may_take_longer(self):
         longer = {suite: command[command.index("--hours") + 1] for suite, commands in beta_ci.SUITES.items() for command in commands if "--hours" in command}
-        self.assertEqual(longer, {"core-three-pool-1": "5"})
+        self.assertEqual(longer, {"core-three-pool-packages": "5", "core-three-pool-1": "5"})
         # GitHub can start one job of a matrix again, if its failure has not cancelled the others.
         workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
         self.assertEqual(workflow.count("fail-fast: false"), workflow.count("matrix:"))
@@ -299,6 +299,9 @@ class Evidence(unittest.TestCase):
         self.assertTrue(all(ready.values()))
         found = lambda jobs: [job for kind in jobs.values() for job in kind if "three-pool" in job or job == "core-gas"]
         self.assertEqual((found(push), found(night), len(found(every))), ([], [], 2 + beta_ci.PARTS["three-pool"]))
+        # The jobs of a push that divide the paths of all long contracts leave out this one.
+        for job in beta_ci.FIRST:
+            self.assertEqual(beta_ci.SUITES[job][-1][-2:], ("--without", "three-pool"))
         # The first part of a milestone has nothing but the long proofs, and a push leaves them to the nightly run.
         self.assertEqual({job for job in push["parts"] if not job.endswith("-2")}, set())
         self.assertIn("core-slice-1", night["parts"])

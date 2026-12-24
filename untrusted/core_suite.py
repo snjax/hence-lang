@@ -5,7 +5,7 @@ same for one of them, and a release needs all. --ready runs the finished ones
 during development. --first does so without the controls: it builds their
 unaltered sources and proves their properties, at most --jobs cases at a time. A
 contract that is marked "long" is left out there. --first --part K/N checks
-the K-th of N parts of its paths, and all parts together have every path. This finds a fall back early and decides about no milestone. --check validates the manifest without starting the engine.
+the K-th of N parts of its paths, and all parts together have every path. --without ID leaves out a milestone. This finds a fall back early and decides about no milestone. --check validates the manifest without starting the engine.
 The checks of a case run in parallel, at most --jobs at a time. --part K/N takes
 every N-th check of a milestone, so that N calls on several machines share the
 work. All of them have to print the same digest of the whole list and of the packages. Such calls do
@@ -1286,9 +1286,12 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
 
 
 def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None, first=False, packages=None, build=False,
-        listing=None):
-    rows = [row for row in data["milestones"] if only in (None, row["id"])]
-    need(rows, f"unknown milestone {only}")
+        listing=None, without=()):
+    unknown = {only, *without} - {None, *(row["id"] for row in data["milestones"])}
+    need(not unknown, f"unknown milestone {', '.join(sorted(unknown))}")
+    rows = [row for row in data["milestones"] if only in (None, row["id"]) and row["id"] not in without]
+    for name in without:
+        print(f"Left out: milestone {name}. A release checks it with --milestone {name}", flush=True)
     pending = [row["id"] for row in rows if not row["ready"]]
     if pending:
         print("Pending milestones  " + ", ".join(pending), flush=True)
@@ -1363,6 +1366,7 @@ def main():
                         help="with --milestone: run every N-th check, from the K-th on. If the milestone has a long contract, part 1 has only its "
                              "complete proof and the others share the rest. A milestone needs all parts, from the same commit. "
                              "With --first: check a part of the paths of the long contracts, N from 2 to 10")
+    parser.add_argument("--without", metavar="ID", action="append", default=[], help="with --first: leave out this milestone")
     parser.add_argument("--packages", metavar="DIR", type=Path,
                         help="with --part: take the packages of the unaltered sources from DIR. With --build: make them there")
     parser.add_argument("--build", action="store_true",
@@ -1379,6 +1383,8 @@ def main():
         parser.error("--list and --try need --milestone and nothing else")
     if (args.build and not args.packages or args.packages and not (args.milestone and args.build != (args.part is not None))):
         parser.error("--packages needs --milestone and either --build or --part, and --build needs --packages")
+    if args.without and not args.first:
+        parser.error("--without belongs to --first. All other checks need every milestone")
     part = None
     if args.part is not None:
         found = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", args.part)
@@ -1392,7 +1398,7 @@ def main():
         if not args.check:
             core_solvers.find()
             run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part, first=args.first,
-                packages=args.packages and args.packages.resolve(), build=args.build, listing=args.list)
+                packages=args.packages and args.packages.resolve(), build=args.build, listing=args.list, without=args.without)
     except (Failure, OSError, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"core suite: {type(exc).__name__}: {exc}") from exc
 

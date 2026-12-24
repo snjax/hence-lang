@@ -702,6 +702,16 @@ class Gate(unittest.TestCase):
         self.assertNotIn("Left out", text)
         with self.assertRaisesRegex(core_suite.Failure, "still speaks of a theorem"):
             said("theorem", part=(1, 3))
+        found, text = said(without=["shop"], part=(1, 3))
+        self.assertEqual(found, [("Nothing is open in part 1/3 of the paths of", "sample")])
+        self.assertIn("Left out: milestone shop", text)
+        for options, message in ((dict(without=["sample"], part=(1, 3)), "no ready milestone has a long contract"), (dict(without=["shops"]), "unknown milestone shops")):
+            with self.assertRaisesRegex(core_suite.Failure, message):
+                said(**options)
+        with (patch.object(sys, "argv", ["core_suite", "--milestone", "token", "--without", "gas"]), contextlib.redirect_stderr(io.StringIO()) as told,
+              self.assertRaises(SystemExit)):
+            core_suite.main()
+        self.assertIn("--without belongs to --first", told.getvalue())
         self.data["milestones"][0]["ready"] = False
         found, text = said()
         self.assertEqual(found, [("Verified", "shop")] * 2)
