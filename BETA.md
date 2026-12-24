@@ -41,7 +41,7 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once from the source and hold for the bytecode of every package | Passes |
 | `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Pending |
 
-A pending milestone has its specifications, expected reverts and negative controls, and the engine does not pass all of them. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists, for each part of the engine, what is still missing. The last six come from the [release criteria](TASK.md#release-criteria).
+A pending milestone has its specifications, expected reverts and negative controls, and the engine does not pass all of them. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists what is still missing. The last six come from the [release criteria](TASK.md#release-criteria).
 
 "Entirely in `.hence`" excludes Lean definitions of the protocol's mathematics.
 

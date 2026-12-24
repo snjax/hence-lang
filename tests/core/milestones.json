@@ -130,11 +130,9 @@
         "All methods of both contracts are specified in .hence",
         "The pool and its LP token are deployed and verified together"
       ],
-      "missing": {
-        "core-paths": [
-          "Reach a first verdict about ThreePool. The packages of Token and CurveLP verify. With them a build on b7f93073 gave no answer in 2,800 seconds on twelve threads"
-        ]
-      },
+      "missing": [
+        "Reach a first verdict about ThreePool. The packages of Token and CurveLP verify. With them a build on b7f93073 gave no answer in 2,800 seconds on twelve threads"
+      ],
       "cases": [
         {
           "source": "examples/core/CurveLP.hence",
@@ -703,14 +701,10 @@
         "No measured frame exceeds the bound in the certificate",
         "Losses are published next to the gains"
       ],
-      "missing": {
-        "core-gas": [
-          "Measure the market and the factory on their final packages, and publish the losses next to the gains. The deployment of the market costs 733,308 gas more than Solar's shortest"
-        ],
-        "core-paths": [
-          "Verify the market and 3pool. Their packages are measured without a proof so far"
-        ]
-      },
+      "missing": [
+        "Measure the market and the factory on their final packages, and publish the losses next to the gains. The deployment of the market costs 733,308 gas more than Solar's shortest",
+        "Verify the market and 3pool. Their packages are measured without a proof so far"
+      ],
       "cases": [
         {
           "source": "examples/auto/Allocation.hence",

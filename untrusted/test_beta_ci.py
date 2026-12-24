@@ -189,7 +189,7 @@ class Evidence(unittest.TestCase):
         self.assertTrue(all(i > first for i, x in enumerate(stages) if x.startswith("tests/Core")))
 
     def test_every_core_test_belongs_to_a_suite(self):
-        """The streams add tests for the parts that they build. One that no job runs is forgotten."""
+        """A new part of the engine comes with its own test. One that no job runs is forgotten."""
         used = {word for commands in beta_ci.SUITES.values() for command in commands for word in command}
         # The workflow runs this one before all suites.
         used.add("untrusted/test_core_suite.py")
