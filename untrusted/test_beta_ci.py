@@ -251,6 +251,29 @@ class Evidence(unittest.TestCase):
         self.assertIn("needs: [plan, engine]", workflow)
         self.assertEqual(workflow.count("name: hence-${{ github.run_id }}-engine"), 2)
 
+    def test_a_nightly_run_leaves_out_what_is_not_ready(self):
+        every, night = beta_ci.jobs(True), beta_ci.jobs(nightly=True)
+        pending = {job for job, (name, *_) in beta_ci.CORE.items() if not beta_ci.READY[name]}
+        self.assertEqual(set(every["checks"]) - set(night["checks"]), pending)
+        self.assertEqual(night["installed"], every["installed"])
+        self.assertLessEqual(set(beta_ci.jobs()["checks"]), set(night["checks"]))
+
+    def test_only_a_push_takes_the_engine_from_a_cache(self):
+        workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
+        step, = re.findall(r"- if: (.*)\n +uses: actions/cache@v\d+\n +with:\n +path: \.lake/build\n +key: (.*)\n", workflow)
+        self.assertEqual(workflow.count("actions/cache"), 1)
+        self.assertNotIn("restore-keys", workflow)
+        self.assertEqual(step[0], "github.event_name == 'push' || github.event_name == 'pull_request'")
+        # The key covers everything that Lake and core_native.py read.
+        named = re.fullmatch(r"engine-ubuntu-24\.04-\$\{\{ hashFiles\((.*)\) \}\}", step[1])[1]
+        named = [x.strip("' ") for x in named.split(",")]
+        for path in "Hence.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain", "scripts/core_native.py":
+            self.assertIn(path, named)
+            self.assertTrue((beta_ci.ROOT / path).is_file())
+        self.assertIn("Hence/**", named)
+        for file in (beta_ci.ROOT / "Hence/Core").rglob("*.lean"):
+            self.assertNotIn("include_str", file.read_text(), file)
+
     def test_archive_replacement(self):
         with TemporaryDirectory() as tmp:
             archive = Path(tmp) / "cli.tgz"
