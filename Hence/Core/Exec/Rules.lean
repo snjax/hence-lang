@@ -185,6 +185,21 @@ theorem choice_max {P : Nat → Prop} {next : Nat → Flow} {n : Nat} (h : Math.
 theorem choice_min {P : Nat → Prop} {next : Nat → Flow} {n : Nat} (h : Math.IsMin P n) :
     choice .least P next = next n := choice_eq h
 
+/-- A condition that does not speak about the number is a test like any other. A subtraction inside of the formula
+gives one. -/
+@[core_flow] theorem choice_and (k : Choice) (c : Prop) [Decidable c] (P : Nat → Prop) (next : Nat → Flow) :
+    choice k (fun n => c ∧ P n) next = if c then choice k P next else .fail .empty := by
+  by_cases h : c
+  · simp only [h,true_and,ite_true]
+  · unfold choice
+    have none_ : ¬ ∃ n, k.Picks (fun n => c ∧ P n) n := by
+      rintro ⟨n,p⟩
+      cases k <;> exact h p.1.1
+    rw [ite_eq_right h,dite_eq_right none_,ite_eq_right fun ⟨_,_,p⟩ => h p.1]
+@[core_flow] theorem choice_and' (k : Choice) (c : Prop) [Decidable c] (P : Nat → Prop) (next : Nat → Flow) :
+    choice k (fun n => P n ∧ c) next = if c then choice k P next else .fail .empty := by
+  simp only [and_comm (b := c),choice_and]
+
 @[core_flow] theorem max_all (next : Nat → Flow) :
     choice .greatest (fun _ => True) next = .fail .empty :=
   choice_none (fun n h => by have := h.2 (n+1) trivial; omega) (by decide)
