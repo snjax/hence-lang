@@ -24,11 +24,7 @@
   ]
  },
  "PaymentSplitter.hence": {
-  "result": "open",
-  "methods": [
-   "releasable(address)",
-   "release()"
-  ]
+  "result": "verified"
  },
  "Raffle.hence": {
   "result": "refused",
@@ -66,19 +62,13 @@
   "result": "verified"
  },
  "causes/AddQuotient.hence": {
-  "result": "open",
-  "methods": [
-   "add(uint256,uint256)"
-  ]
+  "result": "verified"
  },
  "causes/BurnAtPrice.hence": {
   "result": "verified"
  },
  "causes/BurnShare.hence": {
-  "result": "open",
-  "methods": [
-   "redeem(uint256)"
-  ]
+  "result": "verified"
  },
  "causes/DebtOverTime.hence": {
   "result": "open"
