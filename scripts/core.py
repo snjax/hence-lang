@@ -588,7 +588,7 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         elif message["severity"] == "error":
             failures.append(data)
     if found:
-        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints)
+        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints, main.source)
     for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
         refusal = next((x for x in failures if x.startswith(start)), None)
         if refusal:
@@ -621,12 +621,34 @@ def unfinished(progress):
     return "stopped without an answer" + "".join(f"\n  {x}" for x in said)
 
 
-def opened(found, hints):
+def meant(row):
+    """What a row of Lean says about the state after the call in the words of the source, see Hence/Core/Exec/Blame.lean."""
+    return {k: row[k] for k in ("invariants", "unknown", "example") if row.get(k) is not None}
+
+
+DECLARED = r"\b(invariant|state|entity|external|transition|constructor|event|error|const|abi)\b"
+
+
+def quoted(source, line):
+    """The invariant in this line as the author wrote it, or None if it cannot be told apart from what else stands there."""
+    text = ""
+    for x in source.splitlines()[line-1:line+9]:
+        text = f"{text} {x.partition('//')[0].strip()}".strip()
+        if sum(map(text.count, "({[")) <= sum(map(text.count, ")}]")) and not re.search(r"[-+*/<>=&|,]$", text):
+            break
+    found = re.fullmatch(r"invariant (.*)", text)
+    return found[1] if found and not re.search(DECLARED, found[1]) else None
+
+
+def opened(found, hints, source=""):
+    """The rejection for the rows of Lean. SOURCE is the text of the contract, for the invariants in its own words."""
     foreign = [r for r in found if r.get("contract")]
     if foreign:
         rejected = Rejected("callee", "")
         rejected.open = [dict(method=r["method"], pc=r["pc"], path=r["path"], reason=r["reason"], contract=r["contract"],
-                              **split(r["goal"])) for r in foreign]
+                              **meant(r), **split(r["goal"])) for r in foreign]
+        for r in rejected.open:     # a line would seem to belong to the source at hand
+            r.update({k: [{"condition": i["condition"]} for i in r[k]] for k in ("invariants",) if k in r})
         return rejected
     lines = sorted((pc, line) for pc, line in hints.get("lines", []))
     fail = hints.get("fail")
@@ -638,9 +660,12 @@ def opened(found, hints):
             return None
         return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
 
+    for i in (i for r in found for i in r.get("invariants", ())):
+        if text := quoted(source, i["line"]):
+            i["text"] = text
     rejected = Rejected(min((r["reason"] for r in found), key=ORDER.index), "")
     rejected.open = [dict(method=r["method"], line=line(r), pc=r["pc"], path=r["path"], reason=r["reason"],
-                          **split(r["goal"])) for r in found]
+                          **meant(r), **split(r["goal"])) for r in found]
     return rejected
 
 
@@ -665,6 +690,8 @@ def placed(rows, files, *keys):
             file, row["line"] = home(files, row["line"])
             if file:
                 row["file"] = file
+        if not keys:
+            placed(row.get("invariants", ()), files)
         for key in keys or ("goal",):
             if key in row:
                 row[key] = re.sub(r"^line (\d+): ", named, row[key], flags=re.M)
@@ -690,7 +717,8 @@ def settled(found, main, others):
 def unlimited(rows, notes, clock):
     """Adds a hint to each open condition about 2^256 in a method that lets a field without a limit grow."""
     for row in rows:
-        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")]
+        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")
+                 and "proved unique" not in n]      # the row says itself what is not unique
         if found and row["reason"] == "condition" and str(2**256) in row["goal"] and not row.get("contract"):
             row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])

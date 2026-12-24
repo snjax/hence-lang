@@ -97,7 +97,7 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
             failures.append(message["data"])
     open_ = any(r["status"] != "proved" for r in reports)
     if package is not None and found:
-        raise core.opened(found, hints)
+        raise core.opened(found, hints, part.source)
     if package is not None and done and verified and not carried:
         raise core.Rejected("source", f"{package} is not a package of the contract that the properties are about")
     # The theorem about the whole file exists exactly if nothing is open.

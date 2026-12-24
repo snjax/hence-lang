@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Alike
+import Hence.Core.Exec.Blame
 import Hence.Core.Exec.Chosen
 import Hence.Core.Exec.Line
 import Hence.Core.Exec.Offer
@@ -1992,8 +1993,13 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
 /-- The side conditions of `Spec.commit_reaches` and `Spec.solution_is`. -/
 private def sides (k : Known) (gs : List MVarId) (valid s : Expr) (usl : List Expr)
     (xs : Array (Expr × List Expr)) (totals : List (Option Expr)) : TacticM Unit := do
+  let named := fun (g : MVarId) => return (← g.getTag).componentsRev.headD .anonymous
+  let final ← match ← gs.findM? fun g => return (← named g) == `valid with
+    | some g => (·.appArg!) <$> (g.getType >>= instantiateMVars)
+    | none => pure s
+  let scene : Blame.Scene := {spec := k.spec, inputs := k.inputs, first := k.first, before := s, after := final}
   for g in gs do g.withContext do
-    match (← g.getTag).componentsRev.headD .anonymous with
+    match ← named g with
     | `same => for g in ← g.applyConst ``Spec.State.puts_outside do discharge g
     | `valid =>
       let [typed,rules] ← g.applyConst ``And.intro | throwError "valid"
@@ -2006,10 +2012,13 @@ private def sides (k : Known) (gs : List MVarId) (valid s : Expr) (usl : List Ex
       let gs ← applyWith typed ``Spec.typed_puts [(`old,old)]
       for g in gs do discharge g
       if let some rules ← simpGoal rules false facts_ then
-        for (g,t) in (← pieces rules).zip (totals ++ [none]) do keepInvariant g t xs
+        for ((g,t),n) in ((← pieces rules).zip (totals ++ [none])).zipIdx do
+          Blame.saying scene (.kept (k.spec.invariants[n]?).toList) <| keepInvariant g t xs
+    | `keeps => Blame.saying scene (.kept (k.spec.invariants.filter (·.rule matches .grows ..))) <| discharge g
     | `alone =>
-      if usl.any fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve then alone k g valid s xs
-      else discharge g
+      let open_ := usl.filter fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve
+      if open_.isEmpty then discharge g
+      else Blame.saying scene (.only (open_.map fun u => (u.getArg! 0,u.getArg! 1))) <| alone k g valid s xs
     | _ => discharge g
 
 /-- A commit ends in the tables that the code wrote. -/
