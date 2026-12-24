@@ -169,6 +169,7 @@ def accept (f : Found) : M Bool := do
   let used := (types.push f.value).foldl collectFVars {}
   renew fun v => v.isFVar && used.visitedExpr.contains v
   let s ← get
+  let divisor ← IO.mkRef none
   let ok ← quickly do
     let mut before : Array (Expr × Expr) := #[]
     for g in f.sides do
@@ -180,6 +181,7 @@ def accept (f : Found) : M Bool := do
         let m ← mkFreshExprSyntheticOpaqueMVar (before.foldr (fun (p,_) t => .forallE `h p t .default) t)
         if (← solve m.mvarId! 0).isSome then
           trace[core.arith] "open condition of a sequence: {t}"
+          if let some (z,d) := rel? t ``LT.lt then if lit? z == some 0 then divisor.set (some d)
           return false
         g.assign (mkAppN (← instantiateMVars m) (before.map (·.2)))
         unless (eq? t).isSome do before := before.push (t,mkMVar g)
@@ -189,6 +191,7 @@ def accept (f : Found) : M Bool := do
     let pf ← instantiateMVars f.proof
     modify fun s => {s with known := s.known.insert f.term (f.value,pf), touched := (s.touched.push (true,f.term)).push (false,f.term)}
     reread
+  else if let some d ← divisor.get then modify fun s => {s with divisors := s.divisors.insert d}
   return ok
 
 /-- Whether two unknown numbers are multiplied. A choice between two values, which the code writes as a

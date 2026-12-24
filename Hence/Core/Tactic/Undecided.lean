@@ -32,6 +32,8 @@ structure Found where
 structure Known where
   goals : ExprSet := {}
   atoms : Array Expr := #[]
+  /-- Divisors that may be zero, so that a division of two words by them has no value yet. -/
+  divisors : Array Expr := #[]
   /-- `none` outside of a path. -/
   found : Option (IO.Ref Found) := none
   deriving Inhabited
