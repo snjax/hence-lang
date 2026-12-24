@@ -72,6 +72,41 @@ def quotientPart? (q A m : Expr) : M (Option Expr) := do
   let some h ← productIs K' K m | return none
   return some (← mkAppOptM ``quotient_part #[T,K,K',m,h])
 
+theorem quotient_part_lt {T K K' c m n : Nat} (h : K' = K*c) (hc : 0 < c) (e : Nat.beq (c*m) n = true)
+    (lt : T/K < n) : T/K' < m := by
+  rw [h,← Nat.div_div_eq_div_mul,Nat.div_lt_iff_lt_mul hc,Nat.mul_comm,Nat.eq_of_beq_eq_true e]; exact lt
+
+/-- `e` with every literal factor divided by `c`. -/
+private partial def without? (c : Nat) (e : Expr) : Option Expr :=
+  match lit? e with
+  | some n => if n % c = 0 then some (mkNatLit (n/c)) else none
+  | none =>
+    match bin? e ``HMul.hMul, bin? e ``HAdd.hAdd, bin? e ``HSub.hSub with
+    | some (a,b), _, _ => match without? c a with
+      | some a' => some (if lit? a' == some 1 then b else mkNatMul a' b)
+      | none => (without? c b).map fun b' => if lit? b' == some 1 then a else mkNatMul a b'
+    | _, some (a,b), _ => return mkNatAdd (← without? c a) (← without? c b)
+    | _, _, some (a,b) => return mkNatSub (← without? c a) (← without? c b)
+    | _, _, _ => none
+
+/-- `T/(K*c) < m` from a bound for the whole quotient `T/K` by the unknown number `K`, where `c` is a power
+of `m`: the upper part of a quotient that fits its words is a word. -/
+def quotientPartUnder? (below : Expr → Expr → M (Option Expr)) (x m : Expr) : M (Option Expr) := do
+  let some (T,D) := bin? x ``HDiv.hDiv | return none
+  let some N := lit? m | return none
+  if (lit? D).isSome || N < 2 then return none
+  let mut (K,c) := (D,1)
+  repeat
+    let some K' := without? N K | break
+    K := K'; c := c*N
+  if c = 1 then return none
+  let some h ← productIs D K (mkNatLit c) | return none
+  let whole := mkNatLit (c*N)
+  let some lt ← below (mkNatDiv T K) whole | return none
+  let yes := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
+  let pos := mkApp3 (mkConst ``lit_lt) (mkNatLit 0) (mkNatLit c) yes
+  return some (mkAppN (mkConst ``quotient_part_lt) #[T,K,D,mkNatLit c,m,whole,h,pos,yes,lt])
+
 private partial def summands (e : Expr) : Array Expr :=
   match bin? e ``HAdd.hAdd with
   | some (a,b) => summands a ++ summands b

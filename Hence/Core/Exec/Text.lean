@@ -232,6 +232,9 @@ theorem length_textAt {args : Bytes} {o : Nat} (h : inside args o = true) :
 /-- A word whose last `n` bits are cleared. -/
 def trimmed (n x : Nat) : Nat := x / 2^n * 2^n
 
+theorem trimmed_lt (n : Nat) {x : Nat} (h : x < 2^256) : trimmed n x < 2^256 :=
+  Nat.lt_of_le_of_lt (Nat.div_mul_le_self _ _) h
+
 theorem trimmed_eq {n m x y : Nat} (same : x = y) (small : x < 2^256) (bits : n = m ∨ 256 ≤ n ∧ 256 ≤ m) :
     trimmed n x = trimmed m y := by
   subst same

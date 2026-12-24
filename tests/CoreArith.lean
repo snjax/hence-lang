@@ -899,7 +899,27 @@ example (x y n m : Nat) (_ : IsMax (fun n => n^2 ≤ x) n) (_ : IsMax (fun n => 
 #guard_msgs (error, substring := true) in
 example (a v : Nat) (_ : v = 0) (_ : a ≤ 10^30) (_ : ∀ x, ¬ (x^2 ≤ a ∧ ∀ y, y^2 ≤ a → y ≤ x)) : False := by core_arith
 
-end Hence.Core.Tactic.Tests
+/-! ### A coefficient that is a choice: a value on its way between two others -/
+
+section
+variable (now beg fin a b r s q : Nat) (_ : now < 2^64) (_ : a < 10^6) (_ : b < 10^6) (_ : 0 < a) (_ : 0 < b)
+  (_ : r ≤ 10^30) (_ : s ≤ 10^18) (_ : q ≤ 10^18)
+include now beg fin a b r s q
+
+/-- The code and the statement spell the choice in different ways, and it is the same number. -/
+example (d : Nat)
+    (_ : 27*(r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1))))*d + d^4 ≤ 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q))
+    (_ : Math.Top ({ p := [0,27*(r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
+    Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
+  core_arith
+
+/-- The product is a word because the share stays below the way, and only the case of the choice tells that. -/
+example (d : Nat)
+    (_ : 27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256)*d + d^4 ≤ 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q))
+    (_ : Math.Top ({ p := [0,27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
+    Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
+  core_arith
+end
 
 /-! ### Several reasons to refuse, collected in one word -/
 
@@ -961,3 +981,18 @@ example (a b c k d : Nat) (_ : ¬a = 0) (_ : ¬b = 0 ∧ ¬c = 0 ∨ k < c*(a*b)
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (a b c k : Nat) (_ : k < a*b ∨ ¬c = 0) : 0 < c := by core_arith
+
+/-! ### The upper part of a quotient that fits its words -/
+
+example (n d : Nat) (hd : 0 < d) (low : 1 + n/d ≤ modulus*modulus-1) :
+    n/(modulus*d) % modulus ≤ (1 + n/d)/modulus := by core_arith
+-- The top word of a price of three words is zero.
+example (n d : Nat) (hd : 0 < d) (low : 1 + n/d ≤ modulus*modulus-1)
+    (h : ¬ n/(modulus*modulus*d) + flag ((1 + n/d)/modulus < n/(modulus*d) % modulus) = 0 ∨ 1 + n/d ≤ modulus-1) :
+    1 + n/d < modulus := by core_arith
+-- With one word more the upper part need not be a word.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n d : Nat) (hd : 0 < d) (low : n/d < modulus*modulus*2) : n/(modulus*d) % modulus = n/d/modulus := by core_arith
+
+end Hence.Core.Tactic.Tests

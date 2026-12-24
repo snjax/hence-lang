@@ -149,8 +149,9 @@ def Package.starts (P : Package) (init : Bytes) (need : Nat) (x : Sample) : IO (
   return (x.origin P init need true :: (more.filter (· != x)).map (·.origin P init need false)).reduceOption
 
 /-- For each method, and at last for plain ether, a call that succeeds, and all states that the search has come to. Every
-history begins with one of `starts`. The search ends when `idle` rounds have found nothing new. So it finds the same on every machine, unless one needs
-all the `seconds`. -/
+history begins with one of `starts`. After `idle` rounds that have found nothing new the methods that work are called more often, since the others may
+need a state that nobody has reached so far. The search ends after as many further rounds. More states from the beginning would hide the few in which
+a rare call succeeds. The result is the same on every machine, unless one needs all the `seconds`. -/
 def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idle : Nat := 200) (seconds : Nat := 300) :
     IO (List (Option Shown) × List Stop) := do
   let methods := (P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).toArray
@@ -171,11 +172,11 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
   let stop := (← IO.monoMsNow) + 1000 * seconds
   let mut news := 0
   for k in [0:tries] do
-    if found.all (·.isSome) || k > news + idle || (← IO.monoMsNow) > stop then break
+    if found.all (·.isSome) || k > news + 2*idle || (← IO.monoMsNow) > stop then break
     for i in [0:methods.size] do
       let some (m,bare) := methods[i]? | continue
       -- a method that works already is only there to reach more states
-      if found[i]!.isSome && (m.view || counts[i]! ≥ 4) then continue
+      if found[i]!.isSome && (m.view || counts[i]! ≥ 4 + (k-news-idle)/10) then continue
       let s := k * methods.size + i
       let some (⟨creation,j,now,before⟩,near,amounts) := states[if k % 3 = 0 then states.size - 1 else mixed s 1 % states.size]? | continue
       let given := (creation.map (·.args)).getD []
