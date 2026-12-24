@@ -51,4 +51,9 @@ example (f g h s : Nat) (_ : f < modulus) (_ : g < modulus)
     (_ : f = if i = 0 then x - x*k/10^10 else z - z*k/10^10) (_ : g = if i = 1 then y - y*k/10^10 else z - z*k/10^10)
     (_ : h = f*g % modulus) (_ : s = 27*(A*h % modulus) % modulus) (_ : ¬s = 0) :
     1 ≤ g*(f*D % modulus) % modulus := by search_arith
+-- Only a test of the sum bounds the amount `f`, and the test does not speak about `f` itself.
+set_option maxHeartbeats 8000 in
+example (f h : Nat) (_ : f < modulus) (_ : h < modulus)
+    (_ : h = f+(x*y+y*z+z*x+a*x+b*y+a*z+b*x+a*y+b*z+x*x+y*y+z*z)) (_ : h ≤ 2^100) :
+    f*a % modulus = f*a := by search_arith
 end
