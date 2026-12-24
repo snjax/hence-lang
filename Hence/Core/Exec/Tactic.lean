@@ -2072,7 +2072,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       if !e.hasLooseBVars && e.containsFVar σ then
         if e.isAppOfArity ``EVM.read 2 || (e.isAppOfArity ``Exec.Val.var 2 && e.getArg! 0 == .fvar σ) ||
             e.isAppOf ``Fin.val || e.isAppOf ``World.Frame.value || e.isAppOf ``List.length ||
-            e.isAppOfArity ``Exec.Val.balance 2 then
+            e.isAppOfArity ``Exec.Val.balance 2 || stored e then
           unless (← hits.get).contains e do hits.modify (·.push e)
     visit (← instantiateMVars (← g.getType))
     for d in ← getLCtx do
@@ -2115,6 +2115,8 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       else if e.isAppOfArity ``Exec.Val.var 2 then
         return (some (← mkAppM ``Exec.Val.WF.var #[.fvar wf,e.getArg! 1]),
           Name.mkSimple s!"word_{(e.getArg! 1).nat?.getD 0}")
+      else if stored e then
+        return (some (← mkAppM ``Exec.W.den_lt #[.fvar wf,e.appArg!]),`slot)
       else if e.isAppOf ``Fin.val then
         let a := e.getAppArgs.back!
         let name := match a.getAppFn with
@@ -2151,22 +2153,25 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       return out
     let (_,_,g') ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := name}] hyps
     g := g'
-  -- a value from storage is the entry of its table
+  -- a word that only repeats another number, such as one from the storage, needs no name of its own
   repeat
     let some (h,symm) ← g.withContext do
         for d in ← getLCtx do
           if d.isImplementationDetail then continue
-          let some (_,a,b) := d.type.eq? | continue
-          for (x,e,symm) in [(a,b,true),(b,a,false)] do
-            if let .fvar x := x then
-              if (← x.getUserName).eraseMacroScopes.toString.startsWith "word_" && !e.containsFVar x then
-                return some (d.fvarId,symm)
+          let some (_,.fvar a,.fvar b) := (← instantiateMVars d.type).eq? | continue
+          if a == b then continue
+          for (x,symm) in [(b,true),(a,false)] do
+            if (← x.getUserName).eraseMacroScopes.toString.startsWith "word_" then return some (d.fvarId,symm)
         return none
       | break
     let some (_,g') ← observing? (substCore g h (symm := symm) (clearH := true)) | break
     g := g'
   return g
 where
+  /-- A read of the storage of which no table is known. In a function that is proved for any arguments
+  the tests and the statement both speak about it. -/
+  stored (e : Expr) : Bool := e.isAppOfArity ``Exec.W.den 3 &&
+    (e.appArg!.isAppOfArity ``Exec.W.sel 2 || e.appArg!.isAppOfArity ``Exec.W.tsel 2)
   /-- Several tests joined into one word: what is known about the word says something about each test. -/
   joined (g : MVarId) : MetaM MVarId := do
     let found ← g.withContext do
