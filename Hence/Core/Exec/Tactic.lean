@@ -4089,6 +4089,28 @@ private def tracing (k : Known) (row : Option Name) : List Name :=
     ``Spec.Reason.eval,``Spec.Ctx.get,``Spec.accepts,``Spec.flat,``Spec.Slot.accepts,``Spec.Ty.has,
     ``Spec.Ty.bound,``Spec.Wire.carries,``Abi.Wire.words]
 
+/-- The tables that are read with exactly these keys. -/
+private partial def readAt (keys : List Spec.Expr) : Spec.Expr → List String
+  | .read t ks => (if ks == keys then [t] else []) ++ ks.flatMap (readAt keys)
+  | .op _ x y => readAt keys x ++ readAt keys y
+  | .ite c x y => readAt keys c ++ readAt keys x ++ readAt keys y
+  | _ => []
+
+/-- The places, and those that an invariant compares with one of them, if their table has a sum: from
+`each m, m.locked <= m.units` and the sum of all units follows a bound for `m.locked`. -/
+private def related (k : Known) (xs : Array (Expr × List Expr)) : Array (Expr × List Expr) := Id.run do
+  let summed := k.spec.invariants.filterMap fun i => match i.rule with | .sum T _ => some T | _ => none
+  let mut out := xs
+  for i in k.spec.invariants do
+    let .every tys test := i.rule | continue
+    let tables := (readAt ((List.range tys.length).map .var) test).eraseDups
+    for (t,ks) in xs do
+      let .lit (.strVal t) := t | continue
+      unless tables.contains t && ks.length == tys.length do continue
+      for T in tables do
+        if summed.contains T && !out.contains (toExpr T,ks) then out := out.push (toExpr T,ks)
+  return out
+
 /-- The remembered moments of the state `s` that the goal or the context names are not later than the block. -/
 private def moments (k : Known) (g : MVarId) (past s : FVarId) : TacticM (Option MVarId) := do
   let ts := k.spec.stamps
@@ -4171,7 +4193,7 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
     let mut g ← if t.isConstOf ``False || optimum || compared then pure g else
       match ← g.falseOrByContra with | some g => pure g | none => return
     for x in seen do
-      let some (g',_) ← invariants k g (.fvar x.valid) (.fvar x.state) (← mentioned g x.state) | return
+      let some (g',_) ← invariants k g (.fvar x.valid) (.fvar x.state) (related k (← mentioned g x.state)) | return
       let some g' ← entries k g' (.fvar x.valid) | return
       let g? ← match x.limits with | some h => limited k g' (pure (.fvar h)) x.state | none => pure (some g')
       let some g' := g? | return

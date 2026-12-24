@@ -852,6 +852,34 @@ partial def contradictionOf (g : MVarId) (level : Nat) (focus := false) : M Bool
     rebuild
     contradiction g2 level
 
+/-- The number after the greatest one with the property does not have it. Several bounds together have no closed form,
+so this is tried where the goal is false: then all of them hold for the next number. -/
+partial def beyond (g : MVarId) (t : Expr) : M Bool := g.withContext do
+  for (max,P,y,h) in (← get).optima do
+    let p := P.beta #[if max then mkNatAdd y (L 1) else mkNatSub y (L 1)]
+    unless p.isAppOfArity ``And 2 do continue
+    let p := if max then p else mkAnd (mkNatLT (L 0) y) p
+    let m ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot t) p .default)
+    let ok ← quickly do
+      let (no,g) ← m.mvarId!.intro1P
+      g.withContext do
+        restrict (mkNot t)
+        let some g ← (if t.isConstOf ``False then pure (some g) else learn g (mkNot t) (.fvar no)) | return true
+        let some g ← refresh g | return true
+        let mut rest := [g]
+        let s ← get
+        while !rest.isEmpty do
+          let g :: more := rest | break
+          rest := more
+          if (← instantiateMVars (← g.getType)).isAppOfArity ``And 2 then rest := (← g.apply (mkConst ``And.intro)) ++ rest else
+            set s
+            unless ← contradictionOf g 0 do return false
+        return true
+    if ok then
+      g.assign (mkAppN (mkConst (if max then ``Optima.max_next else ``Optima.min_next)) #[P,y,t,h,← instantiateMVars m])
+      return true
+  return false
+
 /-- Every case of the disjunction `p`. -/
 partial def alternatives (g : MVarId) (p h : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let .app (.app (.const ``Or _) a) b := p then
@@ -1028,6 +1056,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
             return (← solve e 0).isNone
           if ok then return none
   if ← quickly (Optima.compare g t fun g => quickly (return (← solve g 0).isNone)) then return none
+  if ← Verify.stage "the next number" <| beyond g t then return none
   for (a,b,p) in ← Optima.passed normalize do
     if (← quickLe a b).isNone then
       modify fun s => {s with normal := {}, fruitless := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
