@@ -56,7 +56,8 @@ A container with Ubuntu 24.04 and four processors runs the steps of the [workflo
 | `spec-properties` | 7c5e8acd | Passes |
 | `spec-upgrades` | 46049430 | Passes |
 | `core-small` | 5c0a7254 | Passes in 25 min |
-| `core-library` | 5c0a7254 | Fails at the 13th step. The fault was in the test and is repaired in 1f0710f9. The steps after it are being repeated |
-| `core-faults` | 5c0a7254 | Fails at `test_core_hints.py`: the factory of Uniswap V1 was rejected for a loop that it does not have. Repaired in 017586d5. To be repeated |
+| `core-library` | 1f0710f9 | Passes in 28 min |
+| `core-faults` | 5c0a7254 | Fails at the 5th of 13 tests: the factory of Uniswap V1 was rejected for a loop that it does not have. Repaired in 017586d5. The repaired test passes on a development machine, and the last eight passed on a server. To be repeated here |
+| `core-examples` | 5c0a7254 | Fails after 8 min: 13 differences in 1,340 calls. Ten of them are faults of the test, for which core-upgrade has a repair. Three contracts lack an example call |
 | `spec-claims`, `core-corpus` | | Pass on the development machines, not run in a container |
 | `round`, the other milestones | | Not run on a clean machine |
