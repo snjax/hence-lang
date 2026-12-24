@@ -92,8 +92,8 @@ def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) (after : Ar
 /-- Changes one unknown after the other until all tests hold, or until eight changes in a row have not made fewer of
 them fail. A climb that gets anywhere takes a step up at least every five rounds.
 The result has the tests that are left. A change reaches few unknowns and tests, and only these are looked at again: the
-results of solvers are among them, and each is a search of its own. -/
-def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Array (Nat × Code Bool) := Id.run do
+results of solvers are among them, and each is a search of its own. It ends too when the thread has used `stop` heartbeats. -/
+def Problem.climb (p : Problem) (stop : Nat) (start : Env) (rounds : Nat := 40) : BaseIO (Env × Array (Nat × Code Bool)) := do
   let mut ρ := p.derive start
   let mut bad := p.broken ρ
   let mut best := (ρ,bad)
@@ -117,6 +117,7 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
       let free := p.order.reverse.filter fun i => behind.contains i && !recent.contains i &&
         match p.sources[i]! with | .free => true | _ => false
       for i in free.extract 0 10 do
+        if (← IO.getNumHeartbeats) > stop then break
         let (after,tests,others) := reached[i]!.getD (reaches i)
         reached := reached.set! i (some (after,tests,others))
         let kept := others.foldl (fun n k => if fails[k]! then n+1 else n) 0
@@ -153,11 +154,14 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   for p in #[p] ++ (if p.bounded.isEmpty then #[] else #[p.released]) do
     let bare := p.without (· < facts.size)
     let old := bare.recall known.samples
-    -- another start is worth no more than the search before
-    let stop := (← IO.getNumHeartbeats) + 15000000
-    for ρ in if known.barren then old else old.extract 0 2 ++ bare.models 3 60 do
+    -- another start is worth no more than the search before, and the search never most of what the attempt has left
+    let start ← IO.getNumHeartbeats
+    let last := match ← left? with | some n => start+n/2 | none => start+60000000
+    let stop := min last (start+15000000)
+    let starts ← if known.barren then pure old else pure (old.extract 0 2 ++ (← bare.modelsWithin last 3 60 0))
+    for ρ in starts do
       if best.isSome && (← IO.getNumHeartbeats) > stop then break
-      let new := p.climb ρ (if known.barren then 0 else 40)
+      let new ← p.climb last ρ (if known.barren then 0 else 40)
       if best.all (new.2.size < ·.2.2.size) then best := some (p,new)
       if new.2.isEmpty then break
     if best.any (·.2.2.isEmpty) then break
