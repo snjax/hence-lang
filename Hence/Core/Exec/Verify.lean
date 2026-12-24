@@ -41,7 +41,7 @@ register_option hence.core.effort : Nat := {
   descr := "heartbeats, in thousands, that one path of the code may take"
 }
 
-/-- Only paths whose label contains this text are tried. For debugging: a run
+/-- Only paths whose label contains this text, or one of several that `|` separates, are tried. For debugging: a run
 with a filter never ends in a certificate. -/
 register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
 
@@ -455,6 +455,10 @@ private def Session.learnt (s : Session) : TermElabM (List Learnt) := do
 private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :=
   s!"{index}.{j} {label}, {kindName l} at pc {l.state.pc}"
 
+/-- Whether the option `hence.core.only` chooses a path with this name. -/
+private def chosenBy (filter name : String) : Bool :=
+  (filter.splitOn "|").any fun part => (name.splitOn part).length > 1
+
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 names of the proofs. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
@@ -477,7 +481,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
     names := names.push (tag "path")
-    unless filter.isEmpty || ((pathName index j label l).splitOn filter).length > 1 do
+    unless filter.isEmpty || chosenBy filter (pathName index j label l) do
       s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
       continue
     let mut debts : List (Debt × MessageData) := []
@@ -647,7 +651,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
   let whole := filter.isEmpty && before.isEmpty
   let chosen := if whole then all else ways.flatMap fun (w,i) => match walked[i]? with
     | some (.ok ls) => (ls.zipIdx.filter fun (l,j) => l.loops && !(before.getD i []).contains l &&
-        (filter.isEmpty || ((pathName i j (wayName w) l).splitOn filter).length > 1)).map (·.1)
+        (filter.isEmpty || chosenBy filter (pathName i j (wayName w) l))).map (·.1)
     | _ => []
   let used := (counted.filter fun (g,n) => 1 < n && (whole || chosen.any fun l => (l.guess g).isSome)).toArray
   let jobs ← used.zipIdx.mapM fun ((g,n),i) => do
@@ -731,7 +735,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         let filter := hence.core.only.get (← getOptions)
         unless filter.isEmpty do
           if let some (.ok leaves) := walked[i]? then
-            unless leaves.zipIdx.any fun (l,j) => ((pathName i j title l).splitOn filter).length > 1 do
+            unless leaves.zipIdx.any fun (l,j) => chosenBy filter (pathName i j title l) do
               s.debts.modify (·.push {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"})
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)

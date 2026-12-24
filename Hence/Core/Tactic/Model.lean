@@ -107,6 +107,8 @@ structure Ctx where
   guessed : Bool := false
   /-- What must hold for a value to be the exact one. Other choices show nothing. -/
   needs : Array (Code Bool) := #[]
+  /-- The dropped facts about numbers. -/
+  dropped : Array Expr := #[]
 
 abbrev B := StateT Ctx MetaM
 
@@ -341,6 +343,9 @@ structure Problem where
   sampled : Bool
   loose : Bool
   guessed : Bool := false
+  dropped : Array Expr := #[]
+  /-- The facts themselves, for a report. -/
+  facts : Array (Expr × Code Bool) := #[]
   /-- Places in the order, in groups that no condition connects. The largest group comes first. -/
   groups : Array (Array Nat) := #[]
 
@@ -395,7 +400,7 @@ def compute (p : Problem) (places : Array Nat) (start : Env) : Env :=
 facts it completes, and against those about the unknowns that are computed right after it. Otherwise a run
 would end at the first condition on a computed word, such as a balance read from the storage that is not
 zero. A `quick` run looks for fewer places where a condition changes. -/
-def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (quick : Bool) : Option Env := Id.run do
+def attemptUntil (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (quick : Bool) : Except (Nat × Env) Env := Id.run do
   let mut ρ := start
   let mut g := next (seed*7919+13)
   let mut first := true
@@ -464,8 +469,12 @@ def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (q
         let q := fun z => c.run (compute p part (ρ.set! i z))
         if let some z := boundary q then wanted := wanted.push (if q z then z else z+1)
       | .error (_,none) => continue
-    unless ok do return none
-  return some ρ
+    unless ok do return .error (k,ρ)
+  return .ok ρ
+
+/-- The same without the place where the run ended. -/
+def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (quick : Bool) : Option Env :=
+  (attemptUntil p order start seed quick).toOption
 
 /-- One run. The first group is tried once, since it is the hardest to find, and the others until they
 fit. Otherwise a run would need luck in all of them at the same time. -/
@@ -583,7 +592,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
       -- A fact that cannot be evaluated is dropped, which the report mentions.
       try codes := codes.push (h,← prop h [] 60) catch _ =>
         let numeric ← speaksOfNumbers h
-        modify fun s => {s with sampled := true, loose := s.loose || numeric}
+        modify fun s => {s with sampled := true, loose := s.loose || numeric, dropped := if numeric then s.dropped.push h else s.dropped}
     -- Entries of a table at the same place have the same value.
     let entries := (← get).atoms.filter (·.isApp)
     let mut shared := #[]
@@ -729,7 +738,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := guarded goal' (← get).needs, pools, sampled := (← get).sampled, loose := (← get).loose, guessed := (← get).guessed} : Problem).regroup
+    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := guarded goal' (← get).needs, pools, sampled := (← get).sampled, loose := (← get).loose, guessed := (← get).guessed, dropped := (← get).dropped, facts := codes} : Problem).regroup
   (run.run' {} : MetaM Problem)
 
 /-- The problem for a solver that has not finished. Its last result is at least the solution, not the solution

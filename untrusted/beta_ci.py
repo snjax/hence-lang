@@ -73,6 +73,7 @@ SUITES = {
         (*PY, "scripts/test_core_text.py"),
         (*PY, "scripts/test_core_strings.py"),
         (*PY, "scripts/test_core_joins.py"),
+        (*PY, "scripts/test_core_keys.py"),
         (*PY, "scripts/test_core_short.py"),
         (*PY, "scripts/test_core_callees.py"),
         (*PY, "scripts/test_core_examples.py"),
@@ -340,8 +341,6 @@ def main():
     os.environ.setdefault("HENCE_REPLAY_THREADS", "2")
     os.environ.setdefault("LEAN_WORKERS", "2")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    # What a release rests on does not depend on a C compiler. See scripts/core_native.py.
-    os.environ["HENCE_CORE_TACTICS"] = "interpreted"
     out = ROOT / "dist/checks"
     archive = expected = None
     try:

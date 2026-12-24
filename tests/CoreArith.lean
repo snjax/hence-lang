@@ -968,6 +968,18 @@ example (j v d : Nat) (_ : j < 3) (_ : ¬2 = j) (_ : v = if fin ≤ now then b e
   core_arith
 end
 
+/-! ### The third word of a sum of two long products -/
+
+/-- The middle words give one carry at most. The statement about that is not asked of a solver: with
+these polynomials it does not answer. -/
+example (now beg fin a b r s c y : Nat) (_ : now < 2^64) (_ : a < 10^6) (_ : b < 10^6)
+    (_ : r < 2^100) (_ : s < 2^100) (_ : c < 2^112) (_ : y < 2^224) :
+    let A := if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b
+    let P := 81*(y*(A*s))*(r*(1+c))
+    let Q := (1+c)*((1+c)*((1+c)*(1+c)))
+    (Hence.EVM.flag ((P+Q)/2^256%2^256 < (P/2^256+Q/2^256)%2^256) ||| (Q/2^256+P/2^256%2^256)/2^256) + P/2^256/2^256 =
+      (P+Q)/2^512 := by intro A P Q; subst A P Q; core_arith
+
 /-! ### Several reasons to refuse, collected in one word -/
 
 example (w a b c v : Nat) (_ : v < 2^256) (_ : a < 2^256) (_ : b < 2^256) (_ : c < 2^256) (_ : w = 0)
@@ -1345,5 +1357,35 @@ example (x : Nat) (_ : 5 ≤ x) (_ : x < 9) : ({p := [5], m := 1, c := 0} : Conv
 /-- error: not refuted -/
 #guard_msgs in
 example (m x : Nat) (_ : Math.IsMax (fun z => z*z ≤ m) x) : x ≤ 2 := by refuted_early
+
+/-! ### Upper words of differences
+
+The outer remainder takes away the inner ones, so the upper word of `a-b` stands in products and sums without its own. -/
+
+example (a b x y k : Nat) (le : b ≤ a) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
+    k*(modulus + x - y - flag (a%modulus < b%modulus))%modulus = k*((a-b)/modulus)%modulus := by core_arith
+-- On a path that knows the borrow it is the number one.
+example (a b x y k : Nat) (le : b ≤ a) (borrow : a%modulus < b%modulus) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
+    k*(modulus + x - y - 1)%modulus = k*((a-b)/modulus)%modulus := by core_arith
+example (a b x y k n : Nat) (le : b ≤ a) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
+    (n + k*(modulus + x - y - flag (a%modulus < b%modulus)))%modulus = (n + k*((a-b)/modulus))%modulus := by core_arith
+-- The third word of a difference.
+example (a b x y k : Nat) (le : b ≤ a) (hx : x = a/(modulus*modulus)%modulus) (hy : y = b/(modulus*modulus)%modulus) :
+    k*(modulus + x - y - flag (a%(modulus*modulus) < b%(modulus*modulus)))%modulus = k*((a-b)/(modulus*modulus))%modulus := by core_arith
+-- A number of three words that is moved by 93 or 27 bits. Each new word comes from two of the old ones.
+example (d k : Nat) : (modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modulus*2^163*(d/(modulus*modulus))))/k = d/2^93/k := by
+  core_arith
+example (d k : Nat) : k*(modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modulus*2^163*(d/(modulus*modulus)))) = k*(d/2^93) := by
+  core_arith
+example (d k : Nat) : k*(d/modulus%modulus/2^27 + 2^229*(d/(modulus*modulus))%modulus) = k*(d/(modulus*2^27)%modulus) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (d k : Nat) : (modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modulus*2^162*(d/(modulus*modulus))))/k = d/2^93/k := by
+  core_arith
+-- A negative difference has other upper words.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b x y k : Nat) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
+    k*(modulus + x - y - flag (a%modulus < b%modulus))%modulus = k*((a-b)/modulus)%modulus := by core_arith
 
 end Hence.Core.Tactic.Tests
