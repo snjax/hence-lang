@@ -1527,9 +1527,25 @@ private partial def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext
     unless far = 0 || far = 1 && 1 < own.size do g ← g.tryClear h
   return g
 
-/-- Facts `a = b` and `a ≠ b` between keys, in both directions. -/
+/-- Whether `rules`, which replace the first term of a pair by the second, lead from `r` to a term that contains `l`.
+Then the simplifier would never end with `l` replaced by `r` as well. -/
+private def turnsRound (rules : Array (Expr × Expr)) (l r : Expr) : Bool := Id.run do
+  let mut e := r
+  for _ in [0:rules.size+1] do
+    if l.occurs e then return true
+    let before := e
+    for (a,b) in rules do
+      if a.occurs e then
+        e := e.replace fun x => if x == a then some b else none
+        if l.occurs e then return true
+    if e == before then return false
+  return true
+
+/-- Facts `a = b` and `a ≠ b` between keys, in both directions. An equation that leads back to its own first side, such as
+`z = x + y` after `x + y = z`, is no rule for the simplifier. It is left out here and stays a fact of the path. -/
 private def keyFacts (g : MVarId) (except_ : Option FVarId := none) : MetaM (Array Expr) := g.withContext do
   let mut out := #[]
+  let mut rules : Array (Expr × Expr) := #[]
   for d in ← getLCtx do
     unless d.isImplementationDetail || except_ == some d.fvarId do
       let t := d.type
@@ -1540,8 +1556,14 @@ private def keyFacts (g : MVarId) (except_ : Option FVarId := none) : MetaM (Arr
         let (a,b) := ((t.getArg! 1).nat?.isSome,(t.getArg! 2).nat?.isSome)
         -- `x = x ^^^ y`, from a test whether the smaller of two numbers is the first, would be rewritten for ever
         let grows := !a && !b && (t.getArg! 1).occurs (t.getArg! 2)
-        if a && !b || grows then out := out.push (← mkAppM ``Eq.symm #[d.toExpr])
-        else if !a && (b || !(t.getArg! 1).isFVar) then out := out.push d.toExpr
+        if a && !b || grows then
+          if grows then rules := rules.push (t.getArg! 2,t.getArg! 1)
+          out := out.push (← mkAppM ``Eq.symm #[d.toExpr])
+        else if !a && b then out := out.push d.toExpr
+        else if !a && !(t.getArg! 1).isFVar then
+          unless turnsRound rules (t.getArg! 1) (t.getArg! 2) do
+            rules := rules.push (t.getArg! 1,t.getArg! 2)
+            out := out.push d.toExpr
       else if t.isAppOfArity ``Spec.State.Blank 1 then
         out := out.push <| ← withLocalDeclD `t (.const ``String []) fun x => do
           withLocalDeclD `ks (← mkAppM ``List #[.const ``Nat []]) fun ks =>
@@ -2884,7 +2906,12 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
   let [home,cover,each] ← applyWith g ``Exec.fills_of [(`qs,qs),(`xs,← placeList xs),(`ys,toExpr places)] | throwError "the final tables"
   home.refl
   for g in ← compute cover do discharge g
-  let known := (← factsOf).filterMap fun (h,t) => if t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``Piece.of then some (.fvar h) else none
+  let mut rules : Array (Expr × Expr) := #[]
+  let mut known : Array Expr := #[]
+  for (h,t) in ← factsOf do
+    if t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``Piece.of && !turnsRound rules (t.getArg! 1) (t.getArg! 2) then
+      rules := rules.push (t.getArg! 1,t.getArg! 2)
+      known := known.push (.fvar h)
   for g in ← compute each [``Exec.putWords,``Exec.spread] known do for g in ← pieces g do same g
 
 /-- Replaces what these equations have on their left everywhere. -/
