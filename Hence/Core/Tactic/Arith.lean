@@ -593,7 +593,7 @@ the goal with the variables and the facts introduced and no other hypotheses. -/
 private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
-    if ← isProp d.type then ctx := ctx.erase d.fvarId
+    if ← isFact d.type then ctx := ctx.erase d.fvarId
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let more ← quotientFacts (target :: types)
   let facts := facts.toArray ++ more.map (·.1)
@@ -622,7 +622,7 @@ def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
       let mut own := #[]
       for d in ← getLCtx do
         unless d.isImplementationDetail do
-          if ← isProp d.type then own := own.push d.toExpr
+          if ← isFact d.type then own := own.push d.toExpr
       Elab.Tactic.Omega.omega own.toList m
 
 /-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
@@ -869,10 +869,10 @@ its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   -- Other facts cost much and tell nothing: a solver may even unfold them.
   let facts ← facts.filterM fun f => return numeric (← instantiateMVars (← inferType f))
-  match ← z3? facts goal with
+  match ← Verify.stageOf (do return m!"z3 {facts.length}") <| z3? facts goal with
   | (.proved,p) => return p
   | (.refuted,_) => return none
-  | (.unknown,_) => if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"cvc5 {facts.length}") <| lia? facts goal
 
 
 
@@ -1005,8 +1005,10 @@ def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
     modify fun s => {s with problem := some (p.extend x)}
 
-/-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
-need no such step. -/
+/-- Keeps the models of an assumption. If none is left, no others are looked for, although most of these
+assumptions have some: a path makes hundreds of them, new runs hardly ever succeed, and with values that were
+changed until they fit a path took longer than without any. `before` then has the last values, for `unlikely`.
+Facts that follow from what is known need no such step. -/
 def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   let s ← get
   let some p := s.problem | return
@@ -1015,7 +1017,6 @@ def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   | some c =>
     let p := p.add c
     let left := p.keep c s.models
-    let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
     let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
     modify fun s => {s with problem := some p, models := left, before}
 
