@@ -995,4 +995,34 @@ example (n d : Nat) (hd : 0 < d) (low : 1 + n/d ≤ modulus*modulus-1)
 #guard_msgs (error, substring := true) in
 example (n d : Nat) (hd : 0 < d) (low : n/d < modulus*modulus*2) : n/(modulus*d) % modulus = n/d/modulus := by core_arith
 
+/-! ### An unknown with one value left -/
+
+example (r : Nat → Nat) (j : Nat) (hj : j < 3) (a : ¬j = 0) (b : ¬j = 1) (h : r 2 ≤ 7) : r j ≤ 7 := by core_arith
+example (r : Nat → Nat) (j : Nat) (a : ¬j = 4) (b : ¬j = 6) (c : ¬j = 5) (hj : j < 7) (l : 3 < j+1) (h : r 3 ≤ 7) : r j ≤ 7 := by
+  core_arith
+-- What is taken from an entry of a table and given to two others in whole units, for a coin with its own unit.
+example (r : Nat → Nat) (j y fee share x1 x2 G C p a : Nat) (hj : j < 3) (h1 : x1 = r 1*1000000000000) (h2 : x2 = r 2*1000000000000)
+    (hG : G = if (if ¬j = 0 then if ¬j = 1 then x2 else x1 else r 0) ≤ y then 0 else (if ¬j = 0 then if ¬j = 1 then x2 else x1 else r 0) - y)
+    (hC : C = G*fee/10000000000) (h : C ≤ G) (hp : p = (G-C)/(if ¬j = 0 then 1000000000000 else 1))
+    (ha : a = C*share/10000000000/(if ¬j = 0 then 1000000000000 else 1)) (hs : share ≤ 10000000000) : p + a ≤ r j := by core_arith
+/-- error: core_arith: -/
+#guard_msgs (error, substring := true) in
+example (r : Nat → Nat) (j : Nat) (hj : j < 4) (a : ¬j = 0) (b : ¬j = 1) (h : r 2 ≤ 7) : r j ≤ 7 := by core_arith
+
+/-! ### Polynomials term by term -/
+
+example (a b D : Nat) (ha : ¬a = 0) (hb : ¬b = 0) : D^4 ≤ 27*(a*b*D^5) := by core_arith
+-- At `D^4` the balance is large enough for the level `D`.
+example (A D a b : Nat) (ha : ¬a = 0) (hb : ¬b = 0) (hA : ¬A = 0) :
+    D^4 + 3*A*D*(27*(a*b*D^4)) ≤ (3*A*(a+b+D^4)+D)*(27*(a*b*D^4)) := by core_arith
+example (A D a b : Nat) (ha : ¬a = 0) (hb : ¬b = 0) (hA : ¬A = 0) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*(a*b*n)) ≤ (3*A*(a+b+n)+D)*(27*(a*b*n))) n := by core_arith
+-- Without `b > 0` the right side can be zero.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b D : Nat) (ha : ¬a = 0) : D^4 ≤ 27*(a*b*D^5) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a D : Nat) (ha : ¬a = 0) : 3*(a*D) + 1 ≤ 3*(a*D^2) := by core_arith
+
 end Hence.Core.Tactic.Tests
