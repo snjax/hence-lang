@@ -1707,8 +1707,10 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
 this test is about, the path contradicts itself. `seen` counts the facts that were
 there at the last attempt. -/
 private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
-  if (← g.withContext <| whnfR (← instantiateMVars (← g.getType)).appArg!).isAppOf ``Spec.Flow.fail then
-    return (false,seen)
+  let next ← g.withContext <| whnfR (← instantiateMVars (← g.getType)).appArg!
+  if next.isAppOf ``Spec.Flow.fail then return (false,seen)
+  -- the test may be about the number that comes next, and the search for a contradiction is long without it
+  if next.isAppOfArity ``Spec.named 3 && !Spec.brief (next.getArg! 1) then return (false,seen)
   unless ← heard g do return (false,seen)
   let saved ← saveState
   let goal ← lastly (← tidy (← g.exfalso)) true
