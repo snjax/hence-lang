@@ -47,8 +47,8 @@ def report(found, package):
         yield from ["", "A reason with a line stays in the list unless a proof excludes it. For a `require` that a call can fail this is what "
                     "you expect. Nothing here shows that each of these reasons can really occur."]
     if late := sum(bool(r.get("backwards")) for r in listed):
-        yield from ["", f"Not shown: {late} reason{'s' * (late > 1)} that need{'s' * (late == 1)} a block time before that of an earlier call. {', '.join(found['moments'])} "
-                    "never receive a value later than the time of the call, so this is proved. The code still checks these cases. "
+        yield from ["", f"Not shown: {late} reason{'s' * (late > 1)} that need{'s' * (late == 1)} a block time before that of an earlier call. "
+                    f"No call gives {', '.join(found['moments'])} a value later than its own block time, so this is proved. The code still checks these cases. "
                     "--json shows them as \"backwards\"."]
 
     def item(title, *lines):

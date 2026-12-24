@@ -1191,19 +1191,25 @@ class Repository(unittest.TestCase):
             seen = [core_suite.revision()]
             self.assertRegex(seen[0], r"^tree \w{40}$")
             self.assertEqual(core_suite.states(), {seen[0]})
+            file.write_text("changed")
+            seen.append(core_suite.revision())
+            self.assertRegex(seen[1], rf"^{seen[0]} with changes \w{{16}}$")
+            self.assertEqual(core_suite.states(), {seen[1]})
+            file.write_text("1")
+            self.assertEqual(core_suite.revision(), seen[0])
             git("commit", "-qm", "one")
             seen.append(core_suite.revision())
-            self.assertRegex(seen[1], r"^\w{40}$")
-            # What a snapshot of this commit has stored counts here too.
-            self.assertEqual(core_suite.states(), {seen[0], seen[1]})
+            self.assertRegex(seen[2], r"^\w{40}$")
+            # What a snapshot of this commit has stored counts here too, unless something has changed there or here.
+            self.assertEqual(core_suite.states(), {seen[0], seen[2]})
             for text in "2", "3":
                 file.write_text(text)
                 seen.append(core_suite.revision())
-                self.assertRegex(seen[-1], rf"^{seen[1]} with changes \w{{16}}$")
+                self.assertRegex(seen[-1], rf"^{seen[2]} with changes \w{{16}}$")
                 self.assertEqual(core_suite.states(), {seen[-1]})
             git("commit", "-qam", "two")
             seen.append(core_suite.revision())
-            self.assertEqual(len(set(seen)), 5)
+            self.assertEqual(len(set(seen)), 6)
 
     def test_checked_in_manifest(self):
         data = core_suite.load()

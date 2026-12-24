@@ -1,0 +1,6 @@
+// VERIFIED
+// The dividend is a square, so its factors are the same after they have changed places.
+contract SquareShare {
+  external view plusOne(x: UInt) = 1 + x * x / 10^18
+  external view plusItself(x: UInt) = x + x * x / 10^6
+}
