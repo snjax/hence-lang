@@ -24,7 +24,7 @@ node -e '
 '
 core prove mine/Rules.hence --package "sent package" | tee core-prove.log
 [[ $(grep -c ': proved$' core-prove.log) == 2 ]]
-[[ $(grep -c 'holds for the bytecode' core-prove.log) == 2 ]]
+[[ $(grep -c 'holds for every contract that was created with the creation code' core-prove.log) == 2 ]]
 
 # A false property, another source, and a runtime that differs in one byte. Its hash in the hints is
 # enough to refuse the last one. untrusted/core_suite.py tests altered bytes with correct hashes.
