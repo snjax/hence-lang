@@ -1,3 +1,4 @@
+import Hence.Core.Tactic.Chain
 import Hence.Core.Tactic.Samples
 import Hence.Core.Tactic.Shared
 import Hence.Core.Tactic.Solver
@@ -596,7 +597,14 @@ values of them, with the terms to apply it to. Without this the kernel may compa
 quotients by computing with them, which does not end for literals of this size. Local variables are
 replaced too: a caller may later put a term in the place of one. -/
 def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
-  let goal ← decisions goal
+  -- One fact after the other: many facts are a chain of implications that is deeper than a recursion may go.
+  let mut facts := #[]
+  let mut rest := goal
+  while true do
+    let .forallE n a b i := rest | break
+    facts := facts.push (n,← decisions a,i)
+    rest := b
+  let goal := facts.foldr (fun (n,a,i) b => .forallE n a b i) (← decisions rest)
   let mut terms := #[]
   let mut vars : ExprMap Expr := {}
   for t in linearAtoms goal (whole := true) do
@@ -704,7 +712,7 @@ def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
       for d in ← getLCtx do
         unless d.isImplementationDetail do
           if ← isFact d.type then own := own.push d.toExpr
-      Elab.Tactic.Omega.omega own.toList m
+      Elab.Tactic.Omega.omega (← unchained own.toList) m
 
 /-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
 a remainder, a difference or a logical term are `mixed`: nothing is concluded about them. -/
