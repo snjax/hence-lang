@@ -203,8 +203,6 @@ class Evidence(unittest.TestCase):
     def test_every_core_test_belongs_to_a_suite(self):
         """A new part of the engine comes with its own test. One that no job runs is forgotten."""
         used = {word for commands in beta_ci.SUITES.values() for command in commands for word in command}
-        # The workflow runs this one before all suites.
-        used.add("untrusted/test_core_suite.py")
         found = [str(path.relative_to(beta_ci.ROOT)) for folder, name in (
             ("scripts", "test_core_*.py"), ("untrusted", "test_core_*.py"),
             ("untrusted", "core_[ms]*.py"), ("tests/core", "**/test_*.py"), ("tests", "Core*.lean"))
