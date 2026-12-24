@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--clock N] [--only METHOD [--effort E] [--paths KINDS]] [--seconds S]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--clock N] [--only METHOD [--effort E] [--paths KINDS] [--supported]] [--seconds S]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -34,6 +34,9 @@ If the loops of the method have no proof yet, `--paths success,revert` checks on
 instructions that such a call comes to after its last loop. Other KINDS are parts of the names of paths in a rejection, for example
 `round of the loop at pc 8338`. A mutant is `not checked` if none of the chosen paths is different, so it says nothing. A proved
 mutant that differs is marked LOOK and not HOLE: the difference can come from a path of another kind. Check that kind for it.
+A rejection says little if the engine only cannot follow the changed code. With --supported the changes are other numbers and
+other words in a computation, and a mutant counts only if the engine follows it and a chosen path is different. The last line
+says how many others were skipped, and why.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
@@ -46,7 +49,7 @@ The first line says how many calls of each method succeeded, so it shows what th
 """
 import argparse
 from collections import Counter, namedtuple
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import copy
 from contextlib import nullcontext
 from dataclasses import replace
@@ -57,7 +60,7 @@ import random
 import re
 import sys
 from tempfile import TemporaryDirectory
-from threading import local
+from threading import Lock, local
 from time import monotonic
 from unittest.mock import patch
 
@@ -675,6 +678,13 @@ def changes(code, places, rng):
     return [c for *_, c in sorted(order, key=lambda t: t[:2])]
 
 
+def mild(change):
+    """Whether the engine can probably follow the code after the change: another number, or another word of the same stack in a
+    computation. Another place in the stack, the memory or the storage mostly leads away from the hints."""
+    _, old, new, _ = change
+    return old.startswith(("push", "dup")) or {old, new} <= {*GROUPS[0], "iszero", "not"} - {"keccak"}
+
+
 def hurried(seconds):
     """From now on `core.lean` gives up after this time. `main` undoes this and the next one."""
     whole, bound = core.lean, core.BOUND
@@ -748,6 +758,8 @@ def run():
     ap.add_argument("--effort", type=int, help="with --only: what one path may take, in thousands of heartbeats")
     ap.add_argument("--paths", type=lambda text: tuple(text.split(",")), default=(), metavar="KINDS",
                     help="with --only: check only these kinds of paths, for example success,revert")
+    ap.add_argument("--supported", action="store_true",
+                    help="with --only: count only mutants that the engine can follow and that change a path that is checked")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
@@ -757,8 +769,8 @@ def run():
         ap.error("--only is about the runtime")
     if args.clock is not None and args.clock < 32:
         ap.error("--clock is at least 32")
-    if (args.effort or args.paths) and not args.only:
-        ap.error("--effort and --paths need --only")
+    if (args.effort or args.paths or args.supported) and not args.only:
+        ap.error("--effort, --paths and --supported need --only")
     if args.paths and args.loops and set(args.paths) <= set(ENDS):
         ap.error("a call that ends has left all loops, so --loops needs other --paths")
     inner = args.library == "answers"
@@ -815,8 +827,12 @@ def run():
         if not places:
             raise SystemExit(f"{args.source.name} has no such instructions")
 
+        turn, taken, skipped = Lock(), [], Counter()
+
         def judge(change):
             pc, _, _, new = change
+            if args.supported and len(taken) >= args.count:
+                return None
             image, init = runtime, creation[:pc] + new + creation[pc + len(new):]
             if not args.creation:
                 image = runtime[:pc] + new + runtime[pc + len(new):]
@@ -828,12 +844,22 @@ def run():
                     if inner:
                         altered = replace(whole, library=altered)
                     if check:
-                        if args.paths:
+                        if args.paths or args.supported:
+                            reason = None
                             try:
                                 check(altered, others, runtime, idle=True)
+                            except core.Rejected as exc:
+                                reason = exc.reason
+                            if args.supported:
+                                with turn:
+                                    if reason in (None, "unsupported", "hints"):
+                                        skipped[reason or "not checked"] += 1
+                                        return None
+                                    if len(taken) >= args.count:
+                                        return None
+                                    taken.append(pc)
+                            elif not reason:
                                 return image, "not checked", ""
-                            except core.Rejected:
-                                pass
                         check(altered, others, runtime)
                     else:
                         core.check(altered, others, core.BLOCK, True, args.clock)
@@ -846,9 +872,15 @@ def run():
                     answers.append(("no answer", str(exc)))
             return init if args.creation else image, *min(answers)
         hurried(args.seconds)
-        chosen = changes(code, places, rng)[:args.count]
+        chosen = changes(code, places, rng)
+        chosen = [c for c in chosen if mild(c)] if args.supported else chosen[:args.count]
         with ThreadPoolExecutor(args.jobs) as pool:
-            for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
+            waiting = {pool.submit(judge, c): c for c in chosen}
+            for done in as_completed(waiting):
+                (pc, old, new, _), answer = waiting[done], done.result()
+                if answer is None:
+                    continue
+                image, verdict, why = answer
                 found = calls.born(image) if args.creation else calls.differ(whole.runtime, image) if inner else calls.differ(image)
                 result = verdict if verdict != "proved" else "equal" if found is None else "LOOK" if args.paths else "HOLE"
                 if verdict == "rejected" and found is None:
@@ -869,7 +901,8 @@ def run():
                             raise
                         said = "do not pass either: " + (told(exc) if isinstance(exc, core.Rejected) else str(exc))
                     print(f"      the same paths of the original {said}, after {monotonic() - start:.0f} s", flush=True)
-    print(json.dumps({"source": args.source.name, "mutants": len(chosen), **counts}))
+    print(json.dumps({"source": args.source.name, "mutants": len(taken) if args.supported else len(chosen), **counts}
+                     | ({"skipped": skipped} if args.supported else {})))
     return 1 if holes or counts["crashed"] else 0
 
 

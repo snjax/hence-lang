@@ -113,6 +113,28 @@ class Mutants(unittest.TestCase):
         self.assertEqual((code, last.get("not checked")), (0, last["mutants"]))
         self.assertGreaterEqual(last["mutants"], 1)
 
+    def test_only_mutants_that_the_engine_follows(self):
+        method = "allocate(uint256,uint256)"
+
+        def both(*args):
+            return [*every("sstore", "tstore")(*args), *every("or", "add")(*args), *every("add", "sub")(*args)]
+
+        code, _, last = self.run_with(both, "--only", method, "--supported")
+        # A store in another place is no other computation. The rest is proved or rejected by a condition.
+        self.assertEqual((code, last["skipped"].get("unsupported", 0)), (0, 0))
+        self.assertGreaterEqual(last.get("equal", 0), 1)
+        self.assertGreaterEqual(last.get("rejected", 0), 1)
+        # The number of mutants is that of the checks and not that of the changes.
+        code, _, less = self.run_with(both, "--only", method, "--supported", "--count", "1")
+        self.assertEqual((code, less["mutants"]), (0, 1))
+        self.assertGreater(last["mutants"], 1)
+        # What changes no chosen path does not count at all.
+        code, _, last = self.run_with(lambda image, _, rng: both(image, {pc for pc, *_ in disassemble(image)}, rng), "--only", method,
+                                      "--paths", "revert", "--supported")
+        self.assertEqual(code, 0)
+        self.assertGreaterEqual(last["skipped"].get("not checked", 0), 1)
+        self.assertNotIn("not checked", last)
+
     def test_a_limit_of_the_block_time(self):
         # The sum is too large only at the end of all block times, so another comparison is wrong only there.
         later, real, times = ROOT / "tests/core/small/Later.hence", core_mutants.execute, []
