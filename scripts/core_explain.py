@@ -82,10 +82,11 @@ def rejection(exc):
     """The lines about a source or a package that was not accepted."""
     yield f"Rejected  {exc.reason}"
     for o in exc.open:
-        line = f"line {o['line']}" if o.get("line") else ""
+        line = ", ".join(filter(None, [o.get("file"), f"line {o['line']}" if o.get("line") else ""]))
         where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
         if any(where):
             yield "  " + ", ".join(x for x in where if x)
+        yield from (f"    {x}" for x in o.get("hint", "").splitlines())
         yield from (f"    {x}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
         if known:
@@ -113,11 +114,13 @@ def show(found):
 
 
 def main(argv=None, command=None):
-    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else __doc__.split("\n\n")[0],
+    parser = argparse.ArgumentParser(prog=command and f"{command} explain", description=__doc__ if command is None else __doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path)
     parser.add_argument("--json", action="store_true", help="print one line of JSON")
     args = parser.parse_args(argv)
+    if args.source.is_dir():
+        parser.error(f"{args.source} is a folder, and the source is one file")
     core.core_solvers.find()
     core.built(command or "core_explain", *core.MODULES, make=command is not None)
     try:

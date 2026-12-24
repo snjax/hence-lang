@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import hence
+import hence_alpha as hence
 import fixed_project as project
 import fixed_views as views
 from backend import fixed_update_image, fixed_updates
@@ -26,7 +26,7 @@ TOKEN = EXAMPLES / "Token.lean"
 
 
 def token_cli(action, folder, *args):
-    return subprocess.check_output([sys.executable, "-B", "scripts/hence.py", action, TOKEN, folder,
+    return subprocess.check_output([sys.executable, "-B", "scripts/hence_alpha.py", action, TOKEN, folder,
                                     "--engine", "fixed", "--trust", "native", *args], cwd=ROOT, text=True)
 
 

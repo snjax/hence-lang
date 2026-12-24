@@ -70,6 +70,10 @@ private def premises (source : String) (P : Package) : List Json :=
     Json.mkObj ([("assumption",toJson a.name),("method",toJson a.method.canonical),("condition",toJson (a.print P.spec))] ++
       ((Spec.assumedAt source a.name).map (("line",toJson ·))).toList)
 
+/-- The tables that are in no storage cell, with the line of the invariant that determines each. -/
+private def computed (P : Package) : List Json :=
+  P.unplaced.map fun (t,i) => Json.mkObj [("contract",.str P.spec.name),("table",.str t),("line",toJson i.line)]
+
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
   logErrorAt at_ m!"{(d.method.map (· ++ ", ")).getD ""}{d.reason}: {d.goal}"
@@ -85,7 +89,7 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   -- The code of such a contract hands calls on, and the other certificates do not speak about that.
   if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
     return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"
-  unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart and has a place for every table"
+  unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart and has a place for every table that no invariant determines"
   unless P.libraries.all (fun L => L.address < 2^160 && L.place.val ≠ 0 && !World.Calls.precompile L.place) do
     return ← fault "callee" "a library has an address of its own, not one of a precompiled contract"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
@@ -483,6 +487,7 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
+    ("computed",.arr ((P :: others.map (·.2.package)).flatMap computed).toArray),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",clock.map toJson |>.getD .null),

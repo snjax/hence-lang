@@ -11,7 +11,7 @@ LEAN_NUM_THREADS=1 python3 bench/treasury.py --check
 ```
 
 The runner builds [Treasury](../../../examples/fixed/Treasury.lean) with
-`scripts/hence.py build --engine fixed --trust native`. Add
+`scripts/hence_alpha.py build --engine fixed --trust native`. Add
 `--package .work/Treasury` to verify an existing native package. Use
 `--write` to regenerate the tables. Only build trusted local Lean sources.
 

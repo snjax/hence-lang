@@ -3,9 +3,9 @@
 [Install the npm package](../docs/index.md#install-hence) and run `hence examples` once in an empty directory. Run `hence --help` for the full list of commands. Commands that reference `scripts/`, `bench/` or `Hence/` require a [source checkout](../docs/alpha.md#build-an-archive-from-git). Use a fresh output path for each independent example.
 
 ```sh
-hence explain examples/checked/Square.hence
-hence build examples/checked/Square.hence .work/Square
-hence verify examples/checked/Square.hence .work/Square
+hence explain examples/checked/Square.hence --engine alpha
+hence build examples/checked/Square.hence .work/Square --engine alpha
+hence verify examples/checked/Square.hence .work/Square --engine alpha
 ```
 
 `explain` parses the source and lists the selected profile and methods. For the Auto profile, it also runs the default compiler up to the proposal. Try `hence explain examples/auto/FixedUnits.hence`. You can inspect ABI selectors, constructor assignments, invariants, storage, checks, updates, events and return values before running a proof.
@@ -17,8 +17,8 @@ The report is a proposal. Packing, workload tuning and later proof attempts may 
 For an account book, compare the proposed entry policy with the guarded method plan.
 
 ```sh
-hence explain examples/fixed/Token.hence
-hence explain examples/fixed/Token.hence --guarded
+hence explain examples/fixed/Token.hence --engine alpha
+hence explain examples/fixed/Token.hence --guarded --engine alpha
 ```
 
 The first command reports whether the compiler can use direct entry. The second shows the selectors, storage tables and effects, including the delegated debit in `transferFrom`. Both infer the plan from the source. The proof of the correspondence with that source and the bytecode checks run during `build` and `verify`.
@@ -36,12 +36,12 @@ Liquidity and Stable variants.
 
 ```sh
 pool=examples/pools/projects/FullStable.hence
-hence explain "$pool"
-hence prove "$pool" --no-round-trip --out .work/Claim.lean
-hence prove "$pool" --no-round-trip --out .work/Claim.lean --check
-hence build "$pool" .work/Pool
-hence verify "$pool" .work/Pool
-hence prove "$pool" --no-round-trip --out .work/Claim.lean --check --package .work/Pool
+hence explain "$pool" --engine alpha
+hence prove "$pool" --no-round-trip --out .work/Claim.lean --engine alpha
+hence prove "$pool" --no-round-trip --out .work/Claim.lean --check --engine alpha
+hence build "$pool" .work/Pool --engine alpha
+hence verify "$pool" .work/Pool --engine alpha
+hence prove "$pool" --no-round-trip --out .work/Claim.lean --check --package .work/Pool --engine alpha
 ```
 
 The [round-trip property](../docs/no-arbitrage.md) requires a full Stable
@@ -68,9 +68,9 @@ still require their original directory layout.
 ## Supply conservation
 
 ```sh
-hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean
-hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean --check
-hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean --check \
+hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean --engine alpha
+hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean --check --engine alpha
+hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean --check --engine alpha \
   --package .work/token --trust native
 ```
 
@@ -531,11 +531,11 @@ JSON has two arrays. In `deployments`, once specify the roles of `coin0`, `coin1
 To test [quotations](../examples/pools/ThreePoolRules.lean) on the model itself, run the next command from the dependency environment in `requirements-solvers.txt`. Specify the new name of the output file. Use only trusted local Lean files, as Lean executes commands in them.
 
 ```sh
-hence prove examples/pools/ThreePoolRules.lean \
+hence prove examples/pools/ThreePoolRules.lean --engine alpha \
   --relation ThreePoolRules.quoteBound --trust z3 --out .work/QuoteBound.lean
-hence prove examples/pools/ThreePoolRules.lean \
+hence prove examples/pools/ThreePoolRules.lean --engine alpha \
   --relation ThreePoolRules.noOvershoot --trust z3 --out .work/Bounds.lean
-hence prove examples/pools/ThreePoolRules.lean \
+hence prove examples/pools/ThreePoolRules.lean --engine alpha \
   --relation ThreePoolRules.monotoneRamp --trust z3 --out .work/Monotone.lean
 ```
 
@@ -1058,8 +1058,8 @@ For [Count](../examples/auto/Count.hence), range verification is built into the 
 An administrator can rotate a key only after claiming it. A misspelled guard could prevent every rotation and still describe a contract that faithfully rejects every attempt. Require a successful example for **each** entry when building or verifying an Auto contract.
 
 ```sh
-hence build examples/auto/Authority.hence .work/Authority --qualify
-hence verify examples/auto/Authority.hence .work/Authority --qualify
+hence build examples/auto/Authority.hence .work/Authority --qualify --engine alpha
+hence verify examples/auto/Authority.hence .work/Authority --qualify --engine alpha
 ```
 
 For a local Auto contract, `--qualify` requires the universal delivery proof, a creation budget, per-method frame budgets and a successful path to each entry. It selects `--engine auto --gas --cover`. Use `--cover` alone to check reachability without adding gas obligations. With either option, a successful check prints a [conformance record](../docs/conformance.md#reading-an-auto-conformance-record). Other profiles reject `--qualify`.
@@ -1079,7 +1079,7 @@ The CLI searches for paths and prints an `Entry coverage` JSON record with the a
 ```
 
 ```sh
-hence verify examples/auto/Authority.hence .work/Authority --qualify --paths paths.json
+hence verify examples/auto/Authority.hence .work/Authority --qualify --paths paths.json --engine alpha
 ```
 
 Each row starts from the same fresh deployment. A call contains the method name, caller address and ABI words as unsigned JSON integers. Use 0 or 1 for a Boolean and the high word first for a two-word integer. Keep full precision when editing addresses or large amounts. Constructor words use the same convention. The last call must be the named method. The CLI accepts one path of 1 to 32 calls per entry and a file up to 64 KiB.
@@ -1273,10 +1273,10 @@ The `--compiler-only` flag requires `--trusted` and excludes `--linked` in the r
 
 ```sh
 pool=examples/auto/Product.hence
-hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean
-hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --check
-hence build "$pool" .work/Pool
-hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --check --package .work/Pool
+hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --engine alpha
+hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --check --engine alpha
+hence build "$pool" .work/Pool --engine alpha
+hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --check --package .work/Pool --engine alpha
 ```
 
 The first two commands prove and replay a property of the DSL model alone. The expression can reference scalar fields and definitions. When a constructor takes arguments, the theorem covers transitions after any admissible initialization. Constructor arguments are out of scope in the expression. For example, use `hence prove examples/auto/Initial.hence --nonincreasing held`.
@@ -1291,8 +1291,8 @@ For a [history](../Hence/IR/Auto/WorldProperty.lean), the theorem compares each 
 
 ```sh
 token=examples/fixed/Token.hence
-hence prove "$token" --indexed-relation limit --capacity 2 --out .work/Rights.lean
-hence prove "$token" --indexed-relation limit --capacity 2 --out .work/Rights.lean --check
+hence prove "$token" --indexed-relation limit --capacity 2 --out .work/Rights.lean --engine alpha
+hence prove "$token" --indexed-relation limit --capacity 2 --out .work/Rights.lean --check --engine alpha
 ```
 
 The [model proof](../Hence/IR/Auto/RelationSource.lean) covers initialization and every admitted method transition of the parsed source. The contract must declare one binary relation. A branch may assign or debit one pair, with a result provably below 2^256. Both keys range over all addresses. An owner and spender may coincide.
@@ -1395,9 +1395,9 @@ If you generated the proxy before the length table was introduced, rerun `migrat
 
 ```sh
 source=examples/auto/Limits.hence
-hence explain "$source"
-hence build "$source" .work/Limits
-hence verify "$source" .work/Limits
+hence explain "$source" --engine alpha
+hence build "$source" .work/Limits --engine alpha
+hence verify "$source" .work/Limits --engine alpha
 ```
 
 For [Limits](../examples/auto/Limits.hence), Auto emits creation and runtime bytecode with the collision-free layout. A positive write to a new second key reserves one of 2^95 − 2 permanent IDs. If the table is full, that write reverts without changing state. Reads, zero writes and writes to known second keys need no new ID. The capacity belongs to the implementation. The checker pins it independently of the package.
@@ -1410,10 +1410,10 @@ For [Token](../examples/fixed/Token.hence), the default engine uses the account 
 
 ```sh
 token=examples/fixed/Token.hence
-hence prove "$token" --constant supply --out .work/Supply.lean
+hence prove "$token" --constant supply --out .work/Supply.lean --engine alpha
 hence build "$token" .work/AutoToken --engine auto --qualify
 hence verify "$token" .work/AutoToken --engine auto --qualify
-hence prove "$token" --constant supply --out .work/Supply.lean --check --package .work/AutoToken
+hence prove "$token" --constant supply --out .work/Supply.lean --check --package .work/AutoToken --engine alpha
 ```
 
 The first command proves that every transition preserves the scalar `supply`. The contract invariant alone would allow a mint that increased both balances and supply. This separate property rules out that transition. The proof imports only the source model and its [relation lemmas](../Hence/DSL/Property/Relation.lean).
@@ -1432,9 +1432,9 @@ For example, the compiler may debit the allowance before checking the balance. I
 
 ```sh
 vault=examples/auto/ShareLedger.hence
-hence prove "$vault" --nondecreasing-ratio assets issued --out .work/Backing.lean
-hence build "$vault" .work/Shares
-hence prove "$vault" --nondecreasing-ratio assets issued --out .work/Backing.lean --check --package .work/Shares
+hence prove "$vault" --nondecreasing-ratio assets issued --out .work/Backing.lean --engine alpha
+hence build "$vault" .work/Shares --engine alpha
+hence prove "$vault" --nondecreasing-ratio assets issued --out .work/Backing.lean --check --package .work/Shares --engine alpha
 ```
 
 The [claim](../Hence/DSL/Property/Ratio.lean) compares two distinct `UInt` state fields. If the initial pair is `(A, S)` and the final pair is `(B, T)`, every finite history must satisfy both `A * T <= B * S` and `S = 0 → T = 0`. Products are exact. Redeeming the last share is allowed. Once issuance reaches zero, it must stay there. A vault with a separate restart phase needs a different property. This proof concerns the two recorded totals. It does not establish external token settlement, price oracle correctness or a lower bound on each user's payout.
@@ -1444,8 +1444,8 @@ The first command checks the source model alone. The optional `--out` saves that
 ## Upgrades without data migration
 
 ```sh
-hence build examples/auto/Reserve.hence .work/First
-hence build examples/auto/ReserveV2.hence .work/Next --layout-from .work/First
+hence build examples/auto/Reserve.hence .work/First --engine alpha
+hence build examples/auto/ReserveV2.hence .work/Next --layout-from .work/First --engine alpha
 hence upgrade examples/auto/Reserve.hence .work/First \
   examples/auto/ReserveV2.hence .work/Next --keep-abi --out .work/Replacement.lean
 ```
@@ -1463,7 +1463,7 @@ Without additional flags, you can change the interface. `--keep-abi` requires yo
 To preserve the logic of the old methods, use `--keep-behavior`. It includes `--keep-abi`. For [ExtendedReserve](../examples/auto/ExtendedReserve.hence), it passes, for [ReserveV2](../examples/auto/ReserveV2.hence), it indicates the first invariant and methods `available` and `book`.
 
 ```sh
-hence build examples/auto/ExtendedReserve.hence .work/Extended --layout-from .work/First
+hence build examples/auto/ExtendedReserve.hence .work/Extended --layout-from .work/First --engine alpha
 hence upgrade examples/auto/Reserve.hence .work/First \
   examples/auto/ExtendedReserve.hence .work/Extended --keep-behavior --out .work/Retained.lean
 ```
@@ -1605,8 +1605,8 @@ Run `python3 -B scripts/test_auto_recode.py --linked --anvil` to check both layo
 ```sh
 v1=examples/auto/FixedUnits.hence
 v2=examples/auto/FixedUnitsV2.hence
-hence build "$v1" .work/Units --gas
-hence build "$v2" .work/UnitsV2 --gas --layout-from .work/Units
+hence build "$v1" .work/Units --gas --engine alpha
+hence build "$v2" .work/UnitsV2 --gas --layout-from .work/Units --engine alpha
 hence upgrade "$v1" .work/Units "$v2" .work/UnitsV2 \
   --migrate-layout --migration-code .work/units.hex --migration-init .work/units.init.hex \
   --migration-create 0x12345 0xabcde 128 --keep-behavior --funded --out .work/Units.lean
@@ -1651,7 +1651,7 @@ mkdir -p .work
 sed 's/return held + amount/return amount/' "$ref" >.work/LimitsB.hence
 hence build "$ref" .work/LimitsA --engine auto --gas
 hence build .work/LimitsB.hence .work/LimitsB --engine auto --gas
-hence build "$client" .work/LimitsView --at 0x0200263c30f3ce294566934bf86da4e4bb47b16f \
+hence build "$client" .work/LimitsView --at 0x0200263c30f3ce294566934bf86da4e4bb47b16f --engine alpha \
   --peer "$ref" --peer-package .work/LimitsA
 hence upgrade "$ref" .work/LimitsA .work/LimitsB.hence .work/LimitsB \
   --migrate-layout --migration-code .work/relay.hex --migration-init .work/relay.init.hex \
@@ -1832,8 +1832,8 @@ Both hosts return the same word or revert with empty data for admitted calls wit
 
 ```sh
 src=examples/libraries/PoolMath.hence
-hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean
-hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean \
+hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean --engine alpha
+hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean --engine alpha \
   --check --package .work/Ratio --peer-package .work/Math \
   --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 ```

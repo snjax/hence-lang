@@ -74,7 +74,7 @@ end Hence.Candidate
 
 
 def hence(cwd, *args, reject=False):
-    result = subprocess.run([sys.executable, "-B", market.ROOT / "scripts/hence.py", *args],
+    result = subprocess.run([sys.executable, "-B", market.ROOT / "scripts/hence_alpha.py", *args],
                             cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert result.returncode == (1 if reject else 0), (args, result.returncode, result.stdout)
     assert "Traceback (most recent call last)" not in result.stdout, result.stdout

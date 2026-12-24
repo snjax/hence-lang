@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Lower
+import Hence.Core.Spec.Computed
 import Hence.Core.Exec.Heard
 
 /-! The conditions left for the prover. They speak about calldata words, table
@@ -13,12 +14,32 @@ def _root_.Hence.Core.Storage.Entry.hosts (keys : List Spec.Ty) (field : Nat) : 
   | .hashed _ widths fields => keys.length == widths.length && field < fields &&
       (keys.zip widths).all fun (k,w) => k.bound.getD modulus ≤ 256^w
 
-/-- Every table has a cell of its own, and one that holds strings has a cell of its own for the length and for each
-word. Without one, `Stands` would say nothing about this part. Two parts never share a cell. -/
+/-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word. -/
+def Package.placed (P : Package) (t : Spec.Table) : Bool :=
+  t.value.pieces.all fun part => P.places.any fun (name,p) =>
+    name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+
+/-- The invariant determines a table without keys from others that have cells and no keys. -/
+def Package.fixes (P : Package) (t : Spec.Table) (i : Spec.Invariant) : Bool :=
+  i.rule.fixes t.name fun T => T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && P.placed u
+
+/-- A table without keys that some invariant determines from others. -/
+def Package.computed (P : Package) (t : Spec.Table) : Bool :=
+  t.keys.isEmpty && P.spec.invariants.any (P.fixes t)
+
+/-- Every table has cells or follows from others by an invariant. A table with neither would be missing in what
+`Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a cell. -/
 def Package.housed (P : Package) : Bool :=
   decide (P.places.map fun p => (p.1,p.2.part)).Nodup && decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup &&
-    P.spec.tables.all fun t => t.value.pieces.all fun part => P.places.any fun (name,p) =>
-      name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+    P.spec.tables.all fun t => P.placed t || P.computed t
+
+/-- The tables without cells, with the invariant that determines each. -/
+def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=
+  (P.spec.tables.filter fun t => !P.placed t).filterMap fun t => (P.spec.invariants.find? (P.fixes t)).map (t.name,·)
+
+/-- The tables without cells, with the value that the invariant gives them. -/
+def Package.recipes (P : Package) : List (String × Spec.Expr) :=
+  P.unplaced.filterMap fun (t,i) => (i.rule.solve t).map (t,·)
 
 /-- Decidable sanity of the untrusted layout data. -/
 def Package.sane (P : Package) : Bool :=
@@ -101,6 +122,20 @@ def W.sources : W → List W
   | .mulmod a b m | .ite a b m => a.sources ++ b.sources ++ m.sources
   | _ => []
 
+/-- What is zero if a word is zero that joins several tests. A long test has a name, and the parts lie behind it. -/
+def W.zeros (path : List Fact) : Nat → W → List W
+  | 0, _ => []
+  | n+1, .bin .or a b => a :: b :: (W.zeros path n a ++ W.zeros path n b)
+  | n+1, .var i => match named path i with
+    | some v => v :: W.zeros path n v
+    | none => []
+  | _, _ => []
+
+/-- The single tests behind the joined ones that the path has passed. -/
+def disjoined (path : List Fact) : List Fact := path.flatMap fun
+  | .test w false => (w.zeros path 16).map fun v => .test v false
+  | _ => []
+
 /-- The bound that the type of a table gives for its entries, if a word can break it. -/
 def _root_.Hence.Core.Package.limit (P : Package) (t : String) : Option Nat :=
   ((P.spec.tables.find? (·.name = t)).bind (·.value.bound)).filter fun b => 0 < b ∧ b < modulus
@@ -125,11 +160,12 @@ def Leaf.sized (es : List Nat) : Nat → W → List Fact
       else []
     | _ => []
 
-/-- The cell of a slot. The types of the tables are only asked if the path does not say enough about the keys. -/
+/-- The cell of a slot. The names in the path and the types of the tables are only asked if the path does not say
+enough about the keys. -/
 def Leaf.cell (es : List Nat) (k : W) : Option Spot :=
   match spotOf P.layout l.state.path l.state.asks k with
   | some c => some c
-  | none => spotOf P.layout (l.sized P es 4 k ++ l.state.path) l.state.asks k
+  | none => spotOf P.layout (l.sized P es 4 k ++ (disjoined l.state.path ++ l.state.path)) l.state.asks k
 
 def Leaf.spot (es : List Nat) (k : W) : Option (Spot × String × Piece) := do
   let c ← l.cell P es k
@@ -275,6 +311,44 @@ def Grounded (P : Package) (σ : Val) (s : Spec.State) (es : List Nat) : Prop :=
 theorem holds_append {as bs : List Fact} (a : ∀ f ∈ as, f.holds σ) (b : ∀ f ∈ bs, f.holds σ) :
     ∀ f ∈ as ++ bs, f.holds σ := fun f m => (List.mem_append.mp m).elim (a f) (b f)
 
+theorem W.zeros_den {path : List Fact} (h : ∀ f ∈ path, f.holds σ) (n : Nat) :
+    ∀ w : W, w.den σ = 0 → ∀ v ∈ w.zeros path n, v.den σ = 0 := by
+  induction n with
+  | zero => intro w _ v m; cases m
+  | succ n ih =>
+    intro w z v m
+    unfold W.zeros at m
+    split at m
+    · cases m
+    · next a b e =>
+      cases e
+      simp only [W.den,Bin.eval,Nat.or_eq_zero_iff] at z
+      simp only [List.mem_cons,List.mem_append] at m
+      rcases m with rfl | rfl | m | m
+      · exact z.1
+      · exact z.2
+      · exact ih _ z.1 v m
+      · exact ih _ z.2 v m
+    · next i e =>
+      cases e
+      split at m
+      · next u at_ =>
+        have z : u.den σ = 0 := (named_den h at_).symm.trans z
+        rcases List.mem_cons.mp m with rfl | m
+        · exact z
+        · exact ih _ z v m
+      · cases m
+    · cases m
+
+theorem disjoined_holds {path : List Fact} (h : ∀ f ∈ path, f.holds σ) : ∀ f ∈ disjoined path, f.holds σ := by
+  intro f m
+  obtain ⟨g,mem,m⟩ := List.mem_flatMap.mp m
+  split at m
+  · next w =>
+    obtain ⟨v,inside,rfl⟩ := List.mem_map.mp m
+    exact W.zeros_den h 16 w (h _ mem) v inside
+  · cases m
+
 theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) (n : Nat) :
     ∀ w, ∀ f ∈ l.sized P es n w, f.holds σ := by
   induction n with
@@ -322,7 +396,7 @@ theorem Leaf.spot_is (h : l.Placed P σ s) {es : List Nat} (known : Grounded P �
   unfold Leaf.cell at hd
   split at hd
   · next found => cases hd; exact spotOf_is h.wf h.path h.asks found
-  · exact spotOf_is h.wf (holds_append (l.sized_holds h known 4 k) h.path) h.asks hd
+  · exact spotOf_is h.wf (holds_append (l.sized_holds h known 4 k) (holds_append (disjoined_holds h.path) h.path)) h.asks hd
 
 theorem read_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot} {t : String × Piece} {n : Nat} (here : Stored P σ s n)
     (e : l.spot P es k = some (c,t)) : (W.sel n k).den σ = t.2.of (σ.tables s n t.1 (c.keys.map (W.den σ))) := by

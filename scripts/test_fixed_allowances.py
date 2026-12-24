@@ -26,7 +26,7 @@ def main():
     with TemporaryDirectory() as tmp:
         for name, test in (("AllowanceCache", test_allowance_cache), ("AllowanceQuery", test_allowance_query)):
             package = Path(tmp) / name
-            cmd = [sys.executable, "-B", "scripts/hence.py", "build", f"examples/fixed/{name}.lean",
+            cmd = [sys.executable, "-B", "scripts/hence_alpha.py", "build", f"examples/fixed/{name}.lean",
                    package, "--engine", "fixed"]
             if args.trust:
                 cmd.extend(["--trust", args.trust])

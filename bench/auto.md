@@ -85,9 +85,9 @@ The importer takes from [denials.json](results/denials.json) the literal data of
 
 ```sh
 python3 scripts/auto_workload.py bench/results/denials.json Redemption --out .work/redeem.json
-python3 scripts/hence.py build examples/auto/Redemption.hence .work/TunedBench \
+python3 scripts/hence_alpha.py build examples/auto/Redemption.hence .work/TunedBench \
   --engine auto --workload .work/redeem.json
-python3 scripts/hence.py verify examples/auto/Redemption.hence .work/TunedBench \
+python3 scripts/hence_alpha.py verify examples/auto/Redemption.hence .work/TunedBench \
   --engine auto --workload .work/redeem.json
 ```
 

@@ -8,7 +8,7 @@ Alpha.3 lets you check a property of the protocol before compiling it, then appl
 | Does this implementation follow those rules? | `hence verify` with the approved source and the package | The verifier checks a statement about these creation and runtime bytes under the selected profile's assumptions. |
 | Does the property apply to these bytes? | `hence prove` with the same property and `--package` | For supported properties, the verifier checks the implementation again and connects its execution to the property. |
 
-For example, the invariant in [Token](../examples/fixed/Token.hence) equates the sum of balances to the supply. A mint could increase both equally. [Proving that supply stays constant](cli.md#check-an-indexed-token) rules out that change. It still leaves open who may spend a balance.
+For example, the invariant in [Token](../examples/fixed/Token.hence) equates the sum of balances to the supply. A mint could increase both equally. [Proving that supply stays constant](../scripts/hence.md) rules out that change. It still leaves open who may spend a balance.
 
 For [Stable](no-arbitrage.md#check-actual-exchange-receipts), the round-trip theorem bounds aggregate token flows across a sequence of swaps. Applying it to a package requires the linked deployment, caller, gas and storage conditions. It does not exclude one trader profiting at another's expense.
 
@@ -29,7 +29,7 @@ After successful installation, [local Auto](conformance.md#from-creation-to-the-
 * **Can a method succeed?** `--cover` requires a successful path from deployment to each method. For a delegated transfer, the path can begin with approval. A witness establishes one example for that entry.
 * **Can a correct request run out of gas?** `--gas` checks a sufficient creation budget and bounds for entered frames. Under the stated conditions and budget, the implementation must deliver the specified outcome. This can include a typed error. The indexed profile also permits a [capacity failure](conformance.md#indexed-storage) with rollback.
 
-Use `--qualify` for both checks on local Auto. Read the [conformance record](conformance.md#reading-an-auto-conformance-record) for `proved`, `conditional` and `open` checks. Frame bounds exclude transaction overhead and apply before refunds. [Receipt measurements](gas.md#independent-gas-targets) answer a different question about actual cost on a specific workload.
+Use `--qualify` for both checks on local Auto. Read the [conformance record](conformance.md#reading-an-auto-conformance-record) for `proved`, `conditional` and `open` checks. Frame bounds exclude transaction overhead and apply before refunds. [Receipt measurements](gas.md) answer a different question about actual cost on a specific workload.
 
 ## Linked contracts
 

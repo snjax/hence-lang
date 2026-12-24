@@ -59,7 +59,8 @@ def quoteAtoms (as : Array Expr) : Expr := listOf (mkConst ``Nat) as.toList
 
 /-- `pf as : type`, checked for variables in place of the atoms. With the atoms themselves the
 kernel evaluates them when it compares the sums, and a term like `(x + (2^256-1)) % 2^256 / 4`
-is then unrolled one by one. -/
+is then unrolled one by one. Only the atoms of `type` stand in the proof. The table is shared, and it
+can have others from a condition that was read under a variable which no longer exists. -/
 def overAtoms (as : Array Expr) (type : Expr) (pf : Expr → Expr) : MetaM Expr := do
   -- The list belongs to many statements, and this one is about a few of its atoms.
   let found ← IO.mkRef (Array.replicate as.size false)

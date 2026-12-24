@@ -1,4 +1,7 @@
 import Hence.Core.Tactic.Inverse
+import Hence.Core.Tactic.Optima
+import Hence.Core.Tactic.Stages
+import Hence.Core.Tactic.Balance
 import Hence.Core.Tactic.Apart
 import Hence.Core.Tactic.Pin
 
@@ -342,7 +345,8 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
   let mut p ← instantiateMVars p
   let mut pf := pf
   if norm then
-    if let .app (.app (.const ``And _) a) b := p then
+    -- a number compared by its words stays whole
+    if let (.app (.app (.const ``And _) a) b,none) := (p,← arranged p) then
       let some g ← learn g a (mkApp3 (mkConst ``And.left) a b pf) | return none
       return ← learn g b (mkApp3 (mkConst ``And.right) a b pf)
   if p.isAppOfArity ``Math.Top 2 || isLoopLaw p then
@@ -478,11 +482,12 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       | some p, some n => mkNatSub p n
       | some p, none => p
       | none, _ => L 0
-    -- with what is known already the value may lead back to the unknown
-    if (← circular v value) then continue
+    -- With what is known already the value may lead back to the unknown. The value of an equation before this one
+    -- is a fact of the new goal only.
+    if ← g.withContext (circular v value) then continue
     let atoms := linearAtoms p
     let near := (facts.zip props).filter fun (_,q) => (linearAtoms q).any atoms.contains
-    if let some h ← omega? (near.toList.map (·.1)) (mkNatEq v value) then
+    if let some h ← g.withContext <| omega? (near.toList.map (·.1)) (mkNatEq v value) then
       let some g' ← learn g (mkNatEq v value) h | return none
       g := g'
   return some g
@@ -615,7 +620,7 @@ has distance 0, and one more with each fact between them. Of equals the latest c
 what it computed for this goal last. -/
 private def nearest (t : Expr) : M (Option Expr) := do
   let vars (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
-  let mut far : Std.HashMap FVarId Nat := {}
+  let mut far : VarMap Nat := {}
   let mut rows := #[]
   let mut found := #[]
   for f in (← get).facts do
@@ -652,7 +657,7 @@ mutual
 /-- Closes the goal, or returns the first part that stays open. -/
 partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
   let t ← instantiateMVars (← g.getType)
-  let r ← normalize t
+  let r ← Verify.stage "goal" <| normalize t
   let g ← applySimpResultToTarget g t r
   let t := r.expr
   match t with
@@ -663,7 +668,10 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     if let some o ← solve a splits then return some o
     set s
     solve b splits
-  | .app (.app (.const ``Iff _) _) _ =>
+  | .app (.app (.const ``Iff _) p) q =>
+    if let some (h,open_) ← Balance.matching? p q then
+      let s ← get
+      if ← quickly (open_.allM fun k => do set s; return (← solve k.mvarId! splits).isNone) then g.assign h; return none
     if ← falsified t then return some ⟨g,falsifiedReason⟩
     if ← quickly (contradictionOf g 0) then return none
     let [a,b] ← g.apply (mkConst ``Iff.intro) | return some ⟨g,"iff"⟩
@@ -711,7 +719,7 @@ partial def quickly (k : M Bool) : M Bool := do
 partial def contradictionOf (g : MVarId) (level : Nat) (focus := false) : M Bool := g.withContext do
   let t ← g.getType
   if focus then
-    let vs := (collectFVars {} (← instantiateMVars t)).fvarIds.foldl (·.insert ·) ({} : FVarIdSet)
+    let vs := (collectFVars {} (← instantiateMVars t)).fvarIds.foldl (·.insert ·) ({} : VarSet)
     -- Nothing is left out: the general attempt does the same.
     let all := (← useful).size
     modify ({· with focus := some vs})
@@ -737,7 +745,7 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
     if fits && !known then
       let q ← mkFreshExprSyntheticOpaqueMVar (Q.beta #[y])
       -- its condition can depend on the same cases as the goal
-      if ← quickly (return (← solve q.mvarId! (Nat.max 1 splits)).isNone) then
+      if ← Verify.stage "optimum: a bound that fits" <| quickly (return (← solve q.mvarId! (Nat.max 1 splits)).isNone) then
         let m ← mkAppM ``Math.Top.max #[h,← instantiateMVars q]
         if max then modify fun s => {s with normal := {}, optima := s.optima.push (true,Q,y,m)}
         else
@@ -750,19 +758,19 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
   for (max',Q,y,h) in (← get).optima do
     if max' == max && y == x then
       if Q == P then g.assign h; return none
-      let ok ← quickly do
+      let ok ← Verify.stage "optimum: the same condition" <| quickly do
         let some [e] ← applyTo g (if max then ``optimum_max else ``optimum_min) h | return false
         return (← solve e 0).isNone
       if ok then return none
   let [a,b] ← g.apply (mkConst ``And.intro) | return some ⟨g,"optimum"⟩
   let s ← get
   let a ← a.replaceTargetDefEq (P.beta #[x])
-  if let some o ← solve a splits then return some o
+  if let some o ← Verify.stage "optimum: holds" <| solve a splits then return some o
   set s
   let z := .bvar 0
   let b ← b.replaceTargetDefEq (.forallE `z (mkConst ``Nat)
     (.forallE `h (P.beta #[z]) (if max then mkNatLE (.bvar 1) x else mkNatLE x (.bvar 1)) .default) .default)
-  solve b splits
+  Verify.stage "optimum: no better one" <| solve b splits
 
 /-- `a ≤ b` if the facts put a power with the exponent `a` below one with an exponent of at most `b+1`. -/
 partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
@@ -805,7 +813,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     g.assign (← mkEqMPR h g')
     -- The normal form of the goal could undo this, and then it would never end.
     return ← close g'.mvarId! t' splits
-  if let some r ← expanded t then g.assign r; return none
+  if let some r ← Verify.stageOf (do return m!"expand {← Verify.brief t}") <| expanded t then g.assign r; return none
   -- `x % m = x` says no more and no less than `x < m`, and a bound has the whole search
   if let some (a,b) := eq? t then
     for (a,b,rule) in [(a,b,``whole_rest),(b,a,``whole_rest')] do
@@ -815,7 +823,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       g.assign (mkAppN (mkConst rule) #[x,m,b,same,small])
       return ← solve small.mvarId! splits
   if let some r ← byFactor t then g.assign r; return none
-  if ← falsified t then return some ⟨g,falsifiedReason⟩
+  if ← Verify.stage "falsify" <| falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
     if let some (k,x,y) ← commonFactor? a b then
       if let some h ← proveLe x y then
@@ -824,7 +832,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if let some p ← shares? a b then g.assign p; return none
     if let some p ← termwise? a b then g.assign p; return none
     if let some p ← termwiseBy? a b then g.assign p; return none
-  if ← quickly (contradictionOf g 0) then return none
+  if ← Verify.stage "linear" <| quickly (contradictionOf g 0) then return none
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
   if splits > 0 || 0 < (← get).decisions then
@@ -880,7 +888,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       order a b p
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
-    if ← quickly (contradictionOf g level focus) then return none
+    if ← Verify.stageOf (pure m!"products {level}, {focus}") <| quickly (contradictionOf g level focus) then return none
   return some ⟨g,"no rule applies"⟩
 end
 
