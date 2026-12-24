@@ -68,7 +68,7 @@ Measured with all packages verified, against the cheapest result of solc, Solar 
 | Token, usual calls | 1,472,404 | 1,472,584 | −180 |
 | Token, deployment | 197,685 | 192,005 | **+5,680** |
 
-Allocation has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state). Most of its loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
+Allocation has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state). Most of Core's loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
 
 The market of Uniswap V1 and 3pool are not in this table, because they are not verified. Their packages cost clearly more than the references so far.
 
