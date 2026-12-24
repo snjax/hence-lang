@@ -150,15 +150,23 @@ def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
   if let some set := t.size then let _ ← g.size set
   return {base with set := t.size}
 
+private def unlimited (t : Type') : M Resolved :=
+  throw s!"{t.name} sets no limit here. Write UInt, and state the limit in a `require` or an invariant"
+
 /-- The type of a name that only stands for a value: a `let` or a parameter of a function, transition or curve.
     Nothing compares the value with a limit there, so a type that promises one is refused. -/
 def Globals.naming (g : Globals) (t : Type') : M Resolved := do
   let r ← g.resolve t
-  if let (.nat,.word n) := (r.kind,r.ty) then
-    if n < 256 then throw s!"{t.name} sets no limit here. Write UInt, and state the limit in a `require` or an invariant"
-  return r
+  if let (.nat,.word _) := (r.kind,r.ty) then unlimited t else return r
 
-/-- Parameters without a type take any value. -/
+/-- The type of a key. Nothing compares a key with a limit either, and `each x: E, …` would leave out the entries
+    beyond it. No key of 2^256 and above has a place in the storage, so `uint256` promises nothing more than `UInt`. -/
+def Globals.keyed (g : Globals) (t : Type') : M Resolved := do
+  let r ← g.resolve t
+  if let (.nat,.word n) := (r.kind,r.ty) then if n < 256 then unlimited t else return r
+  else return r
+
+/-- Refuse a wrong type also if nobody uses the name. -/
 def Globals.checkNames (g : Globals) (ps : List Param) : M Unit :=
   ps.forM fun p => p.type.forM fun t => discard (g.naming t)
 
@@ -276,6 +284,15 @@ def bytes32 (s : String) : M Nat := do
   unless s.length ≤ 32 do throw "bytes32 holds at most 32 characters"
   return s.toList.foldl (fun n c => 256*n + c.toNat) 0 * 256^(32 - s.length)
 
+/-- The arguments of a function or curve, as its parameters call them. A parameter without a type takes any value. -/
+def Globals.given (g : Globals) (f : String) (ps : List Param) (vs : List Val) : M (List Val) := do
+  unless vs.length == ps.length do throw s!"{f} takes {ps.length} arguments"
+  (ps.zip vs).mapM fun (p,v) => match p.type with
+    | none => pure v
+    | some t => do
+      let r ← g.naming t
+      (g.cast r.toShape v).mapError fun e => s!"argument {p.name} of {f}: {e}"
+
 mutual
 def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
   | 0, _ => throw "expression is nested too deeply"
@@ -317,8 +334,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     | .app "bytes32" [.text s] => return value .bytes32 (.lit (← bytes32 s))
     | .app f args =>
       if let some (ps,body) := g.functions.lookup f then
-        let vs ← args.mapM (g.term sc n)
-        unless vs.length == ps.length do throw s!"{f} takes {ps.length} arguments"
+        let vs ← g.given f ps (← args.mapM (g.term sc n))
         return ← g.term {names := (ps.map (·.name)).zip vs, depth := sc.depth} n body
       if (g.curves.lookup f).isSome then throw s!"compare {f}(…) with a number"
       let some type := g.types.lookup f |
@@ -391,8 +407,7 @@ def Globals.sides (g : Globals) (sc : Scope) : Nat → Term → Term → M (Opti
   | n+1, curve, level => do
     let .app f args := curve | return none
     let some (ps,d,lets,equation) := g.curves.lookup f | return none
-    let vs ← args.mapM (g.term sc n)
-    unless vs.length == ps.length do throw s!"{f} takes {ps.length} arguments"
+    let vs ← g.given f ps (← args.mapM (g.term sc n))
     let at' ← (← g.term sc n level).nat
     let mut inner : Scope := {names := (d,value .nat at') :: (ps.map (·.name)).zip vs, depth := sc.depth}
     for (x,t) in lets do

@@ -25,9 +25,18 @@ WORTH = "transition worth(n: UInt) { let m = max ? { 2 * m <= n } return m } "
 
 # A sentence, a body, and True or a part of the message that refuses it.
 READ = [
-    *[("A type sets no limit there, so `uint8` to `uint248` are refused.", body, f"{size} sets no limit here. Write UInt, and state the limit in a `require` or an invariant") for size, body in (
-        ("uint8", "external f() { let a: uint8 = 300 }"), ("uint248", "function g(n: uint248) = n"), ("uint64", "transition g(n: uint64) { x = n }"), ("uint128", "curve root(a: uint128) = r { r^2 == a }"))],
-    ("Write `UInt`, or no type where none is needed", "function g(n) = n curve root(a) = r { r^2 == a } external f(n: UInt) { let a: UInt = n let b = g(a) }", True),
+    *[(text, body, f"{size} sets no limit here. Write UInt, and state the limit in a `require` or an invariant") for text, size, body in (
+        *(("`uint8` to `uint256` would set no limit there and are refused.", size, body.replace("uint", size)) for size in ("uint8", "uint128", "uint256") for body in (
+            "external f() { let a: uint = 300 }", "function g(n: uint) = n", "transition g(n: uint) { x = n }", "curve root(a: uint) = r { r^2 == a }")),
+        ("Smaller types such as `uint8` are refused, because nothing would check them.", "uint8", "entity P(id: uint8) { n: UInt }"),
+        ("Smaller types such as `uint8` are refused, because nothing would check them.", "uint248", "relation r(address, uint248): UInt"))],
+    ("Write `UInt`, and state the limit", "function g(n: UInt) = n curve root(a: UInt) = r { r^2 == a } transition t(n: UInt) { x = n } external f(n: UInt) { let a: UInt = g(n) t(a) }", True),
+    ("As a key, `uint256` means the same as `UInt`", "entity P(id: uint256) { n: UInt } relation r(P, uint256): UInt external f(p: P) { r(p, 3) = P(7).n }", True),
+    ("a number is no `bool` and no `address`", "function g(a: bool) = a external f(n: UInt) { require g(n) }", "argument a of g: expected a condition, found a number"),
+    ("a number is no `bool` and no `address`", "function g(a: address) = a external f(n: UInt) = g(n)", "argument a of g: expected address, found a number"),
+    ("a number is no `bool` and no `address`", "transition g(a: address) { } external f(n: UInt) { g(n) }", "expected address, found a number"),
+    ("A parameter of a `function` or `curve` can stand without a type and then takes any value.", "function g(a, b) = a == b external f(n: UInt, s: Side) { require g(n, 1) && g(caller, zero) && g(s, buy) && g(true, true) }", True),
+    ("Such a record can be used as its number", "entity P(id: UInt) { n: UInt } function g(n: UInt) = n + 1 external f(p: P) = g(p)", True),
     ("The fields of an `entity` can share a line or have a line each.", "entity P(id: UInt) { to: address amount: UInt }", True),
     ("The fields of an `entity` can share a line or have a line each.", "entity P(id: UInt) { to: address\n amount: UInt }", True),
     ("names a value, without a type", "const NOTICE = 10 * 86400 external f() = NOTICE", True),
@@ -91,7 +100,6 @@ READ = [
 # A sentence, a body, the arguments of `f`, the state, the ether, and the result or a list with the data of the revert.
 # The caller is 1 and has ether, and `asset` is an ordinary token.
 PLAYED = [
-    ("`uint256` means the same as `UInt` there.", "function g(n: uint256) = n * n external f(n: uint256) { let a: uint256 = g(n) return a / n }", [2**200], {}, 0, 2**200),
     ("Numbers below the limit, in arguments, results and fields.", "external f(n: uint8) = n", [300], {}, 0, [None]),
     ("Numbers below the limit, in arguments, results and fields.", "external f(n: UInt): uint8 { return n }", [300], {}, 0, [None]),
     ("Numbers below the limit, in arguments, results and fields.", "state small: uint8 external f(n: UInt) { small = n }", [300], {}, 0, [None]),

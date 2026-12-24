@@ -117,10 +117,10 @@ def declare (b : Built) : Decl → M Built
     xs.foldlM (fun b x => b.table x x [] r) b
   | .entity name key _ fields => do
     let some t := key.type | throw "the key of an entity needs a type"
-    let r ← b.g.resolve t
+    let r ← b.g.keyed t
     b.fields name [{r with kind := .named name}] fields
   | .relation name keys result fields => do
-    let ks ← keys.mapM b.g.resolve
+    let ks ← keys.mapM b.g.keyed
     match result with
     | some t => b.table name name ks (← b.g.resolve t)
     | none => b.fields name ks fields
