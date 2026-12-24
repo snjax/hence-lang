@@ -125,14 +125,10 @@
     {
       "id": "three-pool",
       "title": "Whole 3pool with its LP token",
-      "ready": false,
+      "ready": true,
       "shows": [
         "All methods of both contracts are specified in .hence",
         "The pool and its LP token are deployed and verified together"
-      ],
-      "missing": [
-        "Build and verify the whole package of ThreePool. One process has to prove all paths, since parts of them cannot be joined. With the paths taken as given, the rest of the certificate took 9 minutes and its report agrees with this manifest",
-        "Run all 226 checks in parts of one commit. --list makes every control and finds its place in the code. Only the first check proves all paths of ThreePool again"
       ],
       "cases": [
         {
