@@ -147,6 +147,8 @@ inductive Owed where
   /-- A call begins that leaves methods open. It is the last one that the state lists.
   The tables have to make sense now, see `Leaf.Shows`. -/
   | window
+  /-- A library is asked at `pc`. It can handle these arguments. -/
+  | bounds (pc : Nat) (law : Law) (args : List W)
   deriving DecidableEq, Repr, Hashable
 
 variable [EVM.Hash]
@@ -156,5 +158,6 @@ def Owed.holds (ρ : Val) : Owed → Prop
   | .round c now before _ => c.law.holds (now.map (W.den ρ)) 0 ∧
       c.rank.den (now.map (W.den ρ)) < c.rank.den (before.map (W.den ρ))
   | .window => True
+  | .bounds _ law args => law.holds (args.map (W.den ρ)) 0
 
 end Hence.Core.Exec

@@ -399,6 +399,9 @@ structure Known where
   clock : Option Nat := none
   /-- The path ends at a call that leaves methods open. -/
   offers : Bool := false
+  /-- The path gives up without data after it has asked a library. The case that a library did not answer needs no
+  proof, see `Leaf.Answered`. -/
+  quits : Bool := false
   /-- The last call that left methods open. The tables at the end are read after it. -/
   epoch : Nat := 0
   /-- Tables of single words. -/
@@ -478,7 +481,8 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     (congrTheorems := ← getSimpCongrTheorems)
   let mut own ← ({} : Simprocs).add ``Spec.named_brief true
   own ← own.add ``Spec.piece_known true
-  for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks] do own ← own.add d false
+  for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks,``Spec.avoids_first,``Spec.spread_first] do
+    own ← own.add d false
   return (ctx,#[← Simp.getSimprocs,own])
 
 /-- Simplifies the goal. `none` when it is closed. -/
@@ -537,6 +541,38 @@ partial def scatter (g : MVarId) (h : FVarId) (name : Name := `h) : MetaM (Optio
   -- a fact that is already there
   for d in ← getLCtx do
     if d.fvarId != h && !d.isImplementationDetail && d.type == t then return some (← g.tryClear h)
+  return some g
+
+theorem other_number {x m n : Nat} (is : x = n) (no : Nat.beq m n = false) : ¬ x = m :=
+  fun h => Nat.ne_of_beq_eq_false no (h.symm.trans is)
+
+/-- Drops an alternative of a fact `a ∨ b` that another fact excludes. A call of a library failed, or nobody was
+there, or its answer is right, and the code has tested whether it failed and how long the answer is. -/
+partial def alternatives (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if d.isImplementationDetail then return out else return out.push (d.fvarId,← instantiateMVars d.type)
+  for (h,t) in facts do
+    let_expr Or a b := t | continue
+    -- the opposite is known, or the same term is another number
+    let excluded := fun (p : Expr) => do
+      if let some (no,_) := facts.find? fun (_,u) => u.not? == some p then return some (.fvar no)
+      let some (_,x,m) := p.eq? | return none
+      let some m' := m.nat? | return none
+      for (is,u) in facts do
+        let some (_,y,n) := u.eq? | continue
+        let (is,n) ← if x == y then pure (.fvar is,n) else if x == n then pure (← mkEqSymm (.fvar is),y) else continue
+        let some n' := n.nat? | continue
+        if m' ≠ n' then
+          return some (← mkAppOptM ``other_number #[none,some m,none,some is,some (← mkEqRefl (.const ``Bool.false []))])
+      return none
+    let proof ← match ← excluded a with
+      | some no => mkAppM ``Or.resolve_left #[.fvar h,no]
+      | none => match ← excluded b with
+        | some no => mkAppM ``Or.resolve_right #[.fvar h,no]
+        | none => continue
+    let (rest,g) ← Core.Tactic.haveFact g `h (← inferType proof) proof
+    let some g ← scatter (← g.tryClear h) rest | return none
+    return ← alternatives g
   return some g
 
 /-- Introduces a proof as a fact. -/
@@ -1519,6 +1555,24 @@ private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array E
   let (old,new) := out.partition (·.occurs f)
   return new ++ old
 
+/-- The number that a choice without unknowns asks for, if its condition holds up to it or from it on. The search is
+only a guess, and arithmetic has to prove the number. -/
+private def computed (P : Expr) (greatest : Bool) : MetaM (Option Expr) := do
+  if P.hasFVar || P.hasMVar then return none
+  let holds := fun (x : Nat) => return (← whnf (← mkDecide (P.beta #[mkNatLit x]))).isConstOf ``Bool.true
+  -- the condition changes at the end of the range
+  let start ← holds 0
+  unless start == greatest do return if start then some (mkNatLit 0) else none
+  let mut hi := 1
+  while (← holds hi) == start do
+    if 2^256 ≤ hi then return none
+    hi := 2*hi
+  let mut lo := hi/2
+  while lo + 1 < hi do
+    let mid := (lo+hi)/2
+    if (← holds mid) == start then lo := mid else hi := mid
+  return mkNatLit (if greatest then lo else hi)
+
 /-- Replaces a choice of the specification by the number that the code found. With `plain` it is a number
 that needs no search, such as the root of zero. -/
 private def choose (g : MVarId) (f : Expr) (plain := false) : TacticM MVarId := do
@@ -1526,7 +1580,8 @@ private def choose (g : MVarId) (f : Expr) (plain := false) : TacticM MVarId := 
   let greatest := kind.isConstOf ``Spec.Choice.greatest
   unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
   let mut first := none
-  let found ← if plain then pure (#[mkNatLit 0,mkNatLit 1] ++ Exec.sides P) else solutions g f greatest
+  let found ← if plain then pure (#[mkNatLit 0,mkNatLit 1] ++ Exec.sides P)
+    else pure ((← solutions g f greatest) ++ (← computed P greatest).toArray)
   for x in found do
     let saved ← saveState
     try
@@ -2239,6 +2294,7 @@ private def prepareWords (k : Known) (g : MVarId) (path : FVarId) (more : Array 
       let (newest,g) ← note g (.fvar path) `test
       let some g ← scatter (← g.tryClear path) newest `test | return none
       pure g
+  let some g ← alternatives g | return none
   return some (g,reads)
 
 /-- Splits what is known at the end of a path into facts about tables and
@@ -2615,6 +2671,14 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
   closed g fun g => do
   let #[_,σ,s,wf,valid,path,eqs,free,later] := xs | throwError "the condition has no path"
   let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
+  let (path,g) ← if k.offers then pure (path,g) else do
+    let (answered,g) ← g.intro `answered
+    if !k.quits then pure (path,← g.clear answered) else
+      let both ← g.withContext do
+        let quits := (← whnf (← answered.getType)).bindingDomain!
+        mkAppM ``And.intro #[.app (.fvar answered) (← mkExpectedTypeHint (← mkEqRefl (.const ``Bool.true [])) quits),.fvar path]
+      let (both,g) ← note g both `path
+      pure (both,← g.tryClear path)
   let more ← match k.guard with
     | none => pure #[]
     | some n => g.withContext do
@@ -2834,8 +2898,8 @@ private def owing (g : MVarId) : TacticM Unit := do
     let effort := (← readThe Core.Context).maxHeartbeats
     withTheReader Core.Context ({· with maxHeartbeats := 3*effort}) <| withCurrHeartbeats <| arith g
 
-/-- One arrival at the head of a loop. -/
-def arrival (k : Known) (g : MVarId) : TacticM Unit := do
+/-- One arrival at the head of a loop, or the bounds of the arguments at a call of a library. -/
+def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
   let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
@@ -2845,7 +2909,7 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
   let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return
   let some g ← entries k g (.fvar valid) | return
-  owing g
+  if bounds then arith g else owing g
 
 /-- What a function owes at a loop or a join, whatever its arguments are. -/
 def always (k : Known) (g : MVarId) : TacticM Unit := do
@@ -3116,7 +3180,7 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
       g := g'
     Verify.stage "reason" (arith g)
 where
-  reasons : List Name := [``Spec.Cause.Holds,``Spec.Expr.True,``Spec.Truth,``Spec.Lacks,``Spec.Track.blame,
+  reasons : List Name := [``Spec.Means,``Spec.Cause.Holds,``Spec.Expr.True,``Spec.Truth,``Spec.Lacks,``Spec.Track.blame,
     ``Spec.Track.bind,``Spec.Here.point,``Spec.Frame.eval,``Spec.Frame.evalAll,``Spec.Expr.eval,
     ``Spec.evalAll,``Spec.Op.apply,``Spec.Ctx.get]
 

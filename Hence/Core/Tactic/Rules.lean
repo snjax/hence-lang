@@ -459,8 +459,8 @@ theorem part_right {a b c : Nat} (h : a+b ≤ c) : b ≤ c := Nat.le_trans (Nat.
 theorem power_hi {x k b n r : Nat} (h : x^k ≤ b) (hi : b ≤ n) (e : Nat.blt n ((r+1)^k) = true) : x ≤ r :=
   Nat.le_of_not_lt fun g => Nat.lt_irrefl n <|
     Nat.lt_of_lt_of_le (Nat.blt_eq.mp e) (Nat.le_trans (Nat.pow_le_pow_left g k) (Nat.le_trans h hi))
-theorem square_hi {x b n r : Nat} (h : x*x ≤ b) (hi : b ≤ n) (e : Nat.blt n ((r+1)*(r+1)) = true) : x ≤ r :=
-  power_hi (k := 2) (by rw [Nat.pow_two]; exact h) hi (by rw [Nat.pow_two]; exact e)
+theorem chain_hi {x k b n r : Nat} (h : chain x k ≤ b) (hi : b ≤ n) (e : Nat.blt n ((r+1)^(k+1)) = true) : x ≤ r :=
+  power_hi (chain_power x k ▸ h) hi e
 theorem factor_left {a b c k n m : Nat} (h : a*b ≤ c) (lo : k ≤ b) (hi : c ≤ n)
     (pos : Nat.blt 0 k = true) (e : Nat.ble (n/k) m = true) : a ≤ m :=
   Nat.le_trans ((Nat.le_div_iff_mul_le (Nat.blt_eq.mp pos)).mpr

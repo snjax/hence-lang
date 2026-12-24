@@ -73,12 +73,19 @@ def Sym.reading (s : Sym) : Sym :=
 def Sym.pay (s : Sym) (cost : Nat) (t : Sym) : Sym :=
   {t with cost := s.cost+cost, need := max s.need (s.cost+cost)}
 
+/-- The price of a call with a guard, see `Move.aid`. -/
+def Sym.lend (s : Sym) (cost guard : Nat) (t : Sym) : Sym :=
+  {t with cost := s.cost+cost, need := max s.need (s.cost+guard)}
+
 /-- The last call leaves methods open. -/
 def Sym.opens (t : Sym) : Bool := match t.sent with | x :: _ => !x.during.isEmpty | [] => false
 
 /-- The path up to a call that leaves methods open. -/
 def Sym.offers (s : Sym) (cost : Nat) (t : Sym) : Leaf :=
   ⟨{s with sent := t.sent, cost := s.cost+cost, need := max s.need (s.cost+cost)},.fault,[],some .window⟩
+
+/-- The path up to the call of a library. -/
+def Sym.begs (s : Sym) (law : Law) (args : List W) : Leaf := ⟨s,.fault,[],some (.bounds s.pc law args)⟩
 
 /-- Some path that comes to `pc`. This is a search: nothing depends on what it finds, see `Sym.meeting`. -/
 def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option Sym
@@ -156,6 +163,12 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
       else .error s!"pc {s.pc}: scope of a call"
     | .make cost t =>
       if s.within s.vars ∧ t.within t.vars then walk c n false hs (s.pay cost t)
+      else .error s!"pc {s.pc}: scope of a call"
+    | .aid cost guard law args t =>
+      if s.within s.vars ∧ t.within t.vars ∧ args.all (W.within s.vars) then
+        match walk c n false hs (s.lend cost guard t) with
+        | .error e => .error e
+        | .ok ls => .ok (s.begs law args :: ls)
       else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
       if t.stack.length ≤ 1024 ∧ cost ≤ dearest then walk c n false hs (s.charge cost guard t).tidy
@@ -249,7 +262,7 @@ theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
       have top : t.within s.vars = true := by
         have all := ok.2
         simp only [Sym.within,Bool.and_eq_true] at all
-        exact List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1.1 t (by rw [st]; exact List.mem_cons_self)
+        exact List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1.1.2 t (by rw [st]; exact List.mem_cons_self)
       have var : (ρ.with s.vars (t.den ρ)).var s.vars = t.den ρ := ite_eq_left rfl
       refine ⟨ρ.with s.vars (t.den ρ),agree,wf.with (W.den_lt wf t),?_,Nat.succ_pos _,
         Nat.le_succ _,rfl,rfl,fun p h => ?_,fun k => (agree.kept (s := s) scope k :)⟩
@@ -295,7 +308,7 @@ theorem nameAt_step (i : Nat) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars
     have agree := ρ.with_agree pos (t.den ρ)
     have all := scope
     simp only [Sym.within,Bool.and_eq_true] at all
-    have inside : t.within s.vars = true := List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1.1 t (List.mem_of_getElem? st)
+    have inside : t.within s.vars = true := List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1.1.2 t (List.mem_of_getElem? st)
     have var : (ρ.with s.vars (t.den ρ)).var s.vars = t.den ρ := ite_eq_left rfl
     refine ⟨ρ.with s.vars (t.den ρ),agree,wf.with (W.den_lt wf t),?_,Nat.succ_pos _,
       Nat.le_succ _,rfl,rfl,fun p h => ?_,fun k => (agree.kept (s := s) scope k :)⟩
@@ -355,7 +368,7 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
     (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
     ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ (s.pay cost t).holds σ ∧ s.vars ≤ t.vars := by
   obtain ⟨o,_,_,_,_,_,run⟩ := symStep_call act
-  obtain ⟨p,_,after⟩ := Operands.placed run
+  obtain ⟨p,_,after,_⟩ := Operands.placed run
   have vars : s.vars ≤ t.vars := by rw [after]; exact Nat.le_add_right _ 2
   have path_ : t.path = .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path := by rw [after]; rfl
   have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 0 [] []) := Val.hears_agree pos
@@ -368,6 +381,36 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
     rw [W.den,W.den,show (ρ.hears s.vars ρ.base 0 0 [] []).var s.vars = 0 from ite_eq_left rfl]
     decide
   · exact agree.holds scope path f m
+
+/-- A library can always fail. Then nothing is known about its answer. -/
+theorem aid_some {cost guard : Nat} {law : Law} {args : List W} (act : symStep c s = .aid cost guard law args t)
+    (scope : s.within s.vars = true) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ (s.lend cost guard t).holds σ ∧ s.vars ≤ t.vars := by
+  obtain ⟨o,_,_,_,_,_,⟨h⟩⟩ := symStep_aid act
+  have vars : s.vars ≤ t.vars := (congrArg Sym.vars h.after).symm ▸ Nat.le_add_right s.vars 2
+  have path_ : t.path = .law h.aid.fact (h.aid.words s.vars args) :: .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path :=
+    congrArg Sym.path h.after
+  have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 0 [] []) := Val.hears_agree pos
+  have zero : (ρ.hears s.vars ρ.base 0 0 [] []).var s.vars = 0 := ite_eq_left rfl
+  refine ⟨_,agree,wf.hears pos (by decide) (by decide) (by decide) (by decide) (wf.store 0) (wf.tstore 0) (wf.rich 0),?_,vars⟩
+  intro f m
+  change f ∈ t.path at m
+  rw [path_] at m
+  rcases List.mem_cons.mp m with rfl | m
+  · exact .inl zero
+  rcases List.mem_cons.mp m with rfl | m
+  · change Bin.eval .lt (W.den _ (.var s.vars)) (W.den _ (.lit 2)) ≠ 0
+    rw [W.den,W.den,zero]
+    decide
+  · exact agree.holds scope path f m
+
+omit H in
+/-- The leaves after the call of a library, and the one for the call itself. -/
+theorem walk_begs {r : Except String (List Leaf)} {law : Law} {args : List W}
+    (run : (match r with | .error e => .error e | .ok ls => .ok (s.begs law args :: ls)) = Except.ok ls) :
+    ∃ ls', r = .ok ls' ∧ (∀ l ∈ ls', l ∈ ls) ∧ s.begs law args ∈ ls := by
+  split at run <;> cases run
+  next ls' => exact ⟨ls',rfl,fun _ m => List.mem_cons_of_mem _ m,List.mem_cons_self⟩
 
 omit H in
 theorem parting_made {hs : List Loop} {n : Nat} {h : Loop} (e : s.parting c n hs = some h) :
@@ -500,6 +543,14 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
         obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' (s := s.pay cost t) path' (Nat.lt_of_lt_of_le pos le)
         exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,le'.down (Nat.le_max_left _ _)⟩
       · contradiction
+    · next cost guard law args t act =>
+      split at run
+      · next ok =>
+        obtain ⟨ls',run,sub,_⟩ := walk_begs run
+        obtain ⟨σ,ag,wf',path',le⟩ := aid_some act ok.1 wf path pos
+        obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' (Nat.lt_of_lt_of_le pos le)
+        exact ⟨τ,ag.trans ag' le,wf'',l,sub l mem,ok,le'.down (Nat.le_max_left _ _)⟩
+      · contradiction
     · next cost guard t act =>
       split at run
       · obtain ⟨σ,ag,wf',path',pos',le,_,need,_⟩ := tidy_step (s := s.charge cost guard t) wf
@@ -615,6 +666,8 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
     · obtain ⟨_,_,_,open_,_⟩ := symStep_call act
       rw [closed] at open_; contradiction
     · obtain ⟨_,_,_,_,_,_,_,open_,_⟩ := symStep_make act
+      rw [closed] at open_; contradiction
+    · obtain ⟨_,_,_,open_,_⟩ := symStep_aid act
       rw [closed] at open_; contradiction
     · -- an ordinary instruction
       rename_i cost guard t

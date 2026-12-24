@@ -93,6 +93,29 @@ Use `hence explain` to see which profile the source selects. Some profiles requi
 * For a single-file pool with a `deploy` block, use [the pool engine](../scripts/hence.md#single-file-pool-projects). The [Stable example](no-arbitrage.md#run-the-proof) supports `prove --no-round-trip` with or without a package.
 * For the exchange, factory or linked three-asset pool, use the [multi-file commands](../scripts/hence.md#multi-file-protocols). Check the [scope of each certificate](verification.md#linked-contracts).
 
+## The Core engine
+
+The [beta](beta.md) has one engine for every contract, with a [language](core-language.md) of its own. The archive of alpha.3 does not contain this command. In a build from the development branch, select the engine by name:
+
+```sh
+src=examples/core/Lender.hence
+hence explain "$src" --engine core
+hence build "$src" .work/Lender --engine core
+hence verify "$src" .work/Lender --engine core
+hence prove examples/core/properties/ShareLedger.hence --engine core
+```
+
+| Command | What it prints |
+|---|---|
+| `explain` | Every method and what can make it revert, before anything is compiled |
+| `build` | The gas bound of each method, the reasons to revert that the proof has not excluded, and what you still have to check yourself |
+| `verify` | The same for a package that you received. Nothing in the package is trusted |
+| `prove` | The [properties](core-language.md#properties) in a file. Add `--package DIR` to state them for the bytecode |
+
+The first command compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version of Hence. `--json` prints one line for scripts. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for wrong options and 1 for any other error.
+
+Core has [options of its own](../design/CoreCLI.md#commands), and options of the other engines are errors. A package of one engine never verifies with another.
+
 ## Solver modes
 
 Both solvers ship in the npm package. Use `--smt z3` or `--smt cvc5` for optimization hints in Auto. To allow a solver to discharge proof obligations, explicitly opt in on both commands.

@@ -18,6 +18,7 @@ deriving instance Lean.ToExpr for Exec.Law
 deriving instance Lean.ToExpr for Exec.Rank
 deriving instance Lean.ToExpr for Exec.Site
 deriving instance Lean.ToExpr for Exec.Cut
+deriving instance Lean.ToExpr for Exec.Help
 deriving instance Lean.ToExpr for Exec.Owed
 deriving instance Lean.ToExpr for Exec.Fact
 deriving instance Lean.ToExpr for Exec.Src

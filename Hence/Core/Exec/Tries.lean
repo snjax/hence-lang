@@ -128,7 +128,7 @@ private def world (a : Attempt) (j : State) (others : List Nat) (code : Bytes) :
     warmSlot := fun _ _ => false}
 
 /-- The state after the call and all calls that were made during it. If it fails, how far the contract came: the gas of its
-own code, without that of the contracts that it called. An exception takes all gas and so says nothing. -/
+own code and of its libraries, without that of the partners that it called. An exception takes all gas and so says nothing. -/
 def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : State) (others : List Nat) : Except Nat (State × List Observation) :=
   letI := EVM.Hash.keccak
   let k := a.world j others ((a.others.map (·.code method)).getD [])
@@ -138,7 +138,8 @@ def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : 
       .ok ({o.pending with ledger := {o.pending.ledger with
         code := fun x => if x ≠ Sample.place && others.contains x.val then j.ledger.code x else o.pending.ledger.code x}},o.observed)
     else match o.exit with
-      | .reverted _ => .error (gas - o.gasLeft - ((o.observed.filter (·.frame.sender = Sample.place)).map fun c => c.frame.gas - c.gasLeft).sum)
+      | .reverted _ => .error (gas - o.gasLeft - ((o.observed.filter fun c =>
+          c.frame.sender = Sample.place && j.ledger.code c.frame.owner == []).map fun c => c.frame.gas - c.gasLeft).sum)
       | _ => .error 0
   | none => .error 0
 
@@ -167,7 +168,10 @@ end Attempt
 def Sample.origin (x : Sample) (P : Package) (init : Bytes) (need : Nat) (known : Bool) : Option Stop :=
   let order := x.order P init need
   match birth (H := EVM.Hash.keccak) order (P.initcode init order) with
-  | some (.created j) => some {creation := if known then none else some x, state := j, time := x.time}
+  | some (.created j) =>
+    -- the contract asks its libraries, and somebody has put them at their addresses
+    let code := fun a => match P.libraries.find? (·.place = a) with | some L => L.runtime | none => j.ledger.code a
+    some {creation := if known then none else some x, state := {j with ledger := {j.ledger with code}}, time := x.time}
   | _ => none
 
 /-- The contract of the example `x`, and some that other arguments create. -/
@@ -190,6 +194,8 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
   let mut found : Array (Option Shown) := methods.map fun _ => none
   let constants := pushed ⟨P.runtime.toArray⟩
   let clock := P.runtime.contains 0x42
+  -- a library is a part of the contract and not one of the others
+  let own := Sample.place.val :: P.libraries.map (·.place.val)
   let numbers := ([1,2,3,10,100,1000,10^6,10^12,10^18,10^24] ++ constants.flatMap fun n => [n,n+1,n-1]).eraseDups.toArray
   let users := [0xa11ce001,0xa11ce002]
   let known (x : Stop) : Stop × List Nat × List Nat :=
@@ -263,7 +269,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
         | .error used =>
           if found[i]!.isNone && (far[i]!.all (·.1 ≤ used)) then far := far.set! i (some (used,state,call))
           continue
-      let asked := (seen.map (·.frame.owner.val)).filter (· ≠ Sample.place.val) |>.eraseDups
+      let asked := (seen.map (·.frame.owner.val)).filter (!own.contains ·) |>.eraseDups
       let call := {call with others := if asked.isEmpty then none else call.others.map ({· with places := asked})}
       if found[i]!.isNone then
         found := found.set! i (some {creation, call, before})
