@@ -876,11 +876,15 @@ as `n = 0 ∨ 0 < d+1`, and what is behind the numbers can be a whole loop. -/
 private def direct (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   let own ← numbers (← instantiateMVars (← g.getType))
   if own.isEmpty then return none
+  -- Most facts are out with their first number, so not all numbers of all facts are collected.
+  let ctx ← getLCtx
+  let isOf (x : Expr) (type : Name) := x.isFVar && ((ctx.find? x.fvarId!).any (·.type.isConstOf type))
+  let number (e : Expr) := isOf e ``Nat || !e.hasLooseBVars && e.getAppNumArgs == 2 && isOf e.getAppFn ``Spec.State
   let mut far := #[]
-  for d in ← getLCtx do
+  for d in ctx do
     if d.isImplementationDetail || !(← isProp d.type) then continue
-    let xs ← numbers (← instantiateMVars d.type)
-    if xs.isEmpty || !xs.all own.contains then far := far.push d.fvarId
+    let t ← instantiateMVars d.type
+    if (t.find? fun e => number e && !own.contains e).isSome || (t.find? number).isNone then far := far.push d.fvarId
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
@@ -929,7 +933,8 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
   let rounds := match last with
-    | some (part,again,selection) => (part,again,[selection]) :: rounds
+    -- the facts about the goal's own numbers cost next to nothing
+    | some (part,again,selection) => (100,false,[5]) :: (part,again,[selection]) :: rounds
     | none => rounds
   -- attempts that ran out of their effort: the same facts with no more effort would do so again
   let mut spentOn : Array (Nat × Bool × Nat) := #[]
@@ -947,13 +952,13 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
         let some g' := free | continue
         small := (← nearby g' true).getD g'
       else if selection = 0 || selection = 2 then
-        let some g' ← nearby g (selection = 0) | ended := ended.push selection; continue
+        let some g' ← stage "nearby" <| nearby g (selection = 0) | ended := ended.push selection; continue
         small := g'
       else if selection = 5 then
-        let some g' ← direct g | ended := ended.push selection; continue
+        let some g' ← stage "direct" <| direct g | ended := ended.push selection; continue
         small := g'
       else if selection > 1 then
-        let (g',dropped) ← light g selection
+        let (g',dropped) ← stage "light" <| light g selection
         if dropped < 4 || dropped = before then saved.restore; continue
         before := dropped
         small := g'
@@ -2764,7 +2769,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   -- no use of the limits is left, and the arithmetic does not need them
   let g ← match free with | some h => g.tryClear h | none => pure g
   numbered g valid s fun g valid s => Core.Tactic.Seal.part g fun g => do
-    let some g ← stage "entries" <| entries k g (.fvar valid) | return
+    let some g ← entries k g (.fvar valid) | return
     Core.Tactic.Undecided.replace {}
     let plain ← saveState
     let some short ← stage "condense" <| condensed g | return
@@ -3050,7 +3055,7 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
   -- a bound without unknowns is decided
   let goal ← instantiateMVars (← g.getType)
   let_expr And law rank := goal | once g
-  let g ← if Core.Tactic.ofSolver law then boundsFirst (← ends g) law rank else pure g
+  let g ← if Core.Tactic.ofSolver law then stage "boundsFirst" <| do boundsFirst (← ends g) law rank else pure g
   let_expr And law rank := ← instantiateMVars (← g.getType) | once g
   if !rank.hasFVar then
     for g in ← g.applyConst ``And.intro do once g
@@ -3060,7 +3065,7 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
       unless ← withReducible g.assumptionCore do once g
     -- `opaque_` assigns the goal, so the second attempt needs the state before it
     let saved ← saveState
-    if let some short ← opaque_ g then
+    if let some short ← stage "opaque" <| opaque_ g then
       -- What the round needs is behind the goal now, so the facts there get all of this part.
       let run := do within (effort/4) short (behind := true); return true
       if ← tryCatchRuntimeEx run fun e => do
@@ -3077,10 +3082,10 @@ def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
   let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
-  let some (g,reads) ← prepare k g path eqs | return
+  let some (g,reads) ← stage "prepare" <| prepare k g path eqs | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
-  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
-  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
+  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome
+  let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return
   let some g ← entries k g (.fvar valid) | return
   if bounds then arith g else owing g
