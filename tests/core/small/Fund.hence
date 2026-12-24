@@ -1,0 +1,40 @@
+// VERIFIED
+// The first deposit asks two other contracts: a registry, which has to answer with this contract, and a coin,
+// which has to answer with a success. It also needs a deadline after the time and a least payment. `close`
+// succeeds only in a state after it, with another answer of the coin and small lower bounds.
+contract Fund {
+  interface Registry { view fundOf(coin: address): address }
+  interface Coin {
+    view balanceOf(owner: address): UInt
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Registrar using Registry
+  endpoint Money using Coin
+  state coin: Money
+  state registrar: Registrar
+  state shares: UInt
+  invariant shares <= 10^30
+
+  constructor(asset: address) {
+    require asset != zero
+    coin = asset
+    registrar = caller
+  }
+
+  external payable open(amount: UInt, deadline: UInt) {
+    require deadline > now && amount > 0 && shares == 0
+    require paid >= 10^9 && paid <= 10^30
+    let registered = call registrar.fundOf(coin)
+    require registered == self
+    shares = paid
+    require call coin.transferFrom(caller, self, amount)
+  }
+
+  external close(part: UInt, least: UInt, deadline: UInt) {
+    require deadline > now && part > 0 && least > 0
+    let reserve = call coin.balanceOf(self)
+    require reserve <= 10^30 && part <= shares
+    require reserve * part / shares >= least
+    shares -= part
+  }
+}

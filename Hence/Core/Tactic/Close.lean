@@ -2,6 +2,8 @@ import Hence.Core.Tactic.Inverse
 import Hence.Core.Tactic.Optima
 import Hence.Core.Tactic.Stages
 import Hence.Core.Tactic.Balance
+import Hence.Core.Tactic.Apart
+import Hence.Core.Tactic.Pin
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -44,10 +46,10 @@ partial def orderParts (a b pf : Expr) (depth : Nat) : M Unit := do
         order x (L R) (C ``power_hi #[x,k,b,L B,L R,pf,q,yes]) (depth-1)
   if let some (x,y) := bin? a ``HMul.hMul then
     let bound ← hi b
-    if x == y then
+    if let some (_,k) := chain? a then
       if let some (B,q) := bound then
-        let R := rootBound 2 B
-        order x (L R) (C ``square_hi #[x,b,L B,L R,pf,q,yes]) (depth-1)
+        let R := rootBound (k+1) B
+        order x (L R) (C ``chain_hi #[x,L k,b,L B,L R,pf,q,yes]) (depth-1)
     for (left,u,v) in [(true,x,y),(false,y,x)] do
       if (lit? u).isSome then continue
       let (k,p) ← lo v
@@ -129,6 +131,12 @@ def record (p pf : Expr) : M Unit := do
     if let some (a,b) := eq? q then
       if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
+  -- a bound or an excluded value can leave an unknown with one value
+  let sides := (rel? p ``LE.le) <|> (rel? p ``LT.lt) <|> (p.not?.bind eq?)
+  if let some (a,b) := sides then
+    let x := if (lit? b).isSome then a else b
+    if (lit? a).isSome != (lit? b).isSome && opaque? x && !(← get).defs.contains x then
+      if let some (n,pf) ← pin? order x then define x (L n) pf
 
 /-! ### Normal form -/
 
@@ -140,7 +148,7 @@ private partial def assume (p pf : Expr) : M Unit := do
     assume b (mkApp3 (mkConst ``And.right) a b pf)
   | _ =>
     restrict p
-    modify fun s => {s.afterAssumption p with facts := s.facts.push pf, hi := {}, lo := {}}
+    modify fun s => {s.afterAssumption p with facts := s.facts.push pf, hi := {}, lo := {}, normal := {}}
     record p pf
 
 /-- A term that can lose something under an assumption. -/
@@ -192,7 +200,9 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
   let base := Simp.mkDefaultMethodsCore #[← Simp.getSimprocs]
   let methods := {base with
     pre := fun e => do
-      if let some (v,pf) := (← ref.get).known[e]? then return .visit {expr := v, proof? := pf}
+      if let some (v,pf) := (← ref.get).known[e]? then
+        return if (← ref.get).normal.contains v then .done {expr := v, proof? := pf} else .visit {expr := v, proof? := pf}
+      if (← ref.get).normal.contains e then return .done {expr := e}
       if let some r ← highHalf e ref then return .visit r
       if let some r ← carry e ref then return .visit r
       base.pre e
@@ -205,6 +215,7 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
       | .visit r => if r.expr != e then return .visit r
       | .continue r => if let some r := r then if r.expr != e then return .continue r
       if let some r ← conditional ref e then return .visit r
+      ref.modify fun s => {s with normal := s.normal.insert e}
       return .continue }
   return (← Simp.main (← instantiateMVars e) ctx {} methods).1
 
@@ -311,6 +322,24 @@ def powerExit? (p pf : Expr) : M (Option Expr) := do
     | none => mkEqRefl (mkNatLit 0)
   return some (← mkAppM rule #[pf,← mkExpectedTypeHint zero (mkNatEq l (mkNatLit 0))])
 
+/-- `a ≤ b` from this fact about the low parts and a known one about the high parts, which is returned as well. -/
+def wholeNumbers? (p pf : Expr) : M (Option (Expr × Expr × Expr)) := do
+  let .app (.app (.const ``Or _) (.app (.const ``Not _) e)) low := p | return none
+  let some (x,y) := eq? e | return none
+  let some (r,s) := rel? low ``LE.le | return none
+  let some (a,m) := bin? r ``HMod.hMod | return none
+  let some (b,m') := bin? s ``HMod.hMod | return none
+  let some k := lit? m | return none
+  unless m == m' && 0 < k do return none
+  let up := mkNatDiv a m; let vp := mkNatDiv b m
+  let rule ← if x == up && y == vp then pure ``lex_join else if x == vp && y == up then pure ``lex_join' else return none
+  let high := mkNatLE up vp
+  for f in (← get).facts do
+    if (← inferType f) == high then
+      let pos := mkApp3 (mkConst ``lit_lt) (mkNatLit 0) m yes
+      return some (f,mkNatLE a b,mkAppN (mkConst rule) #[m,a,b,pos,f,pf])
+  return none
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -330,6 +359,12 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       return ← learn g (← inferType sizes) sizes
     let some p' ← unfoldDefinition? p | return some g
     return ← learn g p'.headBeta (← mkExpectedTypeHint pf p'.headBeta)
+  -- A variable that a term read as an unknown changes this term when it gets a value. The fact that
+  -- gives the value does not count.
+  let normal := (← get).normal
+  let fresh := match eq? p with
+    | some (a,b) => [a,b].filter fun (e : Expr) => e.isFVar && !normal.contains e
+    | none => []
   if norm then
     let r ← normalize p
     pf ← r.mkCast pf
@@ -347,12 +382,15 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       let some h := s.fields.back? | return some s.mvarId
       learn s.mvarId (← inferType h) h
   | .app (.app (.const ``Math.IsMax _) P) x =>
-    modify fun s => {s with optima := s.optima.push (true,P,x,pf)}
+    modify fun s => {s with normal := {}, optima := s.optima.push (true,P,x,pf)}
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | .app (.app (.const ``Math.IsMin _) P) x =>
-    modify fun s => {s with optima := s.optima.push (false,P,x,pf)}
+    modify fun s => {s with normal := {}, optima := s.optima.push (false,P,x,pf)}
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | _ =>
+    if let some (f,whole,h) ← wholeNumbers? p pf then
+      modify fun s => {s with facts := s.facts.filter (· != f)}
+      return ← learn g whole h
     let (h,g) ← haveFact g `h p pf
     g.withContext do
       let mut seen := true
@@ -363,7 +401,8 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
           for f in s.facts do
             unless seen do seen := (← inferType f).containsFVar v
           unless seen do
-            set {s with eqs := s.eqs.push (.fvar v,t,.fvar h), defs := s.defs.insert (.fvar v) (t,.fvar h)}
+            let normal := if fresh.contains (.fvar v) then (s.normal.erase p).erase (.fvar v) else {}
+            set {s with normal, eqs := s.eqs.push (.fvar v,t,.fvar h), defs := s.defs.insert (.fvar v) (t,.fvar h)}
             return some g
         for f in (← get).facts do
           unless seen do seen := (← inferType f).containsFVar v
@@ -473,6 +512,7 @@ def renew (used : Expr → Bool) : M Unit := do
 /-- Normalizes facts again while the table still removes wraps. -/
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
   rebuild
+  renewed
   if fuel = 0 then return some g
   let some g ← express g | return none
   g.withContext do
@@ -657,6 +697,7 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
   | .app (.app (.const ``Math.IsMin _) P) x => optimum g false P x splits
   | _ =>
     if let some (max,P) := Optima.exists? t then
+      if ← quickly (Optima.apart g t P fun g => quickly (return (← solve g splits).isNone)) then return none
       if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none
     close g t splits
 
@@ -699,7 +740,7 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
       -- its condition can depend on the same cases as the goal
       if ← Verify.stage "optimum: a bound that fits" <| quickly (return (← solve q.mvarId! (Nat.max 1 splits)).isNone) then
         let m ← mkAppM ``Math.Top.max #[h,← instantiateMVars q]
-        if max then modify fun s => {s with optima := s.optima.push (true,Q,y,m)}
+        if max then modify fun s => {s with normal := {}, optima := s.optima.push (true,Q,y,m)}
         else
           let ok ← quickly do
             let some gs ← applyTo g ``Math.Newton.least_of m | return false
@@ -766,6 +807,14 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     -- The normal form of the goal could undo this, and then it would never end.
     return ← close g'.mvarId! t' splits
   if let some r ← expanded t then g.assign r; return none
+  -- `x % m = x` says no more and no less than `x < m`, and a bound has the whole search
+  if let some (a,b) := eq? t then
+    for (a,b,rule) in [(a,b,``whole_rest),(b,a,``whole_rest')] do
+      let some (x,m) := bin? a ``HMod.hMod | continue
+      let some same ← expanded (mkNatEq x b) | continue
+      let small ← mkFreshExprSyntheticOpaqueMVar (mkNatLT x m)
+      g.assign (mkAppN (mkConst rule) #[x,m,b,same,small])
+      return ← solve small.mvarId! splits
   if let some r ← byFactor t then g.assign r; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
@@ -774,6 +823,8 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
         if let (some ea,some eb) := (← Mono.equal? a (mkNatMul k x),← Mono.equal? b (mkNatMul k y)) then
           g.assign (mkAppN (mkConst ``common_factor) #[a,b,k,x,y,ea,eb,h]); return none
     if let some p ← shares? a b then g.assign p; return none
+    if let some p ← termwise? a b then g.assign p; return none
+    if let some p ← termwiseBy? a b then g.assign p; return none
   if ← quickly (contradictionOf g 0) then return none
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
@@ -826,7 +877,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if ← quickly (Optima.compare g t fun g => quickly (return (← solve g 0).isNone)) then return none
   for (a,b,p) in ← Optima.passed normalize do
     if (← quickLe a b).isNone then
-      modify fun s => {s with facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
+      modify fun s => {s with normal := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
       order a b p
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do

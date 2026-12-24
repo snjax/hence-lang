@@ -187,7 +187,7 @@ def accept (f : Found) : M Bool := do
   trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
   if ok then
     let pf ← instantiateMVars f.proof
-    modify fun s => {s with known := s.known.insert f.term (f.value,pf)}
+    modify fun s => {s with normal := {}, known := s.known.insert f.term (f.value,pf)}
   return ok
 
 /-- Whether two unknown numbers are multiplied. A choice between two values, which the code writes as a

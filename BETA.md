@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Six of eleven Core milestones pass in development, `limits`, `token`, `external`, `upgrade`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. [Pot](examples/core/Pot.hence) verifies too, but its report still lists reasons to revert that cannot occur. The exchange of [three coins](examples/core/Exchange.hence) verified on an earlier state of the engine. The current one gives up at one of its loops. The LP token of 3pool, [CurveLP](examples/core/CurveLP.hence), verifies. Its milestone needs the pool as well. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** Seven of eleven Core milestones pass in development, `limits`, `token`, `external`, `libraries`, `upgrade`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. The exchange of [three coins](examples/core/Exchange.hence) verifies too, but its report still lists reasons to revert that cannot occur. The LP token of 3pool, [CurveLP](examples/core/CurveLP.hence), verifies. Its milestone needs the pool as well. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 
@@ -35,7 +35,7 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `three-pool` | [ThreePool.hence](examples/core/ThreePool.hence) and its LP token [CurveLP.hence](examples/core/CurveLP.hence) | All methods, entirely in `.hence` | Pending |
 | `uniswap-v1` | Uniswap V1 [exchange](examples/core/uniswap/Exchange.hence) and [factory](examples/core/uniswap/Factory.hence) | All methods, entirely in `.hence` | Pending |
 | `external` | One [shop](examples/core/external/Shop.hence), three kinds of callee: known [by its ABI](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) and [verified](examples/core/external/BoundShop.hence) | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Passes |
-| `libraries` | [Pot.hence](examples/core/Pot.hence), one source with two placements | Shared mathematics inline and in a separate contract, under the same theorem | Pending |
+| `libraries` | [Pot.hence](examples/core/Pot.hence), one source with two placements | Shared mathematics inline and in a separate contract, under the same theorem | Passes |
 | `upgrade` | [Savings.hence](examples/core/upgrade/Savings.hence), its [second version](examples/core/upgrade/SavingsV2.hence) and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Passes |
 | `reentrancy` | [Lender.hence](examples/core/Lender.hence), a flash loan that can only be repaid while it is open, and [NestedOffer.hence](tests/core/small/NestedOffer.hence), where an entry allowed during a call makes a call itself | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Passes |
 | `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once from the source and hold for the bytecode of every package | Passes |
@@ -87,7 +87,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
 | `stable-baseline`, `stable-view`, `stable-fees`, `stable-curve` | Proof, replay and execution of eight Stable variants, two per job |
 | `gas` | Fresh gas measurements against solc, Solar and Lithe |
-| `archive` | The npm archive and an offline installation. From there, Core [builds and verifies](npm/core.sh) a contract with the Python and the solvers of the archive |
+| `archive` | The npm archive and an offline installation. From there, Core [builds, verifies and proves](npm/core.sh) through the `hence` command alone |
 | `protocols`, `holdouts`, `holdouts-third`, `properties` | The same archive, installed outside the checkout |
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
@@ -107,7 +107,7 @@ The legacy profiles stay in the gates as regressions until Core replaces them. T
 ## Before publishing
 
 1. The Core milestones and the unseen projects pass on the candidate.
-2. The [`hence` command](design/CoreCLI.md) builds and verifies with Core. So far only `scripts/core.py` does.
+2. It is decided whether `hence build` without `--engine` [chooses Core](design/CoreCLI.md#routing-without---engine). The command already builds, verifies, explains and proves with `--engine core`.
 3. `summary` accepts all reports, and its output is published with the archive.
 4. The documentation describes the candidate. Its "pending" notes match what the candidate passes.
 5. Gas losses against other compilers are published next to the gains.

@@ -4,7 +4,7 @@ import Hence.Core.Spec.Import
 /- Usage: lake env lean --run scripts/core_spec.lean [--check | --reverts | --readings | --source | --properties | --version] [--json] FILE.hence ...
    Prints the parsed specification as JSON. With --check only reports whether the
    files are valid, with --reverts lists every revert condition of every method,
-   with --readings the conditions that are read with more parentheses than written.
+   with --readings the conditions that are read with more parentheses than written, and values such as a / b * c.
    --json changes the output of these three to one JSON value for each source.
    --source prints the file together with everything it imports as one source.
    --properties reads files of properties and prints for each one JSON value with

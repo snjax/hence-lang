@@ -110,20 +110,23 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   if p.loose || p.atoms.size ≥ Refute.frame || p.order.size < p.atoms.size then return
   let known ← Undecided.known
   -- after a long search without result only the values that it has found are of use
-  let models ← if known.barren then pure (p.recall known.samples) else Refute.samples p
-  modify ({· with problem := some p, models})
+  let (q,models) ← if known.barren then pure (p,p.recall known.samples) else Refute.samples p
+  modify ({· with problem := some q, models})
   unless models.isEmpty do return
-  let bare := p.without (· < facts.size)
-  let old := bare.recall known.samples
-  let starts := if known.barren then old else old.extract 0 2 ++ bare.models 3 60
-  let mut best : Option (Refute.Env × Array (Nat × Refute.Code Bool)) := none
-  for ρ in starts do
-    let new := p.climb ρ (if known.barren then 0 else 40)
-    if best.all (new.2.size < ·.2.size) then best := some new
-    if new.2.isEmpty then break
-  let some (ρ,bad) := best | return
+  let mut best : Option (Refute.Problem × Refute.Env × Array (Nat × Refute.Code Bool)) := none
+  -- the results of solvers are the solutions, and if that leaves facts open, numbers above them
+  for p in #[p] ++ (if p.bounded.isEmpty then #[] else #[p.released]) do
+    let bare := p.without (· < facts.size)
+    let old := bare.recall known.samples
+    for ρ in if known.barren then old else old.extract 0 2 ++ bare.models 3 60 do
+      let new := p.climb ρ (if known.barren then 0 else 40)
+      if best.all (new.2.size < ·.2.2.size) then best := some (p,new)
+      if new.2.isEmpty then break
+    if best.any (·.2.2.isEmpty) then break
+  let some (p,ρ,bad) := best | return
   let left := bad.map (·.1)
   let q := p.without left.contains
+  let old := (p.without (· < facts.size)).recall known.samples
   let models := if known.barren then old.filterMap (Refute.valid q) else (q.raised #[ρ]).filterMap (Refute.valid q)
   if Verify.hence.core.steps.get (← getOptions) then
     Verify.say m!"    {models.size} choices of values for all facts but {left.size}"

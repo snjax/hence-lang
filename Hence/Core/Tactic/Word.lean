@@ -238,6 +238,8 @@ theorem lo_cases (p : Prop) [Decidable p] (h : p → C ≤ a) (g : ¬p → C ≤
   split
   · exact h ‹_›
   · exact g ‹_›
+/-- What goes from `a` towards `b` by at most the way does not go beyond `b`. -/
+theorem lo_back (h : x ≤ a-b) (p : C ≤ a) (q : C ≤ b) : C ≤ a-x := by omega
 theorem lo_weaken (h : A ≤ a) (e : Nat.ble C A = true) : C ≤ a :=
   Nat.le_trans (Nat.le_of_ble_eq_true e) h
 
@@ -269,12 +271,6 @@ theorem mul_div_le_right (h : a ≤ c) : a*b/c ≤ b := by
   · exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right b h)
 theorem mul_div_le_left (h : b ≤ c) : a*b/c ≤ a := by
   rw [Nat.mul_comm]; exact mul_div_le_right b a c h
-/-- A share of the way from `a` down to `c`. -/
-theorem rest_of_way {a c v w : Nat} (le : c ≤ a) (part : v ≤ w) : c ≤ a-(a-c)*v/w := by
-  have := mul_div_le_left (a-c) v w part
-  omega
-theorem rest_of_way' {a c v w : Nat} (le : c ≤ a) (part : v ≤ w) : c ≤ a-v*(a-c)/w := by
-  rw [Nat.mul_comm v]; exact rest_of_way le part
 /-! A dividend of several terms, each at most some times the divisor: a share that rounds up is
 `(x*y+(z-1))/z` or `(x*y-1)/z+1`, and with `y ≤ z` it is no more than `x`. -/
 
@@ -303,8 +299,15 @@ theorem share_less {a c z A C : Nat} (h : a ≤ A*z) (pos : 1 ≤ c) (e : Nat.be
 /-- Roots compare like the powers. -/
 theorem root_lt {X : Nat} (k : Nat) (h : a^k ≤ X) (g : X < b^k) : a < b :=
   Nat.lt_of_not_le fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le g (Nat.le_trans (Nat.pow_le_pow_left le k) h))
-theorem root_lt_square {X : Nat} (h : a*a ≤ X) (g : X < b*b) : a < b :=
-  Nat.lt_of_not_le fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le g (Nat.le_trans (Nat.mul_le_mul le le) h))
+/-- `x*(x*..)` with `k` further factors. Polynomials in normal form have powers of this shape. -/
+def chain (x : Nat) : Nat → Nat
+  | 0 => x
+  | k+1 => x * chain x k
+theorem chain_power (x : Nat) : ∀ k, chain x k = x^(k+1)
+  | 0 => (Nat.pow_one x).symm
+  | k+1 => by rw [chain,chain_power x k,Nat.pow_succ x (k+1),Nat.mul_comm]
+theorem root_lt_chain {a b X : Nat} (k : Nat) (h : chain a k ≤ X) (g : X < chain b k) : a < b :=
+  root_lt a b (k+1) (chain_power a k ▸ h) (chain_power b k ▸ g)
 theorem common_factor {g x y : Nat} (ea : a = g*x) (eb : b = g*y) (h : x ≤ y) : a ≤ b := by
   rw [ea,eb]; exact Nat.mul_le_mul_left g h
 /-- What is left after a rounded share is at least the exact rest. -/

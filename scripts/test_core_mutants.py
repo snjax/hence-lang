@@ -4,10 +4,12 @@
     python3 -B scripts/test_core_mutants.py
 """
 from contextlib import redirect_stdout
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +20,13 @@ import core_mutants
 from backend.core.evm import OPS, disassemble
 
 SOURCE = ROOT / "examples/auto/Allocation.hence"
+CALLEES = ROOT / "tests/core/callees"
+# Cancun instructions outside of the model by the number of their arguments, and instructions of the source in whose
+# place they stand. ORIGIN, GASPRICE, COINBASE, NUMBER, PREVRANDAO, GASLIMIT, CHAINID, BASEFEE, BLOBBASEFEE. EXTCODEHASH,
+# BLOCKHASH, BLOBHASH. SDIV, SMOD, EXP, SIGNEXTEND, SAR. ADDMOD. MSTORE8, SELFDESTRUCT. EXTCODECOPY, CREATE2, CALLCODE.
+REFUSED = {0: (0x32, 0x3a, 0x41, 0x43, 0x44, 0x45, 0x46, 0x48, 0x4a), 1: (0x3f, 0x40, 0x49), 2: (0x05, 0x07, 0x0a, 0x0b, 0x1d), 3: (0x08,),
+           "end": (0x53, 0xff, 0x3c, 0xf5, 0xf2)}
+PLACES = {0: ("caller", "callvalue", "calldatasize"), 1: ("calldataload", "iszero"), 2: ("shr", "lt", "or"), 3: ("dup3",), "end": ("sstore", "mstore")}
 
 
 def every(old, new):
@@ -26,10 +35,10 @@ def every(old, new):
 
 
 class Mutants(unittest.TestCase):
-    def run_with(self, changes, *options):
+    def run_with(self, changes, *options, source=SOURCE):
         out = io.StringIO()
         with patch.object(core_mutants, "changes", changes), redirect_stdout(out), \
-                patch.object(sys, "argv", ["core_mutants", str(SOURCE), "--calls", "2000", *options]):
+                patch.object(sys, "argv", ["core_mutants", str(source), "--calls", "2000", *options]):
             code = core_mutants.main()
         rows = out.getvalue().splitlines()
         return code, json.loads(rows[0]), json.loads(rows[-1])
@@ -55,6 +64,30 @@ class Mutants(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertGreaterEqual(last.get("HOLE", 0), 1)
 
+    def test_one_method(self):
+        method = "allocate(uint256,uint256)"
+        code, _, last = self.run_with(every("or", "add"), "--only", method)
+        self.assertEqual(code, 0)
+        self.assertGreaterEqual(last.get("equal", 0), 1)
+        # Code with calls is followed in another way than code without.
+        code, _, last = self.run_with(every("iszero", "not"), "--callee", str(CALLEES / "Rates.hence"), "--only", "pledge(address,uint256)",
+                                      source=CALLEES / "Desk.hence")
+        self.assertEqual((code, last.get("rejected")), (0, last["mutants"]))
+        self.assertGreaterEqual(last["mutants"], 1)
+        # Here nothing is wrong with the paths that are checked, whatever the change is.
+        with patch.object(core, "check", side_effect=RuntimeError("the certificate failed for no stated reason\n3 open conditions")):
+            code, _, last = self.run_with(every("sstore", "tstore"), "--only", method)
+        self.assertEqual(code, 1)
+        self.assertGreaterEqual(last.get("HOLE", 0), 1)
+        # Any other failure is none of the method.
+        with patch.object(core, "check", side_effect=RuntimeError("the certificate failed for no stated reason\nunknown")), \
+                self.assertRaises(RuntimeError):
+            self.run_with(every("sstore", "tstore"), "--only", method)
+
+    def test_a_check_without_an_end(self):
+        code, _, last = self.run_with(every("or", "add"), "--seconds", "1")
+        self.assertEqual((code, last["no answer"]), (0, last["mutants"]))
+
     def test_a_record_that_changes_is_noticed(self):
         made = core_mutants.Calls.__init__
 
@@ -65,6 +98,30 @@ class Mutants(unittest.TestCase):
 
         with patch.object(core_mutants.Calls, "__init__", spoiled), self.assertRaisesRegex(SystemExit, "its own history"):
             self.run_with(every("or", "add"))
+
+    def test_instructions_that_the_model_refuses(self):
+        """docs/trust.md lists them. Where the code can come to one, the package is rejected. In a constant such a byte is only data."""
+        with TemporaryDirectory(prefix="hence-refused-") as tmp:
+            package = Path(tmp) / "package"
+            core.build(SOURCE, package, core.BLOCK)
+            whole = core.member(SOURCE, package)
+
+        def judge(runtime):
+            creation = whole.creation[:whole.hints["creation"]["runtimeOffset"]] + runtime
+            try:
+                core.check(replace(whole, creation=creation, runtime=runtime), [], core.BLOCK, True)
+            except core.Rejected as exc:
+                return exc.reason
+            return "verified"
+        old = whole.runtime
+        constants = b"".join(old[pc + 1:pc + 1 + int(name[4:])] for pc, name, _ in disassemble(old) if name.startswith("push"))
+        self.assertTrue(set(constants) & {code for codes in REFUSED.values() for code in codes}, "this source does not show it")
+        for count, codes in REFUSED.items():
+            # The first instruction with as many arguments and one result, or none for MSTORE8, CALLCODE and SELFDESTRUCT.
+            pc = next(pc for pc, name, _ in disassemble(old) if name in PLACES[count])
+            for code in codes:
+                with self.subTest(code=hex(code)):
+                    self.assertEqual(judge(old[:pc] + bytes([code]) + old[pc + 1:]), "unsupported")
 
 
 if __name__ == "__main__":
