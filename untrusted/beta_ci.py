@@ -20,7 +20,7 @@ CORE = {f"core-{row['id']}": row["ready"]
         for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
 # Every push runs these and the ready Core milestones. A release candidate runs all suites.
-PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "core-corpus", "spec-properties",
+PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "core-examples", "core-corpus", "spec-properties",
         "spec-upgrades", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
@@ -76,7 +76,6 @@ SUITES = {
         (*PY, "scripts/test_core_keys.py"),
         (*PY, "scripts/test_core_short.py"),
         (*PY, "scripts/test_core_callees.py"),
-        (*PY, "scripts/test_core_examples.py"),
         (*PY, "scripts/test_core_shown.py"),
         (*PY, "scripts/test_core_placement.py"),
         (*PY, "tests/core/machine/test_model.py"),
@@ -91,6 +90,8 @@ SUITES = {
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
     ],
+    # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
+    "core-examples": [ENGINE, ANVIL, (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
     # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
     "core-corpus": [
         ENGINE,
