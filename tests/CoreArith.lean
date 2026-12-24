@@ -833,6 +833,16 @@ example (x y d a1 a2 a3 a4 a5 lo1 hi1 b1 b2 b3 b4 b5 lo2 hi2 c1 c2 c3 c4 c5 z : 
     (guess : ¬c5*c5 ≤ x)
     (_ : Math.Top (fun n => n*n ≤ y) z) : True := by leaves_out guess; trivial
 
+-- The code compares the result of the last solver with a number from before it. This is no test of a guess for this
+-- solver, since it names the result: here it says that nothing is paid. The same test of a guess is left out.
+example (x y d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7) (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (guess : ¬b5*b5 ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) z)
+    (nothing : ¬(z ≤ (z+1)%modulus ∧ (z+1)%modulus < b5)) : True := by leaves_out guess; trivial
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in
@@ -907,6 +917,30 @@ example (s : Nat) (_ : 5184000 < s + 86400) : 5097600 < s := by core_arith
 /-- error: core_arith: the condition is false for t = -/
 #guard_msgs (error, substring := true) in
 example (t : Nat) (_ : t < 2^256) : t + 5184000 < 2^256 := by core_arith
+
+/-! A new condition joins groups of unknowns. The groups are those that a problem finds again from all its conditions. -/
+open Lean in
+#eval show MetaM Unit from do
+  let mut seed : Nat := 1
+  let mut joined : Nat := 0
+  for n in [1:12] do
+    for _ in [0:20] do
+      -- places and unknowns have different numbers, and unknown `n` has no place
+      let mut p : Refute.Problem := {
+        atoms := Array.replicate (n+1) (mkConst ``True), sources := Array.replicate (n+1) .free
+        order := (Array.range n).reverse, tests := Array.replicate n #[], slopes := #[], limits := #[]
+        goal := {run := fun _ => true}, pools := #[], sampled := false, loose := false}
+      p := {p with slopes := Array.replicate n #[]}.regroup
+      for _ in [0:6] do
+        let mut uses := #[]
+        for _ in [0:3] do
+          seed := (seed*48271) % 2147483647
+          uses := uses.push (seed % (n+1))
+        let old := p.groups.size
+        p := p.add {uses, run := fun _ => true}
+        if p.groups.size < old then joined := joined+1
+        unless p.groups == p.regroup.groups do throwError "{p.groups} instead of {p.regroup.groups}"
+  if joined < 100 then throwError "only {joined} conditions joined groups"
 
 /-! ### Problems that `omega` does not finish -/
 

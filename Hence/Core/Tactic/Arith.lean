@@ -578,10 +578,13 @@ private partial def decision (p d : Expr) : Expr :=
     | _ => d
   | _, _ => d
 
-private def decisions (e : Expr) : MetaM Expr := Core.transform e (post := fun e => return .done <| match e with
-  | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
-  | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
-  | e => e)
+private def decisions (e : Expr) : MetaM Expr := do
+  -- Most facts have no decision, and a walk that rebuilds them costs more than the question they are part of.
+  unless (e.find? fun e => e.isConstOf ``EVM.flag || e.isConstOf ``ite).isSome do return e
+  Core.transform e (post := fun e => return .done <| match e with
+    | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
+    | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
+    | e => e)
 
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or

@@ -732,7 +732,14 @@ private def plain (fact : Expr) : MetaM Bool := do
 /-- Linear arithmetic without cases, first on the plain facts. This only tests
 whether a branch is worth following, so it must stay quick. -/
 private def omega (g : MVarId) : MetaM Bool := do
-  let all ← g.withContext <| (← facts g).mapM fun h => do
+  let all ← g.withContext <| facts g
+  -- Most branches are alive, and `omega` needs a hundred times the work of a solver to find nothing.
+  let numbers ← g.withContext <| all.filterM fun h => return Core.Tactic.numeric (← instantiateMVars (← inferType h))
+  match ← g.withContext <| Core.Tactic.z3? numbers (mkConst ``False) with
+  | (.proved,some pf) => g.assign pf; return true
+  | (.refuted,_) => return false
+  | _ => pure ()
+  let all ← g.withContext <| all.mapM fun h => do
     -- `x ≠ 0` would be two cases
     let some p := (← instantiateMVars (← inferType h)).not? | return h
     let some (ty,a,b) := p.eq? | return h
