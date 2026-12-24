@@ -1156,6 +1156,40 @@ example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below
 example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 1 0 1 := by core_arith
 end
 
+-- Balances less a fee can be zero for all that is said about them, only the later test of the product
+-- excludes it. `D` can be one more than the number that bounds `d`.
+section
+variable (a b t e i j k x y z d s h A D u v w r p q m c f : Nat)
+  (_ : 1 ≤ a) (_ : a < 10^6) (_ : 1 ≤ b) (_ : b < 10^6) (_ : x ≤ 10^15) (_ : y ≤ 10^15) (_ : z ≤ 10^15) (_ : f < 10^4)
+  (_ : d ≤ 2^56) (_ : h < s) (_ : s < modulus)
+  (_ : D = if (1+d)*(s-h) ≤ 0 then 0 else ((1+d)*(s-h)-1)/s+1)
+  (_ : A = if t < e then if a < b then a + (b-a)*(t/2)/(t+1) else a - (a-b)*(t/2)/(t+1) else b)
+  (_ : u = if i = 0 then x - (if y < x then x-y else y-x)*f/10^10 else z - (if y < z then z-y else y-z)*f/10^10)
+  (_ : v = if i = 0 then y - (if z < y then y-z else z-y)*f/10^10 else if i = 1 then y - (if z < y then y-z else z-y)*f/10^10 else x - (if y < x then x-y else y-x)*f/10^10)
+  (_ : w = u*v % modulus) (_ : w < modulus) (_ : r = A*w % modulus) (_ : r < modulus)
+  (_ : p = 27*((3*A % modulus*((u+v) % modulus) % modulus + D) % modulus) % modulus*w % modulus) (_ : p < modulus)
+  (_ : q = 81*r % modulus) (_ : q < modulus) (_ : m = q*D % modulus) (_ : m < modulus)
+  (_ : c = D*D % modulus*(D*D % modulus) % modulus) (_ : c < modulus)
+include a b t e i j k x y z d s h A D u v w r p q m c f
+set_option maxHeartbeats 20000 in
+example (_ : ¬q = 0) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 225 0 225 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 225 0 225 := by core_arith
+end
+
+/-! ### A word added to a quotient under a remainder
+
+The search was never the problem: the kernel did not see that `q+0` is `q` for a quotient `q` whose dividend
+has a multiple of `2^256`, and unfolded the division instead. -/
+
+set_option maxHeartbeats 20000 in
+example (x y z f : Nat) :
+    ((y+z*modulus-x)*f/modulus + modulus) % modulus = (y+z*modulus-x)*f/modulus % modulus := by core_arith
+set_option maxHeartbeats 20000 in
+example (x y z f : Nat) :
+    (modulus + (y+z*modulus-x)*f/modulus) % modulus = (y+z*modulus-x)*f/modulus % modulus := by core_arith
+
 /-! ### Sample values for the facts of a goal -/
 
 open Lean Meta Elab Tactic Hence.Core.Tactic in
@@ -1340,6 +1374,53 @@ example (d k : Nat) : (modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modu
 #guard_msgs (error, substring := true) in
 example (a b x y k : Nat) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
     k*(modulus + x - y - flag (a%modulus < b%modulus))%modulus = k*((a-b)/modulus)%modulus := by core_arith
+
+/-! ### A false condition of a loop is reported and not searched for -/
+
+-- The size of the interval that a bisection leaves can be evaluated.
+/-- error: core_arith: the condition is false for a = 2, b = 0 -/
+#guard_msgs (error, substring := true) in
+example (a b : Nat) (_ : b < a) (_ : ¬a-b = 1) : Math.clog (a-(a+b)/2) < Math.clog (a-b)-1 := by core_arith
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- Some numbers satisfy the facts and not the goal, and every fact was evaluated exactly. -/
+elab "refuted_early" : tactic => withMainContext do
+  if (← refuted? (← getMainGoal)).isNone then throwError "not refuted"
+  admitGoal (← getMainGoal)
+
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : x*x ≤ m+x := by refuted_early
+-- true, so there is nothing to find
+/-- error: not refuted -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : m < (x+1)*(x+1) := by refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (a b : Nat) (_ : b < a) (_ : ¬a-b = 1) : Math.clog (a-(a+b)/2) < Math.clog (a-b) := by refuted_early
+-- The rank of Newton's method: the greatest solution, and the number of rounds.
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).root x*({p := [0,0,1], c := a} : Convex).root x < a := by
+  refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).root x*({p := [0,0,1], c := a} : Convex).root x ≤ a := by
+  refuted_early
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (x : Nat) : steps (shrink 2 2 (2^64) 1) x ≤ 5 := by refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (x : Nat) : steps (shrink 2 2 (2^64) 1) x ≤ x := by refuted_early
+-- True, but 0 is not a solution here, so halving would find a wrong number for `x = 5`. It says nothing instead.
+/-- error: not refuted -/
+#guard_msgs in
+example (x : Nat) (_ : 5 ≤ x) (_ : x < 9) : ({p := [5], m := 1, c := 0} : Convex).root x = x := by refuted_early
+-- `IsMax` is tested on some numbers only. Such an example is a hint and does not end the search.
+/-- error: not refuted -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.IsMax (fun z => z*z ≤ m) x) : x ≤ 2 := by refuted_early
 
 /-! ### A share of a pool, taken out
 

@@ -1,0 +1,8 @@
+// A share of a sum that can need more than one word, less what was taken.
+contract ShareLessTaken {
+  state taken: uint256
+  external view due(a: UInt, b: UInt, w: UInt) {
+    require w <= 10000
+    return (a + b) * w / 10000 - taken
+  }
+}

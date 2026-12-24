@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. In development six of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, a share ledger with properties that are proved from its source, shops that ask other contracts for a price, a contract that is upgraded to a second version, and a flash loan that is repaid while the call to the borrower still runs. Each run also rejected every faulty package, at least 19 for each contract. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. In development eight of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, one exchange of 3pool with its curve, a share ledger with properties that are proved from its source, shops that ask other contracts for a price, mathematics in a library, a contract that is upgraded to a second version, and a flash loan that is repaid while the call to the borrower still runs. Each run also rejected every faulty package, at least 19 for each contract. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What you can do now
 
@@ -13,7 +13,7 @@ The beta is not released. In development six of the eleven milestones of its [en
 
 ## How general the engine is
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 23 December 2026 gave:
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 24 December 2026, at 7c5e8acd and d465e639, gave:
 
 | Specifications | Proved | Not proved |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ The [Core language](core-language.md) page describes the source format of the be
 | Can a method succeed? | `--cover` or `--qualify` on request | Every report shows a creation that succeeds and a successful call of each method, or `null` if the search found none |
 | Iterative formulas | `solver`, `prepared` and `pipeline` sources with a limit and a tolerance | An equation in the source. The compiler proves that its own search finds the solution |
 | Unrepresentable values | The build fails, sometimes with an example | The build fails and shows a reachable state |
-| Trust | Kernel by default, `--trust` for more | A certificate may rest on native evaluation and on answers of Z3. The report of each package names them under `native` and `solvers`. See the [trust assumptions](trust.md#core-engine) |
+| Trust | Kernel by default, `--trust` for more | A certificate may rest on native evaluation and on answers of Z3 and cvc5. The report of each package names them under `native` and `solvers`. See the [trust assumptions](trust.md#core-engine) |
 
 ## Spelling
 

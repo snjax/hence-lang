@@ -250,7 +250,8 @@ def excess? (x m : Expr) (N : Nat) : M (Option (Expr × Expr)) := do
     if K < N then continue
     let rest := mkNatLit (K%N)
     let sum := if K%N == 0 then y else if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
-    -- For `K%N = 0` a lemma drops the zero. Left to the kernel, `y+0 = y` below the remainder can unfold a division in `y`.
+    -- For `K%N = 0` the sum is `y+0` or `0+y`. If `y` is a quotient, the kernel would unfold its division
+    -- before it computes `y+0`, and a product with `2^256` in the dividend has no end.
     let zero := if K%N != 0 then none else
       some (mkApp (mkConst (if rule == ``excess_right then ``Nat.add_zero else ``Nat.zero_add)) y)
     let to := if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
