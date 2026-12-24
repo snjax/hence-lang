@@ -94,6 +94,12 @@ Other differences:
   zero input and some positive ones. Paying nothing never lowers the level, and `minimum` protects the
   trader. The old contract paid zero in about half of these cases and failed in the others. An
   unbalanced withdrawal of nothing burns at most a few units of shares instead of failing.
+* A deposit has to raise the level by at least one whole unit after rounding, otherwise it fails with
+  "The deposit is too small". The old contract accepted some of these deposits and gave no share or a few of
+  the smallest units for them. In our samples this concerned at most 14 units of 10^-18 dollars while the
+  largest balance was up to 100 times the smallest one, and 743,608 units at a ratio of 10^12. These are the
+  largest numbers seen, not proved bounds. A deposit just above can still give no share in both pools, and
+  `minimum` protects against that.
 * An unbalanced withdrawal cannot burn the last share. In the old contract it could: the last share
   then paid for a few units, all other reserves belonged to nobody and the next depositor got them.
   The last holder uses `remove_liquidity`, which pays out everything.
