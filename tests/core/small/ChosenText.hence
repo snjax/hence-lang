@@ -1,6 +1,6 @@
 // VERIFIED
-// Names for texts that conditions choose, one inside of another, in a transition, stored and compared.
-// The length and the words of such a name follow from the choice.
+// Names for texts that conditions choose, one inside of another, in a transition, with an argument as one of
+// the texts, stored and compared. The length and the words of such a name follow from the choice.
 contract ChosenText {
   enum Size { Small, Middle, Large }
   state label: String[40]
@@ -19,9 +19,12 @@ contract ChosenText {
     let text = title(size, plain)
     return text
   }
-  external store(size: Size) {
-    let long = if size == Large then "a text that needs more than one word" else "medium"
-    let text = if size == Small then "" else long
+  external view either(own: String[33], use: bool) {
+    let text = if use then own else "a default of exactly 32 bytes ..."
+    return text
+  }
+  external store(size: Size, plain: bool) {
+    let text = title(size, plain)
     label = text
   }
   external view current(first: bool) {
