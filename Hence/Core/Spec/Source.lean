@@ -594,6 +594,14 @@ def version (source : String) : Except String Version := do
   if v.spec.formed && v.upgrade.all (·.old.formed) then return v
   throw "line 1: internal error, the specification is not well formed"
 
+/-- The line where a source declares the assumption `name` of its contract. Only reports use it. -/
+def assumedAt (source name : String) : Option Nat := do
+  let all ← (Surface.parse source).toOption
+  let rows ← (Resolve.inherit all (← all.getLast?)).toOption
+  rows.findSome? fun
+    | (line,.assumption x ..) => if x == name then some line else none
+    | _ => none
+
 /-- A property with the specification it speaks about. -/
 structure Property where
   name : String
