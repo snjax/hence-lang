@@ -16,7 +16,7 @@ open Lean Meta
 namespace Refute
 
 /-- The unknowns that some others depend on, with these. -/
-def Problem.behind (p : Problem) (from_ : Array Nat) : Std.HashSet Nat := Id.run do
+def Problem.behind (p : Problem) (from_ : Array Nat) : Ordered.Set Nat := Id.run do
   let mut seen := {}
   let mut todo := from_
   while !todo.isEmpty do
@@ -29,7 +29,7 @@ def Problem.behind (p : Problem) (from_ : Array Nat) : Std.HashSet Nat := Id.run
 
 /-- The values with everything found again that is defined, as far as `among` has it. An optimum that does not
 exist counts as 0, and the tests show whether that does harm. -/
-def Problem.derive (p : Problem) (ρ : Env) (among : Option (Std.HashSet Nat) := none) : Env := Id.run do
+def Problem.derive (p : Problem) (ρ : Env) (among : Option (Ordered.Set Nat) := none) : Env := Id.run do
   let mut ρ := ρ
   for i in p.order do
     if among.any (!·.contains i) then continue
