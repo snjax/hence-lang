@@ -85,8 +85,12 @@ end Attempt
 
 /-- The contract of the example `x`, and some that other arguments create. -/
 def Package.starts (P : Package) (init : Bytes) (need : Nat) (x : Sample) : IO (List Stop) := do
-  let more ← if P.spec.creation.inputs.isEmpty then pure [] else P.samples init need 12 (tries := 200)
-  return (x.origin P init need true :: (more.filter (· != x)).map (·.origin P init need false)).reduceOption
+  let all ← if P.spec.creation.inputs.isEmpty then pure [] else P.samples init need 100 (tries := 400)
+  -- first one of each sort, since a deadline that has passed and one that lies ahead lead to different calls
+  let sort (y : Sample) := (y.value == 0) :: y.args.flatMap fun n => [n < 8,n < 2^20,n < y.time,n ≤ y.time,n < 2*y.time,n < 2^120]
+  let (first,rest) := (all.filter (· != x)).foldl (init := (([] : List Sample),([] : List Sample))) fun (first,rest) y =>
+    if (x :: first).any (sort · == sort y) then (first,rest ++ [y]) else (first ++ [y],rest)
+  return (x.origin P init need true :: ((first ++ rest).take 12).map (·.origin P init need false)).reduceOption
 
 /-- For each method, and at last for plain ether, a call that succeeds, all states that the search has come to, and the number
 of calls that it has tried. Every history begins with one of `starts`. Half of the calls of a method are new. The others change
@@ -171,9 +175,9 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
           | none => number (if same then t else t+i)
         if slot.accepts n then n else if slot.accepts (n % 2) then n % 2 else 0
       let args := guess m 10
-      -- often the payment has to be one of the arguments or their sum
+      -- sometimes the payment has to be one of the arguments or their sum
       let figures := ((Spec.flat m.inputs).zip args).filterMap fun (slot,n) => if slot.wire == .address || slot.ty.bound == some 2 then none else some n
-      let paid := if figures.isEmpty || mixed s 750 % 3 ≠ 0 then number 4 else if mixed s 751 % 2 = 0 then figures.sum else
+      let paid := if figures.isEmpty || mixed s 750 % 8 ≠ 0 then number 4 else if mixed s 751 % 2 = 0 then figures.sum else
         figures[mixed s 752 % figures.length]?.getD 1
       -- a time that the contract has stored is one at which something begins or ends
       let moments := stored.filter fun w => now ≤ w && w < now + 10^9
@@ -253,6 +257,14 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
           news := k
           fresh := runs
   return (found.toList,states.toList.map (·.1),runs)
+
+/-- `trials`, and once more with other calls if a method is still missing. The rare calls need several steps in the right order,
+and a search that has missed them early seldom finds them by going on. Another one often does. -/
+def Package.searched (P : Package) (starts : List Stop) (seed : Nat := 0) : IO (List (Option Shown) × List Stop × Nat) := do
+  let (rows,states,runs) ← P.trials starts (seed := seed)
+  if rows.all (·.isSome) then return (rows,states,runs)
+  let (more,others,further) ← P.trials starts (seed := seed + 2^20)
+  return ((rows.zip more).map fun (a,b) => a <|> b,states ++ others,runs + further)
 
 /-- The contract after an upgrade by `who`, from the example `x` on. The first version may have done something before. -/
 def Succession.starts (C : Succession) (init : Bytes) (need : Nat) (x : Sample) (who : World.Address) : IO (List Stop) := do

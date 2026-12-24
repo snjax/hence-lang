@@ -29,7 +29,7 @@ from backend.core import codegen, upgrade
 SEARCH = """#eval show IO Unit from do
   let need := Exec.startGas package.runtime creation 1000000
   let some x ← package.sample creation need | IO.println "SEARCH none"
-  let (rows,states,runs) ← package.trials (← package.starts creation need x) (seed := SEED)
+  let (rows,states,runs) ← package.searched (← package.starts creation need x) (seed := SEED)
   let names := package.spec.methods.map (·.canonical) ++ package.spec.receive.toList.map fun _ => "receive()"
   for (n,r) in names.zip rows do
     match r with
