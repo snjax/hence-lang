@@ -45,6 +45,15 @@ def always (facts claims : Array Expr) : MetaM Bool := do
       return models.all (c.run ·)
   run.run' {atoms}
 
+/-- Whether a search has found values for some of the facts, but none that satisfy all of them. Later questions use the
+same values. -/
+def barren (facts : Array Expr) : MetaM Bool := do
+  let {atoms,..} ← Undecided.known
+  let run : M Bool := do
+    sampled facts (← Refute.setup facts (mkConst ``False))
+    return (← (← Undecided.store).get).barren
+  run.run' {atoms}
+
 /-- Guesses for a bound of a number that is computed from `xs`: the bounds of these, the least one first. A value
 between two others has the bound of the greater one, which no calculation with intervals finds. -/
 def limits (facts : Array (Expr × Expr)) (xs : Array Expr) : MetaM (Array Nat) := do
