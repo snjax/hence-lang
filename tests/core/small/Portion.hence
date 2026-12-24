@@ -1,0 +1,9 @@
+// VERIFIED
+// A limit for an amount that is a share of this limit in one case.
+contract Portion {
+  external part(paid: UInt, reserve: UInt, limit: UInt) {
+    let tokens = if reserve > 5 then paid * reserve / limit else paid
+    require tokens <= limit
+    return tokens
+  }
+}
