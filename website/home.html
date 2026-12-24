@@ -69,7 +69,8 @@
       <div class="kicker">Gas benchmark &nbsp;/&nbsp; Anvil Cancun</div>
       <h2>One token.<br> Losses included.</h2>
       <p>A verified ERC-20 token next to the best builds of three compilers. Its usual calls cost about as much as with the best of them. Transfers of zero and the deployment cost more.</p>
-      <p>Large contracts lose clearly against the best build: the calls of a Uniswap V1 market cost 7 % more gas and its deployment 78 % more, for Curve’s 3pool it is 39 % and 153 %, because Hence does not yet pack small values into one storage slot, reads fixed addresses from the storage and repeats code that could be shared.</p>
+      <p>Large contracts lose clearly against the best build. The calls of Curve’s 3pool cost 39 % more gas and its deployment 153 % more. For a Uniswap V1 market it is 7 % and 78 %. The worst single call, adding one coin to 3pool, costs 58.5 % more. Hence is cheaper in 5 of 30 calls of 3pool and in 2 of 27 of the market.</p>
+      <p>The reasons: Hence does not yet pack small values into one storage slot, which is planned next, it reads fixed addresses from the storage, and it repeats code that could be shared.</p>
       <p class="fine">Total gas of one deployment and of 47 calls. Lowest gas in <strong>bold</strong>.</p>
       <a class="more" href="docs/gas/">How this is measured →</a>
     </div>

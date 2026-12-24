@@ -16,7 +16,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 [The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
 
-All eleven [milestones](BETA.md#milestones) of the beta pass.
+All eleven [milestones](BETA.md#milestones) of the beta pass. The [independent round](docs/pair-round.md), for which a new author writes two contracts, has not taken place yet. What ran is a trial, after repairs. It is described below.
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. Its theorem holds only if all three coins were created with the package of our [Token](examples/fixed/Token.hence), and the share token with that of [CurveLP](examples/core/CurveLP.hence). The code of the real coins is not ours. So the theorem says nothing about a pool that holds them, nor about the pool that runs on Ethereum. The same holds for Exchange, one trade of this pool. The market of Uniswap V1 has no such condition: its token may have any code. A [table](examples/core/README.md#other-contracts-that-they-call) says for each example which contracts it can call.
 
@@ -117,7 +117,9 @@ There was no independent audit.
 
 ## Gas
 
-Hence does not win everywhere, and with large contracts it loses clearly. The table compares it with the cheapest builds of three other compilers, solc, Solar and Lithe. The lowest number of each row is in bold.
+Hence does not win everywhere, and with large contracts it loses clearly. The calls of 3pool cost 39 % more gas than the best reference and its deployment 153 % more. For the market of Uniswap V1 it is 7 % and 78 %. The largest loss in a single call is 58.5 %, for adding one coin to 3pool. Hence is cheaper in 5 of 30 calls of 3pool and in 2 of 27 of the market.
+
+The table compares it with the cheapest builds of three other compilers, solc, Solar and Lithe. The lowest number of each row is in bold.
 
 <!-- gas-table -->
 
@@ -150,8 +152,8 @@ Measured at `115e90086`. Every package was verified first, and no frame used mor
 
 * **Token.** Most of the loss in the first history comes from transfers of zero: the reference skips the storage for them, and Hence does not.
 * **Allocation** has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state).
-* **The market** costs 7 % more than the best reference in its calls and 78 % more in its deployment. It reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. This makes the deployment cheaper and each call a little dearer, so it pays for a market with up to about 1,300 calls.
-* **3pool** loses most. Its calls cost 39 % more than the best reference and its deployment 153 % more. Hence gives every field a slot of its own, and the references keep several small values in one. This is most of the additional gas of an exchange. The rest is arithmetic, since each round of a search for a root needs more instructions. The deployment is dear because some large formulas stand in the code several times.
+* **The market** reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. This makes the deployment cheaper and each call a little dearer, so it pays for a market with up to about 1,300 calls.
+* **3pool** loses most. Hence gives every field a slot of its own, and the references keep several small values in one. This is most of the additional gas of an exchange. The rest is arithmetic, since each round of a search for a root needs more instructions. The deployment is dear because some large formulas stand in the code several times. To keep several small values in one slot is the first gas work planned after the beta.
 * **The references of the market and of 3pool accept less** than the specification: the market refuses amounts from 2^122 on, and 3pool the times from 2^56 on. An equal contract would cost more. We did not measure how much.
 
 The 1,300 calls and the shares of storage and arithmetic come from an earlier measurement, before the proofs of these two were complete.

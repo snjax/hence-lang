@@ -1,6 +1,8 @@
 # Gas
 
-Hence does not always win. This page shows what verified packages cost next to the best builds of three other compilers, with the losses.
+Hence does not always win, and with large contracts it loses clearly. The calls of 3pool cost 39 % more gas than the best reference and its deployment 153 % more. For the market of Uniswap V1 it is 7 % and 78 %. The largest loss in a single call is 58.5 %, for adding one coin to 3pool. Hence is cheaper in 5 of 30 calls of 3pool and in 2 of 27 of the market.
+
+This page shows what verified packages cost next to the best builds of three other compilers.
 
 <!-- gas-table -->
 
@@ -35,7 +37,7 @@ The lowest number of each row is in bold. For every number of a compiler we take
 
 * **Transfers of zero.** The first history of the token contains them on purpose. The cheapest references do not touch the storage when nothing moves, and Hence does. This makes up most of the difference of 33,978 gas. In the row "none of zero" these calls move one unit instead.
 * **Values that never change.** What the constructor sets, such as the token of a Uniswap market, lies in the storage. The references have it in the code. The first read in a call costs 2,100 gas.
-* **Small values.** Every field has a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. This makes up most of what Hence loses in an exchange.
+* **Small values.** Every field has a storage slot of its own. The references of 3pool keep several small values in one slot, so a call reads and writes fewer slots. This makes up most of what Hence loses in an exchange. To keep them in one slot is the first gas work planned after the beta.
 * **Long formulas.** Each round of a search for a root needs more instructions than in the references. The code also contains some large formulas several times, which makes the deployment of 3pool expensive.
 
 ## What is compared
