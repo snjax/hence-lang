@@ -33,7 +33,7 @@ def stored():
 
 
 def key(method, row):
-    where = f"{row['file']}, line {row['line']}" if row.get("file") else f"line {row['line']}"
+    where = f"{Path(row['file']).name}, line {row['line']}" if row.get("file") else f"line {row['line']}"
     return f"{method}, {where}, {row['kind']}: {row['condition']}"
 
 
