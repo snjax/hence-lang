@@ -1216,7 +1216,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     -- the facts about the goal's own numbers cost next to nothing
     | some (part,again,selection) => (100,false,[5]) :: (part,again,[selection]) :: rounds
     | none => rounds
-  -- attempts that ran out of their effort: the same facts with no more effort would do so again
+  -- attempts that found nothing with their effort: the same facts with no more effort would do so again
   let mut spentOn : Array (Nat × Bool × Nat) := #[]
   for (part,again,selections) in rounds do
     let mut before := 0
@@ -1274,9 +1274,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
         return
       saved.restore
       if let some r := ← wrong.get then throwError r
-      -- a complete search finds nothing new the second time
-      if ← out.get then spentOn := spentOn.push (part,again,selection)
-      else if again || complete then ended := ended.push selection
+      -- a complete search finds nothing new the second time, and another one not with the same effort or less
+      if !(← out.get) && (again || complete) then ended := ended.push selection
+      else spentOn := spentOn.push (part,again,selection)
   if once || brief || short then throwError "a few attempts do not decide it"
   if own then throwError "not from what its numbers are computed from"
   match ← Core.Tactic.attempt g with
@@ -2280,7 +2280,8 @@ private def twin (g : MVarId) (x h : FVarId) : TacticM MVarId := g.withContext d
       let (moved,g) ← substCore g eq (symm := false) (clearH := true)
       -- `cut` finds the number by this name
       let g ← g.rename (moved.get h).fvarId! `twin
-      return ← limit g (moved.apply w) (moved.apply t)
+      -- values that are all zero support any guess
+      return ← if positive then limit g (moved.apply w) (moved.apply t) else return g
     saved.restore
   return g
 where
