@@ -12,6 +12,9 @@ call has to revert exactly then.
 
 In tests/core/small/ThreeRecords.hence a constructor writes three records, and one long test says that they
 are different.
+
+ChosenEntry, Tills and Stand change an entry whose key is a choice of two. The code makes the choice with a jump
+or, in the method appoint of Stand, without one. LaterEnd stores the later one of two times.
 """
 from pathlib import Path
 import shutil
@@ -36,6 +39,16 @@ FAULTS = [
     ("a sum that wraps around", "Extend", "bid(uint256)", "42 19 610258 11", "42 19 610257 11", BEHAVIOR, ""),
     # DUP1 DUP3 EQ asks whether the first and the third person are the same. PUSH0 never says so.
     ("a test that is left out", "ThreeRecords", "constructor", "80 82 14 91", "5f 5b 5b 91", FOUND, ""),
+    # CALLER SLOAD DUP1 PUSH1 JUMPI goes on with the agent of the caller. Without SLOAD it stays with the caller.
+    ("the first of two entries always", "ChosenEntry", "take(uint256)", "33 54 80 604d 57", "33 5b 80 604d 57", BEHAVIOR, ""),
+    # PUSH2 1000 GT: the payment of 1000 goes to the other till.
+    ("the wrong entry for one number", "Tills", "pay(uint256)", "6103e8 6004 35 10", "6103e9 6004 35 10", BEHAVIOR, ""),
+    # CALLER DUP2 XOR DUP2 ISZERO MUL is what turns zero into the caller. ADDRESS makes it the contract.
+    ("another key without a jump", "Stand", "appoint(address)", "33 81 18 81 15 02", "30 81 18 81 15 02", BEHAVIOR, ""),
+    # CALLER JUMPDEST: the paths meet with the key of the contract where nobody is the proxy.
+    ("another key where paths meet", "Stand", "leave(uint256)", "50 50 33 5b", "50 50 30 5b", BEHAVIOR, ""),
+    # LT and GT: the earlier time.
+    ("the earlier of two times", "LaterEnd", "vote(uint256,bool)", "33 54 81 81 10", "33 54 81 81 11", BEHAVIOR, ""),
     ("a revert that nobody states", "Extend", "bid(uint256)", "42 19 610258 11", "42 19 610259 11", BEHAVIOR, ""),
 ]
 
@@ -43,7 +56,7 @@ FAULTS = [
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="keys-") as tmp:
-        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader", "Extend", "ThreeRecords")}
+        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader", "Extend", "ThreeRecords", "ChosenEntry", "Tills", "Stand", "LaterEnd")}
         good = {name: Path(tmp) / name for name in sources}
         parallel([lambda name=name: accept(DRIVER, "build", sources[name], good[name], *FAST) for name in sources], 2)
         tasks = []

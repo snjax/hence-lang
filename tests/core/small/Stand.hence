@@ -1,0 +1,38 @@
+// VERIFIED
+// Weight follows the stake of an account to its proxy, or stays with the account if there is none. The entry that
+// a method changes is a choice of two, and in appoint a second choice can name the same entry.
+contract Stand {
+  entity Account(owner: address) {
+    stake: UInt
+    proxy: address
+    weight: UInt
+  }
+  state total: UInt
+  invariant sum(Account.stake) = total
+  invariant sum(Account.weight) = total
+  invariant total <= 10^30
+
+  function holder(a: Account) = if a.proxy == zero then a else a.proxy
+
+  external leave(n: UInt) {
+    let me = Account(caller)
+    me.stake -= n
+    Account(holder(me)).weight -= n
+    total -= n
+  }
+  external appoint(to: address) {
+    let me = Account(caller)
+    let before = Account(holder(me))
+    let after = Account(if to == zero then caller else to)
+    me.proxy = to
+    before.weight -= me.stake
+    after.weight += me.stake
+  }
+  external enter(n: UInt) {
+    let me = Account(caller)
+    require total + n <= 10^30
+    me.stake += n
+    Account(holder(me)).weight += n
+    total += n
+  }
+}

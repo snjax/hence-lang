@@ -1,0 +1,23 @@
+// VERIFIED
+// Large payments go to one till and small ones to another. A number and not a stored address decides which entry.
+contract Tills {
+  entity Till(owner: address) {
+    held: uint256
+    closed: bool
+  }
+  state large, small: address
+  constructor(a: address, b: address) {
+    require a != b
+    large = a
+    small = b
+  }
+  external pay(n: UInt) {
+    let till = Till(if n >= 1000 then large else small)
+    require !till.closed
+    till.held += n
+  }
+  external close(who: address) {
+    require caller == large
+    Till(who).closed = true
+  }
+}
