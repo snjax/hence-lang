@@ -3,13 +3,19 @@
 Each line holds SMT-LIB declarations and assertions. The answer is unsat, sat or
 unknown; an error is unknown as well. Only unsat is ever used as a proof.
 
+An easy query goes to Z3 alone. A hard one goes to Z3, case by case, and to cvc5 at the same time, and the
+first answer counts.
+
 The same query gets the same answer on every machine and after any other queries: it has a context of
 its own, and the limits count the work of the solver. The clock only ends a solver that hangs."""
 import gc
+import os
 import re
+import select
 import signal
 import sys
 
+import cvc5
 import z3
 
 import solver_unknowns
@@ -18,6 +24,8 @@ import solver_unknowns
 # so no query comes near the limit of the clock.
 FIRST, STEP, LAST, SEARCH, TOTAL = 60_000, 20_000, 400_000, 50_000, 2_000_000
 SECONDS = 60
+# The same for cvc5, in its own units.
+WORK = 2_000_000
 
 
 class Query:
@@ -104,8 +112,62 @@ def decide(text):
         return "unknown"
     said = query.check(FIRST)
     if said == z3.unknown:
-        said = query.cases()
+        return race(lambda: name(query.cases()), lambda: other(text))
+    return name(said)
+
+
+def name(said):
     return "unsat" if said == z3.unsat else "sat" if said == z3.sat else "unknown"
+
+
+def other(text):
+    """What cvc5 says. It reads the same text."""
+    solver = cvc5.Solver(cvc5.TermManager())
+    solver.setOption("rlimit-per", str(WORK))
+    solver.setLogic("QF_LIA")
+    parser = cvc5.InputParser(solver)
+    parser.setStringInput(cvc5.InputLanguage.SMT_LIB_2_6, text, "query")
+    while not (command := parser.nextCommand()).isNull():
+        command.invoke(solver, parser.getSymbolManager())
+    said = solver.checkSat()
+    return "unsat" if said.isUnsat() else "sat" if said.isSat() else "unknown"
+
+
+def race(*ways):
+    """The first answer of several ways to decide the same query, each in a process of its own. Only a way
+    that decides nothing leaves the query to the others."""
+    running, said = {}, "unknown"
+    try:
+        for way in ways:
+            out, into = os.pipe()
+            pid = os.fork()
+            if not pid:
+                try:
+                    signal.alarm(SECONDS)
+                    os.write(into, way().encode())
+                finally:
+                    os._exit(0)
+            os.close(into)
+            running[out] = pid
+        while running and said == "unknown":
+            for out in select.select(list(running), [], [])[0]:
+                word = os.read(out, 16).decode()
+                if said == "unknown" and word in ("unsat", "sat"):
+                    said = word
+                finish(out, running.pop(out))
+    finally:
+        for out, pid in running.items():
+            finish(out, pid)
+    return said
+
+
+def finish(out, pid):
+    os.close(out)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    os.waitpid(pid, 0)
 
 
 if __name__ == "__main__":
