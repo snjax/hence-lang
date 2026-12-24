@@ -66,6 +66,7 @@ class Trust(unittest.TestCase):
 
     def test_shape_of_the_report(self):
         """Tests that play the driver make up a report. It must not lag behind the real one."""
+        (core.ROOT / ".work").mkdir(exist_ok=True)
         with TemporaryDirectory(dir=core.ROOT / ".work") as tmp:
             real = core.build(core.ROOT / "tests/core/small/Stuck.hence", Path(tmp) / "package", core.BLOCK)
         made = report(b"", b"", b"", core.BLOCK, entry("constructor", 1), [entry("f()", 1)])
