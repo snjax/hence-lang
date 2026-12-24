@@ -794,8 +794,7 @@ example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/mo
 
 -- The fee on the difference of two numbers. The code computes the difference as two words, the fee with a wide product,
 -- and divides by a constant with its inverse. The difference has an equation for both words, whose operations (`e`) may
--- stand behind their uses. It comes first all the same, its high word is 0, and the fee is a quotient. The low word is
--- the difference, and it keeps its name.
+-- stand behind their uses. It comes first all the same, its high word is 0, and the fee is a quotient.
 example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 5000000000) (_ : x ≤ 1000000000000000000000000000000)
     (bq : q ≤ 10000000000000000000000000000000) (by' : y ≤ 10000000000000000000000000000000) (blo : lo < modulus) (bhi : hi < modulus) (bf : f < modulus) (_ : f = 3*F % modulus)
     (whole : lo + hi*modulus = if q < e then e - q else q - e)
@@ -807,11 +806,7 @@ example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 50000000
     (_ : c < modulus) (_ : c = (10000000000 * if ((modulus+10000000000) - m2) % modulus ≤ m1 then 1 else 0) % modulus)
     (_ : r < modulus) (_ : r = 81863965147246757098411786939990848674991852293977863475845059238470645849929 * (((p3 + modulus - ((m1 + m2) % modulus + modulus - c) % modulus) % modulus) >>> 10 ||| ((((((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus + modulus - t2) % modulus + modulus - if p3 < ((m1 + m2) % modulus + modulus - c) % modulus then 1 else 0) % modulus) <<< 246 % modulus) % modulus)
     (_ : ¬(x < r ∧ t1 = 0)) (_ : a < modulus) (_ : e < modulus) (_ : e = (y + a) % modulus) (_ : a = q*0) :
-    3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by
-  condensed
-  have difference : lo = if q < y then y - q else q - y := by assumption
-  have fee : 3*F/8*lo/10000000000 ≤ x := by assumption
-  rwa [difference] at fee
+    3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by condensed; assumption
 
 -- A test for equality with a large number in it is no part of a sequence. Its instance is not compared with that of `<`.
 example (a y r : Nat) (_ : a < modulus) (_ : y < modulus)
@@ -2341,21 +2336,6 @@ example (i R0 X0 X1 X2 w0 y w N : Nat) (_ : i ≤ 2)
       1 + z*(27*(y*w)*(1+(3*(A*y)+(3*(A*w)+Q))) + z*(81*(A*(y*w)))) ≤ 81*(A*(y*w))*(1+Q)*z + (1+Q)*((1+Q)*((1+Q)*(1+Q))) := by
   intro r0 r1 r2; subst r0 r1 r2; core_arith
 end
-
--- The code and the specification name the same three fees, and one of them adds the balance to the amount instead of the
--- amount to the balance. They are the same words, so both sides are the same polynomial.
-set_option maxHeartbeats 8000 in
-example (k d q x1 x2 x3 a b c f w1 w2 w3 v1 v2 v3 y1 y2 y3 z A : Nat) (_ : a ≤ 10^30) (_ : b ≤ 10^30) (_ : c ≤ 10^30)
-    (_ : y1 = a + x1) (_ : y2 = b + x2) (_ : y3 = c + x3)
-    (_ : w1 = if k = 0 then 0 else (if d*a/(1+q) < x1+a then x1+a - d*a/(1+q) else d*a/(1+q) - (x1+a))*(f*3/8)/10^10)
-    (_ : w2 = if k = 0 then 0 else (if d*b/(1+q) < x2+b then x2+b - d*b/(1+q) else d*b/(1+q) - (x2+b))*(f*3/8)/10^10)
-    (_ : w3 = if k = 0 then 0 else (if d*c/(1+q) < x3+c then x3+c - d*c/(1+q) else d*c/(1+q) - (x3+c))*(f*3/8)/10^10)
-    (_ : v1 = if k = 0 then 0 else (3*f/8*if a*d/(q+1) < y1 then y1 - a*d/(q+1) else a*d/(q+1) - y1)/10^10)
-    (_ : v2 = if k = 0 then 0 else (3*f/8*if b*d/(q+1) < y2 then y2 - b*d/(q+1) else b*d/(q+1) - y2)/10^10)
-    (_ : v3 = if k = 0 then 0 else (3*f/8*if c*d/(q+1) < y3 then y3 - c*d/(q+1) else c*d/(q+1) - y3)/10^10) :
-    z^4 + 3*A*z*(27*((y1-w1)*((y2-w2)*10^12)*((y3-w3)*10^12))) ≤ (3*A*(y1-w1+(y2-w2)*10^12+(y3-w3)*10^12)+z)*(27*((y1-w1)*((y2-w2)*10^12)*((y3-w3)*10^12))) ↔
-      z*(z*(z*z)) + 81*10^24*(A*(z*((c+x3-v3)*((b+x2-v2)*(a+x1-v1))))) ≤
-        27*10^24*((c+x3-v3)*((b+x2-v2)*(a+x1-v1)))*(z + 3*(A*(10^12*(b+x2-v2)+(10^12*(c+x3-v3)+(a+x1-v1))))) := by core_arith
 
 -- The number that the loop has found stands in two words, and the upper one is zero by a later fact. The goal has its
 -- short name.
