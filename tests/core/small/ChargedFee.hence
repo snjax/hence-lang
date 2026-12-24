@@ -1,0 +1,17 @@
+// REFUSED condition
+// The borrower may charge a fee during the call. Then the bound that was tested before the call can fail after it.
+contract ChargedFee {
+  interface Client { onFlash(amount: UInt): bool }
+  endpoint Borrower using Client
+  state fees: UInt
+  invariant fees <= 2^200
+  external loan(borrower: Borrower, amount: UInt) {
+    require amount > 0 && amount <= 2^100 && fees + amount <= 2^200
+    require call borrower.onFlash(amount) during (charge)
+    fees += amount
+  }
+  external charge(extra: UInt) {
+    require extra <= 2^100 && fees + extra <= 2^200
+    fees += extra
+  }
+}
