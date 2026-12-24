@@ -964,7 +964,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
     if ← (try let gs ← script g `(tactic| native_decide); return gs.isEmpty
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
-  if ← linear g then return
+  if ← stage "linear" <| linear g then return
   -- The effort for a loop is large, and none is enough if some numbers satisfy the facts and not the condition.
   if Core.Tactic.aboutLoop t then
     if let some r ← Core.Tactic.refuted? g then throwError r
@@ -1006,7 +1006,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
         let some g' := free | continue
         small := (← nearby g' true).getD g'
       else if selection = 0 || selection = 2 then
-        let some g' ← nearby g (selection = 0) | ended := ended.push selection; continue
+        let some g' ← stage "nearby" <| nearby g (selection = 0) | ended := ended.push selection; continue
         small := g'
       else if selection = 5 then
         let some g' ← direct g | ended := ended.push selection; continue
@@ -1128,7 +1128,7 @@ def arith (goal : MVarId) (behind := false) : TacticM Unit := Core.Tactic.Seal.p
   unless hence.core.steps.get (← getOptions) do return ← search g (behind := behind)
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
-  let shown ← ppGoal g
+  let shown ← aside do addMessageContextFull m!"{← ppGoal g}"
   let slow (what : MessageData) : TacticM Unit := do
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
@@ -2048,7 +2048,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
   let fated := head == ``Exec.Fated
   trace[Hence.core.goal] "flow{indentExpr f}"
   if hence.core.steps.get (← getOptions) then g.withContext do
-    say m!"{(← IO.monoMsNow) % 1000000} ms: follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
+    let beats := ((← IO.getNumHeartbeats) - (← readThe Core.Context).initHeartbeats) / 1000
+    say m!"{(← IO.monoMsNow) % 1000000} ms, {beats} beats: follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
   if let some g ← compared k g f then
     let some g := g | return
     return ← follow k g valid s seen
