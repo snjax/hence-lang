@@ -1041,6 +1041,28 @@ example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below
 example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 1 0 1 := by core_arith
 end
 
+-- Balances less a fee can be zero for all that is said about them, only the later test of the product
+-- excludes it. `D` can be one more than the number that bounds `d`.
+section
+variable (a b t e i j k x y z d s h A D u v w r p q m c f : Nat)
+  (_ : 1 ≤ a) (_ : a < 10^6) (_ : 1 ≤ b) (_ : b < 10^6) (_ : x ≤ 10^15) (_ : y ≤ 10^15) (_ : z ≤ 10^15) (_ : f < 10^4)
+  (_ : d ≤ 2^56) (_ : h < s) (_ : s < modulus)
+  (_ : D = if (1+d)*(s-h) ≤ 0 then 0 else ((1+d)*(s-h)-1)/s+1)
+  (_ : A = if t < e then if a < b then a + (b-a)*(t/2)/(t+1) else a - (a-b)*(t/2)/(t+1) else b)
+  (_ : u = if i = 0 then x - (if y < x then x-y else y-x)*f/10^10 else z - (if y < z then z-y else y-z)*f/10^10)
+  (_ : v = if i = 0 then y - (if z < y then y-z else z-y)*f/10^10 else if i = 1 then y - (if z < y then y-z else z-y)*f/10^10 else x - (if y < x then x-y else y-x)*f/10^10)
+  (_ : w = u*v % modulus) (_ : w < modulus) (_ : r = A*w % modulus) (_ : r < modulus)
+  (_ : p = 27*((3*A % modulus*((u+v) % modulus) % modulus + D) % modulus) % modulus*w % modulus) (_ : p < modulus)
+  (_ : q = 81*r % modulus) (_ : q < modulus) (_ : m = q*D % modulus) (_ : m < modulus)
+  (_ : c = D*D % modulus*(D*D % modulus) % modulus) (_ : c < modulus)
+include a b t e i j k x y z d s h A D u v w r p q m c f
+set_option maxHeartbeats 20000 in
+example (_ : ¬q = 0) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 225 0 225 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 225 0 225 := by core_arith
+end
+
 /-! ### A share of a share that is rounded up
 
 `y` is the part of `1+D` that remains, rounded up, so it is at most `1+D`. The bound is a sum, it counts
