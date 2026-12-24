@@ -1,6 +1,7 @@
 """Test the measurement of Core packages with a solc build in place of the engine's output."""
 import json
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -41,12 +42,15 @@ class Measurement(unittest.TestCase):
         (cls.package / "source.hence").write_bytes((core_packages.ROOT / core_packages.SOURCES["allocation"]).read_bytes())
         (cls.package / "abi.json").write_text("[]")
 
+    def driver(self, **faults):
+        return DRIVER.format(**{"tools": str(core_packages.ROOT / "untrusted"), "calls": 0, "reject": False, "gas": 60_000, **faults})
+
     def measure(self, gas=60_000, verified=True, **faults):
         (self.package / "hints.json").write_text(json.dumps(dict(methods=[
             dict(signature="available()", gas=dict(max=5_000)),
             dict(signature="allocate(uint256,uint256)", gas=dict(max=gas))])))
         driver = self.root / "driver.py"
-        driver.write_text(DRIVER.format(**{"tools": str(core_packages.ROOT / "untrusted"), "calls": 0, "reject": False, "gas": gas, **faults}))
+        driver.write_text(self.driver(gas=gas, **faults))
         return core_packages.measure({"allocation": self.package}, verified, (sys.executable, "-B", str(driver)))
 
     def test_report(self):
@@ -68,16 +72,66 @@ class Measurement(unittest.TestCase):
 
     def test_table(self):
         """The table shows a loss as a loss, and says when nothing was verified."""
-        for core, last, warned in (110, "+10 |", True), (90, "-10 |", False):
-            rows = {m: dict(gas=100) for m in ("deployment", "calls", "total")}
-            item = dict(deployment=core, calls=core, total=core, competitors=dict.fromkeys(("solc", "solar", "lithe"), rows))
-            text = core_packages.table(dict(verified=not warned, references={"pool": "less"}, workloads={"pool": {"calls": item}}))
-            self.assertEqual(text.count(last), 3)
-            self.assertEqual("were not verified" in text, warned)
-            self.assertIn("**90**" if core == 90 else "| 110 | **100**", text)
-            self.assertIn("pool: less", text)
-        alone = dict(verified=True, references={}, workloads={"factory": {"calls": dict(deployment=1, calls=2, total=3, competitors={})}})
-        self.assertIn("| factory/calls | total | 3 | – | – | – | – |", core_packages.table(alone))
+        for core, last, warned in (1100, "| +100 (+10.0 %) |", True), (900, "| −100 (−10.0 %) |", False):
+            rows = {m: dict(gas=1000) for m in ("deployment", "calls", "total")}
+            each = {"deployment": dict(core=core, solc=core - 1000), "swap": dict(core=core, solc=core - 1200, solar=core - 1000), "same": dict(core=5, solc=0)}
+            item = dict(deployment=core, calls=core, count=2, each=each, competitors=dict.fromkeys(("solc", "solar", "lithe"), rows))
+            text = core_packages.table(dict(verified=not warned, commit="a" * 40, workloads={"pool": {"calls": item}}))
+            self.assertEqual(text.count(last), 2)
+            self.assertIn("| 3pool, 2 calls |", text)
+            self.assertEqual("No package was verified" in text, warned)
+            self.assertIn("**900**" if core == 900 else "| 1,100 | **1,000**", text)
+            # The cheapest reference of each call counts, and an equal price is neither a gain nor a loss.
+            self.assertIn("| 0 of 2 | 1 of 2 | – | +100 (+10.0 %) in `swap` |" if warned else "| 1 of 2 | 0 of 2 | −100 (−10.0 %) in `swap` | – |", text)
+        create = "createExchange(address)"
+        alone = dict(deployment=1, calls=2, count=1, competitors={}, each=dict(createExchange=dict(core=2)), bounds={create: dict(bound=7, largest_measured=6)})
+        text = core_packages.table(dict(verified=True, commit=f"{'b' * 40} with changes 12", workloads={"factory": {"calls": alone}}))
+        self.assertIn("| Uniswap V1 factory, 1 calls | 2 | – | – | – | – |", text)
+        self.assertIn("used 6 of it, and its bound is 7.", text)
+        self.assertIn("`bbbbbbbbb with changes 12`", text)
+
+    def test_pages(self):
+        """Both pages have a place for the table, and only that part changes."""
+        page = self.root / "page.md"
+        for name in core_packages.PAGES:
+            old = (core_packages.ROOT / name).read_text()
+            page.write_text(old)
+            core_packages.write("| new |\n", page)
+            before, rest = old.split("<!-- gas-table -->")
+            self.assertEqual(page.read_text(), f"{before}<!-- gas-table -->\n\n| new |\n\n<!-- /gas-table -->{rest.split('<!-- /gas-table -->')[1]}")
+        page.write_text("no marks")
+        with self.assertRaisesRegex(core_suite.Failure, "no place"):
+            core_packages.write("", page)
+
+    def test_stored_packages(self):
+        """What the suite has verified is not built again, and the rest is, after its callees."""
+        built = []
+
+        def accept(driver, action, source, folder, *options):
+            built.append((source.name, options))
+            return dict(name=source.name)
+
+        key = "examples/fixed/Token.hence --clock 64"
+        store = mock.Mock(folder=Path("/store"), rows={key: dict(folder="token", report=dict(name="stored"))})
+        with mock.patch.object(core_suite, "accept", accept):
+            made = core_packages.make(["token", "pool"], self.root, [store])
+        self.assertEqual([name for name, _ in built], ["Token.hence", "CurveLP.hence", "ThreePool.hence"])
+        folder, others, report = made["pool"]
+        self.assertEqual(report, dict(name="ThreePool.hence"))
+        self.assertEqual({name: str(path) for name, _, path in others}["Token"], "/store/token")
+        # The token of the first row has no limit for the block time, so it is another entry of the list.
+        self.assertNotIn("--clock", built[0][1])
+        self.assertEqual(built[-1][1][2:4], ("--clock", 64))
+
+    def test_a_stored_report_replaces_the_verifier(self):
+        report = json.loads(subprocess.run([sys.executable, "-B", "-c", self.driver(), "verify", self.package / "source.hence", self.package],
+                                           capture_output=True, check=True, text=True).stdout)
+        folder, source = self.package, core_packages.SOURCES["allocation"]
+        (folder / "ir.json").write_text("{}")
+        with mock.patch.object(core_suite, "accept", side_effect=AssertionError):
+            self.assertEqual(core_packages.package(folder, source, report)[2]["constructor"], 1_000_000)
+            with self.assertRaisesRegex(core_suite.Failure, "report names a different runtime"):
+                core_packages.package(folder, source, dict(report, runtimeSha256="0"))
 
     def test_unequal_references_are_named(self):
         """A reference that does less than the specification says so in its source, and the report repeats it."""

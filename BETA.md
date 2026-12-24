@@ -39,7 +39,7 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `upgrade` | [Savings.hence](examples/core/upgrade/Savings.hence), its [second version](examples/core/upgrade/SavingsV2.hence) and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Passes |
 | `reentrancy` | [Lender.hence](examples/core/Lender.hence), a flash loan that can only be repaid while it is open, and [NestedOffer.hence](tests/core/small/NestedOffer.hence), where an entry allowed during a call makes a call itself | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Passes |
 | `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once from the source and hold for the bytecode of every package | Passes |
-| `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Pending |
+| `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. The factory has no reference. No measured frame exceeds its certified bound | Pending |
 
 A pending milestone has its specifications, expected reverts and negative controls, and the engine does not pass all of them. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists, for each part of the engine, what is still missing. The last six come from the [release criteria](TASK.md#release-criteria).
 

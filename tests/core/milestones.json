@@ -705,7 +705,7 @@
       ],
       "missing": {
         "core-gas": [
-          "Measure the market and the factory on their final packages, and publish the losses next to the gains. The deployment of the market costs 733,308 gas more than Solar's shortest"
+          "Measure the market and the factory on their final packages, and publish the losses next to the gains: bench/core_packages.py --build --packages DIR --packages DIR --write"
         ],
         "core-paths": [
           "Verify the market and 3pool. Their packages are measured without a proof so far"

@@ -1,11 +1,15 @@
 """Measure Core packages against solc, Solar and Lithe with the existing histories.
 
-    python3 -B bench/core_packages.py --build
+    python3 -B bench/core_packages.py --build --packages DIR --packages DIR --out REPORT --write
     python3 -B bench/core_packages.py --token DIR --allocation DIR --exchange DIR --factory DIR --pool DIR
 
-DIR holds a package of the token, of Allocation, of the Uniswap V1 market, of its factory or of
-3pool. SOURCES below names their specifications. --build creates all five, or those it names, and
-the packages they call. Every package is verified first by scripts/core.py. The token and Allocation
+The first command makes the published table. --build creates the packages of the token, of Allocation, of
+the Uniswap V1 market, of its factory and of 3pool, or of those it names, and the packages they call. SOURCES
+below names their specifications. --packages takes those that untrusted/core_suite.py --milestone ID --build
+--packages DIR has verified at this commit, so that the long ones are not proved again. --write puts
+the table into PAGES.
+
+In the second command DIR holds a package. Every package is verified first by scripts/core.py. The token and Allocation
 run the histories of bench/core_local.py, and the others those of bench/core_pools.py. The references
 are compiled and replayed next to them. The factory has no reference, so the report has only its
 price, its bounds and the check of its results.
@@ -20,15 +24,17 @@ the trace shows what each frame uses itself.
 
 The report lists losses next to gains. "references" says where a reference is not an exact
 equivalent of the specification. --unverified skips the verifier and takes the gas claims
-from hints.json. Such numbers are for development only. --table prints the totals for reading,
-with the best image of each compiler for each number.
+from hints.json. With --build it only compiles. Such numbers are for development only, and --write refuses them.
+--table prints the totals for reading, with the best image of each compiler for each number.
 """
 import argparse
 from functools import partial
 import json
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "bench"), str(ROOT / "untrusted")]
@@ -38,6 +44,7 @@ import core_suite
 from core_suite import need
 import run
 
+PAGES = "docs/gas.md", "BETA.1.md"
 MILESTONES = core_suite.load()
 LIMIT = MILESTONES["blockGasLimit"]
 SOURCES = dict(token="examples/fixed/Token.hence", allocation="examples/auto/Allocation.hence",
@@ -62,11 +69,12 @@ def options(source, callees):
 
 def package(folder, source, verified, driver=core_suite.DRIVER, callees=None):
     """Return both images and the gas bounds. Only a verified package has certified ones.
+    `verified` is the report about these files, or True to verify them now.
     Without `callees` the contract must not call others at all."""
     more, source = options(source, callees or ()), ROOT / source
     init, runtime = (core_suite.read_hex(folder / f"{k}.hex") for k in ("creation", "runtime"))
     if verified:
-        report = core_suite.accept(driver, "verify", source, folder, "--block-gas-limit", LIMIT, *more)
+        report = verified if verified is not True else core_suite.accept(driver, "verify", source, folder, "--block-gas-limit", LIMIT, *more)
         found = core_suite.check_package(report, folder, source, LIMIT, others=callees or ())
         need(callees is not None or not any(row["calls"] for row in found.values()), "these histories expect no external calls")
         gas = {name: row["gas"] for name, row in found.items()}
@@ -141,7 +149,7 @@ def local(name, folder, verified, driver, histories):
             prices = [(label, row) for image, labels in images.items() for row in [price(history, image)[2]] for label in labels]
             with run.isolated(rpc):
                 bounds = exact_limits(rpc, rpc.call("eth_accounts")[0], bytes.fromhex(creation[2:]), runtime, calls, gas)
-            result[series] = dict(costs, bounds=bounds, competitors=cheapest(costs, prices))
+            result[series] = dict(costs, count=len(calls), size=len(runtime), bounds=bounds, competitors=cheapest(costs, prices))
     return result
 
 
@@ -169,7 +177,8 @@ def protocol(name, folder, verified, driver, callees):
 
     each = cheapest(ours.gas, prices)
     costs = price(ours.gas)
-    return {"calls": dict(costs, competitors=cheapest(costs, [(label, price(row)) for label, row in prices]),
+    return {"calls": dict(costs, count=len(ours.gas) - 1, size=runtime and len(runtime),
+                          competitors=cheapest(costs, [(label, price(row)) for label, row in prices]),
                           bounds={k: dict(bound=v, largest_measured=ours.used.get(k)) for k, v in gas.items()},
                           each={tag: dict(core=paid, **{c: rows[tag]["core_minus_best"] for c, rows in each.items()})
                                 for tag, paid in ours.gas.items()})}
@@ -198,28 +207,108 @@ def comparison(workloads):
                 equal=[r for r in rows if r["core_minus_best"] == 0])
 
 
-def measure(folders, verified, driver=core_suite.DRIVER, callees=None):
-    workloads = {name: globals()[name](folder.resolve(), verified, driver, (callees or {}).get(name, ()))
+def measure(folders, verified, driver=core_suite.DRIVER, callees=None, reports=None):
+    """REPORTS has what the verifier has already said about some of these packages."""
+    workloads = {name: globals()[name](folder.resolve(), (reports or {}).get(name, verified), driver, (callees or {}).get(name, ()))
                  for name, folder in folders.items()}
-    return dict(schema="hence.core.gas.v1", verified=verified, hardfork="Cancun",
+    return dict(schema="hence.core.gas.v1", verified=verified, commit=core_suite.revision(), hardfork="Cancun",
                 references={name: CHEAPER[name] for name in workloads if name in CHEAPER},
                 comparison=comparison(workloads), workloads=workloads)
 
 
+COMPILERS = dict(solc="solc", solar="Solar", lithe="Lithe")
+# The first word of a row is the contract. The front page of the website takes the rows of the token.
+NAMES = {("token", "strict"): ("Token", ""), ("token", "positive"): ("Token", ", none of zero"), ("allocation", "calls"): ("Allocation", ""),
+         ("exchange", "calls"): ("Uniswap V1 market", ""), ("factory", "calls"): ("Uniswap V1 factory", ""), ("pool", "calls"): ("3pool", "")}
+
+
+def signed(x, base):
+    share = 100 * x / base
+    return f"{x:+,} ({share:+.{1 if abs(share) >= 0.05 else 2}f} %)".replace("-", "−") if x else "0"
+
+
 def table(report):
-    """The totals as Markdown. The last column compares Core with the lowest number of all references."""
-    lines = ["| Workload | Cost | Core | solc | Solar | Lithe | Core minus best |", "|---|---|---:|---:|---:|---:|---:|"]
-    for contract, series in report["workloads"].items():
-        for name, item in series.items():
-            for metric in "deployment", "calls", "total":
-                best = [item["competitors"][c][metric]["gas"] for c in ("solc", "solar", "lithe") if c in item["competitors"]]
-                cells = [f"**{x:,}**" if x == min(item[metric], *best) else f"{x:,}" for x in (item[metric], *best)] if best else \
-                    [f"{item[metric]:,}", "–", "–", "–"]
-                lines.append(" | ".join([f"| {contract}/{name}", metric, *cells, f"{item[metric] - min(best):+,} |" if best else "– |"]))
-    notes = [f"{contract}: {text}" for contract, text in report["references"].items()]
-    if not report["verified"]:
-        notes.insert(0, "The packages were not verified, so these numbers are for development only.")
-    return "\n\n".join(["\n".join(lines), *notes]) + "\n"
+    """The totals as Markdown. The last column compares Hence with the lowest number of all references."""
+    lines = [f"| History | Hence | {' | '.join(COMPILERS.values())} | Hence minus best |", "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for (contract, series), (name, kind) in NAMES.items():
+        item = report["workloads"].get(contract, {}).get(series)
+        # Both histories of the token deploy the same image.
+        for metric in ("deployment", "calls")[series == "positive":] if item else ():
+            what = f"{name}, " + ("deployment" if metric == "deployment" else f"{item['count']} calls{kind}")
+            best = [item["competitors"][c][metric]["gas"] for c in COMPILERS if c in item["competitors"]]
+            cells = [f"**{x:,}**" if x == min(item[metric], *best) else f"{x:,}" for x in (item[metric], *best)] if best else \
+                [f"{item[metric]:,}", "–", "–", "–"]
+            lines.append(f"| {what} | {' | '.join(cells)} | {signed(item[metric] - min(best), min(best)) if best else '–'} |")
+    text = "\n".join(lines) + "\n"
+    each = [(NAMES[name, "calls"][0], item["calls"]["each"]) for name, item in report["workloads"].items() if item.get("calls", {}).get("competitors") and "each" in item["calls"]]
+    if each:
+        text += "\n" + spread(each)
+    # The bounds of every row were checked when it was measured, see `exact_limits` and core_pools.replay.
+    said = "Every package was verified first, and no frame used more gas than its proved bound." if report["verified"] else \
+        "**No package was verified. For development only.**"
+    if factory := report["workloads"].get("factory"):
+        name, item = "createExchange(address)", factory["calls"]
+        text += (f"\nThe factory has no reference. Its `createExchange` cost {item['each']['createExchange']['core']:,} gas, with the creation of the market. "
+                 f"The frame of the factory used {item['bounds'][name]['largest_measured']:,} of it, and its bound is {item['bounds'][name]['bound']:,}.\n")
+    # A commit is long. Changes without a commit have to stay visible.
+    commit = re.sub(r"^(tree )?([0-9a-f]{9})[0-9a-f]+", r"\1\2", report["commit"])
+    return text + f"\nMeasured at `{commit}`. {said}\n"
+
+
+def spread(each):
+    """How far single calls lie from the cheapest reference for that call, gains and losses."""
+    lines = ["| Single calls | Hence is cheaper | Hence costs more | Largest gain | Largest loss |", "| --- | ---: | ---: | ---: | ---: |"]
+    for name, calls in each:
+        rows = [(max(x for c, x in row.items() if c != "core"), row["core"], tag) for tag, row in calls.items() if tag != "deployment"]
+        cells = [f"{signed(x, core - x)} in `{tag}`" if x * side > 0 else "–" for side, (x, core, tag) in ((-1, min(rows)), (1, max(rows)))]
+        lines.append(f"| {name} | {sum(x < 0 for x, *_ in rows)} of {len(rows)} | {sum(x > 0 for x, *_ in rows)} of {len(rows)} | {' | '.join(cells)} |")
+    return "\n".join(lines) + "\n"
+
+
+def write(text, page):
+    """Replace what stands between the marks of a page."""
+    begin, end = "<!-- gas-table -->\n", "<!-- /gas-table -->"
+    old = page.read_text()
+    need(old.count(begin) == old.count(end) == 1 and old.index(begin) < old.index(end), f"{page.name} has no place for the gas table")
+    page.write_text(old[:old.index(begin)] + begin + "\n" + text + "\n" + old[old.index(end):])
+
+
+def compiled(source, folder, others, clock):
+    """Make a package that nobody has verified, with the bytes of the driver."""
+    sys.path.append(str(ROOT / "scripts"))
+    import core
+    with mock.patch.object(core, "verify", lambda *_, **__: dict(methods=[], example=None)):
+        try:
+            core.build(source, folder, LIMIT, [pair for _, *pair in others], clock=clock)
+        except core.Rejected as exc:
+            raise core_suite.Failure(f"{source.name} does not compile: {json.dumps(exc.open)}") from exc
+
+
+def make(names, folder, stores=(), verified=True):
+    """The packages of these workloads and of the contracts they call: (folder, callees, report) for each. STORES has those
+    that core_suite.py has verified, and the others are built in FOLDER."""
+    made = {}
+
+    def get(source, clock):
+        """Each specification once, after those it calls. The callees share the limit for the block time, as in the suite."""
+        if (source, clock) not in made:
+            others = [(name, ROOT / x, get(x, clock)[0]) for name, x in core_suite.callees(MILESTONES, CASES[source]).items()]
+            key = source if clock is None else f"{source} --clock {clock}"
+            for store in stores:
+                if key in store.rows:
+                    made[source, clock] = store.folder / store.rows[key]["folder"], others, store.rows[key]["report"]
+                    break
+            else:
+                target, report = folder / f"{Path(source).stem}-{clock}", False
+                if verified:
+                    report = core_suite.accept(core_suite.DRIVER, "build", ROOT / source, target, "--block-gas-limit", LIMIT,
+                                               *(("--clock", clock) if clock else ()), *(x for _, *pair in others for x in ("--callee", *pair)))
+                else:
+                    compiled(ROOT / source, target, others, clock)
+                made[source, clock] = target, others, report
+        return made[source, clock]
+
+    return {name: get(SOURCES[name], CASES[SOURCES[name]].get("clock")) for name in names}
 
 
 def main():
@@ -230,16 +319,25 @@ def main():
                         help="a package that one of the contracts calls as NAME")
     parser.add_argument("--build", nargs="*", choices=SOURCES, metavar="WORKLOAD",
                         help="build these packages with scripts/core.py, or all of them")
+    parser.add_argument("--packages", type=Path, action="append", default=[], metavar="DIR",
+                        help="with --build: take the packages that untrusted/core_suite.py has verified and stored there")
     parser.add_argument("--unverified", action="store_true", help="development only, skip the verifier")
     parser.add_argument("--out", type=Path, help="also write the report to a new file")
     parser.add_argument("--table", action="store_true", help="print the totals as a Markdown table instead of the report")
+    parser.add_argument("--write", action="store_true", help=f"put the table into {' and '.join(PAGES)}")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
     chosen = {name: getattr(args, name) for name in SOURCES if getattr(args, name)}
-    if (args.build is not None) == bool(chosen) or args.build is not None and (args.unverified or args.callee):
-        parser.error("use either --build or package directories, and other options only with directories")
-    callees = {}
+    if (args.build is not None) == bool(chosen) or args.build is not None and args.callee:
+        parser.error("use either --build or package directories, and --callee only with directories")
+    if args.packages and (args.build is None or args.unverified):
+        parser.error("--packages belongs to --build with verified packages")
+    if args.write and (args.unverified or args.build != []):
+        parser.error("--write needs --build with all packages, each of them verified")
+    if args.write and " with changes " in core_suite.revision():
+        parser.error("--write needs a checkout without changes, so that the commit in the table tells what was measured")
+    callees, reports = {}, {}
     for name in chosen:
         names = core_suite.callees(MILESTONES, CASES[SOURCES[name]])
         callees[name] = [(x, Path(source).resolve(), Path(folder).resolve()) for x, source, folder in args.callee if x in names]
@@ -248,23 +346,15 @@ def main():
     try:
         with TemporaryDirectory() as tmp:
             if args.build is not None:
-                built = {}
-
-                def build(source):
-                    """Each specification once, after those it calls."""
-                    if source not in built:
-                        others = [(name, *build(x)) for name, x in core_suite.callees(MILESTONES, CASES[source]).items()]
-                        folder = Path(tmp) / Path(source).stem
-                        core_suite.accept(core_suite.DRIVER, "build", ROOT / source, folder, "--block-gas-limit", LIMIT,
-                                          *options(source, others))
-                        built[source] = ROOT / source, folder
-                        callees[source] = others
-                    return built[source]
-
-                for name in args.build or SOURCES:
-                    chosen[name] = build(SOURCES[name])[1]
-                    callees[name] = callees[SOURCES[name]]
-            report = measure(chosen, not args.unverified, callees=callees)
+                stores = [core_suite.Packages(MILESTONES, core_suite.DRIVER, x.resolve(), stored=True) for x in args.packages]
+                for name, (folder, others, report) in make(args.build or SOURCES, Path(tmp), stores, not args.unverified).items():
+                    chosen[name], callees[name] = folder, others
+                    if report:
+                        reports[name] = report
+            report = measure(chosen, not args.unverified, callees=callees, reports=reports)
+        if args.write:
+            for page in PAGES:
+                write(table(report), ROOT / page)
     except core_suite.Failure as exc:
         raise SystemExit(f"Core packages: {exc}") from exc
     text = json.dumps(report, indent=2) + "\n"

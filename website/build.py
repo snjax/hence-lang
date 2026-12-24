@@ -85,10 +85,11 @@ def check_examples(docs):
 
 
 def gas_table(docs):
-    """The rows of the token, as the guide shows them."""
+    """The rows of the token, as the guide shows them, without the last column."""
     lines = (ROOT/"docs/gas.md").read_text().splitlines()
     head = next(i for i, line in enumerate(lines) if line.startswith("| History |"))
-    return "\n".join([*lines[head:head + 2], *(x.replace("Token, d", "D").replace("Token, ", "") for x in lines if x.startswith("| Token, "))]) + "\n"
+    rows = [*lines[head:head + 2], *(x.replace("Token, d", "D").replace("Token, ", "") for x in lines if x.startswith("| Token, "))]
+    return "\n".join(x.rstrip("|").rpartition("|")[0] + "|" for x in rows) + "\n"
 
 
 def share_burn_example(docs):
@@ -127,6 +128,8 @@ class Document:
                            f"([SHA-256]({cli_url}.sha256)).\n\n"
                            f"```sh\nnpm install --global '{cli_url}'\n```\n")
             source = before + install + after
+        # The marks between which bench/core_packages.py writes. HTML in the text would be shown as it is.
+        source = re.sub(r"<!-- /?gas-table -->\n", "", source)
         self.tokens = MD.parse(source)
         self.ids, self.toc, self.links, self.parts = set(), [], [], []
         self.title = self.description = ""
