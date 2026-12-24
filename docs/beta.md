@@ -1,6 +1,6 @@
 # State of the beta
 
-The beta is not released. This page says what the engine does today. The [plan](../BETA.md) says what a release needs, and has the [state of each milestone](../BETA.md#milestones).
+This page says what the engine of the beta does. The [plan](../BETA.md) says what a release needs, and has the [state of each milestone](../BETA.md#milestones).
 
 These contracts verify, and every faulty variant of them was rejected, at least 20 for each contract:
 

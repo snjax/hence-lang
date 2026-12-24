@@ -21,7 +21,7 @@ contract Allocation {
 
 `fees = ?` is the only value that the invariant allows. Hence finds the formula, compiles it and proves it.
 
-**The beta is not released.** The [state of the beta](docs/beta.md) says what verifies today, and the [beta plan](BETA.md) what is still required. Use it for local experiments. There was no independent audit, and a contract that holds real assets needs one.
+**This is a beta.** The [state of the beta](docs/beta.md) says what verifies and what does not work yet, and the [beta plan](BETA.md) has the milestones. Use it for local experiments. There was no independent audit, and a contract that holds real assets needs one.
 
 ## Try it
 

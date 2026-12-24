@@ -6,7 +6,7 @@ A certificate is a theorem in Lean about exact bytes. This page lists what has t
 
 ## What has to be right
 
-The beta is not released yet, and the [plan](../BETA.md#milestones) says which milestones pass. This page describes what a reader of a certificate has to believe.
+Hence is a beta, and the [plan](../BETA.md#milestones) says which milestones pass. This page describes what a reader of a certificate has to believe.
 
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |
