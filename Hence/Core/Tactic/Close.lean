@@ -989,6 +989,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some r ← byFactor t then g.assign r; return none
   if ← Verify.stage "falsify" <| falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
+    if let some p ← sumsLe? a b then g.assign p; return none
     if let some (k,x,y) ← commonFactor? a b then
       if let some h ← proveLe x y then
         if let (some ea,some eb) := (← Mono.equal? a (mkNatMul k x),← Mono.equal? b (mkNatMul k y)) then
@@ -1062,9 +1063,10 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       modify fun s => {s with normal := {}, fruitless := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
       order a b p
   -- The facts that fix a quotient are products with its divisor. Only an inequality can be multiplied by it, and the
-  -- negation of an equation is none.
+  -- negation of an equation is none. Below zero there is only zero: the normal form of `a ≤ 0` is `a = 0` again, and
+  -- this would never end.
   if let some (a,b) := eq? t then
-    if (t.find? fun e => (bin? e ``HDiv.hDiv).any (lit? ·.2 |>.isNone)).isSome then
+    if !(lit? a == some 0 || lit? b == some 0) && (t.find? fun e => (bin? e ``HDiv.hDiv).any (lit? ·.2 |>.isNone)).isSome then
       let ok ← Verify.stage "two inequalities" <| quickly do
         let below ← mkFreshExprSyntheticOpaqueMVar (mkNatLE a b)
         let above ← mkFreshExprSyntheticOpaqueMVar (mkNatLE b a)

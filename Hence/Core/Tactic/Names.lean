@@ -41,7 +41,8 @@ def nameAll (g : MVarId) (names : Array (Expr × Name)) : MetaM (Option MVarId) 
     unless is.isEmpty do facts := facts.push (d,t,is.toList)
   let taken : VarSet := facts.foldl (init := {}) fun m (d,_) => m.insert d.fvarId
   let target ← instantiateMVars (← g.getType)
-  let bound (e : Expr) := e.hasAnyFVar taken.contains
+  -- `hasAnyFVar` forgets what it has seen, and the memory of a path shares almost all of its parts
+  let bound (e : Expr) := (e.find? fun x => x.isFVar && taken.contains x.fvarId!).isSome
   if bound target then return none
   for d in ← getLCtx do
     if bound (← instantiateMVars d.type) || (← d.value?.mapM instantiateMVars).any bound then return none
