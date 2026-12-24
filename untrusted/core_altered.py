@@ -83,11 +83,13 @@ class Altered:
 
     def alters(self, goal, creation, runtime):
         """The KINDS in which this example first differs with the altered code. The altered code itself is no difference, but a
-        constructor has to install the right one."""
+        constructor has to install the right one. A run that the interpreter does not finish may only take longer."""
         right = self.right[goal]
         for i, (want, got) in enumerate(zip(right, self.run(goal, creation, runtime))):
             if i == 0 and runtime != self.first.runtime and got[0] == "returned":
                 got = got[0], want[1], *got[2:]
+            if got[0] == "unfinished":
+                return set()
             if self.second:
                 got, want = [(*x[:4], x[4] and {k: v for k, v in x[4].items() if v != code}) for x, code in ((got, runtime), (want, self.second.runtime))]
             if got != want:

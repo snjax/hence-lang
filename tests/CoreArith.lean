@@ -2080,6 +2080,27 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
 
+/-! ### A quotient by an unknown in an equation. The facts that fix it are products with its divisor. -/
+example (u c a b r : Nat) (_ : 0 < u) (_ : (u+c)*r ≤ b+a) (_ : b+a < (r+1)*(u+c)) : r = (a+b)/(c+u) := by core_arith
+example (x y a z : Nat) (_ : 0 < x) (_ : 0 < y) (_ : x*y ≤ (x+a)*z) (_ : (x+a)*z < x*y + (x+a)) :
+    z = (x*y-1)/(a+x)+1 := by core_arith
+-- The band is one wider than the divisor.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x q b : Nat) (_ : 0 < x) (_ : x*q ≤ b) (_ : b ≤ (q+1)*x) : q = b/x := by core_arith
+-- Rounded up it is one more, but not if the division is exact.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x y t : Nat) (_ : 0 < x) (_ : t ≤ x*y) (_ : x*y < t+x) : y = t/x + 1 := by core_arith
+
+/-! ### A difference of words with an offset on both sides. The kernel must not count to the modulus. -/
+example (A u : Nat) (_ : A < 2^113) (_ : u < 2^113) (_ : u < (A+1) % modulus) :
+    ((A+1)%modulus + modulus - (u+1)%modulus) % modulus = A-u := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (A u : Nat) (_ : A < 2^113) (_ : u < 2^113) (_ : u < (A+1) % modulus) :
+    ((A+2)%modulus + modulus - (u+1)%modulus) % modulus = A-u := by core_arith
+
 -- After a check for an underflow, a difference that is not zero says that the greater number is not zero.
 example (_ : ¬x = a) (_ : a ≤ x) (_ : ¬y = b) (_ : b ≤ y) (_ : ¬z = c) (_ : c ≤ z) (_ : 1 ≤ w) : 40 < 27*(x*(y*(z*(w*3-1)))) := by
   core_arith

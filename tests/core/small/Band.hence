@@ -1,0 +1,13 @@
+// VERIFIED
+// The invariants leave exactly one value of `y`, the quotient rounded up. No invariant names a quotient.
+contract Band {
+  state x, y: UInt
+  constructor() { x = 1000 y = 5 }
+  invariant 0 < x && x <= 2^100
+  invariant 5000 <= x * y && x * y < 5000 + x
+  external grow(more: UInt) {
+    require more <= 2^100 - x
+    x += more
+    y = ?
+  }
+}
