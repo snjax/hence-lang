@@ -3,9 +3,11 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,17 +85,19 @@ class Command(unittest.TestCase):
 
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
-        source = ROOT / "tests/core/unseen/causes/DebtOverTime.hence"
-        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Debt"],
-                               cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            run.communicate(timeout=60)
-        except subprocess.TimeoutExpired:
-            run.terminate()
+        # This contract has many paths, and the signal comes as soon as the search for the first one has begun.
+        source, tmp = ROOT / "examples/core/uniswap/Exchange.hence", self.folder / "tmp"
+        tmp.mkdir()
+        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Long"], cwd=self.folder,
+                               env=os.environ | {"TMPDIR": str(tmp)}, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        while run.poll() is None and not any(re.search(r"^\d+\.\d+/", x.read_text(), re.M) for x in tmp.glob("hence-core-*/progress")):
+            time.sleep(.05)
+        run.terminate()
         out, err = run.communicate(timeout=10)
         self.assertEqual((run.returncode, out), (130, ""), err)
-        self.assertRegex(err, r"^hence: stopped without an answer\n(  no proof was found for debtOf\(uint256\)\n)?  the search was still busy with debtOf\(uint256\) \(\d+ paths?\)\n$")
+        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+\(.*\) \(\d+ paths?\)")
         self.assertEqual(list((self.folder / "out").iterdir()), [])
+        self.assertEqual(list(tmp.iterdir()), [])
 
     def test_the_lines_about_progress(self):
         begun = ["2.0/9 pay(uint256), returned at pc 5", "2.1/9 pay(uint256), reverted at pc 7", "3.0/9 take(), returned at pc 9"]
@@ -122,6 +126,43 @@ class Command(unittest.TestCase):
         self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence"))
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 99 }}\n')
         self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", code=3))
+
+    def test_lines_of_a_source_with_imports(self):
+        """The report of a build names the places that `hence explain` names, and they are right."""
+        (self.folder / "Base.hence").write_text("""// first line
+contract Base {
+  interface Feed { view price(): UInt }
+  assumption Low of Feed { price() <= 100 }
+  endpoint Source using Feed assumed Low
+  state feed: Source
+  state used, free: UInt
+  invariant used + free == 100
+  transition take(n: UInt) { require n <= free free -= n used += n }
+  external back(n: UInt) { require n <= used used -= n free += n }
+  external ask() {
+    let price = call feed.price() during (back)
+    require price != 5
+  }
+}
+""")
+        (self.folder / "Main.hence").write_text("""import "Base.hence"
+
+contract Main extends Base {
+  constructor(source: Source) { feed = source free = 100 }
+  external buy() {
+    let price = call feed.price() during (back)
+    require price != 7
+    take(1)
+  }
+}
+""")
+        built, listed = self.hence("build", "Main.hence", "out/Main"), self.hence("explain", "Main.hence")
+        rows = lambda text: {x.strip() for x in text.splitlines() if re.match(r"\s+(\S+, )?line \d+: |.*, unless the latest such call", x)}
+        self.assertLessEqual(rows(built.split("\nAssumptions")[0]), rows(listed))
+        for line in ("Base.hence, line 13: price == 5", "line 7: price == 7", "Base.hence, line 10: used < n", "Low, Base.hence, line 4: price() <= 100",
+                     "another contract calls it while a call of this contract is running, unless the latest such call is one of those in "
+                     "Base.hence, line 12 or in line 6", "free of Main, Base.hence, line 8: used + free == 100"):
+            self.assertRegex(built, rf"(?m)^ +{re.escape(line)}$")
 
     def test_what_it_cannot_read(self):
         """A message for the user and an exit code, but no package."""
@@ -169,11 +210,12 @@ class Text(unittest.TestCase):
         row = core_report.entry("f()", 1234, calls=1, reverts=[dict(kind="require", condition="a < b", line=7), dict(kind="gas", condition="gas", line=None)])
         report = core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5), [row], clock=64,
                                     premises=[dict(assumption="Fair", condition="0 < price()", line=3, method="price()")],
+                                    computed=[dict(contract="A", table="fees", line=9, condition="free + fees == 100")],
                                     deployment=[dict(contract="A", callee="B", condition="Look at B.")],
                                     callees=[dict(contract="B", sourceSha256="01", creationSha256="0b12", runtimeSha256="0b34")])
         text = "\n".join(core_explain.report(report, "out"))
         for part in ("f()  at most 1,234 gas, and what the contracts use that it calls or creates", "line 7: a < b", "below 2^64 seconds",
-                     "Fair, line 3: 0 < price()", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
+                     "Fair, line 3: 0 < price()", "fees of A, line 9: free + fees == 100", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
             self.assertIn(part, text)
 
     def test_the_compiler_of_the_engine_is_named(self):

@@ -1,0 +1,9 @@
+// VERIFIED
+// A part of a sum less what was paid already. The sum can need 257 bits and the quotient two words, only the
+// difference has to fit.
+contract SharePaid {
+  external view due(held: UInt, paid: UInt, weight: UInt, weights: UInt, taken: UInt) {
+    require 0 < weights && weights <= 10000 && weight <= weights
+    return (held + paid) * weight / weights - taken
+  }
+}

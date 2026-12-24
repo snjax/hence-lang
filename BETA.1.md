@@ -33,7 +33,7 @@ The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its me
 
 How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
 
-Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now ten verify, four of them after a few lines were changed that the language refused. The loan and a payment splitter do not verify yet.
+Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now eleven verify, four of them after a few lines were changed that the language refused. The loan does not verify yet.
 
 ## What you have to trust
 
@@ -55,6 +55,7 @@ There was no independent audit.
 * **What the language cannot say.** There is no hash function, so a contract has to ask another one for a hash. A view returns values or single fields, not a whole record by its name. A list has a fixed length, such as `address[3]`, so callers cannot choose how many entries they pass. No method takes or passes on data of any length, such as the `bytes` of a multisignature wallet.
 * **Large protocols are not finished.** 3pool as a whole does not verify yet. Its LP token and one exchange of three coins do.
 * **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It marks such rows as `undecided`. It never leaves out one that can occur.
+* **Which reason a report names.** The size of the arguments and of the ether of a call is checked before the debits of the method. So the report can list that an amount does not fit such a call, although the debit would refuse the same transaction. A result of a method comes after the debits. If it does not fit, the report names the line of the statement before the `return`.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
@@ -110,9 +111,9 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
-| The same for Lender 52 and NestedOffer 42 | **Open**. `untrusted/core_suite.py --milestone reentrancy` passed at 9c3d93c8, but Lender was rejected at 7c5e8acd. To be repeated on f264628b or later | |
+| The same for Lender 52 and NestedOffer 42 | **Open**. `untrusted/core_suite.py --milestone reentrancy` passed at 9c3d93c8, but Lender was rejected at 7c5e8acd. After the repair in f264628b it passed as a whole three times | 05b4e01f, 58fd1ca17 and db163ef9 |
 | 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | db163ef9 |
-| Ten of twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and 1e32d173 |
+| Eleven of twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and ecefb085 |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
 | Faulty variants of the exchange of 3pool, 44 rejected | `untrusted/core_suite.py --milestone slice` as a whole: one server, 20 threads, 2,839 s, verification with interpreted tactics | 4b3c8f70 |
