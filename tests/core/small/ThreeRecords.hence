@@ -1,0 +1,15 @@
+// VERIFIED
+// A constructor writes the records of three different people. Its tests stand in one long condition.
+contract ThreeRecords {
+  entity Payee(account: address) { weight: UInt }
+  state weights: UInt
+  invariant sum(Payee.weight) = weights
+  constructor(a: address, b: address, c: address, x: UInt, y: UInt, z: UInt) {
+    require a != b && b != c && a != c
+    require x + y + z <= 10000
+    Payee(a).weight = x
+    Payee(b).weight = y
+    Payee(c).weight = z
+    weights = x + y + z
+  }
+}

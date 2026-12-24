@@ -1,24 +1,21 @@
 """Measure Core packages against solc, Solar and Lithe with the existing histories.
 
     python3 -B bench/core_packages.py --build
-    python3 -B bench/core_packages.py --token DIR --allocation DIR --exchange DIR --pool DIR
+    python3 -B bench/core_packages.py --token DIR --allocation DIR --exchange DIR --factory DIR --pool DIR
 
-DIR holds a package of the token, of Allocation, of the Uniswap V1 market or of 3pool. SOURCES
-below names their specifications. --build creates all four, or those it names, and the packages
-they call. Every package is verified first by scripts/core.py. The token runs the two histories
-of bench/token_book.py, Allocation the one of bench/auto_compare.py, and the market and the pool
-those of bench/core_pools.py. The references are compiled and replayed next to them.
-
-The token references leave out the extra TSTORE of the "strict" series, which only makes them
-fail earlier in a static call. Core has no such rule, so prices of that series would favor Core.
-The plain series is in results/token_compilers/call.
+DIR holds a package of the token, of Allocation, of the Uniswap V1 market, of its factory or of
+3pool. SOURCES below names their specifications. --build creates all five, or those it names, and
+the packages they call. Every package is verified first by scripts/core.py. The token and Allocation
+run the histories of bench/core_local.py, and the others those of bench/core_pools.py. The references
+are compiled and replayed next to them. The factory has no reference, so the report has only its
+price, its bounds and the check of its results.
 
 The strict history of the token contains transfers of zero. The best references skip the storage
 for them and Core does not, by decision, so most of its loss in that total comes from these
 calls. The positive history has the usual calls.
 
 The histories of the token and of Allocation are then repeated with exactly the certified gas
-for each call. The market and the pool call other contracts, whose gas a bound leaves out. There
+for each call. The market, the factory and the pool call other contracts, whose gas a bound leaves out. There
 the trace shows what each frame uses itself.
 
 The report lists losses next to gains. "references" says where a reference is not an exact
@@ -27,7 +24,7 @@ from hints.json. Such numbers are for development only. --table prints the total
 with the best image of each compiler for each number.
 """
 import argparse
-import csv
+from functools import partial
 import json
 from pathlib import Path
 import sys
@@ -35,19 +32,19 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "bench"), str(ROOT / "untrusted")]
-import auto_compare
+import core_local
 import core_pools
 import core_suite
 from core_suite import need
 import run
-import token_book
 
 MILESTONES = core_suite.load()
 LIMIT = MILESTONES["blockGasLimit"]
 SOURCES = dict(token="examples/fixed/Token.hence", allocation="examples/auto/Allocation.hence",
-               exchange="examples/core/uniswap/Exchange.hence", pool="examples/core/ThreePool.hence")
-# Where a reference does less than the specification. Every report repeats this next to its numbers.
+               exchange="examples/core/uniswap/Exchange.hence", factory="examples/core/uniswap/Factory.hence", pool="examples/core/ThreePool.hence")
+# Where a reference does less than the specification or is missing. Every report repeats this next to its numbers.
 CHEAPER = dict(
+    factory="There is no reference, so nothing was compared. A creation includes the price of the whole market.",
     exchange="The reference reverts for reserves, shares and traded amounts from 2^122 on, where the specification has an answer. "
              "It therefore needs no products of more than one word. An equivalent contract would cost more, so Core loses less against one. "
              "How much less was not measured.",
@@ -55,7 +52,6 @@ CHEAPER = dict(
          "times of the ramp in one slot with other parameters. An equivalent contract would cost more, so Core loses less against one. "
          "How much less was not measured.")
 CASES = {case["source"]: case for milestone in MILESTONES["milestones"] for case in milestone["cases"]}
-bench, mixed = token_book.bench, token_book.mixed
 
 
 def options(source, callees):
@@ -65,7 +61,7 @@ def options(source, callees):
 
 
 def package(folder, source, verified, driver=core_suite.DRIVER, callees=None):
-    """Return both images, the ABI and the gas bounds. Only a verified package has certified ones.
+    """Return both images and the gas bounds. Only a verified package has certified ones.
     Without `callees` the contract must not call others at all."""
     more, source = options(source, callees or ()), ROOT / source
     init, runtime = (core_suite.read_hex(folder / f"{k}.hex") for k in ("creation", "runtime"))
@@ -74,12 +70,10 @@ def package(folder, source, verified, driver=core_suite.DRIVER, callees=None):
         found = core_suite.check_package(report, folder, source, LIMIT, others=callees or ())
         need(callees is not None or not any(row["calls"] for row in found.values()), "these histories expect no external calls")
         gas = {name: row["gas"] for name, row in found.items()}
-        abi = json.loads((folder / "abi.json").read_text())
     else:
         hints = json.loads((folder / "hints.json").read_text())
         gas = {row["signature"]: row["gas"]["max"] for row in hints["methods"]}
-        abi = None
-    return init, runtime, abi, gas
+    return init, runtime, gas
 
 
 def intrinsic(data, creation=False):
@@ -128,83 +122,42 @@ def cheapest(costs, prices):
     return best
 
 
-def totals(costs):
-    return dict(deployment=costs[0], calls=costs[-2], total=costs[-1])
+def local(name, folder, verified, driver, histories):
+    """The token or Allocation. Every image runs every history."""
+    init, runtime, gas = package(folder, SOURCES[name.lower()], verified, driver)
+    run.toolchain.activate()
+    images = core_local.references(name)
+    result = {}
+    with run.chain.anvil() as rpc:
+        run.check_gas_schedule(rpc)
 
+        def price(history, image):
+            with run.isolated(rpc):
+                creation, calls, gas = history(rpc, *image)
+            return creation, calls, dict(deployment=gas[0], calls=sum(gas[1:]), total=sum(gas))
 
-def token_references(abi):
-    """Prices of every reference on both histories, checked against the recorded ones where they exist."""
-    folder = bench.OUT / "call"
-    recorded = json.loads((folder / "inputs.json").read_bytes())
-    need(not recorded["strict_static"], "expected the plain series")
-    need(bench.toolchain.activate() == recorded["tools"], "the recorded prices come from other tools")
-    with (folder / "gas.tsv").open() as rows:
-        table = list(csv.DictReader(rows, delimiter="\t"))
-    with bench.chain.anvil() as rpc:
-        ids = {bench.signature(e): rpc.keccak(bench.signature(e).encode())[2:10] for e in abi if e["type"] == "function"}
-    images, report = {None: ["fixed"]}, {"sources": {}}
-    bench.add_references("Token", bench.references(False), ids, bench.check_abi, report, images)
-    del images[None]
-    prices = {"strict": [], "positive": []}
-    for i, ((init, runtime), labels) in enumerate(images.items(), 1):
-        for name, cases in (("strict", bench.workload), ("positive", mixed.positive)):
-            _, costs, _ = bench.measured_replay(init, runtime, abi, False, cases=cases)
-            if name == "strict":
-                need(costs == [int(row[f"v{i:02}"]) for row in table], f"{labels[0]} has another price than recorded")
-            prices[name] += [(label, totals(costs)) for label in labels]
-    return prices
+        for series, history in histories.items():
+            creation, calls, costs = price(history, (init, runtime))
+            prices = [(label, row) for image, labels in images.items() for row in [price(history, image)[2]] for label in labels]
+            with run.isolated(rpc):
+                bounds = exact_limits(rpc, rpc.call("eth_accounts")[0], bytes.fromhex(creation[2:]), runtime, calls, gas)
+            result[series] = dict(costs, bounds=bounds, competitors=cheapest(costs, prices))
+    return result
 
 
 def token(folder, verified, driver=core_suite.DRIVER, callees=()):
-    init, runtime, abi, gas = package(folder, SOURCES["token"], verified, driver)
-    inputs = json.loads((mixed.profiles.STRICT / "inputs.json").read_bytes())
-    pinned = json.loads((mixed.OUT / "inputs.json").read_bytes())
-    if abi is not None:
-        bench.check_abi(abi)
-    abi = abi or inputs["abi"]
-    prices = token_references(abi)
-    result = {}
-    series = token_book.histories(init, runtime, abi, pinned, token_book.reference_tables(),
-                                  constructor_suffix=False, strict=None)
-    for name, actor, history, costs, _, _ in series:
-        with bench.chain.anvil() as rpc:
-            bounds = exact_limits(rpc, actor, init + bytes.fromhex(bench.word(bench.SUPPLY)), runtime, history, gas)
-        result[name] = dict(totals(costs), bounds=bounds, competitors=cheapest(totals(costs), prices[name]))
+    result = local("Token", folder, verified, driver, {"strict": partial(core_local.token, zero=True), "positive": partial(core_local.token, zero=False)})
     result["strict"]["note"] = "includes transfers of zero, for which the best references skip the storage"
     return result
 
 
 def allocation(folder, verified, driver=core_suite.DRIVER, callees=()):
-    init, runtime, _, gas = package(folder, SOURCES["allocation"], verified, driver)
-    run.toolchain.activate()
-    name = "Allocation"
-    with run.chain.anvil() as rpc:
-        run.check_gas_schedule(rpc)
-        tags, variants = auto_compare.images(rpc, name)
-        cases = auto_compare.scenario(name, tags)
-
-        def price(image, layout=None, derived=None):
-            with run.isolated(rpc):
-                row = auto_compare.measure(rpc, *image, layout, derived, auto_compare.START[name], tags, cases)
-            calls = sum(row["gas"].values())
-            return dict(deployment=row["deploy"], calls=calls, total=row["deploy"] + calls)
-
-        costs = price((init, runtime))
-        prices = []
-        for slots, derived, image, labels in variants:
-            row = price(image, slots, derived)
-            prices += [(label.removeprefix("derived/"), row) for label in labels]
-        users = rpc.call("eth_accounts")
-        history = [({"from": users[i % 2], "data": case["input"], "value": hex(case["value"])},
-                    case["status"], case["output"], []) for i, case in enumerate(cases.values())]
-        with run.isolated(rpc):
-            bounds = exact_limits(rpc, users[0], init, runtime, history, gas)
-    return {"calls": dict(costs, bounds=bounds, competitors=cheapest(costs, prices))}
+    return local("Allocation", folder, verified, driver, {"calls": core_local.allocation})
 
 
 def protocol(name, folder, verified, driver, callees):
-    """The market or the pool, among other contracts."""
-    init, runtime, _, gas = package(folder, SOURCES[name], verified, driver, callees)
+    """The market, the factory or the pool, among other contracts."""
+    init, runtime, gas = package(folder, SOURCES[name], verified, driver, callees)
     run.toolchain.activate()
     with run.chain.anvil("--steps-tracing") as rpc:
         run.check_gas_schedule(rpc)
@@ -224,6 +177,10 @@ def protocol(name, folder, verified, driver, callees):
 
 def exchange(folder, verified, driver=core_suite.DRIVER, callees=()):
     return protocol("exchange", folder, verified, driver, callees)
+
+
+def factory(folder, verified, driver=core_suite.DRIVER, callees=()):
+    return protocol("factory", folder, verified, driver, callees)
 
 
 def pool(folder, verified, driver=core_suite.DRIVER, callees=()):
@@ -255,9 +212,10 @@ def table(report):
     for contract, series in report["workloads"].items():
         for name, item in series.items():
             for metric in "deployment", "calls", "total":
-                best = [item["competitors"][c][metric]["gas"] for c in ("solc", "solar", "lithe")]
-                lines.append(" | ".join([f"| {contract}/{name}", metric, *(f"**{x:,}**" if x == min(item[metric], *best) else f"{x:,}"
-                                         for x in (item[metric], *best)), f"{item[metric] - min(best):+,} |"]))
+                best = [item["competitors"][c][metric]["gas"] for c in ("solc", "solar", "lithe") if c in item["competitors"]]
+                cells = [f"**{x:,}**" if x == min(item[metric], *best) else f"{x:,}" for x in (item[metric], *best)] if best else \
+                    [f"{item[metric]:,}", "–", "–", "–"]
+                lines.append(" | ".join([f"| {contract}/{name}", metric, *cells, f"{item[metric] - min(best):+,} |" if best else "– |"]))
     notes = [f"{contract}: {text}" for contract, text in report["references"].items()]
     if not report["verified"]:
         notes.insert(0, "The packages were not verified, so these numbers are for development only.")

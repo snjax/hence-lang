@@ -41,8 +41,8 @@ Lean in native mode checks MarketSized bytes and the exact gas of both histories
 In [comparison](../README.md), execute from the root of the project.
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
-python3 -B scripts/hence.py verify examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
+python3 -B scripts/hence_alpha.py build examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
+python3 -B scripts/hence_alpha.py verify examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
 python3 -B bench/project_auto.py MarketSized .work/MarketSized --check
 base=bench/results/project_market/sized
 python3 -B bench/project_methods.py --sized | diff "$base/by_method.tsv" -

@@ -70,6 +70,10 @@ private def premises (source : String) (P : Package) : List Json :=
     Json.mkObj ([("assumption",toJson a.name),("method",toJson a.method.canonical),("condition",toJson (a.print P.spec))] ++
       ((Spec.assumedAt source a.name).map (("line",toJson ·))).toList)
 
+/-- The tables that are in no storage cell, with the line of the invariant that determines each. -/
+private def computed (P : Package) : List Json :=
+  P.unplaced.map fun (t,i) => Json.mkObj [("contract",.str P.spec.name),("table",.str t),("line",toJson i.line)]
+
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
   logErrorAt at_ m!"{(d.method.map (· ++ ", ")).getD ""}{d.reason}: {d.goal}"
@@ -85,7 +89,7 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   -- The code of such a contract hands calls on, and the other certificates do not speak about that.
   if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
     return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"
-  unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart and has a place for every table"
+  unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart and has a place for every table that no invariant determines"
   unless P.libraries.all (fun L => L.address < 2^160 && L.place.val ≠ 0 && !World.Calls.precompile L.place) do
     return ← fault "callee" "a library has an address of its own, not one of a precompiled contract"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
@@ -316,16 +320,6 @@ private def founded (root pkg init : Name) (need : Nat) : TermElabM (Option Samp
   audit root
   evalAs Sample (.const ``Sample []) x
 
-private def sampleJson (x : Sample) : Json :=
-  .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("sender",x.sender)]
-
-private def shownJson (x : Shown) : Json :=
-  let fields (a : Attempt) := [("arguments",.arr (a.args.map toJson).toArray),("value",toJson a.value),("time",toJson a.time),
-    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),
-      ("replies",.arr (o.replies.map fun (m,w) => Json.mkObj [("method",.str m),("answer",toJson w)]).toArray),("at",.arr (o.places.map toJson).toArray),
-      ("callsBack",(o.back.map fun (m,args,pays) => Json.mkObj [("method",.str m),("arguments",.arr (args.map toJson).toArray),("pays",(pays.map toJson).getD .null)]).getD .null)]).getD .null)]
-  .mkObj (fields x.call ++ [("creation",(x.creation.map sampleJson).getD .null),("inside",.bool x.inside),("after",.arr (x.before.map fun a => .mkObj (("method",.str a.method) :: fields a)).toArray)])
-
 /-- The call after this creation in which a library answers, if the package has a library. -/
 private def answered (root pkg init : Name) (need : Nat) (x : Sample) : TermElabM (List (String × Json)) := do
   let P ← package pkg
@@ -366,6 +360,9 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
 
 syntax librariesFrom := " using " ident+
 
+/-- The calls that the package shows, as text in JSON. Without them the report searches some. -/
+syntax callsFrom := " showing " str
+
 
 /-- What the first version accepts and the second one does not. -/
 private def removed (old new : Core.Spec) : List String :=
@@ -381,8 +378,9 @@ private def narrowed (old new : Core.Spec) : List String :=
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. `using a b` names the certificates of its
-libraries. They say what the libraries compute and for which arguments. -/
-elab "core_report " name:ident libs:(librariesFrom)? : command =>
+libraries. They say what the libraries compute and for which arguments. `showing t` names one call for each method. The report
+runs them again and keeps those that do what they say. -/
+elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : command =>
   -- the report of a contract with many reasons to revert takes more than the usual limit
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let known ← match libs with
@@ -454,15 +452,23 @@ elab "core_report " name:ident libs:(librariesFrom)? : command =>
   let asks ← match example_ with
     | some x => answered (root ++ `example) pkg init need x
     | none => pure []
-  let starts ← match says,args with
+  -- both ways end in the same check, so the report is the same if the package keeps what the search has found
+  let check := fun (code : EVM.Bytes) (first : Option Stop) (starts : IO (List Stop)) => do
+    let holds (x : Shown) := x.holds P code need first pair
+    match calls with
+    | some t => match t with
+      | `(callsFrom| showing $text:str) => pure (P.recalled text.getString holds)
+      | _ => throwUnsupportedSyntax
+    | none => return (← P.trials (← starts)).1.map (·.filter holds)
+  let shown ← match says,args with
     | ``VerifiedSuccession,#[_,_,_,_,_,_,_,_,c,d] => do
       let (some C,some (x,who)) := (pair,← renewal (root ++ `renewed)) | pure []
-      C.starts (← evalAs EVM.Bytes (.const ``EVM.Bytes []) c) (← evalAs Nat (.const ``Nat []) d) x who
+      let (code,need) := (← evalAs EVM.Bytes (.const ``EVM.Bytes []) c,← evalAs Nat (.const ``Nat []) d)
+      check code (x.origin C.base.whole code need true) (C.starts code need x who)
     | _,_ => do
       let (code,some x) := (← bytes init,example_) | pure []
-      P.starts code need x
-  let (trials,_) ← P.trials starts
-  let tried := fun (i : Nat) (row : Json) => row.setObjVal! "example" ((trials[i]?.join.map shownJson).getD .null)
+      check code (x.origin P code need true) (P.starts code need x)
+  let tried := fun (i : Nat) (row : Json) => row.setObjVal! "example" ((shown[i]?.join.map Shown.json).getD .null)
   let first ← match says,args with
     | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,c,d] =>
       let (some record,some init) := (b.constName?,c.constName?) | throwError "{info.type}"
@@ -471,7 +477,7 @@ elab "core_report " name:ident libs:(librariesFrom)? : command =>
   let found : List (String × Json) := [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
-    ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map fun x => (sampleJson x).mergeObj (.mkObj asks)).getD .null),("idle",P.idle),
+    ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map fun x => (x.json).mergeObj (.mkObj asks)).getD .null),("idle",P.idle),
     ("idleAfterUpgrade",if pair.isSome then toJson P.passedIdle else .null),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
       -- after an upgrade the call goes through the first version
@@ -481,6 +487,7 @@ elab "core_report " name:ident libs:(librariesFrom)? : command =>
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
+    ("computed",.arr ((P :: others.map (·.2.package)).flatMap computed).toArray),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",clock.map toJson |>.getD .null),

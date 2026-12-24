@@ -993,7 +993,7 @@ class Bundle(unittest.TestCase):
 
         with patch.object(release.subprocess, "run") as run:
             record = release.build_market_project(self.root, folder, version)
-            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "build",
+            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence_alpha.py", "build",
                                          release.MARKET_PROJECT_SOURCES[version], folder, "--engine", "project",
                                          "--trust", "native"], cwd=self.root, check=True)
         self.assertEqual(record["format"], version)
@@ -1108,7 +1108,7 @@ class Bundle(unittest.TestCase):
         with patch.object(release.subprocess, "run") as run, patch.object(release, "share_pool_record") as record:
             self.assertIs(release.build_share_pool(self.root, package, 1), record.return_value)
             self.assertEqual(run.call_args_list, [
-                call([release.sys.executable, "-B", "scripts/hence.py", "build", "examples/fixed/SharePool.lean",
+                call([release.sys.executable, "-B", "scripts/hence_alpha.py", "build", "examples/fixed/SharePool.lean",
                       package, "--engine", "fixed", "--trust", "native", "--expected-calls", "100"],
                      cwd=self.root, check=True),
                 call([release.sys.executable, "-B", "scripts/test_release_share_pool.py", package],
@@ -1152,7 +1152,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         with patch.dict(release.sys.modules, share_pool_bundle=linked), patch.object(release.subprocess, "run") as run:
             self.assertIs(release.build_share_pool(self.root, bundle), linked.record.return_value)
             self.assertEqual(run.call_args_list, [
-                call([release.sys.executable, "-B", "scripts/hence.py", "certify", "examples/fixed/SharePool.lean",
+                call([release.sys.executable, "-B", "scripts/hence_alpha.py", "certify", "examples/fixed/SharePool.lean",
                       bundle, "--engine", "fixed", "--trust", "native", "--optimize", "--rules", "examples/fixed/SharePool.rules",
                       "--pair-scope", "bench/results/share_pool_compilers/strict/requests.json",
                       "--expected-calls", "100"], cwd=self.root, check=True),
@@ -1213,7 +1213,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
                     patch("liquidity_bundle.record") as record:
                 self.assertIs(trust_suite.liquidity_market(root, name), record.return_value)
                 self.assertEqual(run.call_args_list, [
-                    call([release.sys.executable, "-B", "scripts/hence.py", "certify",
+                    call([release.sys.executable, "-B", "scripts/hence_alpha.py", "certify",
                           f"examples/fixed/{name}.lean", root / name, "--engine", "fixed", "--trust", "native",
                           "--rules", f"examples/fixed/{name}.rules", "--expected-calls", "100"],
                          cwd=trust_suite.ROOT, check=True),
@@ -1375,7 +1375,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         proof, report, audit = self.fixed_link_proof(trusted)
         with patch.object(trust_suite.subprocess, "run") as run:
             link = cases["FixedLink"] = trust_suite.fixed_link(trusted)
-        run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "link",
+        run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence_alpha.py", "link",
                                      "examples/fixed/CountCache.lean", client,
                                      "examples/fixed/Count.lean", peer, "--trust", "native", "--out", proof],
                                     cwd=release.ROOT, check=True)
@@ -1446,7 +1446,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         release.dump(report, facts)
         with patch.object(trust_suite.subprocess, "run") as run:
             bound = cases["FixedAssumed"] = trust_suite.fixed_assumed(trusted)
-        run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "prove",
+        run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence_alpha.py", "prove",
                                      "examples/fixed/CountCache.lean", "--engine", "fixed",
                                      "--bound", "saved <= 100", "--assume", "count() <= 100",
                                      "--package", client, "--trust", "native", "--out", proof],
@@ -1886,7 +1886,7 @@ theorem delivered : {delivery} := TokenLink.verified
             proof.write_text(expected + body + binding)
             release.dump(report, dict(audit, sourceProofSHA256=verifier.digest(proof)))
             market = cases[contract] = trust_suite.measured_market(root, current)
-            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "link-roles",
+            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence_alpha.py", "link-roles",
                 client["source"], package, "--token", "coinX", "--token", "coinY",
                 "--product", *rules[0], "--product", *rules[1],
                 *(["--distinct", "coinX", "coinY"] if distinct else []),
@@ -2136,7 +2136,7 @@ theorem delivered : {delivery} := TokenLink.verified
         self.product_fixture(trusted, audit)
         with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
             cases["TokenLink"] = trust_suite.fixed_token(trusted)
-            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "link-token",
+            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence_alpha.py", "link-token",
                                         receipt["source"], client, "--creation", "backend/token.creation.hex",
                                         "--runtime", "backend/token.runtime.hex", "--trust", "native",
                                         "--out", proof], cwd=self.root, check=True)

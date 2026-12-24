@@ -1,46 +1,33 @@
-# Moving to the beta
+# State of the beta
 
-The beta is not released. In development six of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, a share ledger with properties that are proved from its source, shops that ask other contracts for a price, a contract that is upgraded to a second version, and a flash loan that is repaid while the call to the borrower still runs. Each run also rejected every faulty package, at least 19 for each contract. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. This page says what the engine does today. The [plan](../BETA.md) says what a release needs, and has the [state of each milestone](../BETA.md#milestones).
 
-## What you can do now
+These contracts verify, and every faulty variant of them was rejected, at least 20 for each contract:
 
-1. **Keep the approved source.** Every package is rebuilt from its `.hence` file. A package made by one engine is not meant to verify with another.
-2. **Name the engine in scripts.** Write `hence build Token.hence out --engine auto` instead of relying on the default. The default choice will change during the beta, and an explicit name keeps your build the same.
-3. **Prefer `.hence` over Lean.** Contracts written in Lean for the Fixed profile have no automatic conversion.
-4. **Write equations, not algorithms.** `let q = max ? { q * price <= budget }` describes a result. An iteration limit or a starting guess describes one way to compute it, and the beta language has neither.
-5. **State only limits that belong to the protocol.** Do not add a cap to make a proof easier unless users should see it. If a total really has a limit, declare it.
-6. **Treat alpha deployments as trials.** The storage layouts differ, so do not plan to replace the code behind an alpha contract with a beta build.
+* tables of allowances and a token, for any number of spenders,
+* one exchange of 3pool with two verified tokens, where the curve is an equation,
+* shops that ask other contracts for a price,
+* a contract with its mathematics in a library,
+* a contract that is upgraded to a second version,
+* a share ledger with properties that are proved from its source.
+
+The market of Uniswap V1 with all its methods and the factory that creates it verify too. Their complete test is not finished. Of 3pool, the LP token verifies and the pool does not yet. A flash loan that is repaid while the call to the borrower still runs verifies as well, but the search for its proof was not stable. This is repaired and has to be confirmed.
 
 ## How general the engine is
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 23 December 2026 gave:
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 24 December 2026, at db163ef9, gave:
 
 | Specifications | Proved | Not proved |
 | --- | --- | --- |
 | The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
-| Older examples [converted](../examples/core/migrated) to the new language | 23 of 25 | Two are refused for the same reason |
+| [More examples](../examples/core/migrated) | 23 of 25 | Two are refused for the same reason |
 
-The time limit was 60 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
+The time limit was 150 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
-## Planned differences
+Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now ten verify, four of them after a few lines were changed that the language refused. The loan and a payment splitter do not verify yet.
 
-The [Core language](core-language.md) page describes the source format of the beta.
+## What to expect
 
-| Topic | Alpha.3 | Beta (pending) |
-| --- | --- | --- |
-| Engine | Chosen from about twenty profiles | One engine. Alpha profiles remain as regressions |
-| Approvals in `Token.hence` | Indexed build: a new spender can be refused when all IDs are taken. Account book: histories assume separated keys | Neither the refusal nor the assumption. A proved bound on hash collisions |
-| Gas | `--qualify` or `--gas` on request | Every build proves a bound within the transaction gas limit |
-| Reverts | For Auto, `explain` lists guards and implicit arithmetic conditions. Other profiles print less | `explain` lists every condition of every method in one format, with source lines |
-| Can a method succeed? | `--cover` or `--qualify` on request | Every report shows a creation that succeeds and a successful call of each method, or `null` if the search found none |
-| Iterative formulas | `solver`, `prepared` and `pipeline` sources with a limit and a tolerance | An equation in the source. The compiler proves that its own search finds the solution |
-| Unrepresentable values | The build fails, sometimes with an example | The build fails and shows a reachable state |
-| Trust | Kernel by default, `--trust` for more | A certificate may rest on native evaluation and on answers of Z3. The report of each package names them under `native` and `solvers`. See the [trust assumptions](trust.md#core-engine) |
-
-## Spelling
-
-`UInt` is the number type. Older sources with `Nat` still parse in alpha.3 and mean the same. Use `UInt` in new files.
-
-Core has no `pure`, `formula` or iteration limits, and it writes ABI types in a section of their own. From a checkout of the repository, `python3 scripts/core_migrate.py OUT FILE.hence` writes a converted copy to the folder `OUT` if only such names change. Otherwise it says what you have to decide. [Sources of the older engines](../examples/core/README.md#sources-of-the-older-engines) lists the usual reasons.
-
-For the step from alpha.2 to alpha.3, see the [alpha release notes](alpha.md#upgrading-from-alpha2).
+* **Write equations, not algorithms.** `let q = max ? { q * price <= budget }` describes a result. The language has no loops, no iteration limits and no starting guesses.
+* **State only limits that belong to the protocol.** Do not add a cap to make a proof easier unless users should see it. If a total really has a limit, declare it.
+* **Treat deployments as trials.** The language, the packages and the storage layouts can still change without a way to convert them.

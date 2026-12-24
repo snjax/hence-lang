@@ -46,6 +46,7 @@ The last line of stdout is a JSON object. A verified package reports
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
+   "computed": [{"contract": NAME, "table": FIELD, "line": N}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,
@@ -67,11 +68,13 @@ for that in the upgraded contract, if the call sends only a selector.
 "reverts" omits a condition that the proof shows to be impossible. An "undecided"
 condition stays in the list because no such proof was found, so it may be impossible too.
 The others come from the call or from another contract. A
-condition is possible if some call fails because of it before any other. The call
+condition is possible if some call fails because of it before any other. If a debit is not
+covered and a result does not fit, the debit counts. With a "clock" only calls at block times below
+2^clock count, as in the theorem. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
-external calls comes on top. So does the price of the transaction and its input.
+external calls and creations comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
 
 "upgradeable" says which method replaces the code and who can call it. "upgrade" is
@@ -100,8 +103,12 @@ or null if it is the one of the report, "after": [CALL with "method", ...]}. "af
 before it. OTHERS is what every contract does that is called, {"answer": N, "replies": [{"method": S, "answer": N}, ...], "at": [A, ...], "callsBack":
 {"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "replies"
 are the methods that answer with another word than "answer". "at" has their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
-too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
-call, the example is null. This is no error: the method may be hard to call, or it always fails.
+too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the package shows no
+such call, the example is null. This is no error: the method may be hard to call, or it always fails. "build"
+searches the calls and keeps them in hints.json, and "verify" only runs them again.
+
+"computed" lists the fields that no storage slot holds. The invariant in that line gives such a
+field its value from others, and the theorem uses this wherever the contract rests or lets others in.
 
 "callees" lists every contract passed with --callee. The theorem relies on such a
 contract only at an address that was created from its package, with this creation
@@ -121,6 +128,9 @@ parentheses than they were written with, as they are read. It is a help for the 
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
+
+There "line" is the line in the source itself, or in the imported file that "file" names. "hint" can say in words what is
+missing. A build that is stopped has the exit code 130 and says on the error output which methods it was busy with.
 
 The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
 KINDS and REASONS below list the values of K and R. "method" is null when the
@@ -381,9 +391,12 @@ def consent(driver, *args):
 
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
-    can use other answers of the solver, and native checks get other numbers in their names."""
-    free = {"tactics": None, "solvers": None, "native": None}
-    return said | free == report | free
+    can use other answers of the solver. Lean numbers native evaluations as it declares them, also in
+    parallel. So their names count without the numbers at the end, each as often as it occurs."""
+    def fixed(data):
+        native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
+        return data | {"tactics": None, "solvers": None, "native": native}
+    return fixed(said) == fixed(report)
 
 
 def confirm(driver, said, source, package, *options, what="reports"):
@@ -1102,7 +1115,7 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
             # Parts belong together only if they divide the same list.
             digest = sha256(json.dumps(listed).encode()).hexdigest()[:16]
             print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {len(listed)} checks succeeded, list {digest}. "
-                  "Only a run without --part decides about the milestone.", flush=True)
+                  "Only all parts together decide about the milestone.", flush=True)
 
 
 def main():
@@ -1114,7 +1127,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
     parser.add_argument("--part", metavar="K/N",
-                        help="with --milestone: run every N-th check, from the K-th on. No part and no set of parts passes a milestone")
+                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")

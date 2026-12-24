@@ -1,0 +1,57 @@
+// A grant of tokens for one person. Nothing is released before the cliff. After it the released part
+// grows with time, until everything is released at the end.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract Vesting {
+  endpoint Asset using ERC20
+
+  state asset: Asset
+  state beneficiary: address
+  state begin, cliff, length: UInt
+  state granted, released: uint256
+  invariant 0 < length
+  invariant cliff <= length
+  invariant released <= granted
+
+  event Funded(address, UInt)
+  event Released(UInt)
+
+  constructor(token: Asset, person: address, start: UInt, wait: UInt, duration: UInt) {
+    require person != zero
+    require duration > 0 && wait <= duration
+    asset = token
+    beneficiary = person
+    begin = start
+    cliff = wait
+    length = duration
+  }
+
+  // What the person may have received at the time t.
+  function vested(t: UInt) =
+    if t < begin + cliff then 0
+    else if t >= begin + length then granted
+    else granted * (t - begin) / length
+
+  external view vestedAt(t: UInt) = vested(t)
+
+  external fund(amount: UInt) {
+    receive amount of asset
+    granted += amount
+    emit Funded(caller, amount)
+  }
+
+  external release() {
+    let due = vested(now) - released
+    require due > 0 else "nothing to release"
+    pay due of asset to beneficiary
+    released += due
+    emit Released(due)
+  }
+
+  abi {
+    view beneficiary, granted, released
+  }
+}

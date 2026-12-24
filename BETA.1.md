@@ -1,8 +1,8 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 23 December 2026. There is no beta release.** The owner decides whether and when this is published. The numbers come from the development branch and have to be measured again on the candidate.
+**Draft of 24 December 2026. There is no beta release.** The owner decides whether and when this is published. The numbers come from the development branch and have to be measured again on the candidate.
 
-The beta has one engine, called Core. You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
+You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
 
 ## What is certified
 
@@ -10,53 +10,62 @@ The certificate of a package covers any number of transactions, with code of oth
 
 * A call that succeeds returns, stores and logs what the specification says.
 * A call reverts only for a reason in the specification, and the report lists these reasons for each method.
-* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called contracts use comes on top. A call after an upgrade needs more, and the report states that number as well.
+* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called and created contracts use comes on top. A call after an upgrade needs more, and the report states that number as well.
 * Two table entries share a storage slot only if two hashes collide. The report states a bound for the probability.
 * An entry that the source does not allow during an external call reverts, views included.
 
 [The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
 
-These contracts pass together with all their faulty variants, at least 19 for each:
+These contracts pass together with all their faulty variants, at least 20 for each:
 
 | Contract | What it shows |
 | --- | --- |
 | [Limits](examples/auto/Limits.hence), [Token](examples/fixed/Token.hence) | Allowances for any number of spenders |
 | [PriceFeed](examples/core/external/PriceFeed.hence) and three shops | A called contract that is known [by its interface](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) or [by its certificate](examples/core/external/BoundShop.hence) |
 | [Pot](examples/core/Pot.hence) | Shared mathematics in the contract or in a library, with the same theorem |
+| [Exchange](examples/core/Exchange.hence) | One exchange of 3pool with two verified tokens. The curve is an equation in the source |
 | [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
-| [Lender](examples/core/Lender.hence), [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call |
 | [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
 
+The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its methods and the [factory](examples/core/uniswap/Factory.hence) that creates it verify too, as a pair: one theorem covers the factory and every market that it creates. Their complete test with all faulty variants is still open.
+
+[Lender](examples/core/Lender.hence) and [NestedOffer](tests/core/small/NestedOffer.hence), where chosen methods may run during an external call, are open as well. They passed with their faulty variants, but the same Lender was also rejected: the search depended on the numbering of internal names. The repair is in, and several runs on it are missing.
+
 How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
+
+Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now ten verify, four of them after a few lines were changed that the language refused. The loan and a payment splitter do not verify yet.
 
 ## What you have to trust
 
 | Part | Why |
 | --- | --- |
 | Your specification | A wrong formula gives a correct proof of the wrong thing |
-| Lean 4.35.0, with its native evaluation | Large finite checks run as compiled code. The report lists them under `native` |
+| Lean 4.35.0, with its native evaluation and the C compiler that ships with it | Large finite checks run as compiled code. The report lists them under `native` |
 | Z3 5.5.0, cvc5 1.5.0, our translation of conditions for them, and the program that puts their answers together | Lean believes an `unsat` of either one without checking it. The report lists these conditions under `solvers` |
 | The model of the EVM | It describes Cancun. It does not describe other forks or errors in a client |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
-The compiler and its hints are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. The search for a proof runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that machine code and takes several times longer.
+The compiler and its hints are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. The engine runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that compiler and takes several times longer.
 
 There was no independent audit.
 
 ## Limits
 
-* **Large protocols are not finished.** The LP token of 3pool and one 3pool exchange for three coins verify. The whole pool and the Uniswap V1 market do not yet.
+* **Promises about the ether of a contract.** An `invariant` or a `property` cannot mention `self.balance`. So a contract that holds ether for others, such as a wrapped token, an escrow, an auction or a splitter, cannot promise that its ether covers what it owes. You can still state the total that it owes, such as `invariant sum(Holder.balance) = supply`, and the certificate proves that every call changes this total and sends ether as the source says. Check the last step yourself: every payment out has to lower the total by at least the same amount, and nothing but a payment in may raise it.
+* **What the language cannot say.** There is no hash function, so a contract has to ask another one for a hash. A view returns values or single fields, not a whole record by its name. A list has a fixed length, such as `address[3]`, so callers cannot choose how many entries they pass. No method takes or passes on data of any length, such as the `bytes` of a multisignature wallet.
+* **Large protocols are not finished.** 3pool as a whole does not verify yet. Its LP token and one exchange of three coins do.
 * **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It marks such rows as `undecided`. It never leaves out one that can occur.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
+* **Created contracts.** A contract that another one creates cannot read the block time or call others in its constructor ([example](tests/core/small/MakerOfClocked.hence)).
+* **Roots after an open call.** After a call that leaves methods open with `during`, a method cannot search for a root with a loop or ask a library ([example](tests/core/small/RootAfter.hence)). Compute such a value before the call.
 * **Constructors that search.** A constructor cannot contain a loop yet. So one that needs the root of its argument, for example, does not verify ([example](tests/core/small/RootOfArgument.hence)). Methods can do this.
-* **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded.
+* **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded ([example](tests/core/small/SignV2.hence)).
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
 * **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
 * **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
-* **Command.** Name the engine: `hence build SOURCE PACKAGE --engine core`. Without `--engine`, `hence` still chooses a profile of the alpha.
 
 ## Gas
 
@@ -64,30 +73,19 @@ Measured with all packages verified, against the cheapest result of solc, Solar 
 
 | History | Core | Best reference | Difference |
 | --- | ---: | ---: | ---: |
-| Allocation, calls | 490,788 | 451,526 | **+39,262** |
-| Allocation, deployment | 95,158 | 93,442 | **+1,716** |
+| Allocation, calls | 451,434 | 451,526 | −92 |
+| Allocation, deployment | 93,862 | 93,442 | **+420** |
 | Token, calls of the [strict history](bench/core_packages.py) | 1,449,044 | 1,415,066 | **+33,978** |
 | Token, usual calls | 1,472,404 | 1,472,584 | −180 |
 | Token, deployment | 197,685 | 192,005 | **+5,680** |
 
-Core loses the calls of Allocation because it stores a field that the invariant determines. Most of its loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
+Allocation has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state). Most of Core's loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
 
-The market of Uniswap V1 and 3pool are not in this table, because they are not verified. Their packages cost clearly more than the references so far.
+The market of Uniswap V1, its factory and 3pool are not in this table, because they are not verified. The packages of the market and of 3pool cost clearly more than the references so far. The factory has no reference, so its row will show only its own price and bound.
 
-## Changes since alpha.3
+First task after the beta: write large functions into the code once. The code of 3pool has 16,925 bytes, and the shortest reference has 6,459. Two causes make up 6,849 of the 10,466 additional bytes: the solver for the balance of a coin is there three times, and `amplification()` is written out at each of its ten uses. Sharing both could save about 1.1 million gas at deployment, for a slightly higher price of each call. The sizes come from packages that were not verified, and the saving is an estimate. Sharing changes the hardest paths of the proof, so 3pool has to verify first.
 
-| Topic | Alpha.3 | Beta |
-| --- | --- | --- |
-| Engine | About twenty profiles, chosen by the source or by `--engine` | One. The profiles stay in the repository as regressions |
-| Token allowances | A limited number of spenders, or an assumption about storage keys | Any number, with a proved bound for collisions |
-| Code of others | Chosen callers and callees | Any code at any point |
-| Gas | On request | A proved bound in every package |
-| Reasons to revert | A list of guards for some profiles | In every report, with source lines |
-| Square roots, curves and other unknowns | A solver in the source, with a limit and a tolerance | An equation. The compiler proves that its search finds the solution |
-| Solvers | Only with `--trust` | Z3 is always used, and cvc5 for hard conditions |
-| Block times | Per profile | Every block time, or below 2^N seconds with `--clock N` |
-
-Packages from alpha.3 do not verify with the beta. Rebuild them from the source. [Moving to the beta](docs/beta.md) says what changes in a source, and the storage layouts differ, so do not replace the code behind an alpha contract.
+Packages, options and older sources of alpha.3 are not supported.
 
 ## Try it
 
@@ -95,12 +93,29 @@ Install the archive as in the [guide](npm/README.md). Then, in an empty folder:
 
 ```sh
 hence examples
-hence explain examples/core/Lender.hence --engine core
-hence build examples/core/Lender.hence Lender --engine core
-hence verify examples/core/Lender.hence Lender --engine core
-hence prove examples/core/properties/ShareLedger.hence --engine core
+hence explain examples/core/Lender.hence
+hence build examples/core/Lender.hence Lender
+hence verify examples/core/Lender.hence Lender
+hence prove examples/core/properties/ShareLedger.hence
 ```
 
 The first build compiles the engine, which takes several minutes. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
 
 To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py jobs --candidate` for the list of suites, and then `python3 -B untrusted/beta_ci.py SUITE` for each of them. The [beta plan](BETA.md#release-gates) says what each one covers.
+
+## Where the numbers come from
+
+**For the draft only, to be removed before publication.** Every number has to be measured again on the candidate.
+
+| Number | Run | Commit |
+| --- | --- | --- |
+| Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
+| The same for Lender 52 and NestedOffer 42 | **Open**. `untrusted/core_suite.py --milestone reentrancy` passed at 9c3d93c8, but Lender was rejected at 7c5e8acd. To be repeated on f264628b or later | |
+| 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | db163ef9 |
+| Ten of twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and 1e32d173 |
+| Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
+| Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
+| Faulty variants of the exchange of 3pool, 44 rejected | `untrusted/core_suite.py --milestone slice` as a whole: one server, 20 threads, 2,839 s, verification with interpreted tactics | 4b3c8f70 |
+| The Uniswap market and its factory | **Open**, the run has no name yet. The complete test is missing | |
+| 3pool as a whole | **Open**, no proof yet | |
+| Gas of the market and of 3pool | **Open**, no final packages yet | |

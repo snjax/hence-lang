@@ -3,7 +3,7 @@
     <div class="container hero">
       <div class="intro">
         <h1>Write the rules.<br><em>Prove the bytecode.</em></h1>
-        <p>Hence is a declarative language for smart contracts. Prove the economics from your specification, then verify the EVM bytecode against it.</p>
+        <p>Hence is a declarative language for smart contracts. Prove the economics from your specification, and that the EVM bytecode does what it says.</p>
         <div class="actions">
           <a class="primary" href="docs/">First contract <span>→</span></a>
           <a href="#example">See the code <span>↓</span></a>
@@ -41,7 +41,7 @@
         </div>
         <p class="detail">The shares must cover all 999 assets. <code>min ?</code> picks the smallest whole number that works.</p>
       </div>
-      <p class="proof">Lean checks the quote bytecode for all valid inputs. <a href="docs/incidents/#verify-the-quote">Reproduce the proof →</a></p>
+      <p class="proof">The bytecode of the quote is verified for all inputs. <a href="docs/incidents/#verify-the-quote">Repeat the proof →</a></p>
     </div>
   </section>
 
@@ -54,12 +54,12 @@
         <p>Auditors can focus on those rules and their assumptions. With one specification, <strong>M builds</strong> and <strong>N properties</strong> need <strong>M + N</strong> proofs instead of <strong>M × N</strong> pairwise checks.</p>
       </div>
       <div class="cycle">
-        <h3>Can a round trip turn a profit?</h3>
+        <h3>Can a call make your share worth less?</h3>
         <div class="route">
-          <span>10 A</span> → <span><span>9.995995 </span>B</span> → <span><span>9.991996 </span>C</span> → <strong>9.988004… A</strong>
+          <span>17 / 5</span> → <span>21 / 6</span> → <span>14 / 4</span> → <strong>11 / 3</strong>
         </div>
-        <p>Try any sequence of swaps in this Stable pool. If traders collectively recover all the B and C they put in, they always end up with less A.</p>
-        <a class="more" href="docs/no-arbitrage/">Run the no-arbitrage proof →</a>
+        <p>A fund starts with 17 assets and 5 shares. Somebody mints a share, redeems two, then takes out 3 assets. Every price is rounded in favor of the fund, so a share is never worth less than before. Hence proves this for all calls in any order.</p>
+        <a class="more" href="docs/core-language/#properties">State your own property →</a>
       </div>
     </div>
   </section>
@@ -67,10 +67,10 @@
   <section class="container costs" id="gas">
     <div>
       <div class="kicker">Gas benchmark &nbsp;/&nbsp; Anvil Cancun</div>
-      <h2>One pool.<br> Two tokens.</h2>
-      <p>Deployment and 62 calls used <strong>@@SAVING@@ less gas</strong> with Hence than with solc. Solar won the standalone token benchmark.</p>
-      <p class="fine">Selected transactions and totals for the full run, including five reverts. One build per compiler. Lowest gas in <strong>bold</strong>.</p>
-      <a class="more" href="docs/gas/">Compare all eight workloads →</a>
+      <h2>One token.<br> Losses included.</h2>
+      <p>A verified ERC-20 token next to the best builds of three compilers. Its usual calls cost about as much as with the best of them. Transfers of zero and the deployment cost more.</p>
+      <p class="fine">Total gas of one deployment and of 47 calls. Lowest gas in <strong>bold</strong>.</p>
+      <a class="more" href="docs/gas/">How this is measured →</a>
     </div>
     <div class="numbers">@@GAS@@</div>
   </section>

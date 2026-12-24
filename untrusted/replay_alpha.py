@@ -30,7 +30,7 @@ def frozen_artifacts():
 
 
 def hence(*args, reject=False):
-    cmd = [sys.executable, "-B", "scripts/hence.py", *args]
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", *args]
     if not reject:
         subprocess.run(cmd, cwd=ROOT, check=True)
         return

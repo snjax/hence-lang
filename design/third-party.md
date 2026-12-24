@@ -51,8 +51,6 @@ Source: [Uniswap/v1-contracts at c10c08d8](https://github.com/Uniswap/v1-contrac
 
 | Files in the engine | Origin | Licence | Text in the engine |
 | --- | --- | --- | --- |
-| `experiment/uniswap/upstream/exchange.txt`, `uniswap_exchange.json`, `experiment/uniswap/original.hex` | Uniswap V1 | GPL-3.0 | `LICENSE.md` in `upstream`. [SOURCE.txt](../experiment/uniswap/upstream/SOURCE.txt) points to the source code |
-| `experiment/curve/abi.json` | Curve 3pool | None granted | `experiment/curve/LICENSE.3pool` |
 | `python/` except `site-packages` | CPython 3.12.16 from python-build-standalone 20261215 | PSF-2.0 | `python/lib/python3.12/LICENSE.txt` |
 | Libraries linked into Python | OpenSSL 3.5.10 (Apache-2.0), libedit (BSD-3-Clause), ncurses (X11), libffi and Expat (MIT), mpdecimal (BSD-2-Clause), libuuid (BSD-3-Clause), bzip2, XZ Utils (0BSD), zlib, SQLite (public domain) | As listed | [npm/licenses](../npm/licenses/INDEX.txt) |
 | `site-packages/cvc5*` | cvc5 1.5.0 with MiniSat and Pythonic code | BSD-3-Clause, MIT | `cvc5-1.5.0.dist-info/licenses` |
@@ -63,7 +61,7 @@ Source: [Uniswap/v1-contracts at c10c08d8](https://github.com/Uniswap/v1-contrac
 * The versions and licence names of the Python libraries come from the [build metadata of the distribution](https://github.com/astral-sh/python-build-standalone/blob/20261215/pythonbuild/downloads.json).
 * That distribution also contains a module linked with Berkeley DB 6.0.19 under the Sleepycat licence. Hence does not use it. `npm/pack.sh` leaves it out and stops if Berkeley DB appears in another file.
 * This cvc5 build reports that GLPK, CoCoA and Normaliz, its GPL options, are absent.
-* The market and 3pool profiles copy the Uniswap and Curve files into their build directory. The market comparison also replays the original exchange. Auto and Fixed do not read these files.
+* The engine contains no file of Curve or Uniswap.
 
 The npm archive of the [alpha.3 prerelease](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3) was built before these changes. It contains the Berkeley DB module and lacks the licence texts of Uniswap, Curve and the linked libraries.
 

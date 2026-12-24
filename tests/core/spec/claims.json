@@ -334,7 +334,28 @@
   "22 refuted",
   "23 refuted"
  ],
+ "tests/core/small/Accrual.hence": [
+  "14 proved",
+  "15 proved",
+  "16 proved",
+  "17 proved",
+  "18 proved"
+ ],
+ "tests/core/small/AddQuotient.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/BurnAtPrice.hence": [
+  "6 refuted",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/BurnShare.hence": [
+  "5 proved"
+ ],
  "tests/core/small/ConstantBonus.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/DebtOverTime.hence": [
   "5 proved"
  ],
  "tests/core/small/Desk.hence": [
@@ -358,14 +379,31 @@
  "tests/core/small/Distances.hence": [
   "6 proved"
  ],
+ "tests/core/small/Drawings.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved"
+ ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
+ ],
+ "tests/core/small/Extend.hence": [
+  "7 refuted",
+  "8 proved"
+ ],
+ "tests/core/small/Float.hence": [
+  "9 proved",
+  "10 proved"
  ],
  "tests/core/small/Fund.hence": [
   "16 proved"
  ],
  "tests/core/small/GuestList.hence": [
   "10 proved"
+ ],
+ "tests/core/small/HalfRoots.hence": [
+  "7 proved",
+  "8 proved"
  ],
  "tests/core/small/Jar.hence": [
   "0 proved"
@@ -415,6 +453,9 @@
  "tests/core/small/PurseV3.hence": [
   "44 proved",
   "0 proved"
+ ],
+ "tests/core/small/Raffle.hence": [
+  "7 proved"
  ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
@@ -472,6 +513,11 @@
   "23 proved",
   "0 proved"
  ],
+ "tests/core/small/Split.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/small/Stages.hence": [
   "5 proved",
   "5 proved",
@@ -490,6 +536,9 @@
  "tests/core/small/TermV2.hence": [
   "0 proved"
  ],
+ "tests/core/small/ThreeRecords.hence": [
+  "6 proved"
+ ],
  "tests/core/small/Tips.hence": [
   "6 proved",
   "7 proved"
@@ -507,10 +556,84 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/Trio.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/Vat.hence": [
+  "6 proved",
+  "7 proved"
+ ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",
   "14 proved",
   "15 proved",
   "16 proved"
+ ],
+ "tests/core/unseen/DutchAuction.hence": [
+  "16 proved",
+  "17 proved"
+ ],
+ "tests/core/unseen/EnglishAuction.hence": [
+  "20 refuted unchecked",
+  "21 proved"
+ ],
+ "tests/core/unseen/Loan.hence": [
+  "30 refuted",
+  "31 proved",
+  "32 proved",
+  "34 proved"
+ ],
+ "tests/core/unseen/PaymentSplitter.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved"
+ ],
+ "tests/core/unseen/StakingPool.hence": [
+  "22 refuted",
+  "23 proved",
+  "24 proved",
+  "25 proved",
+  "26 proved"
+ ],
+ "tests/core/unseen/Vesting.hence": [
+  "15 proved",
+  "16 proved",
+  "17 proved"
+ ],
+ "tests/core/unseen/YieldVault.hence": [
+  "16 refuted",
+  "17 proved",
+  "18 proved"
+ ],
+ "tests/core/unseen/adapted/MultiSig.hence": [
+  "13 proved"
+ ],
+ "tests/core/unseen/adapted/WrappedEther.hence": [
+  "6 refuted"
+ ],
+ "tests/core/unseen/causes/AddQuotient.hence": [
+  "4 proved"
+ ],
+ "tests/core/unseen/causes/BurnAtPrice.hence": [
+  "5 refuted",
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/unseen/causes/BurnShare.hence": [
+  "4 proved"
+ ],
+ "tests/core/unseen/causes/DebtOverTime.hence": [
+  "4 proved"
+ ],
+ "tests/core/unseen/causes/MintTotal.hence": [
+  "5 refuted"
+ ],
+ "tests/core/unseen/causes/ThreeRecords.hence": [
+  "5 proved"
+ ],
+ "tests/core/unseen/causes/TotalAndEnd.hence": [
+  "6 refuted",
+  "7 proved"
  ]
 }

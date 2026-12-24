@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 
@@ -32,7 +33,7 @@ CARRY = "Hence.Core.Spec.Carry"
 ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package "
          "with --package. Without it nobody has checked that such a contract can exist: if the conditions of a constructor contradict each "
          "other, every claim is proved. The proof also leaves out each call that would break an invariant. The specification gives it no "
-         "result, and scripts/core.py builds no contract with such a call.")
+         "result, and hence builds no contract with such a call.")
 TIMED = "The claims hold as long as every block time is below 2^{0} seconds. Nothing is said about the contract after that."
 
 
@@ -44,7 +45,9 @@ def read(path):
         path = path.resolve()
     out, err, code = core.lean("--run", core.ROOT / "scripts/core_spec.lean", "--properties", path)
     if code:
-        raise core.Rejected("source", err.strip() or out.strip())
+        said = err.strip() or out.strip()
+        line = re.search(r"\bline (\d+): ", said)
+        raise core.Rejected("source", said, line=line and int(line[1]))
     found = json.loads(out)
     if away:
         found["files"] = [(os.path.relpath(name), count) for name, count in found["files"]]
@@ -164,7 +167,7 @@ def show(report):
 def main(argv=None, command=None):
     """`command` is the name of the installed command that runs this program for a user."""
     name = command or "core_property"
-    parser = argparse.ArgumentParser(prog=command and f"{command} prove --engine core", description=__doc__ if command is None else ABOUT,
+    parser = argparse.ArgumentParser(prog=command and f"{command} prove", description=__doc__ if command is None else ABOUT,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path)
     parser.add_argument("--json", action="store_true")

@@ -2,11 +2,13 @@
 
   check SUBMISSION     read the files and the expected results, start nothing
   run SUBMISSION       install the frozen archive, build, verify and replay
+  rehearse             do this with the pair in tests/core/round and the archive in dist,
+                       and check that a wrong expected result is noticed
 
 SUBMISSION holds SHA256SUMS and one directory for each project, as described in
 docs/pair-brief.md. The digests of SHA256SUMS and of the archive come from the
-public record. The runner starts scripts/core.py from the installed archive with
-its own Python. untrusted/core_suite.py describes that program.
+public record. The runner calls the installed `hence`, as the author can do.
+untrusted/core_suite.py describes its reports.
 
 The replay deploys the package on a pinned Anvil. Test tokens are the ERC-20 of
 OpenZeppelin from experiment/erc20. Nothing here is trusted. A passed replay
@@ -15,12 +17,14 @@ neither. The runner cannot tell who wrote the files, or when.
 """
 import argparse
 from contextlib import contextmanager
+import copy
 from functools import partial
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -28,7 +32,6 @@ from tempfile import TemporaryDirectory
 import beta_ci
 import core_suite
 from core_suite import ROOT, Failure, need
-from pair_round import encode as dump, installed, read, sha, unique
 
 sys.path.insert(0, str(ROOT / "experiment/erc20"))
 sys.path.insert(0, str(ROOT / "bench"))
@@ -42,6 +45,29 @@ NAME = r"[A-Za-z_][A-Za-z_0-9]*"
 RESERVED = {"this", "zero"}
 PROJECT = {"README.md", "properties.md", "scenarios.json", "notes.md"}
 STEP = {"sender", "call", "args", "value", "time", "set", "return", "events", "error", "views", "tokens"}
+
+
+def dump(data):
+    return (json.dumps(data, indent=2, sort_keys=True) + "\n").encode()
+
+
+def sha(data):
+    return sha256(data).hexdigest()
+
+
+def unique(pairs):
+    found = dict(pairs)
+    need(len(found) == len(pairs), "duplicate JSON key")
+    return found
+
+
+def read(path, limit):
+    """The bytes of an ordinary file that is not too long. No links, no pipes."""
+    with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
+        need(stat.S_ISREG(os.fstat(f.fileno()).st_mode), f"not a regular file: {path}")
+        data = f.read(limit + 1)
+    need(0 < len(data) <= limit, f"empty or oversized file: {path}")
+    return data
 
 
 # ---- Submission
@@ -507,7 +533,7 @@ def replay(plan, package, report):
 def drive(driver, out, action, *args, env=None):
     """Keep the complete output of one driver command."""
     with (out / f"{action}.log").open("xb") as log:
-        code = subprocess.run([*driver, action, *map(str, args), "--block-gas-limit", str(LIMIT)],
+        code = subprocess.run([*driver, action, *map(str, args), "--block-gas-limit", str(LIMIT), "--json"],
                               cwd=out, env=env, stdout=subprocess.PIPE, stderr=log, timeout=core_suite.TIMEOUT)
         log.write(code.stdout)
     return core_suite.outcome(action, code.returncode, code.stdout.decode())
@@ -535,24 +561,28 @@ def check_project(out, driver, project, env=None):
                 premises=report["premises"], report=report)
 
 
-def engine(cli, work):
-    """The driver inside the installed archive, with the environment of npm/hence.cjs."""
-    subprocess.run([cli, "--help"], check=True, stdout=subprocess.DEVNULL)
-    # npm links the command to npm/hence.cjs, next to the digest of the engine.
-    digest = (Path(cli).resolve().parent / "engine.sha256").read_text().strip()
-    root = work / "cache/hence" / digest
-    python = root / "python/bin/python3.12"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON") and k not in ("LEAN_PATH", "LEAN_SRC_PATH")}
-    env |= dict(PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", HENCE_SOLVER_PYTHON=str(python),
-                ELAN_TOOLCHAIN=(root / "lean-toolchain").read_text().strip())
-    need((root / "scripts/core.py").is_file(), "the archive has no Core engine")
-    return (str(python), "-E", "-s", "-B", str(root / "scripts/core.py")), env
-
-
 @contextmanager
 def frozen(work, out, archive, anvil):
-    with installed(work, out, archive, anvil) as (cli, _):
-        yield engine(cli, work)
+    """Only the approved archive and the pinned Anvil run."""
+    tarball, binary, prefix = work / "candidate.tgz", work / "anvil-bin", work / "global"
+    tarball.write_bytes(archive)
+    binary.mkdir()
+    node = binary / "anvil"
+    node.write_bytes(read(anvil, 1 << 27))
+    toolchain.verify(node, toolchain.TOOLS["anvil"][1])
+    node.chmod(0o700)
+    before = os.environ.copy()
+    try:
+        os.environ.update(XDG_CACHE_HOME=str(work / "cache"))
+        with (out / "install.log").open("x") as log:
+            subprocess.run(["npm", "install", "--prefix", prefix, "--cache", work / "npm-cache", "--global", "--offline",
+                            "--ignore-scripts", tarball], check=True, stdout=log, stderr=subprocess.STDOUT)
+        os.environ["PATH"] = str(binary) + os.pathsep + before["PATH"]
+        # npm/hence.cjs chooses the Python, the solvers and the version of Lean.
+        yield (str(prefix / "bin/hence"),), os.environ.copy()
+    finally:
+        os.environ.clear()
+        os.environ.update(before)
 
 
 def execute(out, digest, projects, start, **facts):
@@ -567,13 +597,36 @@ def execute(out, digest, projects, start, **facts):
             except (Failure, OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                 # An engine error or a fault in this runner. The operator decides which.
                 results[name] = dict(result="error", error=f"{type(exc).__name__}: {exc}")
-            print(f"{name}  {results[name]['result']}", flush=True)
+            print(f"{name}  {results[name]['result']}  {results[name].get('error', '')}".rstrip(), flush=True)
     files = {str(f.relative_to(out)): sha(f.read_bytes()) for f in sorted(out.rglob("*")) if f.is_file()}
     report = dict(schema="hence.round.v1", submissionSha256=digest, **facts, projects=results, files=files,
                   authorAndTimingVerified=False)
     (out / "report.json").write_bytes(dump(report))
     print(out / "report.json", flush=True)
     return all(r["result"] == "passed" for r in results.values())
+
+
+def wrong(plan):
+    """The plan with one expected number too high, in the first call that returns one."""
+    changed = copy.deepcopy(plan)
+    for step in (x for steps in changed["histories"].values() for x in steps):
+        for i, value in enumerate(step.get("return", ())):
+            if type(value) is int:
+                step["return"][i] += 1
+                return changed
+    raise Failure("no call of the plan returns a number")
+
+
+def rehearse(archive, anvil, out):
+    """The whole procedure without an independent author. It says something about the archive and this runner."""
+    digest, projects = submission(ROOT / "tests/core/round")
+    with TemporaryDirectory(prefix="hence-round-") as tmp:
+        passed = execute(out, digest, projects, partial(frozen, Path(tmp), out, read(archive, 1 << 28), anvil), rehearsal=True)
+    need(passed, "the rehearsal pair did not pass")
+    for name, project in projects.items():
+        results, _ = replay(wrong(project["plan"]), out / name / "package", json.loads((out / "report.json").read_text())["projects"][name]["report"])
+        need([r["status"] for r in results].count("failed") == 1, f"nobody noticed the wrong expected result of {name}")
+        print(f"{name}  the wrong expected result was noticed", flush=True)
 
 
 def main():
@@ -589,10 +642,17 @@ def main():
             cmd.add_argument("--archive-sha256", required=True)
             cmd.add_argument("--anvil", type=Path, default=toolchain.BIN / "anvil")
             cmd.add_argument("--out", type=Path, required=True, help="new directory for packages, logs and the report")
+    cmd = modes.add_parser("rehearse")
+    cmd.add_argument("--archive", type=Path, default=ROOT / "dist" / beta_ci.archive_name())
+    cmd.add_argument("--anvil", type=Path, default=toolchain.BIN / "anvil")
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
     try:
+        if args.mode == "rehearse":
+            with TemporaryDirectory(prefix="hence-rehearsal-") as tmp:
+                rehearse(args.archive, args.anvil, Path(tmp) / "out")
+            return
         digest, projects = submission(args.submission, args.sums_sha256)
         if args.mode == "check":
             for name, project in projects.items():

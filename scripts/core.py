@@ -30,10 +30,11 @@ Exit code 0 means verified, 3 means rejected and anything else is an error. The
 engine has to be compiled before: python3 -B scripts/core_native.py, or without
 the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
 
-`hence build` and `hence verify` with --engine core are this program too. They
+`hence build` and `hence verify` are this program too. They
 compile the engine themselves and print the report as text.
 """
 import argparse
+from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
@@ -59,13 +60,13 @@ MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
-# What `hence build --engine core --help` says instead of the text above.
-ABOUT = """The Core engine compiles any contract of its language and proves one theorem about the bytecode.
+# What `hence build --help` says instead of the text above.
+ABOUT = """Core, the default engine, compiles any contract of its language and proves one theorem about the bytecode.
 
-  hence explain SOURCE --engine core            the methods and what can make them revert
-  hence build SOURCE PACKAGE --engine core      compile SOURCE, verify the result and store it
-  hence verify SOURCE PACKAGE --engine core     verify the bytes in PACKAGE against SOURCE
-  hence prove PROPERTIES --engine core          prove properties, also for a package
+  hence explain SOURCE            the methods and what can make them revert
+  hence build SOURCE PACKAGE      compile SOURCE, verify the result and store it
+  hence verify SOURCE PACKAGE     verify the bytes in PACKAGE against SOURCE
+  hence prove PROPERTIES          prove properties, also for a package
 
 A package counts only for the source, the options and the packages of other contracts that you name.
 Exit code 0 means verified, 3 means rejected and anything else is an error.
@@ -255,6 +256,7 @@ class Part:
     version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
     replaces: str = ""          # the name of the version before
     readings: list = field(default_factory=list)  # what is read with more parentheses than written
+    files: list = field(default_factory=list)     # the imported files and the source, with their numbers of lines in `source`
     library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
 
     def said(self):
@@ -266,6 +268,12 @@ def trying(part):
     x = part.hints.get("example")
     return "" if x is None else (f" trying {{args := {rows(map(number, x['arguments']))}, value := {number(x['value'])}, "
                                  f"time := {number(x['time'])}, sender := {number(x['sender'])}}}")
+
+
+def showing(part, search):
+    """The calls that the package shows, one for each method. Lean runs them and leaves out those that do not do what they
+    say. Only with SEARCH it looks for calls itself."""
+    return "" if search else f" showing {quote(json.dumps(part.hints.get('examples')))}"
 
 
 def approved(source):
@@ -333,7 +341,7 @@ def package : Package := {record(fields)}
 """, loops
 
 
-def succession(main, old, limit, first, clock):
+def succession(main, old, limit, first, clock, search=True):
     """The Lean file for a version with `upgrade from` and the version that it replaces."""
     move = main.hints["move"]
     price = next(m["gas"]["max"] for m in main.hints["methods"] if m["signature"] == move["method"])
@@ -364,7 +372,7 @@ namespace Before
 
 core_succession verified : source version package creation move mover from
   Before.source Before.version Before.package Before.code Before.creation{trying(main)}{trying(old) if 'example' in main.hints else ''}
-core_report verified
+core_report verified{showing(main, search)}
 end Certificate
 """
 
@@ -396,13 +404,14 @@ theorem created : package.Built creation proof.need := proof.built
 """
 
 
-def certificate(main, others, limit, first, clock=None, alone=False, scope=None):
+def certificate(main, others, limit, first, clock=None, alone=False, scope=None, search=True):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
     specifications come first, since any contract may rely on any other. With `alone` the file has no
-    theorem about the family and only proves what `main` contributes to it."""
+    theorem about the family and only proves what `main` contributes to it. With `search` the report looks
+    for a call of each method, and otherwise it takes them from the hints."""
     settings = scope.settings() if scope else ""
     if main.replaces:
-        return succession(main, others[0], limit, first, clock)
+        return succession(main, others[0], limit, first, clock, search)
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
     specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
     initcode = {part.name: part.creation for part in (main, *others)}
@@ -424,7 +433,7 @@ open Hence Hence.Core
 {"".join(texts)}core_version version := source
 {text}
 core_replaceable verified : source version package code creation{trying(main)}
-core_report verified
+core_report verified{showing(main, search)}
 end Certificate
 """
     help_, using = helped(main)
@@ -434,7 +443,7 @@ end Certificate
                  [("", main), *((spaces[part.name]+".", part) for part in others)] if part.library]
     goal = (f"core_member member : source spec package creation{loops}{using}{trying(main)}" if alone else
             f"core_verified verified : source spec package creation{loops}{using}{names}{trying(main)}\ncore_report verified"
-            + (" using " + " ".join(libraries) if libraries else ""))
+            + (" using " + " ".join(libraries) if libraries else "") + showing(main, search))
     return f"""import {ENGINE}
 {settings}set_option hence.core.first {str(first).lower()}
 namespace Certificate
@@ -460,10 +469,11 @@ def expensive(main, limit):
 def endless(part):
     """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
     The engine would follow such a loop round by round and give no answer. The creation code of a child
-    is data here, whatever its bytes look like: nothing jumps into it."""
+    is data here, whatever its bytes look like: a number that is a place in it is no return address."""
     code = part.runtime
     known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
     heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    children = [range(c["offset"], c["offset"] + c["size"]) for c in part.hints.get("library", {}).values()]
     after, todo = {}, [(0, None)]
     while todo:
         pc, target = todo.pop()
@@ -477,7 +487,7 @@ def endless(part):
         pushed = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
         todo += [(x, pushed) for x in there]
         # It can also be the place where a shared function returns to.
-        if pushed is not None and code[pushed:pushed + 1] == b"\x5b":
+        if pushed is not None and code[pushed:pushed + 1] == b"\x5b" and not any(pushed in c for c in children):
             todo.append((pushed, None))
     done, open_ = set(), set()
     for start in sorted(after):
@@ -499,7 +509,7 @@ def endless(part):
     return None
 
 
-def check(main, others, limit, first, clock=None, alone=False, scope=None):
+def check(main, others, limit, first, clock=None, alone=False, scope=None, search=False):
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
     for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns."""
     alone = alone or scope is not None
@@ -508,7 +518,7 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None):
         # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
         check(main, others, limit, first, clock, alone=True)
     try:
-        text = certificate(main, others, limit, first, clock, alone, scope)
+        text = certificate(main, others, limit, first, clock, alone, scope, search)
         high = expensive(main, limit) if others else []
         loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
@@ -522,7 +532,11 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None):
     with TemporaryDirectory(prefix="hence-core-") as tmp:
         path = Path(tmp) / "Certificate.lean"
         path.write_text(text)
-        out, err, code = lean("--json", path)
+        progress = Path(tmp) / "progress"
+        try:
+            out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
+        except KeyboardInterrupt:
+            raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
     found, report, failures = [], None, []
     for line in out.splitlines():
         message = json.loads(line)
@@ -549,6 +563,24 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None):
     return report
 
 
+def unfinished(progress):
+    """What a run was working on when it was stopped, from the lines that Hence/Core/Tactic/Report.lean writes. A path has one
+    line at its start and the same line with the result at its end."""
+    begun, ended = {}, {}
+    lines = progress.splitlines()
+    for line, after in zip(lines, [*lines[1:], ""]):
+        if m := re.match(r"\d+\.\d+/\d+ (.+?), \w+ at pc \d+$", line):
+            begun[line] = m[1]
+            if m := re.match(r"  (proved|open)\b", after):
+                ended[line] = m[1]
+    count = Counter(method for line, method in begun.items() if line not in ended)
+    failed = dict.fromkeys(begun[line] for line, how in ended.items() if how == "open")
+    said = [f"no proof was found for {', '.join(failed)}"] if failed else []
+    if count:
+        said.append("the search was still busy with " + ", ".join(f"{x} ({n} path{'s' * (n > 1)})" for x, n in count.most_common()))
+    return "stopped without an answer" + "".join(f"\n  {x}" for x in said)
+
+
 def opened(found, hints):
     foreign = [r for r in found if r.get("contract")]
     if foreign:
@@ -570,6 +602,39 @@ def opened(found, hints):
     rejected.open = [dict(method=r["method"], line=line(r), pc=r["pc"], path=r["path"], reason=r["reason"],
                           **split(r["goal"])) for r in found]
     return rejected
+
+
+def placed(rows, files, *keys):
+    """Names lines as they stand in the files of a source, and not in the joined text: the fields `line`, with the imported
+    file as `file`, and each "line 7: " at the start of a line of the goal. With `keys` only at such starts in these fields."""
+    def find(line):
+        for name, count in files[:-1]:
+            if line <= count:
+                return os.path.relpath(name), line
+            line -= count
+        return None, line
+
+    def named(m):
+        file, line = find(int(m[1]))
+        return f"{file}, line {line}: " if file else f"line {line}: "
+
+    for row in rows:
+        if row.get("line") and not keys:
+            file, row["line"] = find(row["line"])
+            if file:
+                row["file"] = file
+        for key in keys or ("goal",):
+            if key in row:
+                row[key] = re.sub(r"^line (\d+): ", named, row[key], flags=re.M)
+
+
+def unlimited(rows, notes, clock):
+    """Adds a hint to each open condition about 2^256 in a method that lets a field without a limit grow."""
+    for row in rows:
+        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")]
+        if found and row["reason"] == "condition" and str(2**256) in row["goal"] and not row.get("contract"):
+            row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
+                                     *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
 
 
 def split(text):
@@ -672,7 +737,7 @@ def member(source, package):
     if number and len(runtime) < upgrade.BEGIN:
         raise Rejected("bytes", "the code is shorter than its prologue")
     replaces = version["upgrade"]["from"] if version["upgrade"] else ""
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"],
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"], version["files"],
                 asked(package, spec["name"], hints))
 
 
@@ -719,12 +784,12 @@ LASTING = ("Deploy the new version yourself with the creation code of this packa
            "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
            "or replace itself, so under the rules of Cancun it stays in the two cases above.")
 
-UNCALLED = ("The search found no successful call of {}. This does not say that there is none: the search tries some arguments, senders and "
-            "answers of other contracts, and gives up after a while. But if the conditions of a method contradict each other, it always "
-            "fails, and the theorem says nothing else about it. So try a call yourself.")
+UNCALLED = ("The package shows no successful call of {}. This does not say that there is none: when it is built, a search tries some "
+            "arguments, senders and answers of other contracts, and gives up after a while. But if the conditions of a method contradict "
+            "each other, it always fails, and the theorem says nothing else about it. So try a call yourself.")
 
 
-def verify(source, package, limit, callees=(), first=False, clock=None, scope=None):
+def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):
     main = member(source, package)
     if scope and (main.version or main.replaces):
         raise ValueError("a contract with upgrades is always checked as a whole")
@@ -755,7 +820,11 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
         raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
-    found = check(main, others, limit, first, clock, scope=scope)
+    try:
+        found = check(main, others, limit, first, clock, scope=scope, search=search)
+    except Rejected as exc:
+        placed(exc.open, main.files)
+        raise
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]
     also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
@@ -783,7 +852,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
@@ -826,7 +895,9 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
         else:
             out, second, text = placement.compile(program, address, options, library)
     except ir.IRError as exc:
-        raise Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc)) from exc
+        rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
+        placed(rejected.open, version["files"])
+        raise rejected from exc
     package.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
         folder = Path(tmp) / "package"
@@ -845,12 +916,17 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
             (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
             (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
         try:
-            report = verify(source, folder, limit, callees, first, clock, scope)
+            report = verify(source, folder, limit, callees, first, clock, scope, search=True)
         except Partial:
             folder.rename(package)
             raise
-        # With the example in the package, the next check does not have to search.
-        (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"]}, indent=1) + "\n")
+        except Rejected as exc:
+            unlimited(exc.open, program.notes, clock)
+            placed(exc.open, version["files"], "hint")
+            raise
+        # With the examples in the package, the next check does not have to search.
+        calls = {m["signature"]: m["example"] for m in report["methods"] if m["example"]}
+        (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"], "examples": calls}, indent=1) + "\n")
         folder.rename(package)
     return report
 
@@ -875,7 +951,7 @@ def refusal(exc):
 def main(argv=None, command=None):
     """`command` is the name of the installed command that runs this program for a user."""
     name = command or "core"
-    parser = argparse.ArgumentParser(prog=command and f"{command} --engine core", description=__doc__ if command is None else ABOUT,
+    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else ABOUT,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("build", "verify"))
     parser.add_argument("source", type=Path)
@@ -911,14 +987,20 @@ def main(argv=None, command=None):
     since, only = getattr(args, "since", None), getattr(args, "only", None)
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
+    if args.source.is_dir():
+        parser.error(f"{args.source} is a folder, and the source is one file")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None
-    built(name, *(core_native.ROOTS if make else MODULES), make=make)
-    tactics(args.tactics or "compiled", name, make)
     try:
+        built(name, *(core_native.ROOTS if make else MODULES), make=make)
+        tactics(args.tactics or "compiled", name, make)
         scope = Scope(read_image(since / "runtime.hex") if since else b"", only or "") if since or only else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
+    except KeyboardInterrupt as exc:
+        print(f"{name}: {exc or 'stopped'}", file=sys.stderr)
+        return 130
     except Partial:
         print(json.dumps({"schema": "hence.core.partial.v1", "status": "partial", "since": since and str(since), "only": only}))
         return 4

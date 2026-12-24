@@ -23,7 +23,7 @@ from trust_peer import certified
 
 
 def run(action, source, bundle, policy, reject=None, *, engine="auto"):
-    cmd = [sys.executable, "-B", "scripts/hence.py", action, source, bundle, "--engine", engine]
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", action, source, bundle, "--engine", engine]
     if policy:
         cmd += ["--trust", policy]
     print(action, source.name, policy or "kernel", "negative control" if reject else "", flush=True)
@@ -109,7 +109,7 @@ def fixed_packages(root):
 
 
 def fixed_link(root):
-    cmd = [sys.executable, "-B", "scripts/hence.py", "link"]
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", "link"]
     for label in FIXED_LINK:
         name, _ = label.split("-")
         cmd.extend([f"examples/fixed/{name}.lean", root / label])
@@ -119,7 +119,7 @@ def fixed_link(root):
 
 
 def link_roles(root, source, client, proof, peers, tokens, *, products=(), distinct=(), funded=False):
-    cmd = [sys.executable, "-B", "scripts/hence.py", "link-roles", source, root / client]
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", "link-roles", source, root / client]
     for field, label in peers.items():
         cmd.extend(["--peer", field, "examples/fixed/" + label.split("-")[0] + ".lean", root / label])
     for field in tokens:
@@ -165,7 +165,7 @@ def measured_market(root, version=TRUSTED_FORMAT):
 
 def fixed_assumed(root):
     # Treat the reply bound as a separate law, never as a result of FixedLink.
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "prove", "examples/fixed/CountCache.lean",
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "prove", "examples/fixed/CountCache.lean",
                     "--engine", "fixed", "--bound", "saved <= 100", "--assume", "count() <= 100",
                     "--package", root / FIXED_LINK[0], "--trust", "native",
                     "--out", root / FIXED_ASSUMED], cwd=ROOT, check=True)
@@ -173,14 +173,14 @@ def fixed_assumed(root):
 
 
 def fixed_token(root):
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "link-token", TOKEN_SOURCE, root / TOKEN_CLIENT,
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "link-token", TOKEN_SOURCE, root / TOKEN_CLIENT,
                     "--creation", TOKEN_IMAGES[0], "--runtime", TOKEN_IMAGES[1],
                     "--trust", "native", *(["--funded"] if TRUSTED_FORMAT >= 14 else []), "--out", root / TOKEN_LINK], cwd=ROOT, check=True)
     return fixed_token_record(root, ROOT, TRUSTED_FORMAT)
 
 
 def product(root):
-    cmd = [sys.executable, "-B", "scripts/hence.py", "certify", PRODUCT_SOURCE, root / "Product",
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", "certify", PRODUCT_SOURCE, root / "Product",
            "--engine", "fixed", "--trust", "z3", "--rules", ROOT / PRODUCT_RULES,
            "--link-token", *(["--funded"] if TRUSTED_FORMAT >= 14 else []), "--expected-calls", "100"]
     subprocess.run(cmd, cwd=ROOT, check=True)
@@ -189,7 +189,7 @@ def product(root):
 
 def liquidity_market(root, name):
     import liquidity_bundle
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "certify",
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "certify",
                     f"examples/fixed/{name}.lean", root / name,
                     "--engine", "fixed", "--trust", "native", "--rules",
                     f"examples/fixed/{name}.rules", "--expected-calls", "100"],

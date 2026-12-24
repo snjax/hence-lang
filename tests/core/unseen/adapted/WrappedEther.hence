@@ -1,0 +1,55 @@
+// Ether as a token. Every token is backed by one wei in this contract.
+contract WrappedEther {
+  entity Holder(owner: address) { balance: UInt }
+  relation allowed(Holder, Holder): UInt
+  state supply: uint256
+  invariant sum(Holder.balance) = supply
+
+  event Transfer(indexed address, indexed address, UInt)
+  event Approval(indexed address, indexed address, UInt)
+  event Deposit(indexed address, UInt)
+  event Withdrawal(indexed address, UInt)
+
+  transition wrap() {
+    Holder(caller).balance += paid
+    supply = ?
+    emit Deposit(caller, paid)
+  }
+
+  external payable deposit() { wrap() }
+  receive() { wrap() }
+
+  external withdraw(amount: UInt) {
+    Holder(caller).balance -= amount
+    supply = ?
+    send(caller, amount)
+    emit Withdrawal(caller, amount)
+  }
+
+  external approve(spender: Holder, amount: UInt) {
+    allowed(Holder(caller), spender) = amount
+    emit Approval(caller, spender, amount)
+    return true
+  }
+
+  external transfer(to: Holder, amount: UInt) {
+    Holder(caller).balance -= amount
+    to.balance += amount
+    emit Transfer(caller, to, amount)
+    return true
+  }
+
+  external transferFrom(from: Holder, to: Holder, amount: UInt) {
+    let me = Holder(caller)
+    if caller != from && allowed(from, me) != 2^256 - 1 { allowed(from, me) -= amount }
+    from.balance -= amount
+    to.balance += amount
+    emit Transfer(from, to, amount)
+    return true
+  }
+
+  abi {
+    view balanceOf = Holder.balance, allowance = allowed, totalSupply = supply
+    view decimals = 18
+  }
+}

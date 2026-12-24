@@ -1,0 +1,30 @@
+// VERIFIED
+// A search runs over a number that has no slot.
+contract HalfRoots {
+  state whole, half, rest: UInt
+  state last: UInt
+  state label: String[40]
+  invariant half + rest == whole
+  invariant whole <= 2^100
+
+  external split(more: UInt, part: UInt, name: String[40]) {
+    require more <= 2^90 && whole <= 2^100 - more && part <= more
+    whole += more
+    half += part
+    rest += more - part
+    let root = max ? { root * root <= rest }
+    last = root
+    label = name
+  }
+
+  external take(share: UInt) {
+    require share > 0 && share <= 2^64
+    let cost = min ? { cost * share >= half }
+    require cost <= rest
+    if cost > 100 { whole -= cost rest -= cost } else { half += cost rest -= cost }
+    return cost
+  }
+
+  external view root() { let r = max ? { r * r * r <= rest } return r }
+  external view name() = label
+}

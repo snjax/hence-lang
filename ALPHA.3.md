@@ -15,7 +15,7 @@ Use each matching `.sha256` file with `sha256sum -c` as shown in the [release gu
 
 ## What a reviewer can reproduce
 
-Start with a specification obtained independently of the generated package. Run the [indexed token example](docs/cli.md#check-an-indexed-token) to separate three questions.
+Start with a specification obtained independently of the generated package. Run the [indexed token example](scripts/hence.md) to separate three questions.
 
 | Question | Evidence | Boundary |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ python3 -B untrusted/replay_alpha.py --compat
 
 The execution inventory contains **139 declarations and 690 lines**, or **141 and 694** including input predicates. This count excludes proofs, DSL interpretation, ABI handling and verifier code. The reference statement check visits **208 modules**. The [delivery inventories](trusted/README.md) cover **103 profiles**. These counts describe audit scope. They do not count proved contracts.
 
-The reference packages use kernel mode. The [trust guide](docs/trust.md#trust-modes) lists the extra assumptions of native, Z3 and cvc5 modes. Read the report for the exact request. Reusing a model proof does not transfer a native trust report to a new package.
+The reference packages use kernel mode. The [trust guide](docs/trust.md) lists the extra assumptions of native, Z3 and cvc5 modes. Read the report for the exact request. Reusing a model proof does not transfer a native trust report to a new package.
 
 ## Results at the alpha freeze
 

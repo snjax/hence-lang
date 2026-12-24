@@ -6,7 +6,7 @@ The [alpha.3 engineering notes](ALPHA.3.md) record the release scope, verificati
 
 ## Alpha release requirements
 
-These requirements apply to alpha.3. The [trust modes](docs/trust.md#trust-modes) describe which dependencies each verification run uses.
+These requirements apply to alpha.3. The [trust modes](docs/trust.md) describe which dependencies each verification run uses.
 
 - Spend at least 80% of the work on the compiler and automated prover. Limit manual proofs to 20% and use them only for diagnosis. Once the cause is known, add a regression test and fix the general mechanism.
 - Allow cvc5 and Z3 in the trusted computing base. Lean may accept facts established by those solvers without reconstructing their proofs in the kernel. To prove a goal by refutation, require an `unsat` result for the premises together with the negated goal. An `unknown` result, timeout or error establishes nothing.

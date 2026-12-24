@@ -42,10 +42,11 @@ private def factsOf (g : MVarId) : MetaM (Array Expr) := g.withContext do
   return hyps
 
 /-- The report about `g` if a short search finds numbers that satisfy all facts and not the goal. A long search
-for a proof would be in vain. The state does not change. -/
-def refuted? (g : MVarId) (seconds : Nat := 5) : MetaM (Option MessageData) := g.withContext do
-  let some e ← Refute.search (← factsOf g) (← instantiateMVars (← g.getType)) (seconds := seconds) | return none
-  unless e.exact do return none
+for a proof would be in vain. The state does not change. Without `exact` the facts about all numbers may have been
+tested on some of them only: then the report is a strong sign and no more. -/
+def refuted? (g : MVarId) (limit : Nat := 20000) (exact := true) : MetaM (Option MessageData) := g.withContext do
+  let some e ← Refute.search (← factsOf g) (← instantiateMVars (← g.getType)) (limit := limit) | return none
+  unless e.exact || !exact do return none
   return some m!"the condition is false for {← values e}\n{← ppGoal g}"
 
 /-- Tries to prove `g`. On failure the metavariable context is unchanged. -/
@@ -55,8 +56,8 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
     if e.isInterrupt then throw e
     pure (some ⟨g,s!"stopped: {← e.toMessageData.toString}"⟩)
   let some o := result | return .proved
-  let find (h : MVarId) : MetaM (Option Refute.Example) := h.withContext do
-    Refute.search (← factsOf h) (← instantiateMVars (← h.getType)) (known := o.reason == falsifiedReason)
+  let find (h : MVarId) (near : Array (Expr × Nat) := #[]) : MetaM (Option Refute.Example) := h.withContext do
+    Refute.search (← factsOf h) (← instantiateMVars (← h.getType)) (known := o.reason == falsifiedReason) (near := near)
   let rest ← o.goal.withContext do
     ppExpr (← instantiateMVars (← o.goal.getType))
   -- The part that stays open can be false even if the whole goal is not executable.
@@ -64,7 +65,7 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
   let shown ← part.mapM fun e => o.goal.withContext do values e
   saved.restore
   let (_,h) ← (← mkFreshExprSyntheticOpaqueMVar (← g.getType) |> fun m => g.withContext m).mvarId!.intros
-  let example? ← find h
+  let example? ← find h ((part.map (·.values)).getD #[])
   let unreadable ← h.withContext do Refute.unreadable? (← factsOf h) (← instantiateMVars (← h.getType))
   let condition ← ppGoal h
   match example? with

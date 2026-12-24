@@ -21,7 +21,7 @@ WORKERS, LIMIT = 4, 600
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 LEDGER, CELLAR = "examples/auto/ShareLedger.hence", "tests/core/round/Cellar/Cellar.hence"
 LENDER, POT = "examples/core/Lender.hence", "examples/core/Pot.hence"
-FILES = ["examples/core/properties/ShareLedger.hence"]
+FILES = ["examples/core/properties/ShareLedger.hence", "examples/core/properties/Allocation.hence"]
 
 # A price that nobody has proved to be positive, and a fact that needs it.
 TICKETS = """interface Feed { view price(): UInt }
@@ -160,8 +160,8 @@ NAMES = [("nondecreasing(issued)", "nondecreasing(issued)"), ("nondecreasing(ass
 REJECTED = [
     ("property P of Nobody { issued > 0 }", "unknown contract Nobody"),
     ("property P of ShareLedger { }", "P is empty"),
-    ("property P of ShareLedger { caller != zero }", "an invariant cannot depend on the caller or the time"),
-    ("property P of ShareLedger { now > 0 }", "an invariant cannot depend on the caller or the time"),
+    ("property P of ShareLedger { caller != zero }", "and caller is not one of them"),
+    ("property P of ShareLedger { now > 0 }", "and now is not one of them"),
     ("property P of ShareLedger { shares > 0 }", "unknown name shares"),
     ("property P of ShareLedger { nondecreasing(assets / issued) except (burn) }", "ShareLedger has no method burn"),
     ("property P of ShareLedger { nondecreasing(assets / issued) except (totalAssets) }", "is a view and changes nothing"),
@@ -270,7 +270,7 @@ def empty(tmp):
     source.write_text("contract Never {\n  state a: UInt\n  constructor() { require 1 == 2 }\n  external put(n: UInt) { a = n }\n}\n")
     path.write_text('import "Never.hence"\nproperty P of Never { a < 5 && a > 5 }\n')
     # A build refuses this contract. These are its files without any check, and the hints claim an example.
-    claimed = {"example": {"arguments": [], "value": 0, "time": 1, "sender": 1}}
+    claimed = {"example": {"arguments": [], "value": 0, "time": 1, "sender": 1}, "methods": []}
     with mock.patch.object(core, "verify", return_value=claimed):
         core.build(source, package, core.BLOCK)
     run, _ = prove(path, "--package", package)

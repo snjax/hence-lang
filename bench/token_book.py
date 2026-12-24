@@ -102,7 +102,7 @@ def measure(folder, *, references=False, lean=None):
     assert bench.toolchain.activate() == inputs["tools"]
     snapshot = {f.name: f.read_bytes() for f in folder.iterdir() if f.is_file()}
     source = SOURCE.read_bytes()
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "verify", str(SOURCE),
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "verify", str(SOURCE),
                     str(folder.resolve()), "--trust", "native"], cwd=ROOT, check=True, stdout=sys.stderr)
     if source != SOURCE.read_bytes() or snapshot != {f.name: f.read_bytes() for f in folder.iterdir() if f.is_file()}:
         raise ValueError("source or package changed during verification")

@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Compare
 import Hence.Core.Tactic.Rules
+import Hence.Core.Tactic.Digit
 
 /-! The remainder of a number in limbs by a small constant. The code computes it from the remainders of the
 parts: the high part times `m % d`, plus the low part, less `d` if the sum reaches `d`. -/
@@ -42,6 +43,22 @@ private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
 def restDifference? (under : Expr → Expr → M (Option Expr)) (quotient : Expr → Expr → Expr × Option Expr) (e a b : Expr) :
     M (Option Simp.Result) := do
   let some (u,v) := bin? b ``HMul.hMul | return none
+  if (lit? u).isNone && (lit? v).isNone then
+    -- An unknown divisor. The code computes the quotient from the whole number, and `a` can be its upper part.
+    for (d,q,swap) in [(u,v,false),(v,u,true)] do
+      let some (A,k) := bin? q ``HDiv.hDiv | continue
+      let h ← if k == d then
+          let quotient := .lam `n (mkConst ``Nat) (mkNatDiv (.bvar 0) d) .default
+          (← Mono.equal? A a).mapM fun h => do mkExpectedTypeHint (← mkCongrArg quotient h) (mkNatEq q (mkNatDiv a d))
+        else quotientPart? q a d
+      let some h := h | continue
+      let mut pf := C ``less_multiple #[d,a,q,h]
+      if swap then
+        let F := .lam `n (mkConst ``Nat) (mkNatSub a (.bvar 0)) .default
+        pf ← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F (C ``Nat.mul_comm #[q,d])) (mkNatEq e (mkNatSub a (mkNatMul d q)))) pf
+      let r := mkNatMod a d
+      return some {expr := r, proof? := ← mkExpectedTypeHint pf (mkNatEq e r)}
+    return none
   let (d,q,swap) ← if (lit? u).isSome then pure (u,v,false) else if (lit? v).isSome then pure (v,u,true) else return none
   unless (lit? d).any (0 < ·) do return none
   let finish (r pf : Expr) : M (Option Simp.Result) := do

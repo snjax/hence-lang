@@ -105,7 +105,7 @@ class Receipts(unittest.TestCase):
 
     def test_flag(self):
         for command in ("build", "verify"):
-            r = subprocess.run([sys.executable, "-B", "scripts/hence.py", command,
+            r = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", command,
                                 "examples/fixed/Token.hence", "unused", "--engine", "fixed", "--qualify"],
                                cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(r.returncode, 2, r.stderr)
