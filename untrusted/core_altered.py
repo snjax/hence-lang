@@ -38,7 +38,7 @@ class Altered:
         self.right, self.reached = {}, {}
         for goal, story in self.stories.items():
             # The places in the altered code that this example comes to.
-            core_mutants.REACHED = (second or first).runtime, set()
+            core_mutants.REACHED = (second or first).runtime, set(), ()
             try:
                 self.right[goal] = list(self.run(goal, first.creation, (second or first).runtime))
                 self.reached[goal] = core_mutants.REACHED[1]
