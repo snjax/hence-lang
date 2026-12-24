@@ -13,7 +13,7 @@
   ]
  },
  "Loan.hence": {
-  "result": "open",
+  "result": "verified",
   "methods": [
    "liquidate(address,uint256)"
   ],
@@ -27,11 +27,7 @@
   "reason": "source"
  },
  "NameRegistry.hence": {
-  "result": "verified",
-  "methods": [
-   "renew(bytes32,uint256)",
-   "give(bytes32,address)"
-  ]
+  "result": "verified"
  },
  "PaymentSplitter.hence": {
   "result": "verified"
@@ -57,10 +53,7 @@
   "result": "verified"
  },
  "adapted/MultiSig.hence": {
-  "result": "verified",
-  "methods": [
-   "execute(uint256)"
-  ]
+  "result": "verified"
  },
  "adapted/Raffle.hence": {
   "result": "verified",
