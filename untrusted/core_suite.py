@@ -950,11 +950,23 @@ class Drafts(Packages):
         consent(self.driver, "build", source, package, *options, "--only", method)
 
 
-def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=False, packages=None, listing=None):
+def belongs(part, i, whole, apart):
+    """Whether check I of a milestone runs in PART, which is (K, N). Each check belongs to exactly one part. With APART those
+    that are WHOLE, the complete proofs of long contracts, are the first part, and the others share the rest."""
+    if part is None:
+        return True
+    k, n = part
+    if not apart or n == 1:
+        return i % n == k - 1
+    return k == 1 if whole else i % (n - 1) == k - 2
+
+
+def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=False, packages=None, listing=None, apart=False):
     """Run every check of a case, or those that belong to PART of the list. START counts the checks
-    of earlier cases. Returns the names of all checks and how many of them ran. With FIRST the case is only built, and PART
-    is a part of its paths. PACKAGES has the unaltered sources, a single case makes its own. With LISTING the controls are made
-    and printed. Then only those run that have this text in their name, or none if it is True."""
+    of earlier cases. With APART the first part has nothing but the complete proofs of the long contracts. Returns the names of
+    all checks and how many of them ran. With FIRST the case is only built, and PART is a part of its paths. PACKAGES has the
+    unaltered sources, a single case makes its own. With LISTING the controls are made and printed. Then only those run that
+    have this text in their name, or none if it is True."""
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
     clock = ("--clock", case["clock"]) if "clock" in case else ()
@@ -1259,7 +1271,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         if long:
             print(f"{case['source']} is a long contract: {len(short)} of {len(names)} checks prove only what they change. "
                   f"All others run in full: {', '.join(x for x in names if x not in short)}\n", end="", flush=True)
-        chosen = [x for i, (_, x) in enumerate(controls, start) if part is None or i % part[1] == part[0] - 1]
+        chosen = [x for i, (name, x) in enumerate(controls, start) if belongs(part, i, long and name == controls[0][0], apart)]
         parallel(chosen, jobs)
         return names, len(chosen)
 
@@ -1314,9 +1326,10 @@ def run_rows(rows, data, packages, driver, jobs, part, first):
         return
     for row in rows:
         listed, ran = [], 0
+        apart = any(case.get("long", False) for case in row["cases"])
         for case in row["cases"] if row["ready"] else ():
             print(f"Milestone {row['id']}  {case['source']}", flush=True)
-            names, count = run_case(case, data, driver, jobs, part, len(listed), False, packages)
+            names, count = run_case(case, data, driver, jobs, part, len(listed), False, packages, apart=apart)
             listed, ran = listed + [[case["source"], name] for name in names], ran + count
             if part is None:
                 print(f"Passed {row['id']}  {case['source']}", flush=True)
@@ -1338,7 +1351,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
     parser.add_argument("--part", metavar="K/N",
-                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit. "
+                        help="with --milestone: run every N-th check, from the K-th on. If the milestone has a long contract, part 1 has only its "
+                             "complete proof and the others share the rest. A milestone needs all parts, from the same commit. "
                              "With --first: check a part of the paths of the long contracts, N from 2 to 10")
     parser.add_argument("--packages", metavar="DIR", type=Path,
                         help="with --part: take the packages of the unaltered sources from DIR. With --build: make them there")
