@@ -15,14 +15,15 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 
 ## How general the engine is
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 24 December 2026, at db163ef9, gave:
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 103 of 111:
 
-| Specifications | Proved | Not proved |
-| --- | --- | --- |
-| The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
-| More examples | 23 of 25 | Two are refused for the same reason |
+| Not proved | Reason |
+| --- | --- |
+| [WideBid](../examples/auto/WideBid.hence), [ExactOut](../examples/auto/curves/ExactOut.hence) | The compiler refuses them, because a number can outgrow a storage word |
+| [Boundary](../examples/auto/curves/Boundary.hence), [ProductBand](../examples/auto/curves/ProductBand.hence), [Rate](../examples/auto/curves/Rate.hence), [StoredBand](../examples/auto/curves/StoredBand.hence) | One or two conditions stay open |
+| [Join](../examples/auto/curves/Join.hence), [Sharing](../examples/auto/affine/Sharing.hence) | No answer in 120 seconds |
 
-The time limit was 150 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
+Six of the specifications were written [from the guide of alpha.3, without running Hence](../tests/auto), as a test of the engine before this one. All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
 Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now eleven verify, four of them after a few lines were changed that the language refused. The loan does not verify yet.
 

@@ -25,7 +25,7 @@ sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 import core
 from backend.core import codegen, stock
 
-# All examples but those of the milestones, and specifications by authors who did not know the engine.
+# All examples outside of examples/core, and specifications that were written without running Hence.
 CORPUS = [p for d in ("examples", "tests/auto", "tests/formula") for p in sorted((ROOT/d).rglob("*.hence"))
           if not p.is_relative_to(ROOT/"examples/core")]
 
