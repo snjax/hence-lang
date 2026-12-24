@@ -1,0 +1,13 @@
+// VERIFIED
+// A record with a list of addresses and an address that is not part of a list.
+contract ListBesideValue {
+  enum Item { a, b }
+  entity Deal(id: UInt) {
+    maker: address
+    given: address[Item]
+  }
+  external offer(d: Deal, given: address[Item]) {
+    d.maker = caller
+    d.given = given
+  }
+}

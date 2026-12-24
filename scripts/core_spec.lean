@@ -1,11 +1,13 @@
 import Hence.Core.Spec.Export
 import Hence.Core.Spec.Import
 
-/- Usage: lake env lean --run scripts/core_spec.lean [--check | --reverts | --readings | --source | --properties | --version] [--json] FILE.hence ...
+/- Usage: lake env lean --run scripts/core_spec.lean [--check | --reverts | --readings | --source | --properties | --version] [--json] [--causes] FILE.hence ...
    Prints the parsed specification as JSON. With --check only reports whether the
    files are valid, with --reverts lists every revert condition of every method,
    with --readings the conditions that are read with more parentheses than written, and values such as a / b * c.
    --json changes the output of these three to one JSON value for each source.
+   --causes adds to each reason of --reverts --json when it holds, in the terms of the JSON specification: the branches
+   on the way and what fails there. Several places in one line can have the same text. Lines count in the joined text.
    --source prints the file together with everything it imports as one source.
    --properties reads files of properties and prints for each one JSON value with
    that source, the number of lines that every file has in it and its readings.
@@ -26,6 +28,40 @@ def readings (j : Joined) : Lean.Json :=
 
 /-- The files in the order of the joined text, with the number of their lines. The last one is the source. -/
 def files (main : String) (j : Joined) : Lean.Json := .arr (j.parts.map fun (n,k) => .arr #[shown main n,k]).toArray
+
+/-- What `Revert.Holds` in Explained.lean says about a reason, for tests that play calls. -/
+def cause (r : Revert) : Lean.Json :=
+  let list := fun (xs : List Lean.Json) => Lean.Json.arr xs.toArray
+  let failure : List Lean.Json := match r.cause with
+    | .arguments _ => ["arguments"]
+    | .ether => ["ether"]
+    | .static => ["static"]
+    | .reentry _ => ["reentry"]
+    | .require test => ["require",test.json]
+    | .undefined o x y => ["undefined",(Expr.op o x y).json]
+    | .unsolvable k _ test => ["unsolvable",match k with | .only => "only" | .least => "least" | .greatest => "greatest",test.json]
+    | .large _ _ limit e => ["large",.num limit,e.json]
+    | .call m target => ["call",m.canonical,target.json]
+    | .send target => ["send",target.json]
+    | .create contract => ["create",contract]
+    | .uncovered t keys e => ["uncovered",t,list (keys.map Expr.json),e.json]
+    | .outside t keys ty => ["outside",t,list (keys.map Expr.json),match ty.bound with | some n => .num n | none => .null]
+    | .unbalanced t keys _ => ["unbalanced",t,list (keys.map Expr.json)]
+  .mkObj [("path",list (r.path.map fun b => list [b.test.json,b.taken])),("cause",list failure)]
+
+/-- The output of --reverts --json, where each reason of the specification has its `causes`. -/
+def withCauses (p : Hence.Core.Spec) (rows : Lean.Json) : Lean.Json := Id.run do
+  let mut out := #[]
+  for (m,(_,rs)) in (rows.getArr?.toOption.getD #[]).toList.zip p.remaining do
+    let known := rs.map fun r => (Lean.Json.str r.cause.kind,Lean.Json.str (r.condition p),if r.line == 0 then .null else Lean.Json.num r.line,cause r)
+    let mine := ((m.getObjVal? "reverts").toOption.bind (·.getArr?.toOption)).getD #[]
+    let field := fun (row : Lean.Json) name => (row.getObjVal? name).toOption.getD .null
+    let causes : Lean.Json → List Lean.Json := fun row => match known.filter fun (k,c,n,_) => k == field row "kind" && c == field row "condition" && n == field row "line" with
+      -- not a reason of `Reverts.lean`, see `Method.refused`
+      | [] => if field row "kind" == "external-call" then [.mkObj [("path",.arr #[]),("cause",.arr #["handover"])]] else []
+      | rs => rs.map fun (_,_,_,e) => e
+    out := out.push <| m.setObjVal! "reverts" <| .arr <| mine.map fun row => row.setObjVal! "causes" (.arr (causes row).toArray)
+  return .arr out
 
 def main (args : List String) : IO UInt32 := do
   let has := args.contains
@@ -56,7 +92,8 @@ def main (args : List String) : IO UInt32 := do
         if has "--json" then IO.println (Lean.Json.mkObj [("source",file),("ok",true)]).compress
         else IO.println s!"ok  {file}"
       else if has "--reverts" then
-        if has "--json" then IO.println (p.revertsJson place).compress
+        if has "--causes" then IO.println (withCauses p (p.revertsJson fun n => (none,n))).compress
+        else if has "--json" then IO.println (p.revertsJson place).compress
         else for row in p.explain (fun n => match place n with
           | (none,n) => s!"line {n}"
           | (some f,n) => s!"{f}, line {n}") do IO.println row

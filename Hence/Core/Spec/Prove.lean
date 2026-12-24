@@ -1087,6 +1087,7 @@ elab "core_properties " name:ident " := " source:ident : command => do
   let full := (← getCurrNamespace) ++ name.getId
   -- Each method has a budget of its own, so the command as a whole needs none.
   Command.liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+    Tactic.Solver.required
     let src ← realizeGlobalConstNoOverloadWithInfo source
     let text ← unsafe evalExpr String (.const ``String []) (.const src [])
     let xs ← match Spec.properties text with

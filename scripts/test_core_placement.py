@@ -158,10 +158,16 @@ def main():
     root = ROOT / "tests/core/small/SharedRoot.hence"
     whole = asking(root)
     calls = {c["signature"]: c["pc"] for c in whole.hints["calls"]}
-    # The token's address may be that of the library. The place decides what is a call of the library.
+    # The token's address may be that of the library, but a call of the library also has its place. From that place only a
+    # STATICCALL to the address of the library is one. Anything else counts as foreign and has to be in the specification.
     apart = f"""
-example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library v = none := by
-  unfold Package.library; rw [h]; rfl
+example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library v = none :=
+  Package.library_none (by rw [h]; rfl)
+example (v : Talk) (target : Nat) (input : EVM.Bytes) (other : ∀ L ∈ package.libraries, target ≠ L.place.val)
+    (h : v.asks = some (.staticCall,target,input)) : package.foreign [v] = [v] :=
+  Package.foreign_keep (by unfold Package.library; rw [h]; exact List.find?_eq_none.mpr fun L m => by simp [other L m]) []
+example (v : Talk) (value target : Nat) (input : EVM.Bytes) (h : v.asks = some (.call value,target,input)) : package.foreign [v] = [v] :=
+  Package.foreign_keep (by unfold Package.library; rw [h]) []
 """
 
     def priced(more):
@@ -199,10 +205,14 @@ example (v : Talk) (h : v.parent.cpu.pc = {calls["worth()"]}) : package.library 
         far = lambda address: rooted("Far", 2, "Near", "of", address=address)
         good["a contract and its callee have a library each"] = dict(part=far(ADDRESS+1), others=[near])
         bad["both libraries have the same address"] = far(ADDRESS), "callee", near
-        twin = rooted("Twin", 2, "TwinLibrary", "solve1")
-        assert twin.library.name == "TwinLibrary"
+        method = lambda part: part.library.hints["requires"][0]["signature"].split("(")[0]
+        twin = rooted("Twin", 2, "TwinLibrary", method(rooted("Twin", 2, "TwinLibrary", "of")))
+        assert twin.library.name == "TwinLibrary" and method(twin) in twin.source
         bad["the callee has the code of the library"] = twin, "callee", twin.library
-        bad["the library of the callee computes another number, and proves it"] = far(ADDRESS+1), "condition", replace(near, library=twin.library)
+        # The library of the same contract with squares has the same method and another answer.
+        squares = rooted("Near", 2).library
+        assert squares.hints["requires"][0]["signature"] == near.library.hints["requires"][0]["signature"]
+        bad["the library of the callee computes another number, and proves it"] = far(ADDRESS+1), "condition", replace(near, library=squares)
 
     def positive(item):
         name, x = item
