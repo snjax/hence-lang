@@ -1,0 +1,12 @@
+// It calls whoever it is told to, so foreign code runs behind this verified contract.
+contract Bell {
+  interface Ear { heard() }
+  endpoint Listener using Ear
+  state rings: UInt
+  invariant rings <= 2^200
+  external ring(listener: Listener) {
+    require rings < 2^200
+    rings += 1
+    call listener.heard()
+  }
+}

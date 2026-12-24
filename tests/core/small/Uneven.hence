@@ -1,0 +1,41 @@
+// VERIFIED
+// A deposit into a pool of two coins with a fee on its distance from balance. The weight of the sum moves with time,
+// and three levels depend on it: before the deposit, after it, and after the fees.
+contract Uneven {
+  enum Coin { left, right }
+  state reserve: UInt[Coin]
+  state feeRate: UInt
+  state empty: bool
+  state startA, endA, startTime, endTime: UInt
+  invariant 0 < startA && startA < 10^4 && 0 < endA && endA < 10^4 && feeRate <= 1000
+  invariant each k in Coin { reserve[k] <= 10^24 }
+
+  curve level(x: UInt[Coin], A: UInt) = D {
+    let S = sum k in Coin { x[k] }
+    let P = 4 * product k in Coin { x[k] }
+    D^3 + A*D*P == (A*S + D) * P
+  }
+  function weight() =
+    if now < endTime then
+      if startA < endA
+        then startA + (endA - startA) * (now - startTime) / (endTime - startTime)
+        else startA - (startA - endA) * (now - startTime) / (endTime - startTime)
+    else endA
+  function distance(a, b) = if a < b then b - a else a - b
+
+  external deposit(amounts: UInt[Coin]) {
+    let A = weight()
+    let x = reserve + amounts
+    each k in Coin { require x[k] > 0 && x[k] <= 10^24 }
+    let before = min ? { level(reserve, A) <= before }
+    let ideal = max ? { level(x, A) >= ideal }
+    let fees = each k in Coin {
+      if empty then 0 else distance(reserve[k] * ideal / before, x[k]) * feeRate / 10000
+    }
+    each k in Coin { require fees[k] < x[k] else "Too uneven" }
+    let after = max ? { level(x - fees, A) >= after }
+    require before < after else "Too small"
+    reserve = x - fees
+    return if empty then ideal else after - before
+  }
+}

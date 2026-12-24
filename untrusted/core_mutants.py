@@ -30,9 +30,10 @@ method with --only to see it rejected.
 If the proof of the method is long or not complete yet, give each path less with --effort. A path of the original that needs
 more is then open as well, and the control says so. "false for some numbers" needs no control: there the engine has found numbers
 for which the condition of the mutant is false.
-If the loops of the method have no proof yet, `--paths success,revert` checks only the paths that end the method and changes no
-instruction inside of a loop. Then a proved mutant that differs is marked LOOK and not HOLE: the difference can come from a path of
-another kind, for example from a loop that starts with other numbers. Check that kind for this mutant.
+If the loops of the method have no proof yet, `--paths success,revert` checks only the paths that end the method. It changes
+instructions that such a call comes to after its last loop. Other KINDS are parts of the names of paths in a rejection, for example
+`round of the loop at pc 8338`. A mutant is `not checked` if none of the chosen paths is different, so it says nothing. A proved
+mutant that differs is marked LOOK and not HOLE: the difference can come from a path of another kind. Check that kind for it.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
@@ -84,6 +85,7 @@ PEERS, LIBRARY = 0x7E000000, 0x71B000000
 STEPS = 200_000
 # Where a code and a set stand here, the set collects the places that the contract itself comes to in this code.
 REACHED = None
+ENDS = {"success": "returned", "revert": "reverted"}
 # Instructions that take and give the same number of words. Any of them can stand for any other.
 GROUPS = [("add", "sub", "mul", "div", "mod", "lt", "gt", "slt", "sgt", "eq", "and", "or", "xor", "shl", "shr", "byte", "keccak"),
           ("iszero", "not", "sload", "tload", "mload", "calldataload"), ("mulmod",), ("mstore", "sstore", "tstore", "return", "revert"),
@@ -130,7 +132,7 @@ def jumps(code):
 
 def frame(code, storage, transient, events, data, caller, value, time=1, play=Play(), static=False, depth=0, me=ME):
     targets = jumps(code)
-    reached = REACHED[1] if REACHED is not None and me == ME and code == REACHED[0] else None
+    reached, heads = REACHED[1:] if REACHED is not None and me == ME and code == REACHED[0] else (None, ())
     stack, memory, pc, answer = [], bytearray(), 0, b""
 
     def reach(start, size):
@@ -216,6 +218,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
             name = NAMES.get(code[pc], "invalid") if pc < len(code) else "stop"
             here, pc = pc, pc + 1
             if reached is not None:
+                if here in heads and not depth:
+                    reached.clear()
                 reached.add(here)
             if name.startswith("push"):
                 size = int(name[4:])
@@ -566,15 +570,18 @@ class Calls:
                     self.passed[name] += 1
                     storage, steps = result[3], [*steps, (name, *call)]
 
-    def keep(self, method):
-        """Forget the calls of all other methods. Returns the places in CODE that this one comes to."""
+    def keep(self, method, ends=(), heads=()):
+        """Forget the calls of all other methods. Returns the places in CODE that this one comes to, or with ENDS only those
+        that a call with such an end comes to after the last of the HEADS of loops."""
         global REACHED
-        self.rows = [row for row in self.rows if row[0] == method]
-        REACHED = self.code, set()
+        self.rows, places = [row for row in self.rows if row[0] == method], set()
         try:
             for _, storage, call, _ in self.rows:
-                execute(self.code, storage, *call)
-            return REACHED[1]
+                REACHED = self.code, set(), heads if ends else ()
+                end = execute(self.code, storage, *call)[0]
+                if not ends or end in ends:
+                    places |= REACHED[1]
+            return places
         finally:
             REACHED = None
 
@@ -740,7 +747,7 @@ def run():
     ap.add_argument("--clock", type=int, metavar="N", help="as for hence build: the certificate assumes block times below 2^N, N at least 32")
     ap.add_argument("--effort", type=int, help="with --only: what one path may take, in thousands of heartbeats")
     ap.add_argument("--paths", type=lambda text: tuple(text.split(",")), default=(), metavar="KINDS",
-                    help="with --only: check only these kinds of paths, for example success,revert, and change nothing inside of loops")
+                    help="with --only: check only these kinds of paths, for example success,revert")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
@@ -752,8 +759,8 @@ def run():
         ap.error("--clock is at least 32")
     if (args.effort or args.paths) and not args.only:
         ap.error("--effort and --paths need --only")
-    if args.paths and args.loops:
-        ap.error("--paths changes nothing inside of loops")
+    if args.paths and args.loops and set(args.paths) <= set(ENDS):
+        ap.error("a call that ends has left all loops, so --loops needs other --paths")
     inner = args.library == "answers"
     if inner and (args.only or args.creation or args.joins):
         ap.error("--library answers changes any place in the runtime of the library, or with --loops those in its loops")
@@ -788,7 +795,10 @@ def run():
         if args.only:
             if args.only not in calls.passed:
                 raise SystemExit(f"{args.source.name} has no method {args.only}, only {', '.join(calls.passed)}")
-            check, reached = restricted(args.only, args.effort, args.paths, args.clock), calls.keep(args.only)
+            check = restricted(args.only, args.effort, args.paths, args.clock)
+            started = {l["cut"] for l in hints.get("loops", [])}
+            reached = calls.keep(args.only, [ENDS[k] for k in args.paths] if set(args.paths) <= set(ENDS) else (),
+                                 {c["pc"] for c in hints["cuts"] if c["id"] in started})
             # The original has no path that it does not have.
             try:
                 check(whole, others, runtime, idle=True)
@@ -802,8 +812,6 @@ def run():
                   {pc for pc, *_ in disassemble(code)})
         if reached is not None:
             places &= reached
-        if args.paths:
-            places -= set(inside(runtime, hints))
         if not places:
             raise SystemExit(f"{args.source.name} has no such instructions")
 
@@ -820,6 +828,12 @@ def run():
                     if inner:
                         altered = replace(whole, library=altered)
                     if check:
+                        if args.paths:
+                            try:
+                                check(altered, others, runtime, idle=True)
+                                return image, "not checked", ""
+                            except core.Rejected:
+                                pass
                         check(altered, others, runtime)
                     else:
                         core.check(altered, others, core.BLOCK, True, args.clock)

@@ -373,6 +373,7 @@ The certificate of the second version covers every history that starts with the 
 
 - the first version follows its source until the upgrade, and the second one follows its source afterwards;
 - only the manager can upgrade, and only once;
+- no field is missing in the state of either version: two valid states with the same storage have the same value in every field;
 - the gas bound under `upgrade` in the report is enough for the whole upgrade, and `gasAfterUpgrade` of each method and of `receive()` is enough for a call after it. Such a call goes through the first version, so it needs more than `gas`, which is the bound for a contract that was created with the second package.
 
 As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`.
