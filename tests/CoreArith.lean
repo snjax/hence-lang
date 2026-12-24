@@ -992,4 +992,46 @@ example (n d : Nat) (hd : 0 < d) (low : 1 + n/d ≤ modulus*modulus-1)
 #guard_msgs (error, substring := true) in
 example (n d : Nat) (hd : 0 < d) (low : n/d < modulus*modulus*2) : n/(modulus*d) % modulus = n/d/modulus := by core_arith
 
+/-! ### An unknown with one value left -/
+
+example (r : Nat → Nat) (j : Nat) (hj : j < 3) (a : ¬j = 0) (b : ¬j = 1) (h : r 2 ≤ 7) : r j ≤ 7 := by core_arith
+example (r : Nat → Nat) (j : Nat) (a : ¬j = 4) (b : ¬j = 6) (c : ¬j = 5) (hj : j < 7) (l : 3 < j+1) (h : r 3 ≤ 7) : r j ≤ 7 := by
+  core_arith
+-- What is taken from an entry of a table and given to two others in whole units, for a coin with its own unit.
+example (r : Nat → Nat) (j y fee share x1 x2 G C p a : Nat) (hj : j < 3) (h1 : x1 = r 1*1000000000000) (h2 : x2 = r 2*1000000000000)
+    (hG : G = if (if ¬j = 0 then if ¬j = 1 then x2 else x1 else r 0) ≤ y then 0 else (if ¬j = 0 then if ¬j = 1 then x2 else x1 else r 0) - y)
+    (hC : C = G*fee/10000000000) (h : C ≤ G) (hp : p = (G-C)/(if ¬j = 0 then 1000000000000 else 1))
+    (ha : a = C*share/10000000000/(if ¬j = 0 then 1000000000000 else 1)) (hs : share ≤ 10000000000) : p + a ≤ r j := by core_arith
+/-- error: core_arith: -/
+#guard_msgs (error, substring := true) in
+example (r : Nat → Nat) (j : Nat) (hj : j < 4) (a : ¬j = 0) (b : ¬j = 1) (h : r 2 ≤ 7) : r j ≤ 7 := by core_arith
+
+/-! ### Polynomials term by term -/
+
+-- Each term on the left has its own term on the right with further positive factors.
+example (A D p s : Nat) (_ : 0 < A) (_ : 0 < p) (_ : 0 < D) :
+    D^4 + 3*A*D*(27*(p*D^4)) ≤ (3*A*(D^4+s)+D)*(27*(p*D^4)) := by core_arith
+-- A further factor that the term on the left has already need not be positive.
+example (A D p s : Nat) (_ : 0 < p) : D^4 + 3*A*D*(27*(p*D^4)) ≤ (3*A*(D^4+s)+D)*(27*(p*D^4)) := by core_arith
+-- The least balance that keeps the level of a pool, for one coin of several.
+example (A D a b : Nat) (_ : ¬a = 0) (_ : ¬b = 0) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*(a*b*n)) ≤ (3*A*(a+b+n)+D)*(27*(a*b*n))) n := by core_arith
+example (A D a b j : Nat) (_ : ¬a = 0) (_ : ¬b = 0) (_ : j < 2) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*((if j = 0 then n else a)*(if j = 1 then n else b))) ≤
+      (3*A*((if j = 0 then n else a)+(if j = 1 then n else b))+D)*(27*((if j = 0 then n else a)*(if j = 1 then n else b)))) n := by
+  core_arith
+-- With another balance of zero no balance keeps the level.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (A D a b : Nat) (_ : 0 < D) (_ : ¬a = 0) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*(a*b*n)) ≤ (3*A*(a+b+n)+D)*(27*(a*b*n))) n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A D p s : Nat) (_ : 0 < A) (_ : 0 < D) :
+    D^4 + 3*A*D*(27*(p*D^4)) ≤ (3*A*(D^4+s)+D)*(27*(p*D^4)) := by core_arith
+-- One term on the right does not cover two on the left.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < a) : a*x^2 + a*x*y ≤ a*x^2*y := by core_arith
+
 end Hence.Core.Tactic.Tests
