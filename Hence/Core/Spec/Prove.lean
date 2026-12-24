@@ -466,7 +466,7 @@ private def direct (g : MVarId) : MetaM Bool := g.withContext do
       let some g ← g.falseOrByContra | return
       g.withContext do
         let negated := (← getLCtx).lastDecl.toList.map (·.toExpr)
-        Omega.omega (negated ++ used) g {}
+        Omega.omega (← Tactic.unchained (negated ++ used)) g {}
     catch _ => pure none
   if done.isNone then old.restore
   return done.isSome
