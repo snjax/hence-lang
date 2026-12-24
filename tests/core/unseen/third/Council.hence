@@ -1,0 +1,104 @@
+// Three members decide about payments, and a treasury of their own makes them. The council tells the treasury to pay,
+// and the treasury asks the council back whom and how much.
+interface Orders {
+  view payee(id: UInt): address
+  view due(id: UInt): UInt
+}
+interface Payer { pay(id: UInt) }
+
+contract Treasury {
+  endpoint Boss using Orders
+
+  state council: Boss
+  state spent: uint256
+
+  event Received(address, UInt)
+  event Paid(UInt, address, UInt)
+
+  constructor(boss: Boss) { council = boss }
+
+  receive() { emit Received(caller, paid) }
+
+  external pay(id: UInt) {
+    require caller == council else "not the council"
+    let to = call council.payee(id)
+    let amount = call council.due(id)
+    require amount <= self.balance else "not enough ether"
+    spent += amount
+    send(to, amount)
+    emit Paid(id, to, amount)
+  }
+
+  abi { view council, spent }
+}
+
+contract Council {
+  endpoint Safe using Payer
+  enum Seat { first, second, third }
+
+  entity Order(id: UInt) {
+    to: address
+    amount: UInt
+    votes: UInt
+    done: bool
+  }
+  relation agreed(Order, address): bool
+  state member: address[Seat]
+  state treasury: Safe
+  state count: uint256
+  invariant each o: Order, o.votes <= 3
+
+  event Ordered(UInt, address, UInt)
+  event Agreed(UInt, address)
+  event Executed(UInt)
+
+  constructor(members: address[Seat]) {
+    each s in Seat {
+      require members[s] != zero
+      member[s] = members[s]
+    }
+    require members[first] != members[second] && members[second] != members[third] && members[first] != members[third]
+    treasury = create Treasury(self)
+  }
+
+  function isMember(a: address) = a == member[first] || a == member[second] || a == member[third]
+
+  external order(to: address, amount: UInt) {
+    require isMember(caller) else "not a member"
+    require to != zero && amount > 0
+    let id = count + 1
+    count = id
+    Order(id).to = to
+    Order(id).amount = amount
+    Order(id).votes = 1
+    agreed(Order(id), caller) = true
+    emit Ordered(id, to, amount)
+    return id
+  }
+
+  external agree(o: Order) {
+    require isMember(caller) else "not a member"
+    require o.amount > 0 && !o.done
+    require !agreed(o, caller) else "agreed already"
+    require o.votes < 3
+    agreed(o, caller) = true
+    o.votes += 1
+    emit Agreed(o, caller)
+  }
+
+  external execute(o: Order) {
+    require o.votes >= 2 else "one more member has to agree"
+    require !o.done else "done already"
+    call treasury.pay(o) during (payee, due)
+    o.done = true
+    emit Executed(o)
+  }
+
+  external view payee(o: Order) = o.to
+  external view due(o: Order) = if o.votes >= 2 && !o.done then o.amount else 0
+
+  abi {
+    view memberAt = member, treasury, count
+    view votesFor = Order.votes, isDone = Order.done, agreed
+  }
+}

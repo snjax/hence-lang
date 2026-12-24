@@ -7,6 +7,7 @@ import Hence.Core.Exec.Commit
 import Hence.Core.Exec.Meet
 import Hence.Core.Tactic
 import Hence.Core.Tactic.Parts
+import Hence.Core.Tactic.Names
 
 /-! The condition prover `core_path`.
 
@@ -732,10 +733,26 @@ private def plain (fact : Expr) : MetaM Bool := do
   return (t.find? fun e => e.isAppOf ``ite || e.isAppOf ``Or || e.isAppOf ``HMod.hMod || e.isAppOf ``HDiv.hDiv ||
     e.isForall || (e.isAppOfArity ``Not 1 && !e.appArg!.isAppOf ``Eq)).isNone
 
+/-- The facts that speak of the unknowns of `t`, and those that speak of the unknowns in these, at most 64. -/
+private def connected (t : Expr) (fs : List Expr) : MetaM (List Expr) := do
+  let mut rest ← fs.toArray.mapM fun f => return (f,unknowns (← instantiateMVars (← inferType f)))
+  let mut known := unknowns t
+  let mut out := []
+  for _ in [0:2] do
+    let (near,far) := rest.partition fun (_,us) => us.any known.contains
+    out := out ++ near.toList.map (·.1)
+    rest := far
+    for (_,us) in near do for u in us do unless known.contains u do known := known.push u
+  return out.take 64
+
 /-- Linear arithmetic without cases, first on the plain facts. This only tests
-whether a branch is worth following, so it must stay quick. -/
-private def omega (g : MVarId) : MetaM Bool := do
-  let all ← g.withContext <| facts g
+whether a branch is worth following, so it must stay quick. With `about` it takes the facts around this statement:
+the solver works through all that it gets, and a path has hundreds of facts. -/
+private def omega (g : MVarId) (about : Option Expr := none) : MetaM Bool := do
+  let all ← facts g
+  let all ← g.withContext <| match about with
+    | some t => connected t all
+    | none => pure all
   -- Most branches are alive, and `omega` needs a hundred times the work of a solver to find nothing.
   let numbers ← g.withContext <| all.filterM fun h => return Core.Tactic.numeric (← instantiateMVars (← inferType h))
   match ← g.withContext <| Core.Tactic.z3? numbers (mkConst ``False) with
@@ -763,18 +780,19 @@ private def omega (g : MVarId) : MetaM Bool := do
     s.restore
   return false
 
-/-- Linear arithmetic over the local facts. The goal stays open on failure. -/
-partial def linear (g : MVarId) : MetaM Bool := do
+/-- Linear arithmetic over the local facts, with `near` over those around the goal. The goal stays open on failure. -/
+partial def linear (g : MVarId) (near := false) : MetaM Bool := do
   let s ← saveState
   if let some (ty,_,_) := (← instantiateMVars (← g.getType)).eq? then
     if ty.isConstOf ``Nat then
       for g in ← g.applyConst ``Nat.le_antisymm do
-        unless ← linear g do s.restore; return false
+        unless ← linear g near do s.restore; return false
       return true
+  let about ← if near then some <$> (do instantiateMVars (← g.getType)) else pure none
   match ← g.falseOrByContra with
   | none => return true
   | some g =>
-    if ← omega g then return true
+    if ← omega g about then return true
     s.restore; return false
 
 /-- Splits conjunctions of a goal. -/
@@ -784,26 +802,61 @@ partial def pieces (g : MVarId) : MetaM (List MVarId) := do
     return (← gs.mapM pieces).flatten
   return [g]
 
-/-- Closes a goal whose assumptions contradict each other linearly. A test of
-several conditions at once has failed although each of them holds, or not. -/
-def dead? (g : MVarId) : MetaM Bool := do
+/-- Closes a goal whose assumptions contradict each other as they stand, without the cases of any of them. -/
+private def denied? (g : MVarId) : MetaM Bool := do
   let s ← saveState
   if ← omega (← g.exfalso) then return true
   s.restore
+  return false
+
+/-- Closes a goal if a test of several conditions at once has failed although each of them holds. This tries every such
+fact of the context, so on a long path it costs much more than `denied?`. With a condition `about` it tries those that
+have an unknown in common with it: the others were tried without it. -/
+private def refuted? (g : MVarId) (about : Option Expr := none) : MetaM Bool := do
+  let near ← about.mapM fun t => g.withContext do
+    -- what a name stands for belongs to the condition
+    let mut found := unknowns t
+    let facts ← factsOf
+    let mut i := 0
+    while i < found.size do
+      let x := found[i]!
+      for (_,p) in facts do
+        if let some (_,a,b) := p.eq? then if a == x && a.isFVar then found := unknowns b found
+      i := i+1
+    return found
+  let s ← saveState
   for d in (← g.getDecl).lctx do
     if d.isImplementationDetail then continue
     let some p := (← g.withContext <| instantiateMVars d.type).not? | continue
     unless p.isAppOfArity ``And 2 do continue
+    if let some near := near then unless (unknowns p).any near.contains do continue
     let g ← g.exfalso
     let all ← g.withContext <| mkFreshExprSyntheticOpaqueMVar p
     g.assign (.app d.toExpr all)
     let mut holds := true
     for g in ← pieces all.mvarId! do
       if holds then
-        unless ← linear g do holds := false
+        unless ← linear g (near := true) do holds := false
     if holds then return true
     s.restore
   return false
+
+/-- Closes a goal whose assumptions contradict each other linearly. -/
+def dead? (g : MVarId) : MetaM Bool := do
+  if ← denied? g then return true
+  refuted? g
+
+/-- The branches of a condition that the path does not contradict. `tested` says that the facts before the condition have
+passed this test. Then a branch that contradicts them leaves nothing to ask about the other one, which they imply.
+The path has decided most conditions of the specification, and the full test of the branch that lives costs more than
+all other work on them. -/
+private def alive (gs : Array MVarId) (condition : Expr) (tested : Bool) : MetaM (Array MVarId) := do
+  if tested then
+    if gs.size < 2 then return gs
+    for g in gs, i in [0:gs.size] do
+      if ← denied? g then return gs.eraseIdx! i
+    return ← gs.filterM fun g => return !(← refuted? g condition)
+  gs.filterM fun g => return !(← dead? g)
 
 /-- A fact that arithmetic cannot use. Terms of the machine must not become atoms:
 the kernel would unfold them to compare two sums. -/
@@ -2330,7 +2383,7 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
   return some (← rewriting g proofs [``Piece.alike])
 
 /-- Follows the flow of the specification along one path of the code. -/
-partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) :
+partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) (tested := false) :
     TacticM Unit := do
   -- the code went on in the cases `Ended` and `Offered`, and has failed in the others
   let (f,head) ← g.withContext do
@@ -2345,32 +2398,33 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     say m!"{(← IO.monoMsNow) % 1000000} ms, {beats} beats: follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
   if let some g ← compared k g f then
     let some g := g | return
-    return ← follow k g valid s seen
+    return ← follow k g valid s seen tested
   if f.isAppOf ``ite && (f.getArg! 1).isAppOf ``Exec.Agreed then
     let [asks,rest] ← g.applyConst (head ++ `agreed)
       | throwError "agreed"
     for g in ← compute asks (k.method :: wire) do same g
-    follow k rest valid s seen
+    follow k rest valid s seen tested
   else if f.isAppOfArity ``Exec.heeding 3 then
     let [g] ← g.applyConst (if ended then ``Exec.Ended.heeding else ``Exec.Failed.heeding) | throwError "heeding"
     let (h,g) ← g.intro `told
     for g in ← alike g (← k.learn g h) do follow k g valid s seen
   else if f.isAppOf ``ite then
+    let mut branches := #[]
     for g in ← g.applyConst (head ++ `ite) do
       let (h,g) ← g.intro1
-      let some g ← scatter g h | continue
-      if ← stage "dead" <| dead? g then continue
+      if let some g ← scatter g h then branches := branches.push g
+    for g in ← stage "alive" <| alive branches (f.getArg! 1) tested do
       let (closed,seen) ← if ended then pure (false,seen) else stage "doomed" <| doomed? g seen
-      unless closed do follow k g valid s seen
+      unless closed do follow k g valid s seen (tested := true)
   else if f.isAppOfArity ``Spec.named 3 then
     let (v,rest) := (f.getArg! 1,f.getArg! 2)
     if Spec.brief v then
-      follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s seen
+      follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s seen tested
     else
       let [g] ← g.applyConst (head ++ `named)
         | throwError "named"
       let (_,g) ← g.introN 2 [`value,`is]
-      follow k g valid s seen
+      follow k g valid s seen tested
   else if ended && f.isAppOf (if offered then ``Spec.settle else ``Spec.opened) then
     -- one side makes the call and the other does not
     arith (← lastly (← g.exfalso) false)
@@ -2386,7 +2440,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     else if let some (a,b) ← undecided g xs then
       -- two keys may name one place
       let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
+      -- a case that is proved does not shorten the search for the next one
+      let spent ← IO.getNumHeartbeats
       unless ← dead? no.mvarId do follow k no.mvarId valid s seen
+      setBack spent
       let y := yes.mvarId
       unless ← dead? y do
         let some (σ,y) ← identified y yes.fvarId | throwError "cannot identify the keys {a} and {b}"
@@ -2687,7 +2744,11 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
   -- a word from storage comes after the keys of its entry
   let (words,others) := names.partition fun (e,_) => e.isAppOfArity ``Exec.Val.var 2
   let words := words.qsort fun a b => (a.1.appArg!.nat?.getD 0) < (b.1.appArg!.nat?.getD 0)
-  for (e,name) in others ++ words do
+  let named ← observing? do
+    let some g ← Core.Tactic.nameAll g (others ++ words) | throwError "facts that depend on each other"
+    return g
+  if let some all := named then g := all
+  for (e,name) in if named.isSome then #[] else others ++ words do
     let hyps ← g.withContext do
       let mut out := #[]
       for d in ← getLCtx do

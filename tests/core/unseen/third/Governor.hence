@@ -1,0 +1,125 @@
+// Members lock a token and vote with it about payments of ether. They can give their votes to a delegate. A payment
+// needs more votes for it than against it, and votes from a quorum of all tokens.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract Governor {
+  endpoint Asset using ERC20
+  const day = 86400
+
+  entity Member(account: address) {
+    locked: UInt
+    // Who votes with these tokens. Zero stands for the member.
+    delegate: address
+    // The tokens with which this account can vote.
+    power: UInt
+    // Until then, tokens that this account has voted with stay where they are.
+    busy: uint256
+  }
+  entity Proposal(id: UInt) {
+    to: address
+    amount: UInt
+    yes: uint256
+    no: uint256
+    // All locked tokens when the vote began.
+    voters: UInt
+    end: uint256
+    done: bool
+  }
+  relation voted(Proposal, address): bool
+  state asset: Asset
+  state locked: UInt
+  state quorum: UInt
+  state count: uint256
+  invariant sum(Member.locked) = locked
+  invariant sum(Member.power) = locked
+  invariant locked <= 10^30
+  invariant 0 < quorum && quorum <= 100
+
+  event Delegated(address, address, UInt)
+  event Proposed(UInt, address, UInt)
+  event Voted(UInt, address, bool, UInt)
+  event Executed(UInt)
+
+  constructor(token: Asset, percent: UInt) {
+    require 0 < percent && percent <= 100
+    asset = token
+    quorum = percent
+  }
+
+  function voter(m: Member) = if m.delegate == zero then m else m.delegate
+
+  receive() { }
+
+  external lock(amount: UInt) {
+    let me = Member(caller)
+    require locked + amount <= 10^30
+    receive amount of asset
+    me.locked += amount
+    Member(voter(me)).power += amount
+    locked += amount
+  }
+
+  external unlock(amount: UInt) {
+    let me = Member(caller)
+    require now >= Member(voter(me)).busy else "a vote is running"
+    me.locked -= amount
+    Member(voter(me)).power -= amount
+    locked -= amount
+    pay amount of asset
+  }
+
+  external delegate(to: address) {
+    let me = Member(caller)
+    let before = Member(voter(me))
+    let after = Member(if to == zero then caller else to)
+    require now >= before.busy else "a vote is running"
+    me.delegate = to
+    before.power -= me.locked
+    after.power += me.locked
+    emit Delegated(caller, to, me.locked)
+  }
+
+  external propose(to: address, amount: UInt) {
+    require Member(caller).power * 100 >= locked else "one percent of the votes is needed"
+    require locked > 0 && to != zero
+    let id = count + 1
+    count = id
+    Proposal(id).to = to
+    Proposal(id).amount = amount
+    Proposal(id).voters = locked
+    Proposal(id).end = now + 7 * day
+    emit Proposed(id, to, amount)
+    return id
+  }
+
+  external vote(p: Proposal, support: bool) {
+    let me = Member(caller)
+    require now < p.end else "the vote is over"
+    require !voted(p, caller) else "voted already"
+    require me.power > 0 else "no votes"
+    voted(p, caller) = true
+    if support { p.yes += me.power } else { p.no += me.power }
+    me.busy = if me.busy < p.end then p.end else me.busy
+    emit Voted(p, caller, support, me.power)
+  }
+
+  external execute(p: Proposal) {
+    require p.end > 0 && now >= p.end else "the vote is not over"
+    require !p.done else "done already"
+    require p.yes > p.no else "rejected"
+    require 100 * (p.yes + p.no) >= quorum * p.voters else "too few votes"
+    require p.amount <= self.balance else "not enough ether"
+    p.done = true
+    send(p.to, p.amount)
+    emit Executed(p)
+  }
+
+  abi {
+    view locked, quorum, count
+    view lockedOf = Member.locked, powerOf = Member.power, delegateOf = Member.delegate, busyUntil = Member.busy
+    view votesFor = Proposal.yes, votesAgainst = Proposal.no, endOf = Proposal.end, isDone = Proposal.done, voted
+  }
+}

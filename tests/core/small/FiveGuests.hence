@@ -1,0 +1,20 @@
+// VERIFIED
+// Any of the five guests may be the same person. That makes 52 cases on one way through the method, more than one budget lasts.
+contract FiveGuests {
+  entity Guest(account: address) { visits: uint256 }
+  state visits: uint256
+  invariant sum(Guest.visits) = visits
+  invariant visits <= 10^30
+
+  external visit(a: address, b: address, c: address, d: address, e: address) {
+    require visits + 5 <= 10^30
+    Guest(a).visits += 1
+    Guest(b).visits += 1
+    Guest(c).visits += 1
+    Guest(d).visits += 1
+    Guest(e).visits += 1
+    visits += 5
+  }
+
+  abi { view visits, visitsOf = Guest.visits }
+}

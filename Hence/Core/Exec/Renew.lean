@@ -156,7 +156,7 @@ def Session.renews (s : Session) (B init : Name) (code : Bytes) (need : Nat) : T
 /-- `core_successor c for p from init within need` is `core_certificate` for a version that replaces another one.
 The proof about both versions needs `p.Runtime` too, which is `c.runtime.closed`. -/
 elab "core_successor " name:ident " for " pkg:ident " from " init:ident " within " need:num : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
     let root := (← getCurrNamespace) ++ name.getId
     let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) []
     let init ← realizeGlobalConstNoOverloadWithInfo init
@@ -170,7 +170,7 @@ elab "core_successor " name:ident " for " pkg:ident " from " init:ident " within
 
 /-- `core_replaceable c for B from init within need` proves the guarantee of a version that can be replaced. -/
 elab "core_replaceable " name:ident " for " rec_:ident " from " init:ident " within " need:num : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
     let root := (← getCurrNamespace) ++ name.getId
     let B ← realizeGlobalConstNoOverloadWithInfo rec_
     let init ← realizeGlobalConstNoOverloadWithInfo init

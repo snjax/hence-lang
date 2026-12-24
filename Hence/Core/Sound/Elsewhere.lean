@@ -38,7 +38,7 @@ theorem Certificate.elsewhere {cs : List Child} (cert : Certificate cs) (separat
   have code := codes x m t b e a D there
   subst same
   rcases (closed v mem inside).2 x m L look t b e with h | h
-  · exact separate _ (known _ mine) L (List.mem_of_find?_eq_some look) D member (code.symm.trans h.code)
+  · exact separate _ (known _ mine) L (Package.library_mem look) D member (code.symm.trans h.code)
   · exact cert.code D member (code.symm.trans h.code)
 
 end Open

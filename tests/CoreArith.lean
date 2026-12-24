@@ -833,6 +833,21 @@ example (x y d a1 a2 a3 a4 a5 lo1 hi1 b1 b2 b3 b4 b5 lo2 hi2 c1 c2 c3 c4 c5 z : 
     (guess : ¬c5*c5 ≤ x)
     (_ : Math.Top (fun n => n*n ≤ y) z) : True := by leaves_out guess; trivial
 
+-- Between two solvers the code tests that a fee is at most the reserve `r`. It computes the fee for the test in another
+-- way than for the subtraction, so the test shares no number with what follows. But without it nothing says that the
+-- subtraction does not wrap.
+example (x y r d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 c z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (fee : b5 ≤ r) (_ : c = (r + modulus - y*d/7) % modulus)
+    (_ : Math.Top (fun n => n*n ≤ c) z) : c = c := by leaves_out; rfl
+
+-- Two solvers with the same condition find the same number, here the value of a pool before and after a fee of zero.
+example (x y fee a b : Nat) (_ : fee = 0) (_ : y = x - fee) (_ : Math.Top (fun n => n*n ≤ x) a) (_ : a*a ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) b) (_ : b*b ≤ y) : b = a := by condensed; assumption
+
 -- The code compares the result of the last solver with a number from before it. This is no test of a guess for this
 -- solver, since it names the result: here it says that nothing is paid. The same test of a guess is left out.
 example (x y d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 z : Nat)
@@ -2009,6 +2024,27 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
 
+/-! ### A quotient by an unknown in an equation. The facts that fix it are products with its divisor. -/
+example (u c a b r : Nat) (_ : 0 < u) (_ : (u+c)*r ≤ b+a) (_ : b+a < (r+1)*(u+c)) : r = (a+b)/(c+u) := by core_arith
+example (x y a z : Nat) (_ : 0 < x) (_ : 0 < y) (_ : x*y ≤ (x+a)*z) (_ : (x+a)*z < x*y + (x+a)) :
+    z = (x*y-1)/(a+x)+1 := by core_arith
+-- The band is one wider than the divisor.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x q b : Nat) (_ : 0 < x) (_ : x*q ≤ b) (_ : b ≤ (q+1)*x) : q = b/x := by core_arith
+-- Rounded up it is one more, but not if the division is exact.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x y t : Nat) (_ : 0 < x) (_ : t ≤ x*y) (_ : x*y < t+x) : y = t/x + 1 := by core_arith
+
+/-! ### A difference of words with an offset on both sides. The kernel must not count to the modulus. -/
+example (A u : Nat) (_ : A < 2^113) (_ : u < 2^113) (_ : u < (A+1) % modulus) :
+    ((A+1)%modulus + modulus - (u+1)%modulus) % modulus = A-u := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (A u : Nat) (_ : A < 2^113) (_ : u < 2^113) (_ : u < (A+1) % modulus) :
+    ((A+2)%modulus + modulus - (u+1)%modulus) % modulus = A-u := by core_arith
+
 -- After a check for an underflow, a difference that is not zero says that the greater number is not zero.
 example (_ : ¬x = a) (_ : a ≤ x) (_ : ¬y = b) (_ : b ≤ y) (_ : ¬z = c) (_ : c ≤ z) (_ : 1 ≤ w) : 40 < 27*(x*(y*(z*(w*3-1)))) := by
   core_arith
@@ -2057,6 +2093,22 @@ example : i = 1 := by core_arith
 example : True := by
   refuted ¬i = 1 ∨ ¬y = 0
   trivial
+end
+
+/-! A goal after a `have`: Lean puts a note around it, and the rules have to see its form nevertheless. -/
+
+section
+variable (x y s b : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < s)
+include x y s
+
+example : Math.IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) (997*s*y/(1000*x+997*s)) := by
+  have : 0 < x + s := by core_arith
+  core_arith
+/-- error: core_arith: the condition is false -/
+#guard_msgs (error, substring := true) in
+example : Math.IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) (997*s*y/(1000*x+996*s)) := by
+  have : 0 < x + s := by core_arith
+  core_arith
 end
 
 end Hence.Core.Tactic.Tests
