@@ -43,6 +43,9 @@ theorem avoids_ended {vs : List Nat} {k : Commit} (a : ∀ pt ∈ t.blame, Q pt)
   | fail => exact (avoids_fail _ _).mpr a
   | stuck => exact avoids_stuck.mpr trivial
 
+/-- A named value is an unknown with an equation. -/
+theorem avoids_named {v : Nat} {k : Nat → Trace} (a : ∀ x, x = v → (k x).Avoids G Q) : (named v k).Avoids G Q := a v rfl
+
 @[core_trace] theorem trace_stop (back : Point → List Nat → Track → Trace) (next : Track → Trace) :
     Body.stop.trace p first c h t back next = next t := rfl
 @[core_trace] theorem trace_ret (es : List Expr) (back : Point → List Nat → Track → Trace) (next : Track → Trace) :
@@ -129,7 +132,10 @@ variable {next : Track → Trace}
       · next many =>
         exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ a.2 e many
 
-/-! The value of a choice with a linear constraint. -/
+/-! The value of a choice with a linear constraint. Any other optimum is left to arithmetic. -/
+
+@[core_trace low] theorem picks_greatest (q : Nat → Prop) (n : Nat) : Choice.greatest.Picks q n ↔ Math.IsMax q n := Iff.rfl
+@[core_trace low] theorem picks_least (q : Nat → Prop) (n : Nat) : Choice.least.Picks q n ↔ Math.IsMin q n := Iff.rfl
 
 @[core_trace] theorem picks_max (b n : Nat) : Choice.greatest.Picks (fun n => n ≤ b) n ↔ n = b :=
   ⟨fun h => h.unique ⟨Nat.le_refl _,fun _ h => h⟩,fun h => h ▸ ⟨Nat.le_refl _,fun _ h => h⟩⟩

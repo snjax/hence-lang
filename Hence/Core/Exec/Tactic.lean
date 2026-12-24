@@ -2452,6 +2452,10 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
     let (valid,good) ← note good (← good.withContext <| mkAppM ``Package.Between.valid #[.fvar here]) `valid
     let some good ← simpGoal good true (tracing k row) | return
     exclude k row good ({state := s, valid, stored} :: seen)
+  else if t.isAppOf ``Spec.Trace.Avoids && t.appArg!.isAppOfArity ``Spec.named 3 then
+    let [g] ← g.applyConst ``Spec.avoids_named | throwError "a named value"
+    let (_,g) ← g.introN 2 [`x,`named]
+    if let some g ← simpGoal g true (tracing k row) then again g
   else if t.isAppOf ``Spec.Trace.Avoids then
     for g in ← g.applyConst ``Spec.avoids_ended do
       if let some g ← simpGoal g true (reasons ++ lists) (← keyFacts g) then again g
@@ -2464,7 +2468,11 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
   else if t.isAppOf ``Exists && (t.appArg!.bindingBody!).isAppOf ``Spec.Solution then
     solvable k g now.valid now.state
   else
-    let mut g ← if t.isConstOf ``False then pure g else
+    let optimum := (Core.Tactic.Optima.exists? t).isSome
+    if optimum && (t.find? (·.isConstOf ``Spec.Expr.True)).isSome then
+      if let some g ← simpGoal g true reasons then again g
+      return
+    let mut g ← if t.isConstOf ``False || optimum then pure g else
       match ← g.falseOrByContra with | some g => pure g | none => return
     for x in seen do
       let some (g',_) ← invariants k g (.fvar x.valid) (.fvar x.state) (← mentioned g x.state) | return

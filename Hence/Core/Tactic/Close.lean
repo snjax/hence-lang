@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Inverse
+import Hence.Core.Tactic.Optima
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -629,7 +630,10 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     solve g splits
   | .app (.app (.const ``Math.IsMax _) P) x => optimum g true P x splits
   | .app (.app (.const ``Math.IsMin _) P) x => optimum g false P x splits
-  | _ => close g t splits
+  | _ =>
+    if let some (max,P) := Optima.exists? t then
+      if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none
+    close g t splits
 
 partial def quickly (k : M Bool) : M Bool := do
   let s ← get
@@ -794,6 +798,11 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
             let some [e] ← applyTo g name h | return false
             return (← solve e 0).isNone
           if ok then return none
+  if ← quickly (Optima.compare g t fun g => quickly (return (← solve g 0).isNone)) then return none
+  for (a,b,p) in ← Optima.passed normalize do
+    if (← quickLe a b).isNone then
+      modify fun s => {s with facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
+      order a b p
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
     if ← quickly (contradictionOf g level focus) then return none
