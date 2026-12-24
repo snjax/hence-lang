@@ -74,8 +74,8 @@ PARTNERS = {0x57000001: "word", 0x57000002: "word", 0x57000003: "fails", 0x57000
 # What the called contracts do: all the same if there is a kind and otherwise as the table says, the word
 # that they answer with, and the input of the call back. It pays the ether that they got and `more`.
 # `replies` are pairs of a selector and the word with which it is answered instead. `main` is the code of the contract,
-# for a callee that asks it something.
-Play = namedtuple("Play", "kind word back more replies main", defaults=(None, 1, b"", None, (), b""))
+# for a callee that asks it something. `later` are two selectors and the word that the second one answers after the first was called.
+Play = namedtuple("Play", "kind word back more replies main later", defaults=(None, 1, b"", None, (), b"", None))
 GAS = 10**7
 # The balance of the contract and the number of its creations stand next to its storage. The slots of
 # another contract with real code are pairs of its address and the slot, and its code is there too.
@@ -96,13 +96,20 @@ class Fault(Exception):
     pass
 
 
+class Unfinished(Exception):
+    """More than STEPS instructions. How the call ends is not known, so no frame may go on after it."""
+
+
 def execute(code, storage, data, caller, value, time=1, play=Play(), me=ME):
     """The outcome of one call: status, answer, events and storage. Gas is not counted. The calls to
-    others are events too, together with what a call back has seen."""
+    others are events too, together with what a call back has seen. The status is unfinished after STEPS instructions."""
     storage, transient, events = dict(storage), {}, []
     if me == ME:
         play = play._replace(main=code)
-    status, out = enter(code, (storage, transient, events), data, caller, value, time, play, me=me)
+    try:
+        status, out = enter(code, (storage, transient, events), data, caller, value, time, play, me=me)
+    except Unfinished:
+        return "unfinished", b"", [], None
     if left := {k: v for k, v in transient.items() if v}:
         # The next call of the same transaction would find this, for example a lock that is still closed.
         events.append(("left", left))
@@ -173,7 +180,16 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
             if kind == "insists" and events[-1][1] != "returned":
                 storage[ETHER] += value
                 return False, b""
-        return True, dict(play.replies).get(data[:4], play.word).to_bytes(32, "big") * 4 if kind in ("word", "back", "insists") else b""
+        if kind not in ("word", "back", "insists"):
+            return True, b""
+        word = dict(play.replies).get(data[:4], play.word)
+        if play.later:
+            first, second, other = play.later
+            if data[:4] == first:
+                transient[to, 1] = 1
+            if data[:4] == second and transient.get((to, 1)):
+                word = other
+        return True, word.to_bytes(32, "big") * 4
 
     def create(value, init):
         """The address of a new contract, or zero, and the answer."""
@@ -314,9 +330,16 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                     raise RuntimeError(f"the interpreter has no {name} at {here}")
             if len(stack) > 1024:
                 raise Fault("stack")
-        raise Fault("steps")
+        raise Unfinished
     except (Fault, IndexError):
         return "failed", b""
+
+
+def answers(others):
+    """The parts of a Play that say what the called contracts answer, from an example of the report."""
+    named, later = lambda method: keccak(method.encode())[:4], others["later"]
+    return dict(replies=tuple((named(r["method"]), r["answer"]) for r in others["replies"]),
+                later=later and (named(later["after"]), named(later["method"]), later["answer"]))
 
 
 def number(rng, bits):
@@ -452,7 +475,7 @@ class Calls:
             play, back = Play(), (x["others"] or {}).get("callsBack")
             if x["others"]:
                 play = Play("insists" if back else "word", x["others"]["answer"], *((given(back["method"], back), back["pays"]) if back else ()))
-                play = play._replace(replies=tuple((keccak(r["method"].encode())[:4], r["answer"]) for r in x["others"]["replies"]))
+                play = play._replace(**answers(x["others"]))
             return name, given(name, x), x["sender"], x["value"], x["time"], play
 
         def similar(name, data, caller, value, _, play):

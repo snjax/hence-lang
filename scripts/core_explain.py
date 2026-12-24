@@ -126,10 +126,10 @@ def main(argv=None, command=None):
     parser.add_argument("source", type=Path)
     parser.add_argument("--json", action="store_true", help="print one line of JSON")
     args = parser.parse_args(argv)
-    if args.source.is_dir():
-        parser.error(f"{args.source} is a folder, and the source is one file")
+    core.present(parser, args.source)
     core.core_solvers.find()
-    core.built(command or "core_explain", *core.MODULES, make=command is not None)
+    # A user waits for the engine once, and not again at the first build.
+    core.built(command or "core_explain", *(core.core_native.ROOTS if command else core.MODULES), make=command is not None)
     try:
         found = explained(args.source)
     except core.Rejected as exc:

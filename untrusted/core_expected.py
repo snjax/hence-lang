@@ -44,12 +44,22 @@ simulate.Run = Run
 
 class Partner:
     """A called contract without a specification. It answers with one word, or with another one for some methods. Before
-    that it calls back, once in a transaction. `back` is a method, its arguments and the ether that it adds, or None."""
+    that it calls back, once in a transaction. `back` is a method, its arguments and the ether that it adds, or None. After a
+    call of the first method in `later`, the second one answers the word there."""
     spec = {"name": "partner", "receive": None, "methods": []}
 
-    def __init__(self, answer, back=None, replies=()):
-        self.answer, self.back, self.replies = answer, back, dict(replies)
-        self.state, self.running, self.asked = {}, False, False
+    def __init__(self, answer, back=None, replies=(), later=None):
+        self.answer, self.back, self.replies, self.later = answer, back, dict(replies), later
+        self.state, self.running, self.asked, self.moved = {}, False, False, False
+
+    def says(self, name):
+        asked = None if name == "receive" else selector(name)
+        if self.later:
+            first, second, word = self.later
+            self.moved |= asked == first
+            if self.moved and asked == second:
+                return word
+        return self.replies.get(asked, self.answer)
 
 
 class Expected(World):
@@ -105,8 +115,7 @@ class Expected(World):
             method = plain if name == "receive" else step["method"]
             self.pay(sender, address, value)
             self.back(target, sender, address, method, value)
-            word = target.answer if name == "receive" else target.replies.get(selector(name), target.answer)
-            reply = interp.encode(word) * 4
+            reply = interp.encode(target.says(name)) * 4
             out = decoded(method["outputs"], reply)
             if out is None:
                 raise Revert("malformed answer")
