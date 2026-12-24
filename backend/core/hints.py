@@ -146,9 +146,9 @@ def missing(routine):
 
 
 def unsaid(routine):
-    """Joins whose statement needs a word that is not there at the branch, and those with a choice in the condition of
-    another one."""
-    shared, lost, tangled = routine.g.shared(), set(), set()
+    """Joins whose statement needs a word that is not there at the branch, with these words, and those with a choice in
+    the condition of another one."""
+    shared, lost, tangled = routine.g.shared(), {}, set()
     for b in routine.g.meets:
         found = set()
         if b in shared:
@@ -156,8 +156,8 @@ def unsaid(routine):
             if nested(law):
                 tangled.add(b)
         if b not in shared or found:
-            lost.add(b)
-    return lost, tangled - lost
+            lost[b] = found
+    return lost, tangled - lost.keys()
 
 
 def nested(e, inside=False):

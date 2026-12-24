@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "untrusted"), str(ROOT)]
-from backend.core import cfg, codegen, hints, stock
+from backend.core import cfg, codegen, gas, hints, stock
 from core import specification, tactics
 from core_suite import BEHAVIOR, DRIVER, accept, need, parallel, read_hex, reject, write_image
 
@@ -76,6 +76,18 @@ def simple():
         need(any(map(hints.nested, laws)) == some, f"{name}: {'no' if some else 'a'} join has a choice in the condition of another")
 
 
+def priced():
+    """Ways that meet inside a loop end there for the checker. The claim has to cover a round up to there, although the
+    way out of the loop is cheap. Here are five rounds, and one side of the choice reads a cold slot."""
+    code = bytes.fromhex("6005" "5b8015602457" "34601157" "601a56" "0000" "5b345450601a56" "0000" "5b60019003600256" "0000" "5b00")
+    need(all(code[i] == 0x5b for i in (2, 17, 26, 36)), "the test jumps to other places than it means")
+    program = SimpleNamespace(methods=[SimpleNamespace(signature="f()", selector=1)], receive=False)
+    found = gas.claims(code, program, {2: (5, {0})}, {}, splits={11: 26})[0]["f()"]["max"]
+    test, choice, side, rest = 1+3+3+3+10, 2+3+10, 1+2+2100+2+3+8, 1+3+3+3+3+8
+    needed = 3 + 5*(test+choice+side+rest) + test+choice+side
+    need(found == needed, f"a round up to the place where ways meet needs {needed} gas, but {found} is claimed")
+
+
 def first(hints):
     return next(c for c in hints["cuts"] if c.get("law") and "split" in c)
 
@@ -83,6 +95,7 @@ def first(hints):
 def main():
     remembered()
     simple()
+    priced()
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="joins-") as tmp:
         good = Path(tmp) / "good"

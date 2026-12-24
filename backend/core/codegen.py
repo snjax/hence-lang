@@ -430,15 +430,21 @@ def grown(g):
 
 PATHS = 8          # a routine with more paths shares some of them
 TWICE = 2          # so many times the paths may come from joins with simple statements in place of a nested one
+WORTH = 4          # the code keeps words for a join that saves so many paths: each costs a proof, a word a few gas
+
+
+def ends(graph, meets):
+    """The paths of a routine. The callers of a function go on after each return, with as many paths as a routine may have."""
+    return graph.paths(meets, back=PATHS)
 
 
 def choose_meets(graph, unsaid=frozenset()):
     """Joins whose paths should go on as one: those that save most, until the routine has few paths. Nobody can say what
     the paths to those in `unsaid` have in common."""
     told = [b for b in graph.told() if b not in unsaid]
-    left = graph.paths(frozenset())
+    left = ends(graph, frozenset())
     while left > PATHS and told:
-        best, b = min((graph.paths(graph.meets | {b}), b) for b in told)
+        best, b = min((ends(graph, graph.meets | {b}), b) for b in told)
         if best >= left:
             break
         graph.meets |= {b}
@@ -446,7 +452,17 @@ def choose_meets(graph, unsaid=frozenset()):
         told.remove(b)
         if b not in graph.shared():
             graph.meets -= {b}
-            left = graph.paths(graph.meets)
+            left = ends(graph, graph.meets)
+
+
+def held(graph, lost):
+    """The words that the code has to keep for the statements of joins, for those joins that are worth it."""
+    out, left = {}, ends(graph, graph.meets)
+    for b, words in lost.items():
+        keeps = tuple(sorted({*graph.blocks[b].keeps, *(x for x in words if x not in graph.leaves)}))
+        if keeps != graph.blocks[b].keeps and ends(graph, graph.meets - {b})-left >= WORTH:
+            out[b] = keeps
+    return out
 
 
 def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
@@ -460,32 +476,49 @@ def assembled(program, places, method, names, options, prefix, base, guard_value
     nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
     from .hints import missing, unsaid
+    own = {b: x.keeps for b, x in graph.blocks.items()}
     graph.apart = graph.differing()
+
+    def made(meets, more):
+        """The routine with these joins, whose statements need `more` words in reach."""
+        graph.meets = meets
+        for b, keeps in own.items():
+            graph.blocks[b].keeps = more.get(b, keeps)
+        graph.apart = graph.differing()
+        return Routine(graph, prefix, options, base)
 
     def chosen(without):
         """The best joins that somebody can describe, without some, and those of them with a choice in a condition."""
+        more = {}
         while True:
             graph.meets = frozenset()
             choose_meets(graph, without)
-            routine = Routine(graph, prefix, options, base)
-            lost, tangled = unsaid(routine) if graph.meets else (frozenset(), frozenset())
+            meets, more = graph.meets, {b: x for b, x in more.items() if b in graph.meets}
+            try:
+                routine = made(meets, more)
+            except ir.IRError:      # so many words are out of the reach of the stack
+                if not more:
+                    raise
+                without, more = without | more.keys(), {}
+                continue
+            lost, tangled = unsaid(routine) if meets else ({}, frozenset())
             if not lost:
-                return routine, graph.meets, without, tangled
-            # Without them another choice can be better.
-            without |= lost
+                return routine, meets, more, without, tangled
+            # Without the others another choice can be better.
+            new = held(graph, lost)
+            without, more = without | (lost.keys() - new.keys()), more | new
 
-    routine, meets, without, tangled = chosen(frozenset())
+    routine, meets, more, without, tangled = chosen(frozenset())
     if tangled:
         # The solvers can need minutes for such a statement. Joins further inside say the same in small steps, but they
         # save fewer paths, so they have to be worth it.
-        ends = graph.paths(meets)
+        few = ends(graph, meets)
         while tangled:
-            other, _, without, tangled = chosen(without | tangled)
-        if graph.paths(graph.meets) < TWICE*ends:
+            other, _, _, without, tangled = chosen(without | tangled)
+        if ends(graph, graph.meets) < TWICE*few:
             routine = other
         else:
-            graph.meets = meets
-            routine = Routine(graph, prefix, options, base)
+            routine = made(meets, more)
     while lost := missing(routine):
         new = {b: tuple(sorted({*graph.blocks[b].keeps, *(x for x in xs if x not in graph.leaves)})) for b, xs in lost.items()}
         if all(xs == graph.blocks[b].keeps for b, xs in new.items()):

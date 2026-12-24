@@ -575,10 +575,11 @@ class Graph:
                 out[head] = split, between, came[meet]
         return out
 
-    def paths(self, meets, inner=lambda name: 1):
+    def paths(self, meets, inner=lambda name: 1, back=1):
         """How many ends the exploration has if the paths to the heads of loops and to `meets` go on as one.
 
         At a join only those go on as one that parted at the same time. Paths that were apart before that stay apart.
+        `back` is how many ends each return of a shared function has behind it in the callers.
         """
         order, total = self.order(), 0
         at = {b: k for k, b in enumerate(order)}
@@ -596,7 +597,7 @@ class Graph:
                            for i in block.insts)
             after = self.targets(block)
             if not after:
-                total += n
+                total += n*(back if block.term[0] == "leave" else 1)
             for t in after:
                 if at[t] > at[b]:
                     came[t] += n

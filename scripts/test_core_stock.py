@@ -470,6 +470,15 @@ def one_formula(options):
     assert divisions == 1, f"SharedPrice: the division of its price stands in {divisions} places"
 
 
+def one_return(options):
+    """Each return of a shared function multiplies the paths of its callers, so the sides of a choice before it go on as one.
+    In AveragePrice only the statement about the result needs one of the words, and the code has to keep it."""
+    for name, function in (("small/SharedPrice", "receives"), ("unseen/third/AveragePrice", "swap")):
+        out = codegen.compile(stock.lower(export(ROOT/f"tests/core/{name}.hence"))[0], options)
+        joined = [c["id"] for c in out.hints["cuts"] if "split" in c and function in c["id"]]
+        assert joined, f"{name}: no paths of {function} go on as one"
+
+
 def unused_result(options):
     """A result that nobody uses may be wider than any value of the code."""
     source = """contract Unused {
@@ -597,6 +606,7 @@ if __name__ == "__main__":
     if not a.files:
         same_before(options)
         one_formula(options)
+        one_return(options)
         unused_result(options)
         start_of_search()
         closed_arm(options)

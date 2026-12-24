@@ -206,7 +206,8 @@ class Walk:
                     g, c, _, at = both.leave[meet]
                     g = self.price(self.arms, pc, g+10)-10
                     rest = {k: v for k, v in both.leave.items() if k != meet}
-                    both = Cost(both.gas, both.calls, both.back, both.size, rest)
+                    # The ways end here for the checker, also in a loop, where no other end counts what a part of a round costs.
+                    both = Cost(max(both.gas, g), both.calls, both.back, both.size, rest)
                     both = both.join(self.visit(meet, list(at), warm, heads).after(g, c))
                 return both.after(gas, calls, size)
             else:
