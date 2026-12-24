@@ -77,14 +77,16 @@ structure State where
   normal : ExprSet := {}
   /-- The assumptions under which a part of a term is read now. -/
   assumed : List Expr := []
+  /-- The number of each such assumption, in the order of their first arrival. -/
+  arrived : ExprMap Nat := {}
   /-- Terms that a set of assumptions does not change with the present facts, see `State.reading`. The conditions of
   a long statement are read under each other, so the same question comes back from many sides. -/
   fruitless : ExprSet := {}
 
-/-- The question what `q` becomes under `p` and the present assumptions, whatever their order. -/
+/-- The question what `q` becomes under `p` and the present assumptions, whatever their order. All of them have arrived. -/
 def State.reading (s : State) (p q : Expr) : Expr :=
   let ps := if s.assumed.contains p then s.assumed else p :: s.assumed
-  mkApp ((ps.toArray.qsort fun a b => a.hash < b.hash).foldl mkApp (mkConst `reading)) q
+  mkApp ((ps.toArray.qsort fun a b => s.arrived.getD a 0 < s.arrived.getD b 0).foldl mkApp (mkConst `reading)) q
 
 abbrev M := StateRefT State MetaM
 
