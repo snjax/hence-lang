@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Controls of scripts/test_core_examples.py: if its comparison leaves something out, an altered image goes unnoticed and the
+command says so. If one of its processes dies, the run ends with the names of what it did and of what nobody has begun.
+
+    python3 -B untrusted/test_core_altered.py
+"""
+import os
+from pathlib import Path
+import signal
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "untrusted")]
+import core
+import test_core_examples as examples
+from backend.core import chain
+
+
+def work(item, kill):
+    if item == kill:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return -item
+
+
+class Controls(unittest.TestCase):
+    def test_blind(self):
+        core.tactics("compiled")
+        report, parts = examples.searched(ROOT / "examples/fixed/Token.hence", [])
+        right = examples.Chain.differences
+        for kind in None, "calls", "events", "storage":
+            def differences(chain, receipt, said):
+                return [x for x in right(chain, receipt, said) if not x.startswith(f"{kind} ")]
+            with self.subTest(kind), chain.anvil() as node, patch.object(examples.Chain, "differences", differences):
+                altered, blind, _ = examples.noticed(node, report, parts[0], None, {})
+                self.assertGreater(altered, 0)
+                self.assertEqual(bool(blind), kind is not None, blind)
+
+    def test_dead_worker(self):
+        self.assertEqual(sorted(examples.spread(3, range(1, 8), work, None)), [(n, -n) for n in range(1, 8)])
+        done = []
+        with self.assertRaisesRegex(SystemExit, r"^A worker died at 3 \(exit code -9\)\. Not begun: 4, 5$"):
+            for row in examples.spread(1, range(1, 6), work, 3):
+                done.append(row)
+        self.assertEqual(done, [(1, -1), (2, -2)])
+
+
+if __name__ == "__main__":
+    unittest.main(warnings="ignore")
