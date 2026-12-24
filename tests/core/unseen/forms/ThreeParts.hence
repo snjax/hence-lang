@@ -1,0 +1,29 @@
+// A payment is split among three accounts, which can be the same. The last one gets what the roundings leave.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract ThreeParts {
+  endpoint Asset using IToken
+  entity Account(owner: address) { credit: uint256 }
+  state asset: Asset
+  state held: uint256
+  invariant sum(Account.credit) = held
+  constructor(token: Asset) { asset = token }
+  external split(a: Account, b: Account, c: Account, wa: UInt, wb: UInt, amount: UInt) {
+    require wa + wb <= 100
+    let first = max ? { first * 100 <= amount * wa }
+    let second = max ? { second * 100 <= amount * wb }
+    receive amount of asset
+    a.credit += first
+    b.credit += second
+    c.credit += amount - first - second
+    held += amount
+  }
+  external withdraw(to: address) {
+    let me = Account(caller)
+    held -= me.credit
+    me.credit = 0
+    pay me.credit of asset to to
+  }
+}

@@ -1,0 +1,41 @@
+// Who adds one token brings the other one in the same proportion, rounded up, and gets shares rounded down.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract AddBoth {
+  endpoint A using IToken
+  endpoint B using IToken
+  entity Holder(owner: address) { shares: uint256 }
+  state a: A
+  state b: B
+  state x, y, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply == 0 || x > 0 && y > 0
+  constructor(p: A, q: B) {
+    require p != q
+    a = p
+    b = q
+  }
+  external start(dx: UInt, dy: UInt) {
+    require supply == 0 && dx > 0 && dy > 0
+    receive dx of a
+    receive dy of b
+    x += dx
+    y += dy
+    supply += dx
+    Holder(caller).shares += dx
+  }
+  external add(dx: UInt) {
+    require supply > 0
+    let dy = min ? { dy * x >= dx * y }
+    let minted = max ? { minted * x <= dx * supply }
+    receive dx of a
+    receive dy of b
+    x += dx
+    y += dy
+    supply += minted
+    Holder(caller).shares += minted
+    return (dy, minted)
+  }
+}

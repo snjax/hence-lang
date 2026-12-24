@@ -1,0 +1,48 @@
+// A guardian can stop deposits, but nobody can stop withdrawals. Only the owner starts them again.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract PausedVault {
+  endpoint Asset using IToken
+  const limit = 10^30
+  entity Holder(owner: address) { shares: UInt }
+  state asset: Asset
+  state owner, guardian: address
+  state paused: bool
+  state assets, supply: UInt
+  invariant sum(Holder.shares) = supply
+  invariant assets <= limit && supply <= limit
+  invariant nondecreasing((assets + 1) / (supply + 1))
+  constructor(token: Asset, o: address, g: address) {
+    asset = token
+    owner = o
+    guardian = g
+  }
+  external pause() {
+    require caller == guardian || caller == owner else "not allowed"
+    paused = true
+  }
+  external unpause() {
+    require caller == owner else "not allowed"
+    paused = false
+  }
+  external deposit(amount: UInt) {
+    require !paused else "paused"
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    require minted > 0 && assets + amount <= limit && supply + minted <= limit
+    receive amount of asset
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+  external redeem(shares: UInt) {
+    let amount = max ? { amount * (supply + 1) <= shares * (assets + 1) }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= amount
+    pay amount of asset
+    return amount
+  }
+}

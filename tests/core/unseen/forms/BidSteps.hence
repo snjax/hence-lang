@@ -1,0 +1,40 @@
+// Every bid is at least five percent above the last one, which goes back at once. The seller gets the last bid.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract BidSteps {
+  endpoint Asset using IToken
+  state asset: Asset
+  state seller, bidder: address
+  state bid, held, until: uint256
+  state open: bool
+  invariant bid == held
+  invariant open || held == 0
+  constructor(token: Asset, s: address, time: uint256) {
+    asset = token
+    seller = s
+    until = time
+    open = true
+  }
+  external raise(amount: UInt) {
+    require open && now < until && amount > 0
+    let least = min ? { least * 100 >= bid * 105 }
+    require amount >= least else "too low"
+    receive amount of asset
+    if bid > 0 {
+      pay bid of asset to bidder
+    }
+    bid = amount
+    held += amount
+    held -= bid
+    bidder = caller
+  }
+  external close() {
+    require open && now >= until
+    open = false
+    bid = 0
+    held -= bid
+    pay bid of asset to seller
+  }
+}

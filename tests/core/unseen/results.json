@@ -107,6 +107,9 @@
  "causes/Leader.hence": {
   "result": "verified"
  },
+ "causes/LeastBid.hence": {
+  "result": "verified"
+ },
  "causes/ListBesideValue.hence": {
   "result": "verified"
  },
@@ -129,10 +132,7 @@
   "result": "verified"
  },
  "causes/ThereAndBack.hence": {
-  "result": "open",
-  "methods": [
-   "there(uint256)"
-  ]
+  "result": "verified"
  },
  "causes/ThreeRecords.hence": {
   "result": "verified"
@@ -147,7 +147,13 @@
   "result": "refused",
   "reason": "unrepresentable"
  },
+ "forms/AddBoth.hence": {
+  "result": "verified"
+ },
  "forms/AverageCost.hence": {
+  "result": "verified"
+ },
+ "forms/BidSteps.hence": {
   "result": "verified"
  },
  "forms/CeilIn.hence": {
@@ -165,6 +171,9 @@
  "forms/Classes.hence": {
   "result": "verified"
  },
+ "forms/DebtMoved.hence": {
+  "result": "verified"
+ },
  "forms/Decimals.hence": {
   "result": "verified"
  },
@@ -172,6 +181,9 @@
   "result": "verified"
  },
  "forms/Donation.hence": {
+  "result": "verified"
+ },
+ "forms/EarlyExit.hence": {
   "result": "verified"
  },
  "forms/ExactOut.hence": {
@@ -195,6 +207,9 @@
  "forms/FeeFront.hence": {
   "result": "verified"
  },
+ "forms/FeeRole.hence": {
+  "result": "verified"
+ },
  "forms/FeeThenShare.hence": {
   "result": "verified"
  },
@@ -213,6 +228,9 @@
  "forms/Liquidate.hence": {
   "result": "verified"
  },
+ "forms/LiquidationReward.hence": {
+  "result": "verified"
+ },
  "forms/LoanLimit.hence": {
   "result": "verified"
  },
@@ -222,7 +240,16 @@
  "forms/MovedShares.hence": {
   "result": "verified"
  },
+ "forms/NetOut.hence": {
+  "result": "verified"
+ },
  "forms/NoAssetsNoShares.hence": {
+  "result": "verified"
+ },
+ "forms/Offers.hence": {
+  "result": "verified"
+ },
+ "forms/PausedVault.hence": {
   "result": "verified"
  },
  "forms/Percent.hence": {
@@ -258,6 +285,9 @@
  "forms/RewardPerShare.hence": {
   "result": "verified"
  },
+ "forms/RoundTrip.hence": {
+  "result": "verified"
+ },
  "forms/ShareLimit.hence": {
   "result": "verified"
  },
@@ -276,7 +306,25 @@
  "forms/SwapWithFee.hence": {
   "result": "verified"
  },
+ "forms/ThreeParts.hence": {
+  "result": "verified"
+ },
+ "forms/TokenSwap.hence": {
+  "result": "verified"
+ },
+ "forms/TokenVault.hence": {
+  "result": "verified"
+ },
+ "forms/TransferFee.hence": {
+  "result": "verified"
+ },
+ "forms/TransferFrom.hence": {
+  "result": "verified"
+ },
  "forms/TwoFees.hence": {
+  "result": "verified"
+ },
+ "forms/TwoTokensOut.hence": {
   "result": "verified"
  },
  "forms/Utilisation.hence": {
@@ -286,6 +334,9 @@
   "result": "verified"
  },
  "forms/WadFeeShare.hence": {
+  "result": "verified"
+ },
+ "forms/ZeroPayment.hence": {
   "result": "verified"
  },
  "second/BondingCurve.hence": {

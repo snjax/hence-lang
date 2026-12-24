@@ -1,0 +1,33 @@
+// Who leaves before the time pays a tenth, which stays for the others. The stake is closed and its record removed.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract EarlyExit {
+  endpoint Asset using IToken
+  entity Stake(owner: address) { amount: uint256 until: uint256 }
+  state asset: Asset
+  state staked, pot: uint256
+  invariant sum(Stake.amount) = staked
+  constructor(token: Asset) { asset = token }
+  external stake(amount: UInt, time: UInt) {
+    let me = Stake(caller)
+    require me.amount == 0 && amount > 0 && time <= 365 * 86400
+    receive amount of asset
+    me.amount = amount
+    me.until = now + time
+    staked += amount
+  }
+  external leave() {
+    let me = Stake(caller)
+    require me.amount > 0
+    let cut = max ? { cut * 10 <= me.amount }
+    let fee = if now < me.until then cut else 0
+    staked -= me.amount
+    pot += fee
+    me.amount = 0
+    me.until = 0
+    pay me.amount - fee of asset
+    return me.amount - fee
+  }
+}

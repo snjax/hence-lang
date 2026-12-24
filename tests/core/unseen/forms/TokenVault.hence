@@ -1,0 +1,37 @@
+// The token comes in before the shares, and goes out after them. The last one takes everything.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract TokenVault {
+  endpoint Asset using IToken
+  entity Holder(owner: address) { shares: uint256 }
+  state asset: Asset
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || assets == 0
+  constructor(token: Asset) { asset = token }
+  external deposit(amount: UInt) {
+    require amount > 0
+    receive amount of asset
+    assets += amount
+    if supply == 0 {
+      supply += amount
+      Holder(caller).shares += amount
+    } else {
+      let minted = max ? { minted * assets <= amount * supply }
+      require minted > 0
+      supply += minted
+      Holder(caller).shares += minted
+    }
+  }
+  external redeem(shares: UInt) {
+    require shares > 0
+    let out = max ? { out * supply <= shares * assets }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= out
+    pay out of asset
+    return out
+  }
+}

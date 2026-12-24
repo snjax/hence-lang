@@ -1,0 +1,41 @@
+// A share of a pool takes its part of both tokens, and the last one empties the pool.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract TwoTokensOut {
+  endpoint A using IToken
+  endpoint B using IToken
+  entity Holder(owner: address) { shares: uint256 }
+  state a: A
+  state b: B
+  state x, y, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply > 0 || x == 0 && y == 0
+  constructor(p: A, q: B) {
+    require p != q
+    a = p
+    b = q
+  }
+  external start(dx: UInt, dy: UInt) {
+    require supply == 0 && dx > 0 && dy > 0
+    receive dx of a
+    receive dy of b
+    x += dx
+    y += dy
+    supply += dx
+    Holder(caller).shares += dx
+  }
+  external leave(shares: UInt) {
+    require shares > 0
+    let dx = max ? { dx * supply <= shares * x }
+    let dy = max ? { dy * supply <= shares * y }
+    Holder(caller).shares -= shares
+    supply -= shares
+    x -= dx
+    y -= dy
+    pay dx of a
+    pay dy of b
+    return (dx, dy)
+  }
+}

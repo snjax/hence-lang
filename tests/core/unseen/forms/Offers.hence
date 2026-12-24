@@ -1,0 +1,51 @@
+// An offer until a time. Buyers take parts of it, the price rounded up. Afterwards the maker closes it and gets the rest.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract Offers {
+  endpoint A using IToken
+  endpoint B using IToken
+  const UNIT = 10^18
+  entity Offer(id: UInt) { maker: address left: uint256 price: uint256 until: uint256 }
+  state a: A
+  state b: B
+  state count, held: uint256
+  invariant sum(Offer.left) = held
+  constructor(p: A, q: B) {
+    require p != q
+    a = p
+    b = q
+  }
+  external offer(amount: UInt, price: UInt, until: UInt) {
+    require amount > 0 && price > 0 && until > now
+    receive amount of a
+    let o = Offer(count)
+    o.maker = caller
+    o.left += amount
+    o.price = price
+    o.until = until
+    held += amount
+    count += 1
+    return count
+  }
+  external take(o: Offer, n: UInt) {
+    require n > 0 && now <= o.until else "over"
+    let cost = min ? { cost * UNIT >= n * o.price }
+    o.left -= n
+    held -= n
+    receive cost of b
+    pay cost of b to o.maker
+    pay n of a
+    return cost
+  }
+  external close(o: Offer) {
+    require caller == o.maker && now > o.until
+    held -= o.left
+    o.left = 0
+    o.maker = zero
+    o.price = 0
+    o.until = 0
+    pay o.left of a
+  }
+}

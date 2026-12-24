@@ -1,0 +1,34 @@
+// A debt in units of a growing sum goes from one borrower to another, who may be the same. The part is rounded up.
+contract DebtMoved {
+  entity Borrower(owner: address) { units: uint256 }
+  state owed, units: uint256
+  invariant sum(Borrower.units) = units
+  invariant units > 0 || owed == 0
+  external borrow(amount: UInt) {
+    require amount > 0
+    if units == 0 {
+      units += amount
+      Borrower(caller).units += amount
+    } else {
+      let more = min ? { more * owed >= amount * units }
+      units += more
+      Borrower(caller).units += more
+    }
+    owed += amount
+  }
+  external take(from: Borrower, amount: UInt) {
+    require amount > 0
+    let part = min ? { part * owed >= amount * units }
+    from.units -= part
+    Borrower(caller).units += part
+    return part
+  }
+  external repay(part: UInt) {
+    require part > 0
+    let due = min ? { due * units >= part * owed }
+    Borrower(caller).units -= part
+    units -= part
+    owed -= due
+    return due
+  }
+}

@@ -1,0 +1,37 @@
+// A swap at constant product with 0.3 percent in the pool. The token comes in first and the other one goes out last.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract TokenSwap {
+  endpoint A using IToken
+  endpoint B using IToken
+  const limit = 2^112
+  state a: A
+  state b: B
+  state x, y: UInt
+  invariant x <= limit && y <= limit
+  invariant nondecreasing(x * y / 1)
+  constructor(p: A, q: B) {
+    require p != q
+    a = p
+    b = q
+  }
+  external add(dx: UInt, dy: UInt) {
+    require x + dx <= limit && y + dy <= limit
+    receive dx of a
+    receive dy of b
+    x += dx
+    y += dy
+  }
+  external swap(dx: UInt, least: UInt, to: address) {
+    require dx > 0 && x + dx <= limit
+    let dy = max ? { dy * (1000 * x + 997 * dx) <= 997 * dx * y }
+    require dy >= least else "too little"
+    receive dx of a
+    x += dx
+    y -= dy
+    pay dy of b to to
+    return dy
+  }
+}
