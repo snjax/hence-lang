@@ -9,7 +9,8 @@ those that only look unusual: surplus bytes, and a string that stands somewhere 
 each of them, and so does a foreign contract by CREATE.
 
 The child of a verified contract is checked in the same way. Its constructor is altered in its own package
-and in the code of its creator, which alone would never send malformed bytes.
+and in the code of its creator, which alone would never send malformed bytes. A constructor whose loop never
+ends gets an answer as well.
 """
 from functools import partial
 import json
@@ -27,7 +28,7 @@ from core_suite import DRIVER, ENOUGH, FAST, NEVER, accept, need, parallel, read
 SENDER, FACTORY = 0xa11ce001, 0xa11ce002
 # Creates a contract from its input by CREATE and returns the address, or zero.
 CREATE = bytes.fromhex("365f5f37365f5ff05f5260205ff3")
-MAKER, BOX = ROOT / "tests/core/small/Maker.hence", ROOT / "tests/core/small/Box.hence"
+MAKER, BOX, RAISED = (ROOT / f"tests/core/small/{name}.hence" for name in ("Maker", "Box", "Raised"))
 FEED = 0xfeed
 TEXT = b"a title"
 
@@ -120,6 +121,15 @@ def child(tmp):
                    reasons={"callee"}, methods=["constructor"], goal="size")
 
 
+def endless(tmp):
+    """A constructor whose loop never ends, because the number of rounds left alternates between 2 and 3."""
+    package, folder = tmp / "raised", tmp / "endless"
+    accept(DRIVER, "build", RAISED, package)
+    altered(package, folder, lambda _: (b"\x60\x01\x90\x91\x03", b"\x60\x01\x90\x91\x18"))      # SUB becomes XOR
+    return partial(reject, DRIVER, "a constructor that never ends", "verify", RAISED, folder, *FAST,
+                   reasons={"unsupported"}, methods=["constructor"], goal="takes more than 10000 steps")
+
+
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="creation-") as tmp:
@@ -142,8 +152,9 @@ def main():
                 altered(package, folder, change)
                 tasks.append(partial(reject, DRIVER, f"{Path(name).stem} takes {what}", "verify", ROOT / name, folder, *FAST,
                                      reasons={"condition"}, methods=["constructor"]))
+        tasks.append(endless(Path(tmp)))
         parallel(tasks, 2)
-    print(f"creation: {len(CASES)} packages verified, {made} creations as specified, {len(tasks)} images without a check rejected")
+    print(f"creation: {len(CASES)} packages verified, {made} creations as specified, {len(tasks)} altered images rejected")
 
 
 if __name__ == "__main__":

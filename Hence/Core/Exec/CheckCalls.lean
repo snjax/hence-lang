@@ -23,7 +23,7 @@ lock well. Whatever it creates can be built under CREATE. -/
 def Package.checkCalls (P : Package) (N : Needs) (helps : List Help) (cuts : List Cut) (fuel : Nat) (parts : List Part) : Bool :=
   P.covers N ((P.code helps).cutting cuts) fuel parts &&
   (((ways P.spec).zip parts).all fun (w,part) => part.all fun (l,b) => l.guarded P (w.doors P) b) &&
-  (P.children.all fun x => isolated (Code.ofBytes x.2) fuel {}) && P.limits.all P.houses
+  (P.children.all fun x => isolated (Code.ofBytes x.2) startFuel {}) && P.limits.all P.houses
 
 theorem Package.checkCalls_sound {P : Package} {N : Needs} {helps : List Help} {cuts : List Cut} {fuel : Nat} {parts : List Part}
     (ok : P.checkCalls N helps cuts fuel parts = true) (limited : P.spec.Limited P.limits) (aided : P.Aided helps)
