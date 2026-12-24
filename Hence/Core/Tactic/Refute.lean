@@ -9,6 +9,9 @@ namespace Refute
 structure Example where
   values : Array (Expr × Nat)
   sampled : Bool
+  /-- Whether every fact about numbers was evaluated, and none of them only on some numbers. Then nothing that
+  uses these facts proves the goal. -/
+  exact : Bool := false
 
 /-- A smallest example found within the given number of runs. The work is limited by the number of
 values that are chosen, and it ends when many choices satisfy all facts and the goal as well, unless
@@ -18,6 +21,8 @@ where nobody looks at the heartbeats, so they are read here before each. -/
 def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) (seconds : Nat := 10) : MetaM (Option Example) := do
   let p ← try setup hyps goal catch _ => return none
   if p.atoms.size ≥ frame || p.order.size < p.atoms.size then return none
+  -- A solver has finished or not: half of the runs take the solution, the others a number above it.
+  let above := p.released
   let mut best : Option (Nat × Env) := none
   let mut found := 0
   let mut agree := 0
@@ -27,6 +32,7 @@ def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := fals
     if seed % 64 == 0 then Core.checkInterrupted
     if (← IO.monoMsNow) > stop then break
     if most != 0 && (← IO.getNumHeartbeats) - (← readThe Core.Context).initHeartbeats > most then break
+    let p := if seed % 2 == 0 then p else above
     if let some ρ := Refute.attempt p seed then
       if p.goal.run ρ then
         agree := agree+1
@@ -39,7 +45,11 @@ def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := fals
       found := found+1
       if found ≥ 2 then break
   let some (_,ρ) := best | return none
-  return some {values := p.atoms.mapIdx (fun i a => (a,ρ[i]!)), sampled := p.sampled}
+  return some {values := p.atoms.mapIdx (fun i a => (a,ρ[i]!)), sampled := p.sampled, exact := !p.loose && !p.guessed}
+
+/-- Why no example can be looked for: the goal or a fact cannot be evaluated. -/
+def unreadable? (hyps : Array Expr) (goal : Expr) : MetaM (Option MessageData) := do
+  try discard <| setup hyps goal; return none catch e => return some e.toMessageData
 
 /-- A short form for numbers near powers. -/
 def show? (n : Nat) : String := Id.run do

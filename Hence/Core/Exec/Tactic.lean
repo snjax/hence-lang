@@ -841,6 +841,9 @@ private partial def search (g : MVarId) : TacticM Unit := do
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
+  -- The effort for a loop is large, and none is enough if some numbers satisfy the facts and not the condition.
+  if Core.Tactic.aboutLoop t then
+    if let some r ← Core.Tactic.refuted? g then throwError r
   -- the facts behind the goal (2), those around it (0), the light ones, then all of them (1); every
   -- selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats

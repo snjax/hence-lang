@@ -1299,4 +1299,32 @@ example (q r u w g : Nat) (_ : q = x*y%modulus) (_ : q < modulus) (_ : p = q/((1
 example : y ≤ D := by core_arith
 end
 
+/-! ### A false condition of a loop is reported and not searched for -/
+
+-- The size of the interval that a bisection leaves can be evaluated.
+/-- error: core_arith: the condition is false for a = 2, b = 0 -/
+#guard_msgs (error, substring := true) in
+example (a b : Nat) (_ : b < a) (_ : ¬a-b = 1) : Math.clog (a-(a+b)/2) < Math.clog (a-b)-1 := by core_arith
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- Some numbers satisfy the facts and not the goal, and every fact was evaluated exactly. -/
+elab "refuted_early" : tactic => withMainContext do
+  if (← refuted? (← getMainGoal)).isNone then throwError "not refuted"
+  admitGoal (← getMainGoal)
+
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : x*x ≤ m+x := by refuted_early
+-- true, so there is nothing to find
+/-- error: not refuted -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : m < (x+1)*(x+1) := by refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (a b : Nat) (_ : b < a) (_ : ¬a-b = 1) : Math.clog (a-(a+b)/2) < Math.clog (a-b) := by refuted_early
+-- `IsMax` is tested on some numbers only. Such an example is a hint and does not end the search.
+/-- error: not refuted -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.IsMax (fun z => z*z ≤ m) x) : x ≤ 2 := by refuted_early
+
 end Hence.Core.Tactic.Tests

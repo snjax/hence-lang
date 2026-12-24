@@ -102,6 +102,9 @@ structure Ctx where
   sampled : Bool := false
   /-- A fact was dropped or tested loosely: values that pass need not satisfy it. -/
   loose : Bool := false
+  /-- A fact about all numbers was tested on some of them. Unlike `sampled` this leaves out facts that were
+  dropped because they say nothing about numbers. -/
+  guessed : Bool := false
 
 abbrev B := StateT Ctx MetaM
 
@@ -133,6 +136,7 @@ partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
       (``HShiftLeft.hShiftLeft,fun a b => if a = 0 then 0 else if b > 8192 then 2^8192 else a <<< b)] : List (Name × (Nat → Nat → Nat))) do
     if let some (a,b) := bin? e n then return map₂ f (← term a bound fuel) (← term b bound fuel)
   match e with
+  | .app (.const ``Nat.log2 _) a => let a ← term a bound fuel; return ⟨a.uses,fun ρ => (a.run ρ).log2⟩
   | .app (.app (.const ``EVM.flag _) p) _ =>
     let p ← prop p bound fuel
     return ⟨p.uses,fun ρ => if p.run ρ then 1 else 0⟩
@@ -195,7 +199,7 @@ partial def prop (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
     unless t.isConstOf ``Nat do throwError "not executable: {e}"
     let i := frame + bound.length
     let c ← withLocalDecl n bi t fun x => prop (b.instantiate1 x) ((x.fvarId!,i) :: bound) fuel
-    modify ({· with sampled := true, loose := true})
+    modify ({· with sampled := true, loose := true, guessed := true})
     return ⟨c.uses,fun ρ => (small (ρ.getD 0 0)).all fun z => c.run (put ρ i z)⟩
   | _ =>
     if fuel > 0 then
@@ -207,7 +211,7 @@ where
     let i := frame + bound.length
     let c ← withLocalDeclD `z (mkConst ``Nat) fun z =>
       prop (P.beta #[z]) ((z.fvarId!,i) :: bound) fuel
-    modify ({· with sampled := true})
+    modify ({· with sampled := true, guessed := true})
     return ⟨union w.uses c.uses,fun ρ =>
       let w := w.run ρ
       c.run (put ρ i w) && (small w).all fun z => !c.run (put ρ i z) || order z w⟩
@@ -297,6 +301,7 @@ structure Problem where
   pools : Array (Array Nat)
   sampled : Bool
   loose : Bool
+  guessed : Bool := false
   /-- Places in the order, in groups that no condition connects. The largest group comes first. -/
   groups : Array (Array Nat) := #[]
 
@@ -685,7 +690,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose} : Problem).regroup
+    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose, guessed := (← get).guessed} : Problem).regroup
   (run.run' {} : MetaM Problem)
 
 /-- The problem for a solver that has not finished. Its last result is at least the solution, not the solution
