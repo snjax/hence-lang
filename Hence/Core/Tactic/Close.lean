@@ -128,6 +128,23 @@ def names? (a b pf : Expr) : M (Option (Expr × Expr × Expr)) := do
       return some (v,t,← if flip then pure pf else mkEqSymm pf)
   return none
 
+/-- The word that has a name for the choice `t` already, if `t` is only written in another order. The code adds an
+amount to a balance and the specification the balance to the amount. With a name for each of the two the products that
+use them would have nothing in common. -/
+def alike? (t : Expr) : M (Option (Expr × Expr)) := do
+  let vars (e : Expr) := (collectFVars {} e).fvarSet
+  let own := vars t
+  for (t',(v,h)) in (← get).named do
+    let others := vars t'
+    if t' == t || own.size != others.size || own.any (!others.contains ·) then continue
+    let ((x,y),_) ← (do return (← canonicalForm t,← canonicalForm t') : Mono.R (Expr × Expr)).run #[]
+    unless x == y do continue
+    let r ← canonical t
+    let r' ← canonical t'
+    unless r.expr == r'.expr || (← withReducibleAndInstances <| isDefEq r.expr r'.expr) do continue
+    return some (v,← mkEqTrans (← r.getProof) (← mkEqTrans (← mkEqSymm (← r'.getProof)) h))
+  return none
+
 /-- Records a normalized fact. The bounds stay valid while it is taken apart: to forget them after each of its parts
 costs more than a new table of all facts. -/
 def record (p pf : Expr) : M Unit := do
@@ -154,6 +171,7 @@ def record (p pf : Expr) : M Unit := do
   if let some (a,b) := eq? p then
     match ← names? a b pf with
     | some (v,t,h) =>
+      if let some (v',h') ← alike? t then define v v' (← mkEqTrans (← mkEqSymm h) h') else
       modify fun s => {s with named := s.named.insert t (v,h), normal := s.normal.filter fun e => (e.find? (· == t)).isNone}
     | none => define a b pf
     order a b (C ``Nat.le_of_eq #[a,b,pf])
