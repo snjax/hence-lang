@@ -188,7 +188,9 @@ if FAULT == "moved" and args.action == "verify":
     rows[1]["gas"] += 1
 if FAULT == "cheap":
     rows[1]["gas"] = 100
-premises = [dict(zip(("assumption", "method", "condition"), x.split(": "))) for x in values(source, "assumes")]
+premises = [dict(zip(("assumption", "method", "condition"), x.split(": ")), line=1 + source.splitlines().index("assumption " + x)) for x in values(source, "assumption")]
+if FAULT == "unplaced-premise":
+    premises = [{{k: v for k, v in x.items() if k != "line"}} for x in premises]
 if FAULT == "premise":
     premises.append(dict(assumption="Separate", method="", condition="separate keys"))
 if FAULT == "hidden-premise":
@@ -238,7 +240,7 @@ raise SystemExit(3 * (not good))
 '''
 SOURCE = "contract Sample\ninvariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
 COIN = "contract Coin\ninvariant sum = supply\nmove: balance -= amount\n"
-SHOP = "contract Shop\ncalls Coin\ncreates Sample\nassumes Positive: price(): price > 0\ninvariant open\nsell: pay\nopen: create\n"
+SHOP = "contract Shop\ncalls Coin\ncreates Sample\nassumption Positive: price(): price > 0\ninvariant open\nsell: pay\nopen: create\n"
 STALE = dict(name="other", expect="stale", replace=["invariant", "new invariant"])
 
 
@@ -443,7 +445,7 @@ class Gate(unittest.TestCase):
 
     def test_callees_and_premises(self):
         shop = self.add_shop()
-        for fault, message in {"premise": "has the premises", "hidden-premise": "has the premises",
+        for fault, message in {"premise": "has the premises", "hidden-premise": "has the premises", "unplaced-premise": "does not declare",
                                "unbound": "binds different callees", "no-calls": "no check of an external call",
                                "uncounted": "does not count its calls"}.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
@@ -537,8 +539,9 @@ class Gate(unittest.TestCase):
     def test_lines_of_premises(self):
         text = "contract Shop {\n  assumption Positive of Feed { price() > 0 }\n}\n"
         row = dict(assumption="Positive", method="price()", condition="0 < price()")
-        for given in row, dict(row, line=2):
-            core_suite.check_premises([given], [row], [text])
+        core_suite.check_premises([dict(row, line=2)], [row], [text])
+        with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
+            core_suite.check_premises([row], [row], [text])
         for line in 0, 1, 3, 4, "2", True, None:
             with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
                 core_suite.check_premises([dict(row, line=line)], [row], [text])
