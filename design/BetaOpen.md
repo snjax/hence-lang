@@ -54,6 +54,6 @@ A container with Ubuntu 24.04 and four processors runs the steps of the [workflo
 | `core-backend` | 2015fbbf | Passes |
 | `spec-properties` | 7c5e8acd | Passes |
 | `spec-upgrades` | 46049430 | Passes |
-| `core-library` | 0a67db2c | 27 of 38 steps pass. Then the comparison of the EVM model with Anvil failed. The fault was in the test and is repaired in cd030937. The repetition at 9c3d93c8 is running |
+| `core-library` | 0a67db2c | 27 of 38 steps pass. Then the comparison of the EVM model with Anvil failed. The fault was in the test and is repaired in cd030937. The suite is now three: `core-library`, `core-small` and `core-faults` |
 | `spec-claims`, `core-corpus` | | Pass on the development machines, not run in a container |
 | `round`, the other milestones | | Not run on a clean machine |
