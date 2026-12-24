@@ -3,6 +3,11 @@
 contract Enter {
   state shares: UInt
 
+  external payable start() {
+    require shares == 0
+    shares = paid
+  }
+
   external payable enter(reserve: UInt, limit: UInt) {
     require paid > 0
     let eth = self.balance - paid
