@@ -1714,6 +1714,17 @@ example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*7)) + a*b/7%modulus)/
 #guard_msgs (error, substring := true) in
 example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*8)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
 
+/-! ### An exact quotient whose dividend stands in two orders
+
+The remainder and the borrow name `a*105`, the dividend is `105*a`. -/
+
+example (a : Nat) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100 - flag (a*105%modulus < a*5%100)))%modulus = 105*a/100%modulus := by core_arith
+example (a : Nat) (_ : a*5%100 ≤ a*105%modulus) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100))%modulus = 105*a/100%modulus := by core_arith
+-- Without the borrow the high word can be one too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a : Nat) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100))%modulus = 105*a/100%modulus := by core_arith
+
 /-! ### The product of two numbers that are longer than a word -/
 
 example (x y a : Nat) (_ : a < modulus) : ((x+y)%modulus*a/modulus + (x+y)/modulus*a)%modulus = (x+y)*a/modulus%modulus := by core_arith
