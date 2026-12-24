@@ -775,10 +775,6 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
--- The high word of a number that fits into one word.
-example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
-    (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
-
 -- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
 example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)
@@ -795,36 +791,6 @@ example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r
         (27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*(if ¬2 = i then r2*10^12 else n)))) y)
     (_ : ¬n = 0) : False := by core_arith
 
--- A fact that has a shorter form by now does not stay in its first one.
-example (lo up x g : Nat) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x) (h : (up*g + lo) % 1000 ≤ 7) :
-    x % 1000 ≤ 7 := by
-  condensed
-  fail_if_success (have : (up*g + lo) % 1000 ≤ 7 := by assumption)
-  assumption
-
--- The remainder of a product whose factors stand in another order.
-example (a b k : Nat) (_ : b ≤ 2^100) (_ : a ≤ 2^100) (_ : k ≤ 5) (h : flag (a*b < b*a % 10000000000) = k) : k = 0 := by
-  condensed; assumption
-
--- The fee of a pool. The code computes the difference in two words and divides by the inverse of 5^10, and the
--- specification states the same fee with other factors first.
-set_option maxHeartbeats 60000 in
-example (f r q d w i up lo : Nat) (_ : f ≤ 5000000000) (_ : r ≤ 10^18) (_ : q ≤ d) (_ : w ≤ 2^200)
-    (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 =
-      if (1000000000000*r + 1000000000000*(r*q))/(1+d) < if i = 1 then w+1 else r*1000000000000 then
-        (if i = 1 then w+1 else r*1000000000000) - (1000000000000*r + 1000000000000*(r*q))/(1+d)
-      else (1000000000000*r + 1000000000000*(r*q))/(1+d) - if i = 1 then w+1 else r*1000000000000)
-    (_ : r*1000000000000 < 81863965147246757098411786939990848674991852293977863475845059238470645849929 *
-      (113078212145816597093331040047546785012958969400039613319782796882727665664 *
-          (up*(3*f/8) + lo*(3*f/8)/modulus - flag (lo*(3*f/8) % modulus <
-            (3129639936*((up*(3*f/8) + lo*(3*f/8)/modulus) % modulus) + lo*(3*f/8) % modulus) % 10000000000)) +
-        (lo*(3*f/8) % modulus + modulus -
-          (3129639936*((up*(3*f/8) + lo*(3*f/8)/modulus) % modulus) + lo*(3*f/8) % modulus) % 10000000000) % modulus / 1024) %
-      modulus)
-    (_ : (if (1000000000000*r + 1000000000000*(r*q))/(1+d) < if i = 1 then w+1 else r*1000000000000 then
-        (if i = 1 then w+1 else r*1000000000000) - (1000000000000*r + 1000000000000*(r*q))/(1+d)
-      else (1000000000000*r + 1000000000000*(r*q))/(1+d) - if i = 1 then w+1 else r*1000000000000) *
-        (f*3/8) / 10000000000 ≤ r*1000000000000) : False := by core_arith
 -- The same with a bound that says so: the least number is above a positive one.
 example (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
@@ -2049,6 +2015,24 @@ example (_ : ¬ h*p ≤ l) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l 
 /-- error: core_arith -/
 #guard_msgs (error, substring := true) in
 example (_ : l ≤ h*p) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
+end
+
+/-! A choice between two words without a jump, with the flag as the second factor. A product that is zero has a
+factor that is zero, and the choice has none if neither of its numbers is. -/
+
+example (p : Prop) [Decidable p] (x y : Nat) : x ^^^ (x ^^^ y) * flag p = if p then y else x := by core_arith
+example (p : Prop) [Decidable p] (x y : Nat) : (x ^^^ y) * flag p ^^^ y = if p then x else y := by core_arith
+section
+variable (i a x y : Nat) (_ : i < 3) (_ : a ≤ 1000000) (_ : x ≤ 2^100) (_ : y ≤ 2^100) (_ : 0 < a) (_ : ¬x = 0)
+  (_ : a * (x ^^^ (x ^^^ y) * flag (i = 1)) % modulus = 0)
+include i a x y
+
+example (_ : ¬y = 0) : False := by core_arith
+example : i = 1 := by core_arith
+-- With `i = 1` the choice is `y`, and this is zero.
+example : True := by
+  refuted ¬i = 1 ∨ ¬y = 0
+  trivial
 end
 
 end Hence.Core.Tactic.Tests

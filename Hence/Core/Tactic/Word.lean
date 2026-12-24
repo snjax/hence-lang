@@ -335,9 +335,6 @@ theorem mul_mono (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h
 theorem mul_mono' (h : a ≤ b) : c*a ≤ c*b := Nat.mul_le_mul_left c h
 theorem sub_both {a b c d : Nat} (h : a ≤ b) (k : d ≤ c) : a-c ≤ b-d := by omega
 theorem mul_both (h : a ≤ b) (g : c ≤ d) : a*c ≤ b*d := Nat.mul_le_mul h g
-/-- The same with the factors of one product in the other order. -/
-theorem mul_cross (h : a ≤ b) (g : c ≤ d) : a*c ≤ d*b := Nat.mul_comm d b ▸ Nat.mul_le_mul h g
-theorem rest_same {x m b : Nat} (h : x = b) : x%m ≤ b := h ▸ Nat.mod_le x m
 theorem mul_pos' (h : 0 < a) (g : 0 < b) : 0 < a*b := Nat.mul_pos h g
 
 theorem hi_power {a A n N C : Nat} (h : a ≤ A) (g : n ≤ N) (pos : Nat.blt 0 A = true)
