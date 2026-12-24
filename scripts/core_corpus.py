@@ -55,7 +55,7 @@ def attempt(path, out, seconds, whole):
     start = time.monotonic()
     try:
         # Lean starts solvers, so the limit has to end the whole group.
-        native = [f"--load-dynlib={core.compiled}"] if core.compiled else []
+        native = core.running()
         run = subprocess.Popen(["lean", *native, str(file)], cwd=ROOT, stdout=subprocess.PIPE, text=True,
                                stderr=subprocess.STDOUT, start_new_session=True,
                                env={**core.environment(), "LEAN_NUM_THREADS": "2"})
