@@ -1092,7 +1092,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
   -- a goal of an ordinary kind begins with what helped on this path before
-  let plain := !behind && !sizes && !optimum && free.isNone && !Core.Tactic.aboutLoop t
+  let plain := !behind && !sizes && !optimum && (Core.Tactic.Optima.exists? t).isNone && !Core.Tactic.aboutLoop t
   let path ← Core.Tactic.Undecided.store
   let before ← path.get
   let last := last <|> (if plain then before.chosen else none)
