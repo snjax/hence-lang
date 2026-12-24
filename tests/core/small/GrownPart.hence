@@ -1,0 +1,10 @@
+// VERIFIED
+// A part of an amount that grows with time. Nothing bounds the growth: the quotient can need two words, and its
+// product with the part three.
+contract GrownPart {
+  external view part(share: UInt, index: UInt, rate: UInt, time: UInt) {
+    require index <= 2^128 && rate <= 10^18
+    let n = max ? { n * 10^18 <= share * (index + index * rate * time / (10^18 * 365 * 86400)) }
+    return n
+  }
+}
