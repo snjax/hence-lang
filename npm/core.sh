@@ -1,43 +1,56 @@
-# Called by npm/test.sh. Builds and verifies with the Core engine of the installed archive,
-# with the Python and the solvers that come with it and without the variable that names them.
-unset PYTHONHOME PYTHONPATH HENCE_SOLVER_PYTHON LEAN_PATH LEAN_SRC_PATH
-# npm links the command to npm/hence.cjs, next to the digest of the engine.
-root="$XDG_CACHE_HOME/hence/$(cat "$(dirname "$(realpath "$(command -v hence)")")/engine.sha256")"
-export ELAN_TOOLCHAIN; ELAN_TOOLCHAIN=$(cat "$root/lean-toolchain")
-work="$PWD"
-core() { "$root/python/bin/python3.12" -E -s -B "$root/scripts/core.py" "$@"; }
+# Called by npm/test.sh. The Core engine of the installed archive, through the command alone.
+# The solvers and the Python are those of the archive: test.sh has broken all others.
+core() { hence "$@" --engine core; }
 # The last line is the report or the rejection.
 rejects() {
     local reason=$1 code=0; shift
-    core "$@" > rejected.json || code=$?
+    core "$@" --json > rejected.json || code=$?
     [[ $code == 3 ]] && tail -n 1 rejected.json | grep -q "\"reason\": \"$reason\""
 }
-source="$root/examples/auto/Limits.hence"
+mkdir mine
+cp examples/auto/ShareLedger.hence mine/Shares.hence
+sed 's|^import ".*"|import "Shares.hence"|' examples/core/properties/ShareLedger.hence > mine/Rules.hence
 
-# The engine is shipped as source, and nothing starts before it is compiled.
-if [[ ! -d "$root/.lake/build/lib/lean/Hence/Core" ]]; then
-    if core build "$source" "$work/early" 2>error; then exit 1; fi
-    grep -q 'compile the engine first' error
-fi
-(cd "$root" && lake build Hence.Core.Certify Hence.Core.Spec.Import)
+# Works before anything is built, and compiles the engine once.
+core explain mine/Shares.hence | tee explain.log
+grep -q '^redeem(uint256)' explain.log
+core build mine/Shares.hence Shares | tee core-build.log
+grep -q '^Verified  Shares' core-build.log
+mv Shares "sent package"
+core verify mine/Shares.hence "sent package" --json > core-verify.json
+node -e '
+  const r = JSON.parse(require("fs").readFileSync("core-verify.json", "utf8"));
+  if (r.status !== "verified" || r.tactics !== "compiled" || !r.methods.every(m => m.gas > 0)) throw Error("Unexpected report");
+'
+core prove mine/Rules.hence --package "sent package" | tee core-prove.log
+[[ $(grep -c ': proved$' core-prove.log) == 2 ]]
+[[ $(grep -c 'holds for the bytecode' core-prove.log) == 2 ]]
 
-core build "$source" "$work/Limits" | tee core-build.log
-mv Limits "sent package"
-core verify "$source" "$work/sent package" | tee core-verify.log
-for log in core-build.log core-verify.log; do
-    tail -n 1 "$log" | grep -q '"status": "verified"'
-done
-tail -n 1 core-verify.log | grep -q '"tactics": "interpreted"'
-
-# Another source, and a runtime that differs in one byte. Its hash in the hints is enough to refuse it.
-# untrusted/core_suite.py tests altered bytes with correct hashes.
-sed 's/amount/sum0/g' "$source" > Renamed.hence
-rejects source verify "$work/Renamed.hence" "$work/sent package"
+# A false property, another source, and a runtime that differs in one byte. Its hash in the hints is
+# enough to refuse the last one. untrusted/core_suite.py tests altered bytes with correct hashes.
+sed 's/<= issued/< issued/' mine/Rules.hence > mine/Wrong.hence
+if core prove mine/Wrong.hence > wrong.log; then exit 1; fi
+grep -q 'fails in redeem(uint256), mine/Shares.hence' wrong.log
+sed 's/assets/funds/g' mine/Shares.hence > mine/Renamed.hence
+rejects source verify mine/Renamed.hence "sent package"
 cp -r "sent package" damaged
 sed -i 's/..$/00/' damaged/runtime.hex
-rejects hints verify "$source" "$work/damaged"
+rejects hints verify mine/Shares.hence damaged
 
-# Without the solvers there is no answer instead of a worse one.
-if HENCE_SOLVER_PYTHON=/missing core verify "$source" "$work/sent package" > none 2>error; then exit 1; fi
-[[ ! -s none ]]
-grep -q 'the engine needs Z3 and cvc5' error
+# A contract that relies on the certificate of another one.
+feed=examples/core/external/PriceFeed.hence
+core build "$feed" Feed > /dev/null
+core build examples/core/external/BoundShop.hence Shop --callee "$feed" Feed | tee shop.log
+grep -q '^To check before you rely on it' shop.log
+
+# No engine is replaced silently by another one.
+if hence verify mine/Shares.hence "sent package" 2>error; then exit 1; fi
+grep -q 'Pass --engine core' error
+if core build "$feed" Other --trust native 2>error; then exit 1; fi
+grep -q 'unrecognized arguments: --trust native' error
+
+# The search for the proof can run without machine code, and it finds the same.
+hence verify "$feed" Feed --engine core --tactics interpreted --json > slow.json
+hence verify "$feed" Feed --engine core --json > fast.json
+grep -q '"tactics": "interpreted"' slow.json
+cmp <(sed 's/"tactics": "[a-z]*"//' slow.json) <(sed 's/"tactics": "[a-z]*"//' fast.json)

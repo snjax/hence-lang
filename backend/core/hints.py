@@ -98,6 +98,13 @@ def pick(e):
     return [pick(x) for x in e]
 
 
+def held(e):
+    """Whether the numbers of a condition are words that have a place, or sums of such words."""
+    if not isinstance(e, list):
+        return True
+    return all(map(held, e[1:])) if e[0] in ("+", "*", "<=", "<") else e[0] in ("stack", "memory", "arg")
+
+
 def settle(e):
     """An annotation as it goes into the file. A word that nothing holds any more keeps its history."""
     def strip(e):
@@ -240,6 +247,11 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
     loop = {"cut": d["id"]}
     if "invariant" in block.loop:
         loop["invariant"] = [read(x) for x in block.loop["invariant"].split(";")]
+    if "limits" in block.loop:
+        # A number that the code no longer has as words was computed from others, and its size follows from theirs.
+        limits = [e for e in (formula(x, name) for x in block.loop["limits"].split(";")) if held(e)]
+        if limits:
+            loop["invariant"] = loop.get("invariant", [])+limits
     if "measure" in block.loop:
         m = block.loop["measure"]
         loop["measure"] = read(m) if isinstance(m, str) else m
@@ -426,12 +438,16 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
             if loop:
                 out["loops"].append(loop)
                 heads[d["pc"]] = loop.get("bound"), [v["at"][1] for v in d["vars"] if v["at"][0] == "stack"]
+    helps = {}
     for pc, op, inst, stack in spots:
         if op in ("call", "staticcall", "create"):
             n = inst.attrs.get("logical")
+            ours = bool(n) and "library" in n.attrs
+            if ours:
+                helps[pc] = n.attrs["library"]
             out["calls"].append({"pc": pc, "kind": op, "line": inst.line,
                                  "signature": inst.attrs.get("signature"), "results": list(n.out) if n else []}
-                                | ({"creates": inst.attrs["name"]} if op == "create" else {}))
+                                | ({"creates": inst.attrs["name"]} if op == "create" else {}) | ({"library": True} if ours else {}))
     lock = places.get(ir.LOCK)
     if lock and lock.transient:
         # The instructions of the lock. A store follows the pushes of its value and of the slot.
@@ -446,7 +462,7 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
     if program.version:
         out["version"] = program.version
     bounds, idle, rounds, arms = gas.claims(upgrade.mask(runtime) if program.version else runtime, program, heads, tops, meets,
-                              {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()}, splits)
+                              {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()}, splits, helps)
     at = {d["id"]: d["pc"] for d in out["cuts"]}
     for d in out["cuts"]:
         if "split" in d:

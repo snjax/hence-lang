@@ -361,7 +361,7 @@ theorem looks_same {σ : Val} (wf : ρ.WF) (wf' : σ.WF) (ag : Agree b ρ σ) {a
 def Sym.alike (t s : Sym) : Bool :=
   decide (t.pc = s.pc) && decide (t.ret = s.ret) && decide (t.writes = s.writes) && decide (t.twrites = s.twrites) &&
   decide (t.logs = s.logs) && decide (t.epoch = s.epoch) && decide (t.outer = s.outer) && decide (t.sent = s.sent) &&
-  s.warm.all (· ∈ t.warm)
+  s.warm.all (· ∈ t.warm) && decide (t.aids = s.aids)
 
 /-- The machine at a head, seen with fresh variables. `s` is the state of the
 first arrival and `t` that of the present one. -/
@@ -371,7 +371,7 @@ theorem At.land {x : List W × Mem} {u : Sym} (at_ : At ρ t p) (scope : s.withi
     (hu : u = {s with stack := x.1, mem := x.2, vars := u.vars, path := u.path, cost := u.cost, need := u.need, fuel := u.fuel}) :
     At (ρ.land b vars p) u p := by
   simp only [Sym.alike,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at same
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨pc,ret⟩,ws⟩,ts⟩,ls⟩,ep⟩,out⟩,cs'⟩,warm⟩ := same
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨pc,ret⟩,ws⟩,ts⟩,ls⟩,ep⟩,out⟩,cs'⟩,warm⟩,_⟩ := same
   have ag := ρ.land_agree pos vars p
   have all := scope
   simp only [Sym.within,Bool.and_eq_true] at all
@@ -381,7 +381,7 @@ theorem At.land {x : List W × Mem} {u : Sym} (at_ : At ρ t p) (scope : s.withi
     exact ⟨by rw [← out]; exact h1,h2,h3,h4,by rw [← out]; exact h5,by rw [← out]; exact h6,by rw [← out]; exact h7,
       by rw [← ws,← ep]; exact h8,by rw [← ts,← ep]; exact h9,by rw [← ls,← out]; exact h10,
       fun k m => h11 k (warm k m),asks,by rw [← cs']; exact h13⟩
-  have stack := clear_stack at_ st pos ct cs
+  have stack := clear_stack at_ st.2 pos ct cs
   have memory := clear_memory at_ mm pos ct cs
   have links := (ag.links scope links).same (t := u) (by rw [hu]) (by rw [hu]) (by rw [hu]) (by rw [hu]) (by rw [hu])
     (by rw [hu]) (by rw [hu]) (by rw [hu])
@@ -476,7 +476,7 @@ def Loop.differs (h : Loop) (t : Sym) (x : List W × Mem) : String :=
   if x.2 != h.head.mem then "the loop changes memory that its annotation does not name" else
   if t.writes != h.from_.writes || t.twrites != h.from_.twrites then "the loop writes storage" else
   if t.logs != h.from_.logs then "the loop emits events" else
-  if t.sent != h.from_.sent || t.ret != h.from_.ret then "the loop makes calls" else
+  if t.sent != h.from_.sent || t.aids != h.from_.aids || t.ret != h.from_.ret then "the loop makes calls" else
   if t.asks.any (· ∉ h.from_.asks) then "the loop hashes" else
   if t.cost > h.head.cost + h.cut.price || t.need > max h.head.need (h.head.cost + h.cut.price) then
     s!"a round costs {max (t.cost - h.head.cost) (t.need - h.head.cost)}, but {h.cut.price} is claimed" else

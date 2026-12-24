@@ -7,19 +7,26 @@ The file imports a contract and states properties of it. No bytecode takes
 part. With --package the package of that contract, made by scripts/core.py, is
 verified too, and one theorem says that the properties hold for its bytecode.
 A package that was built with --clock needs the same option here.
-The tactics are interpreted. --tactics compiled uses the library of
-scripts/core_native.py, which is faster and adds the C compiler to what you trust.
+The tactics run as machine code from scripts/core_native.py. --tactics interpreted is
+several times slower and needs no C compiler.
 The exit code is 0 if everything is proved, 3 if the file or the package is
 refused or a claim stays open, and 1 for any other failure.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
 import core
 
+ABOUT = """Prove the properties in a file from the specification that it imports.
+
+With --package the package of that contract is verified too, and one theorem says that the
+properties hold for its bytecode. Give the same --clock and --block-gas-limit as for the package.
+Exit code 0 means proved, 3 means that something is refused or open, and anything else is an error.
+"""
 ENGINE = "Hence.Core.Spec.Prove"
 CARRY = "Hence.Core.Spec.Carry"
 ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package "
@@ -31,10 +38,16 @@ TIMED = "The claims hold as long as every block time is below 2^{0} seconds. Not
 
 def read(path):
     """The joined source, a function that finds a line of it in its file, and by the line how a claim is read."""
+    # Lean runs in the folder of the engine, where the same path can name another file.
+    away = Path.cwd() != core.ROOT
+    if away:
+        path = path.resolve()
     out, err, code = core.lean("--run", core.ROOT / "scripts/core_spec.lean", "--properties", path)
     if code:
         raise core.Rejected("source", err.strip() or out.strip())
     found = json.loads(out)
+    if away:
+        found["files"] = [(os.path.relpath(name), count) for name, count in found["files"]]
 
     def place(line):
         for name, count in found["files"][:-1]:
@@ -57,25 +70,26 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
     else:
         creation, runtime, hints = core.read(package)
         # Everything stands in one file, the certificate first.
-        about = core.certificate(core.Part("", (package / "source.hence").read_text(), creation, runtime, hints), [], limit, False, clock)
+        part = core.Part("", (package / "source.hence").read_text(), creation, runtime, hints, library=core.asked(package, package.name, hints))
+        about = core.certificate(part, [], limit, False, clock)
         text = f"import {CARRY}\n{about}\n{text}core_carried carried : Certificate.verified proved\n"
     with TemporaryDirectory(prefix="hence-property-") as tmp:
         file = Path(tmp) / "Properties.lean"
         file.write_text(text)
         out, err, code = core.lean("--json", file)
-    reports, done, failures, found, verified, carried = [], False, [], [], None, False
+    reports, done, failures, found, verified, carried, trust = [], False, [], [], None, False, {}
     for line in out.splitlines():
         message = json.loads(line)
         if message["data"].startswith("hence-property "):
             reports.append(json.loads(message["data"].removeprefix("hence-property ")))
         elif message["data"].startswith("hence-proved "):
-            done = True
+            done, trust = True, json.loads(message["data"].removeprefix("hence-proved "))
         elif message["data"].startswith("hence-open "):
             found.append(json.loads(message["data"].removeprefix("hence-open ")))
         elif message["data"].startswith("hence-report "):
             verified = json.loads(message["data"].removeprefix("hence-report "))
         elif message["data"].startswith("hence-carried "):
-            carried = True
+            carried, trust = True, json.loads(message["data"].removeprefix("hence-carried "))
         elif message["severity"] == "error":
             failures.append(message["data"])
     open_ = any(r["status"] != "proved" for r in reports)
@@ -87,12 +101,18 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
     if not reports or done == open_ or (code == 0) != (done and carried == (package is not None)):
         raise RuntimeError("the proof failed for no stated reason\n" + "\n".join(failures or [out, err]))
     if carried:
-        if [verified[x] for x in ("creation", "runtime", "blockGasLimit", "clock")] != [creation.hex(), runtime.hex(), limit, clock]:
+        libraries = [(x["source"], x["creation"], x["runtime"]) for x in verified["libraries"]]
+        if ([verified[x] for x in ("creation", "runtime", "blockGasLimit", "clock")] != [creation.hex(), runtime.hex(), limit, clock]
+                or libraries != ([part.library.said()] if part.library else [])):
             raise RuntimeError("the theorem is about a different package")
         for r in reports:
             r["package"] = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime), "blockGasLimit": limit, "clock": clock}
     for r in reports:
-        r["limits"] = ALONE if package is None else TIMED.format(clock) if clock else None
+        # The theorem is about all properties of the file. If one is open there is none, and each has only its own proof.
+        r |= trust | {"tactics": "compiled" if core.compiled else "interpreted"}
+        r["limits"] = ALONE if package is None else " ".join(
+            [TIMED.format(clock)] * bool(clock) + [core.STANDING.format(caller=x["contract"], address=f"0x{x['address']}")
+                                                   for x in (verified or {}).get("libraries", ())]) or None
     lines = [c["line"] for r in reports for c in r["claims"]]
     for r in reports:
         for c in r["claims"]:
@@ -132,31 +152,40 @@ def show(report):
             yield (f"    was tried with sample arguments only: {numbers(a['sample']['arguments'])} "
                    f"allows the answer {numbers(a['sample']['answer'])}")
     if "package" in report:
-        yield f"  holds for the bytecode with the SHA-256 {report['package']['runtimeSha256']}"
+        # Equal runtime code alone is not enough, see CREATIONS in core.py.
+        yield "  holds for every contract that was created with the creation code of the package"
+        yield f"    creation code SHA-256 {report['package']['creationSha256']}"
+        yield f"    runtime code  SHA-256 {report['package']['runtimeSha256']}"
+    if report["status"] == "proved":
+        yield (f"  rests on {len(report['solvers'])} answers of Z3 or cvc5 and {len(report['native'])} results of compiled Lean code, "
+               "which its kernel does not check. --json names them")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(argv=None, command=None):
+    """`command` is the name of the installed command that runs this program for a user."""
+    name = command or "core_property"
+    parser = argparse.ArgumentParser(prog=command and f"{command} prove --engine core", description=__doc__ if command is None else ABOUT,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--package", type=Path, help="state the properties for this package of the contract")
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
-    parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="interpreted", help="default: %(default)s")
-    args = parser.parse_args()
+    parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
+    args = parser.parse_args(argv)
     if args.clock is not None and (args.clock < 32 or not args.package):
         parser.error("--clock is a number of bits from 32 on and belongs to a --package")
-    engine = CARRY if args.package else ENGINE
     core.core_solvers.find()
-    core.built("core_property", engine)
-    core.tactics(args.tactics, "core_property")
+    make = command is not None
+    core.built(name, *(core.core_native.ROOTS if make else [CARRY if args.package else ENGINE]), make=make)
+    core.tactics(args.tactics, name, make)
     try:
         reports = prove(args.source, args.package, args.block_gas_limit, args.clock)
     except core.Rejected as exc:
         print("\n".join(x for x in dict.fromkeys([str(exc)] + [o.get("goal") for o in exc.open]) if x), file=sys.stderr)
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
-        print(f"core_property: {exc}", file=sys.stderr)
+        print(f"{name}: {exc}", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(reports, ensure_ascii=False, indent=1))

@@ -1,0 +1,14 @@
+// OPEN
+// A constructor that solves for a root of its argument. Creation code is followed without loops, so the search
+// never ends. It does not matter whether the methods ask a library.
+contract RootOfArgument {
+  state root: UInt
+  invariant root <= 10^15
+
+  constructor(a: UInt) {
+    require a <= 10^30
+    root = max ? { root^2 <= a }
+  }
+
+  abi { view root }
+}

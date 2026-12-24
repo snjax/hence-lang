@@ -1,3 +1,4 @@
+import Hence.Core.Exec.Served
 import Hence.Core.Exec.Succeed
 import Hence.Core.Exec.Tries
 import Hence.Core.Sound.Refused
@@ -35,24 +36,6 @@ def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.R
       if first then !r.cause.later && !r.cause.isArguments
       -- `receive` takes no arguments, so its calldata always matches
       else i ≤ P.spec.methods.length || !r.cause.isArguments
-
-namespace Exec
-
-private def most (f : Leaf → Nat) : Except String (List Leaf) → Nat
-  | .ok ls => ls.foldl (fun n l => max n (f l)) 0
-  | .error _ => 0
-
-/-- The gas that covers every path which selects no method. -/
-def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat) : Nat :=
-  let gas (w : Way) := most (·.state.need) (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
-  max (gas .brief) (gas .unknown)
-
-/-- The gas of a constructor with the deposit of the code. -/
-def startGas (runtime init : EVM.Bytes) (fuel : Nat) : Nat :=
-  most (fun l => max l.state.need (l.state.cost + EVM.Deployment.deposit runtime))
-    (exec (Code.ofBytes init) fuel {})
-
-end Exec
 
 namespace Verify
 open Lean Meta Elab Command Term
@@ -103,6 +86,8 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
     return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"
   unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart and has a place for every table"
+  unless P.libraries.all (fun L => L.address < 2^160 && L.place.val ≠ 0 && !World.Calls.precompile L.place) do
+    return ← fault "callee" "a library has an address of its own, not one of a precompiled contract"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
   let rows := rows ++ P.spec.receive.toList.map fun _ => ("receive()",P.bare,21000)
@@ -110,6 +95,23 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   for (m,gas,price) in rows do
     owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}", contract}
   return rows.isEmpty
+
+/-- A library has an address that belongs to nobody else. The code tells it from the contracts of the family, see
+`Open.Elsewhere`. Two libraries at one address have to be the same, or one of them is never there. -/
+private def separate (at_ : Syntax) (cs : List Child) : CommandElabM Bool := do
+  let rows := cs.flatMap fun C => C.package.libraries.map (C.name,·)
+  let mut faults := []
+  for (caller,L) in rows do
+    for D in cs do
+      if D.package.runtime = L.runtime then
+        faults := s!"{D.name} has the same code as the library of {caller}, so nothing says that their addresses differ" :: faults
+  for ((caller,L),i) in rows.zipIdx do
+    for (other,M) in rows.drop (i+1) do
+      if M.place = L.place ∧ M.runtime ≠ L.runtime then
+        faults := s!"the libraries of {caller} and {other} have the same address and different code, so one of them is not there" :: faults
+  for goal in faults.reverse do
+    owe at_ {reason := "callee", method := none, path := "", pc := 0, goal}
+  return faults.isEmpty
 
 /-- An example that comes with the package. -/
 syntax tryingThis := " trying " term
@@ -140,18 +142,24 @@ private def exemplify (at_ : Syntax) (name : Name) (pkg init : Ident) (P : Packa
       ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ := Package.Founded.of_check (by native_decide)))
   let full := (← getCurrNamespace) ++ name
   liftTermElabM (audit full)
+  if P.libraries.isEmpty then return some x
+  let some data ← P.sampleCall code need x | return some x
+  elabCommand (← `(theorem $(mkIdent (name ++ `asked)) : Package.Asked $pkg $init $(quote need)
+      ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ (EVM.write $(quote data.length) $(quote (EVM.read data.length data))) :=
+    Package.Asked.of_check (by native_decide)))
+  liftTermElabM (audit (full ++ `asked))
   return some x
 
 /-- `core_member m : source spec package init` proves what a family needs to know about one of its
 contracts. Conditions that stay open name this contract. -/
 elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)?
-    own:(tryingThis)? : command => do
+    helps:(helpsFrom)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
   unless ← sound name P code need P.spec.name do return
   let part := mkIdent (name.getId ++ `proof)
-  elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?))
+  elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$helps:helpsFrom]?))
   unless (← getEnv).contains ((← getCurrNamespace) ++ part.getId ++ `holds) do return
   elabCommand (← `(theorem $name : Member $source $(mkIdent (part.getId ++ `child)) :=
     ⟨$(mkIdent (spec.getId ++ `parsed)),$(mkIdent (part.getId ++ `holds))⟩))
@@ -159,9 +167,9 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
 
 /-- `core_verified c : source spec package init` proves the statement about a
 package, `spec` being the result of `core_spec` for `source`. `with a b` names the other contracts
-of its family, each proved by `core_member`. -/
+of its family, each proved by `core_member`. `using h` names what `core_helps` proves about its libraries. -/
 elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)?
-    others:(membersWith)? own:(tryingThis)? : command => do
+    helps:(helpsFrom)? others:(membersWith)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
@@ -176,7 +184,14 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   -- a member that is still open has reported why
   for m in members do
     if (← liftTermElabM <| observing? (realizeGlobalConstNoOverloadWithInfo m)).isNone then return
-  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$others:membersWith]?))
+  let family ← liftTermElabM <| members.mapM fun m => do
+    let (``Member,#[_,child]) := (← getConstInfo (← realizeGlobalConstNoOverloadWithInfo m)).type.getAppFnArgs
+      | throwErrorAt m "{m} is not about a member of a family"
+    evalAs Child (.const ``Child []) child
+  let family := P.alone code need ++ family.toList
+  unless ← separate name family do return
+  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?
+      $[$helps:helpsFrom]? $[$others:membersWith]?))
   unless (← getEnv).contains (full ++ `guarantee) do return
   let reasons := full ++ `guarantee ++ `reasons
   let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
@@ -187,6 +202,12 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
       $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   liftTermElabM (audit full)
+  if family.any (!·.package.libraries.isEmpty) then
+    let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).holds,$rest⟩)
+    elabCommand (← `(theorem $(mkIdent (name.getId ++ `elsewhere)) :
+        Open.Elsewhere (Package.alone $pkg $init $(quote need) ++ List.map Prod.snd $(mkIdent (part.getId ++ `others))) :=
+      Child.elsewhere (others := $(mkIdent (part.getId ++ `others))) $(mkIdent (part.getId ++ `holds)) $each $(mkIdent (part.getId ++ `related)) (by native_decide)))
+    liftTermElabM (audit (full ++ `elsewhere))
   discard <| exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_replaceable c : source version package code init` proves the statement about a version with
@@ -286,28 +307,34 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
     Succession.Renewed.of_check (by native_decide)))
   liftTermElabM (audit ((← getCurrNamespace) ++ renewed))
 
-private def hexOf (bs : EVM.Bytes) : String :=
-  let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
-  .ofList (bs.flatMap fun b => [digit (b / 16),digit (b % 16)])
-
 /-- The example of a creation that belongs to a certificate, read off its type. -/
 private def founded (root pkg init : Name) (need : Nat) : TermElabM (Option Sample) := do
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | return none
   let (``Package.Founded,#[p,i,n,x]) := info.type.getAppFnArgs | throwError "{root} is not an example"
   unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
     throwError "{root} is about another package"
-  audit root (again := true)
+  audit root
   evalAs Sample (.const ``Sample []) x
 
-private def sampleJson (x : Sample) : Json :=
-  .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("sender",x.sender)]
+/-- The call after this creation in which a library answers, if the package has a library. -/
+private def answered (root pkg init : Name) (need : Nat) (x : Sample) : TermElabM (List (String × Json)) := do
+  let P ← package pkg
+  if P.libraries.isEmpty then return []
+  let some (.thmInfo info) := (← getEnv).checked.get.find? (root ++ `asked) | return [("asks",.null)]
+  let (``Package.Asked,#[p,i,n,y,data]) := info.type.getAppFnArgs | throwError "{info.name} is not an example"
+  unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need &&
+      (← evalAs Sample (.const ``Sample []) y) == x do
+    throwError "{info.name} is about another creation"
+  audit info.name
+  let .method sig args := Abi.input P.spec (← evalAs EVM.Bytes (toTypeExpr EVM.Bytes) data) | throwError "{info.name} calls no method"
+  return [("asks",.mkObj [("signature",sig),("arguments",.arr (args.map toJson).toArray)])]
 
-private def shownJson (x : Shown) : Json :=
-  let fields (a : Attempt) := [("arguments",.arr (a.args.map toJson).toArray),("value",toJson a.value),("time",toJson a.time),
-    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),
-      ("replies",.arr (o.replies.map fun (m,w) => Json.mkObj [("method",.str m),("answer",toJson w)]).toArray),("at",.arr (o.places.map toJson).toArray),
-      ("callsBack",(o.back.map fun (m,args,pays) => Json.mkObj [("method",.str m),("arguments",.arr (args.map toJson).toArray),("pays",(pays.map toJson).getD .null)]).getD .null)]).getD .null)]
-  .mkObj (fields x.call ++ [("creation",(x.creation.map sampleJson).getD .null),("inside",.bool x.inside),("after",.arr (x.before.map fun a => .mkObj (("method",.str a.method) :: fields a)).toArray)])
+/-- The libraries of these contracts have addresses of their own. This is a theorem next to the one that is reported. -/
+private def placed (root : Name) (family : Expr) (cs : List Child) : TermElabM Unit := do
+  if cs.all (·.package.libraries.isEmpty) then return
+  let some (.thmInfo info) := (← getEnv).checked.get.find? (root ++ `elsewhere) | throwError "nothing says where the libraries are"
+  unless ← isDefEq info.type (.app (.const ``Open.Elsewhere []) family) do throwError "{info.name} is about other contracts"
+  audit info.name
 
 /-- The example of an upgrade that belongs to a certificate. -/
 private def renewal (root : Name) : TermElabM (Option (Sample × World.Address)) := do
@@ -321,12 +348,17 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
   let (``Succession.Renewed,#[c,i,n,x,who]) := info.type.getAppFnArgs | throwError "{root} is not an example"
   unless c.constName? == some record && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
     throwError "{root} is about another contract"
-  audit root (again := true)
+  audit root
   let x ← evalAs Sample (.const ``Sample []) x
   let who ← evalAs World.Address (.const ``World.Address []) who
-  let digits := String.ofList (Nat.toDigits 16 who.val)
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
-    ("sender","0x" ++ String.ofList (List.replicate (40 - digits.length) '0') ++ digits)]
+    ("sender",who.val)]
+
+syntax librariesFrom := " using " ident+
+
+/-- The calls that the package shows, as text in JSON. Without them the report searches some. -/
+syntax callsFrom := " showing " str
+
 
 /-- What the first version accepts and the second one does not. -/
 private def removed (old new : Core.Spec) : List String :=
@@ -341,10 +373,17 @@ private def narrowed (old new : Core.Spec) : List String :=
         if m.view && !n.view then [s!"{m.canonical} is not a view any more"] else []
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
-read off the type of `c`, so the driver can compare it with the files. -/
-elab "core_report " name:ident : command =>
+read off the type of `c`, so the driver can compare it with the files. `using a b` names the certificates of its
+libraries. They say what the libraries compute and for which arguments. `showing t` names one call for each method. The report
+runs them again and keeps those that do what they say. -/
+elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : command =>
   -- the report of a contract with many reasons to revert takes more than the usual limit
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  let known ← match libs with
+    | none => pure []
+    | some x => match x with
+      | `(librariesFrom| using $xs*) => xs.toList.mapM fun (n : Ident) => do libraryOf (← realizeGlobalConstNoOverloadWithInfo n)
+      | _ => throwUnsupportedSyntax
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
   let (says,args) := info.type.getAppFnArgs
@@ -377,16 +416,20 @@ elab "core_report " name:ident : command =>
   let need ← evalAs Nat (.const ``Nat []) needE
   let source ← evalAs String (.const ``String []) sourceE
   let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
-  audit root
-  let (logic,native,solved) ← Tactic.Trust.grounds root (again := true)
+  -- The examples and the place of the libraries have theorems of their own, and the report speaks about them too.
+  -- This evaluates again what any of them rests on.
+  let sides := [root ++ `elsewhere,root ++ `example,root ++ `example ++ `asked,root ++ `renewed]
+  let (logic,native,solved) ← Tactic.Trust.shared (root :: (← sides.filterM fun n => return (← getEnv).contains n)) (again := true)
   let gate := base.map (·.gate)
   -- the method that upgrades calls the next code, which can refuse
   let gives := fun (title : String) => gate.any (·.signature == title)
   let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows : List Spec.Revert) =>
     Json.mkObj [("signature",title),("gas",gas),("calls",toJson (body.asking + if gives title then 1 else 0)),("reverts",
-      .arr ((((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)) ++
-          (if gives title then P.spec.methods.flatMap (·.refused) else [])).eraseDups).map fun (kind,condition,line) =>
-        Json.mkObj [("kind",kind),("condition",condition),
+      .arr ((((rows.map fun r => (r.cause.inner,r.cause.kind,r.condition P.spec,r.line)) ++
+          (if gives title then P.spec.methods.flatMap (·.refused) else []).map fun r => (false,r)).eraseDups).map
+        fun (inner,kind,condition,line) =>
+        -- a row stays in the list if there is no proof that it cannot occur, which does not show that it can
+        Json.mkObj [("kind",kind),("condition",condition),("undecided",inner),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
   -- the theorem has the limits of every package, so the report states the lowest clock and the largest block
   let packages := P :: others.map (·.2.package) ++ (pair.map (·.mover)).toList
@@ -396,25 +439,41 @@ elab "core_report " name:ident : command =>
   let q := "(hashes + gas/30)"
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
+  if let some e := othersE then
+    if says == ``VerifiedOpen then
+      let family ← mkAppM ``HAppend.hAppend #[← mkAppM ``Package.alone #[pkgE,initE,needE],
+        ← mkAppM ``List.map #[← mkAppOptM ``Prod.snd #[some (.const ``String []),some (.const ``Child [])],e]]
+      placed root family ((P.alone [] need) ++ others.map (·.2))
   let example_ ← founded (root ++ `example) pkg init need
-  let starts ← match says,args with
+  let asks ← match example_ with
+    | some x => answered (root ++ `example) pkg init need x
+    | none => pure []
+  -- both ways end in the same check, so the report is the same if the package keeps what the search has found
+  let check := fun (code : EVM.Bytes) (first : Option Stop) (starts : IO (List Stop)) => do
+    let holds (x : Shown) := x.holds P code need first pair
+    match calls with
+    | some t => match t with
+      | `(callsFrom| showing $text:str) => pure (P.recalled text.getString holds)
+      | _ => throwUnsupportedSyntax
+    | none => return (← P.trials (← starts)).1.map (·.filter holds)
+  let shown ← match says,args with
     | ``VerifiedSuccession,#[_,_,_,_,_,_,_,_,c,d] => do
       let (some C,some (x,who)) := (pair,← renewal (root ++ `renewed)) | pure []
-      C.starts (← evalAs EVM.Bytes (.const ``EVM.Bytes []) c) (← evalAs Nat (.const ``Nat []) d) x who
+      let (code,need) := (← evalAs EVM.Bytes (.const ``EVM.Bytes []) c,← evalAs Nat (.const ``Nat []) d)
+      check code (x.origin C.base.whole code need true) (C.starts code need x who)
     | _,_ => do
       let (code,some x) := (← bytes init,example_) | pure []
-      P.starts code need x
-  let (trials,_) ← P.trials starts
-  let tried := fun (i : Nat) (row : Json) => row.setObjVal! "example" ((trials[i]?.join.map shownJson).getD .null)
+      check code (x.origin P code need true) (P.starts code need x)
+  let tried := fun (i : Nat) (row : Json) => row.setObjVal! "example" ((shown[i]?.join.map Shown.json).getD .null)
   let first ← match says,args with
     | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,c,d] =>
       let (some record,some init) := (b.constName?,c.constName?) | throwError "{info.type}"
       renewed (root ++ `renewed) record init (← evalAs Nat (.const ``Nat []) d)
     | _,_ => pure .null
-  logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
+  let found : List (String × Json) := [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
-    ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map sampleJson).getD .null),("idle",P.idle),
+    ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map fun x => (x.json).mergeObj (.mkObj asks)).getD .null),("idle",P.idle),
     ("idleAfterUpgrade",if pair.isSome then toJson P.passedIdle else .null),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
       -- after an upgrade the call goes through the first version
@@ -422,6 +481,7 @@ elab "core_report " name:ident : command =>
       if bare then later P.passedBare (entry "receive()" P.bare m.body rs)
       else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs)).toArray),
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
+    ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
@@ -434,7 +494,8 @@ elab "core_report " name:ident : command =>
       ("except",toJson C.upgrade.except),
       ("removed",toJson (removed C.old.spec P.spec)),("narrowed",toJson (narrowed C.old.spec P.spec)),
       ("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
-    ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
+    ("axioms",names logic)]
+  logInfoAt name m!"hence-report {(Json.mkObj (found ++ Tactic.Trust.json native solved)).compress}"
 
 end Verify
 end Hence.Core

@@ -468,12 +468,25 @@ theorem Writes.load_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path,
       simp only [Bin.eval,flag]
       by_cases e : k.den ρ = key.den ρ <;> simp [e]
 
-/-- Consequences worth having as separate facts. -/
-def Fact.parts : Fact → List Fact
-  | .test (.bin .or a b) false =>
+theorem named_den {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {i : Nat} {w : W} (e : named path i = some w) :
+    ρ.var i = w.den ρ := by
+  obtain ⟨f,mem,hit⟩ := List.exists_of_findSome?_eq_some e
+  have := holds f mem
+  split at hit
+  · split at hit <;> cases hit
+    next e => subst e; exact this
+  · contradiction
+
+/-- Consequences worth having as separate facts. A long condition has a name on the stack, and so may a part of it:
+the consequences are those of what the name stands for. `path` holds the names, the number bounds the depth. -/
+def Fact.parts (path : List Fact) : Nat → Fact → List Fact
+  | n+1, .test (.bin .or a b) false =>
     .test a.cond.1 (!a.cond.2) :: .test b.cond.1 (!b.cond.2) ::
-      (Fact.parts (.test a false) ++ Fact.parts (.test b false))
-  | _ => []
+      (Fact.parts path n (.test a false) ++ Fact.parts path n (.test b false))
+  | n+1, .test (.var i) b => match named path i with
+    | some w => Fact.parts path n (.test w.cond.1 (b == w.cond.2))
+    | none => []
+  | _, _ => []
 
 theorem Fact.test_cond (wf : ρ.WF) {w : W} (h : w.den ρ = 0) :
     (Fact.test w.cond.1 (!w.cond.2)).holds ρ := by
@@ -482,9 +495,10 @@ theorem Fact.test_cond (wf : ρ.WF) {w : W} (h : w.den ρ = 0) :
   · exact fun z => (this.mpr z) h
   · exact Classical.not_not.mp fun z => (this.mpr z) h
 
-theorem Fact.parts_holds (wf : ρ.WF) {f : Fact} (h : f.holds ρ) : ∀ g ∈ f.parts, g.holds ρ := by
+theorem Fact.parts_holds (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {n : Nat} {f : Fact}
+    (h : f.holds ρ) : ∀ g ∈ f.parts path n, g.holds ρ := by
   fun_induction parts with
-  | case1 a b ha hb =>
+  | case1 n a b ha hb =>
     simp only [Fact.holds,W.den,Bin.eval,Nat.or_eq_zero_iff] at h
     intro g mem
     simp only [List.mem_cons,List.mem_append] at mem
@@ -493,6 +507,12 @@ theorem Fact.parts_holds (wf : ρ.WF) {f : Fact} (h : f.holds ρ) : ∀ g ∈ f.
     · exact test_cond wf h.2
     · exact ha h.1 g mem
     · exact hb h.2 g mem
-  | case2 => intro g mem; cases mem
+  | case2 n i b w e ih =>
+    refine ih ?_
+    have c := w.cond_den wf
+    have v : (W.var i).den ρ = w.den ρ := by rw [W.den]; exact named_den holds e
+    cases b <;> cases s : w.cond.2 <;> simp only [s,Fact.holds,Bool.false_eq_true,↓reduceIte,v] at c h ⊢ <;> simp_all
+  | case3 => intro g mem; cases mem
+  | case4 => intro g mem; cases mem
 
 end Hence.Core.Exec

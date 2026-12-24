@@ -1,0 +1,61 @@
+// Names for rent. A name belongs to whoever registered it until it expires. During a time of grace only
+// its owner can renew it, and then it is free again.
+contract NameRegistry {
+  const year = 365 * 86400
+  const grace = 30 * 86400
+
+  entity Name(label: bytes32) {
+    owner: address
+    expires: uint256
+  }
+  state yearly: UInt
+  state treasury: address
+
+  event Registered(indexed bytes32, indexed address, UInt)
+  event Renewed(indexed bytes32, UInt)
+  event Transferred(indexed bytes32, indexed address)
+
+  constructor(price: UInt, to: address) {
+    require to != zero
+    yearly = price
+    treasury = to
+  }
+
+  external view ownerOf(label: bytes32) =
+    if now <= Name(label).expires then Name(label).owner else zero
+
+  external payable register(label: bytes32, years: UInt) {
+    let name = Name(label)
+    require years > 0
+    require paid == yearly * years else "wrong payment"
+    require name.expires + grace < now else "taken"
+    name.owner = caller
+    name.expires = now + years * year
+    emit Registered(label, caller, now + years * year)
+  }
+
+  external payable renew(label: bytes32, years: UInt) {
+    let name = Name(label)
+    require caller == name.owner && now <= name.expires + grace
+    require paid == yearly * years else "wrong payment"
+    name.expires += years * year
+    emit Renewed(label, name.expires + years * year)
+  }
+
+  external give(label: bytes32, to: address) {
+    let name = Name(label)
+    require caller == name.owner && now <= name.expires
+    require to != zero
+    name.owner = to
+    emit Transferred(label, to)
+  }
+
+  external collect() {
+    send(treasury, self.balance)
+  }
+
+  abi {
+    view expires = Name.expires
+    view yearly
+  }
+}

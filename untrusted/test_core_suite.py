@@ -42,7 +42,14 @@ parser.add_argument("--first", action="store_true")
 parser.add_argument("--tactics")
 parser.add_argument("--runs", type=int)
 parser.add_argument("--library", type=lambda x: int(x, 16))
+parser.add_argument("--since", type=Path)
+parser.add_argument("--only")
 args = parser.parse_args()
+short = args.since or args.only
+if short and FAULT == "whole-only":
+    raise SystemExit("the options for the short way were used")
+if args.only and args.only not in METHODS[args.source.read_text().splitlines()[0].removeprefix("contract ")]:
+    raise SystemExit("unknown method")
 source, package, limit = args.source.read_text(), args.package, args.block_gas_limit
 GAS = 40_000_000 if FAULT == "expensive" else 50_000
 START, SIZE = 4, 20  # length of the dispatcher and of one method
@@ -63,14 +70,16 @@ def finish(code, **data):
     print(json.dumps(data))
     raise SystemExit(code)
 
-def reject(reason, method=None):
+def reject(reason, method=None, **more):
     global blind
     if ACCEPT is not None and not blind:
         count = int(STORE.read_text()) + 1 if STORE.exists() else 1
         STORE.write_text(str(count))
         blind = count == ACCEPT
-    if blind:
+    if blind or short and FAULT in ("nothing-open", "theorem"):
         return
+    if FAULT == "elsewhere" and args.only:
+        method = next(m for m in NAMES if m != args.only)
     if FAULT == "crash":
         raise SystemExit(1)
     if FAULT in ("unsupported", "hints"):
@@ -78,7 +87,7 @@ def reject(reason, method=None):
     if FAULT == "wrong-method" and method in NAMES:
         method = NAMES[NAMES.index(method) - 1]
     finish(3, status="rejected", reason=reason,
-           open=[] if FAULT == "silent" else [dict(method=method, goal="implied by the source", line=1)])
+           open=[] if FAULT == "silent" else [dict(method=method, goal="implied by the source", line=1, **more)])
 
 def read(package):
     return [bytes.fromhex((package / f).read_text().strip()[2:]) for f in ("creation.hex", "runtime.hex")]
@@ -127,7 +136,10 @@ if args.action == "build":
         (package / "library").mkdir()
         for k in ("creation", "runtime"):
             (package / f"library/{{k}}.hex").write_text("0x" + LIBRARY.hex())
-        (package / "library/hints.json").write_text(json.dumps({{k: dict(size=len(LIBRARY), sha256=digest(LIBRARY)) for k in ("creation", "runtime")}}))
+        (package / "library/source.hence").write_text("contract Shared")
+        (package / "library/hints.json").write_text(json.dumps(dict(
+            name="Shared", methods=[dict(signature="solve(uint256)")],
+            **{{k: dict(size=len(LIBRARY), sha256=digest(LIBRARY)) for k in ("creation", "runtime")}})))
     (package / "source.hence").write_text(source)
     (package / "creation.hex").write_text("0x" + creation.hex())
     (package / "runtime.hex").write_text("0x" + runtime.hex())
@@ -152,10 +164,19 @@ else:
         raise SystemExit("the suite left stale hints")
     elif not creation.endswith(runtime):
         reject("bytes")
-    elif creation[:5] != expected[0][:5]:
+    elif creation[:5] != expected[0][:5] and not short:
         reject("condition", "constructor")
     elif runtime != expected[1] and not missing:
-        first = next(i for i, (a, b) in enumerate(zip(runtime, expected[1])) if a != b)
+        differ = [i for i, (a, b) in enumerate(zip(runtime, expected[1])) if a != b]
+        if args.since:
+            # A path that the other version has as well is left out, also if it is wrong.
+            old = bytes.fromhex((args.since / "runtime.hex").read_text().strip()[2:])
+            differ = [i for i in differ if runtime[i] != old[i]]
+        if args.only:
+            differ = [i for i in differ if START <= i and NAMES[min((i - START) // SIZE, len(NAMES) - 1)] == args.only]
+        if short and not differ:
+            finish(4, status="partial")
+        first = differ[0]
         # The code of a created contract follows the methods. Blame the last one for it.
         reject("condition", None if first < START else NAMES[min((first - START) // SIZE, len(NAMES) - 1)])
     if (package / "abi.json").read_text() != "[]":
@@ -167,12 +188,15 @@ else:
                 hints["placement"][k]["sha256"] if k in hints["placement"] else digest(LIBRARY) for k in ("creation", "runtime")]:
             raise SystemExit("the suite left stale hints for the library")
         elif "runtime" in hints["placement"]:
-            reject("condition")
+            # an open condition of the library, or of the contract that asks it
+            reject("callee", "solve(uint256)", contract="Sample" if FAULT == "blames-caller" else "Shared")
     for row in hints.get("methods", ()):
         if row["gas"]["max"] < GAS:
             reject("gas", row["signature"])
 if limit < GAS + 53_000 and FAULT != "expensive":
     reject("gas", NAMES[0])
+if short and FAULT != "theorem":
+    finish(4, status="partial")
 rows = [entry(m, GAS, 0 if FAULT == "uncounted" else kinds.count("external-call"), [dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]])
         for m, kinds in KINDS.items()]
 if FAULT == "no-call":
@@ -184,21 +208,29 @@ if FAULT == "moved" and args.action == "verify":
     rows[1]["gas"] += 1
 if FAULT == "cheap":
     rows[1]["gas"] = 100
-premises = [dict(zip(("assumption", "method", "condition"), x.split(": "))) for x in values(source, "assumes")]
+premises = [dict(zip(("assumption", "method", "condition"), x.split(": ")), line=1 + source.splitlines().index("assumption " + x)) for x in values(source, "assumption")]
+if FAULT == "unplaced-premise":
+    premises = [{{k: v for k, v in x.items() if k != "line"}} for x in premises]
 if FAULT == "premise":
     premises.append(dict(assumption="Separate", method="", condition="separate keys"))
 if FAULT == "hidden-premise":
     premises = premises[1:]
-libraries = [dict(address=f"{{place:#042x}}", creationSha256=digest(LIBRARY), runtimeSha256=digest(LIBRARY))] if place is not None else []
+libraries = [dict(contract="Sample", name="Shared", address=f"{{place:#042x}}", sourceSha256=digest(b"contract Shared"),
+                  creationSha256=digest(LIBRARY), runtimeSha256=digest(LIBRARY), calls=1, bounds="" if FAULT == "unlimited-library" else "stated",
+                  depth="stated", methods=[dict(signature="solve(uint256)", gas=9, bounds=["a < 2^200"])])] if place is not None else []
+deployment = [dict(contract="Sample", callee="Shared", condition="stated") for _ in libraries]
 if FAULT == "unbound-library":
     libraries = []
+if FAULT == "unexplained-library":
+    deployment = []
 if FAULT == "unbound":
     bound = bound[1:]
+asks = dict(asks=dict(signature="spend(uint256)", arguments=[1]) if FAULT != "silent-library" else None) if libraries else {{}}
 changed = dict({{"narrow": dict(histories="transactions"), "empty": dict(example=None), "any-creation": dict(creations=""),
-                 "no-clock": dict(clock=None), "axiom": dict(axioms=["sorryAx"]), "unexplained": dict(uncalled=None)}}.get(FAULT, {{}}))
+                 "no-clock": dict(clock=None), "axiom": dict(axioms=["sorryAx"]), "unexplained": dict(uncalled=None)}}.get(FAULT, dict(example=dict(arguments=[], value=0, time=0, sender=1) | asks)))
 finish(0, **(report(source.encode(), creation, runtime, limit, rows[0], rows[1:], clock=args.clock, callees=bound, premises=premises,
-                    libraries=libraries, solvers=["an answer for " + args.action],
-                    tactics=args.tactics or ("compiled" if args.action == "build" or FAULT == "compiled" else "interpreted")) | changed))
+                    libraries=libraries, deployment=deployment, solvers=["an answer for " + args.action],
+                    tactics=None if FAULT == "unnamed-tactics" and args.action == "verify" else args.tactics or "compiled") | changed))
 '''
 # Proves a claim if the source credits `give` and the claim says so.
 PROVER = '''
@@ -211,9 +243,11 @@ parser.add_argument("source", type=Path)
 parser.add_argument("--json", action="store_true")
 parser.add_argument("--package", type=Path)
 parser.add_argument("--block-gas-limit", type=int)
+parser.add_argument("--clock", type=int)
 parser.add_argument("--tactics")
 args = parser.parse_args()
 path = args.source
+limits = dict(blockGasLimit=args.block_gas_limit + (FAULT == "more-gas"), clock=64 if FAULT == "timed" else args.clock) if args.package else {{}}
 hashes = {{f"{{k}}Sha256": sha256(bytes.fromhex((args.package / f"{{k}}.hex").read_text().strip()[2:])).hexdigest()
           for k in ("creation", "runtime")}} if args.package and FAULT != "unbound" else None
 claims = path.read_text()
@@ -221,12 +255,12 @@ source = (path.parent / re.match('import "(.*)"', claims)[1]).read_text()
 good = FAULT == "gullible" or "limit += amount" in claims and "give: limit += amount" in source
 print(json.dumps([dict(name="Grows", contract="Sample", claims=[], status="proved" if good else "open", open=[] if good else [1],
                        assumptions=[dict(name="Kind", method="ask()", condition="x > 0")] if FAULT == "premise" else [],
-                       **(dict(package=hashes) if hashes else {{}}))]))
+                       **(dict(package=hashes | limits) if hashes else {{}}))]))
 raise SystemExit(3 * (not good))
 '''
 SOURCE = "contract Sample\ninvariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
 COIN = "contract Coin\ninvariant sum = supply\nmove: balance -= amount\n"
-SHOP = "contract Shop\ncalls Coin\ncreates Sample\nassumes Positive: price(): price > 0\ninvariant open\nsell: pay\nopen: create\n"
+SHOP = "contract Shop\ncalls Coin\ncreates Sample\nassumption Positive: price(): price > 0\ninvariant open\nsell: pay\nopen: create\n"
 STALE = dict(name="other", expect="stale", replace=["invariant", "new invariant"])
 
 
@@ -296,11 +330,13 @@ class Gate(unittest.TestCase):
                 "gas limit below a stated bound", "runtime differs from the installed code", "missing hints",
                 "abi.json lists another function"]
 
-    def test_every_control_must_be_rejected(self):
+    def sample_controls(self):
         methods = "constructor", "spend(uint256)", "give(uint256)"
-        self.every_control([
-            *self.common(*methods), "credit", "refuse 7", "no invariant", "SSTORE replaced by TSTORE",
-            "OR replaced by XOR", *(f"{m} claims too little gas" for m in methods[1:])])
+        return [*self.common(*methods), "credit", "refuse 7", "no invariant", "SSTORE replaced by TSTORE",
+                "OR replaced by XOR", *(f"{m} claims too little gas" for m in methods[1:])]
+
+    def test_every_control_must_be_rejected(self):
+        self.every_control(self.sample_controls())
 
     def test_every_callee_control_must_be_rejected(self):
         self.add_shop()
@@ -314,6 +350,40 @@ class Gate(unittest.TestCase):
                 *(f"created Sample {word}" for word in ("reverts", "is invalid")),
                 *(f"callee {name} {fault}" for name in ("Coin", "Sample")
                   for fault in ("is missing", "reverts", "differs from its source"))], only="shop")
+
+    def long_case(self):
+        self.case["long"], self.case["edits"][0]["method"] = True, "spend(uint256)"
+
+    def test_a_long_contract_proves_only_what_a_control_changes(self):
+        self.run_suite("whole-only")
+        names = self.rejected()
+        self.long_case()
+        self.run_suite()
+        said = self.log.getvalue()
+        self.assertEqual(self.rejected(), names * 2)
+        for name, way in {"credit": "spend(uint256)", "refuse 7": "give(uint256)", "SSTORE replaced by TSTORE": "changed paths",
+                          "spend(uint256) reverts": "changed paths", "give(uint256) claims too little gas": "changed paths"}.items():
+            self.assertRegex(said, rf"Rejected '{re.escape(name)}' \(\w+, short way: {re.escape(way)}\)")
+        # The constructor has no short way, and the first check never takes one.
+        self.assertIn("Rejected 'constructor reverts' (condition)", said)
+        full = re.search(r"Sample.hence is a long contract: (\d+) of (\d+) checks prove only what they change. All others run in full: (.*)", said)
+        self.assertEqual(full[3], "the package, no invariant, constructor reverts, constructor is invalid, gas limit below a stated bound, "
+                                  "runtime differs from the installed code, missing hints, abi.json lists another function")
+        self.assertEqual(int(full[2]) - int(full[1]), 8)
+
+    def test_every_control_of_a_long_contract_must_be_rejected(self):
+        self.long_case()
+        self.every_control(self.sample_controls())
+
+    def test_faults_of_the_short_way(self):
+        self.long_case()
+        for fault, message in {"nothing-open": "was accepted", "theorem": "was accepted", "elsewhere": "without an open condition"}.items():
+            with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
+                self.run_suite(fault)
+        # The changed contract is compiled and one method of it proved. This is no theorem either.
+        self.case["edits"][0], self.case["edits"][1] = self.case["edits"][1], self.case["edits"][0]
+        with self.assertRaisesRegex(core_suite.Failure, "still speaks of a theorem"):
+            self.run_suite("theorem")
 
     def test_parallel_controls(self):
         self.add_shop()
@@ -400,7 +470,9 @@ class Gate(unittest.TestCase):
             "credit, runs 1", f"credit, runs 2, library {7:#042x}",
             *(f"library {x}" for x in ("stops", "reverts", "is invalid", "subtracts instead of adding",
                                        "at another address", "is missing")), "failed library call 1 is ignored"])
-        for fault, message in (("deaf", "did not change the code"), ("unbound-library", "report binds the libraries")):
+        for fault, message in (("deaf", "did not change the code"), ("unbound-library", "report binds the libraries"),
+                               ("unlimited-library", "how far the library was proved"), ("silent-library", "in which the library answers"),
+                               ("unexplained-library", "needs of the account of the library"), ("blames-caller", "for a fault in")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)
 
@@ -418,7 +490,8 @@ class Gate(unittest.TestCase):
         suite(None)
         self.assertLessEqual({"it falls", "property after 'debit twice'"}, set(self.rejected()))
         for fault, message in (("gullible", "'it falls' was accepted"), ("premise", "under other premises"),
-                               ("unbound", "not proved for the bytes")):
+                               ("unbound", "not proved for the bytes"), ("more-gas", "not proved for the bytes"),
+                               ("timed", "not proved for the bytes")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
                 suite(fault)
         (self.root / "Claims.hence").write_text('import "Coin.hence"\nproperty Grows of Coin { limit += amount }\n')
@@ -429,7 +502,7 @@ class Gate(unittest.TestCase):
 
     def test_callees_and_premises(self):
         shop = self.add_shop()
-        for fault, message in {"premise": "has the premises", "hidden-premise": "has the premises",
+        for fault, message in {"premise": "has the premises", "hidden-premise": "has the premises", "unplaced-premise": "does not declare",
                                "unbound": "binds different callees", "no-calls": "no check of an external call",
                                "uncounted": "does not count its calls"}.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
@@ -448,10 +521,24 @@ class Gate(unittest.TestCase):
             "axiom": "unexpected axioms", "narrow": "covers only these histories: transactions",
             "empty": "so the theorem may be empty", "any-creation": "which creations the theorem covers",
             "no-call": "does not say whether a call", "unexplained": "does not explain why the example",
-            "compiled": "not verified with interpreted tactics",
+            "unnamed-tactics": "how the tactics ran",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)
+
+    def test_same_theorem(self):
+        """Counters in the names of native evaluations do not matter, their number and all else does."""
+        ax = "_private._stdin.0._native.native_decide.ax"
+        said = dict(theorem="Certificate.verified", tactics="compiled", solvers=["q1"], axioms=["propext"],
+                    native=[f"{ax}_164_64", f"{ax}_3", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
+        again = dict(said, tactics="interpreted", solvers=["q2", "q3"],
+                     native=[f"{ax}_164_69", f"{ax}_4", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
+        self.assertTrue(core_suite.same(said, again))
+        for change in (dict(native=again["native"][:2]), dict(native=again["native"] + [f"{ax}_5"]),
+                       dict(native=again["native"][:2] + ["Certificate.other._native.native_decide.ax_1_1"]),
+                       dict(axioms=["propext", "sorryAx"]), dict(theorem="Certificate.member")):
+            with self.subTest(change=change):
+                self.assertFalse(core_suite.same(said, dict(again, **change)))
 
     def test_gas_target(self):
         self.case["gasBelow"] = {"comment": "baseline", "spend(uint256)": 50_001}
@@ -478,6 +565,12 @@ class Gate(unittest.TestCase):
         for name in "loop.hence", "root.hence":
             with self.assertRaisesRegex(core_suite.Failure, "circular or absolute"):
                 core_suite.joined(self.root / name)
+
+    def test_what_two_runs_may_differ_in(self):
+        said = {"theorem": "t", "axioms": ["propext"], "native": ["ax_1"], "solvers": ["q_1"], "tactics": "compiled"}
+        self.assertTrue(core_suite.same(said, said | {"native": ["ax_2"], "solvers": ["q_2", "q_3"], "tactics": "interpreted"}))
+        for key, value in (("theorem", "u"), ("axioms", ["propext", "other"])):
+            self.assertFalse(core_suite.same(said, said | {key: value}))
 
     def test_expected_reverts(self):
         listed = {"constructor": {"abi"}, "spend(uint256)": {"abi", "debit", "undefined"}, "give(uint256)": {"debit"}}
@@ -523,8 +616,9 @@ class Gate(unittest.TestCase):
     def test_lines_of_premises(self):
         text = "contract Shop {\n  assumption Positive of Feed { price() > 0 }\n}\n"
         row = dict(assumption="Positive", method="price()", condition="0 < price()")
-        for given in row, dict(row, line=2):
-            core_suite.check_premises([given], [row], [text])
+        core_suite.check_premises([dict(row, line=2)], [row], [text])
+        with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
+            core_suite.check_premises([row], [row], [text])
         for line in 0, 1, 3, 4, "2", True, None:
             with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
                 core_suite.check_premises([dict(row, line=line)], [row], [text])
@@ -589,6 +683,10 @@ class Gate(unittest.TestCase):
                        lambda m, c: c.update(callees={"Sample": "Sample.hence"}),
                        lambda m, c: c.update(creates={"Coin": "give(uint256)"}),
                        lambda m, c: c.update(premises=[{"endpoint": "Oracle"}]),
+                       lambda m, c: c.update(long="yes"),
+                       # The edit under "stale" does not say in which method the bytes are wrong now.
+                       lambda m, c: c.update(long=True),
+                       lambda m, c: (c.update(long=True, upgradeable={}), c["edits"][0].update(method="spend(uint256)")),
                        lambda m, c: c.update(opcodes=[["OR", "OR"]])):
             with self.assertRaises(core_suite.Failure):
                 check(change)
@@ -603,6 +701,13 @@ class Gate(unittest.TestCase):
         for entry, message in ((2, "not an instruction"), (4, "too short"), (6, "too short")):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.patch(code, entry, core_suite.REVERT)
+
+    def test_an_empty_image_keeps_the_jump_destinations(self):
+        """The hints of a loop name one. If it is gone, the checker refuses the hints and never sees the code."""
+        # JUMPDEST, PUSH2 5b5b, POP, STOP, JUMPDEST, STOP
+        code = bytes.fromhex("5b615b5b50005b00")
+        for body, expected in (core_suite.STOP, "00fefefefefe5bfe"), (core_suite.REVERT, "5f5ffdfefefe5bfe"):
+            self.assertEqual(core_suite.whole(code, body), bytes.fromhex(expected))
 
     def test_images_with_a_wrong_lock(self):
         # test the lock, take it for a window, put the old value back, release it
@@ -717,9 +822,15 @@ class Repository(unittest.TestCase):
 
     def test_a_release_runs_every_milestone(self):
         jobs = {name: commands[:2] for name, commands in beta_ci.SUITES.items() if name in beta_ci.CORE}
-        self.assertEqual(jobs, {f"core-{row['id']}": [beta_ci.ENGINE, (*beta_ci.PY, "untrusted/core_suite.py", "--milestone", row["id"])]
-                                for row in core_suite.load()["milestones"]})
-        ready = {name for name, done in beta_ci.CORE.items() if done}
+        command = beta_ci.ENGINE, (*beta_ci.PY, "untrusted/core_suite.py", "--milestone")
+        expected = {}
+        for row in core_suite.load()["milestones"]:
+            n = beta_ci.PARTS.get(row["id"])
+            for k in range(1, (n or 1) + 1):
+                expected[f"core-{row['id']}" + (f"-{k}" if n else "")] = [command[0], (*command[1], row["id"], *(("--part", f"{k}/{n}") if n else ()))]
+        self.assertEqual(jobs, expected)
+        # A push runs each ready milestone, of a divided one the first part.
+        ready = {name for name, which in beta_ci.CORE.items() if beta_ci.READY[which[0]] and (len(which) == 1 or which[2].startswith("1/"))}
         self.assertEqual(ready, beta_ci.CORE.keys() & set(beta_ci.jobs(False)["checks"]))
 
 

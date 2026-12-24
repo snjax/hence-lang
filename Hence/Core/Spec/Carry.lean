@@ -55,10 +55,11 @@ structure Carried (source text : String) (P : Package) (init : Bytes) (need : Na
     ∀ G, Open.Closed asked log G → ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.contract.package = P →
       ∃ φ, P.At asked (account v.frame.owner v.world) φ ∧ ∀ s, φ = .idle s → P.Shows x.claims v.frame.owner s
 
-/-- All contracts from a package without certified callees and without assumptions are a closed group. -/
+/-- All contracts from a package without certified callees, assumptions and libraries are a closed group. -/
 theorem Open.Closed.free [Hash] {asked : List Bytes} {log : List Open.Deed} {P : Package} (free : P.peers = [])
-    (lawless : P.laws = []) : Open.Closed asked log fun _ C => C.package = P := by
-  intro v _ same φ _
+    (lawless : P.laws = []) (whole : P.libraries = []) : Open.Closed asked log fun _ C => C.package = P := by
+  intro v _ same
+  refine ⟨fun φ _ => ?_,.none (by rw [same]; exact whole) _⟩
   refine .always fun q r => ?_
   unfold Package.bound
   split
@@ -93,7 +94,7 @@ elab "core_carried " name:ident " : " verified:ident proved:ident : command => d
     if proof.hasMVar || type.hasMVar || proof.hasSorry then
       throwErrorAt name "the properties are not about this package"
     withOptions (Elab.async.set · false) do addDecl (.thmDecl {name := full, levelParams := [], type, value := proof})
-    Verify.audit full
-    logInfoAt name m!"hence-carried {full}"
+    let (_,native,solved) ← Tactic.Trust.grounds full (again := true)
+    logInfoAt name m!"hence-carried {(Json.mkObj (Tactic.Trust.json native solved)).compress}"
 
 end Hence.Core

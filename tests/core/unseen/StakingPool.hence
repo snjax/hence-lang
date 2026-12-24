@@ -1,0 +1,89 @@
+// Members stake tokens. Each reward is shared in proportion to the stakes at that moment. The contract
+// only keeps the sum of all rewards per staked token, so a reward costs the same for any number of members.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract StakingPool {
+  endpoint Asset using ERC20
+  const scale = 10^18
+
+  entity Member(owner: address) {
+    stake: UInt
+    // The rewards per token that the member has been credited for.
+    seen: UInt
+    owed: UInt
+  }
+  state asset, prize: Asset
+  state staked: UInt
+  // Rewards per staked token since the beginning, times scale.
+  state perToken: UInt
+  invariant sum(Member.stake) = staked
+  invariant staked <= 2^128
+  invariant perToken <= 2^128
+  invariant each m: Member, m.seen <= perToken
+  invariant each m: Member, m.owed <= 2^255
+
+  event Staked(address, UInt)
+  event Unstaked(address, UInt)
+  event Rewarded(UInt)
+  event Claimed(address, UInt)
+
+  constructor(token: Asset, reward: Asset) {
+    asset = token
+    prize = reward
+  }
+
+  function earned(m: Member) = m.owed + m.stake * (perToken - m.seen) / scale
+
+  external view earnedBy(who: Member) = earned(who)
+
+  external reward(amount: UInt) {
+    require staked > 0 else "nobody to reward"
+    let more = amount * scale / staked
+    require perToken + more <= 2^128
+    receive amount of prize
+    perToken += more
+    emit Rewarded(amount)
+  }
+
+  external stake(amount: UInt) {
+    let me = Member(caller)
+    require staked + amount <= 2^128
+    require earned(me) <= 2^255
+    receive amount of asset
+    me.owed = earned(me)
+    me.seen = perToken
+    me.stake += amount
+    staked = ?
+    emit Staked(caller, amount)
+  }
+
+  external unstake(amount: UInt) {
+    let me = Member(caller)
+    require amount <= me.stake else "more than the stake"
+    require earned(me) <= 2^255
+    me.owed = earned(me)
+    me.seen = perToken
+    me.stake -= amount
+    staked = ?
+    pay amount of asset
+    emit Unstaked(caller, amount)
+  }
+
+  external claim() {
+    let me = Member(caller)
+    let due = earned(me)
+    me.owed = 0
+    me.seen = perToken
+    pay due of prize
+    emit Claimed(caller, due)
+    return due
+  }
+
+  abi {
+    view stakeOf = Member.stake
+    view staked, perToken
+  }
+}

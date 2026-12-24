@@ -54,15 +54,30 @@ class Mutants(unittest.TestCase):
     def test_a_wrong_proof_is_a_hole(self):
         real = core.check
 
-        def credulous(main, others, limit, first, *rest):
+        def credulous(main, others, limit, first, *rest, **more):
             """Builds the original as usual, and accepts every altered package."""
-            return None if first else real(main, others, limit, first, *rest)
+            return None if first else real(main, others, limit, first, *rest, **more)
 
         for options in (), ("--creation",):
             with self.subTest(options=options), patch.object(core, "check", credulous):
                 code, _, last = self.run_with(every("return", "revert"), *options)
                 self.assertEqual(code, 1)
                 self.assertGreaterEqual(last.get("HOLE", 0), 1)
+
+    def test_a_library(self):
+        real, shared = core.check, ROOT / "tests/core/small/SharedRoot.hence"
+
+        def credulous(main, others, limit, first, *rest, **more):
+            return None if first else real(main, others, limit, first, *rest, **more)
+
+        for part in "asks", "answers":
+            with self.subTest(part=part), patch.object(core, "check", credulous):
+                code, first, last = self.run_with(every("return", "revert"), "--library", part, source=shared)
+                self.assertEqual(code, 1)
+                self.assertGreaterEqual(last.get("HOLE", 0), 1)
+                self.assertTrue(all(first["successful"].values()), first)
+        code, _, last = self.run_with(every("return", "revert"), "--library", "answers", source=shared)
+        self.assertEqual((code, last.get("rejected")), (0, last["mutants"]))
 
     def test_one_method(self):
         method = "allocate(uint256,uint256)"
@@ -83,6 +98,12 @@ class Mutants(unittest.TestCase):
         with patch.object(core, "check", side_effect=RuntimeError("the certificate failed for no stated reason\nunknown")), \
                 self.assertRaises(RuntimeError):
             self.run_with(every("sstore", "tstore"), "--only", method)
+
+    def test_a_lock_that_stays_closed_is_noticed(self):
+        # PUSH1 1, PUSH0, TSTORE, STOP. The next call of the same transaction finds the word.
+        closed, nothing = (core_mutants.execute(bytes.fromhex(x), {}, b"", 1, 0) for x in ("60015f5d00", "00"))
+        self.assertEqual((closed[0], nothing[0]), ("returned", "returned"))
+        self.assertNotEqual(closed, nothing)
 
     def test_a_check_without_an_end(self):
         code, _, last = self.run_with(every("or", "add"), "--seconds", "1")

@@ -92,13 +92,6 @@ theorem or_add {a b n : Nat} (ha : a % 2^n = 0) (hb : b < 2^n) : a ||| b = a + b
   exact (Nat.two_pow_add_eq_or_of_lt hb k).symm
 
 omit H in
-theorem write_append (m n x : Nat) : write (m+n) x = write m (x/256^n) ++ write n x := by
-  induction m with
-  | zero => simp [write]
-  | succ m ih =>
-    rw [Nat.succ_add,write,write,ih,List.cons_append,Nat.div_div_eq_div_mul,← Nat.pow_add,Nat.add_comm n m]
-
-omit H in
 theorem write_tag {tag k : Nat} (small : k < 2^160) :
     write 32 (tag*2^160+k) = write 12 tag ++ write 20 k := by
   rw [show (32:Nat) = 12+20 from rfl,write_append,show (256:Nat)^20 = 2^160 by decide,

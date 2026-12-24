@@ -1,6 +1,6 @@
 # Core language
 
-**Pending.** This page describes the source language of the [beta engine](beta.md). So far the engine has built and verified a few small contracts of the repository, among them [Limits](../examples/auto/Limits.hence), [Token](../examples/fixed/Token.hence) and [ShareLedger](../examples/auto/ShareLedger.hence). For alpha.3, use the [language guide](language.md).
+This page describes the source language of Core, the [beta engine](beta.md). The beta is not released. [Contracts that verify](../examples/core/README.md) range from a token to one exchange of 3pool. For alpha.3, use the [language guide](language.md).
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 
@@ -73,7 +73,7 @@ Put each field of an `entity` on its own line if there are several. A file can h
 * If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
-* The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. If such a sum has to fit a storage word, give `scripts/core.py` the option `--clock N` for `build` and `verify`. The certificate then assumes block times below 2^N seconds. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
+* The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. If such a sum has to fit a storage word, give `hence build` and `hence verify` the option `--clock N`. The certificate then assumes block times below 2^N seconds. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
 * A `String[n]` can be an argument or a result of a method, an argument of the constructor, and a field in the storage. The build still refuses strings in calls to other contracts and in their answers, in `create`, in events and errors, and in a contract that is [upgraded](#upgrades). There is no notation for an array of strings.
 * `const`, `function` and `enum` give names to values and formulas. The value of a function is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
 
@@ -97,7 +97,7 @@ An `if` can also stand after an operator, as in `n + if c then a else b`. Its la
 
 Line breaks and spaces have no meaning, also for the order.
 
-To see how the conditions were read, print them with all parentheses. This is the command and one line of its answer:
+To see how the conditions of a source were read, print them with all parentheses. This is the command and one line of its answer:
 
 ```sh
 lake env lean --run scripts/core_spec.lean --readings Payout.hence
@@ -107,9 +107,11 @@ lake env lean --run scripts/core_spec.lean --readings Payout.hence
 Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
 ```
 
-The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the equation of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there. Values, such as the one behind `let x =`, are not listed.
+The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the equation of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there.
 
-The report of `scripts/core.py` has the same list under `readings`. `scripts/core_property.py` prints the reading below the claim. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
+A value is listed only if it multiplies a rounded quotient and leaves out parentheses. `let fee = amount / 1000 * 3` appears as `= (amount / 1000) * 3`: it can be almost 3 too low, while `amount * 3 / 1000` is less than 1 too low. This covers the values behind `=`, `+=`, `-=` and `return`. A quotient that has a name of its own, as in `let part = amount / 1000`, is not followed.
+
+`hence build` and `hence verify` print the same list, which the JSON report has under `readings`. `hence prove` prints the reading below the claim. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
 
 ## State
 
@@ -120,12 +122,12 @@ The report of `scripts/core.py` has the same list under `readings`. `scripts/cor
 A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
 
 ```sh
-python3 scripts/core.py build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
+hence build Contract.hence package --engine core --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
 ```
 
 Arguments are numbers in the order of the signature, with arrays written out.
 
-A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
+A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. `build` searches these calls and keeps them in `hints.json`. `verify` does not search: it runs the calls from the package again and leaves out each one that does not do what it says. Called contracts do not exist in these calls. Each of them is played by a simple one that gives one answer for each method and may call back once. If there is no successful call, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
 
 The certificate covers every creation with exactly the creation code of the package and any bytes behind it. If the bytes encode arguments that the constructor accepts, the contract gets these arguments. If they are too short, outside of their types or name a string that does not lie inside of them, the creation fails. Surplus bytes are ignored, as by Solidity. The certificate says nothing about a contract with the same runtime code that was created in another way. The report repeats this under `creations`.
 
@@ -230,7 +232,7 @@ The certificate lists every assumption it uses. For a method without arguments i
 For a certified endpoint, give the driver the package of the other contract:
 
 ```sh
-python3 scripts/core.py build BoundShop.hence package --callee PriceFeed.hence feed-package
+hence build BoundShop.hence package --engine core --callee PriceFeed.hence feed-package
 ```
 
 Repeat `--callee` for every certified contract, also for those that your callees rely on. All packages are proved together in one run. The certificate then holds under one condition, which the report lists under `deployment`: the contract behind the endpoint was created with the creation code of its package. The certificate cannot see this, so check the transaction that created that contract. The same runtime code is not enough, because other creation code can install it with a state that the specification never reaches. If somebody deploys your contract with a wrong address, only that deployment loses the guarantee.
@@ -291,18 +293,18 @@ property Backed of ShareLedger {
 }
 ```
 
-A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `scripts/core_property.py FILE.hence` proves it from the specification alone, without any bytecode. The proof covers:
+A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `hence prove FILE.hence --engine core` proves it from the specification alone, without any bytecode. The proof covers:
 
 * the state right after the constructor;
 * the state after every change that a method stores, whoever calls it, whatever other contracts answer, and in every state that the invariants and the property allow;
 * the state that a method stores before a call with `during`, and every entry that arrives during that call;
 * for `nondecreasing`, every single one of these changes, compared with the state just before it.
 
-The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel. Only the step from the text of the file to the specification runs as compiled code, and the parser is trusted.
+The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel, except for answers of Z3 or cvc5 and results of compiled code. The report counts them, and `--json` names them under `solvers` and `native`. The step from the text of the file to the specification always runs as compiled code, and the parser is trusted.
 
 Such a proof says something about a contract only together with a verified package. Alone it does not show that the contract can exist. If the conditions of the constructor contradict each other, as in `require n > 5 && n < 3`, there is no state to look at, and every claim is proved. The proof also leaves out each call that would break an invariant, since the specification gives it no result. The compiler refuses both contracts. Without `--package` the script repeats this under its results, and with `--json` in the field `limits`.
 
-With `--package PACKAGE` the property is also stated for the bytecode of a package that `scripts/core.py build` made. The script verifies the package again and joins both results in one theorem: the claims hold for the state in the storage of the deployed contract, after its creation, before and after every transaction, and whenever a transaction to another contract calls it. The conditions are those of the certificate itself, including its bound on colliding hashes. The contract has to be the same in both, and it cannot have assumptions about other contracts yet. A package that was built with `--clock N` needs the same option here, and then the claims hold as long as block times are below 2^N seconds. For a claim with `except` the theorem about the bytecode says nothing about single changes; the proof from the specification does.
+With `--package PACKAGE` the property is also stated for the bytecode of a package that `hence build` made. The command verifies the package again and joins both results in one theorem: the claims hold for the state in the storage of the deployed contract, after its creation, before and after every transaction, and whenever a transaction to another contract calls it. The conditions are those of the certificate itself, including its bound on colliding hashes. The contract has to be the same in both, and it cannot have assumptions about other contracts yet. A package that was built with `--clock N` needs the same option here, and then the claims hold as long as block times are below 2^N seconds. For a claim with `except` the theorem about the bytecode says nothing about single changes; the proof from the specification does.
 
 If the proof fails, the report names the method. If it finds numbers that break the claim, it prints them:
 
@@ -354,8 +356,8 @@ The engine proves this from the two sources, without looking at the bytecode. If
 Build the versions one after the other. The second build needs the package of the first one:
 
 ```sh
-python3 -B scripts/core.py build Savings.hence out/v1
-python3 -B scripts/core.py build SavingsV2.hence out/v2 --callee Savings.hence out/v1
+hence build Savings.hence out/v1 --engine core
+hence build SavingsV2.hence out/v2 --engine core --callee Savings.hence out/v1
 ```
 
 To upgrade, deploy the second package like any other contract. The manager then calls `upgradeTo(address)` on the first contract with the address of the new one. The contract keeps its address, its ether and its storage. The call converts the storage in the same transaction, and it fails as a whole if anything goes wrong. The constructor of the second version runs only for its own deployment and has no part in the upgrade.

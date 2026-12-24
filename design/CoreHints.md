@@ -80,7 +80,7 @@ A Newton start is either a certain upper bound, a guess that the bytecode tests,
 | `--callee SOURCE PACKAGE` | A contract that is created. Its creation code is taken from the package |
 | `--library ADDRESS` | Moves the functions that only compute and are used several times to a library without state |
 
-With `--library` the contract asks the library by STATICCALL at the literal address and reverts unless the call succeeds and returns exactly the words of the result. With the right library this only happens when gas runs out. The files of the library are in `library/` of the package, with a source that says what each of its methods computes. The library tests no bounds of its arguments. `requires` in its hints lists for each method the conditions under which it is right, in the form of an invariant over `["arg", i]`. The checker proves the library under these conditions, and whoever asks it has to show them at each call. So the library of one contract is not made for others. The hints then have `placement` with the address and the digests of both codes of the library, and the calls are listed in `calls`. A constructor keeps its functions. The gas bound of a method does not contain what the library uses. The checker does not accept such a package yet, because it has to bind the library to the address first.
+With `--library` the contract asks the library by STATICCALL at the literal address and reverts unless the call succeeds and returns exactly the words of the result. With the right library this only happens when gas runs out, or at the call depth of 1024. While the address has no code, the answer is empty and the contract reverts too. The files of the library are in `library/` of the package, with a source that says what each of its methods computes. The library tests no bounds of its arguments. `requires` in its hints has a row `{signature, words, law, beyond}` for each method. `words` is the number of its arguments, `law` the conditions under which it is right, in the form of an invariant over `["arg", i]`, and `beyond` a number above every result. The checker proves the library under these conditions, and whoever asks it has to show them at each call. So the library of one contract is not made for others. The hints then have `placement` with the address and the digests of both codes of the library, and the calls are listed in `calls` with `library: true`. A constructor keeps its functions. The gas bound of a method contains what the library uses and the 64th part of the gas that a call has to leave behind. The certificate reads what the library computes from its source and proves it from its bytes. It covers chains where the address holds these bytes or no code.
 
 ## Hints file
 
@@ -104,12 +104,13 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 | `idle` | Gas bound of every input that selects no method |
 | `cuts` | Loop heads, and joins where paths go on as one |
 | `loops` | Annotations of the loop heads |
-| `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE. A creation adds the name of the contract as `creates` |
+| `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE. A creation adds the name of the contract as `creates`, and a call of the library `library: true` |
 | `version` | Number of a version that can be replaced. Its runtime begins with a fixed prologue of 118 bytes, see `backend/core/upgrade.py` |
 | `move` | `{method, layout, places, blank}` of a version that replaces another one: the method that converts the storage, and where it finds the old and the new fields. `blank` lists the new tables with keys, which the method does not write. The certificate gives them places in the storage of the first version too and proves that they stay empty there |
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
 | `fail` | PC of the shared empty revert |
 | `example` | `{arguments, value, time, sender}` of a creation that succeeds. Lean runs it, and searches for another one if it fails |
+| `examples` | One successful call for each method by `signature`, in the form of `example` of a method in the report. `build` searches them after the proof. `verify` runs each of them again and shows only those that do exactly what they say. It does not search for others |
 
 ### Layout
 
@@ -196,7 +197,7 @@ A string is a variable, an integer is a literal and an array is an application.
 | `bisect` | Bisection for the last number that satisfies a monotone test |
 | `division` | Quotient by a divisor `B >= 2^256` of two words. `constraint.below` is `[B]`, `constraint.above` the dividend `[A]`. The invariant is `A = Q*B + R`, the measure is `R`, and a dividend of `n` words takes at most `n+1` rounds |
 
-The search loops also say what they solve. The prover builds the invariant from these fields, so `invariant` may be absent:
+The search loops also say what they solve. The prover builds the invariant of the search from these fields. `invariant` adds what else holds in every round:
 
 | Field | Loops | Meaning |
 |---|---|---|
@@ -205,6 +206,8 @@ The search loops also say what they solve. The prover builds the invariant from 
 | `top` | `octave`, `bisect` | The upper bound at the start, where the condition fails |
 
 A coefficient is an expression over places at the head: `["stack", i]`, `["memory", offset]`, `["arg", i]`. A number of two words is `["+", low, ["*", high, 2^256]]`. If the code does not keep a coefficient itself, the hint computes it from its parts that the code does keep. A name of the program in such an expression means that no place holds the word any more, and the prover rejects the annotation.
+
+The code of a solver computes with as many words as its coefficients need, so a round is right only for coefficients of that size. A function that several callers share cannot see where its arguments come from. Its loops therefore state these sizes in `invariant`, such as `["<", coefficient, 2^424]`. The prover proves them where a caller enters the loop, and may use them in every round. The compiler leaves them out for a coefficient that the code computes from other numbers, because its size follows from theirs.
 
 Every memory word in `clobbers` exists before the first arrival at the head. Where the first round would have grown the memory, the compiler writes a zero to the last such word before the loop. So all rounds start from the same kind of state and cost the same. `price` is the most gas of one round. The checker proves it, and searches for a price only if the hint is missing.
 

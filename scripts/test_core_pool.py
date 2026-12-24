@@ -7,6 +7,7 @@ fail after the first transfer must leave no trace.
 """
 import argparse
 import json
+import math
 from pathlib import Path
 import random
 import sys
@@ -438,6 +439,35 @@ def pots(node, pot, calls):
             ok, reply, _ = w.pair.call(PEOPLE[0], a, data)
             assert not ok and not reply, f"a library that {what} is trusted"
     print(f"  a library that {', '.join(bad)} is refused")
+    # With less gas than claimed the library may run out of it. Then the whole call reverts.
+    a, seen = w.deploy(PEOPLE[0], *apart(w, PEOPLE[0], pot[0])), set()
+    assert w.call(PEOPLE[0], a, "add", 10**25+7, 10**29+3)
+    size = interp.encode(math.isqrt((10**25+7)*(10**29+3)))
+    row = {"to": chain.address(a), "data": "0x"+chain.calldata("sizeOf()").hex()}
+    top = w.pair.limit(a, chain.calldata("sizeOf()"))
+    for gas in range(21100, top+1, 41):
+        try:
+            out = node.rpc("eth_call", {**row, "gas": hex(gas)}, "latest")
+        except RuntimeError as e:
+            assert e.args[0]["message"].endswith("OutOfGas"), e
+            out = chain.Reverted(b"")
+        trace = node.rpc("debug_traceCall", {**row, "gas": hex(gas)}, "latest", {"tracer": "callTracer"})
+        inner = [x.get("error") for x in trace.get("calls", [])]
+        fails = isinstance(out, chain.Reverted)
+        assert fails and not out.data or not fails and bytes.fromhex(out[2:]) == size, f"with {gas} gas: {out}"
+        assert not any(inner) or fails, f"with {gas} gas the library fails and the method does not"
+        seen.add(("fails" if fails else "answers", len(inner), any(inner)))
+    assert {("fails", 1, True), ("answers", 1, False)} <= seen, seen
+    assert not isinstance(node.rpc("eth_call", {**row, "gas": hex(top)}, "latest"), chain.Reverted)
+    print("  a library that runs out of gas takes the whole call with it")
+    # A constructor keeps the mathematics that it needs. No library has to be there yet.
+    root = build("tests/core/small/SharedRoot.hence")
+    apart_ = placement.compile(stock.lower(root[0])[0], 0x123456, options)[0]
+    a, _ = w.pair.deploy(PEOPLE[0], apart_, (bad["is missing"],))
+    assert int(node.rpc("eth_getStorageAt", chain.address(a), "0x1", "latest"), 16) == 10**6
+    ok, reply, _ = w.pair.call(PEOPLE[0], a, chain.calldata("of(uint256)", 4))
+    assert not ok and not reply
+    print("  a constructor computes with its own copy")
     w.report("Pot", ["Pot."+n for n in ("add", "remove", "sizeOf")])
 
 

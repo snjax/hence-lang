@@ -5,8 +5,8 @@
 
 A reader takes two things from a report without looking at the theorem: that the example calls succeed,
 and that the gas bound of a method is enough. So a client has to agree. The creation gets its bound and
-the cost of the transaction. A call also gets what the called contracts used, since the bound does not
-cover them. Those run the same code as in the search of Lean (Hence/Core/Exec/Tries.lean), written here
+the cost of the transaction. A call also gets what the called contracts and the constructors of created
+ones used, since the bound does not cover them. Those run the same code as in the search of Lean (Hence/Core/Exec/Tries.lean), written here
 once more. A contract with a second version is created as the first one, called and upgraded, also with
 the promised gas. Without arguments: contracts with calls back, loans, tables, times, children, strings
 and an upgrade, and three whose callee has to answer with the caller or with the contract itself.
@@ -26,7 +26,8 @@ from core_small import MARKS, build
 
 SOURCES = [ROOT / f"{x}.hence" for x in (
     "tests/core/small/NestedOffer", "tests/core/small/Season", "tests/core/small/Shapes", "tests/core/small/Pause",
-    "tests/core/small/DeskVisits", "tests/core/small/NotSelf", "tests/core/small/Asker", "tests/core/small/Opening", "examples/core/CurveLP", "examples/core/Lender", "tests/core/small/Titles", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
+    "tests/core/small/DeskVisits", "tests/core/small/NotSelf", "tests/core/small/Asker", "tests/core/small/Maker", "tests/core/small/Opening", "tests/core/small/Fund",
+    "tests/core/small/PurseV2", "tests/core/small/PurseV3", "examples/core/upgrade/SavingsV2", "examples/core/CurveLP", "examples/core/Lender", "tests/core/small/Titles", "examples/auto/Limits", "examples/auto/Rewards", "examples/fixed/Token")]
 # Where Lean puts the contract. Here the sender and its nonce decide about that.
 PLACE = 0xc0de00000000000000000001
 MOST = 2**24
@@ -77,16 +78,16 @@ class Chain:
 
     def send(self, sender, to, data, value, time, gas):
         """The receipt of a transaction, or None if it fails."""
-        self.node.many([("anvil_impersonateAccount", chain.address(sender)), ("anvil_setBalance", chain.address(sender), hex(10**40))])
+        self.node.many([("anvil_impersonateAccount", chain.address(sender)), ("anvil_setBalance", chain.address(sender), hex(10**27))])
         self.node.rpc("evm_setNextBlockTimestamp", hex(time))
         tx = {"from": chain.address(sender), "data": "0x" + data.hex(), "value": hex(value), "gas": hex(gas), "gasPrice": "0x0"}
         receipt = self.node.receipt(self.node.rpc("eth_sendTransaction", tx | ({} if to is None else {"to": chain.address(to)})))
         return receipt if int(receipt["status"], 16) else None
 
     def foreign(self, receipt):
-        """The gas of the contracts that ours called, what they called included."""
+        """The gas of the contracts that ours called or created, what they called included."""
         top = self.node.rpc("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
-        return sum(int(x["gasUsed"], 16) for x in top.get("calls", ()) if x["type"] != "CREATE")
+        return sum(int(x["gasUsed"], 16) for x in top.get("calls", ()))
 
 
 def declared(package):
@@ -96,8 +97,9 @@ def declared(package):
     first = next((f["inputs"] for f in abi if f["type"] == "constructor"), [])
     # The method that replaces the code is not in the ABI of every version.
     unknown = [{"type": "address"}]
+    plain = {"receive()": dict(selector="0x", gas=hints["receive"]["gas"]["max"], inputs=[])} if "receive" in hints else {}
     return {m["signature"]: dict(selector=m["selector"], gas=m["gas"]["max"], inputs=entries.get(m["name"], unknown))
-            for m in hints["methods"]} | {"constructor": dict(selector="0x", inputs=first)}
+            for m in hints["methods"]} | plain | {"constructor": dict(selector="0x", inputs=first)}
 
 
 def replay(node, report, creation, second=None):
@@ -108,8 +110,7 @@ def replay(node, report, creation, second=None):
     upgrade = report["upgrade"]
 
     def inputs(x, name, me, methods):
-        selector = bytes.fromhex(methods[name]["selector"][2:]) if name != "receive()" else b""
-        return selector + encoded(methods[name]["inputs"] if name != "receive()" else [], [me if n == PLACE else n for n in x["arguments"]])
+        return bytes.fromhex(methods[name]["selector"][2:]) + encoded(methods[name]["inputs"], [me if n == PLACE else n for n in x["arguments"]])
 
     def install(places, code):
         if places:
@@ -176,7 +177,7 @@ def main():
             image = lambda path, name: bytes.fromhex((linked[path] / f"{name}.hex").read_text().strip().removeprefix("0x"))
             for m in report["methods"]:
                 # The report states the bounds. The hints only propose them.
-                if m["signature"] != "receive()" and declared(linked[source])[m["signature"]]["gas"] != m["gas"]:
+                if declared(linked[source])[m["signature"]]["gas"] != m["gas"]:
                     raise SystemExit(f"{source.stem}: the report has another bound for {m['signature']} than the hints")
             old = next((path for path in linked if report["upgrade"] and path.stem == report["upgrade"]["from"]), source)
             creation = image(old, "creation"), declared(linked[old])
@@ -184,8 +185,6 @@ def main():
             for m in report["methods"] if second else ():
                 if m["signature"] in second[1]:
                     second[1][m["signature"]]["gas"] = m["gasAfterUpgrade"]
-            for methods in (creation[1], *(second or ())[1:]):
-                methods["receive()"] = next((m for m in report["methods"] if m["signature"] == "receive()"), None)
         with chain.anvil() as node:
             ran, wrong = replay(node, report, creation, second)
         total, bad = total + ran, bad + len(wrong)
