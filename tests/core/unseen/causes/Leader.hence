@@ -1,0 +1,12 @@
+// The last bidder, whose address is in the storage, gets a refund, and the caller takes the place.
+contract Leader {
+  entity Bidder(owner: address) { refund: uint256 }
+  state leader: address
+  state best: UInt
+  external bid(n: UInt) {
+    require n > best
+    Bidder(leader).refund += best
+    leader = caller
+    best = n
+  }
+}

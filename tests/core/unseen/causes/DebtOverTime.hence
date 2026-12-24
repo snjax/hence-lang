@@ -1,0 +1,9 @@
+// A debt in units of an index that grows with time, rounded up. Each of the two formulas alone verifies.
+contract DebtOverTime {
+  state index, rate, updated: UInt
+  invariant index <= 2^128 && rate <= 10^18
+  external view debtOf(share: UInt) {
+    let debt = min ? { debt * 10^18 >= share * (index + index * rate * (now - updated) / (10^18 * 365 * 86400)) }
+    return debt
+  }
+}
