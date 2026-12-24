@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The `hence` command, called from a folder of the user, and its choice of the engine."""
+"""The `hence` command, called from a folder of the user."""
 import json
 import os
 from pathlib import Path
@@ -50,10 +50,9 @@ class Command(unittest.TestCase):
         self.assertIn("Verified  out/Count\n", text)
         self.assertRegex(text, r"add\(uint256\)  at most [\d,]+ gas\n")
         # The program and the command are the same check.
-        report = json.loads(self.hence("verify", "--engine=core", NAME, "out/Count", "--json"))
+        report = json.loads(self.hence("verify", NAME, "out/Count", "--json"))
         run = subprocess.run([sys.executable, "-B", ROOT / "scripts/core.py", "verify", NAME, "out/Count"], cwd=self.folder, text=True, capture_output=True)
         self.assertEqual(report, json.loads(run.stdout))
-        self.assertIn("looks like a package of Core", self.hence("verify", NAME, "out/Count", "--engine", "alpha", code=1))
         (self.folder / NAME).write_text(COUNT.replace("100", "101"))
         text = self.hence("verify", NAME, "out/Count", code=3)
         self.assertEqual(text, "Rejected  source\n    the package was built from a different source\n")
@@ -65,33 +64,37 @@ class Command(unittest.TestCase):
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 99 }}\n')
         self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", code=3))
 
-    def test_what_belongs_to_the_alpha(self):
-        """Core refuses it, and the message names the option. No other engine tries it."""
-        claim, folder = ROOT / "examples/auto/Claim.hence", ROOT / "tests/alpha.2/artifacts/Claim"
-        note = "needs --engine alpha"
+    def test_what_it_cannot_read(self):
+        """A message for the user and an exit code, but no package."""
+        (self.folder / "Broken.hence").write_text(COUNT.replace("state count: UInt", "state count UInt"))
+        (self.folder / "empty").mkdir()
         for args, reason, code in (
-                (("explain", ROOT / "examples/checked/Square.hence"), "line 2: expected (", 3),
-                (("build", ROOT / "examples/fixed/Count.lean", "out"), "Rejected  source", 3),
-                (("build", ROOT / "examples/historical", "out"), "is a folder", 2),
-                (("build", claim, "out", "--qualify"), "unrecognized arguments: --qualify", 2),
-                (("prove", claim, "--constant", "x"), "unrecognized arguments: --constant x", 2),
-                (("prove", claim), "expected a property", 3),
-                (("verify", claim, folder), "the package lacks hints.json", 3)):
-            with self.subTest(args[0], reason=reason):
-                text = self.hence(*args, code=code)
-                self.assertIn(reason, text)
-                self.assertEqual(text.count(note), 1)
-                self.assertNotIn(note, self.hence(*args, "--engine", "core", code=code))
+                (("explain", "Broken.hence"), "line 2: expected", 3),
+                (("build", "Broken.hence", "out"), "Rejected  source", 3),
+                (("build", "empty", "out"), "is a folder", 2),
+                (("build", "missing.hence", "out"), "missing.hence", 1),
+                (("build", NAME, "out", "--fast"), "unrecognized arguments: --fast", 2),
+                (("prove", NAME), "expected a property", 3),
+                (("verify", NAME, "empty"), "the package lacks", 3),
+                (("compile", NAME), "there is no command compile", 2),
+                ((), "hence build SOURCE PACKAGE", 2)):
+            with self.subTest(args, reason=reason):
+                self.assertIn(reason, self.hence(*args, code=code))
         self.assertFalse((self.folder / "out").exists())
-        self.assertIn("Profile  checked", self.hence("explain", ROOT / "examples/checked/Square.hence", "--engine", "alpha"))
-        self.assertIn("three-pool-linked", self.hence("--help", "--engine", "alpha"))
-        self.assertNotIn("three-pool-linked", self.hence("--help"))
 
-    def test_options_belong_to_the_engine(self):
-        self.assertIn("unrecognized arguments: --trust native", self.hence("build", NAME, "out", "--trust", "native", code=2))
-        self.assertIn("belongs to explain, build, verify or prove", self.hence("upgrade", "--engine", "core", code=1))
+    def test_help(self):
+        text = self.hence("--help")
+        for name in "examples", "explain", "build", "verify", "prove":
+            self.assertIn(f"  hence {name} ", text)
         self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
-        self.assertIn("unrecognized arguments: --clock 64", self.hence("build", NAME, "out", "--clock", "64", "--engine", "alpha", code=2))
+
+    def test_the_examples(self):
+        self.assertIn("File exists", self.hence("examples", code=1))
+        self.assertEqual((self.folder / NAME).read_text(), COUNT)
+        self.folder = self.folder / "new"
+        self.folder.mkdir()
+        self.assertEqual(self.hence("examples"), "Created examples/\n")
+        self.assertEqual((self.folder / NAME).read_bytes(), (ROOT / NAME).read_bytes())
 
 
 class Text(unittest.TestCase):

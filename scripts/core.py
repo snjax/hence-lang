@@ -880,15 +880,8 @@ def refusal(exc):
             "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]}
 
 
-def foreign(exc):
-    """The source is not in the language of Core, or the package has none of its hints."""
-    row = exc.open[0]
-    return exc.reason == "source" and row.get("line") is not None or row["goal"].startswith("the package lacks") and "hints.json" in row["goal"]
-
-
-def main(argv=None, command=None, note=None):
-    """`command` is the name of the installed command that runs this program for a user. `note` is for a user
-    whose source, options or package belong to another engine."""
+def main(argv=None, command=None):
+    """`command` is the name of the installed command that runs this program for a user."""
     name = command or "core"
     parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else ABOUT,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -941,8 +934,6 @@ def main(argv=None, command=None, note=None):
         return 4
     except Rejected as exc:
         print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc)))
-        if note and foreign(exc):
-            print(note, file=sys.stderr)
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)

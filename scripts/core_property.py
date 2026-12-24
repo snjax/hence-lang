@@ -164,7 +164,7 @@ def show(report):
                "which its kernel does not check. --json names them")
 
 
-def main(argv=None, command=None, note=None):
+def main(argv=None, command=None):
     """`command` is the name of the installed command that runs this program for a user."""
     name = command or "core_property"
     parser = argparse.ArgumentParser(prog=command and f"{command} prove", description=__doc__ if command is None else ABOUT,
@@ -186,8 +186,6 @@ def main(argv=None, command=None, note=None):
         reports = prove(args.source, args.package, args.block_gas_limit, args.clock)
     except core.Rejected as exc:
         print("\n".join(x for x in dict.fromkeys([str(exc)] + [o.get("goal") for o in exc.open]) if x), file=sys.stderr)
-        if note and core.foreign(exc):
-            print(note, file=sys.stderr)
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)
