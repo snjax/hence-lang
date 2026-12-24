@@ -3,7 +3,7 @@
 Install the prebuilt archive on Linux x86-64 with glibc 2.27 or later. You need Node.js 18+, npm, tar, gzip and [Elan](https://lean-lang.org/install/) with `lake` on your PATH. Check the download against a trusted SHA-256 digest before installing.
 
 ```sh
-npm install --global ./hence-lang-cli-0.1.0-alpha.3.tgz
+npm install --global ./hence-lang-cli-0.1.0-beta.1.tgz
 hence --version
 hence --help
 ```
