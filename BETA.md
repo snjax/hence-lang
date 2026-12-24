@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** All eleven Core milestones pass, together with all their negative controls. Among them are two whole protocols, [Uniswap V1](examples/core/uniswap/Exchange.hence) with its factory and [3pool](examples/core/ThreePool.hence) with its LP token. The [independent pair](#unseen-projects) has not taken place yet. What ran is a trial after repairs.
+**Status.** All eleven Core milestones pass, together with all their negative controls. Among them are two whole protocols, [Uniswap V1](examples/core/uniswap/Exchange.hence) with its factory and [3pool](examples/core/ThreePool.hence) with its LP token. **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT:** its theorem holds only if all three coins were created with the package of our [Token](examples/fixed/Token.hence). The [independent pair](#unseen-projects) has not taken place yet. What ran is a trial after repairs.
 
 ## Acceptance test
 

@@ -71,7 +71,7 @@ The [trust page](docs/trust.md) has the exact list, and what the theorem does no
 
 | Folder | Content |
 | --- | --- |
-| [examples](examples/core/README.md) | Contracts from an allowance table to an exchange of 3pool and the market of Uniswap V1, and [with which tokens](examples/core/README.md#other-contracts-that-they-call) their theorems hold |
+| [examples](examples/core/README.md) | Contracts from an allowance table to two whole protocols: the market of Uniswap V1, for any token, and Curve's 3pool, proved with the token of this repository as its three coins and not with DAI, USDC and USDT. A [table](examples/core/README.md#other-contracts-that-they-call) says which contracts each example can call |
 | [Hence/Core](design/Core.md) | The language, the checker and its proofs in Lean |
 | [backend/core](design/CoreHints.md) | The compiler. Nothing depends on its correctness except whether a build succeeds |
 | [scripts](docs/cli.md), [untrusted](untrusted/README.md) | The commands, and the programs that test the engine |

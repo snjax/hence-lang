@@ -45,6 +45,7 @@ The lowest number of each row is in bold. For every number of a compiler we take
 | | |
 | --- | --- |
 | Contracts | [Token](../examples/fixed/Token.hence), [Allocation](../examples/auto/Allocation.hence), the [market](../examples/core/uniswap/Exchange.hence) and the [factory](../examples/core/uniswap/Factory.hence) of Uniswap V1 and [3pool](../examples/core/ThreePool.hence), each verified before it is measured |
+| Tokens that they trade | The market and 3pool move a simple token compiled by solc, the same for Hence and for the references. Its gas is in the numbers of all of them. The theorem about 3pool holds only with [our own Token](../examples/core/README.md#other-contracts-that-they-call), so here it is measured and not proved with these coins |
 | References | The same behavior in [Solidity and Lithe](../bench/core), with several storage layouts for the token and Allocation. solc and Solar compile each with 8 settings. The factory has none |
 | Unequal references | The market in Solidity and Lithe refuses amounts from 2^122 on, and 3pool the times from 2^56 on. An equal contract would cost more, so Hence would lose less against it. We did not measure how much |
 | Machine | A pinned Anvil with the rules of Cancun. Gas is that of the receipts, with the 21,000 of each transaction |
