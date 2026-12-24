@@ -381,8 +381,8 @@ def consent(driver, *args):
 
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
-    can use other answers of the solver."""
-    free = {"tactics": None, "solvers": None}
+    can use other answers of the solver, and native checks get other numbers in their names."""
+    free = {"tactics": None, "solvers": None, "native": None}
     return said | free == report | free
 
 
