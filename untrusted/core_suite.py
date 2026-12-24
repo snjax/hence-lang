@@ -127,6 +127,9 @@ parentheses than they were written with, as they are read. It is a help for the 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
 
+There "line" is the line in the source itself, or in the imported file that "file" names. "hint" can say in words what is
+missing. A build that is stopped has the exit code 130 and says on the error output which methods it was busy with.
+
 The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
 KINDS and REASONS below list the values of K and R. "method" is null when the
 failing path ends before it selects a method. Any fault of a contract passed

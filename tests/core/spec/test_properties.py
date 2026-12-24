@@ -160,8 +160,8 @@ NAMES = [("nondecreasing(issued)", "nondecreasing(issued)"), ("nondecreasing(ass
 REJECTED = [
     ("property P of Nobody { issued > 0 }", "unknown contract Nobody"),
     ("property P of ShareLedger { }", "P is empty"),
-    ("property P of ShareLedger { caller != zero }", "an invariant cannot depend on the caller or the time"),
-    ("property P of ShareLedger { now > 0 }", "an invariant cannot depend on the caller or the time"),
+    ("property P of ShareLedger { caller != zero }", "and caller is not one of them"),
+    ("property P of ShareLedger { now > 0 }", "and now is not one of them"),
     ("property P of ShareLedger { shares > 0 }", "unknown name shares"),
     ("property P of ShareLedger { nondecreasing(assets / issued) except (burn) }", "ShareLedger has no method burn"),
     ("property P of ShareLedger { nondecreasing(assets / issued) except (totalAssets) }", "is a view and changes nothing"),
