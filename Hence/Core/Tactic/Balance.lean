@@ -63,5 +63,30 @@ def same? (p q : Expr) : M (Option Expr) := do
     | _, _, _, _ => return none
   return (← equal x y).map fun h => mkAppN (mkConst rule) #[a,b,c,d,h]
 
+theorem and_right {p q r : Prop} (h : p ↔ q) (k : r) : p ↔ r ∧ q := ⟨fun x => ⟨k,h.mp x⟩,fun x => h.mpr x.2⟩
+theorem and_left {p q r : Prop} (h : p ↔ q) (k : r) : p ↔ q ∧ r := ⟨fun x => ⟨h.mp x,k⟩,fun x => h.mpr x.1⟩
+
+/-- The same where `q` is one part of a conjunction. The other parts have to hold anyway, and they are the goals
+that are left: a condition for the greatest number also says that its differences are none below zero. -/
+partial def alike? (p q : Expr) : M (Option (Expr × Array Expr)) := do
+  if let some h ← same? p q then return some (h,#[])
+  let .app (.app (.const ``And _) a) b := q | return none
+  for (part,rest,rule) in [(b,a,``and_right),(a,b,``and_left)] do
+    let some (h,open_) ← alike? p part | continue
+    let k ← mkFreshExprSyntheticOpaqueMVar rest
+    return some (mkAppN (mkConst rule) #[p,part,rest,h,k],open_.push k)
+  return none
+
+theorem through {p p' q q' : Prop} (e : p = p') (f : q = q') (h : p' ↔ q') : p ↔ q := e ▸ f ▸ h
+
+/-- `p ↔ q` as they are, or with the products inside of their terms in one order: a quotient of `3*x/8*y` and one of
+`y*(x*3/8)` are the same number, and only then one unknown. -/
+def matching? (p q : Expr) : M (Option (Expr × Array Expr)) := do
+  if let some r ← alike? p q then return some r
+  let (e,f) := (← canonical p,← canonical q)
+  if e.expr == p && f.expr == q then return none
+  let some (h,open_) ← alike? e.expr f.expr | return none
+  return some (mkAppN (mkConst ``through) #[p,e.expr,q,f.expr,← e.getProof,← f.getProof,h],open_)
+
 end Balance
 end Hence.Core.Tactic

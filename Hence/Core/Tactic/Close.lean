@@ -442,11 +442,12 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       | some p, some n => mkNatSub p n
       | some p, none => p
       | none, _ => L 0
-    -- with what is known already the value may lead back to the unknown
-    if (← circular v value) then continue
+    -- With what is known already the value may lead back to the unknown. The value of an equation before this one
+    -- is a fact of the new goal only.
+    if ← g.withContext (circular v value) then continue
     let atoms := linearAtoms p
     let near := (facts.zip props).filter fun (_,q) => (linearAtoms q).any atoms.contains
-    if let some h ← omega? (near.toList.map (·.1)) (mkNatEq v value) then
+    if let some h ← g.withContext <| omega? (near.toList.map (·.1)) (mkNatEq v value) then
       let some g' ← learn g (mkNatEq v value) h | return none
       g := g'
   return some g
@@ -627,7 +628,9 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     set s
     solve b splits
   | .app (.app (.const ``Iff _) p) q =>
-    if let some h ← Balance.same? p q then g.assign h; return none
+    if let some (h,open_) ← Balance.matching? p q then
+      let s ← get
+      if ← quickly (open_.allM fun k => do set s; return (← solve k.mvarId! splits).isNone) then g.assign h; return none
     if ← falsified t then return some ⟨g,falsifiedReason⟩
     if ← quickly (contradictionOf g 0) then return none
     let [a,b] ← g.apply (mkConst ``Iff.intro) | return some ⟨g,"iff"⟩

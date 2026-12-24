@@ -578,6 +578,27 @@ example (readOnly : Bool) (free : readOnly = false) (x y : Nat) (h : x < y) : Tr
 example (f : Nat → Bool) (x y : Nat) (free : f x = false) (h : x < y) : True := by has_models; trivial
 
 open Lean Elab Tactic in
+/-- Whether the search finds values that satisfy the facts and not this claim. -/
+elab "refuted " claim:term : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+  let claim ← instantiateMVars (← elabTerm claim (some (.sort 0)))
+  let run : M Bool := do
+    sampled facts (← Refute.setup facts (mkConst ``False))
+    falsified claim
+  unless ← run.run' {} do throwError "no values against it"
+
+-- A product in two words, and a test says that the upper one is zero. The lower one still follows from the product,
+-- and the values can grow. Otherwise the search for a proof has to find out that the claim is false.
+example (x y low high : Nat) (_ : high = 0)
+    (_ : low < 115792089237316195423570985008687907853269984665640564039457584007913129639936)
+    (_ : low + high * 115792089237316195423570985008687907853269984665640564039457584007913129639936 = x * y)
+    (_ : 1000 < x) (_ : x ≤ y) (_ : y ≤ 1000000000000000000000000000000) : True := by
+  refuted x * y < 10000000000000000000000000000000000000000
+  trivial
+
+
+open Lean Elab Tactic in
 /-- How many values of an earlier goal satisfy the facts of this one. The first goal finds its own. -/
 elab "recalled" n:num : tactic => withMainContext do
   let setup : TacticM Refute.Problem := do
@@ -1031,6 +1052,12 @@ example (n d : Nat) (hd : 0 < d) (low : 1 + n/d ≤ modulus*modulus-1)
 #guard_msgs (error, substring := true) in
 example (n d : Nat) (hd : 0 < d) (low : n/d < modulus*modulus*2) : n/(modulus*d) % modulus = n/d/modulus := by core_arith
 
+-- Two equations give a number each, and the second is read with the first one known. No values are at hand for these
+-- facts, so what the wrap needs is asked of the facts.
+example (a b c x y z u w p q : Nat) (_ : p*p = 2*(q*q)+1) (_ : 10^6 < p) (_ : a + c = b + 7)
+    (_ : x + z*w % modulus = y + 5) (_ : b * u ≤ 100) (_ : y * u ≤ 200) : b * u + y * u ≤ 300 := by
+  condensed; core_arith
+
 /-! ### A proof about a sum mentions the terms of that sum only -/
 
 open Lean Meta Elab Command in
@@ -1070,5 +1097,56 @@ example (r0 r1 r2 a0 a1 a2 u w x q t e f a b : Nat) (_ : t < 2^64) (_ : a ≤ 99
       (_ : ¬v2 = 0) : Math.IsMax (fun n => n^4 + 3*v*n*(27*(v0*(v1*1000000000000)*(v2*1000000000000))) ≤
       (3*v*(v0+v1*1000000000000+v2*1000000000000)+n)*(27*(v0*(v1*1000000000000)*(v2*1000000000000)))) w := by
       core_arith
+
+-- The same after fees. The facts and the goal write the fee with its factors in another order, inside of a quotient,
+-- and the goal says as well that no difference is below zero.
+set_option maxHeartbeats 20000 in
+example (r0 r1 r2 a0 a1 a2 u w x q t e f a b : Nat) (_ : t < 2^64) (_ : a ≤ 999999) (_ : b ≤ 999999) (_ : ¬a = 0) (_ :
+    ¬b = 0) (_ : e ≤ t ∨ a < b ∨ f ≤ t) (_ : e ≤ t ∨ a < b ∨ f ≤ e) (_ : w ≤ 5192296858534827628530496329220096) (_ :
+    u ≤ 5192296858534827628530496329220096) (_ : x ≤ 5192296858534827628530496329220096)
+  (_ : r0 ≤ 10^30) (_ : r1*1000000000000 ≤ 10^30) (_ : r2*1000000000000 ≤ 10^30) (_ : q ≤ 5000000000) (_ : ¬r0 = a0)
+      (_ : a0 ≤ r0) (_ : ¬r1 = a1) (_ : a1 ≤ r1) (_ : ¬r2 = a2) (_ : a2 ≤ r2)
+  (_ : ((3*q/8*(if w*r0/(1+u) < (r0-a0) then (r0-a0) - w*r0/(1+u) else w*r0/(1+u) - (r0-a0)))/10000000000) <
+      (r0-a0))
+  (_ : ((3*q/8*(if w*r1/(1+u) < (r1-a1) then (r1-a1) - w*r1/(1+u) else w*r1/(1+u) - (r1-a1)))/10000000000) <
+      (r1-a1))
+  (_ : ((3*q/8*(if w*r2/(1+u) < (r2-a2) then (r2-a2) - w*r2/(1+u) else w*r2/(1+u) - (r2-a2)))/10000000000) <
+      (r2-a2))
+  (_ : x*(x*(x*x) + 27000000000000000000000000*(((r2-a2) - ((3*q/8*(if w*r2/(1+u) < (r2-a2) then (r2-a2) -
+      w*r2/(1+u) else w*r2/(1+u) - (r2-a2)))/10000000000))*(((r0-a0) - ((3*q/8*(if w*r0/(1+u) < (r0-a0) then (r0-a0)
+      - w*r0/(1+u) else w*r0/(1+u) - (r0-a0)))/10000000000))*(((r1-a1) - ((3*q/8*(if w*r1/(1+u) < (r1-a1) then
+      (r1-a1) - w*r1/(1+u) else w*r1/(1+u) - (r1-a1)))/10000000000))*((if t < e then if a < b then a +
+      (t-f)*(b-a)/(e-f) else a - (a-b)*(t-f)/(e-f) else b)*3-1))))) ≤ 81000000000000000000000000*((if t < e then if
+      a < b then a + (t-f)*(b-a)/(e-f) else a - (a-b)*(t-f)/(e-f) else b)*(((r2-a2) - ((3*q/8*(if w*r2/(1+u) <
+      (r2-a2) then (r2-a2) - w*r2/(1+u) else w*r2/(1+u) - (r2-a2)))/10000000000))*(((r0-a0) - ((3*q/8*(if w*r0/(1+u)
+      < (r0-a0) then (r0-a0) - w*r0/(1+u) else w*r0/(1+u) - (r0-a0)))/10000000000))*((r1-a1) - ((3*q/8*(if
+      w*r1/(1+u) < (r1-a1) then (r1-a1) - w*r1/(1+u) else w*r1/(1+u) -
+      (r1-a1)))/10000000000)))))*(1000000000000*((r2-a2) - ((3*q/8*(if w*r2/(1+u) < (r2-a2) then (r2-a2) -
+      w*r2/(1+u) else w*r2/(1+u) - (r2-a2)))/10000000000))+(((r0-a0) - ((3*q/8*(if w*r0/(1+u) < (r0-a0) then (r0-a0)
+      - w*r0/(1+u) else w*r0/(1+u) - (r0-a0)))/10000000000))+1000000000000*((r1-a1) - ((3*q/8*(if w*r1/(1+u) <
+      (r1-a1) then (r1-a1) - w*r1/(1+u) else w*r1/(1+u) - (r1-a1)))/10000000000)))))
+  (_ : Math.Top (Math.Convex.mk [0,27000000000000000000000000*(((r2-a2) - ((3*q/8*(if w*r2/(1+u) < (r2-a2) then
+      (r2-a2) - w*r2/(1+u) else w*r2/(1+u) - (r2-a2)))/10000000000))*(((r0-a0) - ((3*q/8*(if w*r0/(1+u) < (r0-a0)
+      then (r0-a0) - w*r0/(1+u) else w*r0/(1+u) - (r0-a0)))/10000000000))*(((r1-a1) - ((3*q/8*(if w*r1/(1+u) <
+      (r1-a1) then (r1-a1) - w*r1/(1+u) else w*r1/(1+u) - (r1-a1)))/10000000000))*((if t < e then if a < b then a +
+      (t-f)*(b-a)/(e-f) else a - (a-b)*(t-f)/(e-f) else b)*3-1)))),0,0,1] 0 (81000000000000000000000000*((if t < e
+      then if a < b then a + (t-f)*(b-a)/(e-f) else a - (a-b)*(t-f)/(e-f) else b)*(((r2-a2) - ((3*q/8*(if w*r2/(1+u)
+      < (r2-a2) then (r2-a2) - w*r2/(1+u) else w*r2/(1+u) - (r2-a2)))/10000000000))*(((r0-a0) - ((3*q/8*(if
+      w*r0/(1+u) < (r0-a0) then (r0-a0) - w*r0/(1+u) else w*r0/(1+u) - (r0-a0)))/10000000000))*((r1-a1) -
+      ((3*q/8*(if w*r1/(1+u) < (r1-a1) then (r1-a1) - w*r1/(1+u) else w*r1/(1+u) -
+      (r1-a1)))/10000000000)))))*(1000000000000*((r2-a2) - ((3*q/8*(if w*r2/(1+u) < (r2-a2) then (r2-a2) -
+      w*r2/(1+u) else w*r2/(1+u) - (r2-a2)))/10000000000))+(((r0-a0) - ((3*q/8*(if w*r0/(1+u) < (r0-a0) then (r0-a0)
+      - w*r0/(1+u) else w*r0/(1+u) - (r0-a0)))/10000000000))+1000000000000*((r1-a1) - ((3*q/8*(if w*r1/(1+u) <
+      (r1-a1) then (r1-a1) - w*r1/(1+u) else w*r1/(1+u) - (r1-a1)))/10000000000)))))).Below x)
+  (v : Nat) (_ : v = (if e ≤ t then b else if b ≤ a then a - (a-b)*(t-f)/(e-f) else a + (b-a)*(t-f)/(e-f))) (v0 :
+      Nat) (_ : v0 = (r0-a0)) (_ : ¬v0 = 0) (v1 : Nat) (_ : v1 = (r1-a1)) (_ : ¬v1 = 0) (v2 : Nat) (_ : v2 =
+      (r2-a2)) (_ : ¬v2 = 0)  (f0 : Nat) (_ : f0 = (if v0 ≤ r0*w/(u+1) then r0*w/(u+1) - v0 else v0 -
+      r0*w/(u+1))*(q*3/8)/10000000000) (_ : ¬v0 ≤ f0) (f1 : Nat) (_ : f1 = (if v1 ≤ r1*w/(u+1) then r1*w/(u+1) - v1
+      else v1 - r1*w/(u+1))*(q*3/8)/10000000000) (_ : ¬v1 ≤ f1) (f2 : Nat) (_ : f2 = (if v2 ≤ r2*w/(u+1) then
+      r2*w/(u+1) - v2 else v2 - r2*w/(u+1))*(q*3/8)/10000000000) (_ : ¬v2 ≤ f2)  :
+    Math.IsMax (fun n => ((f0 ≤ v0 ∧ f1 ≤ v1) ∧ f2 ≤ v2) ∧ n^4 +
+        3*v*n*(27*((v0-f0)*((v1-f1)*1000000000000)*((v2-f2)*1000000000000))) ≤
+        (3*v*(v0-f0+(v1-f1)*1000000000000+(v2-f2)*1000000000000)+n)*(27*((v0-f0)*((v1-f1)*1000000000000)*((v2-f2)*1000000000000))))
+        x := by core_arith
 
 end Hence.Core.Tactic.Tests

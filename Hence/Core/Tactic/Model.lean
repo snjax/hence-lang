@@ -520,11 +520,12 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
           -- a number in two words gives a value to both of them
           if let some (low,high) := twoWords? x then
             if let (some i,some j) := (← index low,← index high) then
-              if i != j && free sources i && free sources j then
+              if i != j then
                 let c ← term y [] 60
-                unless reaches sources c.uses i || reaches sources c.uses j do
-                  sources := sources.set! i (.value ⟨c.uses,fun ρ => c.run ρ % EVM.modulus⟩)
-                  sources := sources.set! j (.value ⟨c.uses,fun ρ => c.run ρ / EVM.modulus⟩)
+                -- one of them may have a value already, such as an upper word that is zero
+                for (i,part) in [(i,(· % EVM.modulus)),(j,(· / EVM.modulus))] do
+                  unless !free sources i || reaches sources c.uses i do
+                    sources := sources.set! i (.value ⟨c.uses,fun ρ => part (c.run ρ)⟩)
           if let some i ← index x then
             if free sources i then
               let c ← term y [] 60
