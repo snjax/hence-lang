@@ -606,6 +606,9 @@ def main():
         calls = Calls(package, creation, runtime, args.calls, args.seed, report,
                       [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers])
         print(json.dumps({"calls": len(calls.rows), "successful": calls.passed, "creations": calls.made}), flush=True)
+        # A record that changes later could hide a difference or invent one. The original shows both.
+        if calls.differ(runtime) or calls.born(creation):
+            raise SystemExit("the original does not repeat its own history, so the comparison is broken")
         offset = hints["creation"]["runtimeOffset"]
         code = creation[:offset] if args.creation else runtime
         places = (inside(runtime, hints) if args.loops else around(runtime, hints) if args.joins else
