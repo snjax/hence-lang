@@ -2237,8 +2237,39 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       | break
     let some (_,g') ← observing? (substCore g h (symm := symm) (clearH := true)) | break
     g := g'
+  -- a word that is a key of a table is written as the entry that it repeats, since the specification has it so
+  repeat
+    let some (h,symm) ← g.withContext <| keyed g | break
+    let some (_,g') ← observing? (substCore g h (symm := symm) (clearH := true)) | break
+    g := g'
   return g
 where
+  /-- An equation between an entry of a table and a word that is a key of another entry or of a write. -/
+  keyed (g : MVarId) : MetaM (Option (FVarId × Bool)) := do
+    let entry := fun (e : Expr) => do
+      unless e.getAppNumArgs == 2 && e.getAppFn.isFVar do return false
+      -- the tables after a call have the unfolded type
+      let .forallE _ name rest _ ← whnf (← inferType e.getAppFn) | return false
+      return name.isConstOf ``String && rest.isArrow && rest.bindingBody!.isConstOf ``Nat
+    let keys ← IO.mkRef (#[] : Array Expr)
+    let visit := fun (e : Expr) => e.forEach fun e => do
+      let list ← if e.hasLooseBVars then pure none
+        else if ← entry e then pure (some e.appArg!)
+        else if e.isAppOfArity ``Prod.mk 4 && e.appArg!.isAppOfArity ``Prod.mk 4 && ((e.getArg! 0).find? (·.isConstOf ``String)).isSome then
+          pure (some (e.appArg!.getArg! 2))
+        else pure none
+      if let some list := list then
+        for k in ((← listLit? list).getD []) do
+          if k.isFVar then keys.modify (·.push k)
+    visit (← instantiateMVars (← g.getType))
+    let facts ← factsOf
+    for (_,t) in facts do visit t
+    let keys ← keys.get
+    for (h,t) in facts do
+      let some (_,a,b) := t.eq? | continue
+      if keys.contains a && !a.occurs b then if ← entry b then return some (h,false)
+      if keys.contains b && !b.occurs a then if ← entry a then return some (h,true)
+    return none
   /-- A read of the storage of which no table is known. In a function that is proved for any arguments
   the tests and the statement both speak about it. -/
   stored (e : Expr) : Bool := e.isAppOfArity ``Exec.W.den 3 &&

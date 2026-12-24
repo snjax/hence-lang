@@ -1,0 +1,20 @@
+// VERIFIED
+// The key of a new record is read from the storage.
+contract Queue {
+  entity Item(id: UInt) {
+    size: uint256
+    next: UInt
+  }
+  state count, last: uint256
+
+  external push(n: UInt) {
+    Item(count).size = n
+    count += 1
+  }
+
+  // The key is an entry of the record that another stored number names.
+  external link() {
+    Item(Item(last).next).size += Item(last).size
+    last = Item(last).next
+  }
+}
