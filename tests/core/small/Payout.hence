@@ -1,6 +1,6 @@
-// OPEN
+// VERIFIED
 // A payment that is a share of the reserve, rounded up, so it never exceeds the reserve. With such
-// bounds the dividend has two words. The refusal when the payment does not fit stays open.
+// bounds the dividend has two words.
 contract Payout {
   state cash: UInt
   invariant cash <= 2^200

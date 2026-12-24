@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins] [--calls C]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--calls C]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -10,10 +10,11 @@ with the engine. A different answer, storage, event or call is a hole in the che
 and the exit code is 1. With --loops only instructions inside of loops change. With
 --joins only those just before and behind a place where paths go on as one. Then the
 hints lie too: the checker also gets each mutant without the law of the joins and
-without the joins, and none of these may hide what the change does.
+without the joins, and none of these may hide what the change does. With --creation the code changes that runs
+once and installs the contract. Then random creations are compared, also with malformed arguments.
 
 Half of the sequences start with the calls that the report names as an example of
-some method, and go on with calls like them. Each example has to succeed here too.
+some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
 Other contracts are played by partners that answer with one word, fail, say
 nothing or call back once. Contracts that SOURCE creates or calls as certified
 run their own code. Name the source of each with --callee. A rejected mutant that no call tells from the
@@ -265,6 +266,16 @@ def number(rng, bits):
     return rng.getrandbits(rng.randrange(1, bits + 1))
 
 
+def rich(rng, bits):
+    """Mostly large amounts, for what people own and allow in other contracts."""
+    return number(rng, bits) if rng.random() < 0.3 else min(10**rng.randrange(18, 30), 2**bits - 1)
+
+
+def poor(rng, bits):
+    """Often a number that also names a member of an enum."""
+    return number(rng, bits) if rng.random() < 0.5 else rng.randrange(3) % 2**bits
+
+
 def kinds(inputs):
     """The ABI types of all single values, with arrays written out."""
     each = [(m[1], int(m[2])) if (m := re.fullmatch(r"(.*)\[(\d+)\]", x["type"])) else (x["type"], 1) for x in inputs]
@@ -307,7 +318,7 @@ def encoded(inputs, values, rng=None):
     return head + behind
 
 
-def arguments(rng, inputs, people=PEOPLE, wild=False):
+def arguments(rng, inputs, people=PEOPLE, wild=False, number=number):
     def value(kind):
         if kind == "address":
             return rng.choice(people)
@@ -340,6 +351,7 @@ class Calls:
     def __init__(self, package, creation, code, count, seed, report, peers=()):
         first, methods = surface(package)
         rng, self.rows, self.passed = random.Random(seed), [], Counter({name: 0 for name, *_ in methods})
+        self.births = []
         names = {name for _, name, _ in disassemble(code)}
         people = [*PEOPLE, *PARTNERS] if names & {"call", "staticcall"} and not peers else PEOPLE
         born = [(folder, core.read_image(folder / "creation.hex"), *surface(folder)) for folder in peers]
@@ -349,7 +361,7 @@ class Calls:
 
         def draw():
             name, data, inputs = rng.choice(methods)
-            return name, data + arguments(rng, inputs, people, True)
+            return name, data + arguments(rng, inputs, people, True, poor if crew else number)
 
         selectors = {name: (data, inputs) for name, data, inputs in methods}
 
@@ -391,7 +403,7 @@ class Calls:
             storage = {}
             for place, (folder, init, inputs, _) in crew.items():
                 for _ in range(500):
-                    status, out, _, after = execute(init + arguments(rng, inputs, clients), storage, b"", PEOPLE[0], 0, 1_700_000_000, me=place)
+                    status, out, _, after = execute(init + arguments(rng, inputs, clients, number=rich), storage, b"", PEOPLE[0], 0, 1_700_000_000, me=place)
                     if status == "returned":
                         break
                 else:
@@ -403,7 +415,7 @@ class Calls:
             """The storage after somebody has called a certified callee, for example to approve a payment."""
             place = rng.choice(list(crew))
             _, data, inputs = rng.choice(crew[place][3])
-            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients), rng.choice(PEOPLE), 0, time, me=place)[3]
+            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients, number=rich), rng.choice(PEOPLE), 0, time, me=place)[3]
             return storage if after is None else after
 
         def install(x, args):
@@ -418,6 +430,26 @@ class Calls:
                 self.passed[name] += 1
                 storage = result[3]
             return storage
+        around, made = world(), Counter(returned=0)
+        example = report["example"]
+        while len(self.births) < count // 4:
+            data, sender, value = arguments(rng, first, people, True), rng.choice(PEOPLE), rng.choice([0, 0, 0, 1, 10**18])
+            if example and rng.random() < 0.5:
+                data, sender, value = encoded(first, example["arguments"], rng), example["sender"], example["value"]
+            change = rng.randrange(6)
+            if change == 0:
+                data = data[:rng.randrange(len(data) + 1)]
+            elif change == 1:
+                data += rng.randbytes(rng.choice([1, 32, 45]))
+            elif change == 2 and data:
+                # A word outside of its type.
+                at = 32 * rng.randrange(len(data) // 32) + rng.randrange(32) if len(data) >= 32 else 0
+                data = data[:at] + bytes([data[at] ^ 1 << rng.randrange(8)]) + data[at + 1:]
+            call = data, sender, value, rng.choice([1_800_000_000, 2**32, example["time"] if example else 1])
+            result = execute(creation + data, around, b"", *call[1:])
+            made[result[0]] += 1
+            self.births.append((around, call, result))
+        self.made = made
         if crew:
             # The examples of Lean play the callees as partners, which these are not.
             told = []
@@ -438,14 +470,14 @@ class Calls:
             # A copy, since the state is also the recorded outcome of the last call.
             storage = dict(follow(storage, steps[:-1]))
             storage[ETHER] += rng.choice([0, 10**6, 10**18])
-            for _ in range(25):
+            for _ in range(100 if crew else 25):
                 time += rng.choice([0, 0, 1, 100, 10**5])
                 for _ in range(rng.randrange(8) if crew else 0):
                     storage = visit(storage, time)
                 if steps and rng.random() < 0.4:
-                    name, data, caller, value, play = similar(*steps[-1])
+                    name, data, caller, value, play = similar(*rng.choice(list({step[0]: step for step in steps}.values())))
                 else:
-                    (name, data), caller, value = draw(), rng.choice(people), rng.choice([0, 0, 0, 0, 0, 0, 1, 10**18])
+                    (name, data), caller, value = draw(), rng.choice(PEOPLE if crew else people), rng.choice([0, 0, 0, 0, 0, 0, 1, 10**18])
                     play = Play(None, rng.choice([0, 1, 1, 1, number(rng, 256)]), draw()[1], rng.choice([None, 0, 1]))
                 if data and rng.random() < 0.03:
                     data = data[:rng.randrange(len(data) + 1)]
@@ -454,7 +486,7 @@ class Calls:
                 self.rows.append((name, storage, call, result))
                 if result[0] == "returned":
                     self.passed[name] += 1
-                    storage = result[3]
+                    storage, steps = result[3], [*steps, (name, *call)]
 
     def differ(self, other):
         """The first call that tells another image from the original, or None."""
@@ -463,6 +495,17 @@ class Calls:
             if found != result:
                 return dict(method=name, storage={str(k): v.hex() if isinstance(v, bytes) else hex(v) for k, v in storage.items()}, data=call[0].hex(), caller=call[1],
                             value=call[2], time=call[3], others=repr(call[4]), expected=[result[0], result[1].hex()], found=[found[0], found[1].hex()])
+        return None
+
+
+    def born(self, other):
+        """The same for the creation code: the first creation that differs."""
+        for around, (data, *call), result in self.births:
+            found = execute(other + data, around, b"", *call)
+            # The code is part of the outcome.
+            if found != result:
+                return dict(method="constructor", data=data.hex(), caller=call[0], value=call[1], time=call[2],
+                            expected=[result[0], result[1].hex()], found=[found[0], found[1].hex()])
         return None
 
 
@@ -544,6 +587,7 @@ def main():
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
+    where.add_argument("--creation", action="store_true", help="change the creation code instead of the runtime")
     args = ap.parse_args()
     # A rejection that a missing solver may have caused says nothing about the mutant.
     core.core_solvers.find()
@@ -559,31 +603,34 @@ def main():
         creation, runtime, hints = whole.creation, whole.runtime, whole.hints
         calls = Calls(package, creation, runtime, args.calls, args.seed, report,
                       [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers])
-        print(json.dumps({"calls": len(calls.rows), "successful": calls.passed}), flush=True)
+        print(json.dumps({"calls": len(calls.rows), "successful": calls.passed, "creations": calls.made}), flush=True)
+        offset = hints["creation"]["runtimeOffset"]
+        code = creation[:offset] if args.creation else runtime
         places = (inside(runtime, hints) if args.loops else around(runtime, hints) if args.joins else
-                  {pc for pc, *_ in disassemble(runtime)})
+                  {pc for pc, *_ in disassemble(code)})
         if not places:
             raise SystemExit(f"{args.source.name} has no such instructions")
-        offset = hints["creation"]["runtimeOffset"]
 
         def judge(change):
             pc, _, _, new = change
-            image = runtime[:pc] + new + runtime[pc + len(new):]
-            init = creation[:offset] + image + creation[offset + len(runtime):]
+            image, init = runtime, creation[:pc] + new + creation[pc + len(new):]
+            if not args.creation:
+                image = runtime[:pc] + new + runtime[pc + len(new):]
+                init = creation[:offset] + image + creation[offset + len(runtime):]
             answers = []
             for told in stories(hints, args.joins):
                 try:
                     core.check(replace(whole, creation=init, runtime=image, hints=told), others, core.BLOCK, True)
-                    return image, "proved", ""
+                    return init if args.creation else image, "proved", ""
                 except core.Rejected as exc:
                     answers.append(("rejected", f"{exc.reason}, {exc.open[0]['method']}, {exc.open[0].get('path')}"))
                 except RuntimeError as exc:
                     answers.append(("crashed", str(exc)[-200:].replace("\n", " ")))
-            return image, *min(answers)
-        chosen = changes(runtime, places, rng)[:args.count]
+            return init if args.creation else image, *min(answers)
+        chosen = changes(code, places, rng)[:args.count]
         with ThreadPoolExecutor(args.jobs) as pool:
             for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
-                found = calls.differ(image)
+                found = (calls.born if args.creation else calls.differ)(image)
                 result = verdict if verdict != "proved" else "equal" if found is None else "HOLE"
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"

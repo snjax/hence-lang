@@ -62,15 +62,15 @@ theorem Package.Explains.fixed [Hash] {asked : List Bytes} (h : P.spec.fixed T =
     else makes. -/
 theorem Package.Conforms.fixed [H : Hash] {init : Bytes} {need : Nat} {o : Order} {txs : List Transaction}
     (conforms : P.Conforms init need o txs) (h : P.spec.fixed T = true)
-    (ok : o.Lawful) (args : Spec.accepts P.spec.creation.inputs o.args = true)
+    (ok : o.Lawful)
     (timed : P.Ticks (blockTime o.world) ∧ P.Timed txs) {j : Execution.State}
     (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful o.me txs j) :
     ∃ asked r, ¬ Collides H P.layout.fieldBits asked ∧
-      (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.args).Permits
+      (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.data).Permits
         [] (.success r) ∧
       P.At asked (account o.me j) (.idle r.state) ∧
       P.Endures (fun s _ => Spec.Same T r.state s) asked o.me txs r.state := by
-  obtain ⟨asked,b,done,safe,how,_,history⟩ := conforms ok args timed.1
+  obtain ⟨asked,b,done,safe,how,_,history⟩ := conforms ok timed.1
   rw [made] at done
   cases done
   cases how with

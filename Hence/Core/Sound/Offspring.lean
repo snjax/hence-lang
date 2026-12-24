@@ -41,34 +41,34 @@ def Odd (v : Talk) : Prop := v.fresh.val = 0 ∨ precompile v.fresh = true
 
 end Talk
 
-/-- The only ways a CREATE with the initcode of a package can go, and what the
-    creator is told. -/
-inductive Package.Raised (C : Package) [Hash] (asked : List Bytes) (need : Nat) (args : List Nat)
+/-- The only ways a CREATE can go with the initcode of a package and the bytes `data` behind it,
+    and what the creator is told. -/
+inductive Package.Raised (C : Package) [Hash] (asked : List Bytes) (need : Nat) (data : Bytes)
     (value : Nat) (v : Talk) : Spec.Reply → Prop
-  | barred (h : v.Barred value) : Raised C asked need args value v .failed
-  | short (low : v.given < need) : Raised C asked need args value v .failed
+  | barred (h : v.Barred value) : Raised C asked need data value v .failed
+  | short (low : v.given < need) : Raised C asked need data value v .failed
   | failed (why : Spec.Failure)
-      (flow : (C.spec.create (v.birth value) args).Permits [] (.failure why)) :
-      Raised C asked need args value v .failed
-  | done (r : Spec.Outcome) (flow : (C.spec.create (v.birth value) args).Permits [] (.success r))
+      (flow : (Abi.create C.spec (v.birth value) data).Permits [] (.failure why)) :
+      Raised C asked need data value v .failed
+  | done (r : Spec.Outcome) (flow : (Abi.create C.spec (v.birth value) data).Permits [] (.success r))
       (ready : C.At asked (account v.fresh v.after) (.idle r.state))
       (logs : v.after.ledger.state.logs =
         v.parent.journal.ledger.state.logs ++ r.logs.map (Abi.log C.spec v.fresh.val)) :
-      Raised C asked need args value v (.returned [v.fresh.val])
+      Raised C asked need data value v (.returned [v.fresh.val])
 
 section
 variable {C : Package} {init : Bytes} {need : Nat} {me : Address} {p q : Process}
 
 /-- The creation transaction that does the same as a CREATE at the address. -/
-private def order (p : Process) (me : Address) (value gas : Nat) (c : Bytes) (args : List Nat) : Order :=
+private def order (p : Process) (me : Address) (value gas : Nat) (c extra : Bytes) : Order :=
   let j := LocalCreate.attempt p.journal p.env.owner me
   let a := j.ledger.state
   { world := {j with ledger := {j.ledger with state := {a with
       current := fun b => if b = me then fun _ => 0 else a.current b
       original := fun b => if b = me then fun _ => 0 else a.original b}}}
-    sender := p.env.owner, me, value, gas := gas + EVM.Deployment.base c, args }
+    sender := p.env.owner, me, value, gas := gas + EVM.Deployment.base c, data := extra }
 
-variable {value gas : Nat} {c : Bytes} {args : List Nat}
+variable {value gas : Nat} {c extra : Bytes}
 
 /-- The storage a constructor starts with. -/
 private abbrev virgin (p : Process) (me : Address) : EVM.Storage.State where
@@ -77,7 +77,7 @@ private abbrev virgin (p : Process) (me : Address) : EVM.Storage.State where
   refund := p.journal.ledger.state.refund
 
 private theorem order_parts :
-    let o := order p me value gas c args
+    let o := order p me value gas c extra
     Execution.image (start (o.entry c) (o.frame c)) = c ∧ (o.frame c).gas = gas ∧
     context (o.entry c) (o.frame c) = {caller := p.env.owner.val, self := me.val} ∧
     project (o.entry c) me = (virgin p me) := by
@@ -98,13 +98,13 @@ private theorem order_parts :
     rfl
 
 private theorem order_run [H : Hash] :
-    let o := order p me value gas c args
+    let o := order p me value gas c extra
     localRun (o.entry c) (o.frame c) =
       EVM.Storage.run c ⟨[],value⟩ {caller := p.env.owner.val, self := me.val} gas
         (virgin p me) := by
   intro o
   obtain ⟨code,spent,env,state⟩ := order_parts (p := p) (me := me) (value := value) (gas := gas)
-    (c := c) (args := args)
+    (c := c) (extra := extra)
   unfold localRun
   change EVM.Storage.run (Execution.image (start (o.entry c) (o.frame c))) _ _ _
     (project (o.entry c) me) = _
@@ -112,15 +112,15 @@ private theorem order_run [H : Hash] :
   rfl
 
 private theorem order_asks [H : Hash] {asked : List Bytes}
-    (runs : (localRun ((order p me value gas c args).entry c)
-      ((order p me value gas c args).frame c)).1 ≠ .unsupported)
+    (runs : (localRun ((order p me value gas c extra).entry c)
+      ((order p me value gas c extra).frame c)).1 ≠ .unsupported)
     (known : ∀ b ∈ (construct c ⟨[],value⟩ {caller := p.env.owner.val, self := me.val}
       (virgin p me) (gas+1) gas {}
       (virgin p me)).asked H, b ∈ asked) :
-    ∀ b ∈ (birthGame (order p me value gas c args) c).asked H, b ∈ asked := by
-  let o := order p me value gas c args
+    ∀ b ∈ (birthGame (order p me value gas c extra) c).asked H, b ∈ asked := by
+  let o := order p me value gas c extra
   obtain ⟨code,spent,env,state⟩ := order_parts (p := p) (me := me) (value := value) (gas := gas)
-    (c := c) (args := args)
+    (c := c) (extra := extra)
   intro b hb
   unfold birthGame at hb
   split at hb
@@ -135,7 +135,7 @@ private theorem order_asks [H : Hash] {asked : List Bytes}
   exact known b this
 
 private theorem order_ctx (apart : p.env.owner ≠ me) :
-    let o := order p me value gas c args
+    let o := order p me value gas c extra
     ctx (o.entry c) (o.frame c) = ⟨p.env.owner.val,me.val,value,p.journal.ledger.balance me + value,
       p.journal.ledger.state.timestamp.val⟩ := by
   intro o
@@ -156,7 +156,7 @@ private theorem order_lawful (apart : p.env.owner ≠ me) (code : p.journal.ledg
     (nonce : p.journal.ledger.nonce me = 0) (clean : p.journal.ledger.state.transient me = fun _ => 0)
     (native : precompile me = false) (funds : value ≤ p.journal.ledger.balance p.env.owner)
     (ether : supply p.journal.ledger.balance < modulus) (fit : gas + EVM.Deployment.base c < modulus) :
-    (order p me value gas c args).Lawful where
+    (order p me value gas c extra).Lawful where
   code := code
   nonce := by
     change (if me = p.env.owner then _ else _) = 0
@@ -196,15 +196,15 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
     {v : Talk} (apart : p.env.owner ≠ me) (at_ : v.fresh = me) (after : v.after = q.journal)
     (from_ : v.parent = p) (owner : paused.env.owner = p.env.owner)
     (given : v.given = gas) (known : out.1 ≠ .unsupported)
-    (ran : localRun ((order p me value gas c args).entry c) ((order p me value gas c args).frame c) = out)
+    (ran : localRun ((order p me value gas c extra).entry c) ((order p me value gas c extra).frame c) = out)
     (native : precompile me = false)
-    (begins : ∃ b, birth (order p me value gas c args) c = some b ∧
-      C.Begins init asked need (order p me value gas c args) b)
-    (same : C.initcode init (order p me value gas c args) = c) (paid : c.length ≤ 49152)
+    (begins : ∃ b, birth (order p me value gas c extra) c = some b ∧
+      C.Begins init asked need (order p me value gas c extra) b)
+    (same : C.initcode init (order p me value gas c extra) = c) (paid : c.length ≤ 49152)
     (h : LocalCreate.finish paused (LocalCreate.attempt p.journal p.env.owner me) me value out = .next q) :
-    C.Raised asked need args value v (match q.cpu.stack with | [] | 0 :: _ => .failed | a :: _ => .returned [a])
+    C.Raised asked need extra value v (match q.cpu.stack with | [] | 0 :: _ => .failed | a :: _ => .returned [a])
       ∨ me.val = 0 := by
-  let o := order p me value gas c args
+  let o := order p me value gas c extra
   have run_ : eval (o.entry c) (start (o.entry c) (o.frame c)) = observe (o.entry c) me out := by
     have := Execution.run_storage (j := o.entry c) (f := o.frame c) native (by rw [ran]; exact known)
     rw [Execution.run,ran] at this
@@ -260,7 +260,7 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
         cases begins with
         | done j r flow logs ready =>
           rw [same,about] at flow
-          change C.Raised asked need args value v (.returned [_])
+          change C.Raised asked need extra value v (.returned [_])
           rw [← zero,← at_]
           refine .done r flow ?_ ?_
           · rw [after,at_]
@@ -288,7 +288,7 @@ def Talk.site (v : Talk) : State :=
 /-- Both ways to create a contract leave the same world. -/
 private theorem install_deposited {code : Bytes} {post : EVM.Storage.State} :
     LocalCreate.install (LocalCreate.attempt p.journal p.env.owner me) p.env.owner me value code post =
-      deposited me code (patch ((order p me value gas c args).entry c) me post) := by
+      deposited me code (patch ((order p me value gas c extra).entry c) me post) := by
   unfold LocalCreate.install deposited patch Order.entry order Ledger.transfer
   dsimp only
   by_cases pays : value = 0 ∨ p.env.owner = me
@@ -306,12 +306,12 @@ private theorem install_deposited {code : Bytes} {post : EVM.Storage.State} :
 /-- If the CREATE makes a contract, then so does the transaction. -/
 private theorem finish_born [H : Hash] {paused : Process} {out : EVM.Storage.Outcome}
     (owner : paused.env.owner = p.env.owner) (known : out.1 ≠ .unsupported)
-    (ran : localRun ((order p me value gas c args).entry c) ((order p me value gas c args).frame c) = out)
+    (ran : localRun ((order p me value gas c extra).entry c) ((order p me value gas c extra).frame c) = out)
     (native : precompile me = false) (paid : c.length ≤ 49152)
     (h : LocalCreate.finish paused (LocalCreate.attempt p.journal p.env.owner me) me value out = .next q)
     (made : (match q.cpu.stack with | [] | 0 :: _ => Spec.Reply.failed | a :: _ => .returned [a]) ≠ .failed) :
-    birth (order p me value gas c args) c = some (.created q.journal) := by
-  let o := order p me value gas c args
+    birth (order p me value gas c extra) c = some (.created q.journal) := by
+  let o := order p me value gas c extra
   have run_ : eval (o.entry c) (start (o.entry c) (o.frame c)) = observe (o.entry c) me out := by
     have := Execution.run_storage (j := o.entry c) (f := o.frame c) native (by rw [ran]; exact known)
     rw [Execution.run,ran] at this
@@ -365,12 +365,11 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
     (alive : p.journal.ledger.code p.env.owner ≠ []) {v : Talk} (here : v = ⟨p,.created q⟩)
     (clean : Vacant (account v.fresh p.journal))
     (odd : ¬ v.Odd) (creates : Creates p) (go : LocalCreate.step p = .next q)
-    (sent : v.makes = some (value,init ++ Abi.encode C.spec.creation.inputs args))
-    (accepts : Spec.accepts C.spec.creation.inputs args = true) (tick : C.Ticks (blockTime p.journal))
-    (known : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) {name : String} :
-    let answer := v.reply (.create name C.spec.creation.inputs args value)
-    C.Raised asked need args value v answer ∧ (answer ≠ .failed → p.env.owner ≠ v.fresh) ∧
-      (answer ≠ .failed → p.env.readOnly = false ∧ ∃ o : Order, o.world = v.site ∧ o.me = v.fresh ∧ o.args = args ∧
+    (sent : v.makes = some (value,init ++ extra)) (tick : C.Ticks (blockTime p.journal))
+    (known : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) :
+    let answer := v.reply (.create "" [] [] 0)
+    C.Raised asked need extra value v answer ∧ (answer ≠ .failed → p.env.owner ≠ v.fresh) ∧
+      (answer ≠ .failed → p.env.readOnly = false ∧ ∃ o : Order, o.world = v.site ∧ o.me = v.fresh ∧ o.data = extra ∧
         o.Lawful ∧ (∀ b ∈ (birthGame o (C.initcode init o)).asked H, b ∈ asked) ∧
         birth o (C.initcode init o) = some (.created q.journal)) := by
   subst here
@@ -430,15 +429,15 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   have room : p.env.gas - LocalCreate.cost p.cpu.memory off size + LocalCreate.cost p.cpu.memory off size
       ≤ modulus := by have := fit.gas; omega
   have low := spare_gas (c := EVM.slice p.cpu.memory off size) (by omega) size_ room fee
-  have lawful : (order p me value' _ _ args).Lawful :=
+  have lawful : (order p me value' _ _ extra).Lawful :=
     order_lawful apart free'.2 free'.1 clean native (by omega) fit.ether low
   have same : C.initcode init (order p me value' (p.env.gas - LocalCreate.cost p.cpu.memory off size -
-      (p.env.gas - LocalCreate.cost p.cpu.memory off size) / 64) (EVM.slice p.cpu.memory off size) args) =
+      (p.env.gas - LocalCreate.cost p.cpu.memory off size) / 64) (EVM.slice p.cpu.memory off size) extra) =
       EVM.slice p.cpu.memory off size := code.symm
   have runs := finish_known go
-  rw [← order_run (args := args)] at runs
+  rw [← order_run (extra := extra)] at runs
   have asks := order_asks runs fun b m => known b (List.mem_append_left _ m)
-  have begins := cert.creates lawful accepts (by exact tick) (by rw [same]; exact asks) safe
+  have begins := cert.creates lawful (by exact tick) (by rw [same]; exact asks) safe
   rw [same] at begins
   have := finish_raised (v := ⟨p,.created q⟩) apart at_ rfl rfl (by exact rfl) given
     (by rw [← order_run]; exact runs) order_run native begins same (by rw [size_]; omega) (h := go)
@@ -481,10 +480,9 @@ def Package.Grows (C : Package) (init : Bytes) (need : Nat) [Hash] (asked : List
   | [] => True
   | i :: rest => (i.Proper → C.Ticks i.time → ∀ before v later,
       talks (i.frame.gas+1) (start i.world i.frame) = before ++ v :: later →
-      ∀ value args, v.makes = some (value,init ++ Abi.encode C.spec.creation.inputs args) →
-        Spec.accepts C.spec.creation.inputs args = true → ¬ v.Odd →
-        ∀ name, let answer := v.reply (.create name C.spec.creation.inputs args value)
-          C.Raised asked need args value v answer ∧
+      ∀ value data, v.makes = some (value,init ++ data) → ¬ v.Odd →
+        let answer := v.reply (.create "" [] [] 0)
+        C.Raised asked need data value v answer ∧
           (answer ≠ .failed → ∀ s, C.At asked (account v.fresh v.after) (.idle s) →
             C.Lives asked i v later rest s)) ∧
       ∀ o, LocalCreate.run i.world i.frame = some o → Grows C init need asked rest
@@ -500,7 +498,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need)
   | nil => trivial
   | cons i rest ih =>
     rw [hashedRuns] at known
-    refine ⟨fun proper tick before v later split_ value args sent accepts odd name => ?_,?_⟩
+    refine ⟨fun proper tick before v later split_ value data sent odd => ?_,?_⟩
     · obtain ⟨x,res⟩ := v
       obtain ⟨q,rfl⟩ : ∃ q, res = .created q := by
         unfold Talk.makes at sent
@@ -516,8 +514,8 @@ theorem Package.Certificate.grows (cert : C.Certificate init need)
       have here : blockTime x.journal = i.time := point.time
       have same : blockTime q.journal = i.time := (top_time point.step).trans here
       have ⟨raised,apart,_⟩ := cert.creation.raises safe point.fit (creator_alive point.creates plain) rfl
-        (point.vacant _ fun me _ _ => proper.empty me) odd point.creates point.step sent accepts
-        (by rw [here]; exact tick) point.asks (name := name)
+        (point.vacant _ fun me _ _ => proper.empty me) odd point.creates point.step sent
+        (by rw [here]; exact tick) point.asks
       refine ⟨raised,fun real s ready => ?_⟩
       have apart := apart real
       obtain ⟨m,rfl,tail,ends⟩ := point.rest

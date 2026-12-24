@@ -801,7 +801,8 @@ def falsified (e : Expr) (look := false) : M Bool := do
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
   unless look do return false
-  let found := match p.escape c s.models with
+  -- The values are many, since the goals of a path share them, and hardly any later one leads further.
+  let found := match p.escape c (s.models.extract 0 2) with
     | some ρ => #[ρ]
     | none => (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
   modify fun s => {s with models := s.models ++ found}

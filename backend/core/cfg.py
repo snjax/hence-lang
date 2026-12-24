@@ -484,13 +484,9 @@ class Graph:
                 todo += preds[b]
         return inside
 
-    def shared(self):
-        """Places where paths meet and can go on as one: block -> (where they part, the blocks between, the last ones).
-
-        The invariant of a loop says all that is known at its head. Other places are used only if `meets` names them,
-        because their notes have to say it. A path that calls, writes or logs on its way leaves another state behind,
-        so such paths stay apart.
-        """
+    def above(self):
+        """The last block that all paths to a block share, without the ways back in loops, and where each block is
+        entered from: (block -> block, block -> blocks)."""
         order = self.order()
         at = {b: k for k, b in enumerate(order)}
         came = {b: [] for b in order}
@@ -511,6 +507,17 @@ class Graph:
                     while at[p] > at[d]:
                         p = above[p]
             above[b] = d
+        return above, came
+
+    def shared(self):
+        """Places where paths meet and can go on as one: block -> (where they part, the blocks between, the last ones).
+
+        The invariant of a loop says all that is known at its head. Other places are used only if `meets` names them,
+        because their notes have to say it. A path that calls, writes or logs on its way leaves another state behind,
+        so such paths stay apart.
+        """
+        order = self.order()
+        above, came = self.above()
         out = {}
         for head in order:
             if self.blocks[head].loop is None and head not in self.meets:

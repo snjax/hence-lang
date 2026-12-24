@@ -45,7 +45,7 @@ The theorem of a package without an upgrade is [`Open.Guarantee`](../Hence/Core/
 It does not say:
 
 * anything about blocks after the time that `--clock N` sets, if you use this option. The theorem then holds as long as every block time is below 2^N seconds, and the report shows the number as `clock`. Without the option `clock` is `null`, and the theorem holds for every block time.
-* anything about a contract that was created in another way than with this creation code and the standard ABI encoding of the arguments. Equal runtime code is not enough.
+* anything about a contract that was created in another way than with this creation code and some arguments behind it. Equal runtime code is not enough.
 * that a call which reverts asks other contracts only what the specification says. After the failure is certain it may call others. Nothing of it remains except the gas used.
 * anything about a contract with certified callees or assumptions once one of them turns out to be wrong. What happened in earlier transactions stays true.
 * that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the search found none, which does not mean that there is none.

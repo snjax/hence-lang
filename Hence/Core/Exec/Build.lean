@@ -15,10 +15,6 @@ namespace Abi
 open EVM
 open Spec (Wire Slot flat accepts)
 
-/-- The first `n` pieces of `w` bytes. -/
-def split (w n : Nat) (data : Bytes) : List Nat :=
-  (List.range n).map fun i => read w (data.drop (w*i))
-
 theorem split_succ (w n : Nat) (data : Bytes) :
     split w (n+1) data = read w data :: split w n (data.drop w) := by
   unfold split
@@ -182,6 +178,27 @@ theorem received_encoded {slots : List Slot} {args : List Nat} (fit : (flat slot
   rw [front]
   exact back
 
+/-- So the usual creation code does what the specification says for its arguments. -/
+theorem create_encoded {p : Core.Spec} (fit : (flat p.creation.inputs).all Slot.fits = true)
+    (taken : p.creation.inputs.all Slot.taken = true) (small : size p.creation.inputs < 2^64) {args : List Nat}
+    (typed : accepts p.creation.inputs args = true) (c : Spec.Ctx) :
+    create p c (encode p.creation.inputs args) = p.create c args := by
+  have same : (flat p.creation.inputs).length = args.length := by
+    have typed := typed
+    unfold accepts at typed
+    rw [Bool.and_eq_true,beq_iff_eq] at typed
+    exact typed.1
+  have length := encode_length same
+  have long : (encode p.creation.inputs args).length < 2^64 := by
+    rw [length]; exact Nat.lt_of_le_of_lt (extent_le taken typed) small
+  have ⟨inside,back⟩ := received_encoded fit typed long
+  have enough : 32*words p.creation.inputs ≤ (encode p.creation.inputs args).length := by
+    rw [length]; exact Nat.le_add_right _ _
+  unfold create
+  dsimp only
+  rw [inside,back]
+  exact ite_eq_right fun h => h.elim (Nat.not_lt_of_le enough) nofun
+
 end Abi
 
 namespace Exec
@@ -194,13 +211,21 @@ def behind (P : Package) (n : Nat) (σ : Val) : List Nat :=
 def supplied (P : Package) (n : Nat) (σ : Val) : List Nat :=
   Abi.received P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ)
 
+/-- The bytes behind the initcode are too few for the arguments, or a string does not lie inside of them. -/
+def Scant (P : Package) (n : Nat) (σ : Val) : Prop :=
+  (σ.buf .code).length < n + 32*Abi.words P.spec.creation.inputs ∨
+    Abi.lies P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ) = false
+
+instance (P : Package) (n : Nat) (σ : Val) : Decidable (Scant P n σ) := inferInstanceAs (Decidable (_ ∨ _))
+
 /-- What the prover owes for one path of the initcode. -/
-def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (args : List Nat) : Prop :=
-  let flow := P.spec.create (ctx σ.base σ.frame) args
+def Leaf.Founds (P : Package) (n : Nat) (l : Leaf) (rows : List Row) [Hash] (σ : Val) : Prop :=
+  let flow := P.spec.create (ctx σ.base σ.frame) (supplied P n σ)
   match l.kind with
   | .fault => False
-  | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
-  | .returned => ∃ r, flow = .done r ∧
+  | .reverted => (Scant P n σ ∧ l.data.den σ = []) ∨
+      (¬ Scant P n σ ∧ ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why)
+  | .returned => ¬ Scant P n σ ∧ ∃ r, flow = .done r ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Wrote P σ rows Spec.State.empty r.state
 
@@ -209,11 +234,8 @@ def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
   | .closed | .barred _ => False
   | .void => l.Void
   | .table L => ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
-    σ.frame.readOnly = false →
-    (σ.buf .code).length = n + Abi.extent P.spec.creation.inputs (supplied P n σ) →
-    Abi.lies P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ) = true →
-    Spec.accepts P.spec.creation.inputs (supplied P n σ) = true → P.Ticks σ.base.ledger.state.timestamp.val →
-    l.Founds P L.writes σ (supplied P n σ)
+    σ.frame.readOnly = false → n ≤ (σ.buf .code).length → P.Ticks σ.base.ledger.state.timestamp.val →
+    l.Founds P n L.writes σ
 
 /-- The leaf returns the runtime, which stands inside the initcode. -/
 def Leaf.carries (P : Package) (init : Bytes) (l : Leaf) : Bool :=
@@ -246,23 +268,25 @@ theorem Leaf.Presumes.code (h : l.Presumes P init σ o) : σ.buf .code = P.initc
   rw [h.base,h.frame]
   exact ite_eq_left rfl
 
-theorem Leaf.Presumes.supplied (wire : P.spec.creation.inputs.all Abi.Slot.taken = true)
-    (fits : (Spec.flat P.spec.creation.inputs).all Abi.Slot.fits = true)
-    (size : init.length + Abi.size P.spec.creation.inputs ≤ 49152)
-    (h : l.Presumes P init σ o) :
-    Abi.lies P.spec.creation.inputs ((σ.buf .code).drop init.length) (behind P init.length σ) = true ∧
-      Exec.supplied P init.length σ = o.args := by
-  have long := Package.initcode_le (init := init) wire h.args
-  unfold Package.initcode at long
-  rw [List.length_append] at long
-  have back := Abi.received_encoded (args := o.args) fits h.args (Nat.lt_of_le_of_lt (m := 49152) (by omega) (by decide))
-  have words : behind P init.length σ = Abi.split 32 (Abi.words P.spec.creation.inputs) (Abi.encode P.spec.creation.inputs o.args) := by
+/-- The specification decodes the bytes that the code finds behind the initcode. -/
+theorem Leaf.Presumes.flow (h : l.Presumes P init σ o) (c : Spec.Ctx) : Abi.create P.spec c o.data =
+    if Scant P init.length σ then .fail .empty else P.spec.create c (supplied P init.length σ) := by
+  have words : behind P init.length σ = Abi.split 32 (Abi.words P.spec.creation.inputs) o.data := by
     unfold behind Abi.split
     refine List.map_congr_left fun i _ => ?_
     rw [h.code,Package.initcode,← List.drop_drop,List.drop_left]
+  have size : (σ.buf .code).length < init.length + 32*Abi.words P.spec.creation.inputs ↔
+      o.data.length < 32*Abi.words P.spec.creation.inputs := by
+    rw [h.code,Package.initcode,List.length_append]; omega
+  have scant : Scant P init.length σ ↔ o.data.length < 32*Abi.words P.spec.creation.inputs ∨
+      Abi.lies P.spec.creation.inputs o.data (Abi.split 32 (Abi.words P.spec.creation.inputs) o.data) = false := by
+    unfold Scant
+    rw [size,words,h.code,Package.initcode,List.drop_left]
   unfold Exec.supplied
-  rw [words,h.code,Package.initcode,List.drop_left]
-  exact back
+  rw [words]
+  simp only [scant]
+  rw [h.code,Package.initcode,List.drop_left]
+  rfl
 
 theorem Leaf.Presumes.blank (h : l.Presumes P init σ o) :
     σ.base.ledger.state.current σ.frame.owner = fun _ => 0 := by
@@ -299,7 +323,7 @@ theorem Leaf.Presumes.returns (h : l.Presumes P init σ o) (ok : l.carries P ini
     change EVM.slice (σ.buf .code) off n ++ [] = _
     rw [List.append_nil,h.code]
     unfold EVM.slice Package.initcode
-    have part : ((init ++ Abi.encode P.spec.creation.inputs o.args).drop off).take n = P.runtime := by
+    have part : ((init ++ o.data).drop off).take n = P.runtime := by
       rw [List.drop_append_of_le_length (by omega),List.take_append_of_le_length
         (by rw [List.length_drop]; omega),same]
     rw [part,len]
@@ -319,7 +343,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
   have wire : P.spec.creation.inputs.all Abi.Slot.taken = true := by
     simp only [Package.sane,Abi.static,Bool.and_eq_true] at sane
     exact sane.2.1.1.1.1.1.1.2
-  refine ⟨size,deposit,wire,?_⟩
+  refine ⟨size,deposit,fun c args ok => Abi.create_encoded fits wire (by omega) ok c,?_⟩
   split at run
   · next ls eq =>
     simp only [decide_eq_true_eq] at run
@@ -341,19 +365,23 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     | .table L, low, cond =>
     have lk := Leaf.lowers_is low
     have ⟨eqs,_,stand⟩ := lower_holds sane h.placed (fun e m => by rw [none_] at m; contradiction) lk
-    have ⟨inside,args⟩ := h.supplied wire fits size
     have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
-      (by rw [args,h.code]; exact Package.initcode_length h.args) inside (by rw [args]; exact h.args) h.tick
-    rw [args] at ask
+      (by rw [h.code,Package.initcode,List.length_append]; omega) h.tick
     unfold Leaf.Founds at ask
     unfold Leaf.Begins
     dsimp only at ask ⊢
+    rw [h.flow]
     cases k : l.kind with
     | fault => rw [k] at ask; exact ask
-    | reverted => rw [k] at ask; exact ask
+    | reverted =>
+      rw [k] at ask
+      rcases ask with ⟨scant,none_⟩ | ⟨full,ask⟩
+      · rw [ite_eq_left scant]; exact ⟨.empty,.now,none_⟩
+      · rw [ite_eq_right full]; exact ask
     | returned =>
       rw [k] at ask
-      obtain ⟨r,flow,logs,state⟩ := ask
+      obtain ⟨full,r,flow,logs,state⟩ := ask
+      rw [ite_eq_right full]
       have data := h.returns (by simpa [k] using out)
       refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
       rw [← state.holds]

@@ -48,6 +48,16 @@ private def adopt (decl : Declaration) : MetaM Unit := do
     try admit (compile := true) decl catch _ => admit decl
   else admit decl
 
+/-- Adds the declarations of another thread. Two proofs may have asked the solver the same question or
+share a part, which is there already then. -/
+private def adoptAll (decls : Array Declaration) : MetaM Unit := do
+  for d in decls do
+    match d with
+    | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+    | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+    | _ => pure ()
+    adopt d
+
 def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let type ← instantiateMVars type
   let value ← instantiateMVars value
@@ -522,13 +532,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     if (← s.debts.get).isEmpty then for (d,m) in out.same do s.owe d m
     if out.debts.isEmpty then
       -- the kernel checks each proof again, now in the environment of the certificate
-      for d in out.decls do
-        -- two paths may have asked the solver the same question or share a part of their proofs
-        match d with
-        | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
-        | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
-        | _ => pure ()
-        adopt d
+      adoptAll out.decls
       let some (leaf,table,glimpse) := found[i]? | throwError "a path was dropped"
       let table := if out.void then .const ``Exec.Basis.void [] else match table,glimpse with
         | some t, _ => basis t
@@ -576,14 +580,25 @@ private def Session.limited (s : Session) : MetaM Term := do
   unless (← getEnv).contains (list ++ `proved) do throwErrorAt s.ref "{list} is not the result of core_limits"
   return ⟨global (list ++ `proved)⟩
 
-/-- Proves for any arguments what a function owes, if more than one path comes there. -/
-private def Session.common (s : Session) (code : Exec.Code) (walked : Array (Except String (List Exec.Leaf))) :
-    TermElabM (Array Common) := do
+private def wayName : Exec.Way → String
+  | .brief => "calldata without a selector"
+  | .unknown => "unknown selector"
+  | .receive _ => "receive()"
+  | .method m => m.canonical
+
+/-- Proves for any arguments what a function owes, if more than one path comes there. With the option
+`hence.core.only` it is proved for the chosen paths. -/
+private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.Way × Nat))
+    (walked : Array (Except String (List Exec.Leaf))) : TermElabM (Array Common) := do
   let some back := code.dead | return #[]
   let all := walked.toList.flatMap fun | .ok ls => ls.filter (·.loops) | .error _ => []
   let own := (s.routines.flatMap (·.owes code back fuel)).eraseDups
   let counted := own.map fun g => (g,(all.filter fun l => (l.guess g).isSome).length)
-  let used := (counted.filter (1 < ·.2)).toArray
+  let filter := hence.core.only.get (← getOptions)
+  let chosen := if filter.isEmpty then all else ways.flatMap fun (w,i) => match walked[i]? with
+    | some (.ok ls) => (ls.zipIdx.filter fun (l,j) => l.loops && ((pathName i j (wayName w) l).splitOn filter).length > 1).map (·.1)
+    | _ => []
+  let used := (counted.filter fun (g,n) => 1 < n && (filter.isEmpty || chosen.any fun l => (l.guess g).isSome)).toArray
   let jobs ← used.zipIdx.mapM fun ((g,n),i) => do
     let name := s.root ++ Name.mkSimple s!"shared_{i}"
     let leaf ← define (name ++ `leaf) (.const ``Exec.Leaf []) (toExpr g)
@@ -607,12 +622,7 @@ private def Session.common (s : Session) (code : Exec.Code) (walked : Array (Exc
       return out : TermElabM Outcome)
   let lists ← IO.mkRef #[]
   together jobs (fun _ => false) fun i out => do
-    for d in out.decls do
-      match d with
-      | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
-      | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
-      | _ => pure ()
-      adopt d
+    adoptAll out.decls
     let some (leaf,uses) := used[i]? | throwError "a condition was dropped"
     let name := s.root ++ Name.mkSimple s!"shared_{i}"
     lists.modify (·.push {leaf, name, uses, proved := !out.void, first := ← IO.mkRef none})
@@ -640,18 +650,19 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let mut proofs : Array Term := .replicate ways.length default
   let known ← s.learnt
   let walked := (ways.map fun (w,_) => Exec.exec code fuel (s.start w)).toArray
-  let common ← s.common code walked
+  let common ← s.common code ways walked
   -- Methods first. Other calldata can run into a faulty method, which should be named.
   for (w,i) in ways.drop 2 ++ ways.take 2 do
     let method := s.root ++ (`method).appendIndexAfter i
     let flow := s.root ++ (`flow).appendIndexAfter i
     let ((label,sig,way) : String × Option String × Expr) ← match w with
-      | .brief => pure ("calldata without a selector",none,.const ``Exec.Way.brief [])
-      | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
+      | .brief => pure (wayName w,none,.const ``Exec.Way.brief [])
+      | .unknown => pure (wayName w,none,.const ``Exec.Way.unknown [])
       | .method m | .receive m => do
-        let (title,head) := match w with
-          | .receive _ => ("receive()",``Exec.Way.receive)
-          | _ => (m.canonical,``Exec.Way.method)
+        let title := wayName w
+        let head := match w with
+          | .receive _ => ``Exec.Way.receive
+          | _ => ``Exec.Way.method
         -- a method without a chosen path needs no normal form
         let filter := hence.core.only.get (← getOptions)
         unless filter.isEmpty do
@@ -764,44 +775,56 @@ private def implicit : Spec.Cause → Bool
   | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
   | _ => true
 
-/-- Proves which of the listed reasons cannot occur. A reason that resists stays
-in the list, so nothing is owed here. -/
+/-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
+decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := (s.P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
   let revert := Expr.const ``Spec.Revert []
-  let mut skips : List (List Nat) := []
-  let mut lits : Array Expr := #[]
-  let mut proofs : Array Term := #[]
+  let mut jobs : Array (TermElabM Outcome) := #[]
+  let mut places : Array (Nat × Nat) := #[]
   for ((first,m),i) in s.P.entries.zipIdx do
     -- the methods come after the two ways without one
     let method := s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
     let E := if first then .app (.const ``Spec.creation []) s.spec else .const method []
-    let mut skip := []
-    let mut mine : Array Expr := #[]
-    let mut here : Array Term := #[]
     for (r,j) in (m.reverts s.P.spec).zipIdx do
       unless implicit r.cause do continue
-      let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
-      let row := name ++ Name.mkSimple s!"row_{i}_{j}"
-      let saved ← getEnv
-      let start ← IO.monoMsNow
-      try
-        let R ← define row revert (toExpr r)
-        budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
-          package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
-          method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
-          first := first, homes := homes
-          limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} row
-        skip := skip ++ [j]
-        mine := mine.push R
-        here := here.push ⟨global never_⟩
-        trace[Hence.core] "{m.canonical}: line {r.line}, {r.cause.kind} never occurs, {(← IO.monoMsNow) - start} ms"
-      catch e =>
-        setEnv saved
-        trace[Hence.core] "{m.canonical}: line {r.line}, {r.cause.kind} stays, {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
-    skips := skips ++ [skip]
-    lits := lits.push (← mkListLit revert mine.toList)
-    proofs := proofs.push (← each here)
+      places := places.push (i,j)
+      jobs := jobs.push do
+        let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
+        let row := name ++ Name.mkSimple s!"row_{i}_{j}"
+        let label := s!"{m.canonical}, whether the {r.cause.kind} in line {r.line} can fail"
+        say label
+        let base ← getEnv
+        let start ← IO.monoMsNow
+        try
+          let R ← define row revert (toExpr r)
+          budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
+            package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
+            method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
+            first := first, homes := homes
+            limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} row
+          let decls ← match beyond base (← getEnv) never_ with
+            | .ok ds => pure ds
+            | .error e => throwError "the proof cannot be kept: {e}"
+          say s!"{label}\n  never, after {(← IO.monoMsNow) - start} ms"
+          return {decls}
+        catch e =>
+          setEnv base
+          say m!"{label}\n  not decided, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
+          return {void := true}
+  let excluded ← IO.mkRef (#[] : Array (Nat × Nat))
+  together jobs (fun _ => false) fun i out => do
+    if out.void then return
+    adoptAll out.decls
+    if let some place := places[i]? then excluded.modify (·.push place)
+  let mut skips : List (List Nat) := []
+  let mut lits : Array Expr := #[]
+  let mut proofs : Array Term := #[]
+  for i in [0:s.P.entries.length] do
+    let mine := (← excluded.get).filterMap fun (k,j) => if k = i then some j else none
+    skips := skips ++ [mine.toList]
+    lits := lits.push (← mkListLit revert (mine.map fun j => .const (name ++ Name.mkSimple s!"row_{i}_{j}") []).toList)
+    proofs := proofs.push (← each (mine.map fun j => ⟨global (name ++ Name.mkSimple s!"never_{i}_{j}")⟩))
   let rows ← define (name ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
     (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
   prove (name ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])

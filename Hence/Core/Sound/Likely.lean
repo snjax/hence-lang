@@ -224,7 +224,7 @@ theorem own_ran {others : A.Memory → Bool → Chain → Game A.Turn}
     | next q =>
       have cost := next_priced act
       have less := top_less act
-      by_cases h : ∃ x : Child × List Nat × Nat, Adopts cs p q x.1 x.2.1 x.2.2
+      by_cases h : ∃ x : Child × Bytes × Nat, Adopts cs p q x.1 x.2.1 x.2.2
       · have rest := ih m entry (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,h.choose.1) :: r) q (by omega)
         refine .of (y := ((A.own others n m entry _ q).eval H).after (note p q) [.child h.choose.1 h.choose.2.1 h.choose.2.2 ⟨p,.created q⟩])
           (asks := (moveCreate p).asked H ++ (A.own others n m entry _ q).asked H)
@@ -496,6 +496,7 @@ theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guaran
   affordable := cert.affordable
   endowed := cert.endowed
   wire := cert.wire
+  usual C m := (cert.creation C m).usual
   children := cert.children
   peers := cert.peers
   exact asked _ _ _ past safe := cert.exact past safe

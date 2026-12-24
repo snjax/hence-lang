@@ -1,0 +1,13 @@
+// VERIFIED
+// What to charge so that a share of it can be kept and the rest still covers the price. The unknown stands on
+// both sides of the condition, once for `min ?` and once for `max ?`.
+contract Gross {
+  external charge(price: UInt, share: UInt) {
+    let paid = min ? { 1000*price + share*paid <= 1000*paid }
+    return paid
+  }
+  external room(cap: UInt, used: UInt, rate: UInt) {
+    let units = max ? { used + (1 + rate)*units <= cap + units }
+    return units
+  }
+}
