@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial, reduce
 import json
 
-from . import computed, excess, ir, texts
+from . import computed, excess, ir, kept, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
 from .meet import needs_note
@@ -252,6 +252,7 @@ class Stock:
         self.events = {e["name"]: e for e in spec["events"]}
         self.count, self.versions = 0, 0
         self.notes = []             # what a certificate still has to prove
+        self.duties = []            # invariants that a method with an unknown must keep, see kept.py
         self.large, self.probe = [], probe      # values that may need more than a word. A probe logs them
         self.solvers, self.functions, self.asked = {}, {}, {}
         self.guess = lambda: None   # a likely start for the solver of the current choice
@@ -1341,6 +1342,7 @@ def lower(spec, gone=None):
         if found:
             table, line = probe.large[found[0]]
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
+    kept.check(s, program)
     program.others = tuple(partial(lower, source, gone | {t: sums}) for t, *sums in computed.candidates(spec, gone))
     program.notes = s.notes
     return program, s.notes

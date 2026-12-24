@@ -187,7 +187,7 @@ contract Quotes {
 ```
 
 * `let n = max ? { ... }` is the greatest number that satisfies the condition, and `min ?` the least. Here `side(10)` is 4. If there is no such number, as for a zero price, the call reverts. State the condition without a rounded division where you can, such as `n * price <= budget` instead of `n <= budget / price`. The compiler solves this form directly.
-* `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
+* `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An invariant that does not mention the field determines nothing here: the conditions of the method have to keep it, and the code does not test it. If a call can break it, the build fails and shows such a call. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
 ## Calls to other contracts

@@ -105,6 +105,7 @@ SUITES = {
         (*PY, "scripts/test_core_text.py"),
         (*PY, "scripts/test_core_strings.py"),
         (*PY, "scripts/test_core_joins.py"),
+        (*PY, "scripts/test_core_kept.py"),
         (*PY, "scripts/test_core_keys.py"),
         (*PY, "scripts/test_core_short.py"),
         (*PY, "scripts/test_core_callees.py"),
