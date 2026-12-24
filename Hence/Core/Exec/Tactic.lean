@@ -2230,6 +2230,23 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
     | none => if coming.contains x && !later.contains x then return false
   return true
 
+/-- Proves that the facts exclude the newest test of the code, with a small effort. The result says how many facts
+such a proof can use, and there is no attempt if these are not more than `seen`. -/
+private def excluded (g : MVarId) (limit : Nat) (seen : Nat := 0) : TacticM (Bool × Nat) := do
+  let saved ← saveState
+  let type ← g.getType
+  let part ← g.withContext do mkFreshExprSyntheticOpaqueMVar type (← g.getTag)
+  let goal ← lastly (← tidy (← part.mvarId!.exfalso)) true
+  let near := (← nearby goal true).getD goal
+  let count := (← facts near).length
+  if count ≤ seen || (← near.getType).isConstOf ``False then
+    saved.restore; return (false,seen)
+  if let some none ← Core.Tactic.limited limit (Core.Tactic.prove near 2 (again := false)) then
+    -- the steps around it would copy the proof once for each of them
+    g.withContext do g.assign (← Core.Tactic.Seal.sealed part type)
+    return (true,count)
+  saved.restore; return (false,count)
+
 /-- The code has reverted at its newest test. Once the specification has passed what
 this test is about, the path contradicts itself. The next attempt needs more than `seen`
 facts.
@@ -2242,20 +2259,9 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   -- the test may be about the number that comes next, and the search for a contradiction is long without it
   if next.isAppOfArity ``Spec.named 3 && !Spec.brief (next.getArg! 1) then return (false,seen)
   unless ← heard g do return (false,seen)
-  let saved ← saveState
-  let type ← g.getType
-  let part ← g.withContext do mkFreshExprSyntheticOpaqueMVar type (← g.getTag)
-  let goal ← lastly (← tidy (← part.mvarId!.exfalso)) true
-  let near := (← nearby goal true).getD goal
-  let count := (← facts near).length
-  if count ≤ seen || (← near.getType).isConstOf ``False then
-    saved.restore; return (false,seen)
-  if let some none ← Core.Tactic.limited 6000 (Core.Tactic.prove near 2 (again := false)) then
-    -- the steps around it would copy the proof once for each of them
-    g.withContext do g.assign (← Core.Tactic.Seal.sealed part type)
-    return (true,count)
+  let (closed,count) ← excluded g 6000 seen
   -- a few facts more would hardly change this
-  saved.restore; return (false,count + count/8)
+  return (closed,if closed || count = seen then count else count + count/8)
 
 /-- What a term is computed from in the end, through the definitions of its unknowns. -/
 private partial def sources (defs : Core.Tactic.VarMap Expr) (e : Expr) :
@@ -3405,6 +3411,16 @@ private partial def pinned (g : MVarId) : MetaM MVarId := do
   let some (_,g) ← observing? (substCore g h (symm := false) (clearH := true)) | return g
   pinned g
 
+/-- Follows the specification from the normal form of a path. If no values satisfy the facts of the code, they may
+contradict each other before the specification says anything. It would then ask for numbers that do not exist, and each
+of these searches is longer than this one. -/
+private def followShort (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
+  let known := (← g.withContext factsOf).filterMap fun (_,p) => if foreign p then none else some p
+  if ← stage "barren" <| g.withContext <| Core.Tactic.barren known then
+    let effort := (← readThe Core.Context).maxHeartbeats / 1000
+    if (← stage "excluded" <| excluded g (if effort = 0 then 100000 else effort/10)).1 then return
+  follow k g valid s
+
 /-- The path with the normal form of its facts. The division of two words by one has its value only if the divisor is
 not zero, and a method may leave that open: the same exit is then taken for a price of zero and for a result that is
 too large. Without the value every goal would work with the steps of the division, so the path has two cases. -/
@@ -3460,7 +3476,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
           if deep == some g then return ← tries deep last rest
           state.restore
           tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := effort}) <|
-              withCurrHeartbeats <| follow k g valid s) fun e => do
+              withCurrHeartbeats <| if g == short then followShort k g valid s else follow k g valid s) fun e => do
             if e.isInterrupt || !e.isRuntime then throw e
             if hence.core.steps.get (← getOptions) then say m!"    an attempt ended: {e.toMessageData}"
             tries (if e.isMaxRecDepth then some g else deep) (some e) rest
@@ -3472,7 +3488,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
     let each := fun (g : MVarId) next => numbered g valid s (choices := true) fun g valid s =>
       Core.Tactic.Seal.part g fun g => next g valid s
     let saved ← saveState
-    tryCatchRuntimeEx (condensedBy g fun _ g short => if short == g then each g alone else each short (follow k · · ·)) fun e => do
+    tryCatchRuntimeEx (condensedBy g fun _ g short => if short == g then each g alone else each short (followShort k · · ·)) fun e => do
       if e.isInterrupt then throw e
       if hence.core.steps.get (← getOptions) then say m!"    the shared normal form does not do: {e.toMessageData}"
       saved.restore
