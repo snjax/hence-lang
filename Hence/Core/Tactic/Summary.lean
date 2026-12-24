@@ -139,11 +139,8 @@ def range (hyps : Array (Expr × Expr)) (e : Expr) : MetaM (Except (MetaM Messag
   if p.loose then return .error p.obstacle
   let (c,s) ← (Refute.term e [] 60).run {atoms := p.atoms}
   if s.atoms.size > p.atoms.size then return .error (pure "the term has other unknowns")
-  -- A condition that excludes single values can make examples rare. Without any there is no bound to try.
-  let mut found := p.recall (← (← Undecided.store).get).samples
-  if found.isEmpty then found := p.models 6 200
-  if found.isEmpty then found := p.models 6 2000 (start := 200)
-  let values := (p.raised found).map c.run
+  let known := p.recall (← (← Undecided.store).get).samples
+  let values := (p.raised (if known.isEmpty then p.models 6 200 else known)).map c.run
   let some v := values[0]? | return .error p.obstacle
   return .ok (values.foldl min v,values.foldl max v)
 

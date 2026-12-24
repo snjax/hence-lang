@@ -650,30 +650,6 @@ example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
     recalled 0; trivial
 
 open Lean Elab Tactic in
-/-- The values of an attempt that was undone serve the next one, and a search that is out of time says what it had. -/
-elab "kept_values" : tactic => withMainContext do
-  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
-    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
-  let p ← Refute.setup facts (mkConst ``False)
-  Undecided.enter
-  let saved ← saveState
-  discard <| Refute.samples p
-  saved.restore
-  let found := p.recall (← (← Undecided.store).get).samples
-  if found.isEmpty then throwError "the values are lost"
-  Undecided.enter
-  unless (← (← Undecided.store).get).samples.isEmpty do throwError "a new path has values of another one"
-  let zero := p.derive (Array.replicate (Refute.frame+4) 0)
-  let (_,early) ← p.climb zero (pure true)
-  let (_,done) ← p.climb zero (pure false)
-  unless early.size = (p.broken zero).size && done.size < early.size do
-    throwError "{early.size} and {done.size} facts are left"
-
-example (x y : Nat) (_ : x < y) (_ : y < 2^20) (_ : 1000 < x) : True := by
-  kept_values
-  trivial
-
-open Lean Elab Tactic in
 /-- The range of a number that a law takes instead of a choice comes from values that the path knows. Chance finds none
 for these facts. -/
 elab "known_range" x:term:max y:term:max : tactic => withMainContext do

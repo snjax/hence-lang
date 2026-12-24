@@ -72,10 +72,9 @@ def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) : Array Nat
     if !out.contains v && holds v then out := out.push v
   return out
 
-/-- Changes one unknown after the other until all tests hold, until no change makes fewer of them fail, or until
-it is `late`. The result has the tests that are left. -/
-def Problem.climb (p : Problem) (start : Env) (late : MetaM Bool) (rounds : Nat := 40) :
-    MetaM (Env × Array (Nat × Code Bool)) := do
+/-- Changes one unknown after the other until all tests hold, or until no change makes fewer of them fail.
+The result has the tests that are left. -/
+def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Array (Nat × Code Bool) := Id.run do
   let mut ρ := p.derive start
   let mut bad := p.broken ρ
   let mut best := (ρ,bad)
@@ -90,7 +89,6 @@ def Problem.climb (p : Problem) (start : Env) (late : MetaM Bool) (rounds : Nat 
       let free := p.order.reverse.filter fun i => behind.contains i && !recent.contains i &&
         match p.sources[i]! with | .free => true | _ => false
       for i in free.extract 0 10 do
-        if ← late then return best
         for v in p.cures c ρ i do
           let ρ' := p.derive (ρ.set! i v)
           let n := (p.broken ρ').size
@@ -117,20 +115,15 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   modify ({· with problem := some q, models})
   unless models.isEmpty do return
   let mut best : Option (Refute.Problem × Refute.Env × Array (Nat × Refute.Code Bool)) := none
-  -- nothing else watches the effort here. The next attempt goes on from the best values of this one
-  let begun ← IO.getNumHeartbeats
-  let most := (← readThe Core.Context).maxHeartbeats / 4
-  let late : MetaM Bool := return most != 0 && (← IO.getNumHeartbeats) - begun > most
   -- the results of solvers are the solutions, and if that leaves facts open, numbers above them
   for p in #[p] ++ (if p.bounded.isEmpty then #[] else #[p.released]) do
     let bare := p.without (· < facts.size)
     let old := bare.recall known.samples
     for ρ in if known.barren then old else old.extract 0 2 ++ bare.models 3 60 do
-      let new ← p.climb ρ late (if known.barren then 0 else 40)
+      let new := p.climb ρ (if known.barren then 0 else 40)
       if best.all (new.2.size < ·.2.2.size) then best := some (p,new)
-      if new.2.isEmpty || (← late) then break
-    if best.any (·.2.2.isEmpty) || (← late) then break
-  let stopped ← late
+      if new.2.isEmpty then break
+    if best.any (·.2.2.isEmpty) then break
   let some (p,ρ,bad) := best | return
   let left := bad.map (·.1)
   let q := p.without left.contains
@@ -141,7 +134,7 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
     for (n,_) in bad do Verify.say m!"      no values with {← Verify.brief (facts[n]?.getD (mkConst ``True))}"
   if models.isEmpty then return
   unless known.barren do
-    store.modify fun s => {s with barren := !left.isEmpty && !stopped, samples := (models.map q.values ++ s.samples).extract 0 48}
+    store.modify fun s => {s with barren := !left.isEmpty, samples := (models.map q.values ++ s.samples).extract 0 48}
   let coming := (left.foldl (fun ns n => if ns.contains n then ns else ns.push n) #[]).filterMap fun n =>
     facts[n]?.map fun e => (e,p.placed.filterMap fun (m,_,c) => if m = n then some c else none)
   modify ({· with problem := some q, models, coming})
