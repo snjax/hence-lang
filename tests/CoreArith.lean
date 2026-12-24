@@ -1165,8 +1165,6 @@ example (r : List Nat → Nat) (a b c d e f g h : Nat) (_ : a = r [0]*10^12) (_ 
     (_ : 10^18 ≤ h) (_ : a < 10^19) (_ : b < 10^19) (_ : c < 10^19) (_ : d < 10^19) (_ : e < 10^19) (_ : f < 10^19) :
     True := by has_values
 
-end Hence.Core.Tactic.Tests
-
 /-! ### Terms in normal form are remembered until a fact can change them -/
 
 open Lean Meta Elab Tactic in
@@ -1205,3 +1203,32 @@ example (x y : Nat) (_ : x < 10) (_ : x < 20) : True := by keeps (x*y)%modulus; 
 /-- error: forgotten -/
 #guard_msgs in
 example (x y : Nat) (_ : x < 10) (_ : y < 20) : True := by keeps (x*y)%modulus; trivial
+
+/-! ### Optima of polynomials with one fact, and with choices that the unknown does not touch -/
+
+-- The greatest level of a pool exists: a level is bounded by one fact on top of the comparison.
+example (A a b c : Nat) (hA : 0 < A) :
+    ∃ n, IsMax (fun z => z^4 + 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) n := by core_arith
+example (A a b c z : Nat) (hA : 0 < A) (h : z^4 + 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) :
+    z ≤ 3*A*(a+b+c)*(27*(a*b*c)) := by core_arith
+-- The amplification moves between two moments. The question only needs that it is positive.
+example (r : Nat → Nat) (now a b s e A D i j m x1 x2 : Nat) (ha : 0 < a) (hb : 0 < b)
+    (h0 : now < e → s ≤ now) (h1 : now < e → s ≤ e)
+    (hA : A = if e ≤ now then b else if b ≤ a then a - (a-b)*(now-s)/(e-s) else a + (b-a)*(now-s)/(e-s))
+    (hx1 : x1 = r 1*1000000000000) (hx2 : x2 = r 2*1000000000000) (hi : i < 3) (hj : j < 3) (ij : ¬i = j)
+    (p0 : ¬r 0 = 0) (p1 : ¬x1 = 0) (p2 : ¬x2 = 0)
+    (hD : IsMin (fun n => (3*A*(r 0+x1+x2)+n)*(27*(r 0*x1*x2)) ≤ n^4 + 3*A*n*(27*(r 0*x1*x2))) D) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)*(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)*
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n))) ≤
+      (3*A*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)+(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)+
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n))+D)*(27*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)*(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)*
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n)))) n := by core_arith
+-- Without a positive amplification a level need not exist: every number would do.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (A a b c : Nat) : ∃ n, IsMax (fun z => 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A a z : Nat) (h : z^4 + A*z*a ≤ 5*A*a + z*a) : z ≤ 5*A*a := by core_arith
+
+end Hence.Core.Tactic.Tests
