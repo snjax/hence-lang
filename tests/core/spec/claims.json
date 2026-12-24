@@ -529,6 +529,12 @@
   "11 proved",
   "12 proved"
  ],
+ "tests/core/small/FirstOrShare.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/FirstTwice.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/FiveGuests.hence": [
   "6 proved",
   "7 proved"
