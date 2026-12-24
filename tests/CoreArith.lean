@@ -775,6 +775,32 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
+-- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
+example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)
+    (_ : ¬n = 0) : False := by core_arith
+
+-- The same if the case follows only from what is learned later: by then `r1` and `r2` are positive.
+example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r0 + (10^12*r1 + 10^12*r2) = 0)
+    (_ : Math.IsMin (fun n => (3*A*(r0 + r1*10^12 + r2*10^12) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤
+      n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n)
+    (_ : d = if n*w = 0 then 0 else 1 + (n*w-1)/s) (_ : i < 3)
+    (_ : Math.IsMin (fun n => d^4 + 3*A*d*(27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*
+        (if ¬2 = i then r2*10^12 else n))) ≤
+      (3*A*((if ¬0 = i then r0 else n) + (if ¬1 = i then r1*10^12 else n) + (if ¬2 = i then r2*10^12 else n)) + d)*
+        (27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*(if ¬2 = i then r2*10^12 else n)))) y)
+    (_ : ¬n = 0) : False := by core_arith
+
+-- The same with a bound that says so: the least number is above a positive one.
+example (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    False := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (r0 r1 r2 A n w : Nat) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    False := by core_arith
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in

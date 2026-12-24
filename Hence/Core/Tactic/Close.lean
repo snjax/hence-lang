@@ -686,6 +686,24 @@ def expanded (t : Expr) : M (Option Expr) := do
         return some (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
   return none
 
+/-- What `e = 0` makes zero: the terms of a sum, without their constant factors. -/
+private partial def vanishing (e : Expr) : Array Expr :=
+  if let some (a,b) := bin? e ``HAdd.hAdd then vanishing a ++ vanishing b
+  else match bin? e ``HMul.hMul with
+    | some (a,b) => if (lit? a).any (0 < ·) then vanishing b else if (lit? b).any (0 < ·) then vanishing a else #[]
+    | none => if (lit? e).isSome then #[] else #[e]
+
+/-- Whether `p` says that one of several numbers is zero, each with the property `ok`. -/
+private partial def zeros (p : Expr) (ok : Expr → Bool := fun _ => true) : Bool :=
+  match p with
+  | .app (.app (.const ``Or _) a) b => zeros a ok && zeros b ok
+  | _ => match eq? p with
+    | some (e,zero) => lit? zero == some 0 && ok e
+    | none => false
+
+/-- One of several numbers is zero, and `t` has an unknown less in every case. -/
+private def someZero (p t : Expr) : Bool := zeros p fun e => (vanishing e).any (·.occurs t)
+
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
 partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
@@ -768,6 +786,24 @@ partial def contradictionOf (g : MVarId) (level : Nat) (focus := false) : M Bool
     rebuild
     contradiction g2 level
 
+/-- Every case of the disjunction `p`. -/
+partial def alternatives (g : MVarId) (p h : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  if let .app (.app (.const ``Or _) a) b := p then
+    let t ← g.getType
+    let left ← mkFreshExprSyntheticOpaqueMVar (.forallE `h a t .default)
+    let right ← mkFreshExprSyntheticOpaqueMVar (.forallE `h b t .default)
+    g.assign (mkAppN (mkConst ``Or.elim) #[a,b,t,h,left,right])
+    let s ← get
+    for (q,m) in [(a,left),(b,right)] do
+      set s
+      let (h,g) ← m.mvarId!.intro1P
+      if let some o ← alternatives g q (.fvar h) splits then return some o
+    return none
+  restrict p
+  let some g ← learn g p h | return none
+  let some g ← refresh g | return none
+  solve g splits
+
 /-- Optima: a known optimum of an equivalent condition, or the definition. -/
 partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   -- A bound that is itself a solution is the greatest one.
@@ -835,6 +871,7 @@ partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
 
 /-- A goal without logical structure to follow. -/
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  trace[core.arith] "goal, {splits} splits: {t}"
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
     if let some p ← partsLe a b then g.assign p; return none
@@ -866,6 +903,15 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if let some p ← termwise? a b then g.assign p; return none
     if let some p ← termwiseBy? a b then g.assign p; return none
   if ← Verify.stage "linear" <| quickly (contradictionOf g 0) then return none
+  -- The solver has products as unknowns and does not see that one with a factor zero vanishes. What was learned
+  -- after such a fact can leave a single case of it.
+  for f in (← get).facts do
+    let p ← instantiateMVars (← inferType f)
+    unless p.isAppOfArity ``Or 2 && zeros p do continue
+    let r ← withoutFact f <| normalize p
+    if r.expr.isAppOfArity ``Or 2 && !someZero r.expr t then continue
+    modify fun s => {s with facts := s.facts.filter (· != f)}
+    return ← alternatives g r.expr (← r.mkCast f) splits
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
   if splits > 0 || 0 < (← get).decisions then

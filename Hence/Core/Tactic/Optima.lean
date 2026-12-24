@@ -25,13 +25,19 @@ private def prove? (attempt : MVarId → M Bool) (p : Expr) : M (Option Expr) :=
   let m ← mkFreshExprSyntheticOpaqueMVar p
   if ← attempt m.mvarId! then return some (← instantiateMVars m) else return none
 
-/-- `a < b`, also as `a+1 ≤ b`. -/
-private def less? (p : Expr) : Option (Expr × Expr) := do
-  if let some r := rel? p ``LT.lt then return r
+/-- `a < b` with its proof from the fact `f`, also if this says `a+1 ≤ b`, `6 ≤ b` or `b ≠ 0`. -/
+private def less? (p f : Expr) : Option (Expr × Expr × Expr) := do
+  if let some (a,b) := rel? p ``LT.lt then return (a,b,f)
+  if let some (b,zero) := p.not?.bind eq? then
+    guard (lit? zero == some 0)
+    return (zero,b,mkApp2 (mkConst ``Nat.pos_of_ne_zero) b f)
   let (a,b) ← rel? p ``LE.le
+  if let some n := lit? a then
+    guard (0 < n)
+    return (mkNatLit (n-1),b,f)
   let (a,one) ← bin? a ``HAdd.hAdd
   guard (lit? one == some 1)
-  return (a,b)
+  return (a,b,f)
 
 /-- Closes a comparison with a known optimum, or `False` from one that a fact denies. What remains is the
 property of the other number. -/
@@ -47,9 +53,11 @@ def compare (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.
       if !max && a == y then if ← use b ``min_le #[] then return true
     else if t.isConstOf ``False then
       for f in s.facts do
-        let some (a,b) := less? (← instantiateMVars (← inferType f)) | continue
-        if max && a == y then if ← use b ``max_past #[f] then return true
-        if !max && b == y then if ← use a ``min_past #[f] then return true
+        let some (a,b,lt) := less? (← instantiateMVars (← inferType f)) f | continue
+        if max && a == y then if ← use b ``max_past #[lt] then return true
+        if !max && b == y then if ← use a ``min_past #[lt] then return true
+      -- a least number that the bounds keep above zero
+      if !max then if let some lt ← proveLe (mkNatLit 1) y then if ← use (mkNatLit 0) ``min_past #[lt] then return true
   return false
 
 /-- What the facts say about other numbers with the property of a known optimum: `a ≤ b` with a proof. -/
