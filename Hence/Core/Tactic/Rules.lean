@@ -42,6 +42,14 @@ variable {p q : Prop} {dp : Decidable p} {dq : Decidable q}
   unfold flag; by_cases p <;> by_cases q <;> simp_all
 @[word_simp] theorem ite_flag_zero' : (if p then flag q else 0) = flag (p ∧ q) := by
   unfold flag; by_cases p <;> by_cases q <;> simp_all
+/-! A choice has one spelling: its condition is no negation, and it compares with `<`. -/
+@[word_simp] theorem ite_neg {α : Type} {d : Decidable (¬p)} {x y : α} : (if ¬p then x else y) = if p then y else x := by
+  by_cases h : p <;> simp [h]
+@[word_simp] theorem ite_le {α : Type} {a b : Nat} {d : Decidable (a ≤ b)} {x y : α} :
+    (if a ≤ b then x else y) = if b < a then y else x := by
+  by_cases h : a ≤ b
+  · rw [ite_eq_left h,ite_eq_right (Nat.not_lt.mpr h)]
+  · rw [ite_eq_right h,ite_eq_left (Nat.lt_of_not_le h)]
 end
 @[word_simp] theorem not_and' (p q : Prop) : (¬(p ∧ q)) = (¬p ∨ ¬q) :=
   propext Classical.not_and_iff_not_or_not
@@ -624,27 +632,6 @@ theorem sub_part_one {m k a : Nat} (word : 0 < m) (hb : 1 < k) (le : 1 ≤ a) :
     (a/k%m + m - flag (a%k = 0))%m = (a-1)/k%m := by rw [borrow_one]; exact sub_part_small word hb le
 theorem sub_part_one_top {m k a : Nat} (word : 0 < m) (hb : 1 < k) (le : 1 ≤ a) (h : a/k < m) :
     (a/k + m - flag (a%k = 0))%m = (a-1)/k%m := by rw [borrow_one]; exact sub_part_small_top word hb le h
-
-/-! A test of two words for zero. The high word of a product is positive only if both factors are, so its
-half of the test says nothing new. As a choice it would hide that the product is positive. -/
-@[word_simp] theorem positive_or {k a : Nat} : (k < a ∨ ¬a = 0) = ¬a = 0 := by apply propext; omega
-@[word_simp] theorem or_positive {k a : Nat} : (¬a = 0 ∨ k < a) = ¬a = 0 := by apply propext; omega
-@[word_simp] theorem product_positive_or {k a b : Nat} : (k < a*b ∨ ¬a = 0 ∧ ¬b = 0) = (¬a = 0 ∧ ¬b = 0) := by
-  refine propext ⟨fun h => h.elim (fun h => ⟨?_,?_⟩) id,.inr⟩
-  · rintro rfl; rw [Nat.zero_mul] at h; exact Nat.not_lt_zero _ h
-  · rintro rfl; rw [Nat.mul_zero] at h; exact Nat.not_lt_zero _ h
-@[word_simp] theorem or_product_positive {k a b : Nat} : (¬a = 0 ∧ ¬b = 0 ∨ k < a*b) = (¬a = 0 ∧ ¬b = 0) := by
-  rw [or_comm]; exact product_positive_or
-/-- The same if one factor is known to be positive. -/
-@[word_simp] theorem product_or_left {k a b : Nat} : (k < a*b ∨ ¬a = 0) = ¬a = 0 := by
-  refine propext ⟨fun h => h.elim (fun h => ?_) id,.inr⟩
-  rintro rfl; rw [Nat.zero_mul] at h; exact Nat.not_lt_zero _ h
-@[word_simp] theorem product_or_right {k a b : Nat} : (k < a*b ∨ ¬b = 0) = ¬b = 0 := by
-  rw [Nat.mul_comm]; exact product_or_left
-@[word_simp] theorem or_product_left {k a b : Nat} : (¬a = 0 ∨ k < a*b) = ¬a = 0 := by
-  rw [or_comm]; exact product_or_left
-@[word_simp] theorem or_product_right {k a b : Nat} : (¬b = 0 ∨ k < a*b) = ¬b = 0 := by
-  rw [or_comm]; exact product_or_right
 
 /-! Long division of a double word: the high word is reduced first. -/
 @[word_simp] theorem rest (x d : Nat) : x - x/d*d = x%d := by rw [Nat.mod_def,Nat.mul_comm]

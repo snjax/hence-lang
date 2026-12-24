@@ -56,7 +56,8 @@ SUITES = {
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAbi.lean"),
         (*PY, "scripts/test_core_math.py"),
         ENGINE,
-        (*PY, "untrusted/core_small.py"),
+        # The search has its own budget. This limit only ends a hang, also on a slow machine.
+        (*PY, "untrusted/core_small.py", "--seconds", "1200"),
         (*PY, "scripts/test_core_native.py"),
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_hidden.py"),
@@ -75,6 +76,7 @@ SUITES = {
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_balance.py"),
         (*PY, "scripts/test_core_division.py"),
+        (*PY, "scripts/test_core_mutants.py"),
         (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
         (*PY, "untrusted/core_mutants.py", "tests/core/small/Season.hence", "--joins"),
         (*PY, "untrusted/core_mutants.py", "tests/core/callees/Desk.hence", "--callee", "tests/core/callees/Rates.hence"),
