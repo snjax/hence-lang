@@ -16,7 +16,6 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | --- | --- | --- |
 | Decision to freeze the compiler and the verifier | After the last milestone. Any later fix starts a new candidate | Lead |
 | All suites of `beta_ci.py jobs --candidate` pass on one clean commit | Never done. See the table below | core-release |
-| `reentrancy` passes every time | Lender was rejected at 7c5e8acd and 81f0fd01 and verified at 9c3d93c8: the search depended on the numbering of names. The repair is in f264628b. Since then three complete runs passed all 96 checks, at 05b4e01f, 58fd1ca17 and db163ef9. The lead decides whether that is enough | core-order, core-release |
 | No ready milestone falls back | Nobody noticed when `reentrancy` failed at 7c5e8acd. Every merge that changes the engine needs at least the first check of every ready milestone | Lead decides, core-release can run it |
 | No job takes more than six hours | The long milestones are divided into jobs. How many they need is a guess until their time on four processors is known | core-create measures, core-release |
 | The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in two suites of the old profiles, which are no longer part of the beta | Owner allows the push, core-release |
@@ -46,18 +45,19 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 
 ## Suites that ran on a clean machine
 
-A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate. The first five rows are older than the change to one engine that is compiled once for all jobs, so they have to be repeated.
+A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate. The rows `archive`, `core-limits`, `spec-properties` and `spec-upgrades` are older than the change to one engine that is compiled once for all jobs, so they have to be repeated.
 
 | Suite | Commit | Result |
 | --- | --- | --- |
 | `archive` | 0a67db2c, eebc87b5 | Passes, with the earlier and larger archive |
 | `core-limits` | ea5aae98 | Passes |
-| `core-backend` | 2015fbbf | Passes |
+| `core-backend` | 6eb7d677 | Passes in 17 min |
+| `core-corpus` | 6eb7d677 | Passes in 3 min |
 | `spec-properties` | 7c5e8acd | Passes |
 | `spec-upgrades` | 46049430 | Passes |
 | `core-small` | 5c0a7254 | Passes in 25 min |
 | `core-library` | 1f0710f9 | Passes in 28 min |
-| `core-faults` | 5c0a7254 | Fails at the 5th of 13 tests: the factory of Uniswap V1 was rejected for a loop that it does not have. Repaired in 017586d5. The repaired test passes on a development machine, and the last eight passed on a server. To be repeated here |
-| `core-examples` | 5c0a7254 | Fails after 8 min: 13 differences in 1,340 calls. Ten of them are faults of the test, for which core-upgrade has a repair. Three contracts lack an example call |
-| `spec-claims`, `core-corpus` | | Pass on the development machines, not run in a container |
+| `core-faults` | 6eb7d677 | Passes in 29 min |
+| `core-chain` | 5c0a7254 | Failed after 8 min as `core-examples`: 13 differences in 1,340 calls, all from the test itself or an older search. Repaired by core-upgrade. To be repeated here |
+| `spec-claims` | | Passes on the development machines, not run in a container |
 | `round`, the other milestones | | Not run on a clean machine |
