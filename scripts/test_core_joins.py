@@ -8,6 +8,9 @@ what the result is. Nothing trusts this statement: each side has to prove it, an
 
 Three calls of examples/core/Pot.hence share a solver. What its loops owe is proved once for any arguments, and
 each caller shows that its condition is an instance. A fault in the solver has to reach the callers.
+
+Equal external calls of tests/core/small/Shapes.hence leave from one place in the code. A fault there has to be
+found in every method that comes there.
 """
 import json
 from pathlib import Path
@@ -17,7 +20,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "untrusted"))
-from core_suite import BEHAVIOR, DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
+from core_suite import BEHAVIOR, DRIVER, FAST, accept, invoke, need, parallel, read_hex, reject, write_image
 
 SOURCE = ROOT / "tests/core/small/Distances.hence"
 METHOD = "settle(uint256[5],uint256)"
@@ -62,6 +65,17 @@ FAULTS = {
 }
 
 
+ASKED = ROOT / "tests/core/small/Shapes.hence"
+# Faults in a shared external call: the signature that it sends, the bytes behind it, and who must notice.
+ASK_FAULTS = {
+    # ISZERO RETURNDATASIZE PUSH1 32 GT OR becomes AND
+    "a shared call that may fail if it brings a long answer": ("n()", "153d60201117", "153d60201116", ["c(address)", "f(address,uint256)"]),
+    "a shared call that takes a short answer": ("n()", "3d602011", "3d600011", ["c(address)", "f(address,uint256)"]),
+    # EXTCODESIZE PUSH0 EQ becomes GT, which is never true
+    "a shared call that does not need any code there": ("ping()", "3b5f14", "3b5f11", ["a(address)", "f(address,uint256)"]),
+    "a shared call of another method": ("n()", "632e52d606", "632e52d607", ["c(address)", "f(address,uint256)"]),
+}
+
 def shared(tmp, tasks):
     """Faults in a function, and a wrong hint about it."""
     good = Path(tmp) / "shared"
@@ -97,6 +111,37 @@ def shared(tmp, tasks):
     lone = copy()
     (lone / "hints.json").write_text(json.dumps(data))
     tasks.append(lambda: accept(DRIVER, "verify", SHARED, lone, *FAST))
+
+
+def everywhere(name, bad, methods):
+    """Every one of METHODS has an open condition, not just the first that is proved."""
+    data = invoke(DRIVER, "verify", ASKED, bad, *FAST)
+    need(data["status"] == "rejected", f"negative control '{name}' was accepted")
+    need(data["reason"] in BEHAVIOR, f"'{name}' was rejected for {data['reason']} before its fault was checked")
+    missed = set(methods) - {row["method"] for row in data["open"]}
+    need(not missed, f"'{name}' is not noticed in {', '.join(sorted(missed))}")
+    print(f"Rejected '{name}' ({data['reason']})\n", end="", flush=True)
+
+
+def asked(tmp, tasks):
+    """Faults in an external call that several methods share."""
+    good = Path(tmp) / "asked"
+    accept(DRIVER, "build", ASKED, good, *FAST)
+    hints = json.loads((good / "hints.json").read_text())
+    code, creation = (read_hex(good / f"{k}.hex") for k in ("runtime", "creation"))
+    need(creation.count(code) == 1, "the creation code does not hold the runtime code once")
+    for name, (signature, old, new, methods) in ASK_FAULTS.items():
+        call = next(c["pc"] for c in hints["calls"] if c["signature"] == signature)
+        entry = max(f["entry"] for f in hints["functions"] if f["entry"] <= call)
+        end = min([f["entry"] for f in hints["functions"] if f["entry"] > call] + [len(code)])
+        old, new = bytes.fromhex(old), bytes.fromhex(new)
+        need(code.count(old, entry, end) == 1, f"the place for '{name}' is not unique")
+        at = code.index(old, entry)
+        altered = code[:at] + new + code[at+len(old):]
+        bad = Path(tmp) / f"asked{len(tasks)}"
+        shutil.copytree(good, bad)
+        write_image(bad, runtime=altered, creation=creation.replace(code, altered))
+        tasks.append(lambda bad=bad, name=name, methods=methods: everywhere(name, bad, methods))
 
 
 def first(hints):
@@ -136,8 +181,9 @@ def main():
         write_image(control("another divisor in the code of one side", BEHAVIOR),
                     runtime=altered, creation=creation.replace(code, altered))
         shared(tmp, tasks)
+        asked(tmp, tasks)
         parallel(tasks, 2)
-    print(f"joins: three packages verified, {len(tasks)-1} wrong ones rejected")
+    print(f"joins: four packages verified, {len(tasks)-1} wrong ones rejected")
 
 
 if __name__ == "__main__":
