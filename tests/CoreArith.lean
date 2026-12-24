@@ -636,7 +636,7 @@ elab "recalled" n:num : tactic => withMainContext do
       if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
     Refute.setup facts (mkConst ``False)
   let p ← setup
-  let found := (p.recall (← Undecided.known).samples).size
+  let found := (p.recall (← (← Undecided.store).get).samples).size
   unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
   discard <| Refute.samples p
 

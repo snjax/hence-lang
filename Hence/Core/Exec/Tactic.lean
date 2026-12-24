@@ -2812,7 +2812,7 @@ private def limited (k : Known) (g : MVarId) (known : MetaM Expr) (s : FVarId) :
 solver or with many operations: a goal about a short one learns what it needs faster than this step. A
 path that is too long for it stays as it is. -/
 private def condensed (g : MVarId) : TacticM (Option MVarId) := do
-  Core.Tactic.Undecided.replace {}
+  Core.Tactic.Undecided.restart
   let facts ← g.withContext factsOf
   let operations := facts.filter fun (_,t) => (Core.Tactic.eq? t).any fun (a,b) => a.isFVar && !b.isFVar
   unless operations.size > 32 || facts.any (·.2.isAppOf ``Math.Top) do return some g
@@ -2913,7 +2913,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   let g ← match free with | some h => g.tryClear h | none => pure g
   numbered g valid s fun g valid s => Core.Tactic.Seal.part g fun g => do
     let some g ← entries k g (.fvar valid) | return
-    Core.Tactic.Undecided.replace {}
+    Core.Tactic.Undecided.restart
     let plain ← saveState
     let some short ← stage "condense" <| condensed g | return
     -- a normal form that was not found must not cost the path its own effort
