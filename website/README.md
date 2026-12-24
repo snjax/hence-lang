@@ -4,7 +4,7 @@ The generator turns the repository's English Markdown and contract examples into
 
 ## Local preview
 
-Run these commands from the root of a Git checkout or an unpacked alpha release containing `alpha.json`.
+Run these commands from the root of a Git checkout.
 
 ```sh
 python3 -m venv .work/site-env
@@ -31,13 +31,13 @@ Set `SITE_URL` for another preview or `CHROMIUM_PATH` for a local Chromium execu
 
 ## GitHub Pages
 
-The header reads the CLI version from [package.json](../package.json) and links to the [release guide](../docs/alpha.md). The build checks that its heading matches the package version. The Release section also includes the [supported profiles](../docs/status.md) and [trust assumptions](../docs/trust.md).
+The header reads the version from [package.json](../package.json) and links to the [state of the beta](../docs/beta.md).
 
-The workflow builds the [npm CLI](../npm/README.md) and tests an offline installation before adding it to the site. To preview the same download locally, run `npm run bundle` in a Git checkout and then `python3 website/build.py --with-cli`. This adds the package and its SHA-256 checksum under `downloads/` and includes the complete installation command in the first guide. The [tagged GitHub assets](../ALPHA.3.md#published-files) have their own checksums. A plain site build skips packaging and shows instructions for installing from Git or a local archive.
+The workflow builds the [npm CLI](../npm/README.md) and tests an offline installation before adding it to the site. To preview the same download locally, run `npm run bundle` in a Git checkout and then `python3 website/build.py --with-cli`. This adds the package and its SHA-256 checksum under `downloads/` and includes the complete installation command in the first guide. A plain site build skips packaging and shows instructions for installing from Git or a local archive.
 
 Under **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. The [workflow](../.github/workflows/pages.yml) tests pull requests and publishes from `main` on push or manual dispatch. It reads the Pages URL, including the repository prefix or custom domain, and uploads only `dist/site/`.
 
-To reproduce the workflow's commit-specific source links locally, set `--repository` to the HTTPS repository URL and `--revision` to the output of `git rev-parse HEAD`. With a repository URL, source archive links point to that revision. Local builds copy linked source files as text and include a source archive from Git HEAD or the unpacked release manifest. Commit changes before distributing a local preview.
+To reproduce the workflow's commit-specific source links locally, set `--repository` to the HTTPS repository URL and `--revision` to the output of `git rev-parse HEAD`. With a repository URL, source archive links point to that revision. Local builds copy linked source files as text and include a source archive from Git HEAD. Commit changes before distributing a local preview.
 
 Canonical links, Open Graph metadata and `sitemap.xml` use `--base-url`. Sites under a repository prefix cannot set the host's root `robots.txt`. You can submit the sitemap URL directly to search engines.
 
@@ -53,6 +53,6 @@ The landing page uses static HTML and CSS. Edit `website/home.html` for the layo
 
 The builder checks the full method against the incidents guide and extracts the two rules from [ShareBurn.hence](../examples/auto/incidents/ShareBurn.hence). After changing it, [verify the quote](../docs/incidents.md#verify-the-quote). The hero embeds [withdrawal.svg](withdrawal.svg) directly so its labels use the page fonts. Its steps show the minimum burn at 500 assets per share. Keep the chart, worked example and link preview in sync when changing the numbers.
 
-The [no-arbitrage guide](../docs/no-arbitrage.md) quotes a theorem from [NoArbitrage.lean](../examples/pools/NoArbitrage.lean). The builder checks the excerpt. Run `hence demo arbitrage` to check the proof and the route in the installed package. The browser test follows the landing page link and checks that searching for “arbitrage” finds the guide first.
+The card about the price of a share follows [ShareLedger.hence](../examples/auto/ShareLedger.hence): mint 1, redeem 2, withdraw 3. Its [property](../examples/core/properties/ShareLedger.hence) is a milestone of the engine.
 
-Run `python3 website/gas.py` to check the tables against recorded receipts. After refreshing the [benchmarks](../docs/gas.md), run `python3 website/gas.py --write` and review the totals, labels and copy before committing. The builder checks all eight workloads on every build. The landing table uses the same pool data as the guide.
+The gas table of the landing page is taken from the rows of the token in the [guide](../docs/gas.md) at every build. The guide itself is written by hand from the output of `bench/core_packages.py --table`.

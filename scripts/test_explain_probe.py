@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import auto_ambiguity as probe
-import hence
+import hence_alpha as hence
 import lake_build
 
 ROOT = lake_build.ROOT

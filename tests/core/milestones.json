@@ -473,7 +473,7 @@
           "methods": {
             "constructor": [],
             "add(uint256,uint256)": ["require", "static-write"],
-            "remove(uint256)": ["require", "undefined", "debit", "result-width", "static-write"],
+            "remove(uint256)": ["require", "undefined", "debit", "static-write"],
             "sizeOf()": [],
             "amounts()": [],
             "totalUnits()": [],
@@ -482,7 +482,7 @@
           "impossible": [
             {"kind": "no-solution", "methods": ["add", "remove", "sizeOf"], "because": "A number has a largest square root, and a sum that fits the invariants determines the total"},
             {"kind": "undefined", "methods": ["add"], "because": "The size does not fall when an amount grows"},
-            {"kind": "result-width", "methods": ["add", "sizeOf"], "because": "The invariants limit both amounts by 10^30, and with them the size and the total. remove is not listed: a caller who has the units gets at most the amounts, but remove(2^255) with total = 1 and x = 10^30 computes 2^255 * 10^30. The debit would refuse that call anyway"}
+            {"kind": "result-width", "methods": ["add", "remove", "sizeOf"], "because": "The invariants limit both amounts by 10^30, and with them the size and the total. A caller who has the units gets at most the amounts. For more units the results of remove can be too large, but then the debit is the reason"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
@@ -710,9 +710,6 @@
         "Losses are published next to the gains"
       ],
       "missing": {
-        "core-storage": [
-          "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,262 gas in the recorded calls because of it"
-        ],
         "core-gas": [
           "Measure the market and the factory on their final packages, and publish the losses next to the gains. The deployment of the market costs 733,308 gas more than Solar's shortest"
         ],

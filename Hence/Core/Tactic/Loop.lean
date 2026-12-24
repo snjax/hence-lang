@@ -417,7 +417,7 @@ private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarI
   let mut known := #[]
   for d in ← getLCtx do
     unless d.isImplementationDetail do
-      if ← isProp d.type then known := known.push (← instantiateMVars d.type)
+      if ← isFact d.type then known := known.push (← instantiateMVars d.type)
   let mut found := #[]
   for (p,h) in (← get).raw do
     let r ← normalize p
@@ -438,7 +438,7 @@ private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarI
     let mut own := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
-        if ← isProp d.type then
+        if ← isFact d.type then
           if es.any (mentions · (← instantiateMVars d.type)) then own := own.push d.fvarId
     let (_,_,g) ← g.generalizeHyp (es.map fun e => {expr := e, xName? := `choice}) own
     g.withContext do
@@ -446,9 +446,9 @@ private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarI
       let mut old := hyps.filterMap (·.2.fvarId?)
       for d in ← getLCtx do
         unless d.isImplementationDetail do
-          if ← isProp d.type then
+          if ← isFact d.type then
             if !(factors (← instantiateMVars d.type)).isEmpty then old := old.push d.fvarId
-      return some (← g.tryClearMany' old).1
+      return some (← clearAll g old)
 
 /-- Proves the goal from the local context, or returns what stays open. Unless `again`, it does not ask
 what the path could not decide. -/
@@ -462,12 +462,10 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
     let mut hyps := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
-        if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+        if ← isFact d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do
-        let (p,models) ← Verify.stage "models" <| Refute.samples p
-        modify ({· with problem := some p, models})
+      Verify.stage "models" <| sampled (hyps.map (·.1)) p
       let some g ← Verify.stage "learnAll" <| learnAll g hyps | return none
       let some g' ← Verify.stage "settle" <| settle g | return none
       let some g' ← Verify.stage "powerExits" <| powerExits g' | return none
@@ -497,7 +495,7 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
             let mut hyps := #[]
             for d in ← getLCtx do
               unless d.isImplementationDetail do
-                if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+                if ← isFact d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
             (run g hyps splits).run' {undecided,atoms}).run' {undecided,atoms}) then return none
     if aboutLoop goal then
       if ← part 2 (do

@@ -25,6 +25,8 @@ structure Found where
   /-- Finished searches: the unknowns and the facts, whether the results of solvers were numbers above the
   solutions, and the values for the unknowns, if there are any. -/
   searches : Array (Array Expr × Array Expr × Bool × Array (Array Nat)) := #[]
+  /-- A long search at this stage of the path has found no values that satisfy all facts. -/
+  barren : Bool := false
   deriving Inhabited
 
 structure Known where
@@ -44,7 +46,10 @@ the first of them. -/
 def enter : CoreM Unit := do replace {found := some (← IO.mkRef {})}
 
 /-- Forgets the comparisons and the order of the unknowns. The values stay: they are tested before each use. -/
-def restart : CoreM Unit := do replace {found := (← known).found}
+def restart : CoreM Unit := do
+  let found := (← known).found
+  if let some r := found then r.modify ({· with barren := false})
+  replace {found}
 
 /-- The store of the path. Without a path there is a new one, which lasts as long as the present attempt. -/
 def store : CoreM (IO.Ref Found) := do

@@ -10,6 +10,10 @@ theorem factor_positive {k P v w : Nat} (h : P = v*w) (l : k < P) : ¬v = 0 := b
   rintro rfl; rw [h,Nat.zero_mul] at l; exact Nat.not_lt_zero _ l
 theorem absorbed_left {p q : Prop} (h : p → q) : (p ∨ q) = q := propext ⟨fun x => x.elim h id,.inr⟩
 theorem absorbed_right {p q : Prop} (h : p → q) : (q ∨ p) = q := propext ⟨fun x => x.elim id h,.inl⟩
+/-- What the second case says about the first one does not count. -/
+theorem alone_left {k P : Nat} {q r : Prop} (h : r = (q ∧ P ≤ k)) : (k < P ∨ r) = (k < P ∨ q) := by
+  subst h
+  exact propext ⟨fun x => x.imp id And.left,fun x => (Nat.lt_or_ge k P).elim .inl fun le => x.imp id (⟨·,le⟩)⟩
 
 private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
 
@@ -41,7 +45,15 @@ private partial def factors? (k P l q : Expr) : MetaM (Option Expr) := do
   let some h ← Mono.equal? P (mkNatMul v w) | return none
   return some (C ``factor_positive #[k,P,v,w,h,l])
 
-/-- `k < v*w ∨ ¬v = 0` is `¬v = 0`, in either order and for several factors. -/
+/-- `q` for `q ∧ P ≤ k`, in either order. -/
+private def besides? (k P r : Expr) : MetaM (Option (Expr × Expr)) := do
+  let .app (.app (.const ``And _) a) b := r | return none
+  if rel? b ``LE.le == some (P,k) then return some (a,← mkEqRefl r)
+  if rel? a ``LE.le == some (P,k) then return some (b,← mkAppM ``propext #[mkApp2 (mkConst ``And.comm) a b])
+  return none
+
+/-- `k < v*w ∨ ¬v = 0` is `¬v = 0`, in either order and for several factors. The second case may add that the first
+one does not hold. A number of three words gives that. -/
 def positiveParts? (e : Expr) : MetaM (Option Simp.Result) := do
   let .app (.app (.const ``Or _) p) q := e | return none
   for (l,r,rule) in [(p,q,``absorbed_left),(q,p,``absorbed_right)] do
@@ -51,6 +63,14 @@ def positiveParts? (e : Expr) : MetaM (Option Simp.Result) := do
       return some (← mkLambdaFVars #[x] h)
     if let some h := implied then
       return some {expr := r, proof? := ← mkExpectedTypeHint (C rule #[l,r,h]) (← mkEq e r)}
+    let some (r',same) ← besides? k P r | continue
+    let implied ← withLocalDeclD `l l fun x => do
+      let some h ← factors? k P x r' | return none
+      return some (← mkLambdaFVars #[x] h)
+    if let some h := implied then
+      let both ← mkEqTrans (C ``alone_left #[k,P,r',r,same]) (C ``absorbed_left #[l,r',h])
+      let both ← if l == p then pure both else mkEqTrans (← mkAppM ``propext #[mkApp2 (mkConst ``Or.comm) r l]) both
+      return some {expr := r', proof? := ← mkExpectedTypeHint both (← mkEq e r')}
   return none
 
 end Hence.Core.Tactic

@@ -34,7 +34,7 @@ Both quotes are now cheaper than Solar on 14 and 25 gas per receipt. On the firs
 In the [baseline](../README.md) environment from the root of the project
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/MarketEntry.json .work/MarketEntry --engine project --trust native
+python3 -B scripts/hence_alpha.py build examples/fixed/MarketEntry.json .work/MarketEntry --engine project --trust native
 python3 -B bench/project_auto.py MarketEntry .work/MarketEntry --check
 python3 -B bench/project_methods.py --entry | diff bench/results/project_market/entry/by_method.tsv -
 python3 -B bench/project_entry.py MarketEntry .work/MarketEntry | diff bench/results/project_market/entry/routing.tsv -

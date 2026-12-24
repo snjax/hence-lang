@@ -1,0 +1,5 @@
+import "../../auto/Allocation.hence"
+
+property FeesStay of Allocation {
+  nondecreasing(fees)
+}

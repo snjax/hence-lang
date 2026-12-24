@@ -52,7 +52,7 @@ def qualify(out):
     src = ROOT / "examples/fixed"
     inputs = gas.snapshot()
     replay_alpha(out / "alpha")
-    run("scripts/hence.py", "build", src / "Token.hence", out / "default", "--trust", "native")
+    run("scripts/hence_alpha.py", "build", src / "Token.hence", out / "default", "--trust", "native")
     with (out / "default.json").open("xb") as report:
         run("bench/token_book.py", out / "default", "--lean", out / "token", stdout=report)
     for current in (out / "default.json", out / "token/receipts.tsv"):
@@ -61,7 +61,7 @@ def qualify(out):
             raise ValueError(f"{current} differs from {saved}")
     for name in ("PoolAuto", "PoolMinimax", "PoolLeanOps", "PoolBoth"):
         spec = RESULTS / "project_pool/holdout/PoolLeanOps.json" if name == "PoolBoth" else src / (name + ".json")
-        run("scripts/hence.py", "build", spec, out / name, "--engine", "project", "--trust", "native")
+        run("scripts/hence_alpha.py", "build", spec, out / name, "--engine", "project", "--trust", "native")
     run("bench/project_pool_compilers.py", out, "--holdout", "--check", "--linked", out / "PoolBoth",
         "--lean", out / "PoolHeld.lean")
     evidence(out, inputs)

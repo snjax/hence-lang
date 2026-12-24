@@ -41,7 +41,7 @@ On Linux x86-64, packages can be assembled from the root of the repository with 
 python3 -B bench/toolchain.py
 for name in Market MarketProfiled MarketCompact
 do
-    python3 -B scripts/hence.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
+    python3 -B scripts/hence_alpha.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
 done
 python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/MarketCompact --check
 ```

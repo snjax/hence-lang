@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Seal
+import Hence.Core.Tactic.Halves
 
 /-!
 The facts of a path in normal form, once for all of its goals.
@@ -11,10 +12,17 @@ and take the place of the operations in the context.
 namespace Hence.Core.Tactic
 open Lean Meta
 
+/-- A test that asks only whether numbers are zero. -/
+partial def asksForZero (p : Expr) : Bool := match p with
+  | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b => asksForZero a && asksForZero b
+  | .app (.const ``Not _) a => asksForZero a
+  | _ => (eq? p).any fun (a,b) => lit? a == some 0 || lit? b == some 0
+
 /-- Tests of guesses that were not taken, by their places. Before a solver starts, the code may test a
 guess for its result with a long computation. Afterwards that test says nothing new: the result has a
 description of its own, which is the invariant of the loop together with the first test behind it.
 A test without a product, such as the limit of an amount, bounds the inputs and is never one of them.
+Nor is a test for zero: a guess is compared with another number, and with a zero the code leaves a solver out.
 `order` is the order in which the code computes the variables. -/
 def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array Nat := Id.run do
   let variables (e : Expr) := (collectFVars {} e).fvarIds
@@ -42,7 +50,7 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
   -- long conditions with what only they use, in the order of the code
   let mut long : Array (Nat × Nat × Array FVarId) := #[]
   for h : i in [0:facts.size] do
-    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] then continue
+    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] || asksForZero facts[i] then continue
     let behind := (cone (variables facts[i])).toArray
     let own := behind.filter fun v => defs.contains v && !used.contains v
     let products := product facts[i] || own.any fun v => facts.any fun p =>
@@ -72,7 +80,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let mut all : Array (Expr × Expr × Name) := #[]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
-    unless ← isProp d.type do continue
+    unless ← isFact d.type do continue
     let t ← instantiateMVars d.type
     unless skip t do all := all.push (t,d.toExpr,d.userName.eraseMacroScopes)
   let mut defined : VarSet := {}
@@ -95,14 +103,11 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
   let part ← mkFreshExprSyntheticOpaqueMVar claim
   let run : M (Option (Array (Name × Expr))) := do
-    let hyps := (facts ++ after).map fun (p,h,_) => (p,h)
+    let hyps := Halves.join ((facts ++ after).map fun (p,h,_) => (p,h))
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-    let mut found := false
-    unless p.loose do
-      let (p,models) ← Refute.samples p
-      found := !models.isEmpty
-      modify ({· with problem := some p, models})
-    if !found && Verify.hence.core.steps.get (← getOptions) then Verify.say m!"  no sample values: {← p.obstacle}"
+    sampled (hyps.map (·.1)) p
+    if (← get).models.isEmpty && !p.loose && Verify.hence.core.steps.get (← getOptions) then
+      Verify.say m!"  no sample values: {← p.obstacle}"
     let contradiction : M (Option (Array (Name × Expr))) := do
       claim.mvarId!.assign (mkConst ``False)
       return none
@@ -116,7 +121,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let defines : VarSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
-      if ← isProp d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
+      if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     for (p,h) in s.raw do
       let r ← normalize p
       new := new.push (`found,r.expr,← r.mkCast h)
@@ -156,8 +161,11 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       if seen.contains v then continue
       seen := seen.insert v
       if stated.contains v then continue
-      let eq? := if raw.contains v then none else (s.eqs.find? (·.1 == .fvar v)).map (·.2)
-      let some (t,h) := eq?.orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
+      let stated? := (known.get? v).map fun (h,t) => (t,h)
+      let learned? := (s.eqs.find? (·.1 == .fvar v)).map (·.2)
+      -- An input has no operation behind it. What a test says about it, such as `0 = amount`, is all there is,
+      -- and the facts have it put in already.
+      let some (t,h) := if raw.contains v then stated?.orElse fun _ => learned? else learned?.orElse fun _ => stated? | continue
       definitions := definitions.push (`found,mkNatEq (.fvar v) t,h)
       todo := todo ++ variables t
     new := definitions.reverse ++ new
@@ -186,6 +194,6 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       rest ← mkAppM ``And.right #[rest]
   for (p,h,n) in after do hyps := hyps.push {userName := n, type := p, value := h}
   let (_,g) ← g.assertHypotheses hyps
-  return some (← g.tryClearMany (all.map (·.2.1.fvarId!)))
+  return some (← clearAll g (all.map (·.2.1.fvarId!)))
 
 end Hence.Core.Tactic

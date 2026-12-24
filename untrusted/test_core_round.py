@@ -35,7 +35,7 @@ from core_report import entry, report
 
 STORE, FAULT = Path({store!r}), {fault!r}
 action, source, package = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-assert sys.argv[4:] == ["--block-gas-limit", str(2**24)], sys.argv
+assert sys.argv[4:] == ["--block-gas-limit", str(2**24), "--json"], sys.argv
 if FAULT == "crash":
     raise SystemExit(1)
 if FAULT == "reject":

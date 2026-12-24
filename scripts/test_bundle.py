@@ -128,7 +128,7 @@ def implicit_calls(folder):
 
 def native_controls(path, strict, folder):
     def run(action, output, policy=None, *, failure=None):
-        command = [sys.executable, "-B", "scripts/hence.py", action, path, output, "--engine", "bundle"]
+        command = [sys.executable, "-B", "scripts/hence_alpha.py", action, path, output, "--engine", "bundle"]
         if policy:
             command.extend(["--trust", policy])
         proc = subprocess.run(command, cwd=bundle.ROOT, capture_output=True, text=True)

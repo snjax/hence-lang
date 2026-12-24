@@ -1,0 +1,118 @@
+{
+ "DeadlineEscrow.hence": {
+  "result": "refused",
+  "reason": "source"
+ },
+ "DutchAuction.hence": {
+  "result": "verified"
+ },
+ "EnglishAuction.hence": {
+  "result": "verified"
+ },
+ "Loan.hence": {
+  "result": "open"
+ },
+ "MultiSig.hence": {
+  "result": "refused",
+  "reason": "source"
+ },
+ "NameRegistry.hence": {
+  "result": "verified",
+  "methods": [
+   "renew(bytes32,uint256)",
+   "give(bytes32,address)"
+  ]
+ },
+ "PaymentSplitter.hence": {
+  "result": "verified"
+ },
+ "Raffle.hence": {
+  "result": "refused",
+  "reason": "source"
+ },
+ "StakingPool.hence": {
+  "result": "verified"
+ },
+ "Vesting.hence": {
+  "result": "verified"
+ },
+ "WrappedEther.hence": {
+  "result": "refused",
+  "reason": "source"
+ },
+ "YieldVault.hence": {
+  "result": "verified"
+ },
+ "adapted/DeadlineEscrow.hence": {
+  "result": "verified"
+ },
+ "adapted/MultiSig.hence": {
+  "result": "verified",
+  "methods": [
+   "execute(uint256)"
+  ]
+ },
+ "adapted/Raffle.hence": {
+  "result": "verified",
+  "methods": [
+   "reveal(uint256)"
+  ]
+ },
+ "adapted/WrappedEther.hence": {
+  "result": "verified"
+ },
+ "causes/AddQuotient.hence": {
+  "result": "verified"
+ },
+ "causes/BurnAtPrice.hence": {
+  "result": "verified"
+ },
+ "causes/BurnShare.hence": {
+  "result": "verified"
+ },
+ "causes/DebtOverTime.hence": {
+  "result": "open"
+ },
+ "causes/FixedPoint.hence": {
+  "result": "verified"
+ },
+ "causes/Leader.hence": {
+  "result": "verified"
+ },
+ "causes/MintTotal.hence": {
+  "result": "verified"
+ },
+ "causes/Queue.hence": {
+  "result": "verified"
+ },
+ "causes/ShareLessFee.hence": {
+  "result": "open",
+  "methods": [
+   "paid(uint256,uint256,uint256)"
+  ]
+ },
+ "causes/ShareLessTaken.hence": {
+  "result": "verified"
+ },
+ "causes/ShareOfSum.hence": {
+  "result": "open"
+ },
+ "causes/StockPlusOne.hence": {
+  "result": "open",
+  "methods": [
+   "share(uint256)"
+  ]
+ },
+ "causes/ThreeRecords.hence": {
+  "result": "verified"
+ },
+ "causes/TotalAndEnd.hence": {
+  "result": "verified"
+ },
+ "causes/WideShare.hence": {
+  "result": "open",
+  "methods": [
+   "due(uint256,uint8,uint8,uint256)"
+  ]
+ }
+}

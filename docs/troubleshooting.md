@@ -1,84 +1,73 @@
 # Troubleshooting
 
-The messages below come from alpha.3 commands. Long lines are shortened. Start with the first error, since later ones often follow from it.
+Start with the first error, since later ones often follow from it. The exit code is 3 if a source or a package was rejected, 2 for wrong options and 1 for any other error.
 
-## The source does not parse
-
-```text
-hence: The contract did not parse.
-  DSL      unbound name for
-  Checked  expected external checked method(...)
-  ...
-```
-
-Each line is the answer of one parser. For an ordinary contract, read the `DSL` line and ignore the rest. Here the source contains a `for` loop, which the language does not have. State the result as an equation instead. `unbound name ?` means that `?` appears where no choice is allowed, for example in `let x = ?`. `unbound name >` came from writing `<>` for `!=`.
-
-These messages have no line numbers. To find the place, remove methods until the message disappears.
-
-## A sum may not fit
+## The source or the package is rejected
 
 ```text
-error: omega could not prove the goal:
-a possible counterexample may satisfy the constraints
-  ...
-  a + b ≥ 115792089237316195423570985008687907853269984665640564039457584007913129639936
-where
- a := ↑param0
- b := ↑(s.current 0)
+Rejected  source
+    line 2: expected :
 ```
-
-The long number is 2^256. The method adds an input to a stored value without a limit, and the total may need 257 bits. The specification has to say what happens then. If the total has a natural limit, declare it as an invariant. Otherwise add a guard.
-
-```hence
-external add(n: UInt) {
-  require n <= 2^256 - 1 - total
-  total += n
-}
-```
-
-Write the guard with a subtraction, as above. In alpha.3 the equivalent `require total + n <= 2^256 - 1` fails with the same message.
-
-## The specification allows two answers
-
-```text
-Ambiguous specification. Lean confirmed two valid states after allocate(0, 1) as the first call by the deployer (0x10000).
-  fees = 0 or fees = 1
-```
-
-A field written with `= ?` is not determined by the invariants. Add the missing equation, or use `min ?` or `max ?` if you want the least or greatest value. See [updates](language.md#updates).
-
-## Verification rejects the package
 
 | Message | Meaning |
 | --- | --- |
-| `hence: source mismatch` | The package was built from a different source. Even a space counts. Rebuild from the source you approved. |
-| `hence: proof differs from required statement` | The bytes or the proof changed after the build. Do not deploy this package. |
-| `hence: Unsupported account book. expected a single sum invariant with no extra state` | A contract with a two-address relation must keep the form of [Token.hence](../examples/fixed/Token.hence) for the default profile. Try `--engine auto`, which stores the relation in another way. |
+| `Rejected  source` | The source has an error, or the package was built from a different source. Even a space counts |
+| `Rejected  condition` | One condition of the proof is open. The report shows it with the method, the line and the facts that were known |
+| `Rejected  gas` | No bound was proved, or a method needs more gas than a transaction can have |
+| `Rejected  unrepresentable` | A number can outgrow the storage or the word that holds it. The report shows calls that lead there |
+| `Rejected  unsupported` | The engine cannot compile this yet. The message says what, and the [language page](core-language.md) has the reasons |
+| `Rejected  callee` | The package of another contract is missing or was refused. Pass `--callee SOURCE PACKAGE` |
+| `Rejected  bytes` or `hints` | The files in the package do not belong together. Do not deploy it |
+| `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
+| `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |
 
-Use the same `--engine` and `--trust` options for `build` and `verify`.
+An open condition does not show that the contract is wrong. The report adds example values if the search found some that break the condition.
+
+## A number can outgrow its storage
+
+```hence
+contract Counter {
+  state total: UInt
+  external add(n: UInt) { total += n }
+}
+```
+
+```text
+Rejected  unrepresentable
+    line 3: total can need more than one word, for example after add(2), then add(2^256-1)
+```
+
+A `UInt` has no greatest value, but a storage word has one. The specification has to say what happens at the limit. If the protocol has one, declare it and require it where the number grows:
+
+```hence
+contract Counter {
+  state total: UInt
+  invariant total <= 10^30
+  external add(n: UInt) {
+    require total + n <= 10^30
+    total += n
+  }
+}
+```
+
+If the limit is the word itself, write `state total: uint256`. A change above the limit then reverts, and the report lists this reason.
+
+## The specification allows several answers
+
+A field written with `= ?` has to be determined by the invariants. If several values are possible, the build fails. Add the missing equation, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](core-language.md#unknown-values).
 
 ## A property is not proved
 
-```text
-hence: search did not establish the property. No counterexample was verified.
-```
-
-The property may be false or too hard for the search. The values printed below the message are a hint from the arithmetic procedure. They are not a confirmed attack. Check first whether one call can break the claim. For example, `--nonincreasing total` fails on any contract that adds to `total`.
+The report names the method that can break it, with the line and the values. If it shows no values, the property may still be false, or too hard for the search. Check first whether one call can break the claim. Often an invariant is missing that makes it true, and `hence prove` can prove that one as well.
 
 ## Commands and files
 
 | Message | What to do |
 | --- | --- |
-| `hence: [Errno 2] No such file or directory: 'lake'` | Install [Elan](https://lean-lang.org/install/) and add it to your PATH. |
-| `hence: output already exists at ...` | `build` never overwrites. Choose a new path, or use `verify`. |
-| `Lean source executes local commands. For an approved Fixed source use --engine fixed.` | A `.lean` file can run code on your machine. Read it, then pass `--engine fixed`. |
-| `hence: fixed requires trusted Namespace.lean source` | The Fixed profile needs a `.lean` file. Remove `--engine fixed` for a `.hence` source. |
-
-The first command after installation compiles Lean modules and can take several minutes.
-
-## Beta engine
-
-**Pending.** The [new engine](../design/Core.md) will report an open proof goal with its source line, path and assumptions. Its messages will be added here once a contract passes through it.
+| `Install Elan (https://lean-lang.org/install/) and add lake to PATH.` | The command needs Lean, which Elan installs |
+| `compiling the engine. This happens once and takes several minutes` | Wait. Each version of Hence does this at its first use |
+| `the engine needs Z3 and cvc5` | Only in a checkout, since the installed command brings both. The message names the command that installs them |
+| `PACKAGE exists` | `build` never overwrites. Choose a new path |
 
 ## Report a problem
 

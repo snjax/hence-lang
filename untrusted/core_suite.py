@@ -46,6 +46,7 @@ The last line of stdout is a JSON object. A verified package reports
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
+   "computed": [{"contract": NAME, "table": FIELD, "line": N, "condition": TEXT}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,
@@ -67,7 +68,9 @@ for that in the upgraded contract, if the call sends only a selector.
 "reverts" omits a condition that the proof shows to be impossible. An "undecided"
 condition stays in the list because no such proof was found, so it may be impossible too.
 The others come from the call or from another contract. A
-condition is possible if some call fails because of it before any other. The call
+condition is possible if some call fails because of it before any other. If a debit is not
+covered and a result does not fit, the debit counts. With a "clock" only calls at block times below
+2^clock count, as in the theorem. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
@@ -104,6 +107,10 @@ too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so fa
 such call, the example is null. This is no error: the method may be hard to call, or it always fails. "build"
 searches the calls and keeps them in hints.json, and "verify" only runs them again.
 
+"computed" lists the fields that no storage slot holds. The invariant in that line, which "condition"
+repeats, gives such a field its value from others. The theorem uses this wherever the contract rests or
+lets others in.
+
 "callees" lists every contract passed with --callee. The theorem relies on such a
 contract only at an address that was created from its package, with this creation
 code. It asks for this of each account by itself: an account with another contract
@@ -122,6 +129,9 @@ parentheses than they were written with, as they are read. It is a help for the 
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
+
+There "line" is the line in the source itself, or in the imported file that "file" names. "hint" can say in words what is
+missing. A build that is stopped has the exit code 130 and says on the error output which methods it was busy with.
 
 The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
 KINDS and REASONS below list the values of K and R. "method" is null when the
@@ -672,6 +682,17 @@ def check_premises(rows, expected, sources):
              f"line {line} does not declare the assumption {row['assumption']}")
 
 
+def check_computed(rows, texts, places):
+    """Every field without a slot comes with the invariant that determines it. `texts` has the source of each contract,
+    and `places` the tables to which its hints give a place."""
+    for row in rows:
+        lines, field = texts.get(row["contract"], "").splitlines(), row["table"]
+        need(type(row["line"]) is int and 0 < row["line"] <= len(lines) and re.search(
+            rf"\binvariant\b.*\b{re.escape(field)}\b", lines[row["line"]-1]), f"line {row['line']} is no invariant about {field}")
+        need(re.search(rf"\b{re.escape(field)}\b", row["condition"]), f"the report does not say what determines {field}")
+        need(field not in places[row["contract"]], f"the report calls {field} computed, but it has a slot")
+
+
 def check_package(report, package, source, limit, premises=(), others=()):
     """Check what every verified package must state. Return its entries by signature."""
     names = {p.name for p in package.iterdir()}
@@ -686,6 +707,11 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report["tactics"] in ("compiled", "interpreted"), "report does not say how the tactics ran")
     order = partial(json.dumps, sort_keys=True)
     check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
+    if report["computed"]:
+        # The last contract of a source is its subject.
+        family = [(re.findall(r"^\s*contract\s+(\w+)", joined(source), re.M)[-1], source, package), *others]
+        check_computed(report["computed"], {name: joined(path) for name, path, _ in family},
+                       {name: json.loads((folder / "hints.json").read_text())["places"] for name, _, folder in family})
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
     need(sorted(report["callees"], key=order) == bound, "report binds different callees")
     folder = package / "library"

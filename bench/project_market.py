@@ -16,7 +16,7 @@ from run import chain, check_gas_schedule, hexfile, toolchain
 from scenario import signature
 from token_scope_fixture import ScopeTrace
 
-# fixed_project imports scripts/hence.py, which shares a name with bench/hence.py.
+# fixed_project imports scripts/hence_alpha.py, which shares a name with bench/hence.py.
 sys.path.insert(0, str(liq.ROOT / "scripts"))
 import fixed_project
 import fixed_pair_scope

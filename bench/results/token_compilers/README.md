@@ -68,12 +68,12 @@ From the root of the Lean and Python environment-installed repository, run the f
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/test_token_compilers.py
-python3 -B scripts/hence.py certify examples/fixed/Token.lean .work/Token47 \
+python3 -B scripts/hence_alpha.py certify examples/fixed/Token.lean .work/Token47 \
   --engine fixed --trust native --expected-calls 100 --allow-constructor-suffix \
   --pair-scope bench/results/token_compilers/strict/requests.json
 python3 -B bench/token_compilers.py --package .work/Token47/package --check
 python3 -B bench/token_compilers.py --package .work/Token47/package --call-only --check
-python3 -B scripts/hence.py certify examples/fixed/Token.lean .work/TokenZero47 \
+python3 -B scripts/hence_alpha.py certify examples/fixed/Token.lean .work/TokenZero47 \
   --engine fixed --trust native --expected-calls 100 --allow-constructor-suffix \
   --zero-transfer-percent 20 --pair-scope bench/results/token_compilers/strict/requests.json
 PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_fixed_token.py \

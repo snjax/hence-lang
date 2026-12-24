@@ -25,7 +25,7 @@ from tempfile import TemporaryDirectory
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / "scripts/hence.py"
+CLI = ROOT / "scripts/hence_alpha.py"
 MODULES = ["Certificate", "Expected", "Request"]
 CASES = {
     "Surcharge": ("Surcharge.hence", b"extra / 100", b"extra / 200"),

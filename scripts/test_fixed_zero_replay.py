@@ -1,6 +1,6 @@
 """Replay Token's zero-transfer branches against its unchanged DSL.
 
-    python3 -B scripts/hence.py build examples/fixed/Token.lean .work/Zero \
+    python3 -B scripts/hence_alpha.py build examples/fixed/Token.lean .work/Zero \
         --engine fixed --trust native --zero-transfer-percent 20 --expected-calls 100
     python3 -B scripts/test_fixed_zero_replay.py .work/Zero
 """

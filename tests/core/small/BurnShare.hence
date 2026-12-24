@@ -1,0 +1,10 @@
+// VERIFIED
+// Assets for shares, with one virtual unit of each. With holders whose shares add up to the supply it verifies.
+contract BurnShare {
+  state assets, supply: UInt
+  invariant assets <= 2^128 && supply <= 2^128
+  external redeem(n: UInt) {
+    supply -= n
+    assets -= n * (assets + 1) / (supply + 1)
+  }
+}

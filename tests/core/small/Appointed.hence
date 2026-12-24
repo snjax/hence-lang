@@ -1,0 +1,21 @@
+// VERIFIED
+// The source fixes who may do what. The search for examples has to find these addresses in the code.
+contract Appointed {
+  const clerk = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8
+  const bank = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc
+  relation limit(address, address): UInt
+
+  constructor(chief: address) { require chief == clerk || chief == bank }
+
+  external allow(lender: address, amount: UInt) {
+    require lender == clerk || lender == bank
+    limit(caller, lender) = amount
+  }
+
+  external draw(borrower: address, amount: UInt) {
+    require (caller == clerk || caller == bank) && 0 < amount
+    limit(borrower, caller) -= amount
+  }
+
+  external view limitOf(borrower: address) = limit(borrower, bank)
+}

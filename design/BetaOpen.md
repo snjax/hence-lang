@@ -9,17 +9,17 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | `three-pool` passes with its controls | No verdict about the whole pool yet. Token and CurveLP verify | core-paths, core-upgrade |
 | `uniswap-v1` passes with its controls | Market and factory verify. One complete run with all controls is missing | core-create |
 | `gas`: the final packages of the market, the factory and 3pool are measured, and no frame exceeds its bound | Waits for the two rows above. The token and Allocation are measured | core-gas |
-| `gas`: a field that an invariant determines is not stored | Listed as missing in the [milestone file](../tests/core/milestones.json), which keeps the milestone closed. Do it, or decide that the beta goes without it and publishes the loss of 39,262 gas | core-storage, or the lead decides |
 
 ## The candidate
 
 | Demand | State | Who |
 | --- | --- | --- |
 | Decision to freeze the compiler and the verifier | After the last milestone. Any later fix starts a new candidate | Lead |
-| `hence` uses Core without `--engine` | Done on the branch `beta/core-default`, to be merged at the freeze | core-release, lead |
-| All 50 suites pass on one clean commit | Never done with Core in the tree. See the table below | core-release |
+| All suites of `beta_ci.py jobs --candidate` pass on one clean commit | Never done. See the table below | core-release |
+| `reentrancy` passes every time | Lender was rejected at 7c5e8acd and 81f0fd01 and verified at 9c3d93c8: the search depended on the numbering of names. The repair is in f264628b. Since then three complete runs passed all 96 checks, at 05b4e01f, 58fd1ca17 and db163ef9. The lead decides whether that is enough | core-order, core-release |
+| No ready milestone falls back | Nobody noticed when `reentrancy` failed at 7c5e8acd. Every merge that changes the engine needs at least the first check of every ready milestone | Lead decides, core-release can run it |
 | No job takes more than six hours | The long milestones are divided into jobs. How many they need is a guess until their time on four processors is known | core-create measures, core-release |
-| The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in `compiler` and `cancun`. Both causes are repaired | Owner allows the push, core-release |
+| The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in two suites of the old profiles, which are no longer part of the beta | Owner allows the push, core-release |
 | `summary` accepts all reports | After the complete run | core-release |
 
 ## Unseen projects
@@ -40,24 +40,24 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | The documentation describes the candidate, and its "pending" notes match | Kept up to date. The last pass is on the candidate | core-release |
 | The [notes](../BETA.1.md) have numbers from the candidate only | Draft. Its last section names the run behind each number and what is open | core-release |
 | Losses of gas stand next to the gains | In the draft for the token and Allocation. The market and 3pool are missing | core-gas, core-release |
+| The [website](../website/README.md) describes the beta | Rewritten for one engine. The front page now shows the gas of the token with its losses, and the price of a share instead of the round trip through a Stable pool. A push to `main` publishes it | **Owner** approves the front page |
 | The version changes in one commit: `package.json`, the release page, the archive names in the guides | Waits for the version number. The placeholder is 0.1.0-beta.1 | **Owner** names it, core-release |
 | Archive, summary and notes are published, and the commit is tagged | | **Owner** |
 
 ## Suites that ran on a clean machine
 
-A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate.
+A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate. The first five rows are older than the change to one engine that is compiled once for all jobs, so they have to be repeated.
 
 | Suite | Commit | Result |
 | --- | --- | --- |
-| `archive` | 0a67db2c, and eebc87b5 with Core as the default | Passes |
-| `properties` | 0a67db2c | Passes |
-| `protocols` | ea5aae98 | Passes |
+| `archive` | 0a67db2c, eebc87b5 | Passes, with the earlier and larger archive |
 | `core-limits` | ea5aae98 | Passes |
 | `core-backend` | 2015fbbf | Passes |
 | `spec-properties` | 7c5e8acd | Passes |
 | `spec-upgrades` | 46049430 | Passes |
-| `core-library` | 0a67db2c | 27 of 38 steps pass. Then the comparison of the EVM model with Anvil failed. The fault was in the test and is repaired in cd030937. The last ten steps have not run |
-| `compiler` | 46049430 | Failed in its first check, which is repaired in d465e639. The repetition is running |
-| `engine`, `linked`, `cancun`, `cancun-market`, `cancun-programs`, `gas` | d465e639 | In the queue |
+| `core-small` | 5c0a7254 | Passes in 25 min |
+| `core-library` | 1f0710f9 | Passes in 28 min |
+| `core-faults` | 5c0a7254 | Fails at the 5th of 13 tests: the factory of Uniswap V1 was rejected for a loop that it does not have. Repaired in 017586d5. The repaired test passes on a development machine, and the last eight passed on a server. To be repeated here |
+| `core-examples` | 5c0a7254 | Fails after 8 min: 13 differences in 1,340 calls. Ten of them are faults of the test, for which core-upgrade has a repair. Three contracts lack an example call |
 | `spec-claims`, `core-corpus` | | Pass on the development machines, not run in a container |
-| The other milestones, the four Stable suites, `holdouts`, `holdouts-third` | | Not run on a clean machine |
+| `round`, the other milestones | | Not run on a clean machine |

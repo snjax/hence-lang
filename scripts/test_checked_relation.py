@@ -16,7 +16,7 @@ def check(tmp, source, name, trust=None, *, reject=None):
     out = tmp / f"{name}.lean"
     sidecar = out.with_name(out.name + ".trust.json")
     args = ["--trust", trust] if trust else []
-    p = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", "prove", source,
+    p = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence_alpha.py", "prove", source,
                         "--relation", name, "--out", out, *args],
                        cwd=tmp, capture_output=True, text=True)
     if reject is not None:
