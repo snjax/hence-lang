@@ -66,8 +66,14 @@ structure State where
   undecided : Std.HashSet Expr := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
   failed : Std.HashSet Expr := {}
+  /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
+  without this every fact would work through them again. -/
+  normal : Std.HashSet Expr := {}
 
 abbrev M := StateRefT State MetaM
+
+/-- Something new is known that may change any term. -/
+def renewed : M Unit := modify ({· with normal := {}})
 
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
@@ -894,7 +900,7 @@ def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
   let new := match eq? p with
     | some (.fvar v,t) => if seen v || t.containsFVar v then none else some v
     | _ => none
-  {s with asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
+  {s with normal := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
 
 /-- Answers for a part of a term under an assumption: open questions about other linearAtoms stay. -/
 def State.afterAssumption (s : State) (p : Expr) : State :=
