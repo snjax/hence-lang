@@ -46,7 +46,8 @@ There was no independent audit.
 ## Limits
 
 * **Large protocols are not finished.** The LP token of 3pool and one 3pool exchange for three coins verify. The whole pool and the Uniswap V1 market do not yet.
-* **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It never leaves out one that can occur.
+* **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It marks such rows as `undecided`. It never leaves out one that can occur.
+* **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded.
