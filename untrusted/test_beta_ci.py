@@ -48,9 +48,10 @@ class Evidence(unittest.TestCase):
             for i, cmd in enumerate(commands):
                 log = out / f"{suite}-{i}.log"
                 # As core_suite.py says it, for a list of 100 checks.
-                k, n = map(int, cmd[cmd.index("--part") + 1].split("/")) if "--milestone" in cmd and "--part" in cmd else (0, 1)
-                log.write_text(f"Part {k}/{n} of {cmd[cmd.index('--milestone') + 1]}: {len(range(k, 101, n))} of 100 checks succeeded, "
-                               f"list {'0a' * 8}. Only all" if k else "ok")
+                name = cmd[cmd.index("--milestone") + 1] if "--milestone" in cmd else ""
+                k, n = map(int, cmd[cmd.index("--part") + 1].split("/")) if name and "--part" in cmd else (0, 1)
+                log.write_text(f"Part {k}/{n} of {name}: {len(range(k, 101, n))} of 100 checks succeeded, list {'0a' * 8}. Packages {'0c' * 8}. Only all" if k else
+                               f"Packages of {name}: 2 built and verified, digest {'0c' * 8}. They decide" if "--build" in cmd and name else "ok")
                 data["stages"].append(dict(command=cmd, status="passed", exit=0, log=log.name,
                                            sha256=beta_ci.digest(log)))
             path = out / f"{suite}.json"
@@ -167,16 +168,26 @@ class Evidence(unittest.TestCase):
                 good = log.read_text()
                 for bad, message in ((good.replace("0a0a", "0b0b", 1), "do not make up"), (good.replace("of 100", "of 101"), "do not make up"),
                                      (good.replace(f": {len(range(n, 101, n))} of", ": 1 of"), "do not make up"),
-                                     (good.replace(f"Part {n}/", "Part 1/"), "does not say"), ("ok", "does not say"), (good + "\n" + good, "does not say")):
+                                     (good.replace(f"Part {n}/", "Part 1/"), "does not say"), ("ok", "does not say"), (good + "\n" + good, "does not say"),
+                                     # Another part cannot know what this one has proved for itself, or for other packages.
+                                     (good.replace("0c0c", "0d0d", 1), "checked other packages"),
+                                     (good.replace(f"Packages {'0c' * 8}.", "Packages built by this part."), "does not say")):
+                    self.assertNotEqual(bad, good)
                     log.write_text(bad)
+                    with self.assertRaisesRegex(ValueError, message):
+                        beta_ci.together(paths)
+                log.write_text(good)
+                made = paths[f"core-{name}-packages"].with_name(f"core-{name}-packages-1.log")
+                for bad, message in ((made.read_text().replace("0c0c", "0d0d", 1), "checked other packages"), ("ok", "does not say")):
+                    made.write_text(bad)
                     with self.assertRaisesRegex(ValueError, message):
                         beta_ci.together(paths)
         # The suites divide a milestone as core_suite.py does: each part exactly once.
         for name in beta_ci.READY:
-            parts = [command[-1] for suite, commands in beta_ci.SUITES.items() for command in commands
+            parts = [command[command.index("--milestone") + 2:] for suite, commands in beta_ci.SUITES.items() for command in commands
                      if "--milestone" in command and command[command.index("--milestone") + 1] == name]
-            n = beta_ci.PARTS.get(name)
-            self.assertEqual(parts, [f"{k}/{n}" for k in range(1, n + 1)] if n else [name])
+            n, stock = beta_ci.PARTS.get(name), ("--packages", f"dist/packages/{name}")
+            self.assertEqual(parts, [("--build", *stock), *(("--part", f"{k}/{n}", *stock) for k in range(1, n + 1))] if n else [()])
 
     def test_core_library_runs_on_every_push(self):
         self.assertLessEqual({"core-library", "core-small", "core-faults", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
@@ -235,27 +246,35 @@ class Evidence(unittest.TestCase):
 
     def test_workflow_runs_every_suite(self):
         every = beta_ci.jobs(True)
-        self.assertCountEqual([*every["checks"], *every["installed"], "archive"], beta_ci.SUITES)
-        self.assertLessEqual(set(beta_ci.jobs(False)["checks"]), set(every["checks"]))
+        self.assertCountEqual([*(suite for suites in every.values() for suite in suites), "archive"], beta_ci.SUITES)
+        for some in beta_ci.jobs(), beta_ci.jobs(nightly=True):
+            for kind in every:
+                self.assertLessEqual(set(some[kind]), set(every[kind]))
+                # GitHub refuses a matrix without an entry. Pushes have no job for installed checks.
+                self.assertTrue(some[kind] or kind == "installed")
+            # Every part finds the packages of its milestone.
+            self.assertEqual({beta_ci.CORE[x][0] for x in some["parts"]}, {beta_ci.MADE[x][0] for x in some["packages"]})
         for commands in beta_ci.SUITES.values():
             # A job that needs Anvil installs the pinned version first.
             for i, command in enumerate(commands):
                 if "--anvil" in command:
                     self.assertIn(beta_ci.ANVIL, commands[:i])
         workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
-        for name in ("checks", "installed"):
+        for name in every:
             self.assertEqual(workflow.count(f"suite: ${{{{ fromJSON(needs.plan.outputs.{name}) }}}}"), 1)
-        self.assertIn("needs: [plan, archive, check, installed]", workflow)
+        self.assertIn("needs: [plan, archive, packages, parts, check, installed]", workflow)
+        self.assertIn("needs: [plan, engine, packages]", workflow)
         # The jobs that prove something take the compiled engine from one job, and the archive compiles its own.
         self.assertIn("needs: [plan, engine]", workflow)
-        self.assertEqual(workflow.count("name: hence-${{ github.run_id }}-engine"), 2)
+        self.assertEqual(workflow.count("name: hence-${{ github.run_id }}-engine"), 4)
 
     def test_a_nightly_run_leaves_out_what_is_not_ready(self):
         every, night = beta_ci.jobs(True), beta_ci.jobs(nightly=True)
-        pending = {job for job, (name, *_) in beta_ci.CORE.items() if not beta_ci.READY[name]}
-        self.assertEqual(set(every["checks"]) - set(night["checks"]), pending)
+        pending = {job for job, (name, *_) in (beta_ci.MADE | beta_ci.CORE).items() if not beta_ci.READY[name]}
+        self.assertEqual({job for kind in every for job in set(every[kind]) - set(night[kind])}, pending)
         self.assertEqual(night["installed"], every["installed"])
-        self.assertLessEqual(set(beta_ci.jobs()["checks"]), set(night["checks"]))
+        for kind, some in beta_ci.jobs().items():
+            self.assertLessEqual(set(some), set(night[kind]))
 
     def cache(self, workflow, setup):
         """Checks that only a push and a pull request can start with a stored engine, and returns the key."""

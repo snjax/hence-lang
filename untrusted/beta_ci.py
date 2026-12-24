@@ -16,18 +16,22 @@ import core_solvers
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
-# GitHub ends a job after six hours. These milestones have several jobs. Each does the first check of a case and its share
-# of the controls, and `summary` accepts them only together. The numbers are a guess until each has run on GitHub.
+# GitHub ends a job after six hours. These milestones have several jobs. One builds and proves the packages of the milestone,
+# the others wait for it and divide the checks. `summary` accepts them only together. The numbers are a guess until each has
+# run on GitHub.
 PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 6}
 # At least one job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
 READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
-CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part", f"{k}/{PARTS[name]}") if name in PARTS else ()))
+MADE = {f"core-{name}-packages": (name, "--build", "--packages", f"dist/packages/{name}") for name in PARTS}
+CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""):
+        (name, *(("--part", f"{k}/{PARTS[name]}", "--packages", f"dist/packages/{name}") if name in PARTS else ()))
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"round"}
 FIRST = "core-first-1", "core-first-2", "core-first-3"
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites,
 # and a nightly run those that can pass today.
-PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-first", *FIRST, "core-library", "core-small", "core-faults",
+PUSH = (*(job for job, (name, *_) in {**MADE, **CORE}.items() if READY[name] and (name not in PARTS or job.endswith(("-packages", "-2")))),
+        "core-first", *FIRST, "core-library", "core-small", "core-faults",
         "core-shared", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
 
@@ -41,7 +45,7 @@ MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migr
 
 # Each suite is one CI job. It passes from an empty Lake cache. The workflow has one job that provides the engine for all of them.
 SUITES = {
-    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in CORE.items()},
+    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in {**MADE, **CORE}.items()},
     # The unaltered contracts of all ready milestones. This is the first answer whether a merge broke one of them. The paths
     # of a long contract are divided, since they would take longer than all the others together.
     "core-first": [ENGINE, (*PY, "untrusted/core_suite.py", "--first", "--jobs", "2")],
@@ -262,17 +266,23 @@ def validate(path, current):
 
 
 def together(paths):
-    """The parts of a milestone have divided one list of checks, and nothing of it is missing."""
+    """The parts of a milestone have divided one list of checks about the same packages, and nothing of it is missing."""
+    def said(suite, line):
+        found = re.findall(line, paths[suite].with_name(f"{suite}-{len(SUITES[suite]) - 1}.log").read_text(), re.M)
+        if len(found) != 1:
+            raise ValueError(f"{suite} does not say what it did")
+        return found[0]
+
     for name, n in PARTS.items():
+        packages = said(f"core-{name}-packages", rf"^Packages of {name}: \d+ built and verified, digest ([0-9a-f]{{16}})\.")
         lists, ran = set(), 0
         for k in range(1, n + 1):
-            suite = f"core-{name}-{k}"
-            text = paths[suite].with_name(f"{suite}-{len(SUITES[suite]) - 1}.log").read_text()
-            found = re.findall(rf"^Part {k}/{n} of {name}: (\d+) of (\d+) checks succeeded, list ([0-9a-f]{{16}})\.", text, re.M)
-            if len(found) != 1:
-                raise ValueError(f"{suite} does not say which checks it ran")
-            lists.add(found[0][1:])
-            ran += int(found[0][0])
+            did, *whole, used = said(f"core-{name}-{k}", rf"^Part {k}/{n} of {name}: (\d+) of (\d+) checks succeeded, "
+                                                         r"list ([0-9a-f]{16})\. Packages ([0-9a-f]{16})\.")
+            if used != packages:
+                raise ValueError(f"part {k} of {name} checked other packages")
+            lists.add(tuple(whole))
+            ran += int(did)
         if len(lists) != 1 or ran != int(min(lists)[0]):
             raise ValueError(f"the parts of {name} do not make up one list of checks")
 
@@ -301,8 +311,10 @@ def jobs(candidate=False, nightly=False):
     suites of a release candidate but those of the milestones that are not ready, which would only fail."""
     checks = [s for s in SUITES if s not in INSTALLED and s != "archive"] if candidate or nightly else PUSH
     if nightly:
-        checks = [s for s in checks if s not in CORE or READY[CORE[s][0]]]
-    return dict(checks=list(checks), installed=[s for s in SUITES if s in INSTALLED] if candidate or nightly else [])
+        checks = [s for s in checks if s not in MADE | CORE or READY[(MADE | CORE)[s][0]]]
+    # The parts of a milestone wait for its packages, and all other checks do not.
+    parts = [s for s in checks if s in CORE and CORE[s][0] in PARTS]
+    return dict(packages=[s for s in checks if s in MADE], parts=parts, checks=[s for s in checks if s not in MADE and s not in parts], installed=[s for s in SUITES if s in INSTALLED] if candidate or nightly else [])
 
 
 def main():
