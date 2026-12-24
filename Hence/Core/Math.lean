@@ -6,5 +6,6 @@ import Hence.Core.Math.Limbs
 import Hence.Core.Math.Reify
 import Hence.Core.Math.Ring
 import Hence.Core.Math.Rounding
+import Hence.Core.Math.Size
 import Hence.Core.Math.Stable
 import Hence.Core.Math.Wide

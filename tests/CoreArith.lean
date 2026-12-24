@@ -1742,4 +1742,22 @@ end
 #guard_msgs (error, substring := true) in
 example (x r c : Nat) (_ : r+c ≤ 10^30) (_ : x ≤ 10^30-c-r) : 3*(r+x) ≤ 3*10^30-1 := by core_arith
 
+/-! ### A number on both sides of a comparison
+
+The solution of a curve is at most a polynomial of smaller degree in itself. Without this the only limit for it would be
+the constant part, which is far too large here. -/
+
+example (A n p q r : Nat) (_ : A < 10^6) (_ : p ≤ 10^30) (_ : q * 10^12 ≤ 10^30) (_ : r * 10^12 ≤ 10^30)
+    (_ : IsMax (fun n => n^4 + 3*A*n*(27*(p*(q*10^12)*(r*10^12))) ≤
+      (3*A*(p + q*10^12 + r*10^12) + n)*(27*(p*(q*10^12)*(r*10^12)))) n) : n < modulus := by core_arith
+example (a b c x y : Nat) (_ : a ≤ 2^200) (_ : b ≤ 2^90) (_ : c ≤ 2^90) (h : x^3 + y ≤ a*(b+x)*c + x^2) : x < 2^146 := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x a c : Nat) (_ : a ≤ 10^6) (_ : c ≤ 10^90) (_ : x^2 ≤ (a+x)*c) : x < 10^90 := by core_arith
+-- a power of the same degree gives no limit
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x a c : Nat) (_ : a ≤ 10^6) (_ : x^3 ≤ (a+x)*(x*x)) : x < 2^256 := by core_arith
+
 end Hence.Core.Tactic.Tests
