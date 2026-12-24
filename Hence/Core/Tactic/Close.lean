@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Inverse
 import Hence.Core.Tactic.Optima
+import Hence.Core.Tactic.Pin
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -127,6 +128,12 @@ def record (p pf : Expr) : M Unit := do
     if let some (a,b) := eq? q then
       if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
+  -- a bound or an excluded value can leave an unknown with one value
+  let sides := (rel? p ``LE.le) <|> (rel? p ``LT.lt) <|> (p.not?.bind eq?)
+  if let some (a,b) := sides then
+    let x := if (lit? b).isSome then a else b
+    if (lit? a).isSome != (lit? b).isSome && opaque? x && !(← get).defs.contains x then
+      if let some (n,pf) ← pin? order x then define x (L n) pf
 
 /-! ### Normal form -/
 
