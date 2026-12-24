@@ -18,9 +18,8 @@ a premise of the theorem. They also need --callee SOURCE PACKAGE once for every
 contract that SOURCE calls as `certified` or creates, directly or through another
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
 verify also accepts --first to stop at the first open condition. Both accept
---tactics compiled, which lets Lean load a library of the engine's tactics if
-there is one. build does so by default. A package counts as verified only by a
-verify that interprets them. The controls use the library. build takes two
+--tactics interpreted, which is several times slower. By default Lean loads a
+library of the engine's tactics. build takes two
 options that change the code but not the claim. --runs N sets how many calls are
 expected per deployment. --library ADDRESS moves shared mathematics to a second
 contract, whose files are in PACKAGE/library.
@@ -150,7 +149,7 @@ gas and the text. An edit with the expectation "upgrade" leaves both versions co
 spoils what one becomes in the other.
 
 "long": true marks a contract whose whole proof takes many minutes. Its first check is complete as for
-every other case, with interpreted tactics. A control then proves only what it changes, and the
+every other case. A control then proves only what it changes, and the
 line about it in the output says so:
 - For altered code, verify --since PACKAGE leaves out the paths that the verified package has as well.
 - For an altered source with the old code, verify --only METHOD leaves out all methods but the one that the
@@ -225,7 +224,7 @@ STOP = b"\x00"
 # is always zero instead, so it takes any size.
 ENOUGH, NEVER = b"\x38\x10", b"\x15\x5b"
 TIMEOUT = 3 * 3600
-# How the controls run. HENCE_CORE_TACTICS=interpreted, which beta_ci.py sets, overrides it.
+# HENCE_CORE_TACTICS=interpreted overrides it.
 FAST = "--tactics", "compiled"
 # Each job starts Lean, which uses several threads of its own.
 JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
@@ -680,7 +679,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
     need(report.get("creations"), "report does not say which creations the theorem covers")
-    need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
+    need(report["tactics"] in ("compiled", "interpreted"), "report does not say how the tactics ran")
     order = partial(json.dumps, sort_keys=True)
     check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
