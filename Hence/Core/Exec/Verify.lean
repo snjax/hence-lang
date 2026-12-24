@@ -948,6 +948,8 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
         let label := s!"{m.canonical}, whether the {r.cause.kind} in line {r.line} can fail"
         say label
         let base ← getEnv
+        -- the constructor starts from empty tables, and a method that ignores these fields or the block learns nothing
+        let helps ← IO.mkRef (!first && recalls stamps m)
         let attempt := fun (late : Bool) => show TermElabM (Option Outcome) from do
           let start ← IO.monoMsNow
           let (goal,sure,says) := if late then (onTime,``Package.NeverOnTime,"only if a remembered moment is later than the block")
@@ -955,7 +957,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
           try
             let R ← define row revert (toExpr r)
             budget (part := 8) <| solve goal (← mkAppM sure #[s.package,toExpr first,E,R]) <|
-              never (known first m i) row once late
+              never (known first m i) row once late (if !late && (← helps.get) then some helps else none)
             let decls ← match beyond base (← getEnv) goal with
               | .ok ds => pure ds
               | .error e => throwError "the proof cannot be kept: {e}"
@@ -966,8 +968,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
             say m!"{label}\n  not decided{if late then " with moments in order" else ""}, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
             return none
         if let some out ← attempt false then return out
-        -- the constructor starts from empty tables, and a method that ignores these fields or the block learns nothing
-        if !first && recalls stamps m then if let some out ← attempt true then return out
+        if ← helps.get then if let some out ← attempt true then return out
         return {void := true}
   let excluded ← IO.mkRef (#[] : Array (Nat × Nat × Bool))
   together jobs (fun _ => false) fun i out => do
