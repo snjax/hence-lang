@@ -75,6 +75,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 * An argument has to be of the kind that its parameter names: a number is no `bool` and no `address`. A parameter of a `function` or `curve` can stand without a type and then takes any value.
 * If a `UInt` in the state can grow without limit, the build fails and names the field. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts. An amount of ether needs this too, as in `state held: uint256` for `held += paid`: the engine does not know how much ether exists.
 * For token amounts without a limit in the protocol, store `uint256` and use `UInt` for arguments and formulas. You need no cap of your own. The list of reasons to revert then says that a new amount may not fit.
+* A reward that grows with the time needs limits all the same, as in `f.staked * (perToken + perSecond * (now - last) * 10^18 / staked - f.paidPerToken) / 10^18`. Without them the build can refuse it, or run for many minutes without an answer. Limit what is multiplied, such as `invariant staked <= 2^112`, `invariant perSecond <= 2^64` and `invariant perToken <= 2^192`, and `require` the same where these fields change. This [farm](../tests/core/unseen/Farm.hence) does it.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
 * The call reverts if `start` in `now - start` is later than the block. If no call gives `start` a value later than its own block time, this cannot happen, because block times never decrease. The proof finds such fields by itself: they receive `now`, zero, the value of another such field, or something smaller, such as `now - 10` or `now / 2`. The report leaves out every reason to revert that needs one of them to be in the future. It says how many it leaves out, and `--json` shows them as `backwards`. The theorem about the code does not depend on the order of block times: the code still checks each of these cases.
@@ -84,6 +85,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 * `const NOTICE = 10 * 86400` names a value, without a type. It is a number, an address, a text, `true`, `false` or a member of an `enum`. A number can be computed with `+`, `-`, `*`, `/` and `^`, also from constants declared above it. `const unit[Side] = [1, 10^12]` gives one value to each member of a finite set.
 * `function` names a formula. It can have parameters, also records, as in `function due(p: Payee) = income * p.weight / weights - p.released`. It can use fields, `now`, `caller`, `paid` and `self.balance`, and other functions in any order, but not itself. The formula can be a condition, as in `function open() = now < end`. Its value is a value like any other, so `function price() = a / b` rounds down. To round up, write `(a + b - 1) / b`. A function holds no `let`, no `?` and no call. A [transition](#shared-formulas-and-statements) can.
 * `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
+* To count, add up ones: `sum k in Seat { if approved(p, owner[k]) then 1 else 0 }` is the number of owners who have approved the payment `p`. A counter beside the table is less help: nothing ties it to the approvals, so an invariant such as `each p: Payment, p.approvals <= 3` is refused.
 * There is no hash function yet. A contract that has to compare hashes can ask another one: `interface Hasher { view hash(x: UInt): bytes32 }`. The same holds for signatures, so a `permit` for a token cannot be written.
 
 ### Order of operators
@@ -159,6 +161,28 @@ An `invariant` holds after the constructor and after every successful call:
 An invariant depends only on the fields of the contract. It cannot mention `caller`, `now`, `paid`, `self` or `self.balance`. So the ether of the contract cannot be compared with what it owes yet. State the total that it owes, such as `invariant sum(Buyer.deposit) = held`, and check yourself that no payment leaves without lowering it.
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
+
+If a contract numbers its records, the proof does not know that the record under the next number is still empty. If another invariant needs that, say it:
+
+```hence
+contract Deals {
+  entity Deal(id: UInt) { buyer: address amount: uint256 }
+  state count, held: uint256
+  invariant sum(Deal.amount) = held
+  // The numbers from count on are free.
+  invariant each d: Deal, count > d || d.amount == 0
+
+  external payable open() {
+    let d = Deal(count)
+    d.buyer = caller
+    d.amount = paid
+    held += paid
+    count += 1
+  }
+}
+```
+
+Without the second invariant the build says that `open` can break the first one. Write `count > d`. The other way round, `d < count`, is refused for now with `only numbers are ordered`.
 
 An equation between single fields, such as `free + reserved + fees == 10000`, determines each of them from the others. The compiler may then leave out the storage slot of one field and compute its value wherever the contract reads it, if that lowers the estimated gas. The meaning of the contract does not change. Programs that read its storage directly do not find the field there, so the report lists it under `computed`, together with the invariant.
 
