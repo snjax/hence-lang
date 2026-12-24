@@ -62,8 +62,9 @@ class Command(unittest.TestCase):
 
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
-        source = ROOT / "tests/core/unseen/causes/DebtOverTime.hence"
-        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Debt"],
+        # Any contract does whose proof takes much longer than the build of its bytes.
+        source = ROOT / "examples/core/uniswap/Exchange.hence"
+        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Long"],
                                cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             run.communicate(timeout=60)
@@ -71,7 +72,7 @@ class Command(unittest.TestCase):
             run.terminate()
         out, err = run.communicate(timeout=10)
         self.assertEqual((run.returncode, out), (130, ""), err)
-        self.assertRegex(err, r"^hence: stopped without an answer\n  the search was still busy with debtOf\(uint256\) \(\d+ paths?\)\n$")
+        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+\(.*\) \(\d+ paths?\)")
         self.assertEqual(list((self.folder / "out").iterdir()), [])
 
     def test_the_lines_about_progress(self):

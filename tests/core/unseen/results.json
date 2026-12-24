@@ -85,11 +85,23 @@
  "causes/Queue.hence": {
   "result": "verified"
  },
+ "causes/ShareLessFee.hence": {
+  "result": "open",
+  "methods": [
+   "paid(uint256,uint256,uint256)"
+  ]
+ },
  "causes/ShareLessTaken.hence": {
   "result": "verified"
  },
  "causes/ShareOfSum.hence": {
   "result": "open"
+ },
+ "causes/StockPlusOne.hence": {
+  "result": "open",
+  "methods": [
+   "share(uint256)"
+  ]
  },
  "causes/ThreeRecords.hence": {
   "result": "verified"
