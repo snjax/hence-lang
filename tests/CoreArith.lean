@@ -890,7 +890,6 @@ example (x y n m : Nat) (_ : IsMax (fun n => n^2 ≤ x) n) (_ : IsMax (fun n => 
 #guard_msgs (error, substring := true) in
 example (a v : Nat) (_ : v = 0) (_ : a ≤ 10^30) (_ : ∀ x, ¬ (x^2 ≤ a ∧ ∀ y, y^2 ≤ a → y ≤ x)) : False := by core_arith
 
-
 /-! A product less one in two words, divided and rounded up. The code tests for a product of zero, and that the
 quotient still has room for the one. Without that test the result can be 2^256 (p = r = 2^128, e = 1). -/
 example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < modulus) (e0 : e ≠ 0) (hw : w = p*r % modulus)
@@ -1078,5 +1077,19 @@ example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w ≤ 2^112) : 1 + (w
 #guard_msgs (error, substring := true) in
 example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w < modulus) :
     (1 + ((w+1)*d - 1)/a) % modulus = ((w+1)*d - 1)/a + 1 := by core_arith
+-- The unknown stands for one coin of several, and a choice says for which.
+example (A D a b j : Nat) (_ : ¬a = 0) (_ : ¬b = 0) (_ : j < 2) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*((if j = 0 then n else a)*(if j = 1 then n else b))) ≤
+      (3*A*((if j = 0 then n else a)+(if j = 1 then n else b))+D)*(27*((if j = 0 then n else a)*(if j = 1 then n else b)))) n := by
+  core_arith
+-- With another balance of zero no balance keeps the level.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (A D a b : Nat) (_ : 0 < D) (_ : ¬a = 0) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*(a*b*n)) ≤ (3*A*(a+b+n)+D)*(27*(a*b*n))) n := by core_arith
+-- One term on the right does not cover two on the left.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < a) : a*x^2 + a*x*y ≤ a*x^2*y := by core_arith
 
 end Hence.Core.Tactic.Tests
