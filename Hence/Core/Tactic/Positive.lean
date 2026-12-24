@@ -8,6 +8,9 @@ open Lean Meta EVM
 
 theorem factor_positive {k P v w : Nat} (h : P = v*w) (l : k < P) : ¬v = 0 := by
   rintro rfl; rw [h,Nat.zero_mul] at l; exact Nat.not_lt_zero _ l
+/-- A factor that is a quotient: it is not zero if its dividend reaches the divisor. -/
+theorem quotient_positive {k P w x d : Nat} (h : P = x/d*w) (l : k < P) : d ≤ x :=
+  (Nat.lt_or_ge x d).elim (fun lt => absurd (Nat.div_eq_of_lt lt) (factor_positive h l)) id
 theorem absorbed_left {p q : Prop} (h : p → q) : (p ∨ q) = q := propext ⟨fun x => x.elim h id,.inr⟩
 theorem absorbed_right {p q : Prop} (h : p → q) : (q ∨ p) = q := propext ⟨fun x => x.elim id h,.inl⟩
 /-- What the second case says about the first one does not count. -/
@@ -34,11 +37,17 @@ private def cofactor? (P v : Expr) : MetaM (Option Expr) := do
   let some first := rest[0]? | return none
   return some (rest.foldl mkNatMul first (start := 1))
 
-/-- The proof of `q` from `l : k < P`, if `q` says only that factors of `P` are not zero. -/
+/-- The proof of `q` from `l : k < P`, if `q` says only that factors of `P` are not zero. For a factor `x/d` the
+normal form of that is `d ≤ x`. -/
 private partial def factors? (k P l q : Expr) : MetaM (Option Expr) := do
   if let .app (.app (.const ``And _) a) b := q then
     let (some x,some y) := (← factors? k P l a,← factors? k P l b) | return none
     return some (C ``And.intro #[a,b,x,y])
+  if let some (d,x) := rel? q ``LE.le then
+    let v := mkNatDiv x d
+    let some w ← cofactor? P v | return none
+    let some h ← Mono.equal? P (mkNatMul v w) | return none
+    return some (C ``quotient_positive #[k,P,w,x,d,h,l])
   let some (v,z) := q.not?.bind eq? | return none
   unless lit? z == some 0 do return none
   let some w ← cofactor? P v | return none

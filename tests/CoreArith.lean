@@ -2398,4 +2398,18 @@ example (x y : Nat) (_ : 0 < y) : (x*y - 1)/y = x := by core_arith
 #guard_msgs (error, substring := true) in
 example (x y r : Nat) (_ : r ≤ y) (_ : 0 < y) : (x*y + r)/y = x := by core_arith
 
+/-! ### A product with a quotient as its factor is not zero
+
+The code tests a number of two words for zero. A factor `u*q/i` that is not zero reads `i ≤ u*q` in normal form. -/
+
+example (r u q i : Nat) (_ : r < modulus) (_ : u < modulus) (_ : q < modulus) (_ : 0 < i)
+    (_ : ¬(r*(u*q/i)/modulus = 0 ∧ r*(u*q/i)%modulus = 0)) : i ≤ u*q ∧ 0 < r := by core_arith
+example (r x d : Nat) (_ : 0 < r) (_ : 0 < d) (_ : d ≤ x) : (modulus-1 + r*(x/d))%modulus = (r*(x/d)-1)%modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (r x d : Nat) (_ : 0 < r) (_ : 0 < d) (_ : d ≤ x+1) : 0 < r*(x/d) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (r x d : Nat) (_ : 0 < r) (_ : d ≤ x) : 0 < r*(x/d) := by core_arith
+
 end Hence.Core.Tactic.Tests

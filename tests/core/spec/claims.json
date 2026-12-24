@@ -769,6 +769,16 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/TollOnShare.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/TollOnShareTwice.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted"
+ ],
  "tests/core/small/TooManyGuests.hence": [
   "8 open",
   "9 open"
