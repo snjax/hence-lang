@@ -15,6 +15,13 @@ theorem next_digit' {m K K' D X T x s : Nat} (hx : x = m*(T/K - s) + X%m) (hs : 
   refine next_digit (hx.trans ?_) hX
   rw [hs,hK,← Nat.div_div_eq_div_mul,Nat.mul_comm _ D,← Nat.mod_def]
 
+/-- What the last step leaves is the remainder of the whole number. -/
+theorem last_digit {m D X p x : Nat} (hx : x = m*(p%D) + X%m) (hX : X/m = p) : x%D = X%D := by
+  rw [hx,← hX,Nat.add_mod,Nat.mul_mod,Nat.mod_mod,← Nat.mul_mod,← Nat.add_mod,Nat.div_add_mod]
+
+theorem quotient_part {T T' K K' m : Nat} (hT : T' = T) (h : K' = K*m) : T'/K' = T/K/m := by
+  rw [hT,h,Nat.div_div_eq_div_mul]
+
 theorem order_digit {a b u : Nat} (h : a = u) : b+a = u+b ∧ a+b = u+b := by subst h; exact ⟨Nat.add_comm .., rfl⟩
 
 /-- Two neighbouring parts of a quotient meet again. -/
@@ -28,8 +35,23 @@ def productIs (K a b : Expr) : M (Option Expr) := do
     if n = i*j then return some (← mkExpectedTypeHint (← mkEqRefl K) (mkNatEq K t)) else return none
   Mono.equal? K t
 
-/-- `x/d` as a digit of a longer quotient. -/
-def digit? (x d : Expr) : M (Option Simp.Result) := do
+/-- `X/m = p` for a quotient `p`. The code may write the number of `X` in another way there, such as `b*a` for `a*b`. -/
+private def highOf (X m p : Expr) : M (Option Expr) := do
+  let q := mkNatDiv X m
+  if q == p then return some (← mkEqRefl q)
+  let some (T',K') := bin? p ``HDiv.hDiv | return none
+  let same (T : Expr) : M (Option Expr) := if T' == T then some <$> mkEqRefl T else Mono.equal? T' T
+  if K' == m then
+    let some h ← same X | return none
+    let half := .lam `n (mkConst ``Nat) (mkNatDiv (.bvar 0) m) .default
+    return some (← mkEqSymm (← mkExpectedTypeHint (← mkCongrArg half h) (mkNatEq p q)))
+  let some (T,K) := bin? X ``HDiv.hDiv | return none
+  let some h ← productIs K' K m | return none
+  let some hT ← same T | return none
+  return some (← mkEqSymm (← mkAppOptM ``quotient_part #[T,T',K,K',m,hT,h]))
+
+/-- `x/d` as a digit of a longer quotient, or `x%d` as the remainder of the longer number. -/
+def digit? (x d : Expr) (rest := false) : M (Option Simp.Result) := do
   if (lit? d).isSome then return none
   let some (a,b) := bin? x ``HAdd.hAdd | return none
   for (y,z,turned) in [(a,b,false),(b,a,true)] do
@@ -40,31 +62,22 @@ def digit? (x d : Expr) : M (Option Simp.Result) := do
     let mut hx ← if back then pure (mkAppN (mkConst ``Nat.mul_comm) #[u,v]) else mkEqRefl y
     hx := mkAppN (mkConst ``order_digit) #[y,z,mkNatMul m w,hx]
     hx ← if turned then mkAppM ``And.left #[hx] else mkAppM ``And.right #[hx]
-    -- `X/m` in the form that the normalizer gives it
-    let high (p : Expr) : M (Option Expr) := do
-      let q := mkNatDiv X m
-      if q == p then return some (← mkEqRefl q)
-      let (some (T,k),some (T',K)) := (bin? X ``HDiv.hDiv,bin? p ``HDiv.hDiv) | return none
-      unless T == T' do return none
-      let some h ← productIs K k m | return none
-      return some (← mkEqTrans (mkAppN (mkConst ``Nat.div_div_eq_div_mul) #[T,k,m]) (← mkEqSymm (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatDiv T (.bvar 0)) .default) h)))
     let r := mkNatMod (mkNatDiv X d) m
     if let some (p,D) := bin? w ``HMod.hMod then
       unless D == d do continue
-      let some hX ← high p | continue
+      let some hX ← highOf X m p | continue
+      if rest then return some {expr := mkNatMod X d, proof? := ← mkAppM ``last_digit #[hx,hX]}
       return some {expr := r, proof? := ← mkAppM ``next_digit #[hx,hX]}
+    if rest then continue
     let some (p,s) := bin? w ``HSub.hSub | continue
     let some (T,K) := bin? p ``HDiv.hDiv | continue
-    let some hX ← high p | continue
+    let some hX ← highOf X m p | continue
     for q in (heads (fun e => (bin? e ``HDiv.hDiv).any (·.1 == T)) s).toArray do
       let some (_,K') := bin? q ``HDiv.hDiv | continue
       let some hK ← productIs K' K d | continue
       let some hs ← Mono.equal? s (mkNatMul q d) | continue
       return some {expr := r, proof? := ← mkAppM ``next_digit' #[hx,hs,hK,hX]}
   return none
-
-theorem quotient_part {T T' K K' m : Nat} (hT : T' = T) (h : K' = K*m) : T'/K' = T/K/m := by
-  rw [hT,h,Nat.div_div_eq_div_mul]
 
 /-- The proof of `q = A/m` for the quotient `A = T/K`, whose parts have the form `T/(K*m)`. One of `K` and `m` is
 unknown, and the dividend may be written in another way. -/

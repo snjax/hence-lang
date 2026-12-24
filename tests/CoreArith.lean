@@ -1403,4 +1403,23 @@ end
 -- A decision that still has the name of the number next to a comparison with its digits.
 example (Q p : Nat) (_ : p < modulus) (_ : Q - p < modulus) (_ : p ≤ Q) (_ : ¬Q/modulus = flag (Q%modulus < p)) : False := by core_arith
 
+/-! ### The words of a dividend in two orders
+
+The low word of the product is `b*a % 2^256`, the high one `a*b / 2^256`. What a division step leaves of the high word
+meets the low word all the same, in the next digit and in the remainder. -/
+
+section
+variable (W a b : Nat) (_ : ¬W = 0)
+include W a b
+
+example : (modulus*(a*b/modulus%W) + b*a%modulus)/W = a*b/W%modulus := by core_arith
+example : (modulus*(a*b/modulus%W) + b*a%modulus)%W = a*b%W := by core_arith
+example : (modulus*(a*1000/modulus - W*(1000*a/(modulus*W))) + 1000*a%modulus)/W = a*1000/W%modulus := by core_arith
+example : (modulus*(a*1000/modulus - W*(1000*a/(modulus*W))) + 1000*a%modulus)%W = a*1000%W := by core_arith
+-- The words of two different products do not meet.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example : (modulus*(a*1000/modulus%W) + 1001*a%modulus)%W = a*1000%W := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
