@@ -1,0 +1,18 @@
+// VERIFIED
+// In and out again in one step gives nobody more than before.
+contract RoundTrip {
+  state assets, supply, given, got: uint256
+  invariant got <= given
+  external there(amount: UInt) {
+    require supply > 0
+    let shares = amount * supply / assets
+    let back = shares * assets / supply
+    given += amount
+    got += back
+    return back
+  }
+  external put(n: UInt) {
+    assets += n
+    supply += n
+  }
+}

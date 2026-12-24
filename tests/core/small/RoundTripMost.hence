@@ -1,0 +1,18 @@
+// VERIFIED
+// The same with the greatest numbers that fit.
+contract RoundTripMost {
+  state assets, supply, given, got: uint256
+  invariant got <= given
+  external there(amount: UInt) {
+    require supply > 0
+    let shares = max ? { shares * assets <= amount * supply }
+    let back = max ? { back * supply <= shares * assets }
+    given += amount
+    got += back
+    return back
+  }
+  external put(n: UInt) {
+    assets += n
+    supply += n
+  }
+}

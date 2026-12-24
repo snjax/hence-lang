@@ -700,6 +700,18 @@
  "tests/core/small/RootStored.hence": [
   "6 proved"
  ],
+ "tests/core/small/RoundTrip.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/RoundTripGain.hence": [
+  "5 refuted"
+ ],
+ "tests/core/small/RoundTripMost.hence": [
+  "5 open"
+ ],
+ "tests/core/small/RoundTripUp.hence": [
+  "5 open"
+ ],
  "tests/core/small/Scale.hence": [
   "7 proved"
  ],

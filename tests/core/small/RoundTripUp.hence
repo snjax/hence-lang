@@ -1,0 +1,18 @@
+// VERIFIED
+// Rounded up twice, a debt that is moved there and back does not shrink.
+contract RoundTripUp {
+  state assets, supply, given, got: uint256
+  invariant given <= got
+  external there(amount: UInt) {
+    require supply > 0 && assets > 0 && supply <= 10^30 && amount <= 10^30
+    let shares = min ? { shares * assets >= amount * supply }
+    let back = min ? { back * supply >= shares * assets }
+    given += amount
+    got += back
+    return back
+  }
+  external put(n: UInt) {
+    assets += n
+    supply += n
+  }
+}

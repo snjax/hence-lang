@@ -1,0 +1,18 @@
+// REFUSED condition
+// The shares are rounded up, so the way back can give more than the way there took.
+contract RoundTripGain {
+  state assets, supply, given, got: uint256
+  invariant got <= given
+  external there(amount: UInt) {
+    require supply > 0
+    let shares = min ? { shares * assets >= amount * supply }
+    let back = shares * assets / supply
+    given += amount
+    got += back
+    return back
+  }
+  external put(n: UInt) {
+    assets += n
+    supply += n
+  }
+}

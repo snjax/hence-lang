@@ -2385,4 +2385,34 @@ example (x y : Nat) (_ : 0 < y) : (x*y - 1)/y = x := by core_arith
 #guard_msgs (error, substring := true) in
 example (x y r : Nat) (_ : r ≤ y) (_ : 0 < y) : (x*y + r)/y = x := by core_arith
 
+/-! ### There and back through a price
+
+The first quotient times its divisor is at most its dividend, and the second divisor is a factor of that. -/
+
+section
+variable (x a s c g h : Nat)
+example : x*s/a*a/s ≤ x := by core_arith
+example (_ : g ≤ h) : a*(x*s/a)/s + g ≤ x + h := by core_arith
+example : s*c*(x*a/(s*c))/a ≤ x := by core_arith
+example : x*10^18/a*a/10^18 ≤ x := by core_arith
+example : x*a/10^18*10^18/a ≤ x := by core_arith
+example : x*(s+1)/(a+1)*(a+1)/(s+1) ≤ x := by core_arith
+example (_ : x*s/a*a/s = c) : x - c + c = x := by core_arith
+-- Up and up again is no less.
+example (_ : 0 < a) (_ : 0 < s) (_ : 0 < x) : x ≤ (((x*s-1)/a+1)*a-1)/s+1 := by core_arith
+example (_ : 0 < a) (_ : 0 < s) : x ≤ ((x*s+a-1)/a*a+s-1)/s := by core_arith
+example (_ : h ≤ g) (_ : 0 < a) (_ : 0 < s) (_ : 2^256-1 < x+h) :
+    2^256-1 < c+5 ∨ 2^256-1 < g + (1 + (a + a*((x*s-1)/a) - 1)/s) := by core_arith
+-- Up and then down is no less either.
+example (_ : 0 < a) (_ : 0 < s) : x ≤ (x*s+a-1)/a*a/s := by core_arith
+-- Down and then up is no more.
+example (_ : 0 < s) : (x*s/a*a+s-1)/s ≤ x := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : 0 < a) (_ : 0 < s) : x ≤ x*s/a*a/s := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : 0 < a) (_ : 0 < s) : (x*s+a-1)/a*a/s ≤ x := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
