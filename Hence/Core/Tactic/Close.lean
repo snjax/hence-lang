@@ -575,7 +575,7 @@ that has one value left in this case. -/
 def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   rebuild
   let mut g := g
-  let fixed := (← get).defs.fold (init := ({} : FVarIdSet)) fun m x (t,_) =>
+  let fixed := (← get).defs.fold (init := ({} : VarSet)) fun m x (t,_) =>
     match x with | .fvar v => if (lit? t).isSome then m.insert v else m | _ => m
   -- not the bounds that fix it
   let about (p : Expr) := !fixed.isEmpty && (p.find? fun e =>
@@ -748,6 +748,12 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
   | .app (.app (.const ``Math.IsMax _) P) x => optimum g true P x splits
   | .app (.app (.const ``Math.IsMin _) P) x => optimum g false P x splits
   | _ =>
+    -- An equation between other things, such as two messages, has no proof from numbers. What is left is that the
+    -- facts contradict each other, and more rules look for that if the goal says so.
+    if let some (type,_,_) := t.eq? then
+      unless type.isConstOf ``Nat || type.isProp || (← g.assumptionCore) do
+        return ← solve (← g.exfalso) splits
+      if ← g.isAssigned then return none
     if let some (max,P) := Optima.exists? t then
       if ← quickly (Optima.apart g t P fun g => quickly (return (← solve g splits).isNone)) then return none
       if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none

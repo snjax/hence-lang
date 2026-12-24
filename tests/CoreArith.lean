@@ -795,6 +795,13 @@ example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r
 example (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
     False := by core_arith
+-- Two messages are no numbers: the facts have to contradict each other.
+example (m k : List Nat) (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    m = k := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (m k : List Nat) (n w : Nat) (_ : 0 < w) (_ : w ≤ n) : m = k := by core_arith
 /-- error: core_arith -/
 #guard_msgs (error, substring := true) in
 example (r0 r1 r2 A n w : Nat) (_ : 0 < w) (_ : w ≤ n)
