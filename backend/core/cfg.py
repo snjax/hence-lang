@@ -298,7 +298,9 @@ class Builder:
     def create(self, n):
         """The creation code of the other contract is the tail of this one."""
         name, line = n.attrs["name"], n.line
-        if self.constructor or name not in self.p.library:
+        if self.constructor:
+            raise IRError(f"line {line}: a constructor does not support the creation of another contract yet. Create {name} in a method")
+        if name not in self.p.library:
             raise IRError(f"line {line}: no creation code for {name}")
         code, distance = self.p.library[name]
         value, *args = n.args

@@ -4,11 +4,13 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "untrusted")]
@@ -82,6 +84,61 @@ class Command(unittest.TestCase):
         self.assertIn("    line 4: the new value of sent has to fit", text)
         self.assertIn("  put(), Box.hence, line 3, ", text)
         self.assertIn("    Box.hence, line 3: the new value of held has to fit", text)
+
+    def test_a_created_contract(self):
+        """Its package is built with the other one. The recipient needs only the source of the contract that creates it."""
+        box = ["// A } and contract Shop { in a comment.", "contract Box {", "  state n: UInt", "  constructor(first: UInt) { n = first }", "  abi { view n }", "}"]
+        shop = ["contract Shop {", "  state last: address", "  external make(n: UInt) { last = create Box(n) }", "  abi { view last }", "}"]
+        (self.folder / "Shop.hence").write_text("\n".join(box + shop))
+        text = self.hence("build", "Shop.hence", "out/Shop")
+        self.assertIn("Contract Box, proved together with this one", text)
+        self.hence("verify", "Shop.hence", "out/Shop")
+        kept = self.folder / "out/Shop/created/Box"
+        self.hence("verify", kept / "source.hence", kept)
+        self.assertEqual(sorted(x.name for x in kept.parent.parent.glob("*.hence")), ["source.hence"])
+        # Another contract in its place is noticed, also if its own package is right.
+        (self.folder / "Box.hence").write_text("\n".join(box).replace("n = first", "n = first / 2"))
+        shutil.rmtree(kept)
+        self.hence("build", "Box.hence", kept)
+        text = self.hence("verify", "Shop.hence", "out/Shop", code=3)
+        self.assertEqual(text, "Rejected  source\n    the package of Box in created was built from a different source\n")
+        shutil.rmtree(kept)
+        self.assertIn("Shop creates Box, so its package is needed", self.hence("verify", "Shop.hence", "out/Shop", code=3))
+        # Its lines count in the file that has them.
+        (self.folder / "Box.hence").write_text("\n".join([*box[:-2], "  external add(k: uint256) { n += k }", *box[-2:]]))
+        (self.folder / "Shop.hence").write_text("\n".join(['import "Box.hence"', *shop]))
+        text = self.hence("build", "Shop.hence", "out/Shop2", code=3)
+        self.assertIn("Box.hence, line 5: ", text)
+        self.assertFalse((self.folder / "out/Shop2").exists())
+
+    def test_a_given_package_belongs_to_the_source(self):
+        """A given package is never replaced, and it has to be the contract that stands in the source."""
+        leaf = "contract Leaf {\n  state n: UInt\n  constructor(first: UInt) { n = first%s }\n  abi { view n }\n}\n"
+        tree = "contract Tree {\n  state last: address\n  external grow(n: UInt) { last = create Leaf(n) }\n  abi { view last }\n}\n"
+        (self.folder / "Tree.hence").write_text(leaf % "" + tree)
+        (self.folder / "Same.hence").write_text("// The same contract at other lines.\n\n" + leaf % "")
+        (self.folder / "Other.hence").write_text(leaf % " / 2")
+        for name in "Same", "Other":
+            self.hence("build", f"{name}.hence", f"out/{name}")
+        given = {x.name: x.read_bytes() for x in (self.folder / "out/Same").iterdir()}
+        self.hence("build", "Tree.hence", "out/Tree", "--callee", "Same.hence", "out/Same")
+        self.assertEqual({x.name: x.read_bytes() for x in (self.folder / "out/Same").iterdir()}, given)
+        self.assertFalse((self.folder / "out/Tree/created").exists())
+        for action, package in ("build", "out/Wrong"), ("verify", "out/Tree"):
+            text = self.hence(action, "Tree.hence", package, "--callee", "Other.hence", "out/Other", code=3)
+            self.assertIn("the package given for Leaf was built from another Leaf than the one in the source of Tree", text)
+
+    def test_a_given_package_stays_as_it_is(self):
+        """The build of a second version reads the package of the first one and writes only its own, and never into the same folder."""
+        small, old = ROOT / "tests/core/small", self.folder / "out/Jar"
+        self.hence("build", small / "Jar.hence", old)
+        before = {x.name: x.read_bytes() for x in old.iterdir()}
+        self.hence("build", small / "JarV2.hence", "out/JarV2", "--callee", small / "Jar.hence", old)
+        self.assertEqual({x.name: x.read_bytes() for x in old.iterdir()}, before)
+        # Both packages in one folder.
+        self.hence("build", small / "JarV2.hence", old, "--callee", small / "Jar.hence", old, code=1)
+        self.assertEqual({x.name: x.read_bytes() for x in old.iterdir()}, before)
+        self.assertIn("source.hence", {x.name for x in (self.folder / "out/JarV2").iterdir()})
 
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
@@ -191,6 +248,24 @@ contract Main extends Base {
         for name in "examples", "explain", "build", "verify", "prove":
             self.assertIn(f"  hence {name} ", text)
         self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
+
+    def test_paths_at_the_same_time(self):
+        """More than six only for a run that has the threads and the memory, unless --jobs says a number."""
+        def at_once(threads, free, wanted=None):
+            told = f"MemTotal: 99 kB\nMemAvailable:   {free * 2**20} kB\n"
+            with patch.object(core, "jobs", wanted), patch.dict(os.environ, {"LEAN_NUM_THREADS": str(threads)}), \
+                    patch.object(Path, "read_text", return_value=told):
+                self.assertIn(f"-Dweak.hence.core.jobs={core.at_once()}", core.running())
+                return core.at_once()
+
+        self.assertEqual([at_once(n, 40) for n in (1, 4, 8, 12, 16, 20, 28, 64)], [6, 6, 6, 6, 8, 10, 14, 14])
+        self.assertEqual((at_once(64, 11), at_once(64, 12)), (6, 14))
+        self.assertEqual((at_once(64, 40, 1), at_once(1, 1, 20)), (1, 20))
+        with patch.object(core, "jobs", None), patch.dict(os.environ, {"LEAN_NUM_THREADS": "64"}), \
+                patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            self.assertEqual(core.at_once(), 6)
+        for wrong in ("0", "65", "-1"):
+            self.assertIn("--jobs is a number from 1 to 64", self.hence("build", NAME, self.folder / "out", f"--jobs={wrong}", code=2))
 
     def test_the_examples(self):
         self.assertIn("File exists", self.hence("examples", code=1))

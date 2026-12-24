@@ -23,7 +23,8 @@ inductive Cause where
   | require (test : Expr)
   /-- `x < y` for a difference, `y = 0` for a quotient or remainder. -/
   | undefined (op : Op) (x y : Expr)
-  | unsolvable (choice : Choice) (name : String) (test : Expr)
+  /-- `test` sees `vars` variables and the unknown as the next one. -/
+  | unsolvable (choice : Choice) (name : String) (vars : Nat) (test : Expr)
   /-- The value is not below `limit`, so it does not fit the ABI type. -/
   | large (use abi : String) (limit : Nat) (value : Expr)
   | call (method : Signature) (target : Expr)
@@ -238,7 +239,7 @@ private def number' (i : Nat) : String := s!"value {i}"
 
 def Step.reverts (p : Spec) (l : Limits) (names : List String) (w : Site) : Step → List Revert
   | .bind e => w.values [e]
-  | .choose c test => [(w.bind names number' [none]).row (.unsolvable c (names.headD "") test)]
+  | .choose c test => [(w.bind names number' [none]).row (.unsolvable c (names.headD "") w.tops.length test)]
   | .require test why => w.values [test] ++ [w.row (.require test) why]
   | .write t keys change => w.values (keys ++ change.exprs) ++ w.update p l t keys change
   | .emit event es => w.values es ++ w.fits l.caps s!"event {event}" (Event.slots p event) es
@@ -421,7 +422,7 @@ def Revert.condition (p : Spec) (r : Revert) (at_ : Nat → String := fun n => s
     | .require t => e t.negation
     | .undefined .sub x y => s!"{e x} < {e y}, so the difference is undefined"
     | .undefined _ _ y => s!"{e y} == 0, so the quotient is undefined"
-    | .unsolvable c x t => s!"no {match c with | .only => "" | .least => "least " | .greatest => "greatest "}{x} satisfies {e t}"
+    | .unsolvable c x _ t => s!"no {match c with | .only => "" | .least => "least " | .greatest => "greatest "}{x} satisfies {e t}"
     | .large use abi _ v => s!"{e v} does not fit {abi} in {use}"
     | .call m target => s!"{e target}.{m.name} fails or returns malformed data"
     | .send target => s!"{e target} does not accept the ether, or there is too little of it"

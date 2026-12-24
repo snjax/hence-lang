@@ -661,15 +661,15 @@ theorem method_flow {first : Bool} (m : Method) (s : State) (args : List Nat) :
 /- ## What a row says -/
 
 /-- The condition of a row is true at this statement. A choice is judged where it is made and not
-where its value is written. In the same way the width of a number is judged where the number leaves the method and
+where its value is written or used, also on the same line. In the same way the width of a number is judged where the number leaves the method and
 not at an update on the same line. An unknown is blamed only if all debits are covered. -/
 def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List Nat) (pt : Point) : Cause → Prop
   | .arguments _ => accepts m.inputs input = false
   | .ether => c.value ≠ 0 ∧ m.payable = false
   | .require test => Truth pt.frame c test false
   | .undefined o x y => Lacks pt.frame c o x y
-  | .unsolvable k _ test =>
-    pt.updates = [] ∧ ¬ ∃ n, k.Picks (fun n => test.True pt.frame.state c (pt.frame.env ++ [n])) n
+  | .unsolvable k _ vars test =>
+    pt.updates = [] ∧ pt.frame.env.length = vars ∧ ¬ ∃ n, k.Picks (fun n => test.True pt.frame.state c (pt.frame.env ++ [n])) n
   | .large _ _ limit e => pt.updates = [] ∧ ∃ v, pt.frame.eval c e = some v ∧ limit ≤ v
   | .call sig _ => ∃ r, pt.reply = some r ∧ ∀ vs, r = .returned vs → accepts sig.outputs vs = false
   | .send _ => pt.reply = some .failed
@@ -1200,7 +1200,7 @@ theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (
       split
       · exact explained_stuck
       · refine explained_fail ⟨_,rows List.mem_cons_self,_,List.mem_singleton.mpr rfl,?_⟩
-        exact ⟨fit.line,rfl,⟨[],by simp [Site.row,Site.bind,Here.point,fit.path],fit.taken,by simp [AllTrue]⟩,⟨rfl,none_⟩⟩
+        exact ⟨fit.line,rfl,⟨[],by simp [Site.row,Site.bind,Here.point,fit.path],fit.taken,by simp [AllTrue]⟩,⟨rfl,fit.known.1.symm,none_⟩⟩
   | require test why =>
     simp only [Step.formed] at formed
     simp only [Step.reverts,List.append_subset] at rows

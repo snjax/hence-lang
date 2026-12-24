@@ -1,3 +1,4 @@
+import Hence.Core.Spec.Stamps
 import Hence.Core.Spec.Explained
 import Hence.Core.Exec.Build
 import Hence.Core.Exec.Commit
@@ -542,14 +543,20 @@ def Package.Never (P : Package) (first : Bool) (m : Spec.Method) (r : Spec.Rever
   ∀ s c args, P.Begin first m s → c.Real → P.Ticks c.time → (m.trace P.spec first s c args).Avoids (P.Between first) fun pt =>
     r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt
 
-theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : Spec.Revert} (n : Nat)
-    (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
-    (all : ∀ s c, P.Begin first m s → c.Real → P.Ticks c.time → Spread n fun args => accepts m.inputs args = true →
-      (c.value ≠ 0 → m.payable = true) →
+/-- The same if no field that remembers a moment is later than the block when the call begins. Nothing is said about
+the state that other contracts leave behind while methods are open. -/
+def Package.NeverOnTime (P : Package) (first : Bool) (m : Spec.Method) (r : Spec.Revert) : Prop :=
+  ∀ s c args, P.Begin first m s → c.Real → P.Ticks c.time → Spec.Past P.spec.stamps c.time s →
+    (m.trace P.spec first s c args).Avoids (P.Between first) fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt
+
+private theorem Package.avoids {P : Package} {first : Bool} {m : Spec.Method} {r : Spec.Revert} {n : Nat}
+    (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0) {s : Spec.State} {c : Spec.Ctx}
+    (all : Spread n fun args => accepts m.inputs args = true → (c.value ≠ 0 → m.payable = true) →
       (m.body.trace P.spec first c ⟨m.line,[]⟩ {state := s, env := args}
         (fun pt => ending P.spec first m.outputs [pt]) (ending P.spec first m.outputs [] [])).Avoids (P.Between first)
-        fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) : P.Never first m r := by
-  intro s c args start real ticks
+        fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) (args : List Nat) :
+    (m.trace P.spec first s c args).Avoids (P.Between first) fun pt =>
+      r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt := by
   have zero : (Trace.fail .empty [(Here.mk 0 []).point {state := s, env := args}]).Avoids (P.Between first)
       fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt :=
     (avoids_fail _ _).mpr fun pt mem e => absurd (by rw [e,List.mem_singleton.mp mem]; rfl) line
@@ -562,7 +569,7 @@ theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : 
     split
     · exact zero
     · next free =>
-      refine (all s c start real ticks).at args ?_ ok fun v => ?_
+      refine all.at args ?_ ok fun v => ?_
       · unfold accepts at ok
         rw [Bool.and_eq_true,beq_iff_eq] at ok
         exact ok.1.symm.trans len
@@ -581,12 +588,31 @@ def Package.Blames (P : Package) (first : Bool) (m : Spec.Method) (n : Nat) (Q :
 def Package.Cases (P : Package) (first : Bool) (m : Spec.Method) (n : Nat)
     (X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop) : Prop := ∀ Q s c, X Q s c → P.Blames first m n Q s c
 
-theorem Package.Cases.never {P : Package} {first : Bool} {m : Spec.Method} {n : Nat}
-    {X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop} (cases : P.Cases first m n X) {r : Spec.Revert}
-    (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
+section
+variable {P : Package} {first : Bool} {m : Spec.Method} {n : Nat}
+  {X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop}
+
+theorem Package.never_intro {r : Spec.Revert} (n : Nat) (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
+    (all : ∀ s c, P.Begin first m s → c.Real → P.Ticks c.time →
+      P.Blames first m n (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) : P.Never first m r :=
+  fun s c args start real ticks => avoids len line (all s c start real ticks) args
+
+theorem Package.onTime_intro {r : Spec.Revert} (n : Nat) (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
+    (all : ∀ s c, P.Begin first m s → c.Real → P.Ticks c.time → Spec.Past P.spec.stamps c.time s →
+      P.Blames first m n (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) :
+    P.NeverOnTime first m r :=
+  fun s c args start real ticks past => avoids len line (all s c start real ticks past) args
+
+theorem Package.Cases.never (cases : P.Cases first m n X) {r : Spec.Revert} (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
     (all : ∀ s c, P.Begin first m s → c.Real → P.Ticks c.time →
       X (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) : P.Never first m r :=
   never_intro n len line fun s c start real ticks => cases _ s c (all s c start real ticks)
+
+theorem Package.Cases.onTime (cases : P.Cases first m n X) {r : Spec.Revert} (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
+    (all : ∀ s c, P.Begin first m s → c.Real → P.Ticks c.time → Spec.Past P.spec.stamps c.time s →
+      X (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) : P.NeverOnTime first m r :=
+  onTime_intro n len line fun s c start real ticks past => cases _ s c (all s c start real ticks past)
+end
 
 /-- A proof may exclude such a cause. The others come from outside the contract: from the call or from
 another contract. -/
@@ -606,11 +632,21 @@ def Package.Refuses (P : Package) (first : Bool) (m : Spec.Method) (rows : List 
     ∃ r ∈ rows, ∃ points, (m.trace P.spec first s c args).ReachesIn (P.Between first) why points ∧
       ∃ pt ∈ points, r.Holds P.spec first c m args pt why
 
-theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : List Nat)
+/-- The same if no field that remembers a moment is later than the block when the call begins. -/
+def Package.RefusesOnTime (P : Package) (first : Bool) (m : Spec.Method) (rows : List Spec.Revert) : Prop :=
+  ∀ s c args why, P.Begin first m s → c.Real → P.Ticks c.time → Spec.Past P.spec.stamps c.time s →
+    (m.flow P.spec first s c args).CanFailIn (P.Between first) why →
+    ∃ r ∈ rows, ∃ points, (m.trace P.spec first s c args).ReachesIn (P.Between first) why points ∧
+      ∃ pt ∈ points, r.Holds P.spec first c m args pt why
+
+private theorem Package.left {P : Package} {first : Bool} {m : Spec.Method} (skip : List Nat)
     (formed : m.formed P.spec = true) (zero : ∀ t ∈ P.spec.tables, t.value.has 0 = true)
-    (never : ∀ i ∈ skip, ∀ r, (m.reverts P.spec)[i]? = some r → P.Never first m r) :
-    P.Refuses first m (keep skip (m.reverts P.spec)) := by
-  intro s c args why start real ticks fails
+    {s : Spec.State} {c : Spec.Ctx} {args : List Nat} {why : Spec.Failure} (start : P.Begin first m s) (real : c.Real)
+    (never : ∀ i ∈ skip, ∀ r, (m.reverts P.spec)[i]? = some r → (m.trace P.spec first s c args).Avoids (P.Between first)
+      fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt)
+    (fails : (m.flow P.spec first s c args).CanFailIn (P.Between first) why) :
+    ∃ r ∈ keep skip (m.reverts P.spec), ∃ points, (m.trace P.spec first s c args).ReachesIn (P.Between first) why points ∧
+      ∃ pt ∈ points, r.Holds P.spec first c m args pt why := by
   have good : P.Between first s := by
     unfold Begin at start
     split at start
@@ -626,8 +662,20 @@ theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : L
   refine List.mem_map.mpr ⟨(r,i),List.mem_filter.mpr ⟨List.mk_mem_zipIdx_iff_getElem?.mpr here,?_⟩,rfl⟩
   cases k : skip.contains i with
   | false => rfl
-  | true =>
-    exact absurd holds.cause (never i (List.contains_iff_mem.mp k) r here s c args start real ticks why points reach pt at_ holds.line)
+  | true => exact absurd holds.cause (never i (List.contains_iff_mem.mp k) r here why points reach pt at_ holds.line)
+
+theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : List Nat)
+    (formed : m.formed P.spec = true) (zero : ∀ t ∈ P.spec.tables, t.value.has 0 = true)
+    (never : ∀ i ∈ skip, ∀ r, (m.reverts P.spec)[i]? = some r → P.Never first m r) :
+    P.Refuses first m (keep skip (m.reverts P.spec)) :=
+  fun s c args _ start real ticks => left skip formed zero start real fun i mi r e => never i mi r e s c args start real ticks
+
+theorem Package.refusesOnTime {P : Package} {first : Bool} {m : Spec.Method} (skip : List Nat)
+    (formed : m.formed P.spec = true) (zero : ∀ t ∈ P.spec.tables, t.value.has 0 = true)
+    (never : ∀ i ∈ skip, ∀ r, (m.reverts P.spec)[i]? = some r → P.NeverOnTime first m r) :
+    P.RefusesOnTime first m (keep skip (m.reverts P.spec)) :=
+  fun s c args _ start real ticks past =>
+    left skip formed zero start real fun i mi r e => never i mi r e s c args start real ticks past
 
 deriving instance DecidableEq for Spec.Revert
 
@@ -641,15 +689,23 @@ structure Package.Reasons (P : Package) (skip : List (List Nat)) : Prop where
   length : skip.length = P.entries.length
   refuses : ∀ x ∈ P.entries.zip skip, P.Refuses x.1.1 x.1.2 (keep x.2 (x.1.2.reverts P.spec))
 
+/-- The same if no field that remembers a moment is later than the block when the call begins. -/
+structure Package.ReasonsOnTime (P : Package) (skip : List (List Nat)) : Prop where
+  length : skip.length = P.entries.length
+  refuses : ∀ x ∈ P.entries.zip skip, P.RefusesOnTime x.1.1 x.1.2 (keep x.2 (x.1.2.reverts P.spec))
+
 /-- `rows` are the reasons at the positions `skip`. -/
 def Package.rows (P : Package) (skip : List (List Nat)) (rows : List (List Spec.Revert)) : Bool :=
   P.spec.formed && decide (skip.length = P.entries.length) &&
     decide (((P.entries.zip skip).map fun x => x.2.map fun i => (x.1.2.reverts P.spec)[i]?) =
       rows.map (·.map some))
 
-theorem Package.reasons {P : Package} {skip : List (List Nat)} {rows : List (List Spec.Revert)}
-    (ok : P.rows skip rows = true)
-    (never : ∀ x ∈ P.entries.zip rows, ∀ r ∈ x.2, P.Never x.1.1 x.1.2 r) : P.Reasons skip := by
+private theorem Package.dropped {P : Package} {skip : List (List Nat)} {rows : List (List Spec.Revert)}
+    (ok : P.rows skip rows = true) {Q : Bool → Spec.Method → Spec.Revert → Prop}
+    (never : ∀ x ∈ P.entries.zip rows, ∀ r ∈ x.2, Q x.1.1 x.1.2 r) :
+    skip.length = P.entries.length ∧ ∀ x ∈ P.entries.zip skip, x.1.2.formed P.spec = true ∧
+      (∀ t ∈ P.spec.tables, t.value.has 0 = true) ∧
+      ∀ i ∈ x.2, ∀ r, (x.1.2.reverts P.spec)[i]? = some r → Q x.1.1 x.1.2 r := by
   simp only [Package.rows,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨formed,len⟩,same⟩ := ok
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
@@ -664,7 +720,7 @@ theorem Package.reasons {P : Package} {skip : List (List Nat)} {rows : List (Lis
   have entry : P.entries[n] ∈ P.entries := List.getElem_mem _
   rw [List.getElem_zip]
   dsimp only
-  refine P.refuses _ ?_ zero fun i mi r here => ?_
+  refine ⟨?_,zero,fun i mi r here => ?_⟩
   · generalize P.entries[n] = e at entry
     rcases List.mem_cons.mp entry with rfl | m
     · exact creation
@@ -683,5 +739,20 @@ theorem Package.reasons {P : Package} {skip : List (List Nat)} {rows : List (Lis
     cases e
     refine never (P.entries[n],rows[n]'(by omega)) (List.mem_iff_getElem.mpr
       ⟨n,by rw [List.length_zip]; omega,by rw [List.getElem_zip]⟩) r mr
+
+theorem Package.reasons {P : Package} {skip : List (List Nat)} {rows : List (List Spec.Revert)}
+    (ok : P.rows skip rows = true)
+    (never : ∀ x ∈ P.entries.zip rows, ∀ r ∈ x.2, P.Never x.1.1 x.1.2 r) : P.Reasons skip :=
+  have ⟨len,each⟩ := dropped ok never
+  ⟨len,fun x mem => have ⟨formed,zero,no⟩ := each x mem; P.refuses x.2 formed zero no⟩
+
+theorem Package.Never.onTime {P : Package} {first : Bool} {m : Spec.Method} {r : Spec.Revert} (h : P.Never first m r) :
+    P.NeverOnTime first m r := fun s c args start real ticks _ => h s c args start real ticks
+
+theorem Package.reasonsOnTime {P : Package} {skip : List (List Nat)} {rows : List (List Spec.Revert)}
+    (ok : P.rows skip rows = true)
+    (never : ∀ x ∈ P.entries.zip rows, ∀ r ∈ x.2, P.NeverOnTime x.1.1 x.1.2 r) : P.ReasonsOnTime skip :=
+  have ⟨len,each⟩ := dropped ok never
+  ⟨len,fun x mem => have ⟨formed,zero,no⟩ := each x mem; P.refusesOnTime x.2 formed zero no⟩
 
 end Hence.Core

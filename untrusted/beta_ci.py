@@ -97,6 +97,7 @@ SUITES = {
         (*PY, "scripts/test_core_hidden.py"),
         (*PY, "scripts/test_core_shown.py"),
         (*PY, "scripts/test_core_placement.py"),
+        (*PY, "scripts/test_core_open.py"),
     ],
     # Packages with a wrong statement, price, key or hint, which must be rejected.
     "core-faults": [

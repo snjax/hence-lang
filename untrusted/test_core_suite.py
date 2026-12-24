@@ -345,8 +345,8 @@ class Gate(unittest.TestCase):
         self.add_shop()
         self.data["milestones"][-1]["cases"].reverse()
         # Leave out the controls of Coin, a case of its own.
-        with patch.object(core_suite, "run_case", side_effect=lambda case, *args, run=core_suite.run_case:
-                          run(case, *args) if case["source"] == "Shop.hence" else ([], 0)):
+        with patch.object(core_suite, "run_case", side_effect=lambda case, *args, run=core_suite.run_case, **more:
+                          run(case, *args, **more) if case["source"] == "Shop.hence" else ([], 0)):
             self.every_control([
                 *self.common("constructor", "sell(uint256)", "open()"), "give away", "sell(uint256) claims too little gas",
                 "failed call 1 is ignored",
@@ -537,6 +537,30 @@ class Gate(unittest.TestCase):
         self.log.truncate()
         self.run_suite(first=True)
         self.assertEqual(sorted(self.builds()), ["Coin.hence", "Coin.hence", "Sample.hence", "Sample.hence", "Shop.hence"])
+
+    def test_the_complete_proof_of_a_long_contract_is_a_part_of_its_own(self):
+        """Part 1 has nothing else, the other parts have the rest, and together they have each check once."""
+        self.long_milestone()
+        whole = [self.said(part=(1, 1))]
+        self.case["long"] = True
+        whole.append(self.said(part=(1, 1)))
+        for total in (2, 3, 5):
+            texts = [self.said(part=(k, total)) for k in range(1, total + 1)]
+            found = [re.search(r"^Part \S+ of sample: (\d+) of (\d+) checks succeeded, list (\w{16})\.", x, re.M).groups() for x in texts]
+            with self.subTest(total):
+                self.assertEqual(len({x[1:] for x in found}), 1, "the parts divide different lists")
+                self.assertEqual(found[0][0], "1")
+                self.assertEqual(sum(int(x[0]) for x in found), int(found[0][1]))
+                self.assertNotIn("Rejected", texts[0])
+                rejected = [re.findall(r"^Rejected '(.*?)'", x, re.M) for x in texts[1:]]
+                self.assertCountEqual(sum(rejected, []), re.findall(r"^Rejected '(.*?)'", whole[1], re.M))
+                counts = [int(x[0]) for x in found[1:]]
+                self.assertLessEqual(max(counts) - min(counts), 2, "the rest is divided unevenly")
+        for n in range(1, 9):
+            for apart in (False, True):
+                for i in range(40):
+                    for full in (False, True):
+                        self.assertEqual(sum(core_suite.belongs((k, n), i, full, apart) for k in range(1, n + 1)), 1)
 
     def test_stored_packages(self):
         """The parts take the packages of one call. Together they have every check, and none of them builds an unaltered source."""
@@ -831,11 +855,11 @@ class Gate(unittest.TestCase):
             changed["reasons"][total]["call"]["args"] = args
             self.assertEqual(core_reasons.replay(source, changed), [f"{source}: the call does not show '{total}'"])
 
-        def report(*labels):
+        def report(*labels, late=(), moments=()):
             rows = [dict(line=int(x.split("line ")[1].split(",")[0]), kind=x.split(", ")[2].split(":")[0], condition=x.split(": ", 1)[1],
-                         undecided=True) for x in labels]
-            rows.append(dict(line=None, kind="abi", condition="ether is sent", undecided=False))
-            return dict(constructor=dict(reverts=[]), methods=[dict(signature="take(uint256)", reverts=rows)])
+                         undecided=True, backwards=x in late) for x in labels]
+            rows.append(dict(line=None, kind="abi", condition="ether is sent", undecided=False, backwards=False))
+            return dict(constructor=dict(reverts=[]), methods=[dict(signature="take(uint256)", reverts=rows)], moments=list(moments))
 
         self.assertIsNone(core_reasons.compare(source, report(debit, total)))
         self.assertIn("leaves out what can occur", core_reasons.compare(source, report(debit)))
@@ -847,6 +871,11 @@ class Gate(unittest.TestCase):
             self.assertIsNone(core_reasons.compare(source, report(debit, total, width)))
             self.assertIsNone(core_reasons.compare(source, report(debit, total)))
             self.assertIn("leaves out what can occur", core_reasons.compare(source, report(debit, width)))
+        # The stored call has a field above the block time only if the report names this field.
+        table, _, n = calls["reasons"][debit]["call"]["state"][0]
+        self.assertGreater(n, calls["reasons"][debit]["call"]["ctx"]["time"])
+        self.assertIsNone(core_reasons.compare(source, report(debit, total, late=[debit], moments=[table])))
+        self.assertIn("block times never decrease", core_reasons.compare(source, report(debit, total, late=[debit])))
 
     def test_which_part_of_a_line_has_failed(self):
         """The reasons that are true where a call fails, and no others of this line."""

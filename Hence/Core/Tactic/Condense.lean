@@ -233,7 +233,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     claim.mvarId!.assign all
     return some (new.map fun (n,p,_) => (n,p))
   let some new ← run.run' {} | do
-    let pf ← Seal.sealed part (mkConst ``False)
+    let pf ← Verify.stage "condense: contradiction" <| Seal.sealed part (mkConst ``False)
     g.assign (← mkFalseElim (← g.getType) pf)
     return none
   let mut rest ← Verify.stage "condense: seal" <| Seal.sealed part claim

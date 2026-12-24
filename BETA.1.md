@@ -41,14 +41,12 @@ How far this carries to a contract that nobody tried before:
 | Twelve common kinds, such as a vault, a loan, an auction and a multi-signature wallet | 3 | 12 |
 | Eight more common kinds, such as a lottery, a timelock and a bonding curve | 4 | 8 |
 | Four for shares, rewards and fees, where the engine had needed most repairs | 2 | 4 |
-| Eight harder kinds, such as a governor, a council, an order book and payments to many people | 2 | 2 |
+| Eight harder kinds, such as a governor, a council, an order book and payments to many people | 2 | 5 |
 
-All 32 were written [from the guide alone](tests/core/unseen/README.md), before the engine was run on them. After the first run the failures of the first three sets were repaired in general, with small examples and not for these contracts. Four contracts of the first set also needed a few other lines, because the language refused the old ones. For the last set only the guide has changed so far. The six that failed there:
+All 32 were written [from the guide alone](tests/core/unseen/README.md), before the engine was run on them. After the first runs the failures were repaired in general, with small examples and not for these contracts. Four contracts of the first set also needed a few other lines, because the language refused the old ones. Three contracts of the last set are left:
 
-* **Two need more from the user, and then verify.** For one the search finds no creation that succeeds, and the refusal asks for one with `--example`. The other creates a contract that has to stand in a file of its own. The refusal says only that its package is needed, and the guide did not mention the file. Now it does.
-* **One needs what the language does not have**: a constructor that creates a contract.
-* **One meets a fault of the compiler**: a record with a list of addresses beside a single address is refused ([example](tests/core/unseen/causes/ListBesideValue.hence)).
-* **For two the proof is missing.** In the governor three methods stay open, for two reasons ([one](tests/core/unseen/causes/ChosenEntry.hence), [two](tests/core/unseen/causes/LaterEnd.hence)). The payments to eight people get no answer in 25 minutes.
+* **Two meet a limit of the beta** and are refused at once, with the line and the reason. In one a constructor creates a contract ([example](tests/core/unseen/causes/CreatedAtOnce.hence)). The other pays up to eight people in one method, which makes more than 1,024 cases ([example](tests/core/small/TooManyGuests.hence)).
+* **For one a proof is missing.** In the governor three methods stay open, for two reasons ([one](tests/core/unseen/causes/ChosenEntry.hence), [two](tests/core/unseen/causes/LaterEnd.hence)).
 
 For your own contract the first runs are the better guide: 11 of 32. Their author also works on the engine, so you may meet more gaps than these runs did.
 
@@ -73,7 +71,7 @@ There was no independent audit.
 * **What a claim cannot say.** An `invariant` or a `property` speaks only about the fields of the contract. It cannot mention the balance of a token, the answer of a price source or the result of one call. `nondecreasing(...) except (settle)` leaves out every call of `settle`, not only some of them.
 * **Many choices in one method.** Each payment or branch that a call can leave out doubles the paths of the method, and about doubles the time for its proof. With four such payments the build took 48 seconds, with five 99. With more than 1,024 cases it is refused at once, as the point about many cases below says.
 * **Large protocols are not finished.** 3pool as a whole does not verify yet. Its LP token and one exchange of three coins do.
-* **Extra reasons to revert.** The report marks a reason as `undecided` if no proof excludes it. For a `require` that a call can fail this is what you expect. This does not show that each of them can really occur. Reasons about the curve of a pool can stay undecided although they may be impossible. The same holds for a stored time: some reasons of 3pool need a start time in the future, which no history of the contract produces, but its invariant cannot say so, because an invariant speaks only about stored values and not about `now`. The list never leaves out one that can occur.
+* **Extra reasons to revert.** The report marks a reason as `undecided` if no proof excludes it. For a `require` that a call can fail this is what you expect. This does not show that each of them can really occur. Reasons about the curve of a pool can stay undecided although they may be impossible. A reason that needs a stored moment to be later than the block is marked as `backwards` and is not printed, if the engine proves that the field only ever receives the time of a call. It has no such proof for the state after a call with `during`. The list never leaves out a reason that can occur while block times do not decrease.
 * **Which reason a report names.** The size of the arguments and of the ether of a call is checked before the debits of the method. So the report can list that an amount does not fit such a call, although the debit would refuse the same transaction. A result of a method comes after the debits. If it does not fit, the report names the line of the statement before the `return`.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
@@ -136,7 +134,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
 | Four more: two of four on the first run, all four after repairs | The same page, by the vault stream | 88ba5a00 and 5e17d070 |
-| The third set: two of eight on the first run, nothing repaired since. The times of BatchPayments | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and 373bf1e6 |
+| The third set: two of eight on the first run, five after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and fb3b7e3d |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` | 8fb2c0cd |

@@ -33,6 +33,9 @@ structure Found where
   /-- Closed statements that the integer solver or `omega` could not prove within its limit. Many comparisons of a path
   use the same facts, and each would ask the same again. -/
   refused : ExprSet := {}
+  /-- The counterexamples that were reported: the context of the unknowns, their numbers, and whether a fact about all
+  numbers was tested on some of them only. A report says them in the names of the source. -/
+  examples : Array (LocalContext × Array (Expr × Nat) × Bool) := #[]
   deriving Inhabited
 
 structure Known where

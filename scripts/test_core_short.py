@@ -19,7 +19,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "untrusted"))
 import core_suite
 import core
-from core_suite import DRIVER, FAST, REVERT, Failure, accept, consent, invoke, patch, read_hex, reject, write_image
+from core_suite import DRIVER, FAST, REVERT, STOP, Failure, accept, consent, invoke, patch, read_hex, reject, whole, write_image
 
 SOURCE = "tests/core/small/NestedOffer.hence"
 OFFER, ACCEPT = "offer(address,uint256)", "accept(address)"
@@ -75,6 +75,80 @@ class Short(unittest.TestCase):
                 self.assertEqual(invoke(DRIVER, *args)["status"], "partial")
                 with self.assertRaisesRegex(Failure, "was accepted"):
                     reject(DRIVER, "nothing to see", *args)
+
+    def test_a_run_that_leaves_nothing_out_is_no_theorem(self):
+        """The earlier code has none of the paths, so all methods are proved. The constructor is not, and the driver must say so."""
+        earlier = Path(shutil.copytree(self.package, self.root / "earlier"))
+        write_image(earlier, runtime=whole(read_hex(self.package / "runtime.hex"), STOP))
+        said, log = self.progress(self.source, self.package, earlier)
+        self.assertEqual(self.prepared(log), set(range(len(self.case["methods"]) - 1)))
+        self.assertNotIn("hence-report", said)
+        for action in ([], ["--first"]):
+            self.assertEqual(invoke(DRIVER, "verify", self.source, self.package, *self.limit, *FAST, *action, "--since", earlier)["status"], "partial")
+
+    def test_another_source_or_storage_has_no_short_way(self):
+        """The paths of the earlier package were proved for its own source and hints. The code alone does not show that these changed."""
+        item = next(e for e in self.case["edits"] if e["expect"] == "stale")
+        changed, folder = self.root / "changed.hence", Path(shutil.copytree(self.package, self.root / "changed"))
+        changed.write_text(core_suite.edited(core_suite.joined(self.source), item))
+        shutil.copy(changed, folder / "source.hence")
+        hints = json.loads((self.package / "hints.json").read_text())
+
+        def refused(source, package, message):
+            args = "verify", str(source), str(package), *map(str, self.limit), *FAST, "--since", str(self.package)
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(core.main(list(args)), 1)
+            self.assertEqual(out.getvalue(), "")
+            self.assertRegex(err.getvalue(), message)
+
+        refused(changed, folder, "needs a package of the same source")
+        shutil.copy(self.package / "source.hence", folder / "source.hence")
+        for key, value in dict(layout=hints["layout"] | {"entries": hints["layout"]["entries"][::-1]}, lock=None, idle=hints["idle"] + 1,
+                               methods=[m | {"entry": m["entry"] + 1} for m in hints["methods"]], cuts=[{"pc": 0, "id": "new"}]).items():
+            with self.subTest(key):
+                (folder / "hints.json").write_text(json.dumps(hints | {key: value}))
+                refused(self.source, folder, f"same hints, but these differ: {key}$")
+        # A lower claim of gas is no difference, since each path is compared with it.
+        lower = [m | {"gas": m["gas"] | {"max": 1}} for m in hints["methods"]]
+        (folder / "hints.json").write_text(json.dumps(hints | {"methods": lower}))
+        said = invoke(DRIVER, "verify", self.source, folder, *self.limit, *FAST, "--since", self.package)
+        self.assertEqual({row["reason"] for row in said["open"]}, {"gas"})
+        self.assertEqual({row["method"] for row in said["open"]}, {m["signature"] for m in hints["methods"]})
+
+    def test_a_shared_function_is_checked_for_each_method(self):
+        """A method without a changed path is left out, also its normal form. Every method that uses the changed function is not."""
+        source, package = core_suite.ROOT / "tests/core/small/Arrived.hence", self.root / "shared"
+        accept(DRIVER, "build", source, package, *self.limit)
+        hints = json.loads((package / "hints.json").read_text())
+        function, = hints["functions"]
+        runtime, creation = (read_hex(package / f"{k}.hex") for k in ("runtime", "creation"))
+        altered, new = Path(shutil.copytree(package, self.root / "shared-altered")), patch(runtime, function["entry"], REVERT)
+        write_image(altered, creation=creation.replace(runtime, new), runtime=new)
+
+        def open_in(*scope):
+            said = invoke(DRIVER, "verify", source, altered, *self.limit, *FAST, *scope)
+            self.assertEqual(said["status"], "rejected")
+            return {row["method"] for row in said["open"]}
+
+        names = [m["signature"] for m in hints["methods"]]
+        users = {"put(uint256)", "lend(address,uint256)"}
+        self.assertEqual(open_in(), users)
+        self.assertEqual(open_in("--since", package), users)
+        _, log = self.progress(source, altered, package)
+        self.assertEqual({names[i] for i in self.prepared(log)}, users)
+
+    def progress(self, source, package, since):
+        """What Lean says about PACKAGE without the paths of SINCE, and what it has worked on."""
+        file, log = self.root / "Since.lean", self.root / "since.progress"
+        log.unlink(missing_ok=True)
+        file.write_text(core.certificate(core.member(source, package), [], self.limit[1], False, None, True,
+                                         core.Scope(read_hex(since / "runtime.hex"))))
+        said, _, _ = core.lean(f"-Dweak.hence.core.progress={log}", "--json", file)
+        return said, log.read_text()
+
+    def prepared(self, log):
+        """The methods whose normal form was written, by their number. Two ways without a method come before them."""
+        return {int(n) - 2 for n in re.findall(r"^cases of \S*\.method_(\d+)$", log, re.M)}
 
     def test_a_method_that_does_not_exist_is_an_error(self):
         # All paths would be left out, and "partial" would hide the mistake.
