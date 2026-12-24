@@ -105,7 +105,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let run : M (Option (Array (Name × Expr))) := do
     let hyps := Halves.join ((facts ++ after).map fun (p,h,_) => (p,h))
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-    sampled (hyps.map (·.1)) p
+    Verify.stage "condense: values" <| sampled (hyps.map (·.1)) p
     if (← get).models.isEmpty && !p.loose && Verify.hence.core.steps.get (← getOptions) then
       Verify.say m!"  no sample values: {← p.obstacle}"
     let contradiction : M (Option (Array (Name × Expr))) := do
@@ -123,10 +123,10 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
       if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     for (p,h) in s.raw do
-      let r ← normalize p
+      let r ← Verify.stageOf (return m!"condense: raw {← Verify.brief p}") <| normalize p
       new := new.push (`found,r.expr,← r.mkCast h)
     for (p,h,_) in tests do
-      let r ← normalize p
+      let r ← Verify.stageOf (return m!"condense: test {← Verify.brief p}") <| normalize p
       if r.expr.isConstOf ``False then
         g'.assign (← r.mkCast h)
         return ← contradiction
@@ -183,7 +183,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     claim.mvarId!.assign all
     return some (new.map fun (n,p,_) => (n,p))
   let some new ← run.run' {} | do
-    let pf ← Seal.sealed part (mkConst ``False)
+    let pf ← Verify.stage "condense: contradiction" <| Seal.sealed part (mkConst ``False)
     g.assign (← mkFalseElim (← g.getType) pf)
     return none
   let mut rest ← Verify.stage "condense: seal" <| Seal.sealed part claim

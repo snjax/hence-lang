@@ -564,10 +564,10 @@ def renew (used : Expr → Bool) : M Unit := do
 
 /-- Normalizes facts again while the table still removes wraps. -/
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
-  rebuild
-  renewed
+  Verify.stage "rebuild" rebuild
+  Verify.stage "renewed" renewed
   if fuel = 0 then return some g
-  let some g ← express g | return none
+  let some g ← Verify.stage "express" <| express g | return none
   g.withContext do
   let facts := (← get).facts
   let mut g := g
