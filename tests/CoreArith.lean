@@ -953,3 +953,13 @@ example (n d q0 q1 q2 : Nat) (_ : 0 < d) (_ : q0 = n/(997*d)%modulus) (_ : q1 = 
 -- `ok = 1` says that `a` is not zero, and the operations before it need that.
 example (a b ok w : Nat) (_ : a < modulus) (_ : w = (a + modulus - 1)%modulus) (_ : ok = flag (0 < a)) (_ : ok = 1) :
     w = a-1 := by core_arith
+
+/-! ### Roots of powers in normal form -/
+
+example (r a b : Nat) (_ : r*(r*r) ≤ a) (_ : a < modulus) (_ : b < 10) (_ : r < modulus) : r + b < modulus := by core_arith
+example (r a b : Nat) (_ : r*(r*(r*(r*r))) ≤ a) (_ : a < modulus) (_ : b < 10) (_ : r < modulus) : r + b < modulus := by core_arith
+example (z y a : Nat) (_ : z^3 ≤ a) (_ : a < (y+1)^3) : z ≤ y := by core_arith
+example (r a b : Nat) (_ : 5*r^3 + a ≤ b) (_ : b < 1000) : r ≤ 5 := by core_arith
+/-- error: core_arith: the condition is false for r = 5 -/
+#guard_msgs (error, substring := true) in
+example (r a b : Nat) (_ : 5*r^3 + a ≤ b) (_ : b < 1000) : r ≤ 4 := by core_arith

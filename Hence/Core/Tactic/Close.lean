@@ -42,10 +42,10 @@ partial def orderParts (a b pf : Expr) (depth : Nat) : M Unit := do
         order x (L R) (C ``power_hi #[x,k,b,L B,L R,pf,q,yes]) (depth-1)
   if let some (x,y) := bin? a ``HMul.hMul then
     let bound ← hi b
-    if x == y then
+    if let some (_,k) := chain? a then
       if let some (B,q) := bound then
-        let R := rootBound 2 B
-        order x (L R) (C ``square_hi #[x,b,L B,L R,pf,q,yes]) (depth-1)
+        let R := rootBound (k+1) B
+        order x (L R) (C ``chain_hi #[x,L k,b,L B,L R,pf,q,yes]) (depth-1)
     for (left,u,v) in [(true,x,y),(false,y,x)] do
       if (lit? u).isSome then continue
       let (k,p) ← lo v
