@@ -107,7 +107,7 @@
   "6 proved",
   "7 proved",
   "8 refuted",
-  "9 open",
+  "9 refuted",
   "10 refuted",
   "12 refuted"
  ],
@@ -382,6 +382,9 @@
  ],
  "tests/core/small/OpenCounter.hence": [
   "9 proved"
+ ],
+ "tests/core/small/Opening.hence": [
+  "12 proved"
  ],
  "tests/core/small/OwnLock.hence": [
   "10 proved"

@@ -206,6 +206,10 @@ theorem hi_xor (n : Nat) (h : a ≤ A) (g : b ≤ B) (e : Nat.blt A (2^n) = true
     (Nat.lt_of_le_of_lt g (Nat.blt_eq.mp f)))
 theorem hi_ite (p : Prop) [Decidable p] (h : a ≤ C) (g : b ≤ C) : (if p then a else b) ≤ C := by
   split <;> assumption
+theorem hi_cases (p : Prop) [Decidable p] (h : p → a ≤ C) (g : ¬p → b ≤ C) : (if p then a else b) ≤ C := by
+  split
+  · exact h ‹_›
+  · exact g ‹_›
 theorem hi_min_left (h : a ≤ A) : min a b ≤ A := Nat.le_trans (Nat.min_le_left _ _) h
 theorem hi_min_right (h : b ≤ B) : min a b ≤ B := Nat.le_trans (Nat.min_le_right _ _) h
 theorem hi_max (h : a ≤ C) (g : b ≤ C) : max a b ≤ C := Nat.max_le.mpr ⟨h,g⟩

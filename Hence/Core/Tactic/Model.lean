@@ -470,6 +470,26 @@ def speaksOfNumbers (e : Expr) : MetaM Bool := do
     return true
   found.get
 
+/-- The least or the greatest number with a property, if `h` denies the property for the number before or
+after `x` and another fact states it for `x`. -/
+def extreme? (hyps : Array Expr) (h : Expr) : Option Expr := do
+  let mut e := h.consumeMData
+  while e.isArrow do e := e.bindingBody!
+  let next := e.find? fun t => match t.getAppFnArgs with
+    | (``HSub.hSub,#[_,_,_,_,x,k]) | (``HAdd.hAdd,#[_,_,_,_,x,k]) => lit? k == some 1 && (lit? x).isNone
+    | _ => false
+  let t ← next
+  let x := t.getArg! 4
+  let fact := fun (r : Name) (a b : Expr) => hyps.any fun h' => match h'.consumeMData.getAppFnArgs with
+    | (r',#[_,_,c,d]) => r' == r && c == a && d == b
+    | _ => false
+  let there := match (e.replace fun u => if u == t then some x else none).getAppFnArgs with
+    | (``LT.lt,#[_,_,a,b]) => fact ``LE.le b a
+    | (``LE.le,#[_,_,a,b]) => fact ``LT.lt b a
+    | (``Not,#[c]) => hyps.contains c
+    | _ => false
+  if there then some x else none
+
 def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
   let run : B Problem := do
     let goal' ← prop goal [] 60
@@ -580,6 +600,13 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
                 let power := h.isAppOf ``Math.Octave.Inv
                 leads := leads.push (i,⟨c.uses.push i,fun ρ =>
                   c.run (put ρ frame (if power then 2^(min ρ[i]! 300)/2 else ρ[i]!))⟩)
+    -- The same holds for a least or a greatest number. The fact about the number beside it changes there.
+    for (h,c) in codes do
+      let some i ← (extreme? hyps h).bindM index | continue
+      let us := c.uses.filter (· != i)
+      if free sources i && after[i]!.isEmpty && !reaches sources us i then
+        after := after.set! i us
+        leads := leads.push (i,c)
     let mut order := #[]
     for _ in [0:atoms.size] do
       let ready := ranked.filter fun i => !order.contains i && sources[i]!.uses.all order.contains

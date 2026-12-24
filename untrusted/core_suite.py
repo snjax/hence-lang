@@ -95,9 +95,9 @@ answers, {"signature": S, "arguments": [N, ...]}.
 CALL is one successful call of the method, run in the same way. It is {"arguments": [N, ...],
 "value": N, "time": N, "sender": N, "others": OTHERS, "inside": BOOL, "creation": like "example",
 or null if it is the one of the report, "after": [CALL with "method", ...]}. "after" are the calls
-before it. OTHERS is what every contract does that is called, {"answer": N, "at": [A, ...], "callsBack":
-{"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "at" has
-their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
+before it. OTHERS is what every contract does that is called, {"answer": N, "replies": [{"method": S, "answer": N}, ...], "at": [A, ...], "callsBack":
+{"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "replies"
+are the methods that answer with another word than "answer". "at" has their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
 too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
 call, the example is null. This is no error: the method may be hard to call, or it always fails.
 
@@ -733,7 +733,8 @@ def prove(source, premises=(), package=None, limit=None, options=()):
     except (KeyError, TypeError, ValueError) as exc:
         raise Failure(f"no valid report about {source.name}") from exc
     need(rows and bool(open_) == bool(run.returncode), f"the report about {source.name} contradicts its exit code")
-    need(not package or open_ or all(row.get("package") == image_digests(package) for row in rows),
+    clock = int(options[options.index("--clock") + 1]) if "--clock" in options else None
+    need(not package or open_ or all(row.get("package") == {**image_digests(package), "blockGasLimit": limit, "clock": clock} for row in rows),
          f"{source.name} is not proved for the bytes of the package")
     need(all(a in premises for a in assumed), f"{source.name} is proved under other premises: {assumed}")
     return not open_

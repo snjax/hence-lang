@@ -417,6 +417,16 @@ example (A S d : Nat) (hA : 0 < A) (hS : 0 < S) (h1 : A < 2^112) (h2 : S < 2^112
 #guard_msgs (error, substring := true) in
 example (x y s b : Nat) (hx : 0 < x) (hy : 0 < y) (hs : 0 < s) (h : IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) b) :
   b + 1 < y := by core_arith
+-- a least and a greatest number leave the numbers in their conditions hardly any choice
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y s x' y' s' dx m : Nat) (_ : dx * s ≤ x * m) (_ : ¬ x = 0) (_ : ¬ y = 0) (_ : ¬ s = 0) (_ : x < 2^60) (_ : s < 2^60) (_ : y < 2^60)
+    (_ : ¬ x' = 0) (_ : ¬ y' = 0) (_ : ¬ s' = 0) (_ : x' < 2^60) (_ : s' < 2^60) (_ : x * y * s' ^ 2 ≤ x' * y' * s ^ 2)
+    (_ : ¬ y' - 1 = 0 → x' * (y' - 1) * s ^ 2 < x * y * s' ^ 2) (_ : s' = s + m) (_ : x' = x + dx) : y' < 2^60 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c d n : Nat) (_ : 0 < a) (_ : 0 < b) (_ : c < 2^60) (_ : d < 2^60) (_ : a*b*n ≤ c*d^2) (_ : c*d^2 < a*b*(n+1)) :
+  n ≤ 2^100 := by core_arith
 -- fee over the limit
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -900,7 +910,57 @@ example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < 
     (hh : h = (p*r/modulus + modulus - flag (w = 0))%modulus) (hv : v = (h%e*modulus + l)/e) (test : h/e = 0)
     (hu : u = if p*r = 0 then 0 else 1 + (p*r-1)/e) : u < modulus := by core_arith
 
-end Hence.Core.Tactic.Tests
+/-! ### Greatest and least numbers -/
+
+-- a number with the property is at most the greatest one
+example (x y a b n m : Nat) (_ : IsMax (fun n => n^2 ≤ x*y) n) (_ : IsMax (fun n => n^2 ≤ (x+a)*(y+b)) m) : n ≤ m := by
+  core_arith
+example (x y n m : Nat) (_ : x ≤ y) (_ : IsMin (fun n => x ≤ n^2) n) (_ : IsMin (fun n => y ≤ n^2) m) (_ : m < n) :
+    False := by core_arith
+-- also if a fact says that it has the property
+example (x y a b n m t k : Nat) (_ : IsMax (fun n => n^2 ≤ x*y) n) (_ : IsMax (fun n => n^2 ≤ (x+a)*(y+b)) m)
+    (_ : n ≤ m) (_ : k = m-n) (_ : t^2 ≤ x*y) : (t+k)^2 ≤ (x+a)*(y+b) := by core_arith
+-- one exists if the property holds somewhere and has a bound
+example (x y : Nat) : ∃ n, IsMax (fun n => n^2 ≤ x*y) n := by core_arith
+example (x y : Nat) (_ : 0 < x) : ∃ n, IsMax (fun n => n*x ≤ y) n := by core_arith
+example (p s x : Nat) (_ : 1 < p) : ∃ n, IsMax (fun n => p*n + n^3 ≤ p*s + x + n) n := by core_arith
+example (x y : Nat) : ∃ n, IsMin (fun n => x*y ≤ n^2) n := by core_arith
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) : ∃ n, IsMax (fun n => n*x ≤ y) n := by core_arith
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) : ∃ n, IsMin (fun n => y ≤ n*x) n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y n m : Nat) (_ : IsMax (fun n => n^2 ≤ x) n) (_ : IsMax (fun n => n^2 ≤ y) m) : n ≤ m := by core_arith
+
+-- The search for a counterexample has to end: no number satisfies the fact about all numbers.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (a v : Nat) (_ : v = 0) (_ : a ≤ 10^30) (_ : ∀ x, ¬ (x^2 ≤ a ∧ ∀ y, y^2 ≤ a → y ≤ x)) : False := by core_arith
+
+/-! ### A coefficient that is a choice: a value on its way between two others -/
+
+section
+variable (now beg fin a b r s q : Nat) (_ : now < 2^64) (_ : a < 10^6) (_ : b < 10^6) (_ : 0 < a) (_ : 0 < b)
+  (_ : r ≤ 10^30) (_ : s ≤ 10^18) (_ : q ≤ 10^18)
+include now beg fin a b r s q
+
+/-- The code and the statement spell the choice in different ways, and it is the same number. -/
+example (d : Nat)
+    (_ : 27*(r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1))))*d + d^4 ≤ 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q))
+    (_ : Math.Top ({ p := [0,27*(r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
+    Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
+  core_arith
+
+/-- The product is a word because the share stays below the way, and only the case of the choice tells that. -/
+example (d : Nat)
+    (_ : 27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256)*d + d^4 ≤ 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q))
+    (_ : Math.Top ({ p := [0,27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
+    Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
+  core_arith
+end
 
 /-! ### Several reasons to refuse, collected in one word -/
 
@@ -954,6 +1014,58 @@ example (n d q0 q1 q2 : Nat) (_ : 0 < d) (_ : q0 = n/(997*d)%modulus) (_ : q1 = 
 example (a b ok w : Nat) (_ : a < modulus) (_ : w = (a + modulus - 1)%modulus) (_ : ok = flag (0 < a)) (_ : ok = 1) :
     w = a-1 := by core_arith
 
+/-! ### A product above a number has no factor that is zero -/
+
+example (a b c k : Nat) (_ : k < a*b*c ∨ ¬b = 0) : 0 < b := by core_arith
+example (a b c k d : Nat) (_ : ¬a = 0) (_ : ¬b = 0 ∧ ¬c = 0 ∨ k < c*(a*b)) (_ : d = b*c) : 0 < d := by core_arith
+-- a number that is no factor says something of its own
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c k : Nat) (_ : k < a*b ∨ ¬c = 0) : 0 < c := by core_arith
+
+/-! ### The upper part of a quotient that fits its words -/
+
+example (n d : Nat) (hd : 0 < d) (low : 1 + n/d ≤ modulus*modulus-1) :
+    n/(modulus*d) % modulus ≤ (1 + n/d)/modulus := by core_arith
+-- The top word of a price of three words is zero.
+example (n d : Nat) (hd : 0 < d) (low : 1 + n/d ≤ modulus*modulus-1)
+    (h : ¬ n/(modulus*modulus*d) + flag ((1 + n/d)/modulus < n/(modulus*d) % modulus) = 0 ∨ 1 + n/d ≤ modulus-1) :
+    1 + n/d < modulus := by core_arith
+-- With one word more the upper part need not be a word.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n d : Nat) (hd : 0 < d) (low : n/d < modulus*modulus*2) : n/(modulus*d) % modulus = n/d/modulus := by core_arith
+
+/-! ### An unknown with one value left -/
+
+example (r : Nat → Nat) (j : Nat) (hj : j < 3) (a : ¬j = 0) (b : ¬j = 1) (h : r 2 ≤ 7) : r j ≤ 7 := by core_arith
+example (r : Nat → Nat) (j : Nat) (a : ¬j = 4) (b : ¬j = 6) (c : ¬j = 5) (hj : j < 7) (l : 3 < j+1) (h : r 3 ≤ 7) : r j ≤ 7 := by
+  core_arith
+-- What is taken from an entry of a table and given to two others in whole units, for a coin with its own unit.
+example (r : Nat → Nat) (j y fee share x1 x2 G C p a : Nat) (hj : j < 3) (h1 : x1 = r 1*1000000000000) (h2 : x2 = r 2*1000000000000)
+    (hG : G = if (if ¬j = 0 then if ¬j = 1 then x2 else x1 else r 0) ≤ y then 0 else (if ¬j = 0 then if ¬j = 1 then x2 else x1 else r 0) - y)
+    (hC : C = G*fee/10000000000) (h : C ≤ G) (hp : p = (G-C)/(if ¬j = 0 then 1000000000000 else 1))
+    (ha : a = C*share/10000000000/(if ¬j = 0 then 1000000000000 else 1)) (hs : share ≤ 10000000000) : p + a ≤ r j := by core_arith
+/-- error: core_arith: -/
+#guard_msgs (error, substring := true) in
+example (r : Nat → Nat) (j : Nat) (hj : j < 4) (a : ¬j = 0) (b : ¬j = 1) (h : r 2 ≤ 7) : r j ≤ 7 := by core_arith
+
+/-! ### Polynomials term by term -/
+
+example (a b D : Nat) (ha : ¬a = 0) (hb : ¬b = 0) : D^4 ≤ 27*(a*b*D^5) := by core_arith
+-- At `D^4` the balance is large enough for the level `D`.
+example (A D a b : Nat) (ha : ¬a = 0) (hb : ¬b = 0) (hA : ¬A = 0) :
+    D^4 + 3*A*D*(27*(a*b*D^4)) ≤ (3*A*(a+b+D^4)+D)*(27*(a*b*D^4)) := by core_arith
+example (A D a b : Nat) (ha : ¬a = 0) (hb : ¬b = 0) (hA : ¬A = 0) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*(a*b*n)) ≤ (3*A*(a+b+n)+D)*(27*(a*b*n))) n := by core_arith
+-- Without `b > 0` the right side can be zero.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b D : Nat) (ha : ¬a = 0) : D^4 ≤ 27*(a*b*D^5) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a D : Nat) (ha : ¬a = 0) : 3*(a*D) + 1 ≤ 3*(a*D^2) := by core_arith
+
 /-! ### Roots of powers in normal form -/
 
 example (r a b : Nat) (_ : r*(r*r) ≤ a) (_ : a < modulus) (_ : b < 10) (_ : r < modulus) : r + b < modulus := by core_arith
@@ -963,3 +1075,5 @@ example (r a b : Nat) (_ : 5*r^3 + a ≤ b) (_ : b < 1000) : r ≤ 5 := by core_
 /-- error: core_arith: the condition is false for r = 5 -/
 #guard_msgs (error, substring := true) in
 example (r a b : Nat) (_ : 5*r^3 + a ≤ b) (_ : b < 1000) : r ≤ 4 := by core_arith
+
+end Hence.Core.Tactic.Tests

@@ -13,7 +13,8 @@ structure Example where
 /-- A smallest example found within the given number of runs. The work is limited by the number of
 values that are chosen, and it ends when many choices satisfy all facts and the goal as well, unless
 it is `known` that there is an example. A fact about all numbers is tested on many of them each time, so there is
-a limit in seconds as well. An example only explains why there is no proof. -/
+a limit in seconds as well. An example only explains why there is no proof. One run computes with numbers only,
+where nobody looks at the heartbeats, so they are read here before each. -/
 def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) (seconds : Nat := 10) : MetaM (Option Example) := do
   let p ← try setup hyps goal catch _ => return none
   if p.atoms.size ≥ frame || p.order.size < p.atoms.size then return none
@@ -21,9 +22,11 @@ def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := fals
   let mut found := 0
   let mut agree := 0
   let stop := (← IO.monoMsNow) + 1000*seconds
+  let most := (← readThe Core.Context).maxHeartbeats
   for seed in [0:min runs (runs*8/(p.order.size+1)+1)] do
     if seed % 64 == 0 then Core.checkInterrupted
     if (← IO.monoMsNow) > stop then break
+    if most != 0 && (← IO.getNumHeartbeats) - (← readThe Core.Context).initHeartbeats > most then break
     if let some ρ := Refute.attempt p seed then
       if p.goal.run ρ then
         agree := agree+1

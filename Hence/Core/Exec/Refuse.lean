@@ -443,6 +443,24 @@ theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : 
         | true => rfl
         | false => exact absurd ⟨v,pay⟩ free
 
+/-- What `Q` has to say about the failures of one run, whose arguments it gets as a list. -/
+def Package.Blames (P : Package) (first : Bool) (m : Spec.Method) (n : Nat) (Q : List Nat → Spec.Point → Prop)
+    (s : Spec.State) (c : Spec.Ctx) : Prop :=
+  Spread n fun args => accepts m.inputs args = true → (c.value ≠ 0 → m.payable = true) →
+    (m.body.trace P.spec first c ⟨m.line,[]⟩ {state := s, env := args}
+      (fun pt => ending P.spec first m.outputs [pt]) (ending P.spec first m.outputs [] [])).Avoids (P.Between first) (Q args)
+
+/-- The cases of a method, written out once for all reasons. -/
+def Package.Cases (P : Package) (first : Bool) (m : Spec.Method) (n : Nat)
+    (X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop) : Prop := ∀ Q s c, X Q s c → P.Blames first m n Q s c
+
+theorem Package.Cases.never {P : Package} {first : Bool} {m : Spec.Method} {n : Nat}
+    {X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop} (cases : P.Cases first m n X) {r : Spec.Revert}
+    (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
+    (all : ∀ s c, P.Begin first m s → c.Real →
+      X (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) : P.Never first m r :=
+  never_intro n len line fun s c start real => cases _ s c (all s c start real)
+
 /-- The rows without the dropped ones. -/
 def keep (skip : List Nat) (rows : List Spec.Revert) : List Spec.Revert :=
   (rows.zipIdx.filter fun x => !skip.contains x.2).map (·.1)
