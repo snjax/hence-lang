@@ -230,6 +230,32 @@ def canonical (e : Expr) (apart := false) : M Simp.Result := fun ref => do
     | none => return .done {expr := e}
   return (← Simp.main e ctx {} {post}).1
 
+/-- A fact whose products are written as in the facts before it. A product is one unknown for the linear
+solver, and in two spellings it would be two. -/
+def unified (p pf : Expr) : M (Expr × Expr) := do
+  unless numeric p do return (p,pf)
+  let mut p := p
+  let mut pf := pf
+  for x in (linearAtoms p).toArray do
+    if x.hasLooseBVars || (heads (fun e => (bin? e ``HMul.hMul).isSome) x).isEmpty then continue
+    let form ← match (← get).forms.get? x with
+      | some form => pure form
+      | none =>
+        let form := (← canonical x).expr
+        modify fun s => {s with forms := s.forms.insert x form}
+        pure form
+    let some y := (← get).shapes.get? form | modify fun s => {s with shapes := s.shapes.insert form x}
+    if y == x then continue
+    let (r,r') := (← canonical x,← canonical y)
+    unless r.expr == r'.expr do continue
+    let h ← mkEqTrans (← r.getProof) (← mkEqSymm (← r'.getProof))
+    let put (z : Expr) : Expr := p.replace fun e => if e == x then some z else none
+    let F ← withLocalDeclD `n (mkConst ``Nat) fun n => mkLambdaFVars #[n] (put n)
+    let q := put y
+    pf ← mkEqMP (← mkExpectedTypeHint (← mkCongrArg F h) (← mkEq p q)) pf
+    p := q
+  return (p,pf)
+
 /-- The goal with a difference written as in the facts: `k*(a-b)` there may be `k*a - k*b` here. What
 is known about a term is found by its form. -/
 def aligned (t : Expr) : M (Option (Expr × Expr)) := do

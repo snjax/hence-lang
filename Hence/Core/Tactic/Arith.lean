@@ -29,6 +29,9 @@ structure State where
   optima : Array (Bool × Expr × Expr × Expr) := #[]
   /-- Atoms of all polynomials seen so far. Their order fixes the order of monomials. -/
   atoms : Array Expr := #[]
+  /-- The canonical forms of the products in the facts, and the way in which a fact wrote each form first. -/
+  forms : ExprMap Expr := {}
+  shapes : ExprMap Expr := {}
   /-- Loop invariants as they were stated, with proofs. -/
   raw : Array (Expr × Expr) := #[]
   /-- Values of terms as they are written, before any normalization. -/
@@ -386,6 +389,9 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
           return some (C ``Nat.le_trans #[a,u,b,C ``mul_div_le_left #[u,v,y,q],p])
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.div_le_self #[x,y],p])
+  if let some (x,y) := bin? a ``HMod.hMod then
+    if let some p ← quickLe x b (depth-1) then
+      return some (C ``Nat.le_trans #[a,x,b,C ``Nat.mod_le #[x,y],p])
   if let some (x,y) := bin? a ``HSub.hSub then
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.sub_le #[x,y],p])
@@ -398,6 +404,9 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
       if let some p ← quickLe x u (depth-1) then
         if let some q ← quickLe y v (depth-1) then
           return some (C ``mul_both #[x,u,y,v,p,q])
+      if let some p ← quickLe x v (depth-1) then
+        if let some q ← quickLe y u (depth-1) then
+          return some (C ``mul_cross #[x,v,y,u,p,q])
   if let some (x,y) := bin? b ``HAdd.hAdd then
     if let some p ← quickLe a x (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,p,C ``Nat.le_add_right #[x,y]])

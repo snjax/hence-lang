@@ -948,7 +948,11 @@ where
   /-- Only bounds and table look-ups: comparisons occur in every fact. -/
   proveLeCheap (a b : Expr) : M (Option Expr) := do
     if let some p ← quickLe a b 1 then return some p
-    partsLe a b
+    if let some p ← partsLe a b then return some p
+    -- the remainder of a product whose factors stand in another order
+    let some (x,m) := bin? a ``HMod.hMod | return none
+    let some h ← Mono.equal? x b | return none
+    return some (C ``rest_same #[x,m,b,h])
   overflow (s x : Expr) (n n' : Name) : M (Option Simp.Result) := do
     let some (y,m) := bin? s ``HMod.hMod | return none
     if (lit? m).isNone then return none
