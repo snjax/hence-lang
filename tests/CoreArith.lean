@@ -649,6 +649,23 @@ example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
   · intro other
     recalled 0; trivial
 
+open Lean Elab Tactic in
+/-- The range of a number that a law takes instead of a choice comes from values that the path knows. Chance finds none
+for these facts. -/
+elab "known_range" x:term:max y:term:max : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push (d.type,d.toExpr) else return out
+  let (x,y) := (← elabTerm x none,← elabTerm y none)
+  Undecided.enter
+  if let .ok (low,top) ← Summary.range facts y then throwError "chance finds values from {low} to {top}"
+  (← Undecided.store).modify fun s => {s with samples := #[(({} : Hence.Core.Tactic.ExprMap Nat).insert x 5152704713).insert y (5152704713+5)]}
+  let .ok (low,top) ← Summary.range facts y | throwError "the known values are not used"
+  unless low ≤ 5152704713+5 && 5152704713+5 ≤ top do throwError "from {low} to {top}"
+
+example (x y : Nat) (_ : y = x+5) (_ : x < 2^40) (_ : x % 1009 = 17) (_ : x % 2003 = 1234) (_ : x % 3001 = 2718) : True := by
+  known_range x y
+  trivial
+
 -- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :
     w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
@@ -2165,6 +2182,48 @@ example (_ : ¬ h*p ≤ l) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l 
 /-- error: core_arith -/
 #guard_msgs (error, substring := true) in
 example (_ : l ≤ h*p) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
+end
+
+/-! Sums inside a product. A deposit `a` and the balance `r` stay below a cap together with the fees `c`. Read one
+by one each sum would count twice, and three of them eight times. -/
+section
+variable (a b c r s t f g h : Nat) (_ : a+f+r ≤ 10^30) (_ : (b+g+s)*10^12 ≤ 10^30) (_ : (c+h+t)*10^12 ≤ 10^30)
+include a b c r s t f g h
+example : (c+t)*((a+r)*(b+s)) ≤ 10^66 := by core_arith
+example : 27*((c+t)*((a+r)*(b+s))) + 5*(a+r) < 28*10^66 := by core_arith
+example : (c+t)%modulus*((a+r)%modulus*((b+s)%modulus)%modulus)%modulus*10^24%modulus = 10^24*((c+t)*(a+r)*(b+s))%modulus := by core_arith
+-- The same after fees `u`, `v` and `w` are taken from the sums.
+example (u v w : Nat) (_ : u < a+r) (_ : v < b+s) (_ : w < c+t) :
+    ((c+t+modulus-w)%modulus*((a+r+modulus-u)%modulus*((b+s+modulus-v)%modulus)%modulus)%modulus*7) ≤ 7*10^66 := by core_arith
+-- The bound is reached, so one less is false.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example : (c+t)*((a+r)*(b+s)) ≤ 10^66-1 := by core_arith
+end
+
+/-! A share that is rounded up is at most the amount. The table can know something worse about it before, as here
+from a comparison with its dividend, and must still learn that. -/
+section
+variable (w a b y : Nat) (_ : w ≤ 2^112) (_ : b < a) (_ : a < modulus) (_ : (w*(a-b)+(a-b)-1)/a ≤ w*(a-b)+(a-b)-1)
+include w a b y
+example : (1+(w*(a-b)+(a-b)-1)/a)*(1+(w*(a-b)+(a-b)-1)/a) ≤ (1+2^112)*(1+2^112) := by core_arith
+example (_ : y = 1+(w*(a-b)+(a-b)-1)/a) : 0 < y*(y*(y*y)) % modulus + y*(y*(y*y))/modulus % modulus * modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : y = 1+(w*(a-b)+(a-b)-1)/a) : y ≤ w := by core_arith
+end
+
+/-! Two numbers that differ, one of them at most the other: the greater one is not zero. The code tests in either order
+whether something remains after a payment. -/
+section
+variable (a b r s : Nat) (_ : a < modulus) (_ : b < modulus) (_ : r ≤ 10^30) (_ : s ≤ 10^18)
+include a b r s
+example (_ : ¬(r+modulus-a) % modulus = 0) (_ : a ≤ r) (_ : ¬(s+modulus-b) % modulus = 0) (_ : b ≤ s) : 2^80 ≤ 27*10^24*(r*s) := by core_arith
+example (_ : a ≤ r) (_ : ¬(r+modulus-a) % modulus = 0) (_ : b ≤ s) (_ : ¬(s+modulus-b) % modulus = 0) : 2^80 ≤ 27*10^24*(r*s) := by core_arith
+example (_ : ¬r = a) (_ : a ≤ r) (_ : ¬b = s) (_ : b ≤ s) : 2 ≤ 3*(r*s) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : ¬r = a) (_ : a ≤ r) (_ : b ≤ s) : 2 ≤ 3*(r*s) := by core_arith
 end
 
 /-! A choice between two words without a jump, with the flag as the second factor. A product that is zero has a

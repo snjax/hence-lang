@@ -961,6 +961,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some r ← byFactor t then g.assign r; return none
   if ← Verify.stage "falsify" <| falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
+    if let some p ← sumsLe? a b then g.assign p; return none
     if let some (k,x,y) ← commonFactor? a b then
       if let some h ← proveLe x y then
         if let (some ea,some eb) := (← Mono.equal? a (mkNatMul k x),← Mono.equal? b (mkNatMul k y)) then

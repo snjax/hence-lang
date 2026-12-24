@@ -4,7 +4,9 @@ import Hence.Core.Exec.Tactic
 the facts about their own numbers, while such a number is the result of a loop with all its facts behind it. -/
 open Hence Hence.EVM Hence.Core Hence.Core.Math
 open Lean Elab Tactic in
-elab "search_arith" : tactic => do Hence.Core.Verify.arith (← getMainGoal); replaceMainGoal []
+elab "search_arith" : tactic => do
+  Hence.Core.Tactic.Undecided.enter
+  Hence.Core.Verify.arith (← getMainGoal); replaceMainGoal []
 set_option linter.unusedVariables false
 set_option maxRecDepth 10000
 section
@@ -36,6 +38,11 @@ example : (n = 0 ∨ 0 < (1+d) % modulus) ∧
     (n = 0 ∨ 0 < d*3+1) ∧
     (n = 0 ∨ n ≤ d+1 ∨ d+1 < n) ∧
     (n = 0 ∨ (d+7) % modulus = 7+d) := by search_arith
+-- Only a test of the sum bounds the amount `f`, and the test does not speak about `f` itself.
+set_option maxHeartbeats 8000 in
+example (f h : Nat) (_ : f < modulus) (_ : h < modulus)
+    (_ : h = f+(x*y+y*z+z*x+a*x+b*y+a*z+b*x+a*y+b*z+x*x+y*y+z*z)) (_ : h ≤ 2^100) :
+    f*a % modulus = f*a := by search_arith
 end
 
 /-! A branch that contradicts itself is left at once. Its condition may still stand behind a metavariable, as the
