@@ -1,0 +1,3 @@
+// VERIFIED
+// A sum with a quotient that can exceed one word, then a product and a division
+contract QuotientPlus { external view f(a: UInt, b: UInt, s: UInt, m: UInt, k: UInt, t: UInt) = (a * b / s + m) * k / t }

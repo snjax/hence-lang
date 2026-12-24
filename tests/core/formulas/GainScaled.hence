@@ -1,0 +1,3 @@
+// VERIFIED
+// The gain of a share price over the price of the purchase, times the shares
+contract GainScaled { external view f(assets: UInt, unit: UInt, supply: UInt, bought: UInt, shares: UInt) = (assets * unit / supply - bought) * shares / 10^18 }

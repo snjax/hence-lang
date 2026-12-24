@@ -96,38 +96,77 @@ def under (e m : Expr) : M (Option Expr) := do
   modify ({· with hi := known})
   return below r
 
+/-- The normal form of `A/m`, with a proof that it is `A/m` if they differ: `W/K/m` is `W/(K*m)`. -/
+def quotientOf (A m : Expr) : Expr × Option Expr := Id.run do
+  if let (some (W,k),some M) := (bin? A ``HDiv.hDiv,lit? m) then
+    if let some K := lit? k then
+      let n := L (K*M)
+      return (mkNatDiv W n,some (C ``quotient_twice #[W,k,m,n,yes]))
+  return (mkNatDiv A m,none)
+
+theorem less_of_same {q h m : Nat} (e : q = h) (lt : q < m) : h < m := e ▸ lt
+
+/-- A proof of `q = A/m`, in whatever form `q` is written. A part of a quotient is one quotient by a product. -/
+def isPart? (q A m : Expr) : M (Option Expr) := do
+  let (n,h) := quotientOf A m
+  if q == n then return some (← h.getDM (mkEqRefl q))
+  if q == mkNatDiv A m then return some (← mkEqRefl q)
+  quotientPart? q A m
+
 /-- `x%m = (a-b)/k%m` for `x = m+p-q-t`, where `p` and `q` are the words of `a` and `b` above `k` and `t` is the borrow of
-the parts below, as a test or as the number one if it is known. -/
+the parts below, as a test or as the number one if it is known. For a word `b` it is `m+p-t`. The test says which numbers
+these are, so their upper words can have any form, such as that of a part of a quotient. -/
 def upperWord (m x : Expr) : M (Option (Expr × Expr)) := do
   let some (y,t) := bin? x ``HSub.hSub | return none
   unless lit? t == some 1 || (flag? t).isSome do return none
+  let plus (z : Expr) : Option (Expr × Expr) := do
+    let (u,v) ← bin? z ``HAdd.hAdd
+    if u == m then return (v,← refl? z) else if v == m then return (u,C ``Nat.add_comm #[u,v]) else none
+  let reduced (p : Expr) : Expr × Bool := match bin? p ``HMod.hMod with
+    | some (r,k) => if k == m then (r,true) else (p,false)
+    | none => (p,false)
+  let word := C ``lit_lt #[L 0,m,yes]
+  let done (r pf : Expr) := return some (r,← mkExpectedTypeHint pf (mkNatEq (mkNatMod x m) (mkNatMod r m)))
+  -- `p%m = a/k%m`
+  let above (p a k : Expr) : M (Option Expr) := do
+    let (r,cut) := reduced p
+    let some h ← isPart? r a k | return none
+    let F := .lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default
+    let h ← mkExpectedTypeHint (← mkCongrArg F h) (mkNatEq (mkNatMod r m) (mkNatMod (mkNatDiv a k) m))
+    if cut then return some (← mkEqTrans (C ``low_low #[m,r]) h) else return some h
+  if let some (p,hz) := plus y then
+    let some (c,_) := flag? t | return none
+    let some (l,b) := rel? c ``LT.lt | return none
+    let some (a,k) := bin? l ``HMod.hMod | return none
+    let some small ← under b k | return none
+    let some hp ← above p a k | return none
+    let some le ← proveLe b a | return none
+    return ← done (mkNatDiv (mkNatSub a b) k)
+      (C ``upper_word_small #[m,k,a,b,p,t,y,small,word,hz,hp,le,← mkEqRefl t])
   let some (z,q) := bin? y ``HSub.hSub | return none
-  let some (u,v) := bin? z ``HAdd.hAdd | return none
-  let (p,hz) ← if u == m then pure (v,← mkEqRefl z) else if v == m then pure (u,C ``Nat.add_comm #[u,v]) else return none
-  -- the number whose upper word this is, where it is cut, and whether the rest is reduced to a word
-  let whole (p : Expr) : Option (Expr × Expr × Bool) := do
-    let (r,cut) := match bin? p ``HMod.hMod with
-      | some (r,k) => if k == m then (r,true) else (p,false)
-      | none => (p,false)
-    let (a,k) ← bin? r ``HDiv.hDiv
-    guard ((← lit? k) > 0)
-    return (a,k,cut)
-  let (some (a,k,cut),some (b,k',cut')) := (whole p,whole q) | return none
-  unless k == k' do return none
-  let (l,r) := (mkNatMod a k,mkNatMod b k)
-  let ht ← match flag? t with
-    | some (c,_) => if rel? c ``LT.lt == some (l,r) then mkEqRefl t else return none
-    | none => do
-      let some lt ← proveLt l r | return none
-      mkAppM ``borrows #[lt]
+  let some (p,hz) := plus z | return none
+  let (a,b,k) ← match flag? t with
+    | some (c,_) =>
+      let some (l,r) := rel? c ``LT.lt | return none
+      let (some (a,k),some (b,k')) := (bin? l ``HMod.hMod,bin? r ``HMod.hMod) | return none
+      unless k == k' do return none
+      pure (a,b,k)
+    | none =>
+      let (some (a,k),some (b,k')) := (bin? (reduced p).1 ``HDiv.hDiv,bin? (reduced q).1 ``HDiv.hDiv) | return none
+      unless k == k' do return none
+      pure (a,b,k)
+  unless (lit? k).any (0 < ·) do return none
+  let some hp ← above p a k | return none
+  let some hq ← above q b k | return none
+  let ht ← if (flag? t).isSome then mkEqRefl t else do
+    let some lt ← proveLt (mkNatMod a k) (mkNatMod b k) | return none
+    mkAppM ``borrows #[lt]
   let some le ← proveLe b a | return none
-  let hp ← if cut then pure (C ``low_low #[m,mkNatDiv a k]) else mkEqRefl (mkNatMod p m)
-  let hq ← if cut' then mkEqRefl q else do
+  let hq ← if (reduced q).2 then mkEqTrans (← mkEqSymm (C ``low_low #[m,(reduced q).1])) hq else do
     let some lt ← under q m | return none
-    mkEqSymm (C ``Nat.mod_eq_of_lt #[q,m,lt])
-  let r := mkNatDiv (mkNatSub a b) k
-  let pf := C ``upper_word #[m,k,a,b,p,q,t,z,C ``lit_lt #[L 0,k,yes],C ``lit_lt #[L 0,m,yes],hz,hp,hq,le,ht]
-  return some (r,← mkExpectedTypeHint pf (mkNatEq (mkNatMod x m) (mkNatMod r m)))
+    mkEqTrans (← mkEqSymm (C ``Nat.mod_eq_of_lt #[q,m,lt])) hq
+  done (mkNatDiv (mkNatSub a b) k) (C ``upper_word #[m,k,a,b,p,q,t,z,C ``lit_lt #[L 0,k,yes],word,hz,hp,hq,le,ht])
+where refl? (z : Expr) : Option Expr := some (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat) z)
 
 theorem wraps_sub {m s a b : Nat} (le : b ≤ a) : (m*s+a-b)%m = (a-b)%m := by
   rw [Nat.add_sub_assoc le,Nat.mul_add_mod]
@@ -276,7 +315,7 @@ def orderDifferences (t : Expr) : M Unit := do
         above := s.above.insert b ((s.above.getD b #[]).push (a,le))}
 
 /-- A word of a difference of two numbers held in limbs: `x - flag borrow` modulo `m`, where the
-borrow comes from the parts below `k`. -/
+borrow comes from the parts below `k`. The number can be a quotient, whose parts have a form of their own. -/
 def partDifference (x b m : Expr) : M (Option Simp.Result) := do
   let some (p,_) := flag? b | return none
   -- the borrow of a number less one is often a test for zero
@@ -290,23 +329,36 @@ def partDifference (x b m : Expr) : M (Option Simp.Result) := do
     | some (y,n) => if n == m then (y,true) else (x,false)
     | none => (x,false)
   let word := C ``lit_lt #[L 0,m,yes]
-  let (B,name,args) ← if one then do
-      unless diff == high && 1 < K do return none
-      let some le ← proveLe v A | return none
-      pure (v,if reduced then ``sub_part_one else ``sub_part_one_top,#[m,k,A,word,C ``lit_lt #[v,k,yes],le])
-    else if diff == high then do
-      let some small ← under v k | return none
-      let some le ← proveLe v A | return none
-      pure (v,if reduced then ``sub_part_small else ``sub_part_small_top,#[m,k,A,v,word,small,le])
+  -- `same : diff = parts`, and the rules speak about `parts`
+  let (B,name,args,parts,same) ← if let some same ← isPart? diff A k then
+      if one then do
+        unless 1 < K do return none
+        let some le ← proveLe v A | return none
+        pure (v,if reduced then ``sub_part_one else ``sub_part_one_top,#[m,k,A,word,C ``lit_lt #[v,k,yes],le],high,same)
+      else do
+        let some small ← under v k | return none
+        let some le ← proveLe v A | return none
+        pure (v,if reduced then ``sub_part_small else ``sub_part_small_top,#[m,k,A,v,word,small,le],high,same)
     else do
+      if one then return none
       let some (B,k') := bin? v ``HMod.hMod | return none
-      unless k == k' && diff == mkNatSub high (mkNatDiv B k) do return none
+      unless k == k' do return none
+      let some (p,q) := bin? diff ``HSub.hSub | return none
+      let (some hp,some hq) := (← isPart? p A k,← isPart? q B k) | return none
       let some le ← proveLe B A | return none
-      pure (B,if reduced then ``sub_part else ``sub_part_top,#[m,k,A,B,C ``lit_lt #[L 0,k,yes],word,le])
+      let same ← mkCongr (← mkCongrArg (mkConst ``Nat.sub) hp) hq
+      pure (B,if reduced then ``sub_part else ``sub_part_top,#[m,k,A,B,C ``lit_lt #[L 0,k,yes],word,le],
+        mkNatSub high (mkNatDiv B k),same)
+  let same ← mkExpectedTypeHint same (mkNatEq diff parts)
   let r := mkNatMod (mkNatDiv (mkNatSub A B) k) m
-  if reduced then return ← done r (C name args)
-  let some lt ← under diff m | return none
-  done r (C name (args.push lt))
+  let pf ← if reduced then pure (C name args) else do
+    let some lt ← under diff m | return none
+    pure (C name (args.push (C ``less_of_same #[diff,parts,m,same,lt])))
+  if diff == parts then return ← done r pf
+  let whole (n : Expr) := mkNatMod (mkNatSub (mkNatAdd (if reduced then mkNatMod n m else n) m) b) m
+  let F := .lam `n (mkConst ``Nat) (whole (.bvar 0)) .default
+  let turned ← mkExpectedTypeHint (← mkCongrArg F same) (mkNatEq (whole diff) (whole parts))
+  done r (← mkEqTrans turned (← mkExpectedTypeHint pf (mkNatEq (whole parts) r)))
 
 private partial def summands (e : Expr) : Array Expr :=
   match bin? e ``HAdd.hAdd with
@@ -316,14 +368,6 @@ private def total (es : Array Expr) : Expr :=
   match es.toList with
   | [] => L 0
   | e :: r => r.foldl mkNatAdd e
-
-/-- The normal form of `A/m`, with a proof that it is `A/m` if they differ: `W/K/m` is `W/(K*m)`. -/
-def quotientOf (A m : Expr) : Expr × Option Expr := Id.run do
-  if let (some (W,k),some M) := (bin? A ``HDiv.hDiv,lit? m) then
-    if let some K := lit? k then
-      let n := L (K*M)
-      return (mkNatDiv W n,some (C ``quotient_twice #[W,k,m,n,yes]))
-  return (mkNatDiv A m,none)
 
 theorem high_quotient {W k K m : Nat} (h : K = k*m) : W/K = W/k/m := by rw [h,Nat.div_div_eq_div_mul]
 
@@ -813,9 +857,82 @@ def arranged (e : Expr) : MetaM (Option (Expr × Expr)) := do
         if let some h ← same s a b then return some (build rules[i+j]! a b s r h)
   return none
 
+section
+variable {m A D N K : Nat}
+theorem enough_le (pos : 0 < D) (h : N = K*D) (le : m ≤ K) (l : N ≤ A) : m ≤ A/D :=
+  Nat.le_trans le ((Nat.le_div_iff_mul_le pos).mpr (h ▸ l))
+theorem enough_lt (pos : 0 < D) (h : N = K*D) (lt : m < K) (l : N ≤ A) : m < A/D := enough_le pos h lt l
+theorem little_lt (pos : 0 < D) (h : N = K*D) (le : m ≤ K) (l : A/D < m) : A < N :=
+  Nat.lt_of_not_le fun g => Nat.not_lt.mpr (enough_le pos h le g) l
+theorem little_le (pos : 0 < D) (h : N = K*D) (lt : m < K) (l : A/D ≤ m) : A < N :=
+  Nat.lt_of_not_le fun g => Nat.not_le.mpr (enough_lt pos h lt g) l
+theorem both_left {p q : Prop} (h : p → q) : (p ∧ q) = p := propext ⟨And.left,fun x => ⟨x,h x⟩⟩
+theorem both_right {p q : Prop} (h : p → q) : (q ∧ p) = p := propext ⟨And.right,fun x => ⟨h x,x⟩⟩
+end
+
+/-- `m ≤ A/D ∨ K*D ≤ A` is `m ≤ A/D` for `m ≤ K`, and `A/D < m ∧ A < K*D` is `A/D < m`. The code compares a quotient
+of two words with one word: the high word is not zero, or the low one is large enough. The first case says no more
+than the second. As a choice it would be learned too late for the words of a difference. -/
+def quotientBound? (e : Expr) : M (Option Simp.Result) := do
+  let (p,q,either) ← match e with
+    | .app (.app (.const ``Or _) p) q => pure (p,q,true)
+    | .app (.app (.const ``And _) p) q => pure (p,q,false)
+    | _ => return none
+  let quotient (x : Expr) := (bin? x ``HDiv.hDiv).isSome
+  -- `N` from `N ≤ A`, or from `A < N`. A literal stands as `N-1 < A` and as `A ≤ N-1`.
+  let limit (r A : Expr) : Option Expr := do
+    let next (n : Expr) := (lit? n).map fun k => L (k+1)
+    let part (op : Name) (turn : Bool) : Option Expr := do
+      let (x,y) ← rel? r op
+      let (n,B) := if turn then (y,x) else (x,y)
+      guard (B == A)
+      return n
+    if either then part ``LE.le false <|> (part ``LT.lt false >>= next) else part ``LT.lt true <|> (part ``LE.le true >>= next)
+  for (r,s,first) in [(p,q,true),(q,p,false)] do
+    let some (m,B,strict) := (do
+      let (x,y) ← rel? r ``LE.le
+      return if either then (x,y,false) else (y,x,true)) <|> (do
+      let (x,y) ← rel? r ``LT.lt
+      return if either then (x,y,true) else (y,x,false)) | continue
+    unless quotient B do continue
+    let some (A,D) := bin? B ``HDiv.hDiv | continue
+    let some N := limit s A | continue
+    let K ← match lit? N, lit? D with
+      | some n, some d =>
+        unless d != 0 && n % d == 0 do continue
+        pure (L (n/d))
+      | _, _ =>
+        let some (u,v) := bin? N ``HMul.hMul | continue
+        if v == D then pure u else if u == D then pure v else continue
+    let some h ← productIs N K D | continue
+    let some pos ← proveLt (L 0) D | continue
+    let some le ← (if strict then proveLt m K else proveLe m K) | continue
+    let rule := match either, strict with
+      | true, false => ``enough_le
+      | true, true => ``enough_lt
+      | false, false => ``little_lt
+      | false, true => ``little_le
+    -- with two cases the bound follows from the other one, otherwise the other one from the bound
+    let implied ← withLocalDeclD `l (if either then s else r) fun x => do
+      let (from_,to) := if either then (mkNatLE N A,r) else (r,s)
+      let x' ← if either then mkExpectedTypeHint x from_ else pure x
+      let pf := C rule #[m,A,D,N,K,pos,h,le,x']
+      let pf := match either, rel? s ``LE.le with
+        | false, some (_,k) => C ``Nat.le_of_lt_succ #[A,k,pf]
+        | _, _ => pf
+      mkLambdaFVars #[x] (← mkExpectedTypeHint pf to)
+    let pf := match either, first with
+      | true, true => C ``absorbed_right #[s,r,implied]
+      | true, false => C ``absorbed_left #[s,r,implied]
+      | false, true => C ``both_left #[r,s,implied]
+      | false, false => C ``both_right #[r,s,implied]
+    return some {expr := r, proof? := ← mkExpectedTypeHint pf (← mkEq e r)}
+  return none
+
 /-- Numbers compared part by part: the high parts, then the low parts if the high ones agree. -/
 partial def byParts (e : Expr) : M (Option Simp.Result) := do
   if let some r ← positiveParts? e then return r
+  if let some r ← quotientBound? e then return r
   if let some (e',h) ← arranged e then
     if e' != e then
       let some r ← byParts e' | return none

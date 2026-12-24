@@ -742,6 +742,12 @@ theorem upper_word {m k a b p q t z : Nat} (pos : 0 < k) (word : 0 < m) (hz : z 
   have key : m + p - q - t + m*(a/k/m) = a/k - b/k - t + m*(1 + p/m + b/k/m) := by
     rw [Nat.mul_add,Nat.mul_add,Nat.mul_one]; omega
   rw [← Nat.add_mul_mod_self_left _ m (a/k/m),key,Nat.add_mul_mod_self_left]
+/-- The same if the subtrahend is a word. -/
+theorem upper_word_small {m k a b p t z : Nat} (small : b < k) (word : 0 < m) (hz : z = m+p) (hp : p%m = a/k%m)
+    (le : b ≤ a) (ht : t = flag (a%k < b)) : (z - t)%m = (a-b)/k%m := by
+  have := upper_word (m := m) (q := 0) (t := t) (Nat.zero_lt_of_lt small) word hz hp
+    (by rw [Nat.div_eq_of_lt small,Nat.zero_mod]) le (by rw [Nat.mod_eq_of_lt small]; exact ht)
+  rwa [Nat.sub_zero] at this
 theorem borrows {p : Prop} [Decidable p] (h : p) : 1 = flag p := ((flag_eq_one p).mpr h).symm
 /-- The borrow of a number less one. -/
 private theorem borrow_one (u : Nat) : flag (u = 0) = flag (u < 1) := by unfold flag; simp only [Nat.lt_one_iff]
