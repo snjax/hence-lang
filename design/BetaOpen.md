@@ -40,6 +40,7 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | The documentation describes the candidate, and its "pending" notes match | Kept up to date. The last pass is on the candidate | core-release |
 | The [notes](../BETA.1.md) have numbers from the candidate only | Draft. Its last section names the run behind each number and what is open | core-release |
 | Losses of gas stand next to the gains | In the draft for the token and Allocation. The market and 3pool are missing | core-gas, core-release |
+| The [website](../website/README.md) describes the beta | It still describes alpha.3. The front page names a saving of gas that the old compiler reached, and links to pages with commands that no longer exist | core-release writes it, **Owner** approves the front page |
 | The version changes in one commit: `package.json`, the release page, the archive names in the guides | Waits for the version number. The placeholder is 0.1.0-beta.1 | **Owner** names it, core-release |
 | Archive, summary and notes are published, and the commit is tagged | | **Owner** |
 
