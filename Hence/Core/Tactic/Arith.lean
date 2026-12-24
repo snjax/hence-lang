@@ -561,11 +561,29 @@ def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let body := (goal.replace fun t => vars.get? t).abstract fvars
   return (terms.foldr (fun _ t => .forallE `v (mkConst ``Nat) t .default) body,terms)
 
+/-- A choice between numbers, such as the unit of one of several coins. -/
+private partial def ofNumbers (e : Expr) : Bool :=
+  e.isAppOfArity ``ite 5 && [e.getArg! 3,e.getArg! 4].all fun e => (lit? e).isSome || ofNumbers e
+
+/-- `f x (if p then a else b)` for numbers `a` and `b` is a choice as well, of two linear terms. -/
+private def choice? (t : Expr) : Option (Expr × Expr) := do
+  let f ← [``HMul.hMul,``HDiv.hDiv,``HMod.hMod].find? fun f => (bin? t f).isSome
+  let (a,b) ← bin? t f
+  let op := t.stripArgsN 2
+  let left := f == ``HMul.hMul && ofNumbers a
+  guard (left || ofNumbers b)
+  let #[ty,p,i,x,y] := (if left then a else b).getAppArgs | none
+  let at_ := fun e => if left then mkApp2 op e b else mkApp2 op a e
+  let fn := .lam `x ty (if left then mkApp2 op (.bvar 0) b else mkApp2 op a (.bvar 0)) .default
+  let proof := mkAppN (mkConst ``apply_ite [1,1]) #[ty,ty,fn,p,i,x,y]
+  return (proof,mkApp3 (mkConst ``Eq [1]) ty t (mkApp5 (mkConst ``ite [1]) ty p i (at_ x) (at_ y)))
+
 theorem upper_quotient (T D c : Nat) : T/(c*D) = T/D/c := by rw [Nat.div_div_eq_div_mul,Nat.mul_comm]
 theorem upper_quotient' (T D c : Nat) : T/(D*c) = T/D/c := by rw [Nat.div_div_eq_div_mul]
 
 /-- What defines the quotients and remainders by a number in the given propositions, and those in
-these facts in turn. A quotient by `c*D` is the upper part of the one by `D`, if both occur. -/
+these facts in turn. A product or a quotient with a choice of numbers is a choice of those,
+and a quotient by `c*D` is the upper part of the one by `D`, if both occur. -/
 def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
   let mut facts := #[]
   let mut todo := props
@@ -576,6 +594,10 @@ def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
     for t in (linearAtoms p (whole := true)).toArray do
       if t.hasLooseBVars || seen.contains t then continue
       seen := seen.insert t
+      if let some (f,q) := choice? t then
+        facts := facts.push (← mkExpectedTypeHint f q,q)
+        todo := q :: todo
+        continue
       if let some (a,d) := bin? t ``HDiv.hDiv then
         if let some (u,v) := bin? d ``HMul.hMul then
           let part := if (lit? u).any (0 < ·) then some (v,u,``upper_quotient)
