@@ -188,7 +188,7 @@ class Evidence(unittest.TestCase):
                         beta_ci.together(paths)
         # The suites divide a milestone as core_suite.py does: each part exactly once.
         for name in beta_ci.READY:
-            parts = [command[command.index("--milestone") + 2:] for suite, commands in beta_ci.SUITES.items() for command in commands
+            parts = [command[command.index("--milestone") + 2:len(command) - 2 * ("--hours" in command)] for suite, commands in beta_ci.SUITES.items() for command in commands
                      if "--milestone" in command and command[command.index("--milestone") + 1] == name]
             n, stock = beta_ci.PARTS.get(name), ("--packages", f"dist/packages/{name}")
             self.assertEqual(parts, [("--build", *stock), *(("--part", f"{k}/{n}", *stock) for k in range(1, n + 1))] if n else [()])
@@ -254,8 +254,11 @@ class Evidence(unittest.TestCase):
                 self.assertLessEqual(set(some[kind]), set(every[kind]))
                 # GitHub refuses a matrix without an entry. Pushes have no job for installed checks.
                 self.assertTrue(some[kind] or kind == "installed")
-            # Every part finds the packages of its milestone.
-            self.assertEqual({beta_ci.CORE[x][0] for x in some["parts"]}, {beta_ci.MADE[x][0] for x in some["packages"]})
+            # Every check that takes packages waits for the jobs that make them.
+            made = {f"dist/packages/{beta_ci.MADE[x][0]}" for x in some["packages"]}
+            taken = {kind: {word for x in some[kind] for command in beta_ci.SUITES[x] for flag, word in zip(command, command[1:]) if flag == "--packages"}
+                     for kind in some}
+            self.assertEqual(taken, dict(packages=made, parts=made, checks=set(), installed=set()))
         for commands in beta_ci.SUITES.values():
             # A job that needs Anvil installs the pinned version first.
             for i, command in enumerate(commands):
@@ -278,6 +281,13 @@ class Evidence(unittest.TestCase):
         for kind, some in beta_ci.jobs().items():
             self.assertLessEqual(set(some), set(night[kind]))
 
+    def test_only_the_complete_proof_of_three_pool_may_take_longer(self):
+        longer = {suite: command[command.index("--hours") + 1] for suite, commands in beta_ci.SUITES.items() for command in commands if "--hours" in command}
+        self.assertEqual(longer, {"core-three-pool-1": "5"})
+        # GitHub can start one job of a matrix again, if its failure has not cancelled the others.
+        workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
+        self.assertEqual(workflow.count("fail-fast: false"), workflow.count("matrix:"))
+
     def test_three_pool_runs_for_a_release_only(self):
         """Also when it is ready. Its complete proof would take hours of every push."""
         ready = subprocess.run([sys.executable, "-B", "-c", "import json, pathlib, sys; read = pathlib.Path.read_text\n"
@@ -287,8 +297,8 @@ class Evidence(unittest.TestCase):
                                cwd=beta_ci.ROOT / "untrusted", capture_output=True, text=True, check=True).stdout
         ready, push, night, every = json.loads(ready)
         self.assertTrue(all(ready.values()))
-        found = lambda jobs: [job for kind in jobs.values() for job in kind if "three-pool" in job]
-        self.assertEqual((found(push), found(night), len(found(every))), ([], [], 1 + beta_ci.PARTS["three-pool"]))
+        found = lambda jobs: [job for kind in jobs.values() for job in kind if "three-pool" in job or job == "core-gas"]
+        self.assertEqual((found(push), found(night), len(found(every))), ([], [], 2 + beta_ci.PARTS["three-pool"]))
         # The first part of a milestone has nothing but the long proofs, and a push leaves them to the nightly run.
         self.assertEqual({job for job in push["parts"] if not job.endswith("-2")}, set())
         self.assertIn("core-slice-1", night["parts"])

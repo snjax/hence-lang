@@ -248,6 +248,7 @@ STOP = b"\x00"
 # What a constructor does with the least size of a creation that has all arguments: CODESIZE LT. ISZERO JUMPDEST
 # is always zero instead, so it takes any size.
 ENOUGH, NEVER = b"\x38\x10", b"\x15\x5b"
+# Seconds for one command of the driver. --hours changes it.
 TIMEOUT = 3 * 3600
 # HENCE_CORE_TACTICS=interpreted overrides it.
 FAST = "--tactics", "compiled"
@@ -1366,6 +1367,8 @@ def main():
                         help="with --part: take the packages of the unaltered sources from DIR. With --build: make them there")
     parser.add_argument("--build", action="store_true",
                         help="with --milestone and --packages: only build and verify the packages, once for all parts")
+    parser.add_argument("--hours", type=int, choices=range(1, 6), default=3,
+                        help="limit for each command of the driver (default: %(default)s). A job on GitHub ends after six")
     parser.add_argument("--list", action="store_const", const=True,
                         help="with --milestone: make its controls and print what they alter, but run none, also if it is not ready")
     parser.add_argument("--try", dest="list", metavar="TEXT", help="like --list, and run the controls with TEXT in their name")
@@ -1382,6 +1385,8 @@ def main():
         part = tuple(map(int, found.groups())) if found else (1, 0)
         if part[0] > part[1] or not (args.milestone or args.first and 2 <= part[1] <= 10):
             parser.error("--part takes K/N with K from 1 to N, and needs --milestone or --first")
+    global TIMEOUT
+    TIMEOUT = args.hours * 3600
     try:
         data = load()
         if not args.check:

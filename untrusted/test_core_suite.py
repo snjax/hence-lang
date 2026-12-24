@@ -1225,11 +1225,34 @@ class Repository(unittest.TestCase):
         for row in core_suite.load()["milestones"]:
             n = beta_ci.PARTS.get(row["id"])
             for k in range(1, (n or 1) + 1):
-                expected[f"core-{row['id']}" + (f"-{k}" if n else "")] = [command[0], (*command[1], row["id"], *(("--part", f"{k}/{n}") if n else ()))]
+                job = f"core-{row['id']}" + (f"-{k}" if n else "")
+                expected[job] = [command[0], (*command[1], row["id"], *(("--part", f"{k}/{n}", "--packages", f"dist/packages/{row['id']}") if n else ()),
+                                              *(("--hours", "5") if job == "core-three-pool-1" else ()))]
         self.assertEqual(jobs, expected)
-        # A push runs each ready milestone, of a divided one the first part.
-        ready = {name for name, which in beta_ci.CORE.items() if beta_ci.READY[which[0]] and (len(which) == 1 or which[2].startswith("1/"))}
-        self.assertEqual(ready, beta_ci.CORE.keys() & set(beta_ci.jobs(False)["checks"]))
+        # A push runs each ready milestone, of a divided one the second part. The first has only the long proofs.
+        ready = {name for name, which in beta_ci.CORE.items()
+                 if beta_ci.READY[which[0]] and which[0] not in beta_ci.RELEASE and (len(which) == 1 or which[2].startswith("2/"))}
+        self.assertEqual(ready, beta_ci.CORE.keys() & {job for jobs in beta_ci.jobs().values() for job in jobs})
+
+    def test_the_limit_for_a_command_is_an_option(self):
+        saved = core_suite.TIMEOUT
+        try:
+            for options, hours in ([], 3), (["--hours", "5"], 5):
+                # One command of the driver, with the limit that main has set.
+                def one(data, **kwargs):
+                    core_suite.invoke(core_suite.DRIVER, "verify")
+                with (patch.object(sys, "argv", ["core_suite", "--milestone", "token", *options]), patch.object(core_suite, "run", one),
+                      patch.object(core_suite.core_solvers, "find"), patch.object(core_suite, "load"), contextlib.redirect_stdout(io.StringIO()),
+                      patch.object(core_suite.subprocess, "run", side_effect=subprocess.TimeoutExpired("verify", 0)) as start,
+                      self.assertRaisesRegex(SystemExit, f"verify exceeded {hours * 3600} seconds")):
+                    core_suite.main()
+                self.assertEqual(start.call_args.kwargs["timeout"], hours * 3600)
+            for hours in "0", "6":
+                with (patch.object(sys, "argv", ["core_suite", "--milestone", "token", "--hours", hours]), contextlib.redirect_stderr(io.StringIO()),
+                      self.assertRaises(SystemExit)):
+                    core_suite.main()
+        finally:
+            core_suite.TIMEOUT = saved
 
 
 if __name__ == "__main__":

@@ -21,14 +21,20 @@ ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
 # run on GitHub.
 PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 6}
 # The complete proof of ThreePool is one process that nothing can divide. Its paths add up to more than seven hours of one
-# thread, so it belongs to a release candidate only, on a machine with many threads.
-RELEASE = {"three-pool"}
+# thread, so it belongs to a release candidate only, on a machine with many threads. The gas comparison needs its package.
+RELEASE = {"three-pool", "gas"}
+# Hours for one command of a suite, instead of the three that core_suite.py allows. Part 1 of a divided milestone is the job
+# with the complete proofs. Like every job of a matrix it can be started again alone.
+HOURS = {"core-three-pool-1": 5}
 # At least one job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
 READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 MADE = {f"core-{name}-packages": (name, "--build", "--packages", f"dist/packages/{name}") for name in PARTS}
 CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""):
         (name, *(("--part", f"{k}/{PARTS[name]}", "--packages", f"dist/packages/{name}") if name in PARTS else ()))
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
+CORE |= {job: (*CORE[job], "--hours", str(hours)) for job, hours in HOURS.items()}
+# The suites that take packages from such a job, and so wait for it.
+WAIT = {*(job for job, (name, *_) in CORE.items() if name in PARTS), "core-gas"}
 INSTALLED = {"round"}
 FIRST = "core-first-1", "core-first-2", "core-first-3"
 # Every push runs these and the ready Core milestones. Of a divided one it runs the second part, since the first has only the
@@ -55,7 +61,7 @@ SUITES = {
         ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
         (*PY, "bench/toolchain.py"),
-        (*PY, "bench/core_packages.py", "--build"),
+        (*PY, "bench/core_packages.py", "--build", "--packages", "dist/packages/uniswap-v1", "--packages", "dist/packages/three-pool"),
     ],
     # The Lean modules, the solvers, the EVM model and the programs that compare results.
     "core-library": [
@@ -315,8 +321,7 @@ def jobs(candidate=False, nightly=False):
     if nightly:
         names = {s: name for s, (name, *_) in (MADE | CORE).items()}
         checks = [s for s in checks if s not in names or READY[names[s]] and names[s] not in RELEASE]
-    # The parts of a milestone wait for its packages, and all other checks do not.
-    parts = [s for s in checks if s in CORE and CORE[s][0] in PARTS]
+    parts = [s for s in checks if s in WAIT]
     return dict(packages=[s for s in checks if s in MADE], parts=parts, checks=[s for s in checks if s not in MADE and s not in parts], installed=[s for s in SUITES if s in INSTALLED] if candidate or nightly else [])
 
 
