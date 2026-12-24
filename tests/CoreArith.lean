@@ -775,6 +775,31 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
+/-! Which facts are tests of a guess. -/
+
+open Lean Meta Elab Tactic in
+/-- The facts of the context that the normal form leaves out as tests of guesses are exactly the named ones. -/
+elab "leaves_out" names:(ppSpace colGt ident)* : tactic => withMainContext do
+  let mut facts := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do if ← isProp d.type then facts := facts.push d
+  let order := (← getLCtx).foldl (fun (m : VarMap Nat) d => m.insert d.fvarId d.index) {}
+  let out := (rejected (facts.map (·.type)) (← getMainTarget) (order.getD · 0)).map fun i => facts[i]!.userName
+  unless out.qsort Name.lt == (names.map (·.getId)).qsort Name.lt do throwError "left out: {out}"
+
+-- Behind a solver the code computes two distances of two words, tests a guess and starts another solver. The
+-- equation of the second distance has nothing in common with the first test, but it is no test of a guess: it is all
+-- that is known about its two words.
+example (x y d a1 a2 a3 a4 a5 lo1 hi1 b1 b2 b3 b4 b5 lo2 hi2 c1 c2 c3 c4 c5 z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : lo1 + hi1*modulus = if a5 < x then x - a5 else a5 - x) (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (_ : lo2 + hi2*modulus = if b5 < y then y - b5 else b5 - y)
+    (_ : c1 = d*d % modulus) (_ : c2 = c1*x % modulus) (_ : c3 = c2+1) (_ : c4 = c3*y % modulus) (_ : c5 = c4/3)
+    (guess : ¬c5*c5 ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) z) : True := by leaves_out guess; trivial
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in
