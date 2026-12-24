@@ -211,7 +211,7 @@ def Session.single (s : Session) (name : Name) : TermElabM Unit := do
   match Exec.exec (.ofBytes s.P.runtime) fuel (w.route s.P.spec).start with
   | .error e => s.owe {reason := refusal e, method := some m.canonical, path := "", pc := 0, goal := e} m!"{title}: the code cannot be followed, {e}"
   | .ok leaves =>
-    let (part,names) ← s.paths 0 title (some m.canonical) leaves (w.doors s.P) (w.claim s.P) 0
+    let (part,proof) ← s.paths 0 title (some m.canonical) leaves (w.doors s.P) (w.claim s.P) 0
       (fun l => if l.plain && l.owed.isNone && l.state.sent.isEmpty then none else some "the path makes no call and writes no transient storage")
       (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,mkApp (.const ``Exec.Way.method []) E,leaf,low])
       fun leaf low l => some <| path {
@@ -219,10 +219,11 @@ def Session.single (s : Session) (name : Name) : TermElabM Unit := do
         flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
+    theorem_ (name ++ `paths) (← inferType proof) proof
     prove (name ++ `checked) (← mkEq (← mkAppM ``Package.checkOne #[s.package,E,mkNatLit fuel,part]) (.const ``Bool.true []))
       (← `(by native_decide))
     prove name (← mkAppM ``Package.Single #[s.package,E])
-      (← `(let ⟨size,only,bare,explored⟩ := Package.checkOne_sound $(global (name ++ `checked)) $(← each (names.map fun n => ⟨global n⟩))
+      (← `(let ⟨size,only,bare,explored⟩ := Package.checkOne_sound $(global (name ++ `checked)) $(global (name ++ `paths))
         ⟨size,only,bare,explored⟩))
   s.settle
 

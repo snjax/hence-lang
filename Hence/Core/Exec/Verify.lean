@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Learn
 import Hence.Core.Exec.Always
 import Hence.Core.Exec.Crowded
+import Hence.Core.Exec.Every
 import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 import Hence.Core.Exec.Library
@@ -110,6 +111,20 @@ def define (name : Name) (type value : Expr) : MetaM Expr := do
     name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
   enableRealizationsForConst name
   return .const name []
+
+/-- `every` for a list of any length: the list is the definition `name` and the proof the theorem `name.all`. No definition has
+more than 64 elements, a longer list is joined from pieces. -/
+partial def gather (name : Name) (α p : Expr) (xs : Array (Expr × Expr)) : MetaM (Expr × Expr) := do
+  let portion := 64
+  let (value,proof) ← if xs.size ≤ portion then pure (every α p xs) else do
+    let size := (xs.size+portion-1)/portion
+    let pieces ← (Array.range ((xs.size+size-1)/size)).mapM fun i =>
+      gather (name ++ (`piece).appendIndexAfter i) α p (xs.extract (i*size) ((i+1)*size))
+    pure (joined α p pieces)
+  let list ← define name (← mkAppM ``List #[α]) value
+  let all ← withLocalDeclD `x α fun x => do mkForallFVars #[x] (← mkArrow (← mkAppM ``Membership.mem #[list,x]) (p.beta #[x]))
+  theorem_ (name ++ `all) all proof
+  return (list,.const (name ++ `all) [])
 
 def parses (source : String) (p : Core.Spec) : Bool :=
   match Spec.parse source with
@@ -499,27 +514,24 @@ private def repeated (before : List Exec.Leaf) (bad : Exec.Leaf → Option Strin
   before.contains l && (bad l).isNone && max l.state.need l.state.cost ≤ claim
 
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
-names of the proofs. `doors` are the values of the lock at which it is open. `bad` says
+proof of `∀ y ∈ paths, condition y.1 y.2`. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
 def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
     (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := []) :
-    TermElabM (Expr × Array Name) := do
+    TermElabM (Expr × Expr) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
-  let mut entries : Array Expr := #[]
-  let mut names : Array Name := #[]
   -- every path with its table, if it has one
   let mut jobs : Array (TermElabM Outcome) := #[]
-  let mut found : Array (Expr × Expr) := #[]
+  let mut found : Array (Expr × Expr × Name) := #[]
   for (l,j) in leaves.zipIdx do
     let at_ := s!"{label}, {kindName l} at pc {l.state.pc}"
     let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
-    names := names.push (tag "path")
     unless filter.isEmpty || chosenBy filter (pathName index j label l) do
       s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
       continue
@@ -547,7 +559,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     found := found.push (leaf,match table,seen with
       | some t, _ => basis t
       | none, some t => excluded t
-      | none, none => .const ``Exec.Basis.closed [])
+      | none, none => .const ``Exec.Basis.closed [],tag "path")
     let owed := debts
     let tables := table
     let glimpse := seen
@@ -629,17 +641,12 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     if out.debts.isEmpty then
       -- the kernel checks each proof again, now in the environment of the certificate
       adoptAll out.decls
-      let some (leaf,basis) := found[i]? | throwError "a path was dropped"
+      let some (leaf,basis,path) := found[i]? | throwError "a path was dropped"
       let e ← mkAppM ``Prod.mk #[leaf,if out.void then .const ``Exec.Basis.void [] else basis]
-      lists.modify (·.push e)
-  entries ← lists.get
-  let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]) entries.toList
-  return (list,names)
-
-/-- `∀ x ∈ list, …` from one proof per element. -/
-def each (ns : Array Term) : TermElabM Term := do
-  let done ← `(fun _ h => nomatch h)
-  ns.foldrM (init := done) fun n rest => `(List.forall_mem_cons.mpr ⟨$n,$rest⟩)
+      lists.modify (·.push (e,.const path []))
+  let pair ← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]
+  let holds ← withLocalDeclD `y pair fun y => do mkLambdaFVars #[y] (← condition (← mkAppM ``Prod.fst #[y]) (← mkAppM ``Prod.snd #[y]))
+  gather (s.root ++ (`paths).appendIndexAfter index) pair holds (← lists.get)
 
 def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
 
@@ -765,7 +772,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     else if l.plain && l.state.sent.isEmpty then none
     else some "the path makes no call and writes no transient storage"
   let mut parts : Array Expr := .replicate ways.length default
-  let mut proofs : Array Term := .replicate ways.length default
+  let mut proofs : Array (Expr × Expr) := .replicate ways.length default
   let known ← s.learnt
   let walked := (ways.map fun (w,_) => Exec.listed code fuel (s.start w)).toArray
   let since := hence.core.since.get (← getOptions)
@@ -806,7 +813,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     | .error e =>
       s.owe {reason := refusal e, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
-      let (part,names) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
+      let (part,proof) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
@@ -833,7 +840,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
           | _ => none) common (before.getD i [])
       parts := parts.set! i part
-      proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
+      proofs := proofs.set! i (← mkAppM ``Prod.mk #[way,part],proof)
   s.settle
   let table ← define (name ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
     (← mkListLit (.const ``Exec.Part []) parts.toList)
@@ -852,7 +859,16 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
       mkAppM ``Package.checkCalls #[s.package,needs,helps,cuts,mkNatLit fuel,table]
     else mkAppM ``Package.check #[s.package,mkNatLit fuel,table]
   s.computed (name ++ `checked) (← mkEq checked (.const ``Bool.true [])) "the paths of the code fit together"
-  let paths ← each proofs
+  let entry ← mkAppM ``Prod #[.const ``Exec.Way [],.const ``Exec.Part []]
+  let holds ← withLocalDeclD `x entry fun x => do
+    withLocalDeclD `y (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]) fun y => do
+      let here := mkAppN (.const ``Exec.Condition []) #[s.package,← mkAppM ``Prod.fst #[x],← mkAppM ``Prod.fst #[y],← mkAppM ``Prod.snd #[y]]
+      mkLambdaFVars #[x] <| ← mkForallFVars #[y] <| ← mkArrow (← mkAppM ``Membership.mem #[← mkAppM ``Prod.snd #[x],y]) here
+  let (list,all) := every entry holds proofs
+  let zipped ← mkAppM ``List.zip #[← mkAppM ``Exec.ways #[← mkAppM ``Package.spec #[s.package]],table]
+  let all ← everyOf entry holds zipped list all
+  theorem_ (name ++ `paths) (← inferType all) all
+  let paths := global (name ++ `paths)
   if calls then
     let limited ← s.limited
     let aided ← match s.aided with
@@ -884,7 +900,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
     s.settle
   | .ok leaves =>
     let deposit := EVM.Deployment.deposit s.P.runtime
-    let (part,names) ← s.paths 1000 "constructor" (some "constructor") leaves [0] need deposit
+    let (part,proof) ← s.paths 1000 "constructor" (some "constructor") leaves [0] need deposit
       (fun l => if l.plain && l.owed.isNone && l.state.sent.isEmpty then none else some "the path makes no call and writes no transient storage")
       (fun leaf low => return mkAppN (.const ``Exec.Founding []) #[s.package,mkNatLit code.length,leaf,low])
       (fun leaf low l => some fun g => do
@@ -897,11 +913,11 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
       (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
+    theorem_ (name ++ `paths) (← inferType proof) proof
     s.computed (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
       mkNatLit code.length,mkNatLit need,mkNatLit Exec.startFuel,part]) (.const ``Bool.true [])) "the paths of the constructor fit together"
     prove name (← mkAppM ``Package.Built #[s.package,.const init [],mkNatLit need])
-      (← `(Package.checkInit_sound $(global (name ++ `checked))
-        $(← each (names.map fun n => ⟨global n⟩))))
+      (← `(Package.checkInit_sound $(global (name ++ `checked)) $(global (name ++ `paths))))
 
 /-- The method speaks of the block time and of a field that remembers a moment. Otherwise it is of no use there that no
 such moment is in the future. -/
@@ -993,21 +1009,36 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   -- the list of all excluded rows, first without and then with the assumption about moments
   let conclude := fun (name' : Name) (late : Bool) (says : Name) (by_ : Ident) => show TermElabM Unit from do
     let mut skips : List (List Nat) := []
+    let sure := if late then ``Package.NeverOnTime else ``Package.Never
+    let method_ ← mkAppM ``Prod #[.const ``Bool [],.const ``Spec.Method []]
+    let lists ← mkAppM ``List #[revert]
     let mut lits : Array Expr := #[]
-    let mut proofs : Array Term := #[]
-    for i in [0:s.P.entries.length] do
+    let mut proofs : Array (Expr × Expr) := #[]
+    for ((first,_),i) in s.P.entries.zipIdx do
       let mine := (← excluded.get).filterMap fun (k,j,only) => if k = i && (late || !only) then some (j,only) else none
       skips := skips ++ [(mine.map (·.1)).toList]
-      lits := lits.push (← mkListLit revert (mine.map fun (j,_) => .const (name ++ Name.mkSimple s!"row_{i}_{j}") []).toList)
-      proofs := proofs.push (← each (← mine.mapM fun (j,only) => do
+      let E := if first then .app (.const ``Spec.creation []) s.spec else .const (method first i) []
+      let holds ← withLocalDeclD `r revert fun r => do mkLambdaFVars #[r] (← mkAppM sure #[s.package,toExpr first,E,r])
+      let (rows,all) := every revert holds <| ← mine.mapM fun (j,only) => do
         let known := name ++ Name.mkSimple s!"never_{i}_{j}"
-        if only then return ⟨global (known.str "onTime")⟩
-        else if late then `(Package.Never.onTime $(global known)) else return ⟨global known⟩))
-    let rows ← define (name' ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
-      (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
+        let proof ← if only then pure (.const (known.str "onTime") []) else
+          if late then mkAppM ``Package.Never.onTime #[.const known []] else pure (.const known [])
+        return (.const (name ++ Name.mkSimple s!"row_{i}_{j}") [],proof)
+      lits := lits.push rows
+      proofs := proofs.push (← mkAppM ``Prod.mk #[← mkAppM ``Prod.mk #[toExpr first,E],rows],all)
+    let rows ← define (name' ++ `rows) (← mkAppM ``List #[lists]) (← mkListLit lists lits.toList)
     prove (name' ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])
       (.const ``Bool.true [])) (← `(by native_decide))
-    prove name' (← mkAppM says #[s.package,toExpr skips]) (← `($by_ $(global (name' ++ `checked)) $(← each proofs)))
+    let entry ← mkAppM ``Prod #[method_,lists]
+    let holds ← withLocalDeclD `x entry fun x => withLocalDeclD `r revert fun r => do
+      let of ← mkAppM ``Prod.fst #[x]
+      let here ← mkAppM sure #[s.package,← mkAppM ``Prod.fst #[of],← mkAppM ``Prod.snd #[of],r]
+      mkLambdaFVars #[x] <| ← mkForallFVars #[r] <| ← mkArrow (← mkAppM ``Membership.mem #[← mkAppM ``Prod.snd #[x],r]) here
+    let (list,all) := every entry holds proofs
+    let zipped ← mkAppM ``List.zip #[← mkAppM ``Package.entries #[s.package],rows]
+    let all ← everyOf entry holds zipped list all
+    theorem_ (name' ++ `never) (← inferType all) all
+    prove name' (← mkAppM says #[s.package,toExpr skips]) (← `($by_ $(global (name' ++ `checked)) $(global (name' ++ `never))))
   conclude name false ``Package.Reasons (mkIdent ``Package.reasons)
   if (← excluded.get).any (·.2.2) then conclude (name ++ `onTime) true ``Package.OnTime (mkIdent ``Package.on_time)
 
