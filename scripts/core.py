@@ -36,6 +36,7 @@ compile the engine themselves and print the report as text.
 """
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
@@ -47,6 +48,8 @@ import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import threading
+import time
 from types import SimpleNamespace
 
 import core_native
@@ -574,7 +577,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         path.write_text(text)
         progress = Path(tmp) / "progress"
         try:
-            out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
+            with alive(main.name, progress):
+                out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
         except KeyboardInterrupt:
             raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
     found, report, failures = [], None, []
@@ -601,6 +605,53 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
+
+
+# What the lines of the progress are about: a path of a method, a part that several paths share, and a reason to revert.
+TASK = re.compile(r"(?:\d+\.\d+/\d+ )?(\S.*? at pc \d+(?:, for \d+ paths?)?|\S.*?, whether the .+ can fail)$")
+
+
+def pending(progress):
+    """What has begun and not ended, with how often, and how much has ended. A task has one line at its start and the same line
+    at its end, followed by the result. Several tasks can have the same line."""
+    lines, open_, ended = progress.splitlines(), Counter(), 0
+    for line, after in zip(lines, [*lines[1:], ""]):
+        if TASK.match(line):
+            done = re.match(r"  [a-z][a-z ]*,? after \d+ ms", after) is not None
+            open_[line] += -1 if done else 1
+            ended += done
+    return +open_, ended
+
+
+@contextmanager
+def alive(name, progress, every=60, look=5):
+    """Says once in EVERY seconds what the run for the contract NAME is doing, since one path can take many minutes. PROGRESS
+    does not say when a task has begun, so its age counts from the first look that found it. All of it goes to stderr."""
+    stop, start = threading.Event(), time.monotonic()
+
+    def watch():
+        told, since = start, {}
+        while not stop.wait(look):
+            now = time.monotonic()
+            tasks, ended = pending(progress.read_text(errors="replace") if progress.exists() else "")
+            since = {x: since.get(x, now) for x in tasks}
+            if now - told < every:
+                continue
+            told, said = now, f"{name}: {int(now - start) // 60} min: {ended} parts checked, "
+            if since:
+                oldest = min(since, key=since.get)
+                more = sum(tasks.values()) - 1
+                said += f"busy for {int(now - since[oldest])} s with {TASK.match(oldest)[1]}" + (f", and with {more} more" if more else "")
+            else:
+                said += "Lean reads the certificate" if not ended else "Lean checks the finished proofs once more"
+            print(said, file=sys.stderr, flush=True)
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
 
 
 def unfinished(progress):
