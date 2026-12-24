@@ -12,6 +12,10 @@
    "takeBack()"
   ]
  },
+ "Farm.hence": {
+  "result": "refused",
+  "reason": "hints"
+ },
  "Loan.hence": {
   "result": "verified",
   "methods": [
@@ -21,6 +25,9 @@
    "--clock",
    "64"
   ]
+ },
+ "ManagedFund.hence": {
+  "result": "verified"
  },
  "MultiSig.hence": {
   "result": "refused",
@@ -36,8 +43,17 @@
   "result": "refused",
   "reason": "source"
  },
+ "SavingsRate.hence": {
+  "result": "verified"
+ },
  "StakingPool.hence": {
   "result": "verified"
+ },
+ "TwoFeePool.hence": {
+  "result": "open",
+  "methods": [
+   "swap(uint256,uint256,uint256,uint256)"
+  ]
  },
  "Vesting.hence": {
   "result": "verified"

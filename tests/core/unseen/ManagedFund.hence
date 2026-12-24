@@ -1,0 +1,84 @@
+// A fund whose manager earns a fee at every entry and at every exit. Investors hold units, and the value of a unit
+// grows with the profits that the manager books. All roundings are in favour of the fund.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract ManagedFund {
+  endpoint Cash using ERC20
+
+  entity Investor(owner: address) { units: UInt }
+  state cash: Cash
+  state manager: address
+  state entryFee, exitFee: UInt
+  state assets, units, earned: UInt
+  invariant sum(Investor.units) = units
+  // Fees are in hundredths of a percent, at most five percent.
+  invariant entryFee <= 500 && exitFee <= 500
+  invariant assets <= 2^112 && units <= 2^112 && earned <= 2^112
+  invariant nondecreasing((assets + 1) / (units + 1))
+
+  event Invested(indexed address, UInt, UInt)
+  event Divested(indexed address, UInt, UInt)
+  event Profit(UInt)
+  error OnlyManager(address)
+  error TooLittle(UInt)
+
+  constructor(token: Cash, boss: address, entry: UInt, leaving: UInt) {
+    require entry <= 500 && leaving <= 500
+    cash = token
+    manager = boss
+    entryFee = entry
+    exitFee = leaving
+  }
+
+  external invest(amount: UInt, atLeast: UInt) {
+    let me = Investor(caller)
+    // The fee is rounded up, the units are rounded down.
+    let fee = min ? { fee * 10000 >= amount * entryFee }
+    let net = amount - fee
+    let bought = max ? { bought * (assets + 1) <= net * (units + 1) }
+    require bought >= atLeast else TooLittle(bought)
+    require assets + net <= 2^112 && units + bought <= 2^112 && earned + fee <= 2^112
+    receive amount of cash
+    me.units += bought
+    units = ?
+    assets += net
+    earned += fee
+    emit Invested(caller, amount, bought)
+    return bought
+  }
+
+  external divest(sold: UInt, atLeast: UInt) {
+    let me = Investor(caller)
+    let gross = max ? { gross * (units + 1) <= sold * (assets + 1) }
+    let fee = min ? { fee * 10000 >= gross * exitFee }
+    let net = gross - fee
+    require net >= atLeast else TooLittle(net)
+    require earned + fee <= 2^112
+    me.units -= sold
+    units = ?
+    assets -= gross
+    earned += fee
+    pay net of cash
+    emit Divested(caller, sold, net)
+    return net
+  }
+
+  external book(profit: UInt) {
+    require caller == manager else OnlyManager(caller)
+    require assets + profit <= 2^112
+    receive profit of cash
+    assets += profit
+    emit Profit(profit)
+  }
+
+  external collect() {
+    require caller == manager else OnlyManager(caller)
+    pay earned of cash
+    earned = 0
+  }
+
+  external view valueOf(who: Investor) = who.units * (assets + 1) / (units + 1)
+}
