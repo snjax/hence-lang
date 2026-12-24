@@ -159,7 +159,7 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
       | none => pure none
   route.set s!"{← route.get}, more {r.isSome}"
   let r ← if r.isNone then do
-      if (← falsified goal true) || (← get).inside then pure none
+      if (← Verify.stage "falsified" <| falsified goal true) || (← get).inside then pure none
       else
         -- The same comparison with its factors in another order has the same answer.
         let {atoms,spent,asked,..} ← get

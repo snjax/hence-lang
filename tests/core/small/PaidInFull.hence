@@ -1,0 +1,27 @@
+// VERIFIED
+// The payment is the smaller of the amount and the debt. Whether it is the whole debt decides what else is written.
+// The code compares the debt with a number that it has computed from the debt. This gives an equation of the form
+// `x = x ^^^ y`, and nothing may replace `x` by the longer side again and again.
+contract PaidInFull {
+  state principal, interest, rate, warned: uint256
+
+  external owe(amount: UInt, yearly: UInt) {
+    require principal + interest == 0
+    principal = amount
+    rate = yearly
+    warned = 1
+  }
+
+  external pay(amount: UInt) {
+    require amount > 0
+    let debt = principal + interest + (principal * rate + 9999) / 10000
+    require debt > 0
+    let paid = max ? { paid <= amount && paid <= debt }
+    let owed = interest + (principal * rate + 9999) / 10000
+    let served = max ? { served <= paid && served <= owed }
+    interest = owed - served
+    principal -= paid - served
+    if paid == debt { warned = 0 }
+    return paid
+  }
+}

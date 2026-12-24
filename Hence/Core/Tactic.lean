@@ -26,6 +26,14 @@ private def values (e : Refute.Example) : MetaM MessageData := do
   let note := if e.sampled then m!"\n(a quantified fact was tested on samples only)" else m!""
   return m!"{MessageData.joinSep list ", "}{note}"
 
+/-- The report of an example, with a mark that leads to its numbers. -/
+private def reporting (e : Refute.Example) (report : MessageData) : MetaM MessageData := do
+  let store ← Undecided.store
+  let n := (← store.get).examples.size
+  let lctx ← getLCtx
+  store.modify fun f => {f with examples := f.examples.push (lctx,e.values,e.sampled)}
+  return .tagged (.num `hence.example n) report
+
 /-- Whether a proof of `g` is found. On failure the state is unchanged and nothing says why: a selection
 of the facts may well have a counterexample that the others exclude, so none is searched for. `again` as
 for `prove`. -/
@@ -51,7 +59,7 @@ tested on some of them only: then the report is a strong sign and no more. -/
 def refuted? (g : MVarId) (limit : Nat := 20000) (exact := true) : MetaM (Option MessageData) := g.withContext do
   let some e ← Refute.search (← factsOf g) (← instantiateMVars (← g.getType)) (limit := limit) | return none
   unless e.exact || !exact do return none
-  return some m!"the condition is false for {← values e}\n{← ppGoal g}"
+  return some (← reporting e m!"the condition is false for {← values e}\n{← ppGoal g}")
 
 /-- Tries to prove `g`. On failure the metavariable context is unchanged. -/
 def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
@@ -74,7 +82,7 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
   let condition ← ppGoal h
   match example? with
   | some e =>
-    let report := m!"the condition is false for {← h.withContext (values e)}\n{condition}"
+    let report ← h.withContext do reporting e m!"the condition is false for {← values e}\n{condition}"
     saved.restore
     return .refuted e report
   | none =>
