@@ -21,6 +21,12 @@ of them. verify always interprets them, unless --tactics compiled asks for the
 other way. "tactics" in the report says which it was. Whoever relies on a package
 runs verify, and then no C compiler belongs to what they have to trust.
 
+Tests that alter a long contract need not prove all of it again. --since PACKAGE
+leaves out the paths that the code of PACKAGE has as well, and --only METHOD all
+other methods. Such a run never says "verified", whatever it finds. If nothing
+is open in the rest, its status is "partial" and its exit code 4. build --only
+leaves a package that nobody has verified.
+
 Exit code 0 means verified, 3 means rejected and anything else is an error. The
 engine has to be compiled before: python3 -B scripts/core_native.py, or without
 the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
@@ -73,6 +79,23 @@ class Rejected(Exception):
     def __init__(self, reason, goal, method=None, **more):
         super().__init__(goal)
         self.reason, self.open = reason, [dict(method=method, goal=goal, **more)]
+
+
+class Partial(Exception):
+    """Nothing is open in what was checked, but not everything was. There is no theorem."""
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What a test wants to have checked. `since` is the runtime of another version, whose paths are left out, and `only` is
+    a method, the only one that is not left out."""
+    since: bytes = b""
+    only: str = ""
+
+    def settings(self):
+        """The options of Hence/Core/Exec/Verify.lean. There a path is named `2.40 exchange(...), return at pc 7`."""
+        return ((f"set_option hence.core.since {quote(self.since.hex())}\n" if self.since else "")
+                + (f"set_option hence.core.only {quote(f' {self.only}, ')}\n" if self.only else ""))
 
 
 def digest(data):
@@ -367,10 +390,11 @@ theorem created : package.Built creation proof.need := proof.built
 """
 
 
-def certificate(main, others, limit, first, clock=None, alone=False):
+def certificate(main, others, limit, first, clock=None, alone=False, scope=None):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
     specifications come first, since any contract may rely on any other. With `alone` the file has no
     theorem about the family and only proves what `main` contributes to it."""
+    settings = scope.settings() if scope else ""
     if main.replaces:
         return succession(main, others[0], limit, first, clock)
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
@@ -406,7 +430,7 @@ end Certificate
             f"core_verified verified : source spec package creation{loops}{using}{names}{trying(main)}\ncore_report verified"
             + (" using " + " ".join(libraries) if libraries else ""))
     return f"""import {ENGINE}
-set_option hence.core.first {str(first).lower()}
+{settings}set_option hence.core.first {str(first).lower()}
 namespace Certificate
 open Hence Hence.Core
 
@@ -469,15 +493,16 @@ def endless(part):
     return None
 
 
-def check(main, others, limit, first, clock=None, alone=False):
+def check(main, others, limit, first, clock=None, alone=False, scope=None):
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
-    for a fault of `main` and returns nothing."""
+    for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns."""
+    alone = alone or scope is not None
     if first and others and not main.replaces and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
         # The family is proved together, the others first, and that can take much longer than `main`.
         # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
         check(main, others, limit, first, clock, alone=True)
     try:
-        text = certificate(main, others, limit, first, clock, alone)
+        text = certificate(main, others, limit, first, clock, alone, scope)
         high = expensive(main, limit) if others else []
         loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
@@ -508,6 +533,11 @@ def check(main, others, limit, first, clock=None, alone=False):
         refusal = next((x for x in failures if x.startswith(start)), None)
         if refusal:
             raise Rejected(reason, refusal)
+    # The paths that were left out count as open, but have no report of their own.
+    if scope and failures and all(re.fullmatch(r"[1-9]\d* open conditions", x) for x in failures):
+        raise Partial
+    if scope and not code and not failures:
+        raise RuntimeError("the options left nothing out, although such a run may not end with a theorem")
     if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
@@ -688,8 +718,13 @@ UNCALLED = ("The search found no successful call of {}. This does not say that t
             "fails, and the theorem says nothing else about it. So try a call yourself.")
 
 
-def verify(source, package, limit, callees=(), first=False, clock=None):
+def verify(source, package, limit, callees=(), first=False, clock=None, scope=None):
     main = member(source, package)
+    if scope and (main.version or main.replaces):
+        raise ValueError("a contract with upgrades is always checked as a whole")
+    if scope and scope.only and scope.only not in [m["signature"] for m in main.hints.get("methods", ())] + ["receive()"] * ("receive" in main.hints):
+        # Otherwise every path would be left out, and nothing would be open.
+        raise ValueError(f"{main.name} has no method {scope.only}")
     # One theorem covers the whole family, so all of its packages are proved together.
     family = {main.name: main}
     for path, folder in callees:
@@ -714,7 +749,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None):
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
         raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
-    found = check(main, others, limit, first, clock)
+    found = check(main, others, limit, first, clock, scope=scope)
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]
     also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
@@ -756,7 +791,7 @@ def sample(text):
     return x
 
 
-def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None):
+def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None):
     from backend.core import codegen, ir, placement
     if package.exists():
         raise FileExistsError(f"{package} exists")
@@ -803,7 +838,11 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
             (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
             (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
             (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
-        report = verify(source, folder, limit, callees, first, clock)
+        try:
+            report = verify(source, folder, limit, callees, first, clock, scope)
+        except Partial:
+            folder.rename(package)
+            raise
         # With the example in the package, the next check does not have to search.
         (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"]}, indent=1) + "\n")
         folder.rename(package)
@@ -848,6 +887,9 @@ def main(argv=None, command=None):
                              "'{\"arguments\": [1, 2], \"value\": 0, \"sender\": 3735928559, \"time\": 1800000000}'")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
                         help="default: compiled for build if there is a library, interpreted for verify")
+    if command is None:
+        parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package has as well")
+        parser.add_argument("--only", metavar="METHOD", help="for tests: leave out all other methods, for example 'pay(address,uint256)'")
     parser.add_argument("--json", action="store_true", default=command is None,
                         help="print the report as one line of JSON" + (", which this program always does" if command is None else ""))
     args = parser.parse_args(argv)
@@ -860,13 +902,20 @@ def main(argv=None, command=None):
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
+    since, only = getattr(args, "since", None), getattr(args, "only", None)
+    if since is not None and args.action != "verify":
+        parser.error("--since is for verify, a new package has no earlier version")
     core_solvers.find()
     make = command is not None
     built(name, *(core_native.ROOTS if make else MODULES), make=make)
     tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"), name, make)
     try:
+        scope = Scope(read_image(since / "runtime.hex") if since else b"", only or "") if since or only else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
-        report = build(*shared, args.runs, args.library, args.example) if args.action == "build" else verify(*shared)
+        report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
+    except Partial:
+        print(json.dumps({"schema": "hence.core.partial.v1", "status": "partial", "since": since and str(since), "only": only}))
+        return 4
     except Rejected as exc:
         print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc)))
         return 3
