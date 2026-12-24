@@ -750,9 +750,9 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     -- An equation between other things, such as two messages, has no proof from numbers. What is left is that the
     -- facts contradict each other, and more rules look for that if the goal says so.
     if let some (type,_,_) := t.eq? then
-      unless type.isConstOf ``Nat || type.isProp || (← g.assumptionCore) do
+      unless type.isConstOf ``Nat || type.isProp do
+        if ← g.assumptionCore then return none
         return ← solve (← g.exfalso) splits
-      if ← g.isAssigned then return none
     if let some (max,P) := Optima.exists? t then
       if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none
     close g t splits
