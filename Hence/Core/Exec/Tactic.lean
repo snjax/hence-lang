@@ -731,27 +731,38 @@ private def plain (fact : Expr) : MetaM Bool := do
 
 /-- Linear arithmetic without cases, first on the plain facts. This only tests
 whether a branch is worth following, so it must stay quick. -/
-private def omega (g : MVarId) : MetaM Bool := do
+private def contradicts (g : MVarId) : MetaM (Option Bool) := do
   let all ← g.withContext <| (← facts g).mapM fun h => do
     -- `x ≠ 0` would be two cases
     let some p := (← instantiateMVars (← inferType h)).not? | return h
     let some (ty,a,b) := p.eq? | return h
     unless ty.isConstOf ``Nat do return h
-    if b.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[h]
-    else if a.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[← mkAppM ``Ne.symm #[h]]
+    -- the number may be a bare literal, which `Expr.nat?` does not know
+    if Core.Tactic.lit? b == some 0 then mkAppM ``Nat.pos_of_ne_zero #[h]
+    else if Core.Tactic.lit? a == some 0 then mkAppM ``Nat.pos_of_ne_zero #[← mkAppM ``Ne.symm #[h]]
     else return h
   -- the solver cannot stop once it eliminates a product under a remainder
   let all ← g.withContext <| all.filterM fun h => do
     let t ← instantiateMVars (← inferType h)
     return !((t.find? (·.isAppOf ``HMod.hMod)).isSome && (t.find? (·.isAppOf ``HMul.hMul)).isSome)
+  -- Most branches are alive, and values that show this are found sooner than `omega` gives up. Without an answer
+  -- its chances are small, so it gets little.
+  let all ← g.withContext <| all.filterM fun h => return Core.Tactic.numeric (← instantiateMVars (← inferType h))
+  let all ← if all.length ≤ 60 then pure all else g.withContext <| return (← Core.Tactic.recent all.toArray).toList
+  let known ← g.withContext <| Core.Tactic.z3? all (mkConst ``False)
+  if known.1 == .refuted then return some false
   let all ← g.withContext <| Tactic.unchained all
   let some_ ← g.withContext <| all.filterM fun f => plain f
   for fs in if some_.length == all.length then [all] else [some_,all] do
     let s ← saveState
     let run : MetaM Unit := Omega.omega fs g {splitDisjunctions := false}
-    if (← try Tactic.limited 30000 run catch _ => pure none).isSome then return true
+    if (← try Tactic.limited 8000 run catch _ => pure none).isSome then return some true
     s.restore
-  return false
+  -- a contradiction that takes a distinction of cases
+  if let (.proved,some p) := known then g.assign p; return some true
+  return none
+
+private def omega (g : MVarId) : MetaM Bool := return (← contradicts g) == some true
 
 /-- Linear arithmetic over the local facts. The goal stays open on failure. -/
 partial def linear (g : MVarId) : MetaM Bool := do
@@ -778,8 +789,11 @@ partial def pieces (g : MVarId) : MetaM (List MVarId) := do
 several conditions at once has failed although each of them holds, or not. -/
 def dead? (g : MVarId) : MetaM Bool := do
   let s ← saveState
-  if ← omega (← g.exfalso) then return true
-  s.restore
+  match ← contradicts (← g.exfalso) with
+  | some true => return true
+  -- the values that a solver has found satisfy the conditions below too
+  | some false => s.restore; return false
+  | none => s.restore
   for d in (← g.getDecl).lctx do
     if d.isImplementationDetail then continue
     let some p := (← g.withContext <| instantiateMVars d.type).not? | continue
@@ -901,13 +915,34 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
     if near.size == before then break
   -- one more unknown may come in, such as the other part of a bounded sum, with its own bounds
   let outside (xs : Array Expr) := xs.filter fun x => !near.contains x
-  let more := all.flatMap fun (_,xs,_) => let out := outside xs; if out.size = 1 && 1 < xs.size then out else #[]
+  -- A solver has nothing to do with one that a product contains, such as the rate of a fee that is taken from
+  -- the number it has found.
+  let goal ← instantiateMVars (← g.getType)
+  let optimum := goal.isAppOf ``Math.IsMin || goal.isAppOf ``Math.IsMax
+  let mut deep : Array FVarId := #[]
+  if optimum then
+    for (h,xs,_) in all do
+      if let #[x] := outside xs then
+        if 1 < xs.size && !(Core.Tactic.linearAtoms (← instantiateMVars (← h.getType))).contains x then deep := deep.push h
+  let more := all.flatMap fun (h,xs,_) => let out := outside xs
+    if out.size = 1 && 1 < xs.size && !deep.contains h then out else #[]
   let far := all.filterMap fun (h,xs,equation) =>
     let out := outside xs
     let other := !forward && equation.any fun (x,_) => !near.contains x
-    if out.size < xs.size && out.size ≤ 1 && !other || xs.size = 1 && xs.all more.contains then none else some h
+    if deep.contains h then some h
+    else if out.size < xs.size && out.size ≤ 1 && !other || xs.size = 1 && xs.all more.contains then none else some h
   if far.isEmpty then return none
   return some (← Core.Tactic.clearAll g far)
+
+/-- A number that is one of several, such as the balance after a deposit of the coin with the index `i`. What it is
+used for would be proved for every case, and a product of three such numbers has all combinations of their cases. -/
+private def choice (e : Expr) : MetaM Bool := do
+  unless e.isAppOfArity ``ite 5 do return false
+  return !(← numbers (e.getArg! 3)).isEmpty || !(← numbers (e.getArg! 4)).isEmpty
+
+/-- Whether a fact bounds a number by less than the size of a word. -/
+private def bounds (t x : Expr) : Bool := [``LT.lt,``LE.le].any fun r =>
+  (Core.Tactic.rel? t r).any fun (a,b) => a == x && (Core.Tactic.lit? b).any (· < 2^255)
 
 /-- Whether a fact says that a number is not zero. With `wide` also of a number of two words, which is not zero if not
 both words are, and by a lower bound. -/
@@ -919,8 +954,10 @@ private def notZero (t : Expr) (wide : Bool) : Bool :=
       ((Core.Tactic.rel? t ``LE.le).any fun (a,_) => (Core.Tactic.lit? a).any (0 < ·)))
 
 /-- The same goal with what its numbers are computed from, and with those numbers that the code computes from these
-alone and that are not zero: then no factor of them is. What a search has found stays out, because it speaks about
-the coefficients of that search. For `wide` see `notZero`. The result is `none` if that leaves nothing out. -/
+alone and that are not zero: then no factor of them is. An input without a bound comes with the tests of what is
+computed from it, and a bound of these numbers with the few others that it speaks about. What a search has found
+stays out, because it speaks about the coefficients of that search. For `wide` see `notZero`. The result is `none`
+if that leaves nothing out. -/
 private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withContext do
   let mut near ← numbers (← instantiateMVars (← g.getType))
   if near.isEmpty then return none
@@ -933,6 +970,18 @@ private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withC
       | some (_,a,b) => if a.isFVar then pure (some (a,← numbers b)) else if b.isFVar then pure (some (b,← numbers a)) else pure none
       | none => pure none
     all := all.push (h,← numbers t,equation)
+  -- a choice with a bound takes part by its bounds, without its cases
+  unless wide do
+    let facts ← factsOf
+    let mut rest := #[]
+    for (h,xs,equation) in all do
+      let known ← match equation with
+        | some (x,_) => do
+          let some (_,a,b) := (← h.getType).eq? | pure false
+          pure ((← choice (if a == x then b else a)) && facts.any fun (_,t) => bounds t x)
+        | none => pure false
+      if known then far := far.push h else rest := rest.push (h,xs,equation)
+    all := rest
   let equations := all.filterMap (·.2.2)
   -- the definitions do not all stand in the order of the code
   for _ in equations do
@@ -956,10 +1005,41 @@ private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withC
     for (x,xs) in equations.reverse do if used.contains x then used := add used (xs.filter after.contains)
     if used.size = before then break
   near := near ++ used
-  for (h,xs,equation) in all do
-    let out := xs.filter (!near.contains ·)
-    -- a bounded sum may have one other summand
-    unless out.isEmpty && !xs.isEmpty || equation.isNone && out.size = 1 && 1 < xs.size do far := far.push h
+  -- The numbers outside that these ones need, if they are not more than `most`.
+  let outside (near xs : Array Expr) (most : Nat) : Option (Array Expr) := Id.run do
+    let mut new := xs.filter (!near.contains ·)
+    let mut i := 0
+    while i < new.size && new.size ≤ most do
+      for (x,ys) in equations do
+        if x == new[i]! then new := add new (ys.filter (!near.contains ·))
+      i := i+1
+    return if new.size ≤ most then some new else none
+  -- An input without a bound of its own, such as a deposit, has one from the tests of what is computed from it.
+  let facts ← factsOf
+  let bounded (x : Expr) := facts.any fun (_,t) => bounds t x
+  let mut open_ := near.filter fun x => x.isFVar && !bounded x && !equations.any (·.1 == x)
+  let mut more : Array Expr := #[]
+  unless open_.isEmpty do
+    for _ in equations do
+      let before := open_.size
+      for (x,xs) in equations do
+        if !near.contains x && !open_.contains x && xs.any open_.contains then open_ := open_.push x
+      if open_.size = before then break
+    for (h,xs,equation) in all do
+      if equation.isNone && xs.any (fun x => open_.contains x && !near.contains x) then
+        -- its size as a word is no test
+        if facts.any fun (h',t) => h == h' && (Core.Tactic.rel? t ``LT.lt).any fun (a,b) => a.isFVar && (Core.Tactic.lit? b).any (2^255 ≤ ·) then continue
+        if let some new := outside near xs 10 then more := add more new
+  near := near ++ more
+  -- A bound may bring in a few more numbers, such as the limit of a deposit and what the contract holds already, with
+  -- what these are.
+  more := #[]
+  for (_,xs,equation) in all do
+    if equation.isNone && xs.any near.contains then
+      if let some new := outside near xs 4 then more := add more new
+  near := near ++ more
+  for (h,xs,_) in all do
+    if xs.isEmpty || !xs.all near.contains then far := far.push h
   if far.isEmpty then return none
   return some (← Core.Tactic.clearAll g far)
 
@@ -1039,6 +1119,18 @@ private def direct (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   if far.isEmpty then return none
   return some (← Core.Tactic.clearAll g far)
 
+/-- The same goal without the definitions of the numbers that the specification and the code share (`twin`). Both
+sides call such a number by one name, so it can mostly be any number that has passed the tests. -/
+private def cut (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+  let facts ← factsOf
+  let mut shared := #[]
+  for (h,p) in facts do
+    if (← h.getUserName).eraseMacroScopes == `twin then
+      if let some (_,x,_) := p.eq? then shared := shared.push x
+  if shared.isEmpty then return none
+  let known := facts.filter fun (_,p) => p.eq?.any fun (_,x,_) => shared.contains x
+  return some (← g.tryClearMany (known.map (·.1)))
+
 /-- Whether a condition is a list of literal bounds for one number, such as `1 ≤ x ∧ x < 2^72`. The facts behind it are
 the same for all of them, and to read these costs more than a bound. -/
 private partial def oneNumber (t : Expr) : MetaM Bool := do
@@ -1051,9 +1143,10 @@ private partial def oneNumber (t : Expr) : MetaM Bool := do
   return parts.length > 1 && !first.isEmpty && sets.all fun s => s.any fun s => s.size == first.size && s.all first.contains
 
 /-- `last?` is what proved the part before this one: the share of the effort, whether it asked all questions again,
-and the selection of facts. The parts of a law are alike. -/
+and the selection of facts. The parts of a law are alike. With `own` nothing is tried but what the numbers of the goal
+are computed from. -/
 private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × Bool × Nat))) := none) (behind := false)
-    (sizes := false) : TacticM Unit := do
+    (sizes := false) (once := false) (brief := false) (own := false) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- as it is written: a comparison up to unfolding does not come to an end on long numbers
@@ -1064,7 +1157,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t && !(← g.withContext <| oneNumber t) then
     -- what proves one part comes first for the next one
     let last ← match last? with | some r => pure r | none => IO.mkRef none
-    for g in ← g.applyConst ``And.intro do search g last (sizes := sizes)
+    for g in ← g.applyConst ``And.intro do search g last (sizes := sizes) (once := once) (brief := brief) (own := own)
     return
   g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
@@ -1090,14 +1183,18 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     if let some r ← Core.Tactic.refuted? g then throwError r
   -- the facts about the goal's own numbers (5), those behind it (2), those around it (0), the light ones, then all of them (1);
   -- for a size also what its number is computed from with the tests of that (6, and more of them 7);
+  -- for an optimum also those around it without the definitions of what the specification and the code share (8);
   -- every selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut ended : Array Nat := #[]
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
-  let rounds : List (Nat × Bool × List Nat) := if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
-    else if optimum then [(4,false,[0]),(4,true,[0,1,200])]
+  let rounds : List (Nat × Bool × List Nat) := if own then [(1,false,[6])]
+    else if once then [(8,false,[8]),(4,false,[0])]
+    else if brief then [(96,false,[40,2]),(24,false,[40,200,2])]
+    else if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
+    else if optimum then [(8,false,[8]),(4,false,[0]),(4,true,[0,1,200])]
     -- that an optimum exists is mostly decided by now
     else if (Core.Tactic.Optima.exists? t).isSome then [(16,false,[2]),(4,true,[2,40,200,0])]
     -- A round needs almost everything that is known, so all facts come early and with a large part. A start
@@ -1108,14 +1205,14 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
         (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
     -- A size follows from the bounds that the path has checked, which are light facts, or from what its number is
     -- computed from. There are many facts, and with a small part of the effort the search only begins to read them.
-    else if sizes then [(100,false,[5]),(10,false,[6,200]),(4,false,[7]),(10,false,[2,0,40,1]),(4,true,[2,40,200,0])]
+    else if sizes then [(100,false,[5]),(4,false,[6]),(10,false,[200]),(4,false,[7]),(10,false,[2,0,40,1]),(4,true,[2,40,200,0])]
     -- The light facts come first in the first round: they decide most goals behind a solver, and where they do not, the
     -- search with them soon ends. The two selections around the goal's numbers have its large facts and use up their part.
     else [(100,false,[5]),(96,false,[40,2,0]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
   -- a goal of an ordinary kind begins with what helped on this path before
-  let plain := !behind && !sizes && !optimum && (Core.Tactic.Optima.exists? t).isNone && !Core.Tactic.aboutLoop t
+  let plain := !behind && !sizes && !own && !optimum && (Core.Tactic.Optima.exists? t).isNone && !Core.Tactic.aboutLoop t
   let path ← Core.Tactic.Undecided.store
   let before ← path.get
   let last := last <|> (if plain then before.chosen else none)
@@ -1135,6 +1232,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       if selection = 0 || selection = 2 then
         let some g' ← stage "nearby" <| nearby g (selection = 0) | ended := ended.push selection; continue
         small := g'
+      else if selection = 8 then
+        let some g' ← cut g | ended := ended.push selection; continue
+        small := (← nearby g' true).getD g'
       else if selection = 5 then
         let some g' ← stage "direct" <| direct g | ended := ended.push selection; continue
         small := g'
@@ -1181,6 +1281,8 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       -- a complete search finds nothing new the second time
       if ← out.get then spentOn := spentOn.push (part,again,selection)
       else if again || complete then ended := ended.push selection
+  if once || brief then throwError "a few attempts do not decide it"
+  if own then throwError "not from what its numbers are computed from"
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
@@ -1256,12 +1358,12 @@ private def pieced (g : MVarId) : MetaM MVarId := do
     g := g'
   return g
 
-/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind` and `sizes` choose the
-order of its attempts, see `search`. -/
-def arith (goal : MVarId) (behind := false) (sizes := false) : TacticM Unit :=
+/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind`, `sizes` and `own` choose
+the order of its attempts, see `search`. With `once` it makes only one for an optimum, and with `brief` a few small ones. -/
+def arith (goal : MVarId) (behind := false) (sizes := false) (once := false) (brief := false) (own := false) : TacticM Unit :=
   Core.Tactic.Seal.part goal fun g => do
   let g ← pieced g
-  unless hence.core.steps.get (← getOptions) do return ← search g none behind sizes
+  unless hence.core.steps.get (← getOptions) do return ← search g none behind sizes once brief own
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
   let shown ← aside do addMessageContextFull m!"{← ppGoal g}"
@@ -1269,7 +1371,7 @@ def arith (goal : MVarId) (behind := false) (sizes := false) : TacticM Unit :=
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
-    search g none behind sizes
+    search g none behind sizes once brief own
     slow "found"
   tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
   g.withContext do
@@ -1901,17 +2003,29 @@ private def unanswered (g : MVarId) : MetaM MVarId := do
   return g
 
 /-- The numbers that the loops of a path have found. A flow asks for them in the
-order in which the code computes them. -/
-private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array Expr) := g.withContext do
+order in which the code computes them. A number that the condition itself is computed from, such as the one
+before it, comes last, and with `fresh` not at all. -/
+private def solutions (g : MVarId) (f : Expr) (greatest fresh : Bool) : MetaM (Array Expr) := g.withContext do
   let mut out := #[]
+  let mut values : Core.Tactic.VarMap Expr := {}
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
+    if let some (_,.fvar v,t) := (← instantiateMVars d.type).eq? then values := values.insertIfNew v t
     match (← instantiateMVars d.type).getAppFnArgs with
     | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
     | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
     | _ => pure ()
-  let (old,new) := out.partition (·.occurs f)
-  return new ++ old
+  let variables (e : Expr) := (collectFVars {} e).fvarIds
+  let mut behind : Core.Tactic.VarSet := {}
+  let mut todo := variables f
+  while !todo.isEmpty do
+    let v := todo.back!
+    todo := todo.pop
+    if behind.contains v then continue
+    behind := behind.insert v
+    if let some t := values.get? v then todo := todo ++ variables t
+  let (old,new) := out.partition fun x => (variables x).any behind.contains
+  return if fresh then new else new ++ old
 
 /-- The number that a choice without unknowns asks for, if its condition holds up to it or from it on. The search is
 only a guess, and arithmetic has to prove the number. -/
@@ -1943,8 +2057,9 @@ private def attempt {α : Type} (x : TacticM α) (share := 8) : TacticM (Option 
 
 /-- Replaces a choice of the specification by the number that the code found. A number that some values speak
 against comes last: a long search for its proof would be in vain, but facts about all numbers were tested on some of
-them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it. -/
-private def choose (g : MVarId) (f : Expr) (closed : Bool) : TacticM MVarId := do
+them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it.
+With `once` there is one short attempt for each of the others and none for these. -/
+private def choose (g : MVarId) (f : Expr) (closed : Bool) (once := false) : TacticM MVarId := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
   let greatest := kind.isConstOf ``Spec.Choice.greatest
   unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
@@ -1959,14 +2074,20 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) : TacticM MVarId := d
     return against
   let use := fun (x : Expr) => do
     let (h,m) ← goalOf x
-    arith m
+    arith m (once := once)
     g.withContext do
       let goal ← instantiateMVars (← g.getType)
       let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
       g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof)
   let mut first := none
   let mut late := #[]
-  let found := (← solutions g f greatest) ++ (← computed P greatest).toArray
+  -- no loop looks for the root of zero, but values that satisfy the facts show that it is one
+  let nothing ← g.withContext do
+    let at_ := fun n => (P.beta #[mkNatLit n]).headBeta
+    let claims := if greatest then #[at_ 0,mkNot (at_ 1)] else #[at_ 0]
+    let facts := (← factsOf).filterMap fun (_,p) => if foreign p then none else some p
+    return (← stage "nothing" <| Core.Tactic.limited 20000 (Core.Tactic.always facts claims)).getD false
+  let found := (if nothing then #[mkNatLit 0] else #[]) ++ (← solutions g f greatest once) ++ (← computed P greatest).toArray
   for x in found do
     if (← doubtful x).isSome then late := late.push x; continue
     let saved ← saveState
@@ -1979,7 +2100,7 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) : TacticM MVarId := d
     for x in #[mkNatLit 0,mkNatLit 1] ++ Exec.sides P do
       if found.contains x || (← doubtful x).isSome then continue
       if let some g ← attempt (use x) (share := 2) then return g
-  for x in late do
+  for x in if once then #[] else late do
     let saved ← saveState
     try return ← use x
     catch e =>
@@ -2054,7 +2175,7 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
     if !tests.isEmpty && (cases || xs.size > 1) then later := later ++ xs
   let goal ← instantiateMVars (← g.getType)
   let ahead ← if (goal.find? (·.isConstOf ``Spec.choice)).isNone then pure #[] else
-    (·.filter fun x => !x.occurs goal) <$> solutions g goal true
+    (·.filter fun x => !x.occurs goal) <$> solutions g goal true false
   let mut todo := tests.toList
   let mut done := #[]
   repeat
@@ -2069,8 +2190,11 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
   return true
 
 /-- The code has reverted at its newest test. Once the specification has passed what
-this test is about, the path contradicts itself. `seen` counts the facts that were
-there at the last attempt. -/
+this test is about, the path contradicts itself. The next attempt needs more than `seen`
+facts.
+
+This is asked after every test, so it may only cost little. A contradiction that needs more work is found
+at the end of the specification or at a choice without a number. -/
 private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   let next ← g.withContext <| whnfR (← instantiateMVars (← g.getType)).appArg!
   if next.isAppOf ``Spec.Flow.fail then return (false,seen)
@@ -2083,8 +2207,97 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   let count := (← facts near).length
   if count ≤ seen || (← near.getType).isConstOf ``False then
     saved.restore; return (false,seen)
-  if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2 (again := false)) then return (true,count)
-  saved.restore; return (false,count)
+  if let some none ← Core.Tactic.limited 6000 (Core.Tactic.prove near 2 (again := false)) then return (true,count)
+  -- a few facts more would hardly change this
+  saved.restore; return (false,count + count/8)
+
+/-- What a term is computed from in the end, through the definitions of its unknowns. -/
+private partial def sources (defs : Core.Tactic.VarMap Expr) (e : Expr) :
+    StateM (Core.Tactic.VarMap (Array Expr)) (Array Expr) := do
+  let mut out := #[]
+  for x in unknowns e do
+    let own ← match x with
+      | .fvar v => match (← get).get? v, defs.get? v with
+        | some known, _ => pure known
+        | none, some t => do
+          -- a definition that leads back to itself ends here
+          modify (·.insert v #[x])
+          let own ← sources defs t
+          modify (·.insert v own)
+          pure own
+        | none, none => pure #[x]
+      | _ => pure #[x]
+    for y in own do unless out.contains y do out := out.push y
+  return out
+
+/-- A value `x` of the specification, defined by `h`, gets the name of the number that the code has computed for it.
+From then on nothing has to find out again that they are the same. The number depends on all that the value depends
+on. Of several the one that depends on the least comes first, and of equals the last. -/
+private def twin (g : MVarId) (x h : FVarId) : TacticM MVarId := g.withContext do
+  let some (_,_,t) := (← instantiateMVars (← h.getType)).eq? | return g
+  unless Core.Tactic.laborious t do return g
+  stage "twin" do
+  let all := (← factsOf).filter fun (f,p) => f != h && !foreign p
+  let defs := (namesOf all).foldl (init := ({} : Core.Tactic.VarMap Expr)) fun m (a,t,_) =>
+    match a with | .fvar v => m.insertIfNew v t | _ => m
+  -- A law or an equation about a number without a definition ties it to what else stands there.
+  let mut known := {}
+  for (_,p) in all do
+    unless p.isAppOf ``Exec.Law.holds || (p.eq?.any fun (_,a,_) => !a.isFVar) do continue
+    let vs := (unknowns p).filterMap (·.fvarId?)
+    let places ← vs.mapM fun v => return (v,(← v.getDecl).index)
+    let free := (places.filter fun (v,_) => !defs.contains v).qsort (·.2 > ·.2)
+    for (v,_) in free.extract 0 2 do
+      unless known.contains v do
+        let others := (unknowns p).filter fun e => e.fvarId?.all fun u => !(free.extract 0 2).any (·.1 == u)
+        let (own,known') := (sources defs (mkAppN (mkConst ``True) others)).run known
+        known := known'.insert v own
+  let mut words := #[]
+  let (own,known') := (sources defs t).run known
+  known := known'
+  for d in ← getLCtx do
+    if d.isImplementationDetail || d.fvarId == x || !d.type.isConstOf ``Nat || t.containsFVar d.fvarId then continue
+    let (behind,known') := (sources defs d.toExpr).run known
+    known := known'
+    if own.all behind.contains then words := words.push (d.toExpr,behind.size,words.size)
+  if words.isEmpty then return g
+  let some (same,values,positive) ← Core.Tactic.limited 40000 (Core.Tactic.twins (all.map (·.2)) t (words.map (·.1)))
+    | return g
+  let ranked := (words.filter (same.contains ·.1)).qsort fun (_,n,i) (_,m,j) => n < m || n == m && j < i
+  if hence.core.steps.get (← getOptions) then
+    say m!"    {ranked.map (·.1)} of {words.size} numbers for {values} values{if positive then "" else ", all zero"}: {← brief t}"
+  for (w,_) in ranked.extract 0 (if positive then 2 else 1) do
+    let saved ← saveState
+    let same ← mkFreshExprSyntheticOpaqueMVar (← mkEq t w)
+    if ← tryCatchRuntimeEx (do arith same.mvarId! (brief := true); return true)
+        fun e => do if e.isInterrupt then throw e else return false then
+      let (eq,g) ← note g (← mkEqTrans (.fvar h) (← instantiateMVars same)) `twin
+      let (moved,g) ← substCore g eq (symm := false) (clearH := true)
+      -- `cut` finds the number by this name
+      let g ← g.rename (moved.get h).fvarId! `twin
+      return ← limit g (moved.apply w) (moved.apply t)
+    saved.restore
+  return g
+where
+  /-- A bound that follows from the definition of `w`, as a fact of its own: `cut` leaves the definition out. A test
+  of the path that limits the number is enough. -/
+  limit (g : MVarId) (w t : Expr) : TacticM MVarId := g.withContext do
+    let tested := fun (p : Expr) => [``LE.le,``LT.lt].any fun f =>
+      (Core.Tactic.rel? p f).any fun (a,b) => a == w && b.nat?.isNone
+    if (← factsOf).any fun (_,p) => tested p then return g
+    let goal := fun (n : Nat) => mkFreshExprSyntheticOpaqueMVar (Lean.mkNatLE w (mkNatLit n))
+    let some small ← nearby (← goal 0).mvarId! false | return g
+    let facts ← small.withContext do
+      return (← factsOf).filterMap fun (f,p) => if foreign p then none else some (p,.fvar f)
+    let some found ← Core.Tactic.limited 20000 (small.withContext <| Core.Tactic.limits facts (unknowns t)) | return g
+    for n in found.extract 0 2 do
+      let saved ← saveState
+      let bound ← goal n
+      if ← tryCatchRuntimeEx (do arith bound.mvarId! (brief := true); return true)
+          fun e => do if e.isInterrupt then throw e else return false then
+        return (← note g (← instantiateMVars bound) `limit).2
+      saved.restore
+    return g
 
 /-- Two fixed answers that differ. -/
 private partial def clash (gs : List MVarId) : TacticM Bool := gs.anyM fun g => do
@@ -2299,8 +2512,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     else
       let [g] ← g.applyConst (head ++ `named)
         | throwError "named"
-      let (_,g) ← g.introN 2 [`value,`is]
-      follow k g valid s seen
+      let (#[x,h],g) ← g.introN 2 [`value,`is] | throwError "named"
+      follow k (← twin g x h) valid s seen
   else if ended && f.isAppOf (if offered then ``Spec.settle else ``Spec.opened) then
     -- one side makes the call and the other does not
     arith (← lastly (← g.exfalso) false)
@@ -2385,7 +2598,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     let kind := f.getArg! 0
     let greatest := kind.isConstOf ``Spec.Choice.greatest
     let reverts := !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least)
-    let found ← try pure (Except.ok (← stage "choose" <| choose g f !reverts)) catch e => pure (Except.error e)
+    -- Where the code has failed, it may not have come to this number at all. So one attempt has to do before the
+    -- question whether the path contradicts itself.
+    let found ← try pure (Except.ok (← stage "choose" <| choose g f (!reverts) (once := reverts)))
+      catch e => pure (Except.error e)
     match found with
     | .ok next => follow k next valid s seen
     | .error e =>
@@ -2395,6 +2611,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       -- the code reverts first: either no call comes here, or every number leads to this failure
       let some_ ← g.withContext <| observing? do arith (← lastly (← g.exfalso) true)
       if some_.isSome then return
+      if let some next ← observing? (stage "choose" <| choose g f false) then return ← follow k next valid s seen
       let [no,all] ← g.applyConst (if greatest then ``Exec.Failed.greatest else ``Exec.Failed.least)
         | throwError "choice"
       let (none_,no) ← no.intro `none_
@@ -3360,8 +3577,10 @@ private def behind (start : Array Expr) (names : Array (Expr × Expr × FVarId))
   return out
 
 /-- The coefficients of a solver as numbers of which only the size is known. Their definitions are
-long, and a round needs them only if its code computes the slope from the same numbers. -/
-private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+long, and a round needs them only if its code computes the slope from the same numbers. The code has tested where the
+first loop starts, so the tests and a bound say enough about that number: it may be the result of an earlier solver from
+which the coefficients are computed as well. -/
+private def opaque_ (g : MVarId) (start := false) : MetaM (Option MVarId) := g.withContext do
   let goal ← instantiateMVars (← g.getType)
   let cs := coefficients goal
   let names := namesOf (← factsOf)
@@ -3369,7 +3588,13 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   for c in cs do own ← numbers c own
   let others := (← numbers goal).filter (!own.contains ·)
   let sources := (← behind own names).filter (!own.contains ·)
-  if (← behind others (names.filter fun (x,_,_) => !own.contains x)).any sources.contains then return none
+  let related (xs : Array Expr) := return (← behind xs (names.filter fun (x,_,_) => !own.contains x)).any sources.contains
+  let mut first : Array Expr := #[]
+  if ← related others then
+    unless start do return none
+    let facts ← factsOf
+    first := others.filter fun x => x.isFVar && facts.any fun (_,t) => bounds t x
+    if first.isEmpty || (← related (others.filter (!first.contains ·))) then return none
   let hits ← IO.mkRef (#[] : Array Expr)
   for c in cs do
     c.forEach' fun e => do
@@ -3394,7 +3619,7 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
     let mut (new,dropped) := (g,false)
     for (h,t) in (← factsOf).reverse do
       let some (_,a,b) := t.eq? | continue
-      let names := fun (x y : Expr) => x.isFVar && known.contains x.fvarId! && y.hasFVar && !y.isFVar
+      let names := fun (x y : Expr) => x.isFVar && (known.contains x.fvarId! || first.contains x) && y.hasFVar && !y.isFVar
       if names a b || names b a then
         new ← new.tryClear h
         dropped := true
@@ -3422,6 +3647,73 @@ private partial def projections (p proof : Expr) : List (Expr × Expr) :=
     projections a (mkApp3 (mkConst ``And.left) a b proof) ++ projections b (mkApp3 (mkConst ``And.right) a b proof)
   | _ => [(p,proof)]
 
+/-- Literals that bound something in these facts: first the greatest one that is no power of two, then the next power
+of two, which mostly is the size of a type. -/
+private def limits (facts : Array Expr) : List Nat :=
+  let all := facts.foldl (init := (#[] : Array Nat)) fun out t => Id.run do
+    let mut out := out
+    for r in [``LT.lt,``LE.le] do
+      for e in (Core.Tactic.heads (fun e => (Core.Tactic.rel? e r).isSome) t).toArray do
+        let some (a,b) := Core.Tactic.rel? e r | continue
+        for n in [a,b].filterMap Core.Tactic.lit? do
+          if 1 < n && n < 2^255 && !out.contains n then out := out.push n
+    return out
+  let power (n : Nat) := 2^n.log2 == n
+  let first := (all.filter (!power ·)).foldl max 0
+  let next := (all.filter fun n => power n && first < n).foldl (fun m n => if m = 0 then n else min m n) 0
+  [first,next].filter (0 < ·)
+
+/-- Bounds for the choices behind the sizes `goal`, as facts. The sizes are products of them, see `choice`. Those with
+the same numbers behind them come together, because most of the work is to read the facts. -/
+private def choicesFirst (g : MVarId) (goal : Expr) : TacticM MVarId := g.withContext do
+  let facts ← factsOf
+  let mut equations : Array (Expr × Expr × Array Expr) := #[]
+  for (_,t) in facts do
+    let some (_,a,b) := t.eq? | continue
+    if a.isFVar then equations := equations.push (a,b,← numbers b)
+    else if b.isFVar then equations := equations.push (b,a,← numbers a)
+  let behind (xs : Array Expr) : Array Expr := Id.run do
+    let mut near := xs
+    for _ in equations do
+      let before := near.size
+      for (x,_,ys) in equations.reverse do
+        if near.contains x then near := ys.foldl (fun near y => if near.contains y then near else near.push y) near
+      if near.size = before then break
+    return near
+  let used := behind (← numbers goal)
+  let mut groups : Array (Array Expr × Array Expr) := #[]
+  for (x,e,xs) in equations do
+    unless used.contains x && (← choice e) && !facts.any (fun (_,t) => bounds t x) do continue
+    let own := behind xs
+    match groups.findIdx? fun (_,ys) => ys.size = own.size && ys.all own.contains with
+    | some i => groups := groups.modify i fun (vs,ys) => if vs.contains x then (vs,ys) else (vs.push x,ys)
+    | none => groups := groups.push (#[x],own)
+  let effort := (← readThe Core.Context).maxHeartbeats
+  let mut g := g
+  for (vs,own) in groups do
+    let mut near := #[]
+    for (_,t) in facts do if (← numbers t).any own.contains then near := near.push t
+    let limits := limits near
+    let low (v : Expr) := mkNatLE (mkNatLit 1) v
+    let up (n : Nat) (v : Expr) := mkNatLE v (mkNatLit n)
+    let attempts := limits.take 1 |>.flatMap (fun n => [vs.toList.flatMap fun v => [low v,up n v],vs.toList.map (up n)])
+    for ps in attempts ++ (limits.drop 1).map fun n => vs.toList.map (up n) do
+      let all := conjunction ps
+      let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar all
+      let saved ← saveState
+      let ok ← tryCatchRuntimeEx (do
+          withTheReader Core.Context ({· with maxHeartbeats := effort/8}) <| separately <| arith m.mvarId! (own := true)
+          return true) fun e => do
+        if e.isInterrupt then throw e
+        return false
+      unless ok do saved.restore; continue
+      let (h,g') ← (← g.assert `choices all (← instantiateMVars m)).intro1P
+      g := g'
+      for (p,proof) in projections all (mkFVar h) do g := (← (← g.assert `choice p proof).intro1P).2
+      if ps.length > 1 then g ← g.tryClear h
+      break
+  return g
+
 /-- When the loop of a solver starts, the bounds in its law come first, and what follows may use them. In a
 round the context has them already. -/
 private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
@@ -3437,6 +3729,7 @@ private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
           continue
       groups := [p] :: groups
     let all := conjunction (groups.map conjunction)
+    g ← stage "choicesFirst" <| choicesFirst g all
     let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar all
     arith m.mvarId! (sizes := true)
     let (h,g') ← (← g.assert `bounds all (← instantiateMVars m)).intro1P
@@ -3470,7 +3763,7 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
       unless ← withReducible g.assumptionCore do once g
     -- `opaque_` assigns the goal, so the second attempt needs the state before it
     let saved ← saveState
-    if let some short ← stage "opaque" <| opaque_ g then
+    if let some short ← stage "opaque" <| opaque_ g (start := rank.isAppOf ``LE.le) then
       -- What the round needs is behind the goal now, so the facts there get all of this part.
       let run := do within (effort/4) short (behind := true); return true
       if ← tryCatchRuntimeEx run fun e => do
