@@ -1,0 +1,14 @@
+// VERIFIED
+// Simple interest per second
+contract SimpleInterest {
+  const WAD = 10^18
+  const YEAR = 365 * 86400
+  entity Loan(owner: address) { debt: uint256 since: uint256 }
+  external borrow(amount: UInt) {
+    let me = Loan(caller)
+    require me.debt == 0 else "open"
+    me.debt = amount
+    me.since = now
+  }
+  external view owed(l: Loan, rate: UInt) = l.debt + l.debt * rate * (now - l.since) / (YEAR * WAD)
+}

@@ -1,0 +1,3 @@
+// OPEN
+// A product of two products. Without the parentheses it verifies
+contract ProductOfProducts { external view f(a: UInt, b: UInt, c: UInt) = (a * b) * (a * c) }

@@ -1,0 +1,13 @@
+// VERIFIED
+// A part of a fee goes to a referrer
+contract FeeOfFee {
+  state protocol: uint256
+  entity Friend(owner: address) { earned: uint256 }
+  external trade(amount: UInt, by: Friend) {
+    let fee = amount * 30 / 10000
+    let part = fee * 2000 / 10000
+    by.earned += part
+    protocol += fee - part
+    return amount - fee
+  }
+}

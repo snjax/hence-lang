@@ -1,0 +1,10 @@
+// VERIFIED
+// The slippage that a user accepts
+contract Slippage {
+  external view least(quoted: UInt, points: UInt) = quoted * (10000 - points) / 10000
+  external view accept(quoted: UInt, got: UInt, points: UInt) {
+    require points <= 10000
+    require got * 10000 >= quoted * (10000 - points) else "slippage"
+    return true
+  }
+}

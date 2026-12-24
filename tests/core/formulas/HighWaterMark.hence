@@ -1,0 +1,16 @@
+// OPEN
+// A performance fee on the gain above the best value so far
+contract HighWaterMark {
+  const WAD = 10^18
+  state mark, supply: uint256
+  constructor(s: UInt) { require s > 0 mark = WAD supply = s }
+  external harvest(assets: UInt) {
+    let price = assets * WAD / supply
+    require price > mark else "no gain"
+    let gain = (price - mark) * supply / WAD
+    let fee = gain * 2000 / 10000
+    mark = price
+    supply += fee * WAD / price
+    return fee
+  }
+}

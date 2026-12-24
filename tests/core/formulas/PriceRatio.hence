@@ -1,0 +1,7 @@
+// VERIFIED
+// The value of an amount in another token, with different decimals
+contract PriceRatio {
+  const UP = 10^12
+  external view toStable(amount: UInt, priceIn: UInt, priceOut: UInt) = amount * priceIn / (priceOut * UP)
+  external view toCoin(amount: UInt, priceIn: UInt, priceOut: UInt) = amount * UP * priceIn / priceOut
+}

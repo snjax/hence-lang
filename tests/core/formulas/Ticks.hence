@@ -1,0 +1,12 @@
+// VERIFIED
+// A price rounded to a tick
+contract Ticks {
+  const TICK = 25
+  state best: uint256
+  external offer(x: UInt) {
+    let price = x - x % TICK
+    require price > best else "too low"
+    best = price
+  }
+  external view up(x: UInt) = (x + TICK - 1) / TICK * TICK
+}

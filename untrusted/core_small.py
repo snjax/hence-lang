@@ -2,6 +2,7 @@
 
     python3 -B untrusted/core_small.py           sources marked VERIFIED must verify, REFUSED ones must not
     python3 -B untrusted/core_small.py --open    try the others and name those that verify now
+    python3 -B untrusted/core_small.py --folder tests/core/formulas   what most contracts compute: fees, shares, interest
 
 The first line of each source in tests/core/small says what it is. A source that does not say it
 is named and makes the run fail, after the others have been tried.
@@ -59,11 +60,11 @@ def late(exc):
     return f"no answer in {exc.timeout} seconds, {exc.stderr.strip().splitlines()[-1].strip()}"
 
 
-def sources():
+def sources(folder=None):
     """The mark of every small source, and the reason for which it has to be rejected. A source that
     does not say what it is has no mark."""
     found = {}
-    for path in sorted((ROOT / "tests/core/small").glob("*.hence")):
+    for path in sorted((folder or ROOT / "tests/core/small").glob("*.hence")):
         mark = re.fullmatch(MARKS, path.read_text().split("\n", 1)[0])
         found[path] = (mark[1].split()[0], mark[2]) if mark else (None, None)
     return found
@@ -93,6 +94,7 @@ def attempt(source, seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--open", action="store_true", help="try the sources that are still open")
+    parser.add_argument("--folder", type=Path, help="where the sources are, tests/core/small unless given")
     parser.add_argument("--seconds", type=int, default=300, help="limit for each source")
     parser.add_argument("--jobs", type=int, default=1, help="sources at the same time, which share the threads of Lean")
     args = parser.parse_args()
@@ -102,10 +104,13 @@ def main():
     core_solvers.find()
     (ROOT / ".work").mkdir(exist_ok=True)
     failed = []
-    unmarked = [source.stem for source, (mark, _) in sources().items() if not mark]
+    found = sources(args.folder and args.folder.resolve())
+    if not found:
+        parser.error(f"no source in {args.folder}")
+    unmarked = [source.stem for source, (mark, _) in found.items() if not mark]
     for name in unmarked:
         print(f"{name}  not tried, the first line has to be // VERIFIED, // OPEN or // REFUSED reason", flush=True)
-    todo = [(source, mark, expected) for source, (mark, expected) in sources().items() if mark and (mark == "OPEN") == args.open]
+    todo = [(source, mark, expected) for source, (mark, expected) in found.items() if mark and (mark == "OPEN") == args.open]
 
     def one(source):
         start = time.monotonic()

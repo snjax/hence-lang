@@ -1,0 +1,14 @@
+// VERIFIED
+// A payment in instalments, the last one takes the rest
+contract Instalments {
+  state total, count, paid_: uint256
+  invariant paid_ <= count
+  constructor(x: UInt, n: UInt) { require n > 0 total = x count = n }
+  external next() {
+    require paid_ < count else "done"
+    let part = total / count
+    let amount = if paid_ + 1 == count then total - part * (count - 1) else part
+    paid_ += 1
+    return amount
+  }
+}

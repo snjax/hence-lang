@@ -1,0 +1,3 @@
+// VERIFIED
+// A summand and a square of one unknown behind a division by a constant
+contract SquareAndMore { external view f(x: UInt) = x + x * x / 10^18 }

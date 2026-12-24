@@ -1,0 +1,7 @@
+// VERIFIED
+// The average of two numbers
+contract Average {
+  state price: uint256
+  external push(x: UInt) { price = (price + x) / 2 }
+  external view mean(a: UInt, b: UInt) = a / 2 + b / 2 + (a % 2 + b % 2) / 2
+}

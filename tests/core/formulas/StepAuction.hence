@@ -1,0 +1,11 @@
+// VERIFIED
+// A price that falls in steps down to a floor
+contract StepAuction {
+  const STEP = 60
+  state first, drop, floor, start: uint256
+  constructor(a: UInt, d: UInt, f: UInt) { require f <= a first = a drop = d floor = f start = now }
+  external view price() {
+    let fallen = drop * ((now - start) / STEP)
+    return if fallen + floor >= first then floor else first - fallen
+  }
+}

@@ -1,0 +1,15 @@
+// VERIFIED
+// A fee in basis points on top of the amount
+contract FeeOnTop {
+  const FULL = 10000
+  const FEE = 30
+  state income, volume: uint256
+  external buy(amount: UInt) {
+    let fee = amount * FEE / FULL
+    let total = amount + fee
+    income += fee
+    volume += total
+    return total
+  }
+  external view gross(net: UInt) = net * FULL / (FULL - FEE)
+}

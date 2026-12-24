@@ -1,0 +1,17 @@
+// VERIFIED
+// A fee for leaving early that falls to zero
+contract ExitFee {
+  const PERIOD = 30 * 86400
+  entity User(owner: address) { stake: uint256 since: uint256 }
+  external enter(amount: UInt) {
+    User(caller).stake += amount
+    User(caller).since = now
+  }
+  external leave() {
+    let me = User(caller)
+    let time = now - me.since
+    let fee = if time >= PERIOD then 0 else me.stake * 5 * (PERIOD - time) / (100 * PERIOD)
+    me.stake = 0
+    return me.stake - fee
+  }
+}

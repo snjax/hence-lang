@@ -1,0 +1,13 @@
+// VERIFIED
+// A rate that depends on the use of a pool, with a kink
+contract KinkedRate {
+  const WAD = 10^18
+  const KINK = 8 * 10^17
+  const SLOPE = 4 * 10^16
+  const STEEP = 75 * 10^16
+  state cash, borrowed: uint256
+  external set(a: UInt, b: UInt) { cash = a borrowed = b }
+  function used() = if borrowed == 0 then 0 else borrowed * WAD / (cash + borrowed)
+  external view rate() = if used() <= KINK then used() * SLOPE / WAD
+    else KINK * SLOPE / WAD + (used() - KINK) * STEEP / WAD
+}

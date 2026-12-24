@@ -944,6 +944,8 @@ class Gate(unittest.TestCase):
         marks = core_small.sources().values()
         self.assertEqual({mark for mark, _ in marks}, {"VERIFIED", "OPEN", "REFUSED"})
         self.assertTrue(all((mark == "REFUSED") == (reason is not None) for mark, reason in marks))
+        formulas = {mark for mark, _ in core_small.sources(core_small.ROOT / "tests/core/formulas").values()}
+        self.assertTrue({"VERIFIED"} <= formulas <= {"VERIFIED", "OPEN", "REFUSED"}, formulas)
         with TemporaryDirectory() as tmp, patch.object(core_small, "ROOT", Path(tmp)):
             small = Path(tmp, "tests/core/small")
             small.mkdir(parents=True)

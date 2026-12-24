@@ -338,6 +338,52 @@
   "24 proved",
   "24 proved"
  ],
+ "tests/core/formulas/Clamp.hence": [
+  "7 proved"
+ ],
+ "tests/core/formulas/DutchAuction.hence": [
+  "5 proved"
+ ],
+ "tests/core/formulas/FeePoints.hence": [
+  "6 proved"
+ ],
+ "tests/core/formulas/FeeWad.hence": [
+  "6 proved",
+  "8 proved"
+ ],
+ "tests/core/formulas/Instalments.hence": [
+  "5 proved"
+ ],
+ "tests/core/formulas/MovingAverage.hence": [
+  "5 proved"
+ ],
+ "tests/core/formulas/PaidByWeight.hence": [
+  "6 proved"
+ ],
+ "tests/core/formulas/RateLimit.hence": [
+  "7 proved"
+ ],
+ "tests/core/formulas/RewardPerToken.hence": [
+  "7 proved"
+ ],
+ "tests/core/formulas/VaultOffset.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/formulas/VaultPlain.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/formulas/VaultVirtual.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/formulas/VestingCliff.hence": [
+  "8 proved"
+ ],
+ "tests/core/formulas/VestingMany.hence": [
+  "5 proved"
+ ],
  "tests/core/round/Cellar/Cellar.hence": [
   "14 refuted"
  ],

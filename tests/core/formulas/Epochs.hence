@@ -1,0 +1,11 @@
+// VERIFIED
+// The number of the current week
+contract Epochs {
+  const WEEK = 7 * 86400
+  state start: uint256
+  entity Vote(week: UInt) { count: uint256 }
+  constructor() { start = now }
+  external view current() = (now - start) / WEEK
+  external view nextStart() = (now / WEEK + 1) * WEEK
+  external vote() { Vote((now - start) / WEEK).count += 1 }
+}
