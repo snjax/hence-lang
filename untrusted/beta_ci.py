@@ -25,8 +25,8 @@ CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part",
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"round"}
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
-PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-examples", "core-corpus",
-        "spec-properties", "spec-upgrades")
+PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-small", "core-faults",
+        "core-backend", "core-examples", "core-corpus", "spec-properties", "spec-upgrades")
 
 
 # scripts/core.py and scripts/core_property.py start only with a compiled engine. Without the library of its tactics they
@@ -46,8 +46,9 @@ SUITES = {
         (*PY, "bench/toolchain.py"),
         (*PY, "bench/core_packages.py", "--build"),
     ],
-    # Finished parts of the Core engine that do not need its driver.
+    # The Lean modules, the solvers, the EVM model and the programs that compare results.
     "core-library": [
+        ENGINE,
         ANVIL,
         (*PY, "scripts/test_core_library.py"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreMath.lean"),
@@ -59,33 +60,12 @@ SUITES = {
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreFollow.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSearch.lean"),
         (*PY, "scripts/test_core_math.py"),
-        ENGINE,
-        # The search has its own budget. This limit only ends a hang, also on a slow machine.
-        (*PY, "untrusted/core_small.py", "--seconds", "1200", "--jobs", "3"),
         (*PY, "scripts/test_core_native.py"),
-        (*PY, "tests/core/order/test_order.py"),
-        (*PY, "scripts/test_core_command.py"),
-        (*PY, "scripts/test_core_trust.py"),
-        (*PY, "scripts/test_core_computed.py"),
-        (*PY, "scripts/test_core_hidden.py"),
-        (*PY, "scripts/test_core_clock.py"),
-        (*PY, "scripts/test_core_lengths.py"),
-        (*PY, "scripts/test_core_takeover.py"),
-        (*PY, "scripts/test_core_creation.py"),
         (*PY, "scripts/test_core_solver.py"),
-        (*PY, "scripts/test_core_hints.py"),
-        (*PY, "scripts/test_core_text.py"),
-        (*PY, "scripts/test_core_strings.py"),
-        (*PY, "scripts/test_core_joins.py"),
-        (*PY, "scripts/test_core_keys.py"),
-        (*PY, "scripts/test_core_short.py"),
-        (*PY, "scripts/test_core_callees.py"),
-        (*PY, "scripts/test_core_shown.py"),
-        (*PY, "scripts/test_core_placement.py"),
-        (*PY, "tests/core/machine/test_model.py"),
-        (*PY, "scripts/test_core_balance.py"),
-        (*PY, "scripts/test_core_division.py"),
         (*PY, "scripts/test_core_names.py"),
+        (*PY, "scripts/test_core_command.py"),
+        (*PY, "tests/core/order/test_order.py"),
+        (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_mutants.py"),
         (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
         (*PY, "untrusted/core_mutants.py", "tests/core/small/Season.hence", "--joins"),
@@ -94,6 +74,35 @@ SUITES = {
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
+    ],
+    # The smallest contracts that show one step of the engine, and what a report says about them.
+    "core-small": [
+        ENGINE,
+        # The search has its own budget. This limit only ends a hang, also on a slow machine.
+        (*PY, "untrusted/core_small.py", "--seconds", "1200", "--jobs", "3"),
+        (*PY, "scripts/test_core_trust.py"),
+        (*PY, "scripts/test_core_computed.py"),
+        (*PY, "scripts/test_core_hidden.py"),
+        (*PY, "scripts/test_core_shown.py"),
+        (*PY, "scripts/test_core_placement.py"),
+    ],
+    # Packages with a wrong statement, price, key or hint, which must be rejected.
+    "core-faults": [
+        ENGINE,
+        ANVIL,
+        (*PY, "scripts/test_core_clock.py"),
+        (*PY, "scripts/test_core_lengths.py"),
+        (*PY, "scripts/test_core_takeover.py"),
+        (*PY, "scripts/test_core_creation.py"),
+        (*PY, "scripts/test_core_hints.py"),
+        (*PY, "scripts/test_core_text.py"),
+        (*PY, "scripts/test_core_strings.py"),
+        (*PY, "scripts/test_core_joins.py"),
+        (*PY, "scripts/test_core_keys.py"),
+        (*PY, "scripts/test_core_short.py"),
+        (*PY, "scripts/test_core_callees.py"),
+        (*PY, "scripts/test_core_balance.py"),
+        (*PY, "scripts/test_core_division.py"),
     ],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-examples": [ENGINE, ANVIL, (*PY, "scripts/test_core_examples.py", "--jobs", "4")],

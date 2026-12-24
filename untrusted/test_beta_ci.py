@@ -179,12 +179,11 @@ class Evidence(unittest.TestCase):
             self.assertEqual(parts, [f"{k}/{n}" for k in range(1, n + 1)] if n else [name])
 
     def test_core_library_runs_on_every_push(self):
-        self.assertLessEqual({"core-library", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
-        # One stage builds the modules that the next one imports.
-        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:11]],
-                         ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean",
-                          "tests/CoreSolver.lean", "tests/CoreSeal.lean", "tests/CoreAbi.lean",
-                          "tests/CoreShared.lean", "tests/CoreFollow.lean", "tests/CoreSearch.lean", "scripts/test_core_math.py"])
+        self.assertLessEqual({"core-library", "core-small", "core-faults", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
+        # The first stage builds the modules that the others import.
+        stages = [row[-1] for row in beta_ci.SUITES["core-library"]]
+        first = stages.index("scripts/test_core_library.py")
+        self.assertTrue(all(i > first for i, x in enumerate(stages) if x.startswith("tests/Core")))
 
     def test_every_core_test_belongs_to_a_suite(self):
         """The streams add tests for the parts that they build. One that no job runs is forgotten."""
@@ -240,8 +239,9 @@ class Evidence(unittest.TestCase):
         self.assertLessEqual(set(beta_ci.jobs(False)["checks"]), set(every["checks"]))
         for commands in beta_ci.SUITES.values():
             # A job that needs Anvil installs the pinned version first.
-            if any("--anvil" in c for c in commands):
-                self.assertEqual(commands[0], beta_ci.ANVIL)
+            for i, command in enumerate(commands):
+                if "--anvil" in command:
+                    self.assertIn(beta_ci.ANVIL, commands[:i])
         workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
         for name in ("checks", "installed"):
             self.assertEqual(workflow.count(f"suite: ${{{{ fromJSON(needs.plan.outputs.{name}) }}}}"), 1)
