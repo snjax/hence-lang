@@ -130,5 +130,13 @@
    "4.9/21 repair(address,uint256), success": 162839
   },
   "code": "e3811c85c952157a"
+ },
+ "tests/core/small/FeeOnExit.hence": {
+  "paths": {
+   "2.14/31 leave(uint256,uint256), revert": 16954,
+   "2.17/31 leave(uint256,uint256), revert": 19969,
+   "2.18/31 leave(uint256,uint256), revert": 42774
+  },
+  "code": "f593eff27378a038"
  }
 }
