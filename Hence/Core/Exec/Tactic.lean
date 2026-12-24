@@ -708,10 +708,27 @@ private def plain (fact : Expr) : MetaM Bool := do
   return (t.find? fun e => e.isAppOf ``ite || e.isAppOf ``Or || e.isAppOf ``HMod.hMod || e.isAppOf ``HDiv.hDiv ||
     e.isForall || (e.isAppOfArity ``Not 1 && !e.appArg!.isAppOf ``Eq)).isNone
 
+/-- The facts that speak of the unknowns of `t`, and those that speak of the unknowns in these, at most 64. -/
+private def connected (t : Expr) (fs : List Expr) : MetaM (List Expr) := do
+  let mut rest ← fs.toArray.mapM fun f => return (f,unknowns (← instantiateMVars (← inferType f)))
+  let mut known := unknowns t
+  let mut out := []
+  for _ in [0:2] do
+    let (near,far) := rest.partition fun (_,us) => us.any known.contains
+    out := out ++ near.toList.map (·.1)
+    rest := far
+    for (_,us) in near do for u in us do unless known.contains u do known := known.push u
+  return out.take 64
+
 /-- Linear arithmetic without cases, first on the plain facts. This only tests
-whether a branch is worth following, so it must stay quick. -/
-private def omega (g : MVarId) : MetaM Bool := do
-  let all ← g.withContext <| (← facts g).mapM fun h => do
+whether a branch is worth following, so it must stay quick. With `about` it takes the facts around this statement:
+the solver works through all that it gets, and a path has hundreds of facts. -/
+private def omega (g : MVarId) (about : Option Expr := none) : MetaM Bool := do
+  let first ← facts g
+  let first ← g.withContext <| match about with
+    | some t => connected t first
+    | none => pure first
+  let all ← g.withContext <| first.mapM fun h => do
     -- `x ≠ 0` would be two cases
     let some p := (← instantiateMVars (← inferType h)).not? | return h
     let some (ty,a,b) := p.eq? | return h
@@ -732,18 +749,19 @@ private def omega (g : MVarId) : MetaM Bool := do
     s.restore
   return false
 
-/-- Linear arithmetic over the local facts. The goal stays open on failure. -/
-partial def linear (g : MVarId) : MetaM Bool := do
+/-- Linear arithmetic over the local facts, with `near` over those around the goal. The goal stays open on failure. -/
+partial def linear (g : MVarId) (near := false) : MetaM Bool := do
   let s ← saveState
   if let some (ty,_,_) := (← instantiateMVars (← g.getType)).eq? then
     if ty.isConstOf ``Nat then
       for g in ← g.applyConst ``Nat.le_antisymm do
-        unless ← linear g do s.restore; return false
+        unless ← linear g near do s.restore; return false
       return true
+  let about ← if near then some <$> (do instantiateMVars (← g.getType)) else pure none
   match ← g.falseOrByContra with
   | none => return true
   | some g =>
-    if ← omega g then return true
+    if ← omega g about then return true
     s.restore; return false
 
 /-- Splits conjunctions of a goal. -/
@@ -761,20 +779,33 @@ private def denied? (g : MVarId) : MetaM Bool := do
   return false
 
 /-- Closes a goal if a test of several conditions at once has failed although each of them holds. This tries every such
-fact of the context, so on a long path it costs much more than `denied?`. -/
-private def refuted? (g : MVarId) : MetaM Bool := do
+fact of the context, so on a long path it costs much more than `denied?`. With a condition `about` it tries those that
+have an unknown in common with it: the others were tried without it. -/
+private def refuted? (g : MVarId) (about : Option Expr := none) : MetaM Bool := do
+  let near ← about.mapM fun t => g.withContext do
+    -- what a name stands for belongs to the condition
+    let mut found := unknowns t
+    let facts ← factsOf
+    let mut i := 0
+    while i < found.size do
+      let x := found[i]!
+      for (_,p) in facts do
+        if let some (_,a,b) := p.eq? then if a == x && a.isFVar then found := unknowns b found
+      i := i+1
+    return found
   let s ← saveState
   for d in (← g.getDecl).lctx do
     if d.isImplementationDetail then continue
     let some p := (← g.withContext <| instantiateMVars d.type).not? | continue
     unless p.isAppOfArity ``And 2 do continue
+    if let some near := near then unless (unknowns p).any near.contains do continue
     let g ← g.exfalso
     let all ← g.withContext <| mkFreshExprSyntheticOpaqueMVar p
     g.assign (.app d.toExpr all)
     let mut holds := true
     for g in ← pieces all.mvarId! do
       if holds then
-        unless ← linear g do holds := false
+        unless ← linear g (near := true) do holds := false
     if holds then return true
     s.restore
   return false
@@ -788,12 +819,12 @@ def dead? (g : MVarId) : MetaM Bool := do
 passed this test. Then a branch that contradicts them leaves nothing to ask about the other one, which they imply.
 The path has decided most conditions of the specification, and the full test of the branch that lives costs more than
 all other work on them. -/
-private def alive (gs : Array MVarId) (tested : Bool) : MetaM (Array MVarId) := do
+private def alive (gs : Array MVarId) (condition : Expr) (tested : Bool) : MetaM (Array MVarId) := do
   if tested then
     if gs.size < 2 then return gs
     for g in gs, i in [0:gs.size] do
       if ← denied? g then return gs.eraseIdx! i
-    return ← gs.filterM fun g => return !(← refuted? g)
+    return ← gs.filterM fun g => return !(← refuted? g condition)
   gs.filterM fun g => return !(← dead? g)
 
 /-- A fact that arithmetic cannot use. Terms of the machine must not become atoms:
@@ -2315,7 +2346,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     for g in ← g.applyConst (head ++ `ite) do
       let (h,g) ← g.intro1
       if let some g ← scatter g h then branches := branches.push g
-    for g in ← stage "alive" <| alive branches tested do
+    for g in ← stage "alive" <| alive branches (f.getArg! 1) tested do
       let (closed,seen) ← if ended then pure (false,seen) else stage "doomed" <| doomed? g seen
       unless closed do follow k g valid s seen (tested := true)
   else if f.isAppOfArity ``Spec.named 3 then
