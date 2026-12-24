@@ -29,7 +29,7 @@ The first command compiles the engine, and the first `build` also its tactics. T
 | `--library ADDRESS` | Moves shared mathematics to a second contract at this address |
 | `--example JSON` | A creation that succeeds, if the search finds none. See [State](core-language.md#state) |
 | `--jobs N` | Proves up to N paths of a method at the same time. The default is 6, and up to 14 on a machine with 16 or more threads and 12 GB of free memory. It changes the time and not the result |
-| `--callee SOURCE PACKAGE` | The package of a contract that the source calls as `certified` or creates |
+| `--callee SOURCE PACKAGE` | The package of a contract that the source calls as `certified`. For a contract that the source creates it is optional, because `build` makes that package itself |
 | `--clock N` | Assumes block times below 2^N seconds, and the certificate says so |
 | `--block-gas-limit N` | The gas limit of one transaction, 16,777,216 by default. Every method has to fit |
 
