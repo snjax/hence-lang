@@ -908,6 +908,30 @@ example (s : Nat) (_ : 5184000 < s + 86400) : 5097600 < s := by core_arith
 #guard_msgs (error, substring := true) in
 example (t : Nat) (_ : t < 2^256) : t + 5184000 < 2^256 := by core_arith
 
+/-! A new condition joins groups of unknowns. The groups are those that a problem finds again from all its conditions. -/
+open Lean in
+#eval show MetaM Unit from do
+  let mut seed : Nat := 1
+  let mut joined : Nat := 0
+  for n in [1:12] do
+    for _ in [0:20] do
+      -- places and unknowns have different numbers, and unknown `n` has no place
+      let mut p : Refute.Problem := {
+        atoms := Array.replicate (n+1) (mkConst ``True), sources := Array.replicate (n+1) .free
+        order := (Array.range n).reverse, tests := Array.replicate n #[], slopes := #[], limits := #[]
+        goal := {run := fun _ => true}, pools := #[], sampled := false, loose := false}
+      p := {p with slopes := Array.replicate n #[]}.regroup
+      for _ in [0:6] do
+        let mut uses := #[]
+        for _ in [0:3] do
+          seed := (seed*48271) % 2147483647
+          uses := uses.push (seed % (n+1))
+        let old := p.groups.size
+        p := p.add {uses, run := fun _ => true}
+        if p.groups.size < old then joined := joined+1
+        unless p.groups == p.regroup.groups do throwError "{p.groups} instead of {p.regroup.groups}"
+  if joined < 100 then throwError "only {joined} conditions joined groups"
+
 /-! ### Problems that `omega` does not finish -/
 
 open Lean Meta in
