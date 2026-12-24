@@ -775,6 +775,10 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
+-- The high word of a number that fits into one word.
+example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
+    (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
+
 -- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
 example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)
@@ -791,6 +795,36 @@ example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r
         (27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*(if ¬2 = i then r2*10^12 else n)))) y)
     (_ : ¬n = 0) : False := by core_arith
 
+-- A fact that has a shorter form by now does not stay in its first one.
+example (lo up x g : Nat) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x) (h : (up*g + lo) % 1000 ≤ 7) :
+    x % 1000 ≤ 7 := by
+  condensed
+  fail_if_success (have : (up*g + lo) % 1000 ≤ 7 := by assumption)
+  assumption
+
+-- The remainder of a product whose factors stand in another order.
+example (a b k : Nat) (_ : b ≤ 2^100) (_ : a ≤ 2^100) (_ : k ≤ 5) (h : flag (a*b < b*a % 10000000000) = k) : k = 0 := by
+  condensed; assumption
+
+-- The fee of a pool. The code computes the difference in two words and divides by the inverse of 5^10, and the
+-- specification states the same fee with other factors first.
+set_option maxHeartbeats 60000 in
+example (f r q d w i up lo : Nat) (_ : f ≤ 5000000000) (_ : r ≤ 10^18) (_ : q ≤ d) (_ : w ≤ 2^200)
+    (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 =
+      if (1000000000000*r + 1000000000000*(r*q))/(1+d) < if i = 1 then w+1 else r*1000000000000 then
+        (if i = 1 then w+1 else r*1000000000000) - (1000000000000*r + 1000000000000*(r*q))/(1+d)
+      else (1000000000000*r + 1000000000000*(r*q))/(1+d) - if i = 1 then w+1 else r*1000000000000)
+    (_ : r*1000000000000 < 81863965147246757098411786939990848674991852293977863475845059238470645849929 *
+      (113078212145816597093331040047546785012958969400039613319782796882727665664 *
+          (up*(3*f/8) + lo*(3*f/8)/modulus - flag (lo*(3*f/8) % modulus <
+            (3129639936*((up*(3*f/8) + lo*(3*f/8)/modulus) % modulus) + lo*(3*f/8) % modulus) % 10000000000)) +
+        (lo*(3*f/8) % modulus + modulus -
+          (3129639936*((up*(3*f/8) + lo*(3*f/8)/modulus) % modulus) + lo*(3*f/8) % modulus) % 10000000000) % modulus / 1024) %
+      modulus)
+    (_ : (if (1000000000000*r + 1000000000000*(r*q))/(1+d) < if i = 1 then w+1 else r*1000000000000 then
+        (if i = 1 then w+1 else r*1000000000000) - (1000000000000*r + 1000000000000*(r*q))/(1+d)
+      else (1000000000000*r + 1000000000000*(r*q))/(1+d) - if i = 1 then w+1 else r*1000000000000) *
+        (f*3/8) / 10000000000 ≤ r*1000000000000) : False := by core_arith
 -- The same with a bound that says so: the least number is above a positive one.
 example (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
@@ -807,6 +841,31 @@ example (m k : List Nat) (n w : Nat) (_ : 0 < w) (_ : w ≤ n) : m = k := by cor
 example (r0 r1 r2 A n w : Nat) (_ : 0 < w) (_ : w ≤ n)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
     False := by core_arith
+
+/-! Which facts are tests of a guess. -/
+
+open Lean Meta Elab Tactic in
+/-- The facts of the context that the normal form leaves out as tests of guesses are exactly the named ones. -/
+elab "leaves_out" names:(ppSpace colGt ident)* : tactic => withMainContext do
+  let mut facts := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do if ← isProp d.type then facts := facts.push d
+  let order := (← getLCtx).foldl (fun (m : VarMap Nat) d => m.insert d.fvarId d.index) {}
+  let out := (rejected (facts.map (·.type)) (← getMainTarget) (order.getD · 0)).map fun i => facts[i]!.userName
+  unless out.qsort Name.lt == (names.map (·.getId)).qsort Name.lt do throwError "left out: {out}"
+
+-- Behind a solver the code computes two distances of two words, tests a guess and starts another solver. The
+-- equation of the second distance has nothing in common with the first test, but it is no test of a guess: it is all
+-- that is known about its two words.
+example (x y d a1 a2 a3 a4 a5 lo1 hi1 b1 b2 b3 b4 b5 lo2 hi2 c1 c2 c3 c4 c5 z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : lo1 + hi1*modulus = if a5 < x then x - a5 else a5 - x) (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (_ : lo2 + hi2*modulus = if b5 < y then y - b5 else b5 - y)
+    (_ : c1 = d*d % modulus) (_ : c2 = c1*x % modulus) (_ : c3 = c2+1) (_ : c4 = c3*y % modulus) (_ : c5 = c4/3)
+    (guess : ¬c5*c5 ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) z) : True := by leaves_out guess; trivial
 
 /-! A finished part of a proof becomes a theorem of its own. -/
 
@@ -1949,6 +2008,23 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 #guard_msgs (error, substring := true) in
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
+
+-- After a check for an underflow, a difference that is not zero says that the greater number is not zero.
+example (_ : ¬x = a) (_ : a ≤ x) (_ : ¬y = b) (_ : b ≤ y) (_ : ¬z = c) (_ : c ≤ z) (_ : 1 ≤ w) : 40 < 27*(x*(y*(z*(w*3-1)))) := by
+  core_arith
+example (_ : a ≤ x) (_ : ¬0 = (x + modulus - a)%modulus) (_ : b ≤ y) (_ : ¬0 = (y + modulus - b)%modulus) (_ : c ≤ z)
+    (_ : ¬0 = (z + modulus - c)%modulus) (_ : x ≤ 1000) (_ : y ≤ 1000) (_ : z ≤ 1000) (_ : 1 ≤ w) (_ : w ≤ 1000) :
+    40 < 27*(x*(y*(z*(w*3-1)))) := by core_arith
+-- Without the check it says nothing.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (_ : ¬x = a) (_ : ¬y = b) (_ : 1 ≤ w) : 40 < 27*(x*(y*(w*3-1))) := by core_arith
+
+-- The remainder of a number with two words, computed from the words: the kernel must not look into the number, where a
+-- comparison with a product of `2^256` would take it minutes.
+example (a w x y z : Nat) :
+    (3129639936*((a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))/modulus) + (a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))%modulus)%10000000000 =
+      (a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))%10000000000 := by core_arith
 
 /-! ### A number and a literal are subtracted from a product
 

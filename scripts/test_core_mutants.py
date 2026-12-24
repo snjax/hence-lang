@@ -101,6 +101,18 @@ class Mutants(unittest.TestCase):
                 self.assertRaises(RuntimeError):
             self.run_with(every("sstore", "tstore"), "--only", method)
 
+    def test_some_paths_of_a_method(self):
+        method, stores = "allocate(uint256,uint256)", every("sstore", "tstore")
+        code, _, last = self.run_with(stores, "--only", method, "--paths", "success")
+        self.assertEqual((code, last.get("rejected")), (0, last["mutants"]))
+        self.assertGreaterEqual(last["mutants"], 1)
+        # A call that reverts comes to no store, so this change is on no path that is checked. That is no success.
+        code, _, last = self.run_with(stores, "--only", method, "--paths", "revert")
+        self.assertEqual((code, last["mutants"]), (0, 0))
+        code, _, last = self.run_with(lambda image, _, rng: stores(image, {pc for pc, *_ in disassemble(image)}, rng), "--only", method, "--paths", "revert")
+        self.assertEqual((code, last.get("not checked")), (0, last["mutants"]))
+        self.assertGreaterEqual(last["mutants"], 1)
+
     def test_a_limit_of_the_block_time(self):
         # The sum is too large only at the end of all block times, so another comparison is wrong only there.
         later, real, times = ROOT / "tests/core/small/Later.hence", core_mutants.execute, []

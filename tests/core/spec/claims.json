@@ -311,6 +311,12 @@
  "tests/core/Wide.hence": [
   "7 proved"
  ],
+ "tests/core/callees/Bell.hence": [
+  "6 proved"
+ ],
+ "tests/core/callees/BellFee.hence": [
+  "7 open"
+ ],
  "tests/core/callees/Desk.hence": [
   "13 proved",
   "14 refuted"
@@ -596,6 +602,11 @@
  "tests/core/small/Trio.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/core/small/Uneven.hence": [
+  "10 refuted",
+  "11 proved",
+  "11 proved"
  ],
  "tests/core/small/Vat.hence": [
   "6 proved",
