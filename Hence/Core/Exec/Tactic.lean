@@ -1546,17 +1546,29 @@ private def unanswered (g : MVarId) : MetaM MVarId := do
   return g
 
 /-- The numbers that the loops of a path have found. A flow asks for them in the
-order in which the code computes them. -/
-private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array Expr) := g.withContext do
+order in which the code computes them. A number that the condition itself is computed from, such as the one
+before it, comes last, and with `fresh` not at all. -/
+private def solutions (g : MVarId) (f : Expr) (greatest fresh : Bool) : MetaM (Array Expr) := g.withContext do
   let mut out := #[]
+  let mut values : FVarIdMap Expr := {}
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
+    if let some (_,.fvar v,t) := (← instantiateMVars d.type).eq? then unless values.contains v do values := values.insert v t
     match (← instantiateMVars d.type).getAppFnArgs with
     | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
     | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
     | _ => pure ()
-  let (old,new) := out.partition (·.occurs f)
-  return new ++ old
+  let variables (e : Expr) := (collectFVars {} e).fvarIds
+  let mut behind : FVarIdSet := {}
+  let mut todo := variables f
+  while !todo.isEmpty do
+    let v := todo.back!
+    todo := todo.pop
+    if behind.contains v then continue
+    behind := behind.insert v
+    if let some t := values.get? v then todo := todo ++ variables t
+  let (old,new) := out.partition fun x => (variables x).any behind.contains
+  return if fresh then new else new ++ old
 
 /-- The number that a choice without unknowns asks for, if its condition holds up to it or from it on. The search is
 only a guess, and arithmetic has to prove the number. -/
@@ -1584,7 +1596,7 @@ private def choose (g : MVarId) (f : Expr) (plain := false) (once := false) : Ta
   unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
   let mut first := none
   let found ← if plain then pure (#[mkNatLit 0,mkNatLit 1] ++ Exec.sides P)
-    else pure ((← solutions g f greatest) ++ (← computed P greatest).toArray)
+    else pure ((← solutions g f greatest once) ++ (← computed P greatest).toArray)
   for x in found do
     let saved ← saveState
     try
