@@ -17,6 +17,9 @@ makes those of a report. Only the second versions are built and verified, and wi
 
 For every contract the comparison also has to notice wrong code, see untrusted/core_altered.py. The altered images run with
 more gas than promised, so it has to see what they do.
+
+At last come the worlds of untrusted/core_worlds.py, where real packages call each other and refuse. With --long there are
+more of them, and more changes of each contract. Then the run takes much longer than a CI job should.
 """
 import argparse
 from dataclasses import dataclass, field, replace
@@ -47,9 +50,11 @@ from core_mutants import encoded
 LEFT_OUT = {f"{x}.hence" for x in (
     "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
     "examples/core/migrated/auto/WideBid", "examples/core/migrated/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
-    "tests/core/unseen/MultiSig", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther", "tests/core/unseen/adapted/Raffle")}
+    "tests/core/unseen/MultiSig", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther")}
 # Methods without an example in sources that cannot say so in their first line.
-UNCALLED = {"tests/core/unseen/Loan.hence": {"liquidate(address,uint256)"}}
+UNCALLED = {"tests/core/unseen/Loan.hence": {"liquidate(address,uint256)"},
+            "tests/core/unseen/second/JudgedEscrow.hence": {"rule(uint256,uint256)"},
+            "tests/core/unseen/second/Timelock.hence": {"execute(uint256)", "setDelay(uint256)"}}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.
 # Without an earlier version, these contracts also have to fail with half of the promised gas.
 CHANGES = {
@@ -69,8 +74,8 @@ PLACE = 0xc0de00000000000000000001
 MOST = 2**24
 # More gas for altered code, so that its price does not hide what else is wrong with it.
 SPARE = 10**7
-# How many random instructions change in each contract.
-ALTERED = 6
+# How many random instructions change in each contract, and how many with --long.
+ALTERED, MANY = 6, 60
 WORD = 2**256
 
 
@@ -116,21 +121,55 @@ class Chain:
     def __init__(self, node):
         self.node = node
         self.words = {}     # the storage of every contract by address and slot
+        self.hidden, self.seen = set(), set()       # libraries, and the contracts whose code is known
 
-    def send(self, sender, to, data, value, time, gas):
+    def send(self, *call):
         """The receipt of a transaction, or None if it fails."""
+        receipt = self.receipt(*call)
+        return receipt if int(receipt["status"], 16) else None
+
+    def receipt(self, sender, to, data, value, time, gas):
         self.node.many([("anvil_impersonateAccount", chain.address(sender)), ("anvil_setBalance", chain.address(sender), hex(RICH))])
         self.node.rpc("evm_setNextBlockTimestamp", hex(time))
         tx = {"from": chain.address(sender), "data": "0x" + data.hex(), "value": hex(value), "gas": hex(gas), "gasPrice": "0x0"}
-        receipt = self.node.receipt(self.node.rpc("eth_sendTransaction", tx | ({} if to is None else {"to": chain.address(to)})))
-        return receipt if int(receipt["status"], 16) else None
+        return self.node.receipt(self.node.rpc("eth_sendTransaction", tx | ({} if to is None else {"to": chain.address(to)})))
+
+    def exact(self, sender, to, data, value, time, bound):
+        """The receipt of a call that gets BOUND, which includes the price of the transaction, and what the called contracts used.
+        And what is wrong if it cannot succeed with that."""
+        before = self.node.rpc("evm_snapshot")
+        receipt = self.receipt(sender, to, data, value, time, MOST)
+        if not int(receipt["status"], 16):
+            return receipt, "fails"
+        most, least = bound + self.foreign(receipt), floor(self.node, data)
+        if most < least:
+            # The chain takes no transaction with so little gas. What the code used stands only in its single steps.
+            self.node.floored += 1
+            used = 21000 + calldata(data) + self.spent(receipt)
+            return receipt, used > most and f"uses {used}, but {most} was promised"
+        self.node.revert(before)
+        receipt = self.receipt(sender, to, data, value, time, most)
+        return receipt, not int(receipt["status"], 16) and f"fails with the promised gas {most}"
+
+    def spent(self, receipt):
+        """What the code of a transaction used."""
+        steps = self.node.rpc("debug_traceTransaction", receipt["transactionHash"], {"disableStorage": True, "disableStack": True})["structLogs"]
+        steps = [x for x in steps if x["depth"] == 1]
+        return steps[0]["gas"] - steps[-1]["gas"] + steps[-1]["gasCost"] if steps else 0
 
     def trace(self, receipt, tracer, **config):
         return self.node.rpc("debug_traceTransaction", receipt["transactionHash"], {"tracer": tracer, "tracerConfig": config})
 
     def foreign(self, receipt):
         """The gas of the contracts that ours called or created, what they called included."""
-        return sum(int(x["gasUsed"], 16) for x in self.trace(receipt, "callTracer").get("calls", ()))
+        return sum(int(x["gasUsed"], 16) for x in self.trace(receipt, "callTracer").get("calls", ()) if int(x["to"], 16) not in self.hidden)
+
+    def answer(self, receipt):
+        return bytes.fromhex(self.trace(receipt, "callTracer").get("output", "0x")[2:])
+
+    def refused(self, receipt):
+        """Whether a contract failed that ours had called."""
+        return any("error" in x for x in self.trace(receipt, "callTracer").get("calls", ()))
 
     def frames(self, receipt):
         """All calls and creations of a transaction in their order, as in Expected.frames."""
@@ -140,7 +179,8 @@ class Chain:
             todo += reversed(x.get("calls", ()))
             made = x["type"].startswith("CREATE")
             data = [b"" if made else bytes.fromhex(x.get(k, "0x")[2:]) for k in ("input", "output")]
-            if x["type"] != "DELEGATECALL":     # the code of an upgraded contract runs at another address
+            # The code of an upgraded contract runs at another address. Only the outer one is a call.
+            if x["type"] != "DELEGATECALL" and not (made is False and int(x["to"], 16) in self.hidden):
                 out.append(("create" if made else "view" if x["type"] == "STATICCALL" else "call", *(int(x[k], 16) for k in ("from", "to")), int(x.get("value", "0x0"), 16), *data))
         return out
 
@@ -278,18 +318,9 @@ def replay(node, report, first, second=None, parts=()):
                     partners = {a: Partner(mine(answer), back and (name_of(back["method"]), asked[1], more),
                                            [(int.from_bytes(k, "big"), n) for k, n in replies]) for a in others}
                 bound = 21000 + calldata(data) + (upgrade["gas"] if moves else version.methods[name]["gas"])
-                before = node.rpc("evm_snapshot")
-                receipt = client.send(call["sender"], me, data, call["value"], call["time"], MOST)
-                if receipt is None:
-                    wrong.append(f"{goal}: {name} fails")
-                    break
-                most = bound + client.foreign(receipt)
-                if int(receipt["gasUsed"], 16) > max(most, floor(node, data)):
-                    wrong.append(f"{goal}: {name} uses {int(receipt['gasUsed'], 16)}, but {most} was promised")
-                node.revert(before)
-                receipt = client.send(call["sender"], me, data, call["value"], call["time"], max(most, floor(node, data)))
-                if receipt is None:
-                    wrong.append(f"{goal}: {name} fails with the promised gas {most}")
+                receipt, fault = client.exact(call["sender"], me, data, call["value"], call["time"], bound)
+                if fault:
+                    wrong.append(f"{goal}: {name} {fault}")
                     break
                 said.time = call["time"]
                 if moves:
@@ -302,13 +333,6 @@ def replay(node, report, first, second=None, parts=()):
     return ran, wrong, taken
 
 
-CONTRACT = """#eval show IO Unit from do
-  let need := Exec.startGas package.runtime creation 1000000
-  let some x ← package.sample creation need | return
-  IO.println s!"NEED {need} {x.json.compress}"
-"""
-
-
 def searched(source, others):
     """The report of a contract that is only compiled, as far as the replay needs it, and its versions. The search is the
     one of the certificate, and so is the bound of the creation. The other bounds are the ones that the certificate proves."""
@@ -316,25 +340,30 @@ def searched(source, others):
     found = core_tries.search(parts)
     if found is None:
         raise SystemExit(f"{source.stem}: no successful creation")
-    need, example = re.search(r"^NEED (\d+) (.*)$", core_tries.run(parts, CONTRACT), re.M).groups()
-    report = {"upgrade": None, "example": json.loads(example), "constructor": {"gas": int(need)},
-              "methods": [{"signature": name, "example": call} for name, call in found[0].items()]}
+    rows, _, _, need, example = found
+    report = {"upgrade": None, "example": example, "constructor": {"gas": need},
+              "methods": [{"signature": name, "example": call} for name, call in rows.items()]}
     return report, [version(path, part.creation, part.runtime, part.hints) for path, part in zip((source, *others), parts)]
 
 
 def version(path, creation, runtime, hints):
-    abi, spec = json.loads(core.interface(path)), specified(path)
-    placed = {f["name"] for where in ("families", "transient") for d in hints[where] for f in d["fields"]}
+    abi = core.abi(json.loads(core_tries.exported(path))["host"])
+    return Version(creation, runtime, declared(hints, abi), placed(specified(path), hints), abi)
+
+
+def placed(spec, hints):
+    """A specification with the places of its fields, which only the hints know."""
+    there = {f["name"] for where in ("families", "transient") for d in hints[where] for f in d["fields"]}
     # A field without a slot shows only in what the methods return. An invariant has to say what it is.
-    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"} - placed
+    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"} - there
     if unknown := gone - {name for name, *_ in computed.candidates(spec, {})}:
-        raise SystemExit(f"{path.stem} has no slot for {', '.join(sorted(unknown))}, and no invariant determines it")
-    return Version(creation, runtime, declared(hints, abi), spec | {"families": hints["families"], "gone": gone}, abi)
+        raise SystemExit(f"{spec['name']} has no slot for {', '.join(sorted(unknown))}, and no invariant determines it")
+    return spec | {"families": hints["families"], "gone": gone}
 
 
 def specified(path):
     """The specification of a version, with who may replace it and what its own upgrade does."""
-    said = json.loads(core.specification(path, "--version"))
+    said = json.loads(core_tries.exported(path))
     return said["spec"] | {"upgradeable": said["upgradeable"], "upgrade": said["upgrade"]}
 
 
@@ -397,22 +426,32 @@ def changed(source, part):
 
 @dataclass
 class Result:
-    """What one contract showed. TAKEN counts the values of the state that only the chain could tell, MISSED are methods
-    without an example, ALTERED counts the images with a mistake that were noticed, and UNSEEN the mistakes that no example shows."""
+    """What one contract or world showed. TAKEN counts the values of the state that only the chain could tell, MISSED are methods
+    without an example, ALTERED counts the images with a mistake that were noticed, and UNSEEN the mistakes that no example
+    shows. REFUSED are calls that had to fail, INSIDE those of them where a called contract did, and FLOORED those where the
+    chain charged the calldata instead of the code."""
     calls: int = 0
     wrong: list = field(default_factory=list)
     taken: int = 0
     missed: list = field(default_factory=list)
     altered: int = 0
     unseen: int = 0
+    refused: int = 0
+    inside: int = 0
+    floored: int = 0
     seconds: float = 0
 
 
-def one(source, prove):
-    """What `play` returns. A failure becomes a text, since not every exception can leave its process."""
-    start = time.monotonic()
+def one(item, prove, count, store):
+    """The result of a source or of a world, which is only a name. A failure becomes a text, since not every exception can leave
+    its process."""
+    start, core_tries.STORE = time.monotonic(), store
     try:
-        result = play(source, prove)
+        if isinstance(item, Path):
+            result = play(item, prove, count)
+        else:
+            import core_worlds      # which uses this file
+            result = core_worlds.world(item)
     except (Exception, SystemExit) as e:
         result = Result(wrong=[f"{type(e).__name__}: {e}"])
     result.seconds = time.monotonic() - start
@@ -458,7 +497,7 @@ def spread(jobs, items, work, *rest):
         raise SystemExit(f"A worker died at {', '.join(dead)}. Not begun: {', '.join(map(str, todo)) or 'nothing'}")
 
 
-def play(source, prove):
+def play(source, prove, count):
     """Play one contract, and then the controls: altered images of it, and changes of its specification."""
     mark = re.match(core_small.MARKS, source.read_text())
     options = mark[3].split() if mark and mark[3] else ()
@@ -468,7 +507,7 @@ def play(source, prove):
     first, second = (next(p for p in parts if p.spec["name"] == report["upgrade"]["from"]), parts[0]) if report["upgrade"] else (parts[0], None)
     with chain.anvil() as node:
         ran, wrong, taken = replay(node, report, first, second, parts)
-        altered, blind, unseen = (0, [], 0) if wrong else noticed(node, report, first, second, parts)
+        altered, blind, unseen = (0, [], 0) if wrong else noticed(node, report, first, second, parts, count)
         wrong += blind
         for kind, text, part in changed(source, second or first):
             _, found, _ = replay(node, report, *((first, part) if second else (part,)), parts=parts)
@@ -488,12 +527,12 @@ def play(source, prove):
     known = set(mark[4].split(", ")) if mark and mark[4] else UNCALLED.get(str(source.relative_to(ROOT)), set())
     if set(missed) != known:
         wrong.append(f"no example of {', '.join(missed) or 'none'}, expected of {', '.join(sorted(known)) or 'none'}")
-    return Result(ran, wrong, taken, missed, altered, unseen)
+    return Result(ran, wrong, taken, missed, altered, unseen, floored=node.floored)
 
 
-def noticed(node, report, first, second, parts):
+def noticed(node, report, first, second, parts, count=ALTERED):
     """How many altered images the comparison notices, those that it does not, and how many changes no example shows."""
-    changes, unseen = core_altered.Altered(report, first, second).changes(ALTERED)
+    changes, unseen = core_altered.Altered(report, first, second).changes(count)
     easy = lambda part: {name: m if name == "constructor" else m | {"gas": m["gas"] + SPARE} for name, m in part.methods.items()}
     report = report | {"constructor": {"gas": report["constructor"]["gas"] + SPARE}}
     if second:
@@ -511,24 +550,32 @@ def noticed(node, report, first, second, parts):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("sources", type=Path, nargs="*")
+    ap.add_argument("sources", nargs="*", metavar="SOURCE", help="a file, or the name of a world in untrusted/core_worlds.py")
+    ap.add_argument("--long", action="store_true", help=f"{MANY} random changes of each contract instead of {ALTERED}, and more worlds")
     ap.add_argument("--prove", action="store_true", help="take the examples of the certificate, which takes much longer")
     ap.add_argument("--jobs", type=int, default=3)
     args = ap.parse_args()
     if args.jobs > 1:
         threads = int(os.environ.get("LEAN_NUM_THREADS") or os.cpu_count())
         os.environ["LEAN_NUM_THREADS"] = str(max(2, threads // args.jobs))
-    done = []
-    for path, r in spread(args.jobs, [p.resolve() for p in args.sources] or sources(), one, args.prove):
-        done.append(r)
-        note = f", no example of {', '.join(r.missed)}" if r.missed else ""
-        print(f"{path.stem}: {r.calls} calls, {r.altered} altered images noticed, {r.seconds:.0f} s{note}", *(w[:1500] for w in r.wrong),
-              sep="\n  ", flush=True)
+    import core_worlds
+    worlds, done = [*core_worlds.WORLDS, *(core_worlds.LONG if args.long else ())], []
+    named = [x if x in core_worlds.WORLDS | core_worlds.LONG else Path(x).resolve() for x in args.sources]
+    # The worlds come last, when their contracts have been compiled.
+    with TemporaryDirectory(prefix="examples-") as store:
+        for item, r in spread(args.jobs, named or [*sources(), *worlds], one, args.prove, MANY if args.long else ALTERED, store):
+            done.append(r)
+            refused = f"{r.refused} refused calls, {r.inside} of them inside, " if r.refused else ""
+            note = f", no example of {', '.join(r.missed)}" if r.missed else ""
+            print(f"{item.stem if isinstance(item, Path) else item}: {r.calls} calls, {refused}{r.altered} altered images noticed, {r.seconds:.0f} s{note}",
+                  *(w[:1500] for w in r.wrong), sep="\n  ", flush=True)
     count = lambda name: sum(getattr(r, name) for r in done)
     bad = sum(len(r.wrong) for r in done)
-    print(f"{len(done)} contracts, {count('calls')} calls with the promised gas, {bad} wrong; {count('altered')} altered images noticed, "
-          f"and {count('unseen')} changes that alter no example"
-          + (f"; {n} values of the state are those of the chain, judged by the rules" if (n := count("taken")) else ""))
+    print(f"{len(done)} contracts and worlds, {count('calls')} calls with the promised gas, {count('refused')} refused, {bad} wrong; "
+          f"{count('altered')} altered images noticed, and {count('unseen')} changes that alter no example"
+          + (f"; {n} values of the state are those of the chain, judged by the rules" if (n := count("taken")) else "")
+          + (f"; this Anvil charges the calldata price of Prague, for {n} calls more than was promised, so there the single steps were counted"
+             if (n := count("floored")) else ""))
     return bool(bad)
 
 

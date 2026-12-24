@@ -503,6 +503,9 @@ class Stock:
         if value(c) == 0:
             p.dead = True
         p.guard(p.truth(c), reason)
+        if any(u.op == "ite" for u in subterms(c).values()):
+            # Only one arm of the choice may have to test it, and it holds for both where they meet.
+            needs_note(p, p, [("need", c)])
         p.assume(c)
 
     def fit(self, p, t, top):

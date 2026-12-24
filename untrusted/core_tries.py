@@ -10,11 +10,14 @@ prints the calls in the form of the report. The exit code is 1 if a method has n
 examples begin with the upgrade.
 """
 import argparse
+from functools import lru_cache
+from hashlib import sha256
 import json
 from pathlib import Path
+import pickle
 import re
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,9 +34,31 @@ SEARCH = """#eval show IO Unit from do
     match r with
     | none => IO.println s!"MISSED {n}"
     | some r => IO.println s!"FOUND {n} {r.json.compress}"
-  IO.println s!"CREATION {x.json.compress}"
+  IO.println s!"CREATION {need} {x.json.compress}"
   IO.println s!"SEARCH {states.length} {runs}"
 """
+
+
+# A folder that several processes share. Then no contract is compiled twice.
+STORE = None
+
+
+@lru_cache(None)
+def exported(path):
+    """What Lean says about a source. Every call reads it again, because the compiler changes its input."""
+    return core.specification(path, "--version")
+
+
+def compiled(source, children, make):
+    """What MAKE returns for this source, which creates CHILDREN, or what another process has stored about it."""
+    if STORE is None:
+        return make()
+    path = Path(STORE) / sha256(repr((source, sorted((name, c.creation) for name, c in children.items()))).encode()).hexdigest()
+    if not path.exists():
+        with NamedTemporaryFile(dir=STORE, delete=False) as out:
+            pickle.dump(make(), out)
+        Path(out.name).replace(path)
+    return pickle.loads(path.read_bytes())
 
 
 def family(source, callees):
@@ -41,20 +66,23 @@ def family(source, callees):
     todo, library, parts = [source, *callees], {}, {}
     while todo:
         path = todo.pop()
-        version = json.loads(core.specification(path, "--version"))
+        version = json.loads(exported(path))
         if version["upgrade"]:
             raise SystemExit(f"{path.name}: the examples of a version that replaces another one begin with the upgrade")
         spec = version["host"]
         program, places = upgrade.lower(version, None)
-        missing = [name for name in codegen.children(program) if name not in library]
+        children = codegen.children(program)
+        missing = [name for name in children if name not in library]
         if missing:
             if not todo or todo[0] == path:
                 raise SystemExit(f"{spec['name']} creates {', '.join(missing)}, name its source with --callee")
             todo.insert(0, path)
             continue
-        out = codegen.compile(program, codegen.Options(packing=False), places=places, library=library)
-        library[spec["name"]] = SimpleNamespace(creation=out.creation)
-        parts[path] = core.Part(spec["name"], core.joined(path), out.creation, out.runtime, out.hints, core.created(spec), core.relied(spec), program.version)
+        def make():
+            out = codegen.compile(program, codegen.Options(packing=False), places=places, library=library)
+            return core.Part(spec["name"], text, out.creation, out.runtime, out.hints, core.created(spec), core.relied(spec), program.version)
+        text = core.joined(path)
+        parts[path] = library[spec["name"]] = compiled(text, {name: library[name] for name in children}, make)
     for part in parts.values():
         for name in part.peers:
             if name not in library:
@@ -77,14 +105,15 @@ def run(parts, commands):
 
 
 def search(parts):
-    """The examples by method, None where there is none, the number of states and that of calls, and the creation of those
-    examples that name none. None without a creation."""
+    """The examples by method, None where there is none, the number of states and that of calls, the gas bound of the creation,
+    and the creation of those examples that name none. None without a creation."""
     out = run(parts, SEARCH)
     end = re.search(r"^SEARCH (.*)$", out, re.M)
     if end[1] == "none":
         return None
     rows = {name: json.loads(call) if call else None for _, name, call in re.findall(r"^(FOUND|MISSED) (\S+) ?(.*)$", out, re.M)}
-    return rows, *map(int, end[1].split()), json.loads(re.search(r"^CREATION (.*)$", out, re.M)[1])
+    need, first = re.search(r"^CREATION (\d+) (.*)$", out, re.M).groups()
+    return rows, *map(int, end[1].split()), int(need), json.loads(first)
 
 
 def main():
@@ -98,7 +127,7 @@ def main():
     if found is None:
         print("no successful creation found")
         return 1
-    rows, states, runs, _ = found
+    rows, states, runs, *_ = found
     for name, call in rows.items():
         if args.calls and call:
             print(f"{name}: {json.dumps(call)}")

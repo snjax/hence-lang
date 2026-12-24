@@ -12,6 +12,11 @@ tests/core/small/Drawings.hence takes a part of a sum that can be longer than a 
 tests/core/small/Accrued.hence rounds up what a share has earned since a moment. The least number is found without a loop.
 
 tests/core/small/Covered.hence multiplies two numbers that both can be longer than a word, and compares three words.
+
+tests/core/small/ShareOrNone.hence limits a number that depends on a condition, and only one arm tests the limit.
+In tests/core/small/ClockedShare.hence the time stands in what holds after a branch.
+
+tests/core/small/TakeOut.hence asks for the most that can go out and the least that has to, so the unknown is subtracted.
 """
 from pathlib import Path
 import shutil
@@ -23,7 +28,8 @@ sys.path.insert(0, str(ROOT / "untrusted"))
 from core_suite import DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
 
 SMALL = ROOT / "tests/core/small"
-SOURCES = TRIO, ACCRUAL, DRAWINGS, ACCRUED, COVERED = [SMALL / f"{name}.hence" for name in ("Trio", "Accrual", "Drawings", "Accrued", "Covered")]
+SOURCES = TRIO, ACCRUAL, DRAWINGS, ACCRUED, COVERED, ONE_ARM, CLOCKED, TAKE_OUT = [SMALL / f"{name}.hence" for name in (
+    "Trio", "Accrual", "Drawings", "Accrued", "Covered", "ShareOrNone", "ClockedShare", "TakeOut")]
 CONTROLS = {
     # PUSH2 0x140, MLOAD, PUSH1 160, SHR: PUSH1 255 leaves only the highest bit of the third account in the test.
     "an account that is no address": (TRIO, "creation", "61014051" "60a01c", "61014051" "60ff1c", "constructor", {"layout", "unsupported", "condition"}),
@@ -35,6 +41,12 @@ CONTROLS = {
     "a number that is not the least one": (ACCRUED, "runtime", "60018101", "60028101", "debtOf(uint256)", {"condition"}),
     # DUP5, DUP2, LT, SWAP1, DUP4, ADD takes the carry of the middle words into the third one. EQ loses it.
     "the carry into the third word that is lost": (COVERED, "runtime", "848110908301", "848114908301", "check(uint256,uint256,uint256,uint256)", {"condition"}),
+    # PUSH1 1, PUSH1 192, SHL, LT: the limit in the arm that has to test it. With PUSH1 193 it is twice as high.
+    "a limit that is too high in one arm": (ONE_ARM, "runtime", "600160c01b10909117", "600160c11b10909117", "join(uint256,uint256,uint256)", {"condition"}),
+    # DUP1, TIMESTAMP, LT: the earlier one of the time and the end. GT takes the later one.
+    "the later one of two times": (CLOCKED, "runtime", "8042106043", "8042116043", "update()", {"condition"}),
+    # DIV, PUSH1 1, ADD rounds up what has to be sold. With PUSH1 2 it is enough, but not the least.
+    "one more than has to be sold": (TAKE_OUT, "runtime", "0460010160", "0460020160", "least(uint256,uint256,uint256)", {"condition"}),
 }
 
 
