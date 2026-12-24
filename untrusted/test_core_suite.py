@@ -209,7 +209,7 @@ if FAULT == "moved" and args.action == "verify":
     rows[1]["gas"] += 1
 if FAULT == "cheap":
     rows[1]["gas"] = 100
-premises = [dict(zip(("assumption", "method", "condition"), x.split(": ")), line=1 + source.splitlines().index("assumption " + x)) for x in values(source, "assumption")]
+premises = [dict(zip(("assumption", "method", "condition"), x.split(": ")), contract=source.split("contract ")[-1].split()[0], line=1 + source.splitlines().index("assumption " + x)) for x in values(source, "assumption")]
 if FAULT == "unplaced-premise":
     premises = [{{k: v for k, v in x.items() if k != "line"}} for x in premises]
 if FAULT == "premise":
@@ -638,29 +638,35 @@ class Gate(unittest.TestCase):
             self.assertEqual([x.split()[0] for x in said.getvalue().splitlines()], ["B", "A", "C"])
 
     def test_lines_of_premises(self):
-        text = "contract Shop {\n  assumption Positive of Feed { price() > 0 }\n}\n"
-        row = dict(assumption="Positive", method="price()", condition="0 < price()")
-        core_suite.check_premises([dict(row, line=2)], [row], [text])
-        with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
-            core_suite.check_premises([row], [row], [text])
-        for line in 0, 1, 3, 4, "2", True, None:
-            with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
-                core_suite.check_premises([dict(row, line=line)], [row], [text])
-        with self.assertRaisesRegex(core_suite.Failure, "has the premises"):
-            core_suite.check_premises([dict(row, line=2, condition="0 <= price()")], [row], [text])
+        with TemporaryDirectory() as tmp:
+            source, base = Path(tmp, "Shop.hence"), Path(tmp, "Base.hence")
+            source.write_text("contract Shop {\n  assumption Positive of Feed { price() > 0 }\n}\n")
+            base.write_text("contract Base {\n\n  assumption Positive of Feed { price() > 0 }\n}\n")
+            row = dict(assumption="Positive", method="price()", condition="0 < price()")
+            check = lambda **more: core_suite.check_premises([row | dict(contract="Shop") | more], [row], {"Shop": source})
+            check(line=2)
+            check(line=3, file=str(base))
+            for more in {}, dict(line=3), dict(line=2, contract="Other"), dict(line=2, file=str(base)), dict(line=2, file="none"), *(
+                    dict(line=x) for x in (0, 1, 4, "2", True, None)):
+                with self.subTest(more), self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
+                    check(**more)
+            with self.assertRaisesRegex(core_suite.Failure, "has the premises"):
+                check(line=2, condition="0 <= price()")
 
     def test_fields_without_a_slot(self):
-        text = "contract Till {\n  state a, b, sum: UInt\n  invariant a + b == sum\n}\n"
-        row = dict(contract="Till", table="b", line=3, condition="a + b == sum")
-        check = lambda **more: core_suite.check_computed([row | more], {"Till": text}, {"Till": {"a": {}, "sum": {}}})
-        check()
-        for line in 0, 1, 2, 4, 5, "3", True, None:
-            with self.assertRaisesRegex(core_suite.Failure, "is no invariant about b"):
-                check(line=line)
-        for more, message in (dict(contract="Shop"), "is no invariant about b"), (dict(table="c"), "is no invariant about c"), (
-                dict(condition=""), "does not say what determines b"), (dict(table="a"), "a computed, but it has a slot"):
-            with self.assertRaisesRegex(core_suite.Failure, message):
-                check(**more)
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp, "Till.hence")
+            source.write_text("contract Till {\n  state a, b, sum: UInt\n  invariant a + b == sum\n}\n")
+            row = dict(contract="Till", table="b", line=3, condition="a + b == sum")
+            check = lambda **more: core_suite.check_computed([row | more], {"Till": source}, {"Till": {"a": {}, "sum": {}}})
+            check()
+            for line in 0, 1, 2, 4, 5, "3", True, None:
+                with self.assertRaisesRegex(core_suite.Failure, "is no invariant about b"):
+                    check(line=line)
+            for more, message in (dict(contract="Shop"), "is no invariant about b"), (dict(table="c"), "is no invariant about c"), (
+                    dict(condition=""), "does not say what determines b"), (dict(table="a"), "a computed, but it has a slot"):
+                with self.assertRaisesRegex(core_suite.Failure, message):
+                    check(**more)
 
     def test_missing_solver(self):
         said = {"status": "rejected", "reason": "condition", "open": [{"method": None, "goal": "x < y"}]}

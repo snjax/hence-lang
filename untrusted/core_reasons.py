@@ -12,12 +12,10 @@ REPORT is the output of `core.py build` for a source in this repository, in a fi
 reasons of the constructor count too. The interpreter of tests/core/spec/reach.py plays the calls, not the bytecode.
 """
 import argparse
-from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import json
 import os
 from pathlib import Path
-import re
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -44,15 +42,9 @@ def named(source):
 
 
 def undecided(report):
-    """The reasons that a report does not exclude, without their lines."""
+    """The reasons that a report does not exclude."""
     rows = [dict(report["constructor"], signature="constructor"), *report["methods"]]
-    return Counter(unplaced(key(m["signature"], r)) for m in rows for r in m["reverts"] if r["undecided"])
-
-
-def unplaced(label):
-    """The method, the kind and the condition. The report of a source with imports counts lines in another way than the
-    list of its reasons, and a line says nothing about whether a proof got lost."""
-    return re.sub(r", (?:[^,]+, )?line \d+, (?=[a-z-]+: )", ", ", label, count=1)
+    return {key(m["signature"], r) for m in rows for r in m["reverts"] if r["undecided"]}
 
 
 def compare(source, report):
@@ -61,8 +53,8 @@ def compare(source, report):
     calls = stored().get(named(source))
     if calls is None:
         return None
-    said, known = undecided(report), Counter(map(unplaced, calls["reasons"]))
-    lost, new = sorted(known - said), sorted(said - known)
+    said = undecided(report)
+    lost, new = sorted(calls["reasons"].keys() - said), sorted(said - calls["reasons"].keys())
     return f"the report leaves out what can occur: {lost}" if lost else (
         f"no call is known for these reasons, so a proof may have got lost: {new}" if new else None)
 
@@ -139,8 +131,7 @@ def record(calls):
 def search(report, source, known, seconds, jobs, seed):
     """The stored calls for exactly the reasons of this report, and the reasons without one."""
     spec, rows = read(source)
-    left, clock = undecided(report), report.get("clock")
-    said = {label for keys, _ in rows.values() for label in keys if unplaced(label) in left}
+    said, clock = undecided(report), report.get("clock")
     old = {label: row for label, row in known.get(source, {"reasons": {}})["reasons"].items() if label in said}
     lost = replay(source, dict(clock=clock, reasons=old))
     found = {label: row for label, row in old.items() if not any(f"'{label}'" in line for line in lost)}

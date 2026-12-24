@@ -20,12 +20,15 @@ import core
 KNOWN = 12
 
 
+def place(row):
+    return (f"{os.path.relpath(row['file'])}, " if row.get("file") else "") + f"line {row['line']}"
+
+
 def reasons(rows):
     """The bound for the gas has a place of its own."""
     for r in rows:
         if r["kind"] != "gas":
-            where = f"{os.path.relpath(r['file'])}, " if r.get("file") else ""
-            yield f"  {where}line {r['line']}: {r['condition']}" if r["line"] else f"  {r['condition']}"
+            yield f"  {place(r)}: {r['condition']}" if r["line"] else f"  {r['condition']}"
 
 
 def report(found, package):
@@ -62,10 +65,10 @@ def report(found, package):
         yield from item("Block times", f"The theorem and the reasons to revert assume that every block time is below 2^{found['clock']} seconds.")
     if found["premises"]:
         yield from item("Assumptions about other contracts",
-                        *(f"{p['assumption']}, line {p['line']}: {p['condition']}" for p in found["premises"]))
+                        *(f"{p['assumption']}, {place(p)}: {p['condition']}" for p in found["premises"]))
     if found["computed"]:
         yield from item("Fields without a storage slot, each computed from an invariant",
-                        *(f"{c['table']} of {c['contract']}, line {c['line']}: {c['condition']}" for c in found["computed"]))
+                        *(f"{c['table']} of {c['contract']}, {place(c)}: {c['condition']}" for c in found["computed"]))
     if found["deployment"]:
         yield from item("To check before you rely on it", *(d["condition"] for d in found["deployment"]))
     yield from item("Creation", found["creations"], f"One that succeeds: {json.dumps(found['example'])}")
