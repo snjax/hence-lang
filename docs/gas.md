@@ -4,7 +4,7 @@ Hence does not always win, and with large contracts it loses clearly. The calls 
 
 This page shows what verified packages cost next to the best builds of three other compilers.
 
-The numbers are from the first candidate of the beta, `115e90086`. **They are not repeated on the second one yet.**
+The numbers are from the second candidate of the beta, `e6b08aa1d`. On the first one, `115e90086`, they were the same. The third one repairs the engine and leaves the compiler as it is. **They are not repeated on it yet.**
 
 <!-- gas-table -->
 
@@ -29,7 +29,7 @@ The numbers are from the first candidate of the beta, `115e90086`. **They are no
 
 The factory has no reference. Its `createExchange` cost 1,337,545 gas, with the creation of the market. The frame of the factory used 124,070 of it, and its bound is 124,070.
 
-Measured at `115e90086`. Every package was verified first, and no frame used more gas than its proved bound.
+Measured at `e6b08aa1d`. Every package was verified first, and no frame used more gas than its proved bound.
 
 <!-- /gas-table -->
 
