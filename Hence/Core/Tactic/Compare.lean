@@ -95,7 +95,7 @@ def multiplied (a b : Expr) : M (Option Expr) := do
   let s ← get
   let not := mkNatLE (mkNatAdd b (L 1)) a
   let r ← withLocalDeclD `h not fun h => do
-    let vs := (collectFVars {} goal).fvarIds.foldl (·.insert ·) ({} : FVarIdSet)
+    let vs := (collectFVars {} goal).fvarIds.foldl (·.insert ·) ({} : VarSet)
     modify ({· with facts := s.facts.push h, focus := some vs})
     let facts := (← useful) ++ (← consequences 1)
     let some p ← refute facts | return none
