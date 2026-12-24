@@ -49,7 +49,8 @@ private partial def upper (a v d m p : Expr) (rest : Option Expr) : M (Option Ex
     -- The code writes the product `a*b` of the dividend, the normal form may write `b*a`.
     let turned := (bin? n ``HMul.hMul).map fun (x,y) => (mkNatMul y x,mkApp2 (mkConst ``Nat.mul_comm) y x)
     if let (some (x,borrow),some (n',same)) := (bin? a ``HSub.hSub,turned) then
-      if borrow.isAppOfArity ``EVM.flag 2 && borrow.getArg! 0 == mkNatLT (mkNatMod n' m) r then
+      -- A square is the same after the turn, and the case below takes it.
+      if n' != n && borrow.isAppOfArity ``EVM.flag 2 && borrow.getArg! 0 == mkNatLT (mkNatMod n' m) r then
         let c := mkNatLT (mkNatMod n m) r
         let inst := mkApp2 (mkConst ``Nat.decLt) (mkNatMod n m) r
         let borrow' := mkApp2 (mkConst ``EVM.flag) c inst
