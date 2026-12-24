@@ -54,3 +54,18 @@ elab "many" : command => Command.liftTermElabM do
   Verify.prove `many type (← Verify.each (.replicate 400 proof))
 
 many
+
+-- Every sum has the one before it twice, so a walk that forgets what it has seen takes `2^60` steps.
+run_meta withLocalDeclD `d (.const ``Hence.EVM.Bytes []) fun d => do
+  let e ← mkAppM ``Hence.EVM.read #[mkNatLit 32,d]
+  let mut sum := e
+  for _ in [0:60] do sum ← mkAppM ``HAdd.hAdd #[sum,sum]
+  withLocalDeclD `h (← mkEq sum (mkNatLit 0)) fun _ => do
+    let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq (mkNatLit 0) e)
+    let g ← Verify.named goal.mvarId! #[(e,`word)]
+    g.withContext do
+      let some h := (← getLCtx).findFromUserName? `h | throwError "the fact is gone"
+      let some x := (← getLCtx).findFromUserName? `word | throwError "no name"
+      for t in [h.type,← g.getType] do
+        if (t.find? (·.isAppOf ``Hence.EVM.read)).isSome || !t.containsFVar x.fvarId then
+          throwError "the number kept its old form"

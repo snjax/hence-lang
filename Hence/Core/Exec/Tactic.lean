@@ -2601,6 +2601,46 @@ private def Known.funds (k : Known) : MetaM Bool := do
   let some c := (← getEnv).find? k.method | return false
   return c.value?.any (·.getUsedConstants.contains ``Spec.Ambient.balance)
 
+/-- Gives names to numbers, one after the other. The facts about a number move behind its name.
+
+`generalizeHyp` goes through a term once for every way to reach each part, and the memory after a few calls
+is a term that shares almost all of its parts. It also checks the types of the whole goal for each name. -/
+def named (g : MVarId) (names : Array (Expr × Name)) : MetaM MVarId := g.withContext do
+  let decls := (← getLCtx).foldl (init := #[]) fun ds d => if d.isImplementationDetail then ds else ds.push d
+  let mut facts : Array (FVarId × Expr) := #[]
+  for d in decls do
+    if ← Core.Tactic.isFact d.type then facts := facts.push (d.fvarId,← instantiateMVars d.type)
+  let goal ← instantiateMVars (← g.getType)
+  let made ← withLocalDeclsD (names.map fun (e,n) => (n,fun _ => inferType e)) fun xs => do
+    let mut line := facts
+    let mut goal := goal
+    let mut moved : NameSet := {}
+    for (e,_) in names, x in xs do
+      let (hit,rest) := line.partition fun (_,t) => e.occurs t
+      let write := fun (t : Expr) => t.replace fun p => if p == e then some x else none
+      moved := hit.foldl (fun s (h,_) => s.insert h.name) (moved.insert x.fvarId!.name)
+      line := rest.push (x.fvarId!,← inferType x) ++ hit.map fun (h,t) => (h,write t)
+      goal := write goal
+    line := line.filter (moved.contains ·.1.name)
+    -- a fact inside of another one would have to come first
+    let old := facts.filter (moved.contains ·.1.name)
+    let inside := fun (t : Expr) => (t.find? fun e => e.isFVar && old.any (·.1 == e.fvarId!)).isSome
+    if inside goal || decls.any (fun d => inside d.type || d.value?.any inside) then return none
+    let vars := line.map (Expr.fvar ·.1)
+    let mut type := goal.abstract vars
+    for i in (List.range line.size).reverse do
+      type := .forallE (← line[i]!.1.getUserName) (line[i]!.2.abstractRange i vars) type .default
+    let args := vars.map fun v => match xs.idxOf? v with | some i => names[i]!.1 | none => v
+    return some (type,args,old)
+  let some (type,args,old) := made | names.foldlM (init := g) fun g (e,name) => g.withContext do
+    let hyps := (← factsOf).filterMap fun (h,t) => if e.occurs t then some h else none
+    return (← g.generalizeHyp #[{expr := e, xName? := name}] hyps).2.2
+  let lctx := old.foldl (fun l (h,_) => l.erase h) (← getLCtx)
+  let new ← mkFreshExprMVarAt lctx (← getLocalInstances) type .syntheticOpaque (← g.getTag)
+  unless ← new.mvarId!.withContext <| isTypeCorrect type do throwError "a number in a type has no name of its own"
+  g.assign (mkAppN new args)
+  return (← new.mvarId!.introNP args.size).2
+
 /-- Gives the arguments and the environment names of their own, with bounds. -/
 def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) (texts := false)
     (shared := false) : MetaM MVarId := do
@@ -2682,16 +2722,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
   -- a word from storage comes after the keys of its entry
   let (words,others) := names.partition fun (e,_) => e.isAppOfArity ``Exec.Val.var 2
   let words := words.qsort fun a b => (a.1.appArg!.nat?.getD 0) < (b.1.appArg!.nat?.getD 0)
-  for (e,name) in others ++ words do
-    let hyps ← g.withContext do
-      let mut out := #[]
-      for d in ← getLCtx do
-        unless d.isImplementationDetail do
-          if e.occurs (← instantiateMVars d.type) then
-            if ← Core.Tactic.isFact d.type then out := out.push d.fvarId
-      return out
-    let (_,_,g') ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := name}] hyps
-    g := g'
+  g ← named g (others ++ words)
   -- a word that only repeats another number, such as one from the storage, needs no name of its own
   repeat
     let some (h,symm) ← g.withContext do
