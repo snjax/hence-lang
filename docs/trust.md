@@ -11,7 +11,7 @@ The beta is not released yet, and the [plan](../BETA.md#milestones) says which m
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |
 | The specification says what you want | The theorem compares the bytes with the approved source | A wrong price formula in the source gives a correct proof of a wrong price |
-| The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs |
+| The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules |
 | Keccak-256 behaves like a random function | Storage uses hashed slots for tables with several keys | See below |
 | Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
 | The C compiler that ships with Lean translates the engine correctly | The finite checks and the questions to the solvers run as this machine code | With `--tactics interpreted` no such code takes part. The report says under `tactics` which way it was |

@@ -52,18 +52,26 @@ The first command compiles the engine, and the first `build` also its tactics. T
 ## What a certificate says
 
 * A call that succeeds returns, stores and logs what the specification says.
-* A call reverts only for a reason in the specification. The report lists the reasons for each method.
+* A call reverts only for a reason in the specification, if it has enough gas. The report lists the reasons for each method.
 * Every method and the constructor have a proved gas bound.
 * Code of others may run before, between and during the calls. A method that the source does not allow during an external call reverts then, views included.
 * Two table entries share a storage slot only if two hashes collide. The report states a bound for the probability.
 
-The theorem rests on the specification, on a model of the EVM for Cancun, on Lean with its native evaluation, and on Z3 and cvc5. The [trust page](docs/trust.md) has the exact list, and what the theorem does not say.
+The theorem rests on these things:
+
+* the specification,
+* a model of the EVM for Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules,
+* Lean with its native evaluation and its C compiler, and the solvers Z3 and cvc5,
+* Keccak-256, which is taken as a random function,
+* the contracts that yours calls as `certified`: each of them must have been created with the creation code of its package. The certificate cannot see this, and the report lists it under `deployment`.
+
+The [trust page](docs/trust.md) has the exact list, and what the theorem does not say.
 
 ## This repository
 
 | Folder | Content |
 | --- | --- |
-| [examples](examples/core/README.md) | Contracts from an allowance table to an exchange of 3pool and the market of Uniswap V1 |
+| [examples](examples/core/README.md) | Contracts from an allowance table to an exchange of 3pool and the market of Uniswap V1, and [with which tokens](examples/core/README.md#other-contracts-that-they-call) their theorems hold |
 | [Hence/Core](design/Core.md) | The language, the checker and its proofs in Lean |
 | [backend/core](design/CoreHints.md) | The compiler. Nothing depends on its correctness except whether a build succeeds |
 | [scripts](docs/cli.md), [untrusted](untrusted/README.md) | The commands, and the programs that test the engine |

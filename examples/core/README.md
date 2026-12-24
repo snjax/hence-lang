@@ -17,6 +17,22 @@
 
 "Verified" means that `hence build` gives a package. The [milestones](../../BETA.md#milestones) say what a certificate has to state, and which contracts have passed together with their faulty variants. The folder [auto](../auto) has more small contracts.
 
+## Other contracts that they call
+
+A theorem can depend on the contracts at the other end of a call.
+
+| Contract | What it calls | What the theorem requires of it |
+|---|---|---|
+| `Exchange`, which is one trade of 3pool, and `ThreePool` | Tokens, as `certified Token` | Each token was created with the package of [Token](../fixed/Token.hence). DAI, USDC and USDT were not, so the theorem says nothing about a pool that holds them |
+| `ThreePool` | Its share token, as `certified CurveLP` | It was created with the package of `CurveLP` |
+| `external/BoundShop` | `certified PriceFeed` | It was created with the package of `PriceFeed` |
+| `external/TrustingShop` | Any contract with a price | The price is never zero |
+| The market in `uniswap/`, `Vault`, `Lender`, `CurveLP`, `external/OpenShop` | Any contract | Nothing. It can answer anything, fail, and call back |
+
+The certificate cannot see how another contract was created. Its report lists the condition under `deployment`.
+
+## Commands
+
 ```
 hence explain examples/core/Exchange.hence  # every reason to revert
 python3 tests/core/spec/compare_stable.py   # exact curve against the old integer arithmetic
