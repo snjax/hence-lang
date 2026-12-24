@@ -24,6 +24,8 @@ structure Known where
   samples : Array (ExprMap Nat) := #[]
   /-- A long search on this path has found no values that satisfy all facts. -/
   barren : Bool := false
+  /-- Divisors that may be zero, so that a division of two words by them has no value yet. -/
+  divisors : Array Expr := #[]
   deriving Inhabited
 
 initialize extension : EnvExtension Known ← registerEnvExtension (pure {}) (asyncMode := .local)

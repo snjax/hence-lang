@@ -166,7 +166,9 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     -- a number that a fact introduces exists only here
     let s ← get
     let used (a : Expr) := new.any fun (_,p,_) => (p.find? (· == a)).isSome
-    Undecided.replace {← Undecided.known with goals := s.failed.filter fun q => (s.asked[q]?.join).isNone, atoms := s.atoms.filter used}
+    let divisors := if s.pending.isEmpty then #[] else s.divisors.toArray.filter fun d => (variables d).all outer.contains
+    let goals := s.failed.filter fun q => (s.asked[q]?.join).isNone
+    Undecided.replace {← Undecided.known with goals, divisors, atoms := s.atoms.filter used}
     if new.any fun (_,p,_) => (variables p).any (!outer.contains ·) then throwError "a fact about a new number"
     let (all,proof) := new.pop.foldr (init := (new.back!.2.1,new.back!.2.2)) fun (_,p,h) (q,k) =>
       (mkAnd p q,mkApp4 (mkConst ``And.intro) p q h k)

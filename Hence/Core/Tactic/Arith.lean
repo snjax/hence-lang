@@ -47,6 +47,8 @@ structure State where
   code : VarMap (Expr × Expr) := {}
   /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
   pending : VarSet := {}
+  /-- Divisors of sequences for which nothing says whether they are zero. -/
+  divisors : ExprSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
