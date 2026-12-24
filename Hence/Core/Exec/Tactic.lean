@@ -632,6 +632,8 @@ partial def scatter (g : MVarId) (h : FVarId) (name : Name := `h) : MetaM (Optio
   -- a fact that is already there
   for d in ← getLCtx do
     if d.fvarId != h && !d.isImplementationDetail && d.type == t then return some (← g.tryClear h)
+  -- who looks for a fact sees its type, not a metavariable that stands for it
+  if (← h.getType).hasExprMVar then return some (← g.replaceLocalDeclDefEq h t)
   return some g
 
 theorem other_number {x m n : Nat} (is : x = n) (no : Nat.beq m n = false) : ¬ x = m :=
@@ -2324,6 +2326,35 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
     if (← observing? (same m.mvarId!)).isSome then proofs := proofs.push (← instantiateMVars m)
   return some (← rewriting g proofs [``Piece.alike])
 
+/-- A key that the code selects without a jump is a word such as `a ^^^ w`, where `w` holds the test. Once the test is
+decided, the key is the number that it selects, everywhere. `none` if nothing of this is known. -/
+private def selected (g : MVarId) (e : Expr) : MetaM (Option (FVarSubst × MVarId)) := g.withContext do
+  let own := unknowns e
+  let tests := (← factsOf).filterMap fun (h,t) => t.eq?.bind fun (_,w,v) =>
+    if w.isFVar && own.contains w && !w.occurs v && (v.find? (·.isAppOfArity ``ite 5)).isSome then some (.fvar h) else none
+  if e.isFVar || tests.isEmpty then return none
+  let mut proofs := tests ++ (← keyFacts g)
+  for _ in [0:4] do
+    let some (v,proof) ← observing? (simpTerm e false [``Nat.mul_zero,``Nat.zero_mul,``Nat.mul_one,``Nat.one_mul,``Nat.zero_mod,
+      ``Nat.xor_zero,``Nat.zero_xor,``Nat.xor_self,``Core.Tactic.xor_back,``Core.Tactic.xor_back',``Core.Tactic.xor_forth,
+      ``Core.Tactic.xor_forth'] proofs) | return none
+    if v.getAppFn.isFVar || v.nat?.isSome then
+      let (h,g) ← note g proof `key
+      let hyps := (← g.withContext factsOf).filterMap fun (h,t) => if e.occurs t then some h else none
+      let (keep,_,g) ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := `key}] hyps
+      return some (← substCore g (keep.get h).fvarId! (symm := false) (clearH := true) (fvarSubst := keep))
+    let some wrap := v.find? fun x => x.isAppOfArity ``HMod.hMod 6 && !x.hasLooseBVars | return none
+    let small ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LT.lt #[wrap.getArg! 4,wrap.getArg! 5])
+    unless ← linear small.mvarId! do return none
+    proofs := proofs.push (← mkAppM ``Nat.mod_eq_of_lt #[← instantiateMVars small])
+  return none
+
+/-- Whether the function `rest` uses its argument as a key of a table, in a read or in a write. -/
+private def keyOf (rest : Expr) : MetaM Bool := lambdaBoundedTelescope rest 1 fun xs body => do
+  let some x := xs[0]? | return false
+  return (body.find? fun e => e.isApp && e.appArg!.isAppOf ``List.cons && e.appFn!.isApp &&
+    e.appFn!.appArg! matches .lit (.strVal _) && ((e.appArg!.listLit?).any fun (_,ks) => ks.contains x)).isSome
+
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) :
     TacticM Unit := do
@@ -2361,6 +2392,11 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     let (v,rest) := (f.getArg! 1,f.getArg! 2)
     if Spec.brief v then
       follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s seen
+    else if ← pure (v.isAppOfArity ``ite 5) <&&> g.withContext (keyOf rest) then
+      -- An entry has one key. With a choice as its key, its slot and the facts about it would be choices as well.
+      let r ← g.withContext <| mkCongrArg (← g.getType).appFn! (← mkAppM ``Spec.named_ite #[v.getArg! 1,v.getArg! 3,v.getArg! 4,rest])
+      let to := (← g.withContext <| inferType r).appArg!
+      follow k (← g.replaceTargetEq to r) valid s seen
     else
       let [g] ← g.applyConst (head ++ `named)
         | throwError "named"
@@ -2379,6 +2415,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     if let some (σ,g) ← merge? g then
       follow k g (σ.get valid).fvarId! (σ.get s).fvarId! seen
     else if let some (a,b) ← undecided g xs then
+      for e in [a,b] do if let some (σ,g) ← selected g e then
+        return ← follow k g (σ.get valid).fvarId! (σ.get s).fvarId! seen
       -- two keys may name one place
       let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
       unless ← dead? no.mvarId do follow k no.mvarId valid s seen
@@ -2791,8 +2829,8 @@ private def prepareWords (k : Known) (g : MVarId) (path : FVarId) (more : Array 
       if d.type.isAppOfArity ``Eq 3 && (d.type.getArg! 1).isAppOfArity ``Exec.W.den 3 then
         out := out.push d.toExpr
       -- slots of different entries differ, which decides a read after a write
-      if let some (_,a,_) := d.type.not?.bind (·.eq?) then
-        if (a.find? (·.isAppOfArity ``Exec.W.den 3)).isSome then out := out.push d.toExpr
+      if let some (_,a,b) := d.type.not?.bind (·.eq?) then
+        if [a,b].any fun e => (e.find? (·.isAppOfArity ``Exec.W.den 3)).isSome then out := out.push d.toExpr
     return out
   let some (path,g) ← simpFact g path false
     ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_ ++ laws_) reads | return none
