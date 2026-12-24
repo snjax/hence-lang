@@ -1,4 +1,5 @@
 import Hence.Core.Spec.Source
+import Hence.Core.Spec.Reading
 
 /-!
 A protocol in several files. `import "Exchange.hence"` at the top of a file
@@ -76,6 +77,12 @@ where
     | [] => ("",line)
     | [(name,_)] => (name,line)
     | (name,count) :: rest => if line ≤ count then (name,line) else go (line - count) rest
+
+/-- The conditions that are read with more parentheses than written: for each one the file, the line in it
+    and the reading. -/
+def Joined.readings (j : Joined) : List (String × Nat × String) := match Surface.tokens j.text with
+  | .ok words => (Surface.Reading.scan words).map fun r => let (name,line) := j.locate r.line; (name,line,r.text)
+  | .error _ => []
 
 /-- Splits "line 7: message". -/
 def located (e : String) : Option (Nat × String) := do

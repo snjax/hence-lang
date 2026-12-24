@@ -1,9 +1,12 @@
 import Hence.Core.Spec.Import
 import Hence.Core.Spec.Export
+import Hence.Core.Spec.Reading
 
 /- Usage: lake env lean --run tests/core/spec/grammar.lean FILE
    Every line of the file is one JSON value, and so is every line of the answer:
    {"tree": TEXT}                  how the parser reads an expression, or null
+   {"reading": TEXT}               the expression with all parentheses, how the parser reads that, and
+                                   whether the text has all of them
    {"claim": TEXT, "before": TEXT} the invariant in the words of a report, and whether that
                                    text means the same if it stands in the source -/
 
@@ -31,6 +34,13 @@ def readTree (text : String) : Json :=
   | .ok (t,[]) => tree t
   | _ => .null
 
+def readReading (text : String) : Json :=
+  match tokens text with
+  | .ok words => match expression.run words with
+    | .ok (t,[]) => .mkObj [("text",t.full),("tree",readTree t.full),("complete",.bool (asWritten words t.full))]
+    | _ => .null
+  | _ => .null
+
 def rules (before claim : String) : Except String (Spec × List Rule) :=
   match Import.parseFiles [{name := "x.hence", text := before ++ " invariant " ++ claim ++ "\n}"}] with
   | .ok (p,_) => .ok (p,p.invariants.map (·.rule))
@@ -47,7 +57,8 @@ def readClaim (before claim : String) : Json := match rules before claim with
 def main (args : List String) : IO Unit := do
   for line in ← IO.FS.lines args.head! do
     let get (x : String) := ((Json.parse line >>= (·.getObjValAs? String x)).toOption)
-    IO.println (match get "tree", get "claim" with
-      | some t, _ => readTree t
-      | _, some c => readClaim ((get "before").getD "") c
-      | _, _ => .null).compress
+    IO.println (match get "tree", get "claim", get "reading" with
+      | some t, _, _ => readTree t
+      | _, some c, _ => readClaim ((get "before").getD "") c
+      | _, _, some r => readReading r
+      | _, _, _ => .null).compress

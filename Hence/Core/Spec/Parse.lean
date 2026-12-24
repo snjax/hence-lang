@@ -594,7 +594,7 @@ private def many {α} (item : P α) : Nat → P (List α)
 
 private def braces {α} (item : P α) : P (List α) := do expect "{"; many item 1024
 
-private def law : P Law := do
+def law : P Law := do
   if (← sees "each") && (← sees ":" 2) then
     skip
     let x ← ident
