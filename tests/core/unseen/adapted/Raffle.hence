@@ -13,7 +13,8 @@ contract Raffle {
   state organiser: address
   state hasher: Hash
   state commitment: bytes32
-  state price, end: UInt
+  state price: UInt
+  state end: uint256
   state tickets: uint256
   state done: bool
 

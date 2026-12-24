@@ -148,14 +148,25 @@ def declare (b : Built) : Decl → M Built
     return {b with errors := b.errors ++ [⟨name,slots⟩], g := {b.g with errors := (name,shapes) :: b.g.errors}}
   | _ => pure b
 
-private def callerFree : Nat → Expr → Bool
-  | 0, _ => false
+private def foreign : Nat → Expr → Option String
+  | 0, _ => some "an expression that is nested too deeply"
   | n+1, e => match e with
-    | .lit _ | .var _ => true
-    | .ctx _ => false
-    | .read _ ks => ks.all (callerFree n)
-    | .op _ x y => callerFree n x && callerFree n y
-    | .ite c x y => callerFree n c && callerFree n x && callerFree n y
+    | .lit _ | .var _ => none
+    | .ctx .sender => some "caller"
+    | .ctx .value => some "paid"
+    | .ctx .time => some "now"
+    | .ctx .self => some "self"
+    | .ctx .balance => some "self.balance"
+    | .read _ ks => ks.findSome? (foreign n)
+    | .op _ x y => foreign n x <|> foreign n y
+    | .ite c x y => foreign n c <|> foreign n x <|> foreign n y
+
+/-- `what` has to be determined by the fields of the contract. -/
+private def stateOnly (what : String) (e : Expr) : M Expr := do
+  if let some x := foreign fuel e then
+    throw s!"{what} depends only on the fields of the contract, and {x} is not one of them{if x == "self.balance" then
+      ". A promise about its ether cannot be written yet" else ""}"
+  return e
 
 /-- `each k in S { p }` is one condition for every member of `S`. -/
 private def conditions (g : Globals) (sc : Scope) : Nat → Term → M (List Expr)
@@ -254,8 +265,7 @@ private def divides (g : Globals) : Nat → Term → Bool
     | .num _ | .address _ | .text _ | .name _ => false
 
 def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
-  let closed (e : Expr) : M Expr :=
-    if callerFree fuel e then pure e else throw "an invariant cannot depend on the caller or the time"
+  let closed := stateOnly "an invariant"
   match law with
   | .holds t => do return (← (← conditions b.g {} fuel t).mapM closed).map .holds
   | .every x type t =>
@@ -488,9 +498,7 @@ private def gates (b : Built) (spec : Spec) (rows : List (Nat × Decl)) : M (Opt
     | .upgradeable who => do
       if found.isSome then throw s!"line {line}: second upgradeable"
       let who ← locate line do
-        let e ← (← b.g.cast ⟨.address,none⟩ (← b.g.expr {} who)).one
-        unless callerFree fuel e do throw "who may upgrade cannot depend on the caller or the time"
-        return e
+        stateOnly "who may upgrade" (← (← b.g.cast ⟨.address,none⟩ (← b.g.expr {} who)).one)
       let method := ((b.g.abi.find? (·.upgrade)).map (·.name)).getD "upgradeTo"
       let x : Upgradeable := {who, method, line}
       if spec.methods.any (·.canonical == x.signature) then throw s!"line {line}: {x.signature} is declared twice"
@@ -516,8 +524,7 @@ private def upgrade (all : List Contract) (c : Contract) (was : Version) (b : Bu
     let some info := b.g.tables.lookup name | throw s!"unknown field {name}"
     let t := oldNames fuel t
     if row.keys.isEmpty then
-      let e ← (← g.cast info.toShape (← g.expr {} t)).one
-      unless callerFree fuel e do throw "an upgrade cannot depend on the caller or the time"
+      let e ← stateOnly "an upgrade" (← (← g.cast info.toShape (← g.expr {} t)).one)
       return (line,name,Carried.value (aged fuel e))
     if t matches .num 0 then return (line,name,.value (.lit 0))
     -- Nothing runs over all accounts, so what they have stays as it is.

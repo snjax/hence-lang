@@ -15,7 +15,7 @@ elab "measured " n:str c:command : command => do
   let beats := (← IO.getNumHeartbeats) - start
   let new := (← get).messages
   modify ({· with messages := old})
-  logInfo m!"order {n.getString} {if new.hasErrors then "open" else "proved"} {beats/1000}"
+  logInfo m!"order {n.getString.replace " " "-"} {if new.hasErrors then "open" else "proved"} {beats/1000}"
 
 measured "sum" example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 
@@ -37,6 +37,20 @@ measured "zero" example (a b c x : Nat) (h : ¬c*(a*b)*(c+(a+b)) = 0)
 
 measured "cancel" example (a b c n x : Nat) (h : 0 < x) :
   (n + modulus*(x*(2*(c*(a*b)) - c*(a*b)*2)))/(x + modulus*(2*(c*(a*b)) - c*(a*b)*2)) = n/x := by core_arith
+
+/-! The arithmetic of a withdrawal of Lender, where shares of a pool are taken out. -/
+
+measured "pool" example (A S u o v w T : Nat) (_ : S ≤ modulus-1) (_ : u ≤ modulus-1) (_ : o ≤ S) (_ : A ≤ 10^27)
+  (_ : S ≤ A) (_ : u+u*A < modulus+modulus*S) (_ : (u+u*A)/(1+S) ≤ modulus-1)
+  (_ : A < (u+u*A)/(1+S) ∨ (1+S)*(1+(A+modulus-(u+u*A)/(1+S)))%modulus < (1+(S+modulus-u))*(1+A)%modulus ∨ A-(u+u*A)/(1+S) < S-u ∨ S < u ∨ w = 0)
+  (_ : v = u*(A+1)/(S+1)) (_ : v < modulus) (_ : ¬w = 0) (_ : w ≤ 1) (_ : v ≤ A) (_ : u ≤ o) (_ : A ≤ 10^27+v)
+  (_ : T ≤ A-v) (_ : S+(o-u) = T+o) (_ : o ≤ T+u) : False := by core_arith
+
+measured "pool, facts and numbers in another order" example (T u o w A S v : Nat) (_ : S ≤ A) (_ : v < modulus) (_ : (u+u*A)/(1+S) ≤ modulus-1)
+  (_ : u+u*A < modulus+modulus*S) (_ : A ≤ 10^27+v) (_ : S+(o-u) = T+o) (_ : o ≤ T+u) (_ : u ≤ modulus-1) (_ : o ≤ S)
+  (_ : T ≤ A-v) (_ : ¬w = 0) (_ : A ≤ 10^27) (_ : v ≤ A)
+  (_ : A < (u+u*A)/(1+S) ∨ (1+S)*(1+(A+modulus-(u+u*A)/(1+S)))%modulus < (1+(S+modulus-u))*(1+A)%modulus ∨ A-(u+u*A)/(1+S) < S-u ∨ S < u ∨ w = 0)
+  (_ : u ≤ o) (_ : S ≤ modulus-1) (_ : w ≤ 1) (_ : v = u*(A+1)/(S+1)) : False := by core_arith
 
 measured "false" example (x y z : Nat) (h : x ≤ z) (g : 0 < z) : x*y/z < y := by core_arith
 

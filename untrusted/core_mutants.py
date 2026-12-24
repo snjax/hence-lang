@@ -705,7 +705,7 @@ def run():
         linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
         nothing = dict(example=None, methods=[])
         # With --only there is no proof of the whole, and so no example in a report.
-        with patch.object(core, "verify", lambda *_: nothing) if args.only else nullcontext():
+        with patch.object(core, "verify", lambda *_, **__: nothing) if args.only else nullcontext():
             for path, folder in linked:
                 core.build(path, folder, core.BLOCK)
             report = core.build(args.source.resolve(), package, core.BLOCK, linked, address=LIBRARY if args.library else None)

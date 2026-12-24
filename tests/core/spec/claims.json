@@ -341,6 +341,17 @@
   "17 proved",
   "18 proved"
  ],
+ "tests/core/small/AddQuotient.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/BurnAtPrice.hence": [
+  "6 refuted",
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/BurnShare.hence": [
+  "5 proved"
+ ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],

@@ -276,6 +276,17 @@ example (s e now start stop : Nat) (a : 0 < e) (b : s < 10^6) (h : now < stop) (
 
 /-! Exact division by a constant, which multiplies by the inverse of its odd part. -/
 
+-- The quotient needs two words, and this is the lower one. The code has reduced the high word before, and the two
+-- parts of the dividend are added. Nothing says whether there is a borrow.
+example (N x : Nat) (h : N < 2^500)
+  (e : x = 17497318505782647647959833298358359970499013432084118253827876434457503633071 *
+    (3450873173395281893717377931138512726225554486085193277581262111899648*(N/modulus%31536000000000000000000000 - flag (N%modulus < N%31536000000000000000000000)) + (N - N%31536000000000000000000000)%modulus/33554432) % modulus) :
+  x = N/31536000000000000000000000 % modulus := by core_arith
+example (N x : Nat) (h : N < 2^500)
+  (e : x = 17497318505782647647959833298358359970499013432084118253827876434457503633071 *
+    (3450873173395281893717377931138512726225554486085193277581262111899648*(N/modulus - flag (N%modulus < N%31536000000000000000000000)) + (N - N%31536000000000000000000000)%modulus/33554432) % modulus) :
+  x = N/31536000000000000000000000 % modulus := by core_arith
+
 -- 1000 = 125 * 2^3. The rest of a double word is put together from those of its two words.
 example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
   77812283967476483324639701925838274077397429695310459034515496453317623118037 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith

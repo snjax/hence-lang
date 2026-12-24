@@ -688,6 +688,15 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
     lists.modify (·.push {leaf, name, uses, proved := !out.void, first := ← IO.mkRef none})
   lists.get
 
+/-- The line that creates a contract. -/
+private def creates (child : String) : Spec.Body → Option Nat
+  | .stop | .ret _ => none
+  | .step line _ s rest => (match s with
+    | .create name .. => if name == child then some line else none
+    | _ => none) <|> creates child rest
+  | .branch _ _ yes no rest => creates child yes <|> creates child no <|> creates child rest
+  | .inline _ _ _ _ body rest => creates child body <|> creates child rest
+
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. `closed` asks for `P.Runtime` as well, as
 `name.closed`, from the same paths. -/
 def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false) : TermElabM Unit := do
@@ -788,7 +797,9 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   if calls then
     for (child,code) in s.P.children do
       unless Exec.isolated (Exec.Code.ofBytes code) fuel {} do
-        s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"the constructor of {child} runs under CREATE"}
+        let maker := s.P.spec.methods.findSome? fun m => (creates child m.body).map ((m.canonical,·))
+        s.owe {reason := "unsupported", method := maker.map (·.1), path := "", pc := 0, line := maker.map (·.2)
+               goal := s!"the constructor of {child} reads the block time or makes a call, which a contract that another one creates cannot do yet"}
           m!"the constructor of {child} uses an instruction that is not modelled under CREATE"
     s.settle
   let checked ← if calls then do
