@@ -1,0 +1,22 @@
+// REFUSED unsupported
+// Nothing is wrong here, but eleven branches make 2048 ways through the method, and each would need a proof of its own. The
+// report has to say so at once and name the lines, instead of working for hours.
+contract TooManyWays {
+  state steps: uint256
+
+  external step(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool, h: bool, i: bool, j: bool, k: bool) {
+    if a { steps += 1 }
+    if b { steps += 2 }
+    if c { steps += 4 }
+    if d { steps += 8 }
+    if e { steps += 16 }
+    if f { steps += 32 }
+    if g { steps += 64 }
+    if h { steps += 128 }
+    if i { steps += 256 }
+    if j { steps += 512 }
+    if k { steps += 1024 }
+  }
+
+  external view count() = steps
+}

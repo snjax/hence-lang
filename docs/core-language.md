@@ -410,3 +410,5 @@ The following is refused for now:
 A call reverts only for a reason that the source implies: a false `require`, a debit that is not covered, an expression without a value, an unknown without a solution, a result that does not fit its type, malformed calldata, unexpected ether, a change inside a static call, a denied reentry or a failed external call. It also reverts when the caller provides too little gas. `hence explain` lists the conditions of every method.
 
 Every method also needs a proved gas bound below the transaction limit, 16,777,216 by default. No statement runs over all accounts, so the cost of a call cannot grow with their number.
+
+The engine proves every way through the branches of a method on its own, and branches in a row multiply: ten independent `if` make 1,024 ways. That is the most for one method or constructor, and proving so many can take twenty minutes. A method with more is refused at once, and the report names the lines. If the branches only choose numbers, write `let x = if a > 5 then 1 else 0` instead. Such a value makes no further way.
