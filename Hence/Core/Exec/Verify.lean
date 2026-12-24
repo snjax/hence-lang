@@ -867,7 +867,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   -- the methods come after the two ways without one
   let method := fun (first : Bool) (i : Nat) => s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
   let known := fun (first : Bool) (m : Spec.Method) (i : Nat) => ({
-    package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
+    package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := .anonymous, low := .anonymous
     method := method first i, flow := .anonymous, kind := .reverted, inputs := m.inputs
     first := first, homes := homes
     limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} : Known)
