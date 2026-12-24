@@ -160,13 +160,4 @@ def sizes (g : MVarId) (prove : MVarId → MetaM Bool) : MetaM (MVarId × Bool) 
 /-- Whether the goal says that something fits a word or half of one. Then the sizes of the optima matter. -/
 def width? (t : Expr) : Bool := (rel? t ``LT.lt).any fun (_,n) => (lit? n).any (2^128 ≤ ·)
 
-/-- A linear solver with all facts about numbers. -/
-def plainly (g : MVarId) : MetaM Bool := g.withContext do
-  let mut facts := #[]
-  for d in ← getLCtx do
-    if !d.isImplementationDetail && (← isProp d.type) then facts := facts.push d.toExpr
-  let some h ← omega? facts.toList (← instantiateMVars (← g.getType)) | return false
-  g.assign h
-  return true
-
 end Hence.Core.Tactic.Optima

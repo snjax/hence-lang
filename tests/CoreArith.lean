@@ -1790,4 +1790,27 @@ end
 #guard_msgs (error, substring := true) in
 example (x r c : Nat) (_ : r+c ≤ 10^30) (_ : x ≤ 10^30-c-r) : 3*(r+x) ≤ 3*10^30-1 := by core_arith
 
+/-! ### What leaves an entry of a table
+
+A part `paid` of the amount in the units of coin `i` goes out, and a share `a/10^10` of the rest is kept. Both together
+are at most the entry of this coin, which stands there with the index `i` and with each number that it can be. -/
+
+section
+variable (s : String → List Nat → Nat) (i n paid kept a : Nat) (_ : i < 3) (_ : a ≤ 10000000000)
+  (_ : paid ≤ (if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" [1]*1000 else s "r" [0])/(if ¬i = 0 then 1000 else 1))
+include s i n paid kept a
+
+example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" [1]*1000 else s "r" [0])/(if ¬i = 0 then 1000 else 1) - paid)*a/10000000000) :
+    paid + kept ≤ s "r" [i] := by core_arith
+-- The share can be more than all of the rest.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" [1]*1000 else s "r" [0])/(if ¬i = 0 then 1000 else 1) - paid)*a/9999999999) :
+    paid + kept ≤ s "r" [i] := by core_arith
+-- Without the limit of `i` it is some entry, about which nothing is known.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
+end
+
 end Hence.Core.Tactic.Tests

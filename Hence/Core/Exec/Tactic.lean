@@ -1025,13 +1025,14 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
+  let quick (g : MVarId) : MetaM Bool := return (← Core.Tactic.limited 10000 (Core.Tactic.plainly g)).getD false
+  if (Core.Tactic.rel? t ``LE.le <|> Core.Tactic.rel? t ``LT.lt).isSome then
+    if ← Core.Verify.stage "plainly" (quick g) then return
   if ← Core.Verify.stage "optima" (Core.Tactic.Optima.direct g single) then return
   -- a width: how large the optima are, and then nothing else of what is known about them
   if Core.Tactic.Optima.width? t then
     let saved ← saveState
     let done ← Core.Verify.stage "sizes" do
-      let quick (g : MVarId) : MetaM Bool := return (← Core.Tactic.limited 10000 (Core.Tactic.Optima.plainly g)).getD false
-      if ← quick g then return true
       let (sized,any_) ← Core.Tactic.Optima.sizes g quick
       if any_ then quick sized <||> single sized else return false
     if done then return
