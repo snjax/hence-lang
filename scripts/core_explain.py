@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Show the methods of a contract and every reason to revert that its source names.
+
+Usage: scripts/core_explain.py [--json] SOURCE.hence
+
+Nothing is compiled or proved. A reason in this list can turn out to be impossible.
+The report of a package leaves out those that the proof has excluded.
+
+The functions here also print the reports of scripts/core.py for a reader.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+
+import core
+
+# So many facts of an open condition are shown. The JSON has all of them.
+KNOWN = 12
+
+
+def reasons(rows):
+    """The bound for the gas has a place of its own."""
+    for r in rows:
+        if r["kind"] != "gas":
+            where = f"{os.path.relpath(r['file'])}, " if r.get("file") else ""
+            yield f"  {where}line {r['line']}: {r['condition']}" if r["line"] else f"  {r['condition']}"
+
+
+def report(found, package):
+    """The lines about a verified package."""
+    yield f"Verified  {package}"
+    yield f"  creation code SHA-256 {found['creationSha256']}"
+    yield f"  runtime code  SHA-256 {found['runtimeSha256']}"
+    for m in [found["constructor"], *found["methods"]]:
+        gas = f"{m['gas']:,} gas" + (f", after an upgrade {m['gasAfterUpgrade']:,}" if m.get("gasAfterUpgrade") else "")
+        yield ""
+        yield f"{m['signature']}  at most {gas}" + (", and what the called contracts use" if m["calls"] else "")
+        yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
+
+    def item(title, *lines):
+        yield from ["", title, *(f"  {x}" for x in lines)]
+    if found["upgradeable"]:
+        yield from item("Upgrades", f"{found['upgradeable']['method']} installs another version. {found['upgradeable']['trust']}")
+    if found["upgrade"]:
+        u = found["upgrade"]
+        lost = {k: u[k] for k in ("except", "removed", "narrowed", "dropped") if u.get(k)}
+        yield from item(f"Upgrade from {u['from']}", f"{u['by']} calls {u['method']}, which uses at most {u['gas']:,} gas",
+                        *(f"{k}: {json.dumps(v)}" for k, v in lost.items()), u["trust"])
+    for x in found.get("libraries", []):
+        yield from item(f"Library {x['name']} at {x['address']}", f"creation code SHA-256 {x['creationSha256']}", f"runtime code  SHA-256 {x['runtimeSha256']}",
+                        x["bounds"], *(f"{m['signature']}: {b}" for m in x["methods"] for b in m["bounds"]), x["depth"])
+    if found["clock"]:
+        yield from item("Block times", f"The theorem assumes that every block time is below 2^{found['clock']} seconds.")
+    if found["premises"]:
+        yield from item("Assumptions about other contracts",
+                        *(f"{p['assumption']}, line {p['line']}: {p['condition']}" for p in found["premises"]))
+    if found["deployment"]:
+        yield from item("To check before you rely on it", *(d["condition"] for d in found["deployment"]))
+    yield from item("Creation", found["creations"], f"One that succeeds: {json.dumps(found['example'])}")
+    if found["uncalled"]:
+        yield from item("Methods without an example", found["uncalled"])
+    if found["readings"]:
+        yield from item("How the source was read, with all parentheses",
+                        *(f"{r['file']}, line {r['line']}: {r['reading']}" for r in found["readings"]))
+    yield from item("Storage", f"Two table entries share a slot with a probability of at most {found['storage']['bound']}.",
+                    "hashes counts what anybody ever computes, gas is what all calls together use.")
+    yield from item("Accepted without a proof in the kernel of Lean",
+                    f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
+                    *["The tactics ran as machine code. Rely on the report of verify, which interprets them."] * (found["tactics"] == "compiled"))
+
+
+def rejection(exc):
+    """The lines about a source or a package that was not accepted."""
+    yield f"Rejected  {exc.reason}"
+    for o in exc.open:
+        line = f"line {o['line']}" if o.get("line") else ""
+        where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
+        if any(where):
+            yield "  " + ", ".join(x for x in where if x)
+        yield from (f"    {x}" for x in o["goal"].splitlines())
+        known = o.get("assumptions") or []
+        if known:
+            yield "    although this is known" + (f", and {len(known)-KNOWN} facts more that --json shows" if len(known) > KNOWN else "")
+            yield from (f"      {x}" for x in known[-KNOWN:])
+
+
+def explained(source):
+    """The methods of a source with what they return and why they can revert."""
+    spec = json.loads(core.specification(source.resolve()))
+    methods = {m["signature"]: m for m in spec["methods"]}
+    rows = json.loads(core.specification(source.resolve(), "--reverts", "--json"))
+    for r in rows:
+        m = methods.get(r["signature"]) or (spec["constructor"] if r["signature"] == "constructor" else spec["receive"])
+        r.update(view=m["view"], payable=m["payable"], outputs=[x["abi"] for x in m["outputs"]])
+    return {"schema": "hence.core.explain.v1", "contract": spec["name"], "methods": rows}
+
+
+def show(found):
+    yield f"Contract  {found['contract']}"
+    for m in found["methods"]:
+        more = [w for w in ("view", "payable") if m[w]] + [f"returns ({', '.join(m['outputs'])})"] * bool(m["outputs"])
+        yield from ["", " ".join([m["signature"], *more]), "  can revert if", *("  "+x for x in reasons(m["reverts"]))]
+    yield from ["", "Every method also reverts with less gas than its bound, which build proves and prints."]
+
+
+def main(argv=None, command=None):
+    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else __doc__.split("\n\n")[0],
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--json", action="store_true", help="print one line of JSON")
+    args = parser.parse_args(argv)
+    core.core_solvers.find()
+    core.built(command or "core_explain", *core.MODULES, make=command is not None)
+    try:
+        found = explained(args.source)
+    except core.Rejected as exc:
+        print(json.dumps(core.refusal(exc), ensure_ascii=False) if args.json else "\n".join(rejection(exc)))
+        return 3
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"{command or 'core_explain'}: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(found, ensure_ascii=False) if args.json else "\n".join(show(found)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

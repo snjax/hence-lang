@@ -44,6 +44,13 @@ def bin? (e : Expr) (f : Name) : Option (Expr × Expr) :=
     if g == f && t.isConstOf ``Nat then some (a,b) else none
   | _ => none
 
+/-- `(x,k)` for `x*(x*..)` with `k ≥ 1` further factors, the form of a power in a normalized polynomial. -/
+partial def chain? (e : Expr) : Option (Expr × Nat) := do
+  let (x,y) ← bin? e ``HMul.hMul
+  if x == y then return (x,1)
+  let (z,k) ← chain? y
+  if z == x then return (x,k+1) else none
+
 def rel? (e : Expr) (f : Name) : Option (Expr × Expr) :=
   match e with
   | .app (.app (.app (.app (.const g _) t) _) a) b =>
@@ -284,6 +291,8 @@ structure Problem where
   derived : Array Nat := #[]
   /-- The constraint of the solver for such an unknown. It changes at the solution. -/
   leads : Array (Nat × Code Bool) := #[]
+  /-- Unknowns that a fact only bounds from below by the last number of a condition, see `released`. -/
+  bounded : Array Nat := #[]
   goal : Code Bool
   pools : Array (Array Nat)
   sampled : Bool
@@ -323,16 +332,42 @@ private def choose (pool : Array Nat) (g : Nat) (attempt : Nat) : Nat :=
   | 6 => let p := pool.getD ((r/8) % pool.size) 7; (r*r*r*r*r) % (p+1)
   | _ => let k := (r/8) % 257; (r*r*r*r*r*r*r) % 2^k   -- every length of a word is as likely
 
+/-- Values of the defined unknowns at the given places, or the number of places that were computed before
+a condition failed, with that condition. -/
+def follow (p : Problem) (places : Array Nat) (start : Env) : Except (Nat × Option (Code Bool)) Env := Id.run do
+  let mut ρ := start
+  for n in [0:places.size] do
+    let k := places[n]!
+    let some v := p.sources[p.order[k]!]!.pick ρ | return .error (n,none)
+    ρ := ρ.set! p.order[k]! v
+    if let some c := p.tests[k]!.find? (!·.run ρ) then return .error (n+1,some c)
+  return .ok ρ
+
+/-- Defined unknowns at the given places, without any test. -/
+def compute (p : Problem) (places : Array Nat) (start : Env) : Env :=
+  places.foldl (fun ρ k => ρ.set! p.order[k]! ((p.sources[p.order[k]!]!.pick ρ).getD 0)) start
+
 /-- Values for the unknowns at the given places: every unknown is retried a few times against the
-facts it completes. A `quick` run looks for fewer places where a condition changes. -/
+facts it completes, and against those about the unknowns that are computed right after it. Otherwise a run
+would end at the first condition on a computed word, such as a balance read from the storage that is not
+zero. A `quick` run looks for fewer places where a condition changes. -/
 def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (quick : Bool) : Option Env := Id.run do
   let mut ρ := start
   let mut g := next (seed*7919+13)
   let mut first := true
-  for k in order do
+  let defined (k : Nat) := match p.sources[p.order[k]!]! with | .free => false | _ => true
+  let mut done := 0
+  for n in [0:order.size] do
+    -- These were computed together with the unknown before them.
+    if n < done then continue
+    let k := order[n]!
     let i := p.order[k]!
     let mut ok := false
-    let fixed := match p.sources[i]! with | .free => false | _ => true
+    let fixed := defined k
+    let behind := if fixed then #[] else (order.extract (n+1) order.size).takeWhile defined
+    -- Values where a condition on a computed unknown changes.
+    let mut wanted : Array Nat := #[]
+    let mut asked := 0
     -- The places where a condition changes are often the only values that satisfy all of them.
     g := next g
     -- One run in three takes the greatest values that fit, one the least, one mixes. One in nine
@@ -361,17 +396,30 @@ def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (q
       else (edges,turn)
     -- What a solver has found is the solution or the number after it, more often than anything else.
     let edges := match lead with
-      | some z => if (seed/3) % 2 = 0 then #[z,z+1] else #[z+1,z]
+      | some z =>
+        -- In the middle of its rounds a solver is anywhere above.
+        let above := if p.bounded.contains i then #[z+z/2^16+1,z+z/16+1,2*z+1,z*2^16+1,z*2^64+1] else #[]
+        (if (seed/3) % 2 = 0 then #[z,z+1] else #[z+1,z]) ++ above
       | none => edges
     let turn := if lead.isSome then 0 else turn
     if !fixed then first := false
     for attempt in [0:if fixed then 1 else 24] do
       g := next g
-      let v := if fixed then p.sources[i]!.pick ρ
-        else (if attempt < edges.size then edges[(attempt+turn) % edges.size]? else none).orElse fun _ => some (choose p.pools[i]! g attempt)
+      let v := if fixed then p.sources[i]!.pick ρ else if !wanted.isEmpty then wanted.back? else
+        (if attempt < edges.size then edges[(attempt+turn) % edges.size]? else none).orElse fun _ => some (choose p.pools[i]! g attempt)
+      wanted := wanted.pop
       let some v := v | break
       ρ := ρ.set! i v
-      if p.tests[k]!.all (·.run ρ) then ok := true; break
+      unless p.tests[k]!.all (·.run ρ) do continue
+      match follow p behind ρ with
+      | .ok ρ' => ρ := ρ'; ok := true; done := n+1+behind.size; break
+      | .error (m,some c) =>
+        if quick || asked ≥ 3 then continue
+        asked := asked+1
+        let part := behind.extract 0 m
+        let q := fun z => c.run (compute p part (ρ.set! i z))
+        if let some z := boundary q then wanted := wanted.push (if q z then z else z+1)
+      | .error (_,none) => continue
     unless ok do return none
   return some ρ
 
@@ -463,6 +511,26 @@ def speaksOfNumbers (e : Expr) : MetaM Bool := do
     return true
   found.get
 
+/-- The least or the greatest number with a property, if `h` denies the property for the number before or
+after `x` and another fact states it for `x`. -/
+def extreme? (hyps : Array Expr) (h : Expr) : Option Expr := do
+  let mut e := h.consumeMData
+  while e.isArrow do e := e.bindingBody!
+  let next := e.find? fun t => match t.getAppFnArgs with
+    | (``HSub.hSub,#[_,_,_,_,x,k]) | (``HAdd.hAdd,#[_,_,_,_,x,k]) => lit? k == some 1 && (lit? x).isNone
+    | _ => false
+  let t ← next
+  let x := t.getArg! 4
+  let fact := fun (r : Name) (a b : Expr) => hyps.any fun h' => match h'.consumeMData.getAppFnArgs with
+    | (r',#[_,_,c,d]) => r' == r && c == a && d == b
+    | _ => false
+  let there := match (e.replace fun u => if u == t then some x else none).getAppFnArgs with
+    | (``LT.lt,#[_,_,a,b]) => fact ``LE.le b a
+    | (``LE.le,#[_,_,a,b]) => fact ``LT.lt b a
+    | (``Not,#[c]) => hyps.contains c
+    | _ => false
+  if there then some x else none
+
 def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
   let run : B Problem := do
     let goal' ← prop goal [] 60
@@ -525,6 +593,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
               unless reaches sources c.uses i do sources := sources.set! i (.best max frame c)
     -- What a solver has found is the last number of its condition, unless another fact says more. As a
     -- free unknown it would hardly ever fit large values of the others.
+    let mut bounded := #[]
     for h in hyps do
       let .app (.app (.const ``Math.Top _) P) x := h | continue
       let some i ← index x | continue
@@ -534,7 +603,9 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
           pure (some c)
         catch _ => pure none
       if let some c := c then
-        unless reaches sources c.uses i do sources := sources.set! i (.best true frame c)
+        unless reaches sources c.uses i do
+          sources := sources.set! i (.best true frame c)
+          bounded := bounded.push i
     let atoms := (← get).atoms
     -- Definitions get values as soon as they can, and first come the unknowns that most of them
     -- depend on. The others then meet conditions about known numbers.
@@ -573,6 +644,13 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
                 let power := h.isAppOf ``Math.Octave.Inv
                 leads := leads.push (i,⟨c.uses.push i,fun ρ =>
                   c.run (put ρ frame (if power then 2^(min ρ[i]! 300)/2 else ρ[i]!))⟩)
+    -- The same holds for a least or a greatest number. The fact about the number beside it changes there.
+    for (h,c) in codes do
+      let some i ← (extreme? hyps h).bindM index | continue
+      let us := c.uses.filter (· != i)
+      if free sources i && after[i]!.isEmpty && !reaches sources us i then
+        after := after.set! i us
+        leads := leads.push (i,c)
     let mut order := #[]
     for _ in [0:atoms.size] do
       let ready := ranked.filter fun i => !order.contains i && sources[i]!.uses.all order.contains
@@ -607,8 +685,20 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose} : Problem).regroup
+    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose} : Problem).regroup
   (run.run' {} : MetaM Problem)
+
+/-- The problem for a solver that has not finished. Its last result is at least the solution, not the solution
+itself: with that value no further round would follow. The unknowns keep their order. -/
+def Problem.released (p : Problem) : Problem := Id.run do
+  let mut p := p
+  for i in p.bounded do
+    if let .best _ slot c := p.sources[i]! then
+      p := {p with
+        sources := p.sources.set! i .free
+        derived := p.derived.push i
+        leads := p.leads.push (i,⟨c.uses.push i,fun ρ => c.run (put ρ slot ρ[i]!)⟩)}
+  return p
 
 /-- Up to `count` choices of values that satisfy all facts. -/
 def Problem.models (p : Problem) (count runs : Nat) (start : Nat := 0) (quick := false) : Array Env := Id.run do

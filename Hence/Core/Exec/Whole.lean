@@ -1,4 +1,5 @@
 import Hence.Core.Exec.CheckCalls
+import Hence.Core.Sound.Elsewhere
 import Hence.Core.Sound.Likely
 
 /-! The theorem about a contract among foreign code, from the checks of its bytes.
@@ -41,32 +42,49 @@ def _root_.Hence.Core.Child.related (cs : List Child) : Bool :=
   decide (cs.map (·.name)).Nodup &&
   cs.all fun C => decide (C.package.Endowed C.init C.need cs) && C.raised cs && C.backed cs && C.confined
 
+theorem _root_.Hence.Core.Child.certified {cs : List Child} (each : ∀ C ∈ cs, C.Holds)
+    (related : Child.related cs = true) : Open.Certificate cs := by
+  simp only [Child.related,Child.raised,Child.backed,Child.confined,Bool.and_eq_true,Bool.or_eq_true,
+    List.all_eq_true,List.any_eq_true,decide_eq_true_eq] at related
+  obtain ⟨names,related⟩ := related
+  exact ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
+    fun C m => (each C m).alone,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
+    fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (related C m).1.1.2,
+    fun C m => (related C m).1.2,fun C m => (related C m).2⟩
+
 /-- Every history of these contracts follows their specifications, whatever other code runs in
 between and between whose calls. The contracts may create each other. From its birth on a child
 follows its own specification, whoever created it. A contract that relies on certified callees
 follows its specification while these belong to the family, see `Open.Explained`. -/
 theorem _root_.Hence.Core.Child.family {cs : List Child} (each : ∀ C ∈ cs, C.Holds)
-    (related : Child.related cs = true) : Open.Guarantee cs := by
-  simp only [Child.related,Child.raised,Child.backed,Child.confined,Bool.and_eq_true,Bool.or_eq_true,
-    List.all_eq_true,List.any_eq_true,decide_eq_true_eq] at related
-  obtain ⟨names,related⟩ := related
-  exact Open.whole _ ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
-    fun C m => (each C m).alone,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
-    fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (related C m).1.1.2,
-    fun C m => (related C m).1.2,fun C m => (related C m).2⟩
+    (related : Child.related cs = true) : Open.Guarantee cs :=
+  Open.whole _ (Child.certified each related)
 
 /-- The contract alone, as a family of one. -/
 def Package.alone (P : Package) (init : Bytes) (need : Nat) : List Child := [⟨P.spec.name,P,init,need⟩]
+
+private theorem every {P : Package} {init : Bytes} {need : Nat} {others : List (String × Child)}
+    (mine : Child.Holds ⟨P.spec.name,P,init,need⟩) (rest : ∀ x ∈ others, x.2.Holds) :
+    ∀ C ∈ P.alone init need ++ others.map (·.2), C.Holds := by
+  intro C m
+  rcases List.mem_append.mp m with m | m
+  · rw [List.mem_singleton.mp m]; exact mine
+  · obtain ⟨x,there,rfl⟩ := List.mem_map.mp m
+    exact rest x there
 
 /-- The contract with the others of its family. Each of them comes with its source text. -/
 theorem _root_.Hence.Core.Child.with_others {P : Package} {init : Bytes} {need : Nat} {others : List (String × Child)}
     (mine : Child.Holds ⟨P.spec.name,P,init,need⟩) (rest : ∀ x ∈ others, x.2.Holds)
     (related : Child.related (P.alone init need ++ others.map (·.2)) = true) :
-    Open.Guarantee (P.alone init need ++ others.map (·.2)) := by
-  refine Child.family (fun C m => ?_) related
-  rcases List.mem_append.mp m with m | m
-  · rw [List.mem_singleton.mp m]; exact mine
-  · obtain ⟨x,there,rfl⟩ := List.mem_map.mp m
-    exact rest x there
+    Open.Guarantee (P.alone init need ++ others.map (·.2)) :=
+  Child.family (every mine rest) related
+
+/-- Where the libraries of the same contracts are. -/
+theorem _root_.Hence.Core.Child.elsewhere {P : Package} {init : Bytes} {need : Nat} {others : List (String × Child)}
+    (mine : Child.Holds ⟨P.spec.name,P,init,need⟩) (rest : ∀ x ∈ others, x.2.Holds)
+    (related : Child.related (P.alone init need ++ others.map (·.2)) = true)
+    (separate : Open.Separate (P.alone init need ++ others.map (·.2))) :
+    Open.Elsewhere (P.alone init need ++ others.map (·.2)) :=
+  (Child.certified (every mine rest) related).elsewhere separate
 
 end Hence.Core

@@ -88,13 +88,13 @@ theorem Path.before [Hash] {vs : List Talk} {v : Talk} (path : Path asked p vs q
 theorem Frames.follow (cert : Frames P) (x : Entry P asked me j f φ) (rely : Rely me asked (P.rules asked me) f.gas)
     (n : Nat) : ∀ {p : Process} {vs : List Talk}, Path asked (start j f) vs p → Fairly me (P.rules asked me) vs →
       Fit p → Sized p.journal → p.env.gas ≤ f.gas → LocalCreate.drive j n p = some a →
-      (∀ b ∈ (followCreate j n p).asked H, b ∈ asked) →
+      (∀ b ∈ (followCreate j n p).asked H, b ∈ asked) → P.Served (vs ++ talks n p) →
       ∃ q e left, Path asked (start j f) (vs ++ talks n p) q ∧ Fairly me (P.rules asked me) (vs ++ talks n p) ∧
         LocalCreate.step q = .halt e left ∧ a = close j q e left := by
   induction n with
   | zero => intro _ _ _ _ _ _ _ done; contradiction
   | succ n ih =>
-    intro p vs path fair fit sized low done known
+    intro p vs path fair fit sized low done known served
     rw [LocalCreate.drive] at done
     rw [followCreate,Game.asked_bind,moveCreate_eval] at known
     cases act : LocalCreate.step p with
@@ -110,9 +110,9 @@ theorem Frames.follow (cert : Frames P) (x : Entry P asked me j f φ) (rely : Re
         rwa [List.append_nil] at this)
       have fair' : Fairly me (P.rules asked me) (vs ++ note p q) := fun v m t b e =>
         (List.mem_append.mp m).elim (fun m => fair v m t b e) fun m => absurd e (note_plain m)
-      rw [talks_next act,← List.append_assoc]
+      rw [talks_next act,← List.append_assoc] at served ⊢
       exact ih more fair' (top_fit fit act) (top_sized act sized) (Nat.le_trans (top_gas act) low) done
-        fun b m => known b (List.mem_append_right _ m)
+        (fun b m => known b (List.mem_append_right _ m)) served
     | enter t =>
       rw [act] at done known
       dsimp only at done known
@@ -127,25 +127,25 @@ theorem Frames.follow (cert : Frames P) (x : Entry P asked me j f φ) (rely : Re
           known x (List.mem_append_right _ (List.mem_append_left _ (by
             unfold runGame; rw [ite_eq_right (by rw [run_native ran]; nofun)]; exact m)))
         have good : Fair me (P.rules asked me) t b := .of_run go fit sized (Nat.lt_of_lt_of_le cheap low) ran sub rely
-          (cert.calls x path fair act).1
+          (cert.calls x path fair served.left act).1
         have fair' : Fairly me (P.rules asked me) (vs ++ [⟨p,.called t b⟩]) := fun v m u c e =>
           (List.mem_append.mp m).elim (fun m => fair v m u c e) fun m => by
             cases List.mem_singleton.mp m; cases e; exact good
         have less : (resume t b).env.gas < p.env.gas := decrease (entered_step go) (a := b) (metered ran)
         have small : Sized b.pending := good.sized
-        rw [talks,act]
-        dsimp only
-        rw [ran]
-        dsimp only
-        rw [List.append_cons]
+        rw [talks,act] at served ⊢
+        dsimp only at served ⊢
+        rw [ran] at served ⊢
+        dsimp only at served ⊢
+        rw [List.append_cons] at served ⊢
         exact ih (path.trans (.call act (.here _))) fair' (fit.resume go ran) (resume_sized go sized small)
-          (by omega) done fun x m => known x (List.mem_append_right _ (List.mem_append_right _ m))
+          (by omega) done (fun x m => known x (List.mem_append_right _ (List.mem_append_right _ m))) served
 
 end
 
 theorem Frames.runs {P : Package} (cert : Frames P) [H : Hash] {asked : List Bytes} {me : Address} {j : State} {f : Frame}
     {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j) (past : Past P asked me j)
-    (ran : LocalCreate.run j f = some a) : Entry P asked me j f φ ∧ ∃ q e left, Path asked (start j f) (talks (f.gas+1) (start j f)) q ∧
+    (served : P.Served (talks (f.gas+1) (start j f))) (ran : LocalCreate.run j f = some a) : Entry P asked me j f φ ∧ ∃ q e left, Path asked (start j f) (talks (f.gas+1) (start j f)) q ∧
       Fairly me (P.rules asked me) (talks (f.gas+1) (start j f)) ∧ LocalCreate.step q = .halt e left ∧
       a = close j q e left := by
   have entry : Entry P asked me j f φ := ⟨x.own,x.funds,x.native,x.sane,sized,x.tick,x.at_,x.safe,past⟩
@@ -154,27 +154,29 @@ theorem Frames.runs {P : Package} (cert : Frames P) [H : Hash] {asked : List Byt
   rw [LocalCreate.run,ite_eq_right native] at ran
   rw [factoryGame,ite_eq_right native] at known
   exact ⟨entry,cert.follow entry x.rely _ (vs := []) (.here _) (fun _ m => absurd m List.not_mem_nil) x.sane.start sized
-    (Nat.le_refl _) ran known⟩
+    (Nat.le_refl _) ran known served⟩
 
 /-- `Package.Frames.acts`. -/
 theorem Frames.old_acts {P : Package} (cert : Frames P) (alone : P.Unaided) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
     {f : Frame} {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j)
     (past : Past P asked me j) (ran : LocalCreate.run j f = some a) :
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ := by
-  have ⟨entry,q,e,left,path,fair,act,same⟩ := cert.runs x sized past ran
-  rw [same]
-  exact cert.acts entry path fair (.alone alone) act
+  have served := Package.Served.none alone.2.2 (talks (f.gas+1) (start j f))
+  have ⟨entry,q,e,left,path,fair,act,same⟩ := cert.runs x sized past served ran
+  have := cert.acts entry path fair served (.alone alone) act
+  rwa [← same] at this
 
 /-- `Package.Frames.calls`. -/
 theorem Frames.old_calls {P : Package} (cert : Frames P) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
     {f : Frame} {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j)
-    (past : Past P asked me j) (ran : LocalCreate.run j f = some a) : Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
+    (past : Past P asked me j) (served : P.Served (talks (f.gas+1) (start j f))) (ran : LocalCreate.run j f = some a) :
+    Fed f.gas (P.claim f.data) (P.foreign (talks (f.gas+1) (start j f))) ∧
     ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
       Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ := by
-  have ⟨entry,q,e,left,path,fair,_,_⟩ := cert.runs x sized past ran
-  refine ⟨cert.feeds entry path fair,fun v m t b e => ?_⟩
+  have ⟨entry,q,e,left,path,fair,_,_⟩ := cert.runs x sized past served ran
+  refine ⟨cert.feeds entry path fair served,fun v m t b e => ?_⟩
   have ⟨ws,r,front,sub,go⟩ := path.before m e
-  have ⟨routed,χ,at_,_⟩ := cert.calls entry front (fun u m => fair u (sub u m)) go
+  have ⟨routed,χ,at_,_⟩ := cert.calls entry front (fun u m => fair u (sub u m)) (fun u m => served u (sub u m)) go
   exact ⟨routed,χ,at_⟩
 
 end Hence.Core.Open

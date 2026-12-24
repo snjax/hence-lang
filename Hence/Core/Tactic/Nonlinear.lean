@@ -129,10 +129,10 @@ def knownLe (a b : Expr) : M (Option Expr) := do
 
 /-- `a^k ≤ X` and `X < b^k` compare `a` with `b`. -/
 private def roots : M (Array Expr) := do
-  let power (e : Expr) : Option (Expr × Nat) := match bin? e ``HPow.hPow, bin? e ``HMul.hMul with
-    | some (x,k), _ => (lit? k).map (x,·)
-    | _, some (x,y) => if x == y then some (x,0) else none
-    | _, _ => none
+  -- the flag says that the power is a product
+  let power (e : Expr) : Option (Expr × Bool × Nat) := match bin? e ``HPow.hPow with
+    | some (x,k) => (lit? k).map (x,false,·)
+    | none => (chain? e).map fun (x,k) => (x,true,k)
   let mut low := #[]
   let mut high := #[]
   for f in ← useful do
@@ -147,7 +147,7 @@ private def roots : M (Array Expr) := do
   for (x,k,X,f) in low do
     for (y,l,Y,g) in high do
       if k == l && X == Y && (lit? x).isNone then
-        out := out.push (if k = 0 then C ``root_lt_square #[x,y,X,f,g] else C ``root_lt #[x,y,X,L k,f,g])
+        out := out.push (C (if k.1 then ``root_lt_chain else ``root_lt) #[x,y,X,L k.2,f,g])
   return out
 
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
@@ -158,11 +158,7 @@ def consequences (level : Nat) : M (Array Expr) := do
     let t ← inferType f
     -- a bounded power bounds its root, which no linear solver sees
     if let some (m,_) := rel? t ``LE.le <|> rel? t ``LT.lt then
-      let base := match bin? m ``HPow.hPow, bin? m ``HMul.hMul with
-        | some (x,_), _ => some x
-        | _, some (x,y) => if x == y then some x else none
-        | _, _ => none
-      if let some x := base then
+      if let some x := (bin? m ``HPow.hPow).map (·.1) <|> (chain? m).map (·.1) then
         if let some (_,p) ← hi x then out := out.push p
     types := types.push t
     -- Read off the fact itself: a table of bounds knows a product only in one order of its factors.
