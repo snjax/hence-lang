@@ -97,6 +97,20 @@ An `if` can also stand after an operator, as in `n + if c then a else b`. Its la
 
 Line breaks and spaces have no meaning, also for the order.
 
+To see how the conditions were read, print them with all parentheses. This is the command and one line of its answer:
+
+```sh
+lake env lean --run scripts/core_spec.lean --readings Payout.hence
+```
+
+```text
+Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
+```
+
+The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the equation of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there. Values, such as the one behind `let x =`, are not listed.
+
+The report of `scripts/core.py` has the same list under `readings`. `scripts/core_property.py` prints the reading below the claim. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
+
 ## State
 
 * `state a, b: UInt` declares fields. All state is zero before the constructor runs.
@@ -123,7 +137,7 @@ An `invariant` holds after the constructor and after every successful call:
 | `invariant sum(Buyer.deposit) = held` | The total over all accounts |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
-| `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
+| `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round: `nondecreasing(assets / shares * price)` is an error, write `nondecreasing(assets * price / shares)`. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
@@ -141,7 +155,7 @@ All changes in a method happen at the same time, at the end. **Every expression 
 | `let xs = each k in Side { ... return e }` | Compute one value for each member |
 | `emit Paid(a, n)`, `return v` | Log an event, return a value. `return (a, b)` returns several |
 
-`external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method. `transition name(...)` is a part shared by several methods. Declare it before the methods that use it.
+`external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method. `transition name(...)` is a part shared by several methods. Declare it before the methods that use it. It cannot be called `value`, `from`, `to` or `of`, because these words can continue the statement before it.
 
 ## Unknown values
 

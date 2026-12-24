@@ -90,9 +90,10 @@
       ],
       "missing": {
         "core-checker": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Exchange verifies in 1,445 seconds. Left in exchange(int128,int128,uint256,uint256) are \"no-solution\" for D and y, \"undefined\" for gross - charge, \"debit\" of the reserve and \"result-width\" of paid in three places"
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Left in exchange(int128,int128,uint256,uint256) are \"no-solution\" for D and y, \"undefined\" for gross - charge, \"debit\" of the reserve and \"result-width\" of paid in three places"
         ],
         "core-paths": [
+          "Prove Exchange again. On 90f79b38 the start of the loop 3.13 in exchange uses up the search budget, and nothing else is open. 8e1aeccf proved it in 1,445 seconds",
           "Make the proof faster. The controls after this check verify the package dozens of times"
         ]
       },
@@ -139,7 +140,7 @@
       ],
       "missing": {
         "core-paths": [
-          "Reach a first verdict about ThreePool. It needs the package of CurveLP"
+          "Reach a first verdict about ThreePool. The packages of Token and CurveLP verify. With them a build gave no answer in 2,800 seconds"
         ]
       },
       "cases": [
@@ -475,7 +476,7 @@
       ],
       "missing": {
         "core-checker": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Pot verifies without a library in 247 seconds. Left are \"no-solution\" in add, remove and sizeOf, \"result-width\" of their results and \"undefined\" for after - before in add"
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Pot verifies without a library in 154 seconds. Left are \"no-solution\" in add, remove and sizeOf, \"result-width\" of their results and \"undefined\" for after - before in add"
         ],
         "core-callee": [
           "Certify a package with its library. Six conditions of Pot are open: the engine does not know what the library answers",

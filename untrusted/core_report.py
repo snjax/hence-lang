@@ -18,5 +18,5 @@ def report(source, creation, runtime, limit, constructor, methods, **more):
         sourceSha256=digest(source), creationSha256=digest(creation), runtimeSha256=digest(runtime), blockGasLimit=limit, clock=None,
         upgradeable=None, upgrade=None, constructor=constructor, creations="with the standard encoding",
         example=dict(arguments=[], value=0, time=0, sender=1), methods=methods, uncalled="No call was tried." if methods else None,
-        idle=0, storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], deployment=[], premises=[], axioms=["propext"],
+        idle=0, idleAfterUpgrade=None, storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], deployment=[], premises=[], readings=[], axioms=["propext"],
         native=[], solvers=[], tactics="interpreted") | more
