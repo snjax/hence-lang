@@ -597,10 +597,13 @@ private partial def decision (p d : Expr) : Expr :=
     | _ => d
   | _, _ => d
 
-private def decisions (e : Expr) : MetaM Expr := Core.transform e (post := fun e => return .done <| match e with
-  | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
-  | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
-  | e => e)
+private def decisions (e : Expr) : MetaM Expr := do
+  -- Most facts have no decision, and a walk that rebuilds them costs more than the question they are part of.
+  unless (e.find? fun e => e.isConstOf ``EVM.flag || e.isConstOf ``ite).isSome do return e
+  Core.transform e (post := fun e => return .done <| match e with
+    | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
+    | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
+    | e => e)
 
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or
@@ -1059,21 +1062,6 @@ def satisfied (types : Array Expr) : MetaM Bool := do
   let more ← quotientFacts types
   let (statement,_) ← generalized ((types ++ more.toList.map (·.2)).foldr (fun p t => .forallE `h p t .default) (mkConst ``False))
   return (← Solver.answer statement) == .refuted
-
-/-- The facts around the newest ones: these share a number with one of them, or with a fact that does. A branch
-that had no contradiction before gets one here or not at all, up to longer chains. -/
-def recent (facts : Array Expr) (newest : Nat := 4) : MetaM (Array Expr) := do
-  let mut all : Array (Expr × ExprSet) := #[]
-  for f in facts do all := all.push (f,linearAtoms (← instantiateMVars (← inferType f)))
-  let mut near : ExprSet := {}
-  for (_,us) in all.extract (all.size - newest) all.size do
-    for u in us do near := near.insert u
-  let first := near
-  for (_,us) in all do
-    if us.any first.contains then
-      for u in us do near := near.insert u
-  -- a fact between fixed numbers, such as `1 = 0`, is false or tells nothing
-  return (all.filter fun (_,us) => us.isEmpty || us.any near.contains).map (·.1)
 
 /-- The facts that share linearAtoms with the goal, directly or through other facts. -/
 def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do

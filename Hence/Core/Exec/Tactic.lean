@@ -731,38 +731,34 @@ private def plain (fact : Expr) : MetaM Bool := do
 
 /-- Linear arithmetic without cases, first on the plain facts. This only tests
 whether a branch is worth following, so it must stay quick. -/
-private def contradicts (g : MVarId) : MetaM (Option Bool) := do
-  let all ← g.withContext <| (← facts g).mapM fun h => do
+private def omega (g : MVarId) : MetaM Bool := do
+  let all ← g.withContext <| facts g
+  -- Most branches are alive, and `omega` needs a hundred times the work of a solver to find nothing.
+  let numbers ← g.withContext <| all.filterM fun h => return Core.Tactic.numeric (← instantiateMVars (← inferType h))
+  match ← g.withContext <| Core.Tactic.z3? numbers (mkConst ``False) with
+  | (.proved,some pf) => g.assign pf; return true
+  | (.refuted,_) => return false
+  | _ => pure ()
+  let all ← g.withContext <| all.mapM fun h => do
     -- `x ≠ 0` would be two cases
     let some p := (← instantiateMVars (← inferType h)).not? | return h
     let some (ty,a,b) := p.eq? | return h
     unless ty.isConstOf ``Nat do return h
-    -- the number may be a bare literal, which `Expr.nat?` does not know
-    if Core.Tactic.lit? b == some 0 then mkAppM ``Nat.pos_of_ne_zero #[h]
-    else if Core.Tactic.lit? a == some 0 then mkAppM ``Nat.pos_of_ne_zero #[← mkAppM ``Ne.symm #[h]]
+    if b.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[h]
+    else if a.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[← mkAppM ``Ne.symm #[h]]
     else return h
   -- the solver cannot stop once it eliminates a product under a remainder
   let all ← g.withContext <| all.filterM fun h => do
     let t ← instantiateMVars (← inferType h)
     return !((t.find? (·.isAppOf ``HMod.hMod)).isSome && (t.find? (·.isAppOf ``HMul.hMul)).isSome)
-  -- Most branches are alive, and values that show this are found sooner than `omega` gives up. Without an answer
-  -- its chances are small, so it gets little.
-  let all ← g.withContext <| all.filterM fun h => return Core.Tactic.numeric (← instantiateMVars (← inferType h))
-  let all ← if all.length ≤ 60 then pure all else g.withContext <| return (← Core.Tactic.recent all.toArray).toList
-  let known ← g.withContext <| Core.Tactic.z3? all (mkConst ``False)
-  if known.1 == .refuted then return some false
   let all ← g.withContext <| Tactic.unchained all
   let some_ ← g.withContext <| all.filterM fun f => plain f
   for fs in if some_.length == all.length then [all] else [some_,all] do
     let s ← saveState
     let run : MetaM Unit := Omega.omega fs g {splitDisjunctions := false}
-    if (← try Tactic.limited 8000 run catch _ => pure none).isSome then return some true
+    if (← try Tactic.limited 30000 run catch _ => pure none).isSome then return true
     s.restore
-  -- a contradiction that takes a distinction of cases
-  if let (.proved,some p) := known then g.assign p; return some true
-  return none
-
-private def omega (g : MVarId) : MetaM Bool := return (← contradicts g) == some true
+  return false
 
 /-- Linear arithmetic over the local facts. The goal stays open on failure. -/
 partial def linear (g : MVarId) : MetaM Bool := do
@@ -789,11 +785,8 @@ partial def pieces (g : MVarId) : MetaM (List MVarId) := do
 several conditions at once has failed although each of them holds, or not. -/
 def dead? (g : MVarId) : MetaM Bool := do
   let s ← saveState
-  match ← contradicts (← g.exfalso) with
-  | some true => return true
-  -- the values that a solver has found satisfy the conditions below too
-  | some false => s.restore; return false
-  | none => s.restore
+  if ← omega (← g.exfalso) then return true
+  s.restore
   for d in (← g.getDecl).lctx do
     if d.isImplementationDetail then continue
     let some p := (← g.withContext <| instantiateMVars d.type).not? | continue
