@@ -1,0 +1,17 @@
+// VERIFIED
+// Interest rounded up over a year: a sum over two words less one, divided by a constant of 39 bits.
+contract InterestDue {
+  const YEAR = 365 * 86400
+  entity Borrower(owner: address) {
+    principal: uint256
+    interest: uint256
+    since: uint256
+  }
+  state yearlyRate: UInt
+  invariant yearlyRate <= 3000
+  function newInterest(b: Borrower) =
+    (b.principal * yearlyRate * (now - b.since) + 10000 * YEAR - 1) / (10000 * YEAR)
+  external view due(b: Borrower) {
+    return b.principal + b.interest + newInterest(b)
+  }
+}

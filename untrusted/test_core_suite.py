@@ -374,6 +374,41 @@ class Gate(unittest.TestCase):
                                   "runtime differs from the installed code, missing hints, abi.json lists another function")
         self.assertEqual(int(full[2]) - int(full[1]), 8)
 
+    def test_the_list_of_controls(self):
+        """It works for a milestone that is not ready, runs no control and says what each of them alters."""
+        self.long_case()
+        self.add_shop()
+        self.run_suite()
+        expected, told = self.rejected(), len(self.log.getvalue())
+        self.data["milestones"][0]["ready"] = False
+        for name in ("sample", "shop"):
+            self.run_suite(only=name, listing=True)
+        said = self.log.getvalue()[told:]
+        self.assertNotIn("Rejected", said)
+        self.assertNotIn("+ verify", said)
+        rows = [m[1] for m in re.finditer(r"^ *\d+  (?:short|full )  (.*?)(?:  \| .*)?$", said, re.M)]
+        self.assertEqual([x for x in rows if x != "the package"], expected)
+        self.assertRegex(said, r"short  spend\(uint256\) reverts  \| \d+ bytes of the runtime from 5 to \d+\n")
+        self.assertRegex(said, r"full   constructor is invalid  \| 2 bytes of the creation code from 0 to 1\n")
+        self.assertRegex(said, r"short  refuse 7  \| another contract with (\d+) instead of \1 bytes\n")
+        self.assertRegex(said, r"sample has \d+ checks. None of them ran. This decides about no milestone.")
+        self.assertEqual(list((self.root / ".work").iterdir()), [])
+
+    def test_a_control_alone(self):
+        self.long_case()
+        self.data["milestones"][0]["ready"] = False
+        self.run_suite(only="sample", listing="refuse 7")
+        self.assertEqual(self.rejected(), ["refuse 7"])
+        self.assertRegex(self.log.getvalue(), r"sample has \d+ checks. 1 of them ran. This decides about no milestone.")
+        with self.assertRaisesRegex(core_suite.Failure, "no control of sample has 'nobody' in its name"):
+            self.run_suite(only="sample", listing="nobody")
+        with self.assertRaisesRegex(core_suite.Failure, "'refuse 7' was accepted"):
+            self.run_suite("nothing-open", only="sample", listing="refuse 7")
+        # An edit that does not reach the code is found without a proof of the control.
+        self.case["edits"][1]["name"] = "same code"
+        with self.assertRaisesRegex(core_suite.Failure, "'same code' did not change the code"):
+            self.run_suite("drops-require", only="sample", listing=True)
+
     def test_every_control_of_a_long_contract_must_be_rejected(self):
         self.long_case()
         self.every_control(self.sample_controls())

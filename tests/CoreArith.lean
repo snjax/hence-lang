@@ -649,6 +649,23 @@ example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
   · intro other
     recalled 0; trivial
 
+open Lean Elab Tactic in
+/-- The range of a number that a law takes instead of a choice comes from values that the path knows. Chance finds none
+for these facts. -/
+elab "known_range" x:term:max y:term:max : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push (d.type,d.toExpr) else return out
+  let (x,y) := (← elabTerm x none,← elabTerm y none)
+  Undecided.enter
+  if let .ok (low,top) ← Summary.range facts y then throwError "chance finds values from {low} to {top}"
+  (← Undecided.store).modify fun s => {s with samples := #[(({} : Hence.Core.Tactic.ExprMap Nat).insert x 5152704713).insert y (5152704713+5)]}
+  let .ok (low,top) ← Summary.range facts y | throwError "the known values are not used"
+  unless low ≤ 5152704713+5 && 5152704713+5 ≤ top do throwError "from {low} to {top}"
+
+example (x y : Nat) (_ : y = x+5) (_ : x < 2^40) (_ : x % 1009 = 17) (_ : x % 2003 = 1234) (_ : x % 3001 = 2718) : True := by
+  known_range x y
+  trivial
+
 -- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :
     w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
@@ -790,6 +807,10 @@ example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 50000000
     (_ : r < modulus) (_ : r = 81863965147246757098411786939990848674991852293977863475845059238470645849929 * (((p3 + modulus - ((m1 + m2) % modulus + modulus - c) % modulus) % modulus) >>> 10 ||| ((((((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus + modulus - t2) % modulus + modulus - if p3 < ((m1 + m2) % modulus + modulus - c) % modulus then 1 else 0) % modulus) <<< 246 % modulus) % modulus)
     (_ : ¬(x < r ∧ t1 = 0)) (_ : a < modulus) (_ : e < modulus) (_ : e = (y + a) % modulus) (_ : a = q*0) :
     3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by condensed; assumption
+
+-- A test for equality with a large number in it is no part of a sequence. Its instance is not compared with that of `<`.
+example (a y r : Nat) (_ : a < modulus) (_ : y < modulus)
+    (_ : r = (y + modulus - if (a + 315360000000) % modulus = 0 then 1 else 0) % modulus) (_ : a = 0) : r = y := by core_arith
 
 -- The high word of a number that fits into one word.
 example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
@@ -2163,6 +2184,48 @@ example (_ : ¬ h*p ≤ l) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l 
 example (_ : l ≤ h*p) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
 end
 
+/-! Sums inside a product. A deposit `a` and the balance `r` stay below a cap together with the fees `c`. Read one
+by one each sum would count twice, and three of them eight times. -/
+section
+variable (a b c r s t f g h : Nat) (_ : a+f+r ≤ 10^30) (_ : (b+g+s)*10^12 ≤ 10^30) (_ : (c+h+t)*10^12 ≤ 10^30)
+include a b c r s t f g h
+example : (c+t)*((a+r)*(b+s)) ≤ 10^66 := by core_arith
+example : 27*((c+t)*((a+r)*(b+s))) + 5*(a+r) < 28*10^66 := by core_arith
+example : (c+t)%modulus*((a+r)%modulus*((b+s)%modulus)%modulus)%modulus*10^24%modulus = 10^24*((c+t)*(a+r)*(b+s))%modulus := by core_arith
+-- The same after fees `u`, `v` and `w` are taken from the sums.
+example (u v w : Nat) (_ : u < a+r) (_ : v < b+s) (_ : w < c+t) :
+    ((c+t+modulus-w)%modulus*((a+r+modulus-u)%modulus*((b+s+modulus-v)%modulus)%modulus)%modulus*7) ≤ 7*10^66 := by core_arith
+-- The bound is reached, so one less is false.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example : (c+t)*((a+r)*(b+s)) ≤ 10^66-1 := by core_arith
+end
+
+/-! A share that is rounded up is at most the amount. The table can know something worse about it before, as here
+from a comparison with its dividend, and must still learn that. -/
+section
+variable (w a b y : Nat) (_ : w ≤ 2^112) (_ : b < a) (_ : a < modulus) (_ : (w*(a-b)+(a-b)-1)/a ≤ w*(a-b)+(a-b)-1)
+include w a b y
+example : (1+(w*(a-b)+(a-b)-1)/a)*(1+(w*(a-b)+(a-b)-1)/a) ≤ (1+2^112)*(1+2^112) := by core_arith
+example (_ : y = 1+(w*(a-b)+(a-b)-1)/a) : 0 < y*(y*(y*y)) % modulus + y*(y*(y*y))/modulus % modulus * modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : y = 1+(w*(a-b)+(a-b)-1)/a) : y ≤ w := by core_arith
+end
+
+/-! Two numbers that differ, one of them at most the other: the greater one is not zero. The code tests in either order
+whether something remains after a payment. -/
+section
+variable (a b r s : Nat) (_ : a < modulus) (_ : b < modulus) (_ : r ≤ 10^30) (_ : s ≤ 10^18)
+include a b r s
+example (_ : ¬(r+modulus-a) % modulus = 0) (_ : a ≤ r) (_ : ¬(s+modulus-b) % modulus = 0) (_ : b ≤ s) : 2^80 ≤ 27*10^24*(r*s) := by core_arith
+example (_ : a ≤ r) (_ : ¬(r+modulus-a) % modulus = 0) (_ : b ≤ s) (_ : ¬(s+modulus-b) % modulus = 0) : 2^80 ≤ 27*10^24*(r*s) := by core_arith
+example (_ : ¬r = a) (_ : a ≤ r) (_ : ¬b = s) (_ : b ≤ s) : 2 ≤ 3*(r*s) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : ¬r = a) (_ : a ≤ r) (_ : b ≤ s) : 2 ≤ 3*(r*s) := by core_arith
+end
+
 /-! A choice between two words without a jump, with the flag as the second factor. A product that is zero has a
 factor that is zero, and the choice has none if neither of its numbers is. -/
 
@@ -2203,5 +2266,13 @@ example : Math.IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) (997*s*y/(1
   have : 0 < x + s := by core_arith
   core_arith
 end
+
+/-! A difference with a quotient that is zero. `C - D/p ≤ 0` says the same as the goal, and two inequalities in place of
+the equation would never end. No values satisfy the cubes, and no rule shows it, so the answer must come from the rules
+themselves and not from the budget. -/
+/-- error: core_arith: no proof (no rule applies) -/
+#guard_msgs (error, substring := true) in
+example (x y z C D p : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < p) (_ : x*x*x + y*y*y = z*z*z) : C - D/p = 0 := by
+  core_arith
 
 end Hence.Core.Tactic.Tests
