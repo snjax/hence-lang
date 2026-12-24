@@ -205,6 +205,8 @@ def main():
     if args.search and not args.reports or args.keep and len(args.reports) != 1:
         parser.error("--search needs reports, and --keep needs one source")
     calls, faults = stored(), []
+    if not calls and not args.search:
+        faults.append(f"{CALLS} has no calls")
     try:
         for path in args.reports:
             report = unproved(path.resolve().relative_to(ROOT), args.clock) if path.suffix == ".hence" else json.loads(path.read_text())

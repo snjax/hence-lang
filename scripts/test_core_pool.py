@@ -123,8 +123,10 @@ class Worlds:
 
     def report(self, title, methods):
         """Successful calls and the gas of whole transactions."""
+        # Each of these worlds has methods without a call to others, and the compiler knows what those need.
+        assert self.pair.claimed, f"{title}: the compiler promises no gas"
         print(f"{title}: {self.count[True]} succeed, {self.count[False]} fail; mean gas " + ", ".join(
-            f"{m.split('.')[1]} {sum(xs)//len(xs):,}" for m in methods if (xs := self.gas.get(m))))
+            f"{m.split('.')[1]} {sum(xs)//len(xs):,}" for m in methods if (xs := self.gas.get(m))) + f"; {self.pair.claimed} calls with exactly the promised gas")
 
 
 def build(path, library=None):
