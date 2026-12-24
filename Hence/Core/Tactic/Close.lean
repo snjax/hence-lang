@@ -395,8 +395,9 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   set {s.withoutProofs with facts := s.facts.filter (· != f)}
   rebuild
   let a ← k
-  let failed := (← get).failed
-  set {s with failed}
+  let t ← get
+  -- A choice of values that was found meanwhile satisfies all facts, and the next question may need it.
+  set {s with failed := t.failed, models := if t.models.size > s.models.size then t.models else s.models}
   return a
 
 /-- An integer combination: atoms with their factors, and the constant. -/
