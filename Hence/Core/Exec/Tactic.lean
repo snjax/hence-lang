@@ -827,6 +827,65 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
+/-- The same goal with the facts about its numbers only, and those that these are defined by in so many steps.
+An optimum is defined by its property. What is computed from a number does not count. Without `optima` neither
+does that property, and a number that a fact calls positive needs no definition. -/
+private def defined (g : MVarId) (steps : Nat) (optima := true) : MetaM (MVarId × Nat) := g.withContext do
+  let mut near ← numbers (← instantiateMVars (← g.getType))
+  let mut all : Array (FVarId × Array Expr) := #[]
+  let mut definitions : Array (Expr × Array Expr) := #[]
+  let mut out := #[]
+  let mut signs : Array Expr := #[]
+  unless optima do
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      if let some (_,x,b) := t.not?.bind (·.eq?) then if Core.Tactic.lit? b == some 0 then signs := signs.push x
+      if let some (a,x) := Core.Tactic.rel? t ``LT.lt then if Core.Tactic.lit? a == some 0 then signs := signs.push x
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let t ← instantiateMVars d.type
+    let own ← numbers t
+    match t with
+    | .app (.app (.const ``Math.IsMin _) P) x | .app (.app (.const ``Math.IsMax _) P) x =>
+      unless optima do
+        out := out.push d.fvarId
+        continue
+      if x.isFVar then definitions := definitions.push (x,← numbers P)
+    | _ => if let some (_,a,b) := t.eq? then
+        if signs.contains a || signs.contains b then
+          out := out.push d.fvarId
+          continue
+        if a.isFVar then definitions := definitions.push (a,← numbers b)
+        else if b.isFVar then definitions := definitions.push (b,← numbers a)
+    all := all.push (d.fvarId,own)
+  for _ in [0:steps] do
+    let before := near
+    for (x,xs) in definitions do
+      if before.contains x then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
+  let far := all.filterMap fun (h,xs) => if xs.all near.contains then none else some h
+  return (← g.tryClearMany (far ++ out),all.size - far.size)
+
+/-- Proves a goal about one number or two with a small part of the effort. -/
+private partial def single (g : MVarId) : MetaM Bool := g.withContext do
+  if ← linear g then return true
+  if ← Core.Tactic.Optima.levels g single <||> Core.Tactic.Optima.vanish g linear then return true
+  let effort := (← readThe Core.Context).maxHeartbeats / 1000
+  let attempt (g : MVarId) : MetaM Bool :=
+    return (← Core.Tactic.limited (effort/50) (Core.Tactic.closes g 2)).getD false
+  let mut before := 0
+  for (steps,optima) in [(0,true),(1,true),(8,false),(2,true),(8,true)] do
+    let saved ← saveState
+    let (small,size) ← defined g steps optima
+    if size > before || !optima then
+      before := max before size
+      if ← attempt small then return true
+    saved.restore
+  let saved ← saveState
+  if let some small ← nearby g false then if ← attempt small then return true
+  saved.restore
+  return false
+
 private partial def search (g : MVarId) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
@@ -841,6 +900,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
+  if ← Core.Verify.stage "optima" (Core.Tactic.Optima.direct g single) then return
   -- the facts behind the goal (2), those around it (0), the light ones, then all of them (1); every
   -- selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats

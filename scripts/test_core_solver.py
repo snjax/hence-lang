@@ -151,6 +151,13 @@ class Solver(unittest.TestCase):
             for text in texts:
                 self.assertEqual(work(text), first[text])
 
+    def test_products_of_unknowns(self):
+        """x·x ≤ y·y gives x ≤ y, but not x < y. Without the first word there is no such query."""
+        text = FEW + "(assert (<= (* v0 v0) (* v1 v1)))"
+        for goal, said in ("(<= v0 v1)", "unsat"), ("(< v0 v1)", "sat"):
+            self.assertEqual(solver_server.answer(f"products {text}(assert (not {goal}))"), said)
+        self.assertEqual(solver_server.answer(f"products {text}(check-sat!)"), "unknown")
+
     def test_the_process_that_lean_starts(self):
         run = subprocess.run([PYTHON, "scripts/solver_server.py"], cwd=ROOT, text=True, capture_output=True, check=True,
                              input="\n".join(["(assert true)", *EASY, "(assert (= v0 1))", "(check-sat!)", HARD[0]]) + "\n")

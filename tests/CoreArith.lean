@@ -1120,3 +1120,49 @@ example (A a b c : Nat) : ∃ n, IsMax (fun z => 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (A a z : Nat) (h : z^4 + A*z*a ≤ 5*A*a + z*a) : z ≤ 5*A*a := by core_arith
+
+/-! ### Optima of one polynomial in other numbers -/
+
+-- A pool with less in it has no higher level, whichever way the two are rounded.
+example (A x y z a b c B D : Nat) (_ : 0 < A) (_ : a ≤ x) (_ : b ≤ y) (_ : c ≤ z)
+    (_ : IsMin (fun n => (3*A*(x+y+z)+n)*(27*(x*y*z)) ≤ n^4 + 3*A*n*(27*(x*y*z))) B)
+    (_ : IsMax (fun n => n^4 + 3*A*n*(27*(a*b*c)) ≤ (3*A*(a+b+c)+n)*(27*(a*b*c))) D) : D ≤ B := by core_arith
+example (A x y a b B D : Nat) (_ : 0 < A) (_ : a ≤ x) (_ : b ≤ y)
+    (_ : IsMin (fun n => (4*A*(x+y)+n)*(4*(x*y)) ≤ n^3 + 4*A*n*(4*(x*y))) B)
+    (_ : IsMin (fun n => (4*A*(a+b)+n)*(4*(a*b)) ≤ n^3 + 4*A*n*(4*(a*b))) D) : D ≤ B := by core_arith
+-- One balance is not compared, and the order is not strict.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A x y z a b c B D : Nat) (_ : 0 < A) (_ : a ≤ x) (_ : b ≤ y)
+    (_ : IsMin (fun n => (3*A*(x+y+z)+n)*(27*(x*y*z)) ≤ n^4 + 3*A*n*(27*(x*y*z))) B)
+    (_ : IsMax (fun n => n^4 + 3*A*n*(27*(a*b*c)) ≤ (3*A*(a+b+c)+n)*(27*(a*b*c))) D) : D ≤ B := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A x y z a b c B D : Nat) (_ : 0 < A) (_ : a ≤ x) (_ : b ≤ y) (_ : c ≤ z)
+    (_ : IsMin (fun n => (3*A*(x+y+z)+n)*(27*(x*y*z)) ≤ n^4 + 3*A*n*(27*(x*y*z))) B)
+    (_ : IsMax (fun n => n^4 + 3*A*n*(27*(a*b*c)) ≤ (3*A*(a+b+c)+n)*(27*(a*b*c))) D) : D < B := by core_arith
+
+/-! ### Conditions beside an optimum, and numbers that are zero together -/
+
+example (A S0 S1 f g : Nat) (_ : 0 < A) (_ : f < S0) (_ : g ≤ S1) :
+    ∃ n, IsMax (fun n => (f ≤ S0 ∧ g ≤ S1) ∧ n^3 + 4*A*n*(4*((S0-f)*(S1-g))) ≤ (4*A*((S0-f)+(S1-g))+n)*(4*((S0-f)*(S1-g)))) n := by core_arith
+example (s a b : Nat) (_ : 0 < b) (_ : a ≤ b) : ∃ n, IsMin (fun n => a ≤ b ∧ s*(b-a) ≤ n*b) n := by core_arith
+-- Nothing says that the condition beside it holds.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (s a b : Nat) (_ : 0 < b) : ∃ n, IsMin (fun n => a ≤ b ∧ s*(b-a) ≤ n*b) n := by core_arith
+-- A level other than zero needs every balance.
+example (A x y z b : Nat) (_ : ¬b = 0)
+    (_ : IsMin (fun n => (3*A*(x+y+z)+n)*(27*(x*y*z)) ≤ n^4 + 3*A*n*(27*(x*y*z))) b) : 0 < y := by core_arith
+example (A x y z s u B C : Nat) (_ : y = 0) (_ : u < s)
+    (_ : IsMin (fun n => (3*A*(x+y+z)+n)*(27*(x*y*z)) ≤ n^4 + 3*A*n*(27*(x*y*z))) B)
+    (_ : IsMin (fun n => u ≤ s ∧ B*(s-u) ≤ n*s) C) : C = 0 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A x y z b : Nat) (_ : IsMin (fun n => (3*A*(x+y+z)+n)*(27*(x*y*z)) ≤ n^4 + 3*A*n*(27*(x*y*z))) b) : 0 < y := by core_arith
+-- A balance that is missing: either the level is zero as well, or the amplification counts for nothing.
+example (A x z s u B C i : Nat) (_ : 0 < A) (_ : u < s) (_ : i < 2)
+    (_ : IsMin (fun n => (4*A*(x+z)+n)*(4*(x*z)) ≤ n^3 + 4*A*n*(4*(x*z))) B)
+    (_ : IsMin (fun n => u ≤ s ∧ B*(s-u) ≤ n*s) C) :
+    ∃ n, IsMin (fun n => C^3 + 4*A*C*(4*((if ¬0 = i then x else n)*(if ¬1 = i then z else n))) ≤
+      (4*A*((if ¬0 = i then x else n)+(if ¬1 = i then z else n))+C)*(4*((if ¬0 = i then x else n)*(if ¬1 = i then z else n)))) n := by core_arith
