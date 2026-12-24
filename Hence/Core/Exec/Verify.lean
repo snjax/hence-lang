@@ -611,10 +611,12 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
   let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]) entries.toList
   return (list,names)
 
-/-- `∀ x ∈ list, …` from one proof per element. -/
+/-- `∀ x ∈ list, …` from one proof per element. The steps follow each other: one term inside of another one for each
+element would be too deep for a method with some hundred paths. -/
 def each (ns : Array Term) : TermElabM Term := do
-  let done ← `(fun _ h => nomatch h)
-  ns.foldrM (init := done) fun n rest => `(List.forall_mem_cons.mpr ⟨$n,$rest⟩)
+  let steps ← ns.mapM fun n => `(tactic| refine List.forall_mem_cons.mpr ⟨$n,?_⟩)
+  let steps := steps.push (← `(tactic| exact fun _ h => nomatch h))
+  `(by $[$steps:tactic]*)
 
 def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
 

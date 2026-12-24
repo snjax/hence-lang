@@ -42,3 +42,15 @@ owes mixed : compared (.sel 0 (.lit 0)) (.var 2)
 -- transient storage has places of its own
 /-- error: open -/
 #guard_msgs in owes transient : compared (.sel 0 (.lit 0)) (.tsel 0 (.lit 1))
+
+/-! A method can have some hundred paths, and the memory after a few calls shares almost all of its parts. -/
+
+/-- The proofs of 400 paths become one statement about their list. -/
+elab "many" : command => Command.liftTermElabM do
+  let list ← mkListLit (.const ``Nat []) ((List.range 400).map mkNatLit)
+  let type ← withLocalDeclD `x (.const ``Nat []) fun x => do
+    mkForallFVars #[x] (← mkArrow (← mkAppM ``Membership.mem #[list,x]) (← mkEq x x))
+  let proof ← `(rfl)
+  Verify.prove `many type (← Verify.each (.replicate 400 proof))
+
+many
