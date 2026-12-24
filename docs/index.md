@@ -58,7 +58,7 @@ hence verify "$src" "$out"
 `build` and `verify` print `Verified` with the hashes of the bytecode, and then what the certificate says about each method:
 
 ```text
-allocate(uint256,uint256)  at most 66,446 gas
+allocate(uint256,uint256)  at most 44,340 gas
   reverts only if it gets less gas or if
     the calldata does not match the signature
     ether is sent
