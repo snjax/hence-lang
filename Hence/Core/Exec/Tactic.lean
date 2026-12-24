@@ -788,12 +788,29 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
-private partial def search (g : MVarId) : TacticM Unit := do
+/-- The same goal with those facts only whose numbers all occur in it. Many parts of a law need no more, such
+as `n = 0 ∨ 0 < d+1`, and what is behind the numbers can be a whole loop. -/
+private def direct (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+  let own ← numbers (← instantiateMVars (← g.getType))
+  if own.isEmpty then return none
+  let mut far := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let xs ← numbers (← instantiateMVars d.type)
+    if xs.isEmpty || !xs.all own.contains then far := far.push d.fvarId
+  if far.isEmpty then return none
+  return some (← g.tryClearMany far)
+
+/-- `last` is the selection of facts that proved the part before this one. The parts of a law are alike. -/
+private partial def search (g : MVarId) (last : Option (IO.Ref (Option Nat)) := none) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t then
-    for g in ← g.applyConst ``And.intro do search g
+    let last ← match last with
+      | some last => pure last
+      | none => IO.mkRef none
+    for g in ← g.applyConst ``And.intro do search g last
     return
   g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
@@ -802,12 +819,19 @@ private partial def search (g : MVarId) : TacticM Unit := do
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
-  -- the facts behind the goal (2), those around it (0), the light ones, then all of them (1); every
-  -- selection with a small part of the effort before a larger one
+  -- the facts about the goal's own numbers (3), those behind it (2), those around it (0), the light ones,
+  -- then all of them (1); every selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut ended : Array Nat := #[]
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
+  let all := [2,0,40,200,1]
+  let first ← match last with
+    | some last => last.get
+    | none => pure none
+  let all := match first with
+    | some first => first :: all.erase first
+    | none => all
   -- the first rounds pass over what the path could not decide
   let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
     -- A round needs almost everything that is known, so all facts come early and with a large part. A start
@@ -816,7 +840,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
       let round := t.isAppOfArity ``And 2
       [(24,true,[2]),(if round then 30 else 10,true,[200]),(2,true,[1]),(4,true,[2]),
         (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
-    else [(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
+    else [(100,false,[3]),(24,false,all),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   for (part,again,selections) in rounds do
     let mut before := 0
@@ -826,6 +850,9 @@ private partial def search (g : MVarId) : TacticM Unit := do
       let mut small := g
       if selection = 0 || selection = 2 then
         let some g' ← nearby g (selection = 0) | ended := ended.push selection; continue
+        small := g'
+      else if selection = 3 then
+        let some g' ← direct g | ended := ended.push selection; continue
         small := g'
       else if selection > 1 then
         let (g',dropped) ← light g selection
@@ -856,7 +883,9 @@ private partial def search (g : MVarId) : TacticM Unit := do
         let stopped ← out.get
         let how := if done then "found" else if stopped then "stopped" else "ended"
         say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
-      if done then return
+      if done then
+        if let some last := last then unless selection = 3 do last.set (some selection)
+        return
       saved.restore
       if let some r := ← wrong.get then throwError r
       -- a complete search finds nothing new the second time
