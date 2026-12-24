@@ -1,0 +1,8 @@
+// The price of a share, with one more unit on both sides. With arguments instead of `held` and `issued` it verifies.
+contract StockPlusOne {
+  state held, issued: uint256
+  external view share(amount: UInt) {
+    let bought = max ? { bought * (held + 1) <= amount * (issued + 1) }
+    return bought
+  }
+}

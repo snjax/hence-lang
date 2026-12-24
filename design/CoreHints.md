@@ -114,7 +114,7 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 
 ### Layout
 
-`layout` is the `Storage.Layout` and `places` maps every table to a `Place`. Only a field may be missing that an invariant determines from others with places, as `free + reserved + fees == 10000` does for each of the three. Lean decides this again (`Package.housed`) and the report lists such fields under `computed`:
+`layout` is the `Storage.Layout` and `places` maps every table to a `Place`. Only a field may be missing that an invariant determines from others with places, as `free + reserved + fees == 10000` does for each of the three. Lean decides this again (`Package.housed`), and the theorem says what follows: two valid states with the same storage have the same value in every field (`Package.Determined`). The report lists the fields without a place under `computed`, each with its invariant:
 
 ```json
 {"entries": [{"direct": ["0x0"], "bits": 160},
