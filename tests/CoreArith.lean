@@ -961,3 +961,42 @@ example (a b c k d : Nat) (_ : ¬a = 0) (_ : ¬b = 0 ∧ ¬c = 0 ∨ k < c*(a*b)
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (a b c k : Nat) (_ : k < a*b ∨ ¬c = 0) : 0 < c := by core_arith
+
+/-! ### Terms in normal form are remembered until a fact can change them -/
+
+open Lean Meta Elab Tactic in
+/-- Reads a term before every fact of the context and after the last one. Returns what it reads in the end,
+and whether the form before the last fact was still remembered after it. -/
+def readings (t : Term) : TacticM (Expr × Bool) := withMainContext do
+  let t ← instantiateMVars (← elabTermEnsuringType t (some (mkConst ``Nat)))
+  let run : Hence.Core.Tactic.M (Expr × Bool) := do
+    let mut g := (← mkFreshExprSyntheticOpaqueMVar (mkConst ``False)).mvarId!
+    let mut still := false
+    for d in ← getLCtx do
+      if d.isImplementationDetail || !(← isProp d.type) then continue
+      let r : Simp.Result ← g.withContext <| Hence.Core.Tactic.normalize t
+      let some g' ← Hence.Core.Tactic.learn g d.type d.toExpr | throwError "a contradiction"
+      still := (← get).normal.contains r.expr
+      g := g'
+    let r : Simp.Result ← g.withContext <| Hence.Core.Tactic.normalize t
+    return (r.expr,still)
+  run.run' {}
+
+open Lean Meta Elab Tactic in
+elab "reads " t:term " as " r:term : tactic => withMainContext do
+  let (e,_) ← readings t
+  let r ← instantiateMVars (← elabTermEnsuringType r (some (mkConst ``Nat)))
+  unless ← withReducible <| isDefEq e r do throwError "it reads {e}"
+open Lean Elab Tactic in
+elab "keeps " t:term : tactic => do unless (← readings t).2 do throwError "forgotten"
+
+-- A bound, the value of an unknown, and the value of an unknown inside a value change a term.
+example (x : Nat) (_ : x < 10) : True := by reads (x+3)%modulus as x+3; trivial
+example (x y v : Nat) (_ : v = x*y) : True := by reads v+1 as x*y+1; trivial
+example (x y u v : Nat) (_ : u = v+1) (_ : v = x*y) : True := by reads u+1 as x*y+2; trivial
+-- The value of a new variable and a fact that is known already do not.
+example (x y v : Nat) (_ : x < 10) (_ : v = x*y) : True := by keeps (x*y)%modulus; trivial
+example (x y : Nat) (_ : x < 10) (_ : x < 20) : True := by keeps (x*y)%modulus; trivial
+/-- error: forgotten -/
+#guard_msgs in
+example (x y : Nat) (_ : x < 10) (_ : y < 20) : True := by keeps (x*y)%modulus; trivial
