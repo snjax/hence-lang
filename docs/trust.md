@@ -53,6 +53,10 @@ The model has the instructions that the compiler uses, and refuses the others: `
 
 If the code of a package can come to one of them, `verify` rejects it with the reason `unsupported`, so [no such contract gets a certificate](../scripts/test_core_mutants.py). As a part of a constant the same bytes do no harm. The code of others may use all of them.
 
+### When `verify` gives no answer
+
+`verify` need not come to an end on a package that somebody made to keep it busy. It follows a constructor step by step, so an endless loop in the creation code can cost it hours. The compiler writes no such code. If you check packages of others by a program, set a time limit. Only the status `verified` accepts a package. No answer, a time limit or a crash does not.
+
 A [test](../tests/core/machine/test_model.py) runs random programs in the model and in Anvil. In all our runs the two agreed. A program that comes to a refused instruction compares nothing, and the test says how many did.
 
 ### The hash function
