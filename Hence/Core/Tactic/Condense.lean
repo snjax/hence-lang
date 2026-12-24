@@ -130,7 +130,9 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let defines : VarSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
-      if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
+      -- a fact that has a shorter form by now is still in the context, but not in the state
+      if ← isFact d.type then if s.facts.contains d.toExpr then
+        new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     for (p,h) in s.raw do
       let r ← normalize p
       new := new.push (`found,r.expr,← r.mkCast h)
