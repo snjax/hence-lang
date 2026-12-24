@@ -10,6 +10,9 @@ key, and neither may the number of another record.
 In tests/core/small/Extend.hence one value is asked for and another one can be too large for its type. The
 call has to revert exactly then.
 
+In tests/core/small/ListBesideValue.hence a record has a list beside a value, so the two have different keys. An entry
+of the list must not be written without its index, nor at the index of another one.
+
 In tests/core/small/ThreeRecords.hence a constructor writes three records, and one long test says that they
 are different.
 """
@@ -36,6 +39,10 @@ FAULTS = [
     ("a sum that wraps around", "Extend", "bid(uint256)", "42 19 610258 11", "42 19 610257 11", BEHAVIOR, ""),
     # DUP1 DUP3 EQ asks whether the first and the third person are the same. PUSH0 never says so.
     ("a test that is left out", "ThreeRecords", "constructor", "80 82 14 91", "5f 5b 5b 91", FOUND, ""),
+    # CALLER SWAP1 SSTORE PUSH1 96 PUSH0 KECCAK256: the hash for the first entry of the list. With 64 bytes the index is missing.
+    ("an entry of a list without its index", "ListBesideValue", "offer(uint256,address[2])", "33 90 55 6060 5f 20", "33 90 55 6040 5f 20", {"layout"} | BEHAVIOR, ""),
+    # PUSH1 1 PUSH1 64 MSTORE: the index of the second entry becomes that of the first.
+    ("an entry of a list at another index", "ListBesideValue", "offer(uint256,address[2])", "6001 6040 52", "6000 6040 52", BEHAVIOR, ""),
     ("a revert that nobody states", "Extend", "bid(uint256)", "42 19 610258 11", "42 19 610259 11", BEHAVIOR, ""),
 ]
 
@@ -43,7 +50,7 @@ FAULTS = [
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="keys-") as tmp:
-        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader", "Extend", "ThreeRecords")}
+        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader", "Extend", "ThreeRecords", "ListBesideValue")}
         good = {name: Path(tmp) / name for name in sources}
         parallel([lambda name=name: accept(DRIVER, "build", sources[name], good[name], *FAST) for name in sources], 2)
         tasks = []
