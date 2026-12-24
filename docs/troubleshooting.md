@@ -12,7 +12,7 @@ Rejected  source
 | Message | Meaning |
 | --- | --- |
 | `Rejected  source` | The source has an error, or the package was built from a different source. Even a space counts |
-| `Rejected  condition` | One condition of the proof is open. The report shows it with the method, the line and the facts that were known |
+| `Rejected  condition` | A condition of the proof is open. The report shows it with the method, the line and the facts that were known. See [below](#a-condition-of-the-proof-is-open) |
 | `Rejected  gas` | No bound was proved, or a method needs more gas than a transaction can have |
 | `Rejected  unrepresentable` | A number can outgrow the storage or the word that holds it. The report shows calls that lead there |
 | `Rejected  unsupported` | The engine cannot compile this yet. The message says what, and the [language page](core-language.md) has the reasons |
@@ -21,7 +21,42 @@ Rejected  source
 | `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
 | `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |
 
-An open condition does not show that the contract is wrong. The report adds example values if the search found some that break the condition.
+`expected an expression` often means that `min ?` or `max ?` stands inside of a larger expression. It needs [a name of its own](core-language.md#unknown-values).
+
+## A condition of the proof is open
+
+An open condition does not show that the contract is wrong. The report adds example values if the search found some that break the condition. Otherwise you have to read the condition. Take the [vault](core-language.md#a-vault) and let `deposit` round in the wrong direction, with `min ?` and `>=`:
+
+```text
+Rejected  condition
+  deposit(uint256), line 23, success 2.7
+    (s "assets" [] + 1) *
+          ((word_5 + word_2) % 1157…9936 + 1) ≤
+        ((amount + word_7) % 1157…9936 + 1) *
+          (s "supply" [] + 1)
+```
+
+`s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` would be the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256. So this is an inequality between the old and the new `assets` and `supply`: the invariant about the price of a share, multiplied out.
+
+For numbers instead of a formula, copy the source, take this invariant out of the copy, and state it as a [property](core-language.md#properties) of the copy:
+
+```hence
+import "Copy.hence"
+
+property Price of Vault {
+  nondecreasing((assets + 1) / (supply + 1))
+}
+```
+
+```text
+Price of Vault: open
+  nondecreasing((assets + 1) / (supply + 1))
+    fails in deposit(uint256), Copy.hence, line 22
+      caller = 0, amount = 1, minted = 1, x = 1
+      assets 1 → 2, supply 0 → 1, Holder.shares[caller] 0 → 1
+```
+
+Before the call the price is 2, and after it 3/2. If `hence prove` proves the property instead, the source is right in this point, and only the proof about the bytecode is missing.
 
 ## A number can outgrow its storage
 
@@ -54,7 +89,7 @@ If the limit is the word itself, write `state total: uint256`. A change above th
 
 ## The specification allows several answers
 
-A field written with `= ?` has to be determined by the invariants. If several values are possible, the build fails. Add the missing equation, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](core-language.md#unknown-values).
+A field written with `= ?` has to be determined by the invariants. If several values are possible, the build fails at this line with `Rejected  condition`. It does not say yet that this is the reason. Add the missing equation, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](core-language.md#unknown-values).
 
 ## A property is not proved
 
@@ -68,6 +103,7 @@ The report names the method that can break it, with the line and the values. If 
 | `compiling the engine. This happens once and takes several minutes` | Wait. Each version of Hence does this at its first use |
 | `the engine needs Z3 and cvc5` | Only in a checkout, since the installed command brings both. The message names the command that installs them |
 | `PACKAGE exists` | `build` never overwrites. Choose a new path |
+| `no such file` | The path is relative to the folder in which you run the command |
 
 ## Report a problem
 

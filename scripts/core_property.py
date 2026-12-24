@@ -178,6 +178,7 @@ def main(argv=None, command=None):
     args = parser.parse_args(argv)
     if args.clock is not None and (args.clock < 32 or not args.package):
         parser.error("--clock is a number of bits from 32 on and belongs to a --package")
+    core.present(parser, args.source)
     core.core_solvers.find()
     make = command is not None
     core.built(name, *(core.core_native.ROOTS if make else [CARRY if args.package else ENGINE]), make=make)
