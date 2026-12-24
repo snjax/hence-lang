@@ -2946,6 +2946,7 @@ private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
 
 /-- The law of a head and the size of its rank, from facts about numbers. -/
 private def owing (g : MVarId) : TacticM Unit := do
+  let g ← Core.Tactic.withoutSizes g
   -- a bound without unknowns is decided
   let goal ← instantiateMVars (← g.getType)
   let_expr And law rank := goal | arith g

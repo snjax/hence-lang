@@ -363,7 +363,7 @@ and to prove every expansion takes much longer than to ask, so the solver sees t
 def refute (facts : Array Expr) : M (Option Expr) := do
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let attempt (apart : Bool) : M (Array Expr × Option Expr) := do
-    let (flat,as) ← (types.mapM (canonicalForm · apart)).run (← get).atoms
+    let (flat,as) ← (canonicalForms types apart).run (← get).atoms
     modify ({· with atoms := as})
     if ← satisfied ((pruned flat).map (flat[·]!)) then return (flat,none)
     let proofs ← (facts.zip types).mapM fun (f,t) => do (← canonical t apart).mkCast f

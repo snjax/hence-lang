@@ -235,10 +235,19 @@ def canonical (e : Expr) (apart := false) : M Simp.Result := fun ref => do
     | none => return .done {expr := e}
   return (← Simp.main e ctx {} {post}).1
 
+/-- The forms that were found for terms. The words of a contract share most of their parts, so a walk over every
+occurrence of a part would not end. -/
+private abbrev Forms := StateT (ExprMap Expr) Mono.R
+
 mutual
-/-- What `canonical` makes of a term, without the proof that both are equal. -/
-partial def canonicalForm (e : Expr) (apart := false) : Mono.R Expr := do
-  if e.hasLooseBVars then return e
+private partial def form (e : Expr) (apart : Bool) : Forms Expr := do
+  if e.hasLooseBVars || e.isFVar || e.isConst || e.isSort || e.isLit then return e
+  if let some r := (← get)[e]? then return r
+  let r ← formOf e apart
+  modify (·.insert e r)
+  return r
+
+private partial def formOf (e : Expr) (apart : Bool) : Forms Expr := do
   let sum := (bin? e ``HAdd.hAdd).isSome
   let product := (bin? e ``HMul.hMul).isSome
   unless sum || product || (bin? e ``HPow.hPow).isSome do return ← inside e apart
@@ -257,25 +266,36 @@ partial def canonicalForm (e : Expr) (apart := false) : Mono.R Expr := do
             let k := rest[1:].foldl mkNatMul first
             return mkNatSub (← poly (mkNatMul k a)) (← poly (mkNatMul k b))
     return ← poly e
-  let p := (← reified e).norm
+  let p := (← reified e apart).norm
   if p.length > 200 then return ← inside e apart
-  return Mono.build (← get) p
-where
-  /-- `Mono.reify` with every atom in canonical form. -/
-  reified (e : Expr) : Mono.R Mono.E := do
-    if let some n := lit? e then return .num n
-    if let some (a,b) := bin? e ``HAdd.hAdd then return .add (← reified a) (← reified b)
-    if let some (a,b) := bin? e ``HMul.hMul then return .mul (← reified a) (← reified b)
-    if let some (a,n) := bin? e ``HPow.hPow then
-      if let some n := lit? n then if n ≤ 16 then return .pow (← reified a) n
-    return .atom (← Mono.index (← inside e apart))
-  /-- The canonical form of all parts, but not of the term itself. -/
-  inside (e : Expr) (apart : Bool) : Mono.R Expr := match e with
-    | .app f a => return e.updateApp! (← inside f apart) (← canonicalForm a apart)
-    | .mdata _ a => return e.updateMData! (← canonicalForm a apart)
-    | .forallE _ d b _ => return e.updateForallE! (← canonicalForm d apart) (← canonicalForm b apart)
-    | _ => return e
+  return Mono.build (← getThe (Array Expr)) p
+
+/-- `Mono.reify` with every atom in canonical form. -/
+private partial def reified (e : Expr) (apart : Bool) : Forms Mono.E := do
+  if let some n := lit? e then return .num n
+  if let some (a,b) := bin? e ``HAdd.hAdd then return .add (← reified a apart) (← reified b apart)
+  if let some (a,b) := bin? e ``HMul.hMul then return .mul (← reified a apart) (← reified b apart)
+  if let some (a,n) := bin? e ``HPow.hPow then
+    if let some n := lit? n then if n ≤ 16 then return .pow (← reified a apart) n
+  return .atom (← Mono.index (← inside e apart))
+
+/-- The canonical form of all parts, but not of the term itself. -/
+private partial def inside (e : Expr) (apart : Bool) : Forms Expr := match e with
+  | .app f a => return e.updateApp! (← function f apart) (← form a apart)
+  | .mdata _ a => return e.updateMData! (← form a apart)
+  | .forallE _ d b _ => return e.updateForallE! (← form d apart) (← form b apart)
+  | _ => return e
+
+/-- The function of an application is no term of its own. -/
+private partial def function (f : Expr) (apart : Bool) : Forms Expr := match f with
+  | .app g a => return f.updateApp! (← function g apart) (← form a apart)
+  | _ => return f
 end
+
+/-- What `canonical` makes of terms, without the proof that both are equal. -/
+def canonicalForms (es : Array Expr) (apart := false) : Mono.R (Array Expr) := (es.mapM (form · apart)).run' {}
+
+def canonicalForm (e : Expr) (apart := false) : Mono.R Expr := (form e apart).run' {}
 
 /-- The goal with a difference written as in the facts: `k*(a-b)` there may be `k*a - k*b` here. What
 is known about a term is found by its form. -/
