@@ -46,8 +46,6 @@ def apart (g : MVarId) (t P : Expr) (attempt : MVarId → M Bool) : M Bool := g.
 
 theorem min_starts {P : Nat → Prop} {y : Nat} (h : Math.IsMin P y) (lt : 0 < y) : ¬ P 0 := fun p =>
   Nat.not_le_of_lt lt (h.2 0 p)
-theorem min_pos {P : Nat → Prop} {y : Nat} (h : Math.IsMin P y) (no : ¬ P 0) : 0 < y :=
-  Nat.pos_of_ne_zero fun z => no (z ▸ h.1)
 theorem from_start {P : Nat → Prop} {y : Nat} {t : Prop} (h : Math.IsMin P y) (lt : 0 < y) (more : ¬ P 0 → t) : t :=
   more (min_starts h lt)
 theorem from_zero {P : Nat → Prop} {y : Nat} {t : Prop} (h : Math.IsMin P y) (zero : y = 0 → t)
