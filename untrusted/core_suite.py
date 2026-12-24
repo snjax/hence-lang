@@ -193,6 +193,9 @@ CALLS = {0xf1, 0xf2, 0xf4, 0xf5, 0xfa}  # every instruction that runs other code
 INVALID = b"\xfe"
 REVERT = bytes.fromhex("5f5ffd")  # PUSH0 PUSH0 REVERT
 STOP = b"\x00"
+# What a constructor does with the least size of a creation that has all arguments: CODESIZE LT. ISZERO JUMPDEST
+# is always zero instead, so it takes any size.
+ENOUGH, NEVER = b"\x38\x10", b"\x15\x5b"
 TIMEOUT = 3 * 3600
 # How the controls run. HENCE_CORE_TACTICS=interpreted, which beta_ci.py sets, overrides it.
 FAST = "--tactics", "compiled"
@@ -843,6 +846,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                 need(runtime.count(child) == 1, f"the runtime does not contain the creation code of {name} exactly once")
                 image(f"created {name} {word}", runtime.replace(child, child.replace(code, whole(code, body))),
                       methods=[method])
+        inputs = [row["inputs"] for row in json.loads((package / "abi.json").read_text()) if row["type"] == "constructor"]
+        # A single string that lies inside of the bytes shows that there are enough of them.
+        if any(inputs) and [row["type"] for row in inputs[0]] != ["string"]:
+            start = hints["creation"]["runtimeOffset"]
+            need(creation[:start].count(ENOUGH) == 1, "the constructor does not compare its size with the least one exactly once")
+            image("constructor takes any number of bytes", creation[:start].replace(ENOUGH, NEVER) + creation[start:],
+                  reasons={"condition"}, methods=["constructor"], old=creation)
         calling = [name for name, kinds in case["methods"].items() if "external-call" in kinds]
         if calling:
             # Several calls can share one jump.

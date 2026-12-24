@@ -244,15 +244,15 @@ theorem Spec.Fulfils.endures [Hash] {asked : List Bytes} (h : P.spec.Fulfils cs)
     satisfies the claims, and claims about changes hold for each change since the creation. -/
 theorem Spec.Fulfils.deployed [H : Hash] {init : Bytes} {need : Nat} {o : Order} {txs : List Transaction}
     (h : P.spec.Fulfils cs) (free : P.spec.assumes = []) (conforms : P.Conforms init need o txs)
-    (ok : o.Lawful) (args : Spec.accepts P.spec.creation.inputs o.args = true)
+    (ok : o.Lawful)
     (timed : P.Ticks (blockTime o.world) ∧ P.Timed txs) {j : Execution.State}
     (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful o.me txs j) :
     ∃ asked r, ¬ Collides H P.layout.fieldBits asked ∧
-      (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.args).Permits
+      (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.data).Permits
         [] (.success r) ∧
       P.At asked (account o.me j) (.idle r.state) ∧
       P.Endures (P.spec.Stands cs r.state) asked o.me txs r.state := by
-  obtain ⟨asked,b,done,safe,how,_,history⟩ := conforms ok args timed.1
+  obtain ⟨asked,b,done,safe,how,_,history⟩ := conforms ok timed.1
   rw [made] at done
   cases done
   cases how with
@@ -269,7 +269,8 @@ theorem Spec.Fulfils.deployed [H : Hash] {init : Bytes} {need : Nat} {o : Order}
       · exact Nat.lt_of_le_of_lt (Nat.le_trans ok.funds (le_supply _ _)) ok.ether
       · change (o.entry _).ledger.state.timestamp.val = _
         rw [accounts]; rfl
-    have keeps := h.starts _ o.args genuine.real
+    have ⟨args,_,flow⟩ := Abi.create_done flow
+    have keeps := h.starts _ args genuine.real
     have nothing : ∀ f : Spec.Flow, f.after [] = some f := fun f => by cases f <;> rfl
     obtain ⟨g,e,rfl⟩ := flow
     rw [nothing] at e

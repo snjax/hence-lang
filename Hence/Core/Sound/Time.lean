@@ -74,20 +74,21 @@ theorem Package.Lasting.endures [Hash] {asked : List Bytes} (last : P.Lasting I)
     `Conforms`, so the probability in `Guarantee.likely` bounds them too. -/
 theorem Package.Conforms.endures [H : Hash] {init : Bytes} {need : Nat} {o : Order}
     {txs : List Transaction} (h : P.Conforms init need o txs) (begins : P.Starts I) (last : P.Lasting I)
-    (ok : o.Lawful) (args : Spec.accepts P.spec.creation.inputs o.args = true)
+    (ok : o.Lawful)
     (timed : P.Ticks (blockTime o.world) ∧ P.Timed txs)
     (ordered : Chronological (blockTime o.world) txs) {j : State}
     (made : birth o (P.initcode init o) = some (.created j)) (lawful : Lawful o.me txs j) :
     ∃ asked r, ¬ Collides H P.layout.fieldBits asked ∧
-      (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.args).Permits
+      (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) o.data).Permits
         [] (.success r) ∧
       P.At asked (account o.me j) (.idle r.state) ∧ P.Endures I asked o.me txs r.state := by
-  obtain ⟨asked,b,done,safe,how,_,history⟩ := h ok args timed.1
+  obtain ⟨asked,b,done,safe,how,_,history⟩ := h ok timed.1
   rw [made] at done
   cases done
   cases how with
   | done j r flow logs ready =>
-    refine ⟨asked,r,safe,flow,ready,last.endures txs (begins (me := o.me) ?_ args flow) ordered
+    have ⟨_,⟨_,_,_,args⟩,runs⟩ := Abi.create_done flow
+    refine ⟨asked,r,safe,flow,ready,last.endures txs (begins (me := o.me) ?_ args runs) ordered
       ((history j rfl lawful timed.2).2 _ ready)⟩
     have accounts := o.entry_state (P.initcode init o)
     have all : supply (o.entry (P.initcode init o)).ledger.balance < modulus := by

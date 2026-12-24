@@ -82,6 +82,44 @@ def input (p : Core.Spec) (data : Bytes) : Spec.Input :=
     if data.length < 4+32*words m.inputs ∨ lies m.inputs (data.drop 4) ws = false then .invalid
     else .method m.canonical (received m.inputs (data.drop 4) ws)
 
+/-- The first `n` pieces of `w` bytes. -/
+def split (w n : Nat) (data : Bytes) : List Nat :=
+  (List.range n).map fun i => read w (data.drop (w*i))
+
+/-- What the specification says about a creation, if `data` follows the creation code. The bytes are decoded like
+calldata: surplus bytes are ignored and strings may stand anywhere, but arguments that do not lie inside of `data`
+make the creation fail. So does a value outside of its type, see `Spec.Method.flow`. -/
+noncomputable def create (p : Core.Spec) (c : Spec.Ctx) (data : Bytes) : Spec.Flow :=
+  let slots := p.creation.inputs
+  let ws := split 32 (words slots) data
+  if data.length < 32*words slots ∨ lies slots data ws = false then .fail .empty
+  else p.create c (received slots data ws)
+
+/-- The bytes `data` have all the arguments `args`, and these have the right types. -/
+def Decodes (p : Core.Spec) (data : Bytes) (args : List Nat) : Prop :=
+  let slots := p.creation.inputs
+  let ws := split 32 (words slots) data
+  32*words slots ≤ data.length ∧ lies slots data ws = true ∧ received slots data ws = args ∧ accepts slots args = true
+
+/-- Only then a creation can succeed. -/
+theorem create_done {p : Core.Spec} {c : Spec.Ctx} {data : Bytes} {r : Spec.Outcome}
+    (h : (create p c data).Permits [] (.success r)) :
+    ∃ args, Decodes p data args ∧ (p.create c args).Permits [] (.success r) := by
+  have nothing {why : Failure} (h : (Spec.Flow.fail why).Permits [] (.success r)) : False := by
+    obtain ⟨g,e,rfl⟩ := h
+    cases e
+  unfold create at h
+  dsimp only at h
+  split at h
+  · exact (nothing h).elim
+  next full =>
+  have ⟨long,inside⟩ := not_or.mp full
+  refine ⟨_,⟨Nat.le_of_not_lt long,Bool.not_eq_false _ ▸ inside,rfl,?_⟩,h⟩
+  unfold Spec.create Method.flow at h
+  split at h
+  · exact (nothing h).elim
+  · next ok => exact Classical.not_not.mp ok
+
 /-- The string with this number, see `Spec.pack`. -/
 def unpack (n : Nat) : Bytes :=
   if n = 0 then [] else unpack ((n-1)/256) ++ [UInt8.ofNat ((n-1)%256)]

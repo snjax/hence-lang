@@ -26,7 +26,8 @@ structure Order where
   gas : Nat
   /-- Only its price matters here. The warm accounts are those of `world`. -/
   access : EVM.Deployment.AccessList := []
-  args : List Nat := []
+  /-- What follows the creation code: the encoded arguments, or any other bytes. -/
+  data : Bytes := []
 
 namespace Order
 variable (o : Order) (c : Bytes)

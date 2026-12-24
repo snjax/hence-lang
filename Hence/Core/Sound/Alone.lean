@@ -83,14 +83,14 @@ end Exec
 
 /-- The constructor makes no calls, whoever creates the contract. -/
 def Package.Alone (P : Package) (init : Bytes) : Prop :=
-  ∀ [Hash] {o : Order}, o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true →
+  ∀ [Hash] {o : Order}, o.Lawful →
     (P.initcode init o).length ≤ 49152 →
     ∀ n, Straight n (start (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
 
 /-- Checked by computation. -/
 theorem Package.Alone.of_check {P : Package} {init : Bytes} {n : Nat}
     (ok : Exec.alone (Exec.Code.ofBytes init) n {} = true) : P.Alone init := by
-  intro H o lawful args small m
+  intro H o lawful small m
   let c := P.initcode init o
   let j := o.entry c
   let f := o.frame c

@@ -113,7 +113,7 @@ Arguments are numbers in the order of the signature, with arrays written out.
 
 A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
 
-The certificate covers creations with exactly the creation code of the package, followed by the standard ABI encoding of the arguments. It says nothing about any other creation, for example with arguments that are too short, too long or outside of their types. The report repeats this under `creations`.
+The certificate covers every creation with exactly the creation code of the package and any bytes behind it. If the bytes encode arguments that the constructor accepts, the contract gets these arguments. If they are too short, outside of their types or name a string that does not lie inside of them, the creation fails. Surplus bytes are ignored, as by Solidity. The certificate says nothing about a contract with the same runtime code that was created in another way. The report repeats this under `creations`.
 
 An `invariant` holds after the constructor and after every successful call:
 
