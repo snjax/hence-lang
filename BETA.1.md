@@ -46,6 +46,7 @@ There was no independent audit.
 
 * **Large protocols are not finished.** The LP token of 3pool and one 3pool exchange for three coins verify. The whole pool and the Uniswap V1 market do not yet.
 * **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It never leaves out one that can occur.
+* **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** The compiler can move mathematics to a second contract, but such a package does not verify yet.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded.
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
