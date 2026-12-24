@@ -869,9 +869,9 @@ private def System.hard? (s : System) : Option Bool := Id.run do
   return some false
 
 /-- Whether `omega` meets such an equation in one of the cases that it distinguishes. The state
-is the number of cases that may still be looked at. -/
+is the number of cases that may still be looked at. With more than these it is hard as well. -/
 private partial def System.hard (s : System) : StateM Nat Bool := do
-  if (← get) = 0 then return false
+  if (← get) = 0 then return true
   modify (· - 1)
   match s.hard? with
   | none => return false
@@ -893,11 +893,10 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let links := types.filter fun p => let r := Row.of p; r.coeffs.size + r.mixed.size > 1
   if links.length > 6 then return false
-  if ((((types.forM (System.fact ·)) *> System.fact goal true).run {}).2.hard.run 300).1 then return false
   let mut seen : ExprSet := {}
   let mut n := 0
   let mut moduli : List Nat := []
-  for f in goal :: (← facts.mapM fun f => do instantiateMVars (← inferType f)) do
+  for f in goal :: types do
     let mut todo := [f]
     while !todo.isEmpty do
       let e := todo.head!
@@ -917,7 +916,8 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
       | .forallE _ d b _ => n := n+1; todo := d :: b :: todo
       | _ => pure ()
     if n > 8 then return false
-  return true
+  -- This one goes through the cases, so it comes last.
+  return !(((types.forM (System.fact ·)) *> System.fact goal true).run {}).2.hard.run' 60
 
 /-- Whether a proposition compares numbers somewhere under its connectives. -/
 partial def numeric (p : Expr) : Bool :=
