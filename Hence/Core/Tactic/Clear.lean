@@ -1,4 +1,4 @@
-import Lean
+import Hence.Core.Tactic.Ordered
 
 /-! Contexts with many facts.
 
@@ -21,9 +21,9 @@ def clearAll (g : MVarId) (hs : Array FVarId) : MetaM MVarId := g.withContext do
   if hs.isEmpty then return g
   let decl ← g.getDecl
   let target ← instantiateMVars decl.type
-  let mut gone : FVarIdSet := hs.foldl (·.insert ·) {}
+  let mut gone : Ordered.Set FVarId := hs.foldl (·.insert ·) {}
   let mut open_ := target.hasMVar
-  let keep (gone : FVarIdSet) (e : Expr) : FVarIdSet :=
+  let keep (gone : Ordered.Set FVarId) (e : Expr) : Ordered.Set FVarId :=
     if e.hasAnyFVar gone.contains then (collectFVars {} e).fvarIds.foldl (·.erase ·) gone else gone
   gone := keep gone target
   -- a hypothesis speaks about earlier ones only
