@@ -24,8 +24,11 @@ import solver_unknowns
 # so no query comes near the limit of the clock.
 FIRST, STEP, LAST, SEARCH, TOTAL = 60_000, 20_000, 400_000, 50_000, 2_000_000
 SECONDS = 60
-# The same for cvc5, in its own units.
-WORK = 2_000_000
+# A way of a race ends before that, so the query gets the answer "unknown" and Lean does not ask it again.
+RACE = 45
+# The same for cvc5, in its own units. No answer in the examples and small contracts took more than 93,000. A search that
+# finds nothing does 12,000 to 80,000 of them in a second.
+WORK = 400_000
 
 
 class Query:
@@ -143,7 +146,7 @@ def race(*ways):
             pid = os.fork()
             if not pid:
                 try:
-                    signal.alarm(SECONDS)
+                    signal.alarm(RACE)
                     os.write(into, way().encode())
                 finally:
                     os._exit(0)

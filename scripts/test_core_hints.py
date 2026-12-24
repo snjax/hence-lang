@@ -7,7 +7,6 @@ import copy
 import json
 import pathlib
 import tempfile
-from types import SimpleNamespace
 import unittest
 
 import core
@@ -52,8 +51,8 @@ class Hints(unittest.TestCase):
         for path in SOURCE, core.ROOT / "examples/core/ThreePool.hence", core.ROOT / "examples/fixed/Token.hence":
             with self.subTest(path.stem):
                 out = compiled(path)
-                self.assertIsNone(core.endless(out))
-                bare = core.endless(SimpleNamespace(runtime=out.runtime, hints={}))
+                self.assertIsNone(core.endless(out.runtime, out.hints))
+                bare = core.endless(out.runtime, {})
                 self.assertEqual(bare is None, not out.hints.get("loops"))
 
     def test_a_solver_states_the_sizes_of_the_words_that_it_gets(self):
@@ -76,7 +75,7 @@ class Hints(unittest.TestCase):
         child = compiled(folder / "Exchange.hence")
         maker = compiled(folder / "Factory.hence", {"Exchange": child})
         self.assertIn(child.creation, maker.runtime)
-        self.assertIsNone(core.endless(maker))
+        self.assertIsNone(core.endless(maker.runtime, maker.hints))
 
     def test_what_every_way_has_checked_holds_where_they_meet(self):
         """The compiler copies the balance before the payment and its test into both arms. The statement of the join has

@@ -60,6 +60,27 @@ class Command(unittest.TestCase):
         self.assertIn("    With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them\n", text)
         self.hence("build", "Clock.hence", "out/Clock", "--engine", "core", "--clock", "64")
 
+    def test_a_constructor_that_searches(self):
+        """The engine would follow the loop without an end, so the driver refuses it and says what to do instead."""
+        lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",
+                 "    root = max ? { root^2 <= a }", "  }", "}"]
+        (self.folder / "Root.hence").write_text("\n".join(lines))
+        text = self.hence("build", "Root.hence", "out/Root", "--engine", "core", code=3)
+        self.assertRegex(text, r"^Rejected  unsupported\n  constructor, line 4\n    the constructor searches for a number with a loop, .*\. Take the number as an argument")
+        lines[3:6] = ["  constructor(a: UInt, r: UInt) {", "    require a <= 2^100 && r^2 <= a && a < (r + 1)^2", "    root = r"]
+        (self.folder / "Root.hence").write_text("\n".join(lines))
+        self.hence("build", "Root.hence", "out/Root", "--engine", "core")
+
+    def test_a_line_of_an_imported_file(self):
+        """Lines count in the file that has them, and not in the text of all files."""
+        (self.folder / "Box.hence").write_text("contract Box {\n  state held: UInt\n  external payable put() { held += paid }\n}\n")
+        (self.folder / "More.hence").write_text('import "Box.hence"\ncontract More extends Box {\n  state sent: UInt\n  external payable add() { sent += paid }\n}\n')
+        text = self.hence("build", "More.hence", "out/More", "--engine", "core", code=3)
+        self.assertIn("  add(), line 4, ", text)
+        self.assertIn("    line 4: the new value of sent has to fit", text)
+        self.assertIn("  put(), Box.hence, line 3, ", text)
+        self.assertIn("    Box.hence, line 3: the new value of held has to fit", text)
+
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
         source = ROOT / "tests/core/unseen/causes/DebtOverTime.hence"

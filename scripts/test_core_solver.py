@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 
@@ -169,6 +170,8 @@ class Solver(unittest.TestCase):
             self.assertEqual(solver_server.race(*[lambda way=way: way for way in ways]), said)
         self.assertEqual(solver_server.race(fails, lambda: "unsat"), "unsat")
         self.assertEqual(solver_server.race(fails), "unknown")
+        with patch.object(solver_server, "RACE", 1):
+            self.assertEqual(solver_server.race(lambda: time.sleep(30) or "unsat", lambda: "unknown"), "unknown")
 
     def test_all_cases_count(self):
         # Without room for a direct answer, the server goes through the cases.

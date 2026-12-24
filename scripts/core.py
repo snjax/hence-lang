@@ -466,13 +466,12 @@ def expensive(main, limit):
             for name, fee, gas in rows if gas is not None and fee + gas > limit]
 
 
-def endless(part):
+def endless(code, hints):
     """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
     The engine would follow such a loop round by round and give no answer. The creation code of a child
     is data here, whatever its bytes look like: nothing jumps into it."""
-    code = part.runtime
-    known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
-    heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    known = [l["cut"] for l in loops] if isinstance(loops := hints.get("loops", []), list) else []
+    heads = {c["pc"] for c in hints.get("cuts", []) if c.get("law") or c.get("id") in known}
     after, todo = {}, [(0, None)]
     while todo:
         pc, target = todo.pop()
@@ -519,11 +518,17 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     try:
         text = certificate(main, others, limit, first, clock, alone, scope, search)
         high = expensive(main, limit) if others else []
-        loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
+        loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part.runtime, part.hints)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
     if loops:
         raise Rejected("hints", f"the loop at pc {loops[0][1]} of {loops[0][0]} has no annotation")
+    for part in (main, *others):
+        # Creation code is followed without annotations.
+        if endless(part.creation, {}) is not None:
+            raise Rejected("unsupported" if part is main else "callee",
+                           f"the constructor{'' if part is main else ' of ' + part.name} searches for a number with a loop, which only methods can do yet. "
+                           "Take the number as an argument and require that it is the right one", method="constructor")
     if high:
         rejected = Rejected("gas", "")
         rejected.open = high
@@ -603,23 +608,25 @@ def opened(found, hints):
     return rejected
 
 
+def home(files, line):
+    """The imported file, or None for the source itself, and the line in it for a line of the joined text."""
+    for name, count in files[:-1]:
+        if line <= count:
+            return os.path.relpath(name), line
+        line -= count
+    return None, line
+
+
 def placed(rows, files, *keys):
     """Names lines as they stand in the files of a source, and not in the joined text: the fields `line`, with the imported
     file as `file`, and each "line 7: " at the start of a line of the goal. With `keys` only at such starts in these fields."""
-    def find(line):
-        for name, count in files[:-1]:
-            if line <= count:
-                return os.path.relpath(name), line
-            line -= count
-        return None, line
-
     def named(m):
-        file, line = find(int(m[1]))
+        file, line = home(files, int(m[1]))
         return f"{file}, line {line}: " if file else f"line {line}: "
 
     for row in rows:
         if row.get("line") and not keys:
-            file, row["line"] = find(row["line"])
+            file, row["line"] = home(files, row["line"])
             if file:
                 row["file"] = file
         for key in keys or ("goal",):
@@ -920,6 +927,10 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
             folder.rename(package)
             raise
         except Rejected as exc:
+            file, line = home(version["files"], spec["constructor"]["line"])
+            for row in exc.open:
+                if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
+                    row |= {"line": line} | ({"file": file} if file else {})
             unlimited(exc.open, program.notes, clock)
             placed(exc.open, version["files"], "hint")
             raise
