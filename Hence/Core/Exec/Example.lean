@@ -73,13 +73,11 @@ def Package.sample (P : Package) (init : Bytes) (need : Nat) : IO (Option Sample
 
 /-- A call after the creation `x` that asks a library and succeeds. All methods get the first guess before one of them
 gets the second. -/
-def Package.sampleCall (P : Package) (init : Bytes) (need : Nat) (x : Sample) (tries : Nat := 300) (seconds : Nat := 20) :
+def Package.sampleCall (P : Package) (init : Bytes) (need : Nat) (x : Sample) (tries : Nat := 300) :
     IO (Option Bytes) := do
   let numbers := Package.numbers P.runtime x.time
-  let stop := (← IO.monoMsNow) + 1000 * seconds
   for k in [0:tries] do
     for m in P.spec.methods do
-      if (← IO.monoMsNow) > stop then return none
       let args := (Sample.guess (Spec.flat m.inputs) false x.time numbers (P.clocks x.time) k).args
       let data := EVM.write 4 (EVM.methodID m.canonical) ++ Abi.encode m.inputs args
       if P.asks init need x data then return some data

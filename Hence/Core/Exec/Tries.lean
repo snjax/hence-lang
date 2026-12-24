@@ -128,7 +128,7 @@ private def world (a : Attempt) (j : State) (others : List Nat) (code : Bytes) :
     warmSlot := fun _ _ => false}
 
 /-- The state after the call and all calls that were made during it. If it fails, how far the contract came: the gas of its
-own code, without that of the contracts that it called. An exception takes all gas and so says nothing. -/
+own code and of its libraries, without that of the partners that it called. An exception takes all gas and so says nothing. -/
 def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : State) (others : List Nat) : Except Nat (State × List Observation) :=
   letI := EVM.Hash.keccak
   let k := a.world j others ((a.others.map (·.code method)).getD [])
@@ -138,7 +138,8 @@ def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : 
       .ok ({o.pending with ledger := {o.pending.ledger with
         code := fun x => if x ≠ Sample.place && others.contains x.val then j.ledger.code x else o.pending.ledger.code x}},o.observed)
     else match o.exit with
-      | .reverted _ => .error (gas - o.gasLeft - ((o.observed.filter (·.frame.sender = Sample.place)).map fun c => c.frame.gas - c.gasLeft).sum)
+      | .reverted _ => .error (gas - o.gasLeft - ((o.observed.filter fun c =>
+          c.frame.sender = Sample.place && j.ledger.code c.frame.owner == []).map fun c => c.frame.gas - c.gasLeft).sum)
       | _ => .error 0
   | none => .error 0
 
