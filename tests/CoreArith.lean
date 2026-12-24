@@ -1322,6 +1322,25 @@ example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/
 /-- error: not refuted -/
 #guard_msgs in
 example (a b : Nat) (_ : b < a) (_ : ¬a-b = 1) : Math.clog (a-(a+b)/2) < Math.clog (a-b) := by refuted_early
+-- The rank of Newton's method: the greatest solution, and the number of rounds.
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).root x*({p := [0,0,1], c := a} : Convex).root x < a := by
+  refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).root x*({p := [0,0,1], c := a} : Convex).root x ≤ a := by
+  refuted_early
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (x : Nat) : steps (shrink 2 2 (2^64) 1) x ≤ 5 := by refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (x : Nat) : steps (shrink 2 2 (2^64) 1) x ≤ x := by refuted_early
+-- True, but 0 is not a solution here, so halving would find a wrong number for `x = 5`. It says nothing instead.
+/-- error: not refuted -/
+#guard_msgs in
+example (x : Nat) (_ : 5 ≤ x) (_ : x < 9) : ({p := [5], m := 1, c := 0} : Convex).root x = x := by refuted_early
 -- `IsMax` is tested on some numbers only. Such an example is a hint and does not end the search.
 /-- error: not refuted -/
 #guard_msgs in

@@ -21,8 +21,10 @@ where nobody looks at the heartbeats, so they are read here before each. -/
 def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := false) (seconds : Nat := 10) : MetaM (Option Example) := do
   let p ← try setup hyps goal catch _ => return none
   if p.atoms.size ≥ frame || p.order.size < p.atoms.size then return none
-  -- A solver has finished or not: half of the runs take the solution, the others a number above it.
+  -- A solver has finished or not: half of the runs take the solution, the others a number above it. When only
+  -- one of the two agrees with the facts, the later runs do not try the other.
   let above := p.released
+  let mut fits := (false,false)
   let mut best : Option (Nat × Env) := none
   let mut found := 0
   let mut agree := 0
@@ -32,8 +34,10 @@ def search (hyps : Array Expr) (goal : Expr) (runs : Nat := 3000) (known := fals
     if seed % 64 == 0 then Core.checkInterrupted
     if (← IO.monoMsNow) > stop then break
     if most != 0 && (← IO.getNumHeartbeats) - (← readThe Core.Context).initHeartbeats > most then break
-    let p := if seed % 2 == 0 then p else above
+    let last := if seed < 40 || fits.1 == fits.2 then seed % 2 == 0 else fits.1
+    let p := if last then p else above
     if let some ρ := Refute.attempt p seed then
+      fits := if last then (true,fits.2) else (fits.1,true)
       if p.goal.run ρ then
         agree := agree+1
         if !known && agree ≥ runs/20 then break
