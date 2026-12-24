@@ -23,7 +23,7 @@ node -e '
 '
 hence prove mine/Rules.hence --package "sent package" | tee core-prove.log
 [[ $(grep -c ': proved$' core-prove.log) == 2 ]]
-[[ $(grep -c 'holds for the bytecode' core-prove.log) == 2 ]]
+[[ $(grep -c 'holds for every contract that was created with the creation code' core-prove.log) == 2 ]]
 
 # The acceptance test of BETA.md: other economics need only an edit of the source.
 sed 's/assets = 17/assets = 19/' mine/Shares.hence > mine/Richer.hence
