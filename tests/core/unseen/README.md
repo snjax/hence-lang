@@ -80,7 +80,7 @@ Eight kinds that need more: contracts that create or call each other, hidden bid
 | --- | --- | --- |
 | AveragePrice | verified, 98 s | 106,052 and 432,773 |
 | OrderBook | verified, 122 s | 146,238 and 685,339 |
-| Safes | refused | The contract that it creates needs a package of its own. The guide did not say so. In two files, with `--callee`, it verifies |
+| Safes | refused | The contract that it creates needed a package of its own, which the guide did not say. `hence build` makes it now, and the unchanged source verifies. Gas 206,334 and 354,181 |
 | SealedBids | refused after 54 s | The search finds no creation that succeeds: two lengths have to lie between an hour and 30 days. With `--example` it verifies |
 | Council | refused | `CreatedAtOnce`: a constructor cannot create a contract |
 | BasketSwap | refused | `ListBesideValue`: a fault of the compiler |

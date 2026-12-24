@@ -54,7 +54,7 @@ contract Escrow {
 }
 ```
 
-Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. A contract that you create needs a file of its own, which you import. Build its package first and give it with [`--callee`](#calls-to-other-contracts). With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
+Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. `hence build` builds the package of each of them too and puts it into the folder `created` of the package. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
 
 `import "tokens/ERC20.hence"` at the top of a file adds the contracts and interfaces of another file. The path is relative to the file with the import. A contract that you create has to be valid too. An interface declared outside of the contracts can be used by all of them.
 

@@ -83,7 +83,7 @@
  },
  "causes/CreatedAtOnce.hence": {
   "result": "refused",
-  "reason": "unrepresentable"
+  "reason": "unsupported"
  },
  "causes/DebtOverTime.hence": {
   "result": "verified",
@@ -181,7 +181,7 @@
  },
  "third/Council.hence": {
   "result": "refused",
-  "reason": "unrepresentable"
+  "reason": "unsupported"
  },
  "third/Governor.hence": {
   "result": "open",
@@ -195,8 +195,7 @@
   "result": "verified"
  },
  "third/Safes.hence": {
-  "result": "refused",
-  "reason": "callee"
+  "result": "verified"
  },
  "third/SealedBids.hence": {
   "result": "refused",

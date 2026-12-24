@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -82,6 +83,32 @@ class Command(unittest.TestCase):
         self.assertIn("    line 4: the new value of sent has to fit", text)
         self.assertIn("  put(), Box.hence, line 3, ", text)
         self.assertIn("    Box.hence, line 3: the new value of held has to fit", text)
+
+    def test_a_created_contract(self):
+        """Its package is built with the other one. The recipient needs only the source of the contract that creates it."""
+        box = ["// A } and contract Shop { in a comment.", "contract Box {", "  state n: UInt", "  constructor(first: UInt) { n = first }", "  abi { view n }", "}"]
+        shop = ["contract Shop {", "  state last: address", "  external make(n: UInt) { last = create Box(n) }", "  abi { view last }", "}"]
+        (self.folder / "Shop.hence").write_text("\n".join(box + shop))
+        text = self.hence("build", "Shop.hence", "out/Shop")
+        self.assertIn("Contract Box, proved together with this one", text)
+        self.hence("verify", "Shop.hence", "out/Shop")
+        kept = self.folder / "out/Shop/created/Box"
+        self.hence("verify", kept / "source.hence", kept)
+        self.assertEqual(sorted(x.name for x in kept.parent.parent.glob("*.hence")), ["source.hence"])
+        # Another contract in its place is noticed, also if its own package is right.
+        (self.folder / "Box.hence").write_text("\n".join(box).replace("n = first", "n = first / 2"))
+        shutil.rmtree(kept)
+        self.hence("build", "Box.hence", kept)
+        text = self.hence("verify", "Shop.hence", "out/Shop", code=3)
+        self.assertEqual(text, "Rejected  source\n    the package of Box in created was built from a different source\n")
+        shutil.rmtree(kept)
+        self.assertIn("Shop creates Box, so its package is needed", self.hence("verify", "Shop.hence", "out/Shop", code=3))
+        # Its lines count in the file that has them.
+        (self.folder / "Box.hence").write_text("\n".join([*box[:-2], "  external add(k: uint256) { n += k }", *box[-2:]]))
+        (self.folder / "Shop.hence").write_text("\n".join(['import "Box.hence"', *shop]))
+        text = self.hence("build", "Shop.hence", "out/Shop2", code=3)
+        self.assertIn("Box.hence, line 5: ", text)
+        self.assertFalse((self.folder / "out/Shop2").exists())
 
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""

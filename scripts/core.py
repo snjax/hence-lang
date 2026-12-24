@@ -16,6 +16,10 @@ theorem covers both versions and the step from the first to the second.
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
+A contract that SOURCE creates needs a package too. build makes it and puts it
+into PACKAGE/created/NAME, unless --callee gives one. Its source is SOURCE up to
+the end of that contract. verify tests this and proves all of them together.
+
 build and verify run the tactics as machine code, which scripts/core_native.py
 makes. --tactics interpreted is several times slower and needs no C compiler.
 "tactics" in the report says which it was.
@@ -742,6 +746,20 @@ def relied(spec):
     return sorted({step["trust"][1] for step in steps(spec, "call") if step["trust"][0] == "certified"})
 
 
+def ending(text, name):
+    """The text up to the end of the contract NAME, which is its subject then, or None if there is none."""
+    depth, inside = 0, None
+    for m in re.finditer(r'//[^\n]*|"[^"\n]*"|[{}]|\bcontract\s+(\w+)', text):
+        if m[1] and not depth:
+            inside = m[1]
+        elif m[0] in "{}":
+            depth += 1 if m[0] == "{" else -1
+            if not depth and inside == name:
+                return text[:m.end()] + "\n"
+            inside = inside if depth else None
+    return None
+
+
 def member(source, package):
     """The package of one contract, as it belongs to this source."""
     text = joined(source)
@@ -825,6 +843,14 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         if part.name in family:
             raise Rejected("callee", f"two packages are named {part.name}")
         family[part.name] = part
+    waiting = [name for part in family.values() for name in part.children]
+    while waiting:
+        folder = package / "created" / (name := waiting.pop())
+        if name not in family and folder.is_dir():
+            if (folder / "source.hence").read_bytes() != (ending(main.source, name) or "").encode():
+                raise Rejected("source", f"the package of {name} in created was built from a different source")
+            family[name] = member(folder / "source.hence", folder)
+            waiting += family[name].children
     for part in family.values():
         for names, what in (part.children, "creates"), (part.peers, "relies on"):
             for name in names:
@@ -887,9 +913,62 @@ def sample(text):
 
 
 def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None):
-    from backend.core import codegen, ir, placement
     if package.exists():
         raise FileExistsError(f"{package} exists")
+    package.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
+        folder = Path(tmp) / "package"
+        folder.mkdir()
+        try:
+            report = made(source, folder, limit, callees, first, clock, runs, address, example, scope)
+        except Partial:
+            folder.rename(package)
+            raise
+        folder.rename(package)
+    return report
+
+
+def offspring(source, version, folder, callees, *options):
+    """Builds the contracts that SOURCE creates and those that they create in turn, each in FOLDER under its name. The
+    result has pairs of a source and a package, and those of the callees that a contract needs come before it."""
+    text, pairs, needs = joined(source), {}, {}
+
+    def known(path, package):
+        spec = json.loads(specification(path.resolve()))
+        pairs[spec["name"]], needs[spec["name"]] = (path, package), {*created(spec), *relied(spec)}
+        return spec["name"]
+
+    def add(names, above=()):
+        for name in names:
+            part = ending(text, name)
+            if name in pairs or name in above or part is None:
+                continue  # verify says what is missing
+            place = folder.parent.with_name(f"{name}.hence")  # beside the package, and gone with it
+            place.write_text(part)
+            spec = json.loads(specification(place.resolve()))
+            add(created(spec), (*above, name))
+            wanted = [*created(spec), *relied(spec)]
+            for x in wanted:
+                wanted += sorted(needs.get(x, set()) - {*wanted})
+            try:
+                build(place, folder / name, *options[:1], [pairs[x] for x in wanted if x in pairs], *options[1:])
+            except Rejected as exc:
+                for row in exc.open:
+                    row["contract"] = row.get("contract") or name
+                placed(exc.open, version["files"])
+                placed(exc.open, version["files"], "hint")
+                raise
+            known(folder / name / "source.hence", folder / name)
+
+    for pair in callees:
+        known(*pair)
+    add(created(version["host"]))
+    return [*pairs.values()]
+
+
+def made(source, folder, limit, callees, first, clock, runs, address, example, scope):
+    """Fills the empty FOLDER with the package of SOURCE and verifies it."""
+    from backend.core import codegen, ir, placement
     version = json.loads(specification(source.resolve(), "--version"))
     spec = version["host"]
     try:
@@ -904,7 +983,7 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
         options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
-                   for path, folder in callees}
+                   for path, folder in offspring(source, version, folder / "created", callees, limit, first, clock)}
         for name in codegen.children(program):
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
@@ -918,40 +997,32 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
         rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
         placed(rejected.open, version["files"])
         raise rejected from exc
-    package.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
-        folder = Path(tmp) / "package"
-        folder.mkdir()
-        (folder / "source.hence").write_bytes(joined(source).encode())
-        (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
-        (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
-        (folder / "abi.json").write_text(interface(source))
-        hints = out.hints | ({"example": example} if example else {})
-        (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
-        (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
-        if second:
-            (folder / "library").mkdir()
-            (folder / "library/source.hence").write_text(text)
-            (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
-            (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
-            (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
-        try:
-            report = verify(source, folder, limit, callees, first, clock, scope, search=True)
-        except Partial:
-            folder.rename(package)
-            raise
-        except Rejected as exc:
-            file, line = home(version["files"], spec["constructor"]["line"])
-            for row in exc.open:
-                if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
-                    row |= {"line": line} | ({"file": file} if file else {})
-            unlimited(exc.open, program.notes, clock)
-            placed(exc.open, version["files"], "hint")
-            raise
-        # With the examples in the package, the next check does not have to search.
-        calls = {m["signature"]: m["example"] for m in report["methods"] if m["example"]}
-        (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"], "examples": calls}, indent=1) + "\n")
-        folder.rename(package)
+    (folder / "source.hence").write_bytes(joined(source).encode())
+    (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
+    (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
+    (folder / "abi.json").write_text(interface(source))
+    hints = out.hints | ({"example": example} if example else {})
+    (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
+    (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
+    if second:
+        (folder / "library").mkdir()
+        (folder / "library/source.hence").write_text(text)
+        (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
+        (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
+        (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
+    try:
+        report = verify(source, folder, limit, callees, first, clock, scope, search=True)
+    except Rejected as exc:
+        file, line = home(version["files"], spec["constructor"]["line"])
+        for row in exc.open:
+            if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
+                row |= {"line": line} | ({"file": file} if file else {})
+        unlimited(exc.open, program.notes, clock)
+        placed(exc.open, version["files"], "hint")
+        raise
+    # With the examples in the package, the next check does not have to search.
+    calls = {m["signature"]: m["example"] for m in report["methods"] if m["example"]}
+    (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"], "examples": calls}, indent=1) + "\n")
     return report
 
 
