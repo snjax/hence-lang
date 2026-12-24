@@ -18,6 +18,7 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -312,7 +313,7 @@ def certified(source, options):
     """The report of a verified package and its versions."""
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="examples-") as tmp:
-        linked, report = core_small.build(source, Path(tmp), 1200, options)
+        linked, report = core_small.build(source, Path(tmp), 1200, options, callees)
         if report["status"] != "verified":
             raise SystemExit(f"{source.stem} is rejected: {report['reason']}\n{json.dumps(report)[:2000]}")
         image = lambda path, name: bytes.fromhex((linked[path] / f"{name}.hex").read_text().strip().removeprefix("0x"))
@@ -365,8 +366,17 @@ def changed(source, part):
 
 
 def one(source, prove):
-    """The line about one contract, its calls, and what went wrong."""
+    """What `play` returns and its seconds. A failure becomes a text, since not every exception can leave its process."""
     start = time.monotonic()
+    try:
+        return *play(source, prove), time.monotonic() - start
+    except (Exception, SystemExit) as e:
+        return 0, [f"{type(e).__name__}: {e}"], 0, [], time.monotonic() - start
+
+
+def play(source, prove):
+    """The number of calls of one contract, what went wrong, how many values only the chain could tell, and the methods
+    without an example."""
     mark = re.match(core_small.MARKS, source.read_text())
     options = mark[3].split() if mark and mark[3] else ()
     others = callees(source)
@@ -389,7 +399,10 @@ def one(source, prove):
         wrong.append("no example of a call")
     gates = {p.spec["upgradeable"]["method"] for p in parts if p.spec["upgradeable"]}     # these run in the examples of the second version
     missed = [m["signature"] for m in report["methods"] if m["example"] is None and m["signature"] not in gates]
-    return ran, wrong, taken, missed, time.monotonic() - start
+    known = set(mark[4].split(", ")) if mark and mark[4] else set()
+    if set(missed) != known:
+        wrong.append(f"no example of {', '.join(missed) or 'none'}, expected of {', '.join(sorted(known)) or 'none'}")
+    return ran, wrong, taken, missed
 
 
 def main():
@@ -398,17 +411,16 @@ def main():
     ap.add_argument("--prove", action="store_true", help="take the examples of the certificate, which takes much longer")
     ap.add_argument("--jobs", type=int, default=3)
     args = ap.parse_args()
-    core.tactics("compiled")
+    if args.jobs > 1:
+        threads = int(os.environ.get("LEAN_NUM_THREADS") or os.cpu_count())
+        os.environ["LEAN_NUM_THREADS"] = str(max(2, threads // args.jobs))
     total = bad = values = 0
-    # The compiler is written in Python, so threads would wait for each other.
-    with ProcessPoolExecutor(args.jobs) as pool:
+    # The compiler is written in Python, so threads would wait for each other. A new process knows no choice of this one.
+    with ProcessPoolExecutor(args.jobs, initializer=core.tactics, initargs=("compiled",)) as pool:
         todo = {pool.submit(one, p, args.prove): p for p in [p.resolve() for p in args.sources] or sources()}
         for run in as_completed(todo):
             name = todo[run].stem
-            try:
-                ran, wrong, taken, missed, took = run.result()
-            except (Exception, SystemExit) as e:
-                ran, wrong, taken, missed, took = 0, [f"{type(e).__name__}: {e}"], 0, [], 0
+            ran, wrong, taken, missed, took = run.result()
             total, bad, values = total + ran, bad + len(wrong), values + taken
             note = f", no example of {', '.join(missed)}" if missed else ""
             print(f"{name}: {ran} calls, {took:.0f} s{note}", *(w[:1500] for w in wrong), sep="\n  ", flush=True)
