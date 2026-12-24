@@ -781,6 +781,9 @@
   "15 proved",
   "16 proved"
  ],
+ "tests/core/spec/TwoFields.hence": [
+  "6 refuted unchecked"
+ ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",
   "14 proved",
