@@ -91,6 +91,19 @@ If the limit is the word itself, write `state total: uint256`. A change above th
 
 A field written with `= ?` has to be determined by the invariants. If several values are possible, the build fails at this line with `Rejected  condition`. It does not say yet that this is the reason. Add the missing equation, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](core-language.md#unknown-values).
 
+## A call reverts without data
+
+Only `require` with `else` gives a reason. A failed call to another contract, a subtraction below zero and a number that does not fit give none, and what the other contract said is lost. See [the data of a revert](core-language.md#the-data-of-a-revert). `hence explain` lists every reason with its line.
+
+## The reader refuses a statement
+
+| Message | What to do |
+| --- | --- |
+| `unknown function or transition worth, a transition is declared before it is used` | Move the transition above its first use. If it is there already, it stands inside a formula or a `require`: write `let n = worth(units)` first |
+| `name the chosen number with let first` | Write `let n = max ? { ... }`, then `return n` |
+| `name the unknown with let first` | Choose the number with `let`, then assign it to the field of the record |
+| `price is already defined` | A field, a constant, a member of an `enum` or another value has this name. [Names](core-language.md#names) has the rule and the reserved words |
+
 ## A property is not proved
 
 The report names the method that can break it, with the line and the values. If it shows no values, the property may still be false, or too hard for the search. Check first whether one call can break the claim. Often an invariant is missing that makes it true, and `hence prove` can prove that one as well.
