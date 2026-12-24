@@ -1,4 +1,4 @@
-// The first deposit as a choice inside of `max ?`. With an `if` statement around the unknown it verifies.
+// The first deposit as a choice inside of `max ?`.
 contract ChoiceInUnknown {
   state assets, supply: uint256
   external join(amount: UInt) {
