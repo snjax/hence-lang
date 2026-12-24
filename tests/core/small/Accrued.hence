@@ -1,0 +1,10 @@
+// VERIFIED
+// What a share has earned since a moment, rounded up. The difference of the two times brings its own condition into
+// the choice, which has nothing to do with the number that is looked for.
+contract Accrued {
+  state updated: UInt
+  external view debtOf(share: UInt) {
+    let debt = min ? { debt * 10^18 >= share * (now - updated) }
+    return debt
+  }
+}

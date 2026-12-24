@@ -67,7 +67,7 @@ elab "core_laws " spec:ident : term => do
 /-- The premises of a certificate, in the form of `Spec.assumesJson`, with their lines in the source of the package. -/
 private def premises (source : String) (P : Package) : List Json :=
   (P.spec.assumes.filter fun a => P.laws.contains a.name).map fun a =>
-    Json.mkObj ([("assumption",toJson a.name),("method",toJson a.method.canonical),("condition",toJson (a.print P.spec))] ++
+    Json.mkObj ([("contract",toJson P.spec.name),("assumption",toJson a.name),("method",toJson a.method.canonical),("condition",toJson (a.print P.spec))] ++
       ((Spec.assumedAt source a.name).map (("line",toJson ·))).toList)
 
 /-- The tables that are in no storage cell, with the invariant that determines each. -/

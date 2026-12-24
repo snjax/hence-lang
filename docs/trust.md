@@ -33,6 +33,7 @@ The theorem of a package without an upgrade is [`Open.Guarantee`](../Hence/Core/
 | A contract that is called gets all the gas that is left, except for the stated bound and the 64th part that the EVM keeps back. So a call to another contract does not fail because this one was stingy | `Visit.Meets.fed`, `Fed` |
 | A successful call changes nothing else: no balance, nonce, code or storage of anybody. Whatever else changed, the called contracts did it | `Threads`, `Alone` |
 | A creation ends as the constructor says, and between two transactions the storage holds a state that the specification can reach | `Begins`, `Settles`, `Explained.now` |
+| No field is missing in that state: two valid states with the same storage have the same value in every field, for all keys that are words of their types. A field without a slot of its own follows from the others by an invariant, and the report lists it with this invariant under `computed` | `Guarantee.determined` |
 | Every call comes to an end if the calls it makes do | `Path.ends` in [Likely.lean](../Hence/Core/Sound/Likely.lean) |
 | All of this fails only if two hashed inputs collide, and that is almost impossible | `Guarantee.likely`, see [below](#the-hash-function) |
 | Any run of our EVM model is such a history | `Certificate.mined` in [Runs.lean](../Hence/Core/Sound/Runs.lean) |
@@ -55,7 +56,7 @@ If the code of a package can come to one of them, `verify` rejects it with the r
 
 ### When `verify` gives no answer
 
-`verify` need not come to an end on a package that somebody made to keep it busy. It follows a constructor step by step, so an endless loop in the creation code can cost it hours. The compiler writes no such code. If you check packages of others by a program, set a time limit. Only the status `verified` accepts a package. No answer, a time limit or a crash does not.
+`verify` need not come to an end on a package that somebody made to keep it busy. It follows the code path by path. A path of the creation code may take 10,000 steps, so an endless loop there is rejected. But nothing limits the number of paths, and 40 independent branches in a row make 2^40 of them. If you check packages of others by a program, set a time limit. Only the status `verified` accepts a package. No answer, a time limit or a crash does not.
 
 A [test](../tests/core/machine/test_model.py) runs random programs in the model and in Anvil. In all our runs the two agreed. A program that comes to a refused instruction compares nothing, and the test says how many did.
 

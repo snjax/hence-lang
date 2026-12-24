@@ -47,6 +47,8 @@ structure State where
   code : VarMap (Expr × Expr) := {}
   /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
   pending : VarSet := {}
+  /-- Divisors of sequences for which nothing says whether they are zero. -/
+  divisors : ExprSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -72,11 +74,21 @@ structure State where
   /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
   without this every fact would work through them again. -/
   normal : ExprSet := {}
+  /-- The assumptions under which a part of a term is read now. -/
+  assumed : List Expr := []
+  /-- Terms that a set of assumptions does not change with the present facts, see `State.reading`. The conditions of
+  a long statement are read under each other, so the same question comes back from many sides. -/
+  fruitless : ExprSet := {}
+
+/-- The question what `q` becomes under `p` and the present assumptions, whatever their order. -/
+def State.reading (s : State) (p q : Expr) : Expr :=
+  let ps := if s.assumed.contains p then s.assumed else p :: s.assumed
+  mkApp ((ps.toArray.qsort fun a b => a.hash < b.hash).foldl mkApp (mkConst `reading)) q
 
 abbrev M := StateRefT State MetaM
 
 /-- Something new is known that may change any term. -/
-def renewed : M Unit := modify ({· with normal := {}})
+def renewed : M Unit := modify ({· with normal := {}, fruitless := {}})
 
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
@@ -132,6 +144,18 @@ private def under (p : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × 
     let r ← k
     modify ({· with hi := s.hi, lo := s.lo, above := s.above, below := s.below})
     r.mapM fun (n,pf) => return (n,← mkLambdaFVars #[h] pf)
+
+/-- `a ≤ b` by the table of comparisons alone, over a few of them. It asks for no bounds, so it can be asked for every
+factor of a dividend. -/
+private def listed (above : ExprMap (Array (Expr × Expr))) (a b : Expr) (depth : Nat := 3) : Option Expr :=
+  if a == b then some (C ``Nat.le_refl #[a]) else match depth with
+  | 0 => none
+  | depth+1 =>
+    let known := above.getD a #[]
+    (known.find? (·.1 == b)).map (·.2) <|>
+    (known.findSome? fun (t,pf) => if (lit? t).isSome then none else (listed above t b depth).map fun q => C ``Nat.le_trans #[a,t,b,pf,q]) <|>
+    ((bin? a ``HSub.hSub).bind fun (x,y) => (listed above x b depth).map fun p => C ``Nat.le_trans #[a,x,b,C ``Nat.sub_le #[x,y],p]) <|>
+    ((bin? a ``HDiv.hDiv).bind fun (x,y) => (listed above x b depth).map fun p => C ``Nat.le_trans #[a,x,b,C ``Nat.div_le_self #[x,y],p])
 
 mutual
 /-- Least known literal `n` with a proof of `e ≤ n`. -/
@@ -304,7 +328,7 @@ partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
     return some (K,C ``multiple_lit #[e,L k,z,L K,p,yes])
   let sum := bin? e ``HAdd.hAdd
   let product := bin? e ``HMul.hMul
-  if let some p ← quickLe e z (if sum.isSome || product.isSome then 0 else 3) then return some (1,C ``multiple_one #[e,z,p])
+  if let some p := listed (← get).above e z then return some (1,C ``multiple_one #[e,z,p])
   if let some (a,b) := sum then
     let some (A,p) ← multiple a z | return none
     let some (B,q) ← multiple b z | return none
@@ -314,11 +338,11 @@ partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
     return some (A,C ``multiple_sub #[a,b,z,L A,p])
   if let some (a,b) := product then
     let mut best := none
-    if let some (A,p) ← hi a then
-      if let some (B,q) ← multiple b z then
+    if let some (B,q) ← multiple b z then
+      if let some (A,p) ← hi a then
         if (A*B).log2 ≤ 4096 then best := some (A*B,C ``multiple_right #[a,b,z,L A,L B,L (A*B),p,q,yes])
-    if let some (B,q) ← hi b then
-      if let some (A,p) ← multiple a z then
+    if let some (A,p) ← multiple a z then
+      if let some (B,q) ← hi b then
         if (A*B).log2 ≤ 4096 && best.all (A*B < ·.1) then
           best := some (A*B,C ``multiple_left #[a,b,z,L A,L B,L (A*B),p,q,yes])
     return best
@@ -615,7 +639,7 @@ the goal with the variables and the facts introduced and no other hypotheses. -/
 private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
-    if ← isProp d.type then ctx := ctx.erase d.fvarId
+    if ← isFact d.type then ctx := ctx.erase d.fvarId
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let more ← quotientFacts (target :: types)
   let facts := facts.toArray ++ more.map (·.1)
@@ -644,7 +668,7 @@ def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
       let mut own := #[]
       for d in ← getLCtx do
         unless d.isImplementationDetail do
-          if ← isProp d.type then own := own.push d.toExpr
+          if ← isFact d.type then own := own.push d.toExpr
       Elab.Tactic.Omega.omega own.toList m
 
 /-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
@@ -891,10 +915,10 @@ its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   -- Other facts cost much and tell nothing: a solver may even unfold them.
   let facts ← facts.filterM fun f => return numeric (← instantiateMVars (← inferType f))
-  match ← z3? facts goal with
+  match ← Verify.stageOf (do return m!"z3 {facts.length}") <| z3? facts goal with
   | (.proved,p) => return p
   | (.refuted,_) => return none
-  | (.unknown,_) => if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"cvc5 {facts.length}") <| lia? facts goal
 
 
 
@@ -1027,8 +1051,10 @@ def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
     modify fun s => {s with problem := some (p.extend x)}
 
-/-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
-need no such step. -/
+/-- Keeps the models of an assumption. If none is left, no others are looked for, although most of these
+assumptions have some: a path makes hundreds of them, new runs hardly ever succeed, and with values that were
+changed until they fit a path took longer than without any. `before` then has the last values, for `unlikely`.
+Facts that follow from what is known need no such step. -/
 def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   let s ← get
   let some p := s.problem | return
@@ -1037,7 +1063,6 @@ def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   | some c =>
     let p := p.add c
     let left := p.keep c s.models
-    let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
     let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
     modify fun s => {s with problem := some p, models := left, before}
 
@@ -1056,7 +1081,7 @@ def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
   let new := match eq? p with
     | some (.fvar v,t) => if seen v || t.containsFVar v then none else some v
     | _ => none
-  {s with normal := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
+  {s with normal := {}, fruitless := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
 
 /-- Answers for a part of a term under an assumption: open questions about other linearAtoms stay. -/
 def State.afterAssumption (s : State) (p : Expr) : State :=
