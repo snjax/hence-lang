@@ -101,6 +101,24 @@ class Mutants(unittest.TestCase):
                 self.assertRaises(RuntimeError):
             self.run_with(every("sstore", "tstore"), "--only", method)
 
+    def test_a_limit_of_the_block_time(self):
+        # The sum is too large only at the end of all block times, so another comparison is wrong only there.
+        later, real, times = ROOT / "tests/core/small/Later.hence", core_mutants.execute, []
+
+        def noted(*call, **more):
+            times.append(call[5] if len(call) > 5 else 1)
+            return real(*call, **more)
+
+        code, _, last = self.run_with(every("gt", "eq"), source=later)
+        self.assertEqual((code, last["mutants"], last.get("equal", 0)), (0, 1, 0))
+        with patch.object(core_mutants, "execute", noted):
+            code, _, last = self.run_with(every("gt", "eq"), "--clock", "64", source=later)
+        self.assertEqual((code, last["mutants"], last.get("equal", 0)), (0, 1, 1))
+        # The calls come close to the limit and stay below it.
+        self.assertTrue(2**64 - 10**8 <= max(times) < 2**64, max(times))
+        code, _, last = self.run_with(every("gt", "lt"), "--clock", "64", source=later)
+        self.assertEqual((code, last.get("rejected")), (0, 1))
+
     def test_a_lock_that_stays_closed_is_noticed(self):
         # PUSH1 1, PUSH0, TSTORE, STOP. The next call of the same transaction finds the word.
         closed, nothing = (core_mutants.execute(bytes.fromhex(x), {}, b"", 1, 0) for x in ("60015f5d00", "00"))

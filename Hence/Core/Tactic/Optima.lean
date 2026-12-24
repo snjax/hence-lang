@@ -45,7 +45,13 @@ def compare (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.
   let s ← get
   for (max,P,y,h) in s.optima do
     let use (x : Expr) (rule : Name) (facts : Array Expr) : M Bool := do
-      let some p ← prove? attempt (P.beta #[x]) | return false
+      -- Whether a number has the property can again end in the search for a contradiction. It must not come back here
+      -- with the same optimum.
+      let all := (← get).optima
+      modify fun s => {s with optima := all.filter fun (_,_,z,_) => z != y}
+      let p? ← prove? attempt (P.beta #[x])
+      modify fun s => {s with optima := all}
+      let some p := p? | return false
       g.assign (mkAppN (mkConst rule) (#[P,x,y,h] ++ facts ++ #[p]))
       return true
     if let some (a,b) := rel? t ``LE.le then

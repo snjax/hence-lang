@@ -32,9 +32,9 @@ The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its me
 
 How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
 
-Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify. Four of them do so after a few lines were changed that the language refused, and the loan only with a limit for block times (`--clock 64`).
+Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify, four of them after a few lines were changed that the language refused.
 
-Since those twelve are no longer unseen, [eight more](tests/core/unseen/README.md#second-set) were written in the same way, among them a timelock, a lottery, a subscription and an escrow with a judge. **Four of the eight verified on the first run.** The language refused the other four, for two gaps that are closed now. Since then all eight verify, with unchanged sources and without a change to the prover.
+Then eight more kinds of contracts were written from the guide alone. On the first run four of them verified. The reader refused the other four, each with the line and the reason. After two repairs of the reader all eight verify, and their sources did not change. For your own contract the first runs are the better guide: 3 of 12 and 4 of 8. Their author also works on the engine, so you may meet more gaps than these runs did.
 
 ## What you have to trust
 
@@ -114,8 +114,8 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, in two parts | db163ef9 |
 | 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | db163ef9 |
-| All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and eb6cb421 |
-| Four of eight more on the first run, then all eight | The [second table](tests/core/unseen/README.md#second-set) | b1368184 and 4c671381 |
+| All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
+| The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
 | Faulty variants of the exchange of 3pool, 44 rejected | **Open**. `untrusted/core_suite.py --milestone slice` passed as a whole at 4b3c8f70, but the hints and the engine changed since. The exchange itself verified at db163ef9 | |

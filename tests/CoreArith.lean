@@ -1950,4 +1950,19 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
 
+/-! ### A number and a literal are subtracted from a product
+
+The code rounds `(p*h - l)/p` up as `1 + (p*h - l - 1)/p`. The literal has become one number with the modulus. -/
+
+section
+variable (h p l : Nat) (_ : h ≤ 2^112) (_ : p ≤ 2^112) (_ : l < modulus)
+include h p l
+
+example (_ : ¬ h*p ≤ l) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
+-- If both can be equal, the difference is negative and wraps.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (_ : l ≤ h*p) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
+end
+
 end Hence.Core.Tactic.Tests

@@ -1,0 +1,29 @@
+// VERIFIED
+// A limit for a number that depends on a condition: the reward for one part, which stands still while nobody has
+// a part. Only one arm of the choice tests the limit, because the invariant gives it in the other.
+contract ShareOrNone {
+  entity Member(owner: address) {
+    parts: UInt
+    seen: UInt
+    owed: UInt
+  }
+  state all, total: UInt
+  invariant sum(Member.parts) = all
+  invariant all <= 2^112 && total <= 2^192
+  invariant each m: Member, m.seen <= total
+  invariant each m: Member, m.owed <= 2^128
+
+  function next(start: UInt, stop: UInt) = if all == 0 then total else total + (stop - start) * 10^18 / all
+  function earned(m: Member, start: UInt, stop: UInt) = m.owed + m.parts * (next(start, stop) - m.seen) / 10^18
+
+  external join(part: UInt, start: UInt, stop: UInt) {
+    let me = Member(caller)
+    require stop <= 2^100 && all + part <= 2^112
+    require next(start, stop) <= 2^192 && earned(me, start, stop) <= 2^128
+    total = next(start, stop)
+    me.seen = next(start, stop)
+    me.owed = earned(me, start, stop)
+    me.parts += part
+    all = ?
+  }
+}
