@@ -27,12 +27,14 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   if lit? a == some 0 then return
   let old := (← get).above.getD a #[]
   if old.any (·.1 == b) then return
-  -- a number that is no better than the bound so far changes nothing
+  -- A number that is no better than the bound so far changes nothing. While the table is built again, the bounds
+  -- are kept, and one that is asked for too early would stay.
+  let asks := (← get).gathering && !(← get).keep
   let upper : Bool ← match lit? b with
-    | some B => pure !(← hi a).any (·.1 ≤ B)
+    | some B => if asks then pure !(← hi a).any (·.1 ≤ B) else pure true
     | none => pure true
   let lower : Bool ← match lit? a with
-    | some A => pure ((← lo b).1 < A)
+    | some A => if asks then pure ((← lo b).1 < A) else pure true
     | none => pure true
   modify fun s => {s with
     above := s.above.insert a (old.push (b,pf))

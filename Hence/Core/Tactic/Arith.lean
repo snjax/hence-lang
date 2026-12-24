@@ -77,6 +77,8 @@ structure State where
   normal : ExprSet := {}
   /-- Terms with a new bound or value since `normal` was last looked through: `true` for a bound from above. -/
   touched : Array (Bool × Expr) := #[]
+  /-- The facts are being gathered: `settle` is going to read all of them again. -/
+  gathering : Bool := false
   /-- The assumptions under which a part of a term is read now. -/
   assumed : List Expr := []
   /-- Terms that a set of assumptions does not change with the present facts, see `State.reading`. The conditions of
@@ -106,9 +108,12 @@ private partial def meets (keys : ExprSet) (e : Expr) : StateM (ExprMap Bool) Bo
   return r
 
 /-- A new fact changes the terms that it gives a bound or a value, and those that are bounded by them. Normal
-forms and questions without any of these stay. A fact gives a new bound to few terms, although it shares unknowns with most. -/
+forms and questions without any of these stay while the facts are gathered. A fact gives a new bound to few terms,
+although it shares unknowns with most. It can also say something about a sum in another arrangement, so everything is
+read again once all facts are there, and after every fact that comes later. -/
 def reread : M Unit := do
   let s ← get
+  unless s.gathering do return ← renewed
   if s.touched.isEmpty then return
   if s.normal.isEmpty && s.fruitless.isEmpty then set {s with touched := #[]}; return
   let mut keys : ExprSet := {}
