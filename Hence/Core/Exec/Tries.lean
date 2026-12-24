@@ -112,7 +112,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
       let some (state@(⟨creation,j,now,before⟩,near,amounts)) := (hold.map (·.2.1)).orElse fun _ =>
         states[if k % 3 = 0 then states.size - 1 else mixed s 1 % states.size]? | continue
       let given := (creation.map (·.args)).getD []
-      let people := ([(creation.getD {}).deployer.val] ++ given.filter (fun a => 2^16 ≤ a ∧ a < 2^160) ++ near ++ users).eraseDups.toArray
+      let people := ([(creation.getD {}).deployer.val] ++ given.filter (fun a => 2^16 ≤ a ∧ a < 2^160) ++ near ++ accounts constants ++ users).eraseDups.toArray
       let words := (P.fields.map (j.ledger.state.current Sample.place)).filter (· ≠ 0)
       let pool := numbers ++ words.toArray
       let simple := [1,100,10^18,0,2][k]?
@@ -120,8 +120,13 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
         if clock && mixed s (t+90) % 4 = 0 then now + [0,1,86400,10^7,10^8][mixed s t % 5]!
         else if amounts.length > 0 && mixed s (t+130) % 3 = 0 then amounts[mixed s t % amounts.length]?.getD 1
         else if mixed s (t+170) % 8 = 0 then 0 else pool[mixed s t % pool.size]!
+      let senders := people.filter (· ≠ Sample.place.val)
+      let sender := senders[if k < senders.size then k else mixed s 3 % senders.size]!
+      -- the first calls name other people than the caller, so that a reader sees who is who
+      let strangers := senders.filter (· ≠ sender)
       let guess (m : Spec.Method) (t : Nat) := (Spec.flat m.inputs).mapIdx fun i slot =>
-        let n := if slot.wire == .address then people[mixed s (t+i) % people.size]! else
+        let n := if slot.wire == .address then
+            if k < 3 && strangers.size > 0 then strangers[i % strangers.size]! else people[mixed s (t+i) % people.size]! else
           match slot.ty.bound with
           | some n => if n ≤ 256 then mixed s (t+i) % n else number (t+i)
           | none => number (t+i)
@@ -137,8 +142,6 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
         let args := guess m 50
         _root_.guard (Spec.accepts m.inputs args)
         return (title m bare,args,if m.payable then some (mixed s 7 % 2) else none)
-      let senders := people.filter (· ≠ Sample.place.val)
-      let sender := senders[if k < senders.size then k else mixed s 3 % senders.size]!
       -- an address is often compared with the caller or with the contract itself
       let word := if questions.any fun q => (Spec.flat q.outputs).any (·.wire == .address) then [sender,Sample.place.val,1,people[mixed s 9 % people.size]!][k / 2 % 4]! else [1,10^18,0,10^6][mixed s 5 % 4]!
       -- a method that asks for a number and for a success needs two words
