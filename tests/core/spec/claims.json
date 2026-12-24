@@ -389,6 +389,9 @@
  "tests/core/small/PaidShares.hence": [
   "6 proved"
  ],
+ "tests/core/small/Payout.hence": [
+  "6 proved"
+ ],
  "tests/core/small/Portions.hence": [
   "6 proved"
  ],

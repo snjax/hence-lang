@@ -47,6 +47,7 @@ REJECTED = [
     ("state n: UInt transition from(x: UInt) { n = x }", "from cannot name a transition"),
     ("state n: UInt transition to(x: UInt) { n = x }", "to cannot name a transition"),
     ("state n: UInt transition value(x: UInt) { n = x }", "value cannot name a transition"),
+    ("state n: UInt transition of(x: UInt) { n = x }", "of cannot name a transition"),
     # Only the division outside is exact.
     ("state a, b, c: UInt invariant nondecreasing(a / b * c)", "a division inside of it rounds"),
     ("state a, b, c: UInt invariant nondecreasing(a / b / c)", "a division inside of it rounds"),
@@ -305,6 +306,25 @@ ABI = [
 ]
 
 
+# What is read with more parentheses than written: the text, and for each such condition its line and its reading.
+READ = [
+    ("state a, b: UInt  invariant a + b <= 100  invariant (a + b) <= 100  invariant a <= b", [(1, "invariant (a + b) <= 100")]),
+    ("state a, b, c: UInt  external f(x: UInt) {\n require a / b * c >= x &&\n   x > 0 else \"few\"\n require (((a / b) * c)) >= (x)\n a = min ? { a * b >= x } }",
+     [(2, "require (((a / b) * c) >= x) && (x > 0)"), (5, "min ? { (a * b) >= x }")]),
+    # The rows without a choice: a chain of one operator, a power of numbers, a comment and a string with parentheses.
+    ("state a, b, c: UInt  external f(x: UInt) { require (a + b + c) <= 2^200 // ) (\n require (a * b * c) >= x else \"a) * (b\" }", []),
+    ("state p, q: bool state a: UInt  external f() { require !p == q  if a > 1 && p { a = 1 } a = if p then 1 else a + 1 } ",
+     [(1, "require (!p) == q"), (1, "if (a > 1) && p")]),
+    ("state a, b: UInt  external f(x: UInt) { a = ? { a + (if x > b then 1 else a - b) == x } }",
+     [(1, "? { (a + (if x > b then 1 else (a - b))) == x }")]),
+    ("enum E { u, v } entity U(o: address) { x: UInt } state w: UInt[E] state t: UInt  invariant each u: U, u.x <= t + 1 "
+     "invariant each k in E { w[k] * 2 <= t } invariant sum(U.x) = t + 1 invariant nondecreasing((t + 1) / (w[u] + 1))",
+     [(1, "invariant each u: U, u.x <= (t + 1)"), (1, "invariant each k in E { (w[k] * 2) <= t }"), (1, "invariant sum(U.x) == (t + 1)")]),
+    ("interface F { now(): UInt }  assumption A of F { now() > 0 && now() < 9\n now() != 7 }  external f(x: UInt) where x > 1 + 2 { }",
+     [(1, "assumption A: (now() > 0) && (now() < 9)"), (2, "where x > (1 + 2)")]),
+]
+
+
 def signatures(spec):
     """Everything another program sees of a contract, `+` for an indexed value."""
     def row(name, inputs, outputs=()):
@@ -364,6 +384,13 @@ def main():
                 got.append(run(path))
             if got[0].returncode or got[0].stdout != got[1].stdout:
                 failures.append(f"{forms[0]}\n    means something else than\n    {forms[1]}\n    {got[0].stderr}{got[1].stderr}")
+        for k, (text, expected) in enumerate(READ):
+            path = Path(tmp) / f"read{k}.hence"
+            path.write_text("contract C { " + text + " }")
+            got = run("--readings", "--json", path)
+            rows = json.loads(got.stdout or "null")
+            if got.returncode or [(r["line"], r["reading"]) for r in rows] != expected:
+                failures.append(f"readings of {text}\n    expected: {expected}\n    got: {got.stderr or rows}")
         for k, (laws, expected) in enumerate(ASSUMED):
             path = Path(tmp) / f"assumed{k}.hence"
             path.write_text(FEED + "assumption A of F { " + laws + " } " + ASKING)
@@ -428,7 +455,7 @@ def main():
     failures += wrong
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {count} random expressions, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {count} random expressions and lists of statements, {claims} random claims, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(READ)} lists of readings, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 

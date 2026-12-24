@@ -51,6 +51,7 @@ The last line of stdout is a JSON object. A verified package reports
    "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
    "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
    "premises": [{"assumption": NAME, "method": S, "condition": TEXT, "line": N}, ...],
+   "readings": [{"file": NAME, "line": N, "reading": TEXT}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
 
@@ -107,7 +108,8 @@ part of the contract: its gas counts in the bounds, and asking it does not count
 a call. "premises" lists the stated behavior of contracts that nobody verified, as
 "assumptions" of the exported specification shows it. "line" is the line of the
 package's source that declares the assumption, and may be missing. A callee known
-only by its interface adds no premise. A rejection reports
+only by its interface adds no premise. "readings" lists the conditions of the source that are read with more
+parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}

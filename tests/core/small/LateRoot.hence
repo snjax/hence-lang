@@ -1,6 +1,7 @@
 // VERIFIED
 // The specification picks a number before a test that fails with a message, and the code tests first.
 // So the number has to exist although nobody has searched for it. The root of zero needs no search either.
+// Whether a number exists is also asked for each reason to revert, and that question needs an end of its own.
 contract LateRoot {
   interface Feed { view price(): UInt }
   endpoint Oracle using Feed

@@ -1,0 +1,14 @@
+// VERIFIED
+// A payment that is a share of the reserve, rounded up, so it never exceeds the reserve. With such
+// bounds the dividend has two words.
+contract Payout {
+  state cash: UInt
+  invariant cash <= 2^200
+
+  external settle(part: UInt, rest: UInt) {
+    require part > 0 && part <= 2^100 && rest <= 2^100
+    let cost = min ? { cost * (3 * part + rest) >= 3 * part * cash }
+    cash -= cost
+    return cost
+  }
+}

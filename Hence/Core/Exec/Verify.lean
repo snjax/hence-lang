@@ -48,8 +48,8 @@ private def adopt (decl : Declaration) : MetaM Unit := do
     try admit (compile := true) decl catch _ => admit decl
   else admit decl
 
-/-- Adds what a job has declared. Two jobs may have asked the solver the same question or share a part of
-their proofs. -/
+/-- Adds the declarations of another thread. Two proofs may have asked the solver the same question or
+share a part, which is there already then. -/
 private def adoptAll (decls : Array Declaration) : MetaM Unit := do
   for d in decls do
     match d with
@@ -775,24 +775,25 @@ private def implicit : Spec.Cause → Bool
   | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
   | _ => true
 
-/-- Proves which of the listed reasons cannot occur, several at a time. A reason that resists stays
-in the list, so nothing is owed here. -/
+/-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
+decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := (s.P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
   let revert := Expr.const ``Spec.Revert []
-  let mut tasks : Array (Nat × Nat × Name) := #[]
-  let mut jobs : Array (TermElabM (MessageData × Option (Array Declaration))) := #[]
+  let mut jobs : Array (TermElabM Outcome) := #[]
+  let mut places : Array (Nat × Nat) := #[]
   for ((first,m),i) in s.P.entries.zipIdx do
     -- the methods come after the two ways without one
     let method := s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
     let E := if first then .app (.const ``Spec.creation []) s.spec else .const method []
     for (r,j) in (m.reverts s.P.spec).zipIdx do
       unless implicit r.cause do continue
-      let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
-      let row := name ++ Name.mkSimple s!"row_{i}_{j}"
-      tasks := tasks.push (i,j,row)
+      places := places.push (i,j)
       jobs := jobs.push do
-        let label := s!"{m.canonical}: line {r.line}, {r.cause.kind}"
+        let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
+        let row := name ++ Name.mkSimple s!"row_{i}_{j}"
+        let label := s!"{m.canonical}, whether the {r.cause.kind} in line {r.line} can fail"
+        say label
         let base ← getEnv
         let start ← IO.monoMsNow
         try
@@ -805,30 +806,25 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
           let decls ← match beyond base (← getEnv) never_ with
             | .ok ds => pure ds
             | .error e => throwError "the proof cannot be kept: {e}"
-          let text := s!"{label} never occurs, {(← IO.monoMsNow) - start} ms"
-          say text
-          return (toMessageData text,some decls)
+          say s!"{label}\n  never, after {(← IO.monoMsNow) - start} ms"
+          return {decls}
         catch e =>
           setEnv base
-          let text := s!"{label} stays, {(← IO.monoMsNow) - start} ms"
-          say text
-          return (m!"{text}{indentD e.toMessageData}",none)
-  let kept ← IO.mkRef #[]
-  together jobs (fun _ => false) fun k (text,out) => do
-    trace[Hence.core] text
-    if let (some decls,some task) := (out,tasks[k]?) then
-      adoptAll decls
-      kept.modify (·.push task)
-  let kept ← kept.get
+          say m!"{label}\n  not decided, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
+          return {void := true}
+  let excluded ← IO.mkRef (#[] : Array (Nat × Nat))
+  together jobs (fun _ => false) fun i out => do
+    if out.void then return
+    adoptAll out.decls
+    if let some place := places[i]? then excluded.modify (·.push place)
   let mut skips : List (List Nat) := []
   let mut lits : Array Expr := #[]
   let mut proofs : Array Term := #[]
-  for (_,i) in s.P.entries.zipIdx do
-    let mine := (kept.filter (·.1 == i)).map fun (_,_,row) => Expr.const row []
-    let here : Array Term := (kept.filter (·.1 == i)).map fun (_,j,_) => ⟨global (name ++ Name.mkSimple s!"never_{i}_{j}")⟩
-    skips := skips ++ [(kept.filter (·.1 == i)).toList.map (·.2.1)]
-    lits := lits.push (← mkListLit revert mine.toList)
-    proofs := proofs.push (← each here)
+  for i in [0:s.P.entries.length] do
+    let mine := (← excluded.get).filterMap fun (k,j) => if k = i then some j else none
+    skips := skips ++ [mine.toList]
+    lits := lits.push (← mkListLit revert (mine.map fun j => .const (name ++ Name.mkSimple s!"row_{i}_{j}") []).toList)
+    proofs := proofs.push (← each (mine.map fun j => ⟨global (name ++ Name.mkSimple s!"never_{i}_{j}")⟩))
   let rows ← define (name ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
     (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
   prove (name ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])

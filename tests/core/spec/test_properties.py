@@ -236,7 +236,7 @@ def packaged(tmp, name):
     path.write_text(f'import "{about}.hence"\nproperty P of {about} {{ nondecreasing(total) used <= total }}\n')
     run, reports = prove(path, "--package", tmp / name)
     if name == about:
-        if run.returncode or [r["status"] for r in reports] != ["proved"] or "package" not in reports[0]:
+        if run.returncode or [r["status"] for r in reports] != ["proved"] or "package" not in reports[0] or reports[0]["limits"]:
             yield f"a property of a package\n    got: {run.stderr or reports}"
     elif run.returncode != 3 or reports or "is not a package of the contract" not in run.stderr:
         yield f"a package of another contract\n    got: {run.stderr or reports}"
@@ -256,6 +256,43 @@ def empty(tmp):
     run, _ = prove(path, "--package", package)
     if run.returncode != 3 or "no creation of Never that succeeds was found" not in run.stdout + run.stderr:
         yield f"a property of a contract that cannot be created\n    got: {run.stderr or run.stdout}"
+
+
+def alone(tmp):
+    """Nobody can create Lost, and every call of Broken breaks its invariant. Without a package any claim is
+    proved for them, and the answer says what such a proof is worth."""
+    path = tmp / "Property.hence"
+    for name, body, claims in (
+            ("Lost", "state a: UInt constructor(n: UInt) { require n > 5 && n < 3 a = n }", "a < 5 && a > 5"),
+            ("Broken", "state a: UInt invariant a <= 9 external put() { a = 10 }", "a == 0")):
+        (tmp / f"{name}.hence").write_text(f"contract {name} {{ {body} }}\n")
+        path.write_text(f'import "{name}.hence"\nproperty P of {name} {{ {claims} }}\n')
+        run, reports = prove(path)
+        if run.returncode or len(reports) != 1 or "about the specification only" not in (reports[0]["limits"] or ""):
+            yield f"{name} without a package\n    got: {run.stderr or reports}"
+    run = command(sys.executable, ROOT / "scripts/core_property.py", path)
+    if run.returncode or run.stdout.count("This is about the specification only.") != 1:
+        yield f"the answer as text\n    got: {run.stderr or run.stdout}"
+
+
+def timed(tmp):
+    """The package of Pause exists only with a limit for block times, and the claims then have the same limit."""
+    source, package, path = ROOT / "tests/core/small/Pause.hence", tmp / "Pause", tmp / "Property.hence"
+    (tmp / "Pause.hence").write_text(source.read_text())
+    path.write_text('import "Pause.hence"\nproperty Later of Pause { nondecreasing(end) }\n')
+    run = command(sys.executable, ROOT / "scripts/core.py", "build", tmp / "Pause.hence", package, "--clock", "64")
+    if run.returncode:
+        yield f"package Pause: {run.stdout}{run.stderr}"
+        return
+    run, reports = prove(path, "--package", package, "--clock", "64")
+    if run.returncode or [(r["status"], r["package"]["clock"]) for r in reports] != [("proved", 64)] or "below 2^64 seconds" not in reports[0]["limits"]:
+        yield f"a package with a limit for block times\n    got: {run.stderr or reports}"
+    run, reports = prove(path, "--package", package)
+    if run.returncode != 3 or reports or "timestamp + 5184000" not in run.stderr:
+        yield f"the same package without the limit\n    got: {run.stderr or reports}"
+    run, reports = prove(path, "--clock", "64")
+    if run.returncode != 2 or reports or "belongs to a --package" not in run.stderr:
+        yield f"a limit for block times without a package\n    got: {run.stderr or reports}"
 
 
 def beside(tmp):
@@ -319,7 +356,7 @@ def check(case):
 def main():
     core_solvers.find()
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
-        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (empty,), (shares,), (listed,)]
+        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (empty,), (alone,), (timed,), (shares,), (listed,)]
     with ThreadPoolExecutor(WORKERS) as pool:
         failures = [x for found in pool.map(check, cases) for x in found]
     for x in failures:

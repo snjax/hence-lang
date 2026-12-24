@@ -44,14 +44,14 @@ There was no independent audit.
 
 ## Limits
 
-* **Large protocols are not finished.** The LP token of 3pool and one 3pool exchange for three coins verify. The whole pool and the Uniswap V1 market do not yet.
+* **Large protocols are not finished.** The LP token of 3pool verifies. The whole pool and the Uniswap V1 market do not yet. The exchange of one 3pool alone verified on an earlier state, and the current one rejects it.
 * **Extra reasons to revert.** The report can list a reason that cannot occur, because the engine did not find the argument against it. It never leaves out one that can occur.
 * **Libraries.** The compiler can move mathematics to a second contract, but such a package does not verify yet.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded.
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
 * **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
-* **Creations.** The certificate covers creations with exactly the creation code of the package and correctly encoded arguments.
+* **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
 * **Command.** `hence build` does not know the new engine yet. Use `python3 scripts/core.py`.
 
 ## Gas
