@@ -673,7 +673,7 @@
   "12 proved"
  ],
  "tests/core/small/RaisedBidLeast.hence": [
-  "12 wrong"
+  "12 refuted"
  ],
  "tests/core/small/Ramp.hence": [
   "5 proved"

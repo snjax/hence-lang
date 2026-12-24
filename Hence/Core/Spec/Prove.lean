@@ -336,9 +336,10 @@ private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Exam
       if x.s != x.t && a.getAppFn == x.t then after := after ++ [(name,n)] else before := before ++ [(name,n)]
     -- only the caller matters if nothing mentions the rest
     else unless n == 0 && (ambient a).any (· != "caller") do values := values ++ [(← show_ a,n)]
-  -- An argument that equals something else has lost its name.
-  if let some h ← find g ``Given then
-    let #[names,args] := (← inferType h).getAppArgs | throwError "Given"
+  -- An argument that equals something else has lost its name. The answers of other contracts have such a list too.
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !d.type.isAppOf ``Given then continue
+    let #[names,args] := (← instantiateMVars d.type).getAppArgs | throwError "Given"
     for name in (names.listLit?.map (·.2)).getD [], arg in ← listOf args do
       let .lit (.strVal name) := name | continue
       if name.isEmpty || (values.lookup name).isSome || (← show_ arg) == name then continue
