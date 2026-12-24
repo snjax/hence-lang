@@ -672,6 +672,11 @@ private def wayName : Exec.Way → String
   | .receive _ => "receive()"
   | .method m => m.canonical
 
+/-- The share of its budget for a condition that is tried once for all callers. Whether an invariant holds at the start of a
+loop often depends on facts that only the callers know, and they prove it with these facts if the search fails here. A round
+follows from the invariant, so it gets the whole budget. -/
+private def Exec.Leaf.share (l : Exec.Leaf) : Nat := if l.owed matches some (.start ..) then 4 else 1
+
 /-- Proves for any arguments what a function owes, if more than one path comes there. With the option
 `hence.core.only` it is proved for the chosen paths, and with `hence.core.since` for those that `before` has not. -/
 private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.Way × Nat))
@@ -695,9 +700,10 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
       let label := s!"{kindName g} at pc {g.state.pc}, for {n} paths"
       say label
       let start ← IO.monoMsNow
+      let spent ← work
       let base ← getEnv
       let out : Outcome ← try
-          budget <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
+          budget (part := Exec.Leaf.share g) <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
             package := s.package, spec := s.P.spec, facts := s.root, leaf := name ++ `leaf, low := .anonymous, method := .anonymous
             flow := .anonymous, kind := g.kind, inputs := []}
           match beyond base (← getEnv) name with
@@ -707,7 +713,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
           setEnv base
           say m!"{label}: {e.toMessageData}"
           pure {void := true}
-      say s!"{label}\n  {if out.void then "open" else "proved"} after {(← IO.monoMsNow) - start} ms"
+      say s!"{label}\n  {if out.void then "open" else "proved"} after {(← IO.monoMsNow) - start} ms, {((← work)-spent)/1000} beats"
       return out : TermElabM Outcome)
   let lists ← IO.mkRef #[]
   together jobs (fun _ => false) fun i out => do

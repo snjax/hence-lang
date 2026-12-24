@@ -167,9 +167,27 @@ def tactics(wanted, program="core", make=False):
               "Make it with python3 -B scripts/core_native.py", file=sys.stderr, flush=True)
 
 
+jobs = None  # what --jobs says
+
+
+def at_once():
+    """How many paths of a method are proved at the same time. Each of them keeps a thread of Lean and mostly a solver busy.
+    The methods follow each other and end with their longest path, so more than 14 hardly help. Six are the least, also on a
+    small machine, and there are more only with 12 GB of free memory: 14 paths of ThreePool took 8.4 GB."""
+    if jobs:
+        return jobs
+    threads = os.environ.get("LEAN_NUM_THREADS", "")
+    threads = int(threads) if threads.isdecimal() and int(threads) else len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    try:
+        free = int(re.search(r"^MemAvailable: +(\d+) kB", Path("/proc/meminfo").read_text(), re.M)[1]) / 2**20
+    except (OSError, TypeError):
+        free = 0
+    return min(14, max(6, threads // 2)) if free >= 12 else 6
+
+
 def running():
     """The options with which Lean runs the tactics as chosen."""
-    return [f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"]
+    return [f"-Dweak.hence.core.jobs={at_once()}", *([f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"])]
 
 
 def lean(*args):
@@ -1030,6 +1048,9 @@ def main(argv=None, command=None):
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, which the theorem then states")
     parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[], metavar=("SOURCE", "PACKAGE"))
     parser.add_argument("--first", action="store_true", help="stop at the first open condition")
+    parser.add_argument("--jobs", type=int, metavar="N",
+                        help="paths of a method to prove at the same time, for a long contract on a large machine (default: 6 to 14, "
+                             "by its threads and free memory)")
     parser.add_argument("--runs", type=int, metavar="N",
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
     parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
@@ -1052,6 +1073,8 @@ def main(argv=None, command=None):
         parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
+    if args.jobs is not None and not 1 <= args.jobs <= 64:
+        parser.error("--jobs is a number from 1 to 64")
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
@@ -1064,6 +1087,8 @@ def main(argv=None, command=None):
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None
+    global jobs
+    jobs = args.jobs
     try:
         built(name, *(core_native.ROOTS if make else MODULES), make=make)
         tactics(args.tactics or "compiled", name, make)
