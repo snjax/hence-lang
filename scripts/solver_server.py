@@ -5,7 +5,7 @@ unknown; an error is unknown as well. Only unsat is ever used as a proof.
 
 An easy query goes to Z3 alone. A hard one goes to Z3, case by case, and to cvc5 at the same time, and the
 first answer counts. These queries are linear. One that multiplies unknowns says so in its first word and
-goes to Z3 alone.
+goes to Z3 alone. One that begins with quick is put to Z3 once, with a small limit.
 
 The same query gets the same answer on every machine and after any other queries: it has a context of
 its own, and the limits count the work of the solver. A solver that these limits do not stop ends after a time on
@@ -26,6 +26,8 @@ import solver_unknowns
 # so no query comes near the limit of the clock.
 FIRST, STEP, LAST, SEARCH, TOTAL = 60_000, 20_000, 400_000, 50_000, 2_000_000
 SECONDS, CLOCK = 60, 900
+# For a query that only asks whether a proof is worth its effort. The answers that say so come early.
+QUICK = 400_000
 # For a query with products of unknowns. What Z3 can decide there it decides early.
 PRODUCTS = 4_000_000
 # The same for cvc5, in its own units. With long coefficients it does no more than 30,000 of them in a second,
@@ -114,6 +116,7 @@ def answer(text):
 
 def decide(text):
     products, text = text.startswith("products "), text.removeprefix("products ")
+    quick, text = text.startswith("quick "), text.removeprefix("quick ")
     if not re.fullmatch(r"[a-zI0-9()\s+*<=>-]+", text):
         return "unknown"
     query = Query(text)
@@ -124,6 +127,8 @@ def decide(text):
     # The names of sums are d0, d1 and so on. They must not occur yet.
     if re.search(r"\bd\d", text):
         return "unknown"
+    if quick:
+        return name(query.check(QUICK))
     said = query.check(FIRST)
     if said == z3.unknown:
         return race(lambda: name(query.cases()), lambda: other(text))
