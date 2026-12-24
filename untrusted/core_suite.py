@@ -59,13 +59,15 @@ The last line of stdout is a JSON object. A verified package reports
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
+"condition": TEXT, "undecided": B, "line": N or null}, ...]}. A plain transfer has the signature
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
 With "idle" a call that no method answers ends in an empty revert. "idleAfterUpgrade" is enough
 for that in the upgraded contract, if the call sends only a selector.
-"reverts" omits a condition that the proof shows to be impossible. A
+"reverts" omits a condition that the proof shows to be impossible. An "undecided"
+condition stays in the list because no such proof was found, so it may be impossible too.
+The others come from the call or from another contract. A
 condition is possible if some call fails because of it before any other. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
@@ -80,7 +82,7 @@ too, and the theorem then covers both, from the creation of the first one on.
 "removed" the methods that the new version does not have, with receive(), "narrowed" the
 methods that no longer take ether or no longer are views, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
-"example" is a creation of the first version and an upgrade by "sender" that succeeds.
+"example" is a creation of the first version by "creator" and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
 
 "histories" says that other code may run before, between and during the calls, and
@@ -115,7 +117,7 @@ bytes or no code, and "deployment" says what this needs. The library was proved 
 arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
 "assumptions" of the exported specification shows it. "line" is the line of the
 package's source that declares the assumption, or of the callee's source. A callee known
-only by its interface adds no premise. "readings" lists the conditions of the source that are read with more
+only by its interface adds no premise. "readings" lists the conditions of the source, and the values that multiply a rounded quotient, that are read with more
 parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
@@ -606,9 +608,11 @@ def upgrading(code, hints):
     return images
 
 
-def write_image(package, **images):
-    """Store altered code and keep the hints consistent with it."""
+def write_image(package, spare=0, **images):
+    """Store altered code and keep the hints consistent with it. Each method claims SPARE more gas."""
     hints = json.loads((package / "hints.json").read_text())
+    for row in hints["methods"] if spare else ():
+        row["gas"]["max"] += spare
     for name, code in images.items():
         write_hex(package / f"{name}.hex", code)
         hints[name] |= {"size": len(code), "sha256": sha256(code).hexdigest()}
@@ -883,12 +887,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                     short.append(item["name"])
                 controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
-        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None):
-            """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
+        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None, spare=0):
+            """Install NEW instead of OLD, a part of the creation code, and expect a rejection. Each method
+            claims SPARE more gas, so that the price of the new code does not hide what else is wrong with it."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
-                        runtime=new if old is runtime else runtime)
+                        runtime=new if old is runtime else runtime, spare=spare)
             # The constructor comes first anyway, and --since leaves it out.
             rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step, since=old is runtime)
 
@@ -909,7 +914,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         for name, code in upgrading(runtime, hints).items():
             # These two use places that the running version does not have, and the checker has to say this.
             outside = name in ("the migration can run twice", "the migration writes a slot that no field has")
-            image(name, code, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout") if outside else {})
+            image(name, code, spare=10_000, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout")
+                  if outside else dict(reasons={"condition"}))
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
             image(f"runtime only {word}", whole(runtime, body))

@@ -959,6 +959,13 @@ example (d : Nat)
     (_ : Math.Top ({ p := [0,27*((r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))) % 2^256),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
     Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
   core_arith
+/-- The statement has a name for the choice, and its unknown stands in one of two places. The place is
+known first, the choice stays a number. -/
+example (j v d : Nat) (_ : j < 3) (_ : ¬2 = j) (_ : v = if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg)) (_ : 0 < r) (_ : 0 < q)
+    (_ : Math.Top ({ p := [0,9*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*((if j = 0 then q else r)*s))],c := (if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*s*(r+q) } : Math.Convex).Below d)
+    (_ : 9*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*((if j = 0 then q else r)*s))*d ≤ (if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*s*(r+q)) :
+    Math.IsMax (fun n => 9*v*((if ¬0 = j then r else n)*(if ¬1 = j then q else n))*s ≤ v*(r+q)*s) d := by
+  core_arith
 end
 
 /-! ### Several reasons to refuse, collected in one word -/
@@ -1021,6 +1028,15 @@ example (a b c k d : Nat) (_ : ¬a = 0) (_ : ¬b = 0 ∧ ¬c = 0 ∨ k < c*(a*b)
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (a b c k : Nat) (_ : k < a*b ∨ ¬c = 0) : 0 < c := by core_arith
+-- The code tests both words of a product for zero, and one of its factors is a sum.
+example (x y z A : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^18) (_ : z ≤ 10^18) (_ : A < 10^6)
+    (_ : ¬(z*(x*y)*(A*(z*10^12 + (x + y*10^12)))/modulus = 0 ∧
+      ¬(z*(x*y)*(A*(z*10^12 + (x + y*10^12)))/modulus = 0 ∧ ¬z*(x*y)*(A*(z*10^12 + (x + y*10^12)))%modulus = 0))) :
+    0 < 81*(x*(y*(z*A)))*(x + (10^12*y + 10^12*z)) := by core_arith
+-- The sum is positive, its parts need not be.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c : Nat) (_ : ¬(a*(b+c)/modulus = 0 ∧ ¬(a*(b+c)/modulus = 0 ∧ ¬a*(b+c)%modulus = 0))) : 0 < b := by core_arith
 
 /-! ### The upper part of a quotient that fits its words -/
 
@@ -1158,6 +1174,8 @@ example (r : List Nat → Nat) (a b c d e f g h : Nat) (_ : a = r [0]*10^12) (_ 
     (_ : 10^18 ≤ h) (_ : a < 10^19) (_ : b < 10^19) (_ : c < 10^19) (_ : d < 10^19) (_ : e < 10^19) (_ : f < 10^19) :
     True := by has_values
 
+
+
 /-! ### The solver sees expanded facts before anything is proved about them -/
 
 open Lean Meta Elab Tactic Hence.Core.Tactic in
@@ -1191,8 +1209,6 @@ example (a b : Nat) (_ : 2 ≤ a) (_ : a ≤ b) (_ : b/3 = 4) : True := by can_h
 /-- error: no values -/
 #guard_msgs in
 example (a b : Nat) (_ : 15 ≤ a) (_ : a ≤ b) (_ : b/3 = 4) : True := by can_hold
-
-end Hence.Core.Tactic.Tests
 
 /-! ### Terms in normal form are remembered until a fact can change them -/
 
@@ -1232,3 +1248,55 @@ example (x y : Nat) (_ : x < 10) (_ : x < 20) : True := by keeps (x*y)%modulus; 
 /-- error: forgotten -/
 #guard_msgs in
 example (x y : Nat) (_ : x < 10) (_ : y < 20) : True := by keeps (x*y)%modulus; trivial
+
+/-! ### Optima of polynomials with one fact, and with choices that the unknown does not touch -/
+
+-- The greatest level of a pool exists: a level is bounded by one fact on top of the comparison.
+example (A a b c : Nat) (hA : 0 < A) :
+    ∃ n, IsMax (fun z => z^4 + 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) n := by core_arith
+example (A a b c z : Nat) (hA : 0 < A) (h : z^4 + 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) :
+    z ≤ 3*A*(a+b+c)*(27*(a*b*c)) := by core_arith
+-- The amplification moves between two moments. The question only needs that it is positive.
+example (r : Nat → Nat) (now a b s e A D i j m x1 x2 : Nat) (ha : 0 < a) (hb : 0 < b)
+    (h0 : now < e → s ≤ now) (h1 : now < e → s ≤ e)
+    (hA : A = if e ≤ now then b else if b ≤ a then a - (a-b)*(now-s)/(e-s) else a + (b-a)*(now-s)/(e-s))
+    (hx1 : x1 = r 1*1000000000000) (hx2 : x2 = r 2*1000000000000) (hi : i < 3) (hj : j < 3) (ij : ¬i = j)
+    (p0 : ¬r 0 = 0) (p1 : ¬x1 = 0) (p2 : ¬x2 = 0)
+    (hD : IsMin (fun n => (3*A*(r 0+x1+x2)+n)*(27*(r 0*x1*x2)) ≤ n^4 + 3*A*n*(27*(r 0*x1*x2))) D) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)*(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)*
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n))) ≤
+      (3*A*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)+(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)+
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n))+D)*(27*((if ¬0 = j then if ¬0 = i then r 0 else r 0+m else n)*(if ¬1 = j then if ¬1 = i then x1 else x1+m*1000000000000 else n)*
+      (if ¬2 = j then if ¬2 = i then x2 else x2+m*1000000000000 else n)))) n := by core_arith
+-- Without a positive amplification a level need not exist: every number would do.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (A a b c : Nat) : ∃ n, IsMax (fun z => 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+b+c)+z)*(27*(a*b*c))) n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A a z : Nat) (h : z^4 + A*z*a ≤ 5*A*a + z*a) : z ≤ 5*A*a := by core_arith
+
+/-! ### A share of a share that is rounded up
+
+`y` is the part of `1+D` that remains, rounded up, so it is at most `1+D`. The bound is a sum, it counts
+under the outer quotient, and no product of the words wraps because of it. -/
+
+section
+variable (x D s b y f p : Nat) (_ : x ≤ 10^30) (_ : D ≤ 2^112) (_ : b < s) (_ : s < modulus) (_ : f ≤ 5*10^9)
+  (_ : y = if (1+D)*(s-b) ≤ 0 then 0 else ((1+D)*(s-b)-1)/s+1)
+include x D s b y f p
+
+example (c : Nat) (_ : c ≤ s) (_ : 0 < s) : x*((D*c+c-1)/s) ≤ x*D := by core_arith
+example : x*y/(1+D) ≤ x := by core_arith
+example (q r u w g : Nat) (_ : q = x*y%modulus) (_ : q < modulus) (_ : p = q/((1+D)%modulus)) (_ : p < modulus)
+    (_ : g = 3*f%modulus) (_ : g < modulus)
+    (_ : r = (((p+modulus-x)%modulus ^^^ (x+modulus-p)%modulus) * if p < x then 1 else 0)%modulus) (_ : r < modulus)
+    (_ : u = g>>>3*((p+modulus-x)%modulus ^^^ r)%modulus) (_ : u < modulus) (_ : w = u/10^10) (_ : w < modulus) :
+    (x+modulus-w)%modulus = x - (if p < x then x-p else p-x)*g>>>3/10^10 := by core_arith
+-- Rounded up, the part can be all of `1+D`.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example : y ≤ D := by core_arith
+end
+
+end Hence.Core.Tactic.Tests

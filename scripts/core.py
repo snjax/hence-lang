@@ -135,6 +135,9 @@ def built(program, *modules, make=False):
 
 # The library with the compiled tactics. Without one Lean interprets them.
 compiled = None
+# Lean limits the search by the memory that it allocates, and interpreted tactics allocate up to 1.8 times as much as compiled
+# ones. With the same limit verify would refuse what build has proved. In thousands of heartbeats for each path.
+PATIENCE = 2_000_000
 
 
 def tactics(wanted, program="core", make=False):
@@ -154,10 +157,14 @@ def tactics(wanted, program="core", make=False):
               "Make it with python3 -B scripts/core_native.py", file=sys.stderr, flush=True)
 
 
+def running():
+    """The options with which Lean runs the tactics as chosen."""
+    return [f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"]
+
+
 def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
-    native = [f"--load-dynlib={compiled}"] if compiled else []
-    run = subprocess.Popen([*BOUND, "lean", *native, *map(str, args)], cwd=ROOT, env=environment(), text=True, stdout=subprocess.PIPE,
+    run = subprocess.Popen([*BOUND, "lean", *running(), *map(str, args)], cwd=ROOT, env=environment(), text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, start_new_session=True)
     try:
         out, err = run.communicate()

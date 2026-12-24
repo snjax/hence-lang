@@ -64,6 +64,8 @@ def main():
             need((up["removed"], up["narrowed"]) == expected, f"the report of {name} says {up['removed']} and {up['narrowed']}, expected {expected}")
             own, behind = ({row["signature"]: row[key] for row in said["methods"]} for key in ("gas", "gasAfterUpgrade"))
             need(all(own[m] < behind[m] for m in own), f"{name}: {behind} does not exceed {own} everywhere")
+            # A call that no method answers reads no storage. The way through half(), which has no arguments, is not one of them.
+            need(said["idle"] < 2100, f"{name}: {said['idle']} gas is stated for a call that no method answers")
             with chain.anvil() as node:
                 promised(node, said, first[1], tmp / name, CALLS[name])
         # Here receive() costs the most. The version alone fits this limit, but behind the first one it does not.
