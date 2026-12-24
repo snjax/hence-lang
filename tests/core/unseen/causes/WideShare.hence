@@ -1,0 +1,4 @@
+// A rounded share that can need two words, less a number of one word. With 7 instead of `all` it verifies.
+contract WideShare {
+  external view due(a: UInt, w: uint8, all: uint8, taken: UInt) = a * w / all - taken
+}
