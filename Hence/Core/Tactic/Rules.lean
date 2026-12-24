@@ -671,6 +671,23 @@ theorem sub_part_small_top {m k a b : Nat} (word : 0 < m) (hb : b < k) (le : b �
     (a/k + m - flag (a%k < b))%m = (a-b)/k%m := by
   have := sub_part_small word hb le
   rwa [Nat.mod_eq_of_lt h] at this
+/-- The word above `k` of a difference: the words `p` and `q` above `k` less the borrow `t` of the parts below. -/
+theorem upper_word {m k a b p q t z : Nat} (pos : 0 < k) (word : 0 < m) (hz : z = m+p) (hp : p%m = a/k%m) (hq : q = b/k%m)
+    (le : b ≤ a) (ht : t = flag (a%k < b%k)) : (z - q - t)%m = (a-b)/k%m := by
+  have f := borrow_le pos le
+  have one := hi_flag (a%k < b%k)
+  rw [← high_difference pos le,← ht]
+  rw [← ht] at f one
+  subst hz
+  have x := Nat.div_add_mod p m
+  have y := Nat.div_add_mod (a/k) m
+  have z := Nat.div_add_mod (b/k) m
+  have w := Nat.mod_lt (b/k) word
+  have q' : b/k ≤ a/k := Nat.div_le_div_right le
+  have key : m + p - q - t + m*(a/k/m) = a/k - b/k - t + m*(1 + p/m + b/k/m) := by
+    rw [Nat.mul_add,Nat.mul_add,Nat.mul_one]; omega
+  rw [← Nat.add_mul_mod_self_left _ m (a/k/m),key,Nat.add_mul_mod_self_left]
+theorem borrows {p : Prop} [Decidable p] (h : p) : 1 = flag p := ((flag_eq_one p).mpr h).symm
 /-- The borrow of a number less one. -/
 private theorem borrow_one (u : Nat) : flag (u = 0) = flag (u < 1) := by unfold flag; simp only [Nat.lt_one_iff]
 theorem sub_part_one {m k a : Nat} (word : 0 < m) (hb : 1 < k) (le : 1 ≤ a) :

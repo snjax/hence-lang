@@ -61,11 +61,20 @@ def quoteAtoms (as : Array Expr) : Expr := listOf (mkConst ``Nat) as.toList
 kernel evaluates them when it compares the sums, and a term like `(x + (2^256-1)) % 2^256 / 4`
 is then unrolled one by one. -/
 def overAtoms (as : Array Expr) (type : Expr) (pf : Expr → Expr) : MetaM Expr := do
-  let decls := as.map fun _ => (`x,fun _ => pure (mkConst ``Nat))
+  -- The list belongs to many statements, and this one is about a few of its atoms.
+  let found ← IO.mkRef (Array.replicate as.size false)
+  type.forEach' fun e => do
+    let some i := as.findIdx? (· == e) | return true
+    found.modify (·.set! i true)
+    return false
+  let found ← found.get
+  let own := (Array.range as.size).filter (found[·]!)
+  let decls := own.map fun _ => (`x,fun _ => pure (mkConst ``Nat))
   let general ← withLocalDeclsD decls fun xs => do
-    let type := type.replace fun e => (as.findIdx? (· == e)).map (xs[·]!)
-    mkLambdaFVars xs (← mkExpectedTypeHint (pf (quoteAtoms xs)) type)
-  return mkAppN general as
+    let names := (own.zip xs).foldl (init := Array.replicate as.size (L 0)) fun names (i,x) => names.set! i x
+    let type := type.replace fun e => (as.findIdx? (· == e)).map (names[·]!)
+    mkLambdaFVars xs (← mkExpectedTypeHint (pf (quoteAtoms names)) type)
+  return mkAppN general (own.map (as[·]!))
 
 /-- The sum of monomials equal to `e`, with a proof. The atoms are shared between calls. -/
 def expand? (e : Expr) : R (Option (P × Expr × Expr)) := do
