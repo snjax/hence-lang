@@ -160,6 +160,8 @@ SUITES = {
         (*PY, "tests/core/spec/test_replay.py"),
         (*PY, "untrusted/core_cases.py", "--doubt", "5"),
         (*PY, "untrusted/core_reasons.py"),
+        # The first job runs this too, but it has no Lean.
+        (*PY, "untrusted/test_core_suite.py", "--lean"),
         (*PY, "scripts/test_core_token.py"),
         (*PY, "scripts/test_core_stock.py"),
         (*PY, "scripts/test_core_random.py"),

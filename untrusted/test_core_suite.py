@@ -1,4 +1,8 @@
-"""Check the Core gate against honest and faulty stand-ins for the engine."""
+"""Check the Core gate against honest and faulty stand-ins for the engine.
+
+With --lean also the tests that ask Lean for the reasons of a specification. They need the compiled modules of
+Hence.Core.Spec, which the first job of the CI does not have.
+"""
 import contextlib
 import copy
 import io
@@ -18,6 +22,8 @@ import core_cases
 import core_reasons
 import core_small
 import core_suite
+
+LEAN = "--lean" in sys.argv
 
 # Compiles a source to one block per method and accepts exactly those bytes.
 # FAULT selects one defect. ACCEPT = n accepts the input that should be the nth rejection.
@@ -844,6 +850,7 @@ class Gate(unittest.TestCase):
         self.assertIsNone(core_cases.doubt((spec, {"late()": []}, 64, 1, 0)))
         self.assertIn("late() fails for result-width", core_cases.doubt((spec, {"late()": []}, None, 20, 0)))
 
+    @unittest.skipUnless(LEAN, "needs --lean")
     def test_reasons_with_a_call(self):
         source = "tests/core/small/Halved.hence"
         calls = core_reasons.stored()[source]
@@ -877,6 +884,7 @@ class Gate(unittest.TestCase):
         self.assertIsNone(core_reasons.compare(source, report(debit, total, late=[debit], moments=[table])))
         self.assertIn("block times never decrease", core_reasons.compare(source, report(debit, total, late=[debit])))
 
+    @unittest.skipUnless(LEAN, "needs --lean")
     def test_which_part_of_a_line_has_failed(self):
         """The reasons that are true where a call fails, and no others of this line."""
         with TemporaryDirectory() as tmp:
@@ -915,6 +923,7 @@ class Gate(unittest.TestCase):
                                               "Holder(msg.sender).units at entry does not cover all debits, here m"})
         self.assertEqual(why("two", (1, 2), units=1, total=1), {"Holder(msg.sender).units at entry does not cover all debits, here m"})
 
+    @unittest.skipUnless(LEAN, "needs --lean")
     def test_every_failure_has_a_reason(self):
         """The lists are complete, and the theorem says so. If a call fails without a reason, the interpreter is wrong."""
         for name in ("tests/core/small/NextY", "tests/core/small/Jar", "tests/core/small/Drawings", "tests/core/small/Written",
@@ -1258,4 +1267,4 @@ class Repository(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(argv=[a for a in sys.argv if a != "--lean"])
