@@ -699,5 +699,35 @@
  "tests/core/unseen/causes/TotalAndEnd.hence": [
   "6 refuted",
   "7 proved"
+ ],
+ "tests/core/unseen/second/BondingCurve.hence": [
+  "8 proved",
+  "9 proved",
+  "10 proved"
+ ],
+ "tests/core/unseen/second/Crowdfund.hence": [
+  "10 proved",
+  "11 proved"
+ ],
+ "tests/core/unseen/second/Licences.hence": [
+  "18 proved",
+  "19 proved"
+ ],
+ "tests/core/unseen/second/Lottery.hence": [
+  "18 proved",
+  "19 proved",
+  "20 proved"
+ ],
+ "tests/core/unseen/second/Subscriptions.hence": [
+  "24 proved",
+  "25 proved",
+  "26 proved"
+ ],
+ "tests/core/unseen/second/TimedToken.hence": [
+  "17 proved",
+  "18 proved"
+ ],
+ "tests/core/unseen/second/Timelock.hence": [
+  "17 proved"
  ]
 }

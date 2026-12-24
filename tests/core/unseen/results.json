@@ -117,5 +117,36 @@
  },
  "causes/WideShare.hence": {
   "result": "verified"
+ },
+ "second/BondingCurve.hence": {
+  "result": "verified"
+ },
+ "second/Crowdfund.hence": {
+  "result": "verified"
+ },
+ "second/JudgedEscrow.hence": {
+  "result": "verified",
+  "methods": [
+   "rule(uint256,uint256)"
+  ]
+ },
+ "second/Licences.hence": {
+  "result": "verified"
+ },
+ "second/Lottery.hence": {
+  "result": "verified"
+ },
+ "second/Subscriptions.hence": {
+  "result": "verified"
+ },
+ "second/TimedToken.hence": {
+  "result": "verified"
+ },
+ "second/Timelock.hence": {
+  "result": "verified",
+  "methods": [
+   "execute(uint256)",
+   "setDelay(uint256)"
+  ]
  }
 }
