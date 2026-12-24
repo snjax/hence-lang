@@ -82,6 +82,15 @@ Start both versions with 12 available units. After `spend(10)`, the original has
 3. Test the original input, a modified specification and a negative control. For instance, change a field or reorder methods. Then corrupt an error argument in the bytecode and verify that the semantic check catches it.
 4. Before comparing gas, check return data, reverts, logs and state changes. Measure code size, deployment gas and call gas on identical workloads. Record every regression.
 
+After a change to the tactics of the Core engine, build its library and compare the work for some paths with the stored numbers:
+
+```sh
+python3 -B scripts/core_native.py
+python3 -B untrusted/core_costs.py --jobs 4
+```
+
+A rule can make a path several times dearer while it is still proved, and no other check notices this. The command names every path whose work changed by more than a fifth. It fails if one takes more than twice the work or is open. The numbers are heartbeats, so they do not depend on the machine. With `--long` it also runs the hard paths, which take minutes. If the change is worth its cost, store the new numbers with `--write` and commit `tests/core/costs.json`.
+
 For changes to delegated transfers, start with the following focused checks. The last command requires Anvil with Cancun support.
 
 ```sh
