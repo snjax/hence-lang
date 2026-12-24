@@ -2,7 +2,6 @@ import Hence.Core.Tactic.Inverse
 import Hence.Core.Tactic.Optima
 import Hence.Core.Tactic.Stages
 import Hence.Core.Tactic.Balance
-import Hence.Core.Tactic.Apart
 import Hence.Core.Tactic.Pin
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
@@ -755,14 +754,7 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
         return ← solve (← g.exfalso) splits
       if ← g.isAssigned then return none
     if let some (max,P) := Optima.exists? t then
-      if ← quickly (Optima.apart g t P fun g => quickly (return (← solve g splits).isNone)) then return none
       if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none
-      if let some gs ← Optima.starts? g t (splits > 0) normalize then
-        let s ← get
-        for g in gs do
-          set s
-          if let some o ← solve g (if gs.length > 1 then splits-1 else splits) then return some o
-        return none
     close g t splits
 
 partial def quickly (k : M Bool) : M Bool := do

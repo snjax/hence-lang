@@ -1,0 +1,114 @@
+// Regular payments in a token. A subscriber pays in advance, and for every period that begins the provider earns
+// the price that was valid when the subscription started. The rest stays with the subscriber.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract Subscriptions {
+  endpoint Asset using ERC20
+
+  entity Subscriber(account: address) {
+    credit: UInt
+    // The price of one period.
+    rate: UInt
+    // The end of the last period that was paid.
+    until: uint256
+    active: bool
+  }
+  state asset: Asset
+  state provider: address
+  state price, period: UInt
+  // What all subscribers have paid in advance, and what the provider can take.
+  state credits, earned: uint256
+  invariant sum(Subscriber.credit) = credits
+  invariant 0 < price && price <= 10^30
+  invariant 3600 <= period && period <= 366 * 86400
+
+  event Subscribed(address, UInt)
+  event Charged(address, UInt, UInt)
+  event Stopped(address, UInt)
+  event PriceChanged(UInt)
+
+  constructor(token: Asset, cost: UInt, length: UInt) {
+    require 0 < cost && cost <= 10^30
+    require 3600 <= length && length <= 366 * 86400
+    asset = token
+    provider = caller
+    price = cost
+    period = length
+  }
+
+  // The first period is paid at once.
+  external subscribe(amount: UInt) {
+    let me = Subscriber(caller)
+    require !me.active else "already subscribed"
+    require amount >= price else "less than one period"
+    receive amount of asset
+    me.credit += amount - price
+    credits += amount - price
+    earned += price
+    me.rate = price
+    me.until = now + period
+    me.active = true
+    emit Subscribed(caller, amount)
+  }
+
+  external deposit(amount: UInt) {
+    let me = Subscriber(caller)
+    require me.active else "not subscribed"
+    receive amount of asset
+    me.credit += amount
+    credits += amount
+  }
+
+  // Anybody can charge for the periods that have begun. Without enough credit the subscription ends.
+  external charge(who: Subscriber) {
+    require who.active else "not subscribed"
+    require now >= who.until else "nothing is due"
+    let periods = (now - who.until) / period + 1
+    let due = periods * who.rate
+    if due <= who.credit {
+      who.credit -= due
+      credits -= due
+      earned += due
+      who.until += periods * period
+      emit Charged(who, periods, due)
+    } else {
+      who.active = false
+      emit Stopped(who, who.credit)
+    }
+  }
+
+  // Ends the subscription and pays the credit back.
+  external cancel() {
+    let me = Subscriber(caller)
+    require !me.active || now < me.until else "charge first"
+    let rest = me.credit
+    me.credit = 0
+    me.active = false
+    credits -= rest
+    pay rest of asset
+    emit Stopped(caller, rest)
+  }
+
+  external collect() {
+    require caller == provider else "not the provider"
+    earned = 0
+    pay earned of asset
+  }
+
+  external setPrice(cost: UInt) {
+    require caller == provider else "not the provider"
+    require 0 < cost && cost <= 10^30
+    price = cost
+    emit PriceChanged(cost)
+  }
+
+  external view isPaid(who: Subscriber) = who.active && now < who.until
+
+  abi {
+    view provider, price, period, earned, credits
+    view creditOf = Subscriber.credit, rateOf = Subscriber.rate, paidUntil = Subscriber.until
+  }
+}
