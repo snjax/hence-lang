@@ -36,8 +36,11 @@ def report(found, package):
     for m in [found["constructor"], *found["methods"]]:
         gas = f"{m['gas']:,} gas" + (f", after an upgrade {m['gasAfterUpgrade']:,}" if m.get("gasAfterUpgrade") else "")
         yield ""
-        yield f"{m['signature']}  at most {gas}" + (", and what the called contracts use" if m["calls"] else "")
+        yield f"{m['signature']}  at most {gas}" + (", and what the contracts use that it calls or creates" if m["calls"] else "")
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
+
+    if any(r.get("undecided") for m in [found["constructor"], *found["methods"]] for r in m["reverts"]):
+        yield from ["", "No proof was found that excludes the reasons with a line. Some of them may still be impossible."]
 
     def item(title, *lines):
         yield from ["", title, *(f"  {x}" for x in lines)]
@@ -71,8 +74,7 @@ def report(found, package):
     yield from item("Storage", f"Two table entries share a slot with a probability of at most {found['storage']['bound']}.",
                     "hashes counts what anybody ever computes, gas is what all calls together use.")
     yield from item("Accepted without a proof in the kernel of Lean",
-                    f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
-                    *["The tactics ran as machine code. Rely on the report of verify, which interprets them."] * (found["tactics"] == "compiled"))
+                    f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.")
 
 
 def rejection(exc):

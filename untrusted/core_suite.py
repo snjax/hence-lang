@@ -18,8 +18,9 @@ a premise of the theorem. They also need --callee SOURCE PACKAGE once for every
 contract that SOURCE calls as `certified` or creates, directly or through another
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
 verify also accepts --first to stop at the first open condition. Both accept
---tactics interpreted, which is several times slower. By default Lean loads a
-library of the engine's tactics. build takes two
+--tactics compiled, which lets Lean load a library of the engine's tactics if
+there is one. build does so by default. A package counts as verified only by a
+verify that interprets them. The controls use the library. build takes two
 options that change the code but not the claim. --runs N sets how many calls are
 expected per deployment. --library ADDRESS moves shared mathematics to a second
 contract, whose files are in PACKAGE/library.
@@ -71,7 +72,7 @@ condition is possible if some call fails because of it before any other. The cal
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
-external calls comes on top. So does the price of the transaction and its input.
+external calls and creations comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
 
 "upgradeable" says which method replaces the code and who can call it. "upgrade" is
@@ -100,8 +101,9 @@ or null if it is the one of the report, "after": [CALL with "method", ...]}. "af
 before it. OTHERS is what every contract does that is called, {"answer": N, "replies": [{"method": S, "answer": N}, ...], "at": [A, ...], "callsBack":
 {"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "replies"
 are the methods that answer with another word than "answer". "at" has their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
-too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
-call, the example is null. This is no error: the method may be hard to call, or it always fails.
+too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the package shows no
+such call, the example is null. This is no error: the method may be hard to call, or it always fails. "build"
+searches the calls and keeps them in hints.json, and "verify" only runs them again.
 
 "callees" lists every contract passed with --callee. The theorem relies on such a
 contract only at an address that was created from its package, with this creation
@@ -148,7 +150,7 @@ gas and the text. An edit with the expectation "upgrade" leaves both versions co
 spoils what one becomes in the other.
 
 "long": true marks a contract whose whole proof takes many minutes. Its first check is complete as for
-every other case. A control then proves only what it changes, and the
+every other case, with interpreted tactics. A control then proves only what it changes, and the
 line about it in the output says so:
 - For altered code, verify --since PACKAGE leaves out the paths that the verified package has as well.
 - For an altered source with the old code, verify --only METHOD leaves out all methods but the one that the
@@ -164,8 +166,7 @@ has to prove them from the source alone, and with --package state them for each
 package of the case. It must leave a claim open after each edit under "false" and
 after each edit of the source that "broken" names. Its report has one entry for each
 property. "package" has the hashes of the bytes with the "blockGasLimit" and the
-"clock" of the theorem, and has to agree with the package. "native", "solvers" and "tactics" mean the
-same as for a package, or the first two are null for a claim that is open. "limits" says in a sentence what
+"clock" of the theorem, and has to agree with the package. "limits" says in a sentence what
 the result leaves open, or is null. The "reading" of a claim shows it with all parentheses.
 
 A pending milestone lists what it "shows" and what is still "missing", by the
@@ -224,7 +225,7 @@ STOP = b"\x00"
 # is always zero instead, so it takes any size.
 ENOUGH, NEVER = b"\x38\x10", b"\x15\x5b"
 TIMEOUT = 3 * 3600
-# HENCE_CORE_TACTICS=interpreted overrides it.
+# How the controls run. HENCE_CORE_TACTICS=interpreted, which beta_ci.py sets, overrides it.
 FAST = "--tactics", "compiled"
 # Each job starts Lean, which uses several threads of its own.
 JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
@@ -381,9 +382,12 @@ def consent(driver, *args):
 
 def same(said, report):
     """Two runs must prove the same theorem. The paths of a method are proved in parallel, so the proofs
-    can use other answers of the solver, and native checks get other numbers in their names."""
-    free = {"tactics": None, "solvers": None, "native": None}
-    return said | free == report | free
+    can use other answers of the solver. Lean numbers native evaluations as it declares them, also in
+    parallel. So their names count without the numbers at the end, each as often as it occurs."""
+    def fixed(data):
+        native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
+        return data | {"tactics": None, "solvers": None, "native": native}
+    return fixed(said) == fixed(report)
 
 
 def confirm(driver, said, source, package, *options, what="reports"):
@@ -679,7 +683,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
     need(report.get("creations"), "report does not say which creations the theorem covers")
-    need(report["tactics"] in ("compiled", "interpreted"), "report does not say how the tactics ran")
+    need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
     order = partial(json.dumps, sort_keys=True)
     check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
@@ -1102,7 +1106,7 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
             # Parts belong together only if they divide the same list.
             digest = sha256(json.dumps(listed).encode()).hexdigest()[:16]
             print(f"Part {part[0]}/{part[1]} of {row['id']}: {ran} of {len(listed)} checks succeeded, list {digest}. "
-                  "Only a run without --part decides about the milestone.", flush=True)
+                  "Only all parts together decide about the milestone.", flush=True)
 
 
 def main():
@@ -1114,7 +1118,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
     parser.add_argument("--part", metavar="K/N",
-                        help="with --milestone: run every N-th check, from the K-th on. No part and no set of parts passes a milestone")
+                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")

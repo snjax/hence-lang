@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Arith
+import Hence.Core.Tactic.Report
 
 /-! What a solver's condition is about. A path computes many words before it reaches a loop, and most
 of them say nothing about it. Two kinds of values matter only through their bounds: those that the
@@ -139,13 +140,15 @@ def range (hyps : Array (Expr × Expr)) (e : Expr) : MetaM (Option (Nat × Nat))
   let some v := values[0]? | return none
   return some (values.foldl min v,values.foldl max v)
 
-/-- Upper bounds to try: the numbers that the hypotheses mention, from the values that occur upwards. -/
+/-- Upper bounds to try, from the values that occur upwards: the numbers that the hypotheses mention, and
+twice these numbers, for a sum with something that they bound, such as `d+1`. -/
 def limits (hyps : Array (Expr × Expr)) (top : Nat) : Array Nat := Id.run do
   let mut out : Array Nat := #[]
   for (p,_) in hyps do
     for n in Refute.literals p do
-      if top ≤ n && n < EVM.modulus-1 && !out.contains n then out := out.push n
-  return (out.qsort (· < ·)).extract 0 2
+      for n in [n,2*n] do
+        if top ≤ n && n < EVM.modulus-1 && !out.contains n then out := out.push n
+  return (out.qsort (· < ·)).extract 0 3
 
 end Summary
 
@@ -158,20 +161,28 @@ def summary (g : MVarId) (hyps : Array (Expr × Expr)) (prove : MVarId → Array
   let state := hyps.foldl (fun acc (p,_) => (Summary.loops p).foldl (fun acc x => Summary.unknowns x acc) acc) {}
   let state := (Summary.loops goal).foldl (fun acc x => Summary.unknowns x acc) state
   let ts := ((Summary.choices defs state goal).run ({},{},#[])).2.2.2
+  let report (line : MessageData) : MetaM Unit := do
+    if Hence.Core.Verify.hence.core.steps.get (← getOptions) then Hence.Core.Verify.say m!"    {line}"
+  let mut kept := #[]
   let mut bounds : Array (Expr × Expr) := #[]
   let mut limits : Array (Nat × Nat) := #[]
   for t in ts do
     let near := Summary.about defs hyps t 2 12
-    let some (least,top) ← Summary.range near t | return none
-    let low := min least 1
+    let some (least,top) ← Summary.range near t | report m!"no values for {t}"; continue
     let mut found := none
     for n in Summary.limits near top do
-      if found.isNone then
-        let m ← mkFreshExprSyntheticOpaqueMVar (mkAnd (mkNatLE (mkNatLit low) t) (mkNatLE t (mkNatLit n)))
-        if ← prove m.mvarId! near then found := some (n,← instantiateMVars m)
-    let some (n,h) := found | return none
+      -- That a value is positive can follow from a later test, such as one of a product with it.
+      for low in if 0 < least then [1,0] else [0] do
+        if found.isNone then
+          let m ← mkFreshExprSyntheticOpaqueMVar (mkAnd (mkNatLE (mkNatLit low) t) (mkNatLE t (mkNatLit n)))
+          if ← prove m.mvarId! near then found := some (low,n,← instantiateMVars m)
+    -- A value without a bound stays as it is.
+    let some (low,n,h) := found | report m!"no bound for {t}, seen from {least} to {top}"; continue
+    report m!"a number from {low} to {n} for {t}"
+    kept := kept.push t
     limits := limits.push (low,n)
     bounds := bounds.push (t,h)
+  let ts := kept
   let decls := ts.mapIdx fun i _ => ((`chosen).appendIndexAfter (i+1),fun _ => pure (mkConst ``Nat))
   let (type,same,proofs) ← withLocalDeclsD decls fun xs => do
     let swap (e : Expr) := e.replace fun e => (ts.findIdx? (· == e)).map (xs[·]!)

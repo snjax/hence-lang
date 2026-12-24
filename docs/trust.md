@@ -34,7 +34,7 @@ The theorem of a package without an upgrade is [`Open.Guarantee`](../Hence/Core/
 | --- | --- |
 | A call that succeeds returns what the specification says, stores the new state and writes exactly the declared logs | `Acts.done` |
 | A call reverts only for a reason in the specification and with its error data. A call that the specification accepts succeeds if it has enough gas | `Acts.failed`, `Acts.done` |
-| Enough gas is the stated bound plus the gas that the called contracts used. Refused calls do not count | `Acts.short`, `Talk.used` |
+| Enough gas is the stated bound plus the gas that the called and created contracts used. Refused calls do not count | `Acts.short`, `Talk.used` |
 | A contract that is called gets all the gas that is left, except for the stated bound and the 64th part that the EVM keeps back. So a call to another contract does not fail because this one was stingy | `Visit.Meets.fed`, `Fed` |
 | A successful call changes nothing else: no balance, nonce, code or storage of anybody. Whatever else changed, the called contracts did it | `Threads`, `Alone` |
 | A creation ends as the constructor says, and between two transactions the storage holds a state that the specification can reach | `Begins`, `Settles`, `Explained.now` |
@@ -49,7 +49,7 @@ It does not say:
 * that a call which reverts asks other contracts only what the specification says. After the failure is certain it may call others. Nothing of it remains except the gas used.
 * anything about a contract with certified callees or assumptions once one of them turns out to be wrong. What happened in earlier transactions stays true.
 * anything about a contract with a library (`--library`) once the account of the library holds other code. While that account is empty, a method that asks the library can revert without effect. The same can happen at a call depth of 1024. The report says so under `libraries` and `deployment`.
-* that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the search found none, which does not mean that there is none.
+* that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the package shows none, which does not mean that there is none.
 * that our description of foreign code covers a real chain. The rules for `CREATE2`, `SELFDESTRUCT` and precompiles of other contracts are definitions, and no proof compares them with a client.
 
 ### Instructions outside of the model

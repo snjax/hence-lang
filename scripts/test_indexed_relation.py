@@ -31,8 +31,8 @@ def exercise(folder):
             (lambda: auto.prepare(folder, REGISTRY, parsed, pack=True), "unpinned linear router"),
             (lambda: auto.checker.checked_image(folder, parsed), "binary relation bytecode"),
             (lambda: auto.checker.linked_evidence(folder, REGISTRY, parsed, None), "binary relation bytecode"),
-            (lambda: auto.checker.audit(folder, REGISTRY, parsed, gas=True), "standalone"),
-            (lambda: auto.checker.audit(folder, REGISTRY, parsed, cover=True), "standalone")):
+            (lambda: auto.checker.audit(folder, REGISTRY, parsed, gas=True), "unexpected package contents"),
+            (lambda: auto.checker.audit(folder, REGISTRY, parsed, cover=True), "unexpected package contents")):
         try:
             check()
         except ValueError as exc:

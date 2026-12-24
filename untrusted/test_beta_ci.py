@@ -47,7 +47,10 @@ class Evidence(unittest.TestCase):
                 data["archive"] = dict(name=archive.name, sha256=beta_ci.digest(archive))
             for i, cmd in enumerate(commands):
                 log = out / f"{suite}-{i}.log"
-                log.write_bytes(b"ok")
+                # As core_suite.py says it, for a list of 100 checks.
+                k, n = map(int, cmd[cmd.index("--part") + 1].split("/")) if "--part" in cmd else (0, 1)
+                log.write_text(f"Part {k}/{n} of {cmd[cmd.index('--milestone') + 1]}: {len(range(k, 101, n))} of 100 checks succeeded, "
+                               f"list {'0a' * 8}. Only all" if k else "ok")
                 data["stages"].append(dict(command=cmd, status="passed", exit=0, log=log.name,
                                            sha256=beta_ci.digest(log)))
             path = out / f"{suite}.json"
@@ -272,13 +275,33 @@ class Evidence(unittest.TestCase):
                     beta_ci.reconcile(paths, current)
                 path.write_text(saved)
 
+    def test_the_parts_of_a_milestone_belong_together(self):
+        for name, n in beta_ci.PARTS.items():
+            with self.subTest(name), TemporaryDirectory() as tmp:
+                paths = {path.stem: path for path in self.reports(Path(tmp), dict(commit="f00", dirty=False))}
+                beta_ci.together(paths)
+                log = paths[f"core-{name}-{n}"].with_name(f"core-{name}-{n}-1.log")
+                good = log.read_text()
+                for bad, message in ((good.replace("0a0a", "0b0b", 1), "do not make up"), (good.replace("of 100", "of 101"), "do not make up"),
+                                     (good.replace(f": {len(range(n, 101, n))} of", ": 1 of"), "do not make up"),
+                                     (good.replace(f"Part {n}/", "Part 1/"), "does not say"), ("ok", "does not say"), (good + "\n" + good, "does not say")):
+                    log.write_text(bad)
+                    with self.assertRaisesRegex(ValueError, message):
+                        beta_ci.together(paths)
+        # The suites divide a milestone as core_suite.py does: each part exactly once.
+        for name in beta_ci.READY:
+            parts = [command[-1] for suite, commands in beta_ci.SUITES.items() for command in commands
+                     if "--milestone" in command and command[command.index("--milestone") + 1] == name]
+            n = beta_ci.PARTS.get(name)
+            self.assertEqual(parts, [f"{k}/{n}" for k in range(1, n + 1)] if n else [name])
+
     def test_core_library_runs_on_every_push(self):
         self.assertLessEqual({"core-library", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
         # One stage builds the modules that the next one imports.
-        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:10]],
+        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:11]],
                          ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean",
                           "tests/CoreSolver.lean", "tests/CoreSeal.lean", "tests/CoreAbi.lean",
-                          "tests/CoreShared.lean", "tests/CoreFollow.lean", "scripts/test_core_math.py"])
+                          "tests/CoreShared.lean", "tests/CoreFollow.lean", "tests/CoreSearch.lean", "scripts/test_core_math.py"])
 
     def test_every_core_test_belongs_to_a_suite(self):
         """The streams add tests for the parts that they build. One that no job runs is forgotten."""

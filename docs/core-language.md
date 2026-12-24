@@ -1,6 +1,6 @@
 # Core language
 
-**Pending.** This page describes the source language of the [beta engine](beta.md). So far the engine has built and verified a few small contracts of the repository, among them [Limits](../examples/auto/Limits.hence), [Token](../examples/fixed/Token.hence) and [ShareLedger](../examples/auto/ShareLedger.hence). For alpha.3, use the [language guide](language.md).
+This page describes the source language of Core, the [beta engine](beta.md). The beta is not released. [Contracts that verify](../examples/core/README.md) range from a token to one exchange of 3pool. For alpha.3, use the [language guide](language.md).
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 
@@ -127,7 +127,7 @@ hence build Contract.hence package --engine core --example '{"arguments": [1000,
 
 Arguments are numbers in the order of the signature, with arrays written out.
 
-A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
+A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. `build` searches these calls and keeps them in `hints.json`. `verify` does not search: it runs the calls from the package again and leaves out each one that does not do what it says. Called contracts do not exist in these calls. Each of them is played by a simple one that gives one answer for each method and may call back once. If there is no successful call, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
 
 The certificate covers every creation with exactly the creation code of the package and any bytes behind it. If the bytes encode arguments that the constructor accepts, the contract gets these arguments. If they are too short, outside of their types or name a string that does not lie inside of them, the creation fails. Surplus bytes are ignored, as by Solidity. The certificate says nothing about a contract with the same runtime code that was created in another way. The report repeats this under `creations`.
 
