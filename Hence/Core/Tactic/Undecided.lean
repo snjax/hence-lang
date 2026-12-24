@@ -30,6 +30,9 @@ structure Found where
   /-- What proved the last goal: the share of the effort, whether all questions were asked again, and the selection of
   facts. The goals of one path are alike, and the other selections would use up their share on each of them. -/
   chosen : Option (Nat × Bool × Nat) := none
+  /-- Closed statements that the integer solver or `omega` could not prove within its limit. Many comparisons of a path
+  use the same facts, and each would ask the same again. -/
+  refused : ExprSet := {}
   deriving Inhabited
 
 structure Known where
