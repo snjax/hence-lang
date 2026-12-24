@@ -719,6 +719,8 @@ private def omega (g : MVarId) : MetaM Bool := do
   let all ← g.withContext <| all.filterM fun h => do
     let t ← instantiateMVars (← inferType h)
     return !((t.find? (·.isAppOf ``HMod.hMod)).isSome && (t.find? (·.isAppOf ``HMul.hMul)).isSome)
+  -- most branches are alive, and values that show this are found sooner than the solver gives up
+  if ← g.withContext <| do Core.Tactic.satisfied (← all.toArray.mapM fun h => inferType h) then return false
   let some_ ← g.withContext <| all.filterM fun f => plain f
   for fs in if some_.length == all.length then [all] else [some_,all] do
     let s ← saveState
@@ -999,7 +1001,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
       let round := t.isAppOfArity ``And 2
       [(24,true,[2]),(if round then 30 else 10,true,[200]),(2,true,[1]),(4,true,[2]),
         (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
-    else [(100,false,[5]),(96,false,[2,0,40]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
+    else [(100,false,[5]),(96,false,[2,40]),(24,false,[2,40,200,0,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
   for (part,again,selections) in rounds do
@@ -2808,14 +2810,16 @@ private def limited (k : Known) (g : MVarId) (known : MetaM Expr) (s : FVarId) :
     g ← g.clear h
   return some g
 
+private def lengthy (g : MVarId) : MetaM Bool := g.withContext do
+  let facts ← factsOf
+  let operations := facts.filter fun (_,t) => (Core.Tactic.eq? t).any fun (a,b) => a.isFVar && !b.isFVar
+  return operations.size > 32 || facts.any (·.2.isAppOf ``Math.Top)
+
 /-- The facts of the path in normal form, so that no goal has to find it again. It pays for a path with a
-solver or with many operations: a goal about a short one learns what it needs faster than this step. A
-path that is too long for it stays as it is. -/
+solver or with many operations (`lengthy`): a goal about a short one learns what it needs faster than this
+step. A path that is too long for it stays as it is. -/
 private def condensed (g : MVarId) : TacticM (Option MVarId) := do
   Core.Tactic.Undecided.replace {}
-  let facts ← g.withContext factsOf
-  let operations := facts.filter fun (_,t) => (Core.Tactic.eq? t).any fun (a,b) => a.isFVar && !b.isFVar
-  unless operations.size > 32 || facts.any (·.2.isAppOf ``Math.Top) do return some g
   let saved ← saveState
   let skip := fun t => foreign t || t.isAppOf ``Package.Opens
   tryCatchRuntimeEx (withCurrHeartbeats <| Core.Tactic.condense g skip) fun e => do
@@ -2915,22 +2919,33 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
     let some g ← stage "entries" <| entries k g (.fvar valid) | return
     Core.Tactic.Undecided.replace {}
     let plain ← saveState
-    let some short ← stage "condense" <| condensed g | return
-    if short == g then follow k g valid s else
-    let ready ← saveState
     let effort := (← readThe Core.Context).maxHeartbeats
+    let within (effort : Nat) (act : TacticM Unit) : TacticM Unit :=
+      withTheReader Core.Context ({· with maxHeartbeats := effort}) <| withCurrHeartbeats act
+    let long ← lengthy g
+    unless long do
+      -- Few operations can still have a hard goal, for example if a product with zero hides in them. What a
+      -- small part of the budget does not prove gets the normal form.
+      let done ← tryCatchRuntimeEx (do within (effort/4) (follow k g valid s); return true) fun e => do
+        if e.isInterrupt || !e.isRuntime then throw e
+        if hence.core.steps.get (← getOptions) then say m!"    a quarter of the budget is spent, another attempt: {e.toMessageData}"
+        return false
+      if done then return
+      plain.restore
+    let some short ← stage "condense" <| condensed g | return
+    if short == g then within effort (follow k g valid s); return
+    let ready ← saveState
     -- The normal form makes most long paths easier and a few harder. A path that ends at its budget gets
-    -- half of it for the facts as they were, and then three times as much for the normal form.
+    -- half of it for the facts as they were (a short one all of it), and then three times as much for the normal form.
     let rec tries : List (Tactic.SavedState × MVarId × Nat) → TacticM Unit
       | [] => return
       | (state,g,effort) :: rest => do
         state.restore
-        tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := effort}) <|
-            withCurrHeartbeats <| follow k g valid s) fun e => do
+        tryCatchRuntimeEx (within effort (follow k g valid s)) fun e => do
           if e.isInterrupt || !e.isRuntime || rest.isEmpty then throw e
           if hence.core.steps.get (← getOptions) then say m!"    the budget is spent, another attempt: {e.toMessageData}"
           tries rest
-    tries [(ready,short,effort),(plain,g,effort/2),(ready,short,3*effort)]
+    tries [(ready,short,effort),(plain,g,if long then effort/2 else effort),(ready,short,3*effort)]
 
 /-- Adds the bound of the block time that the package declares. `ticks` proves `P.Ticks` of it. -/
 private def clocked (k : Known) (g : MVarId) (ticks : MetaM Expr) : MetaM MVarId := do
