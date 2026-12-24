@@ -360,6 +360,11 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/Crates.hence": [
+  "6 proved",
+  "7 refuted",
+  "8 refuted"
+ ],
  "tests/core/small/DebtOverTime.hence": [
   "5 proved"
  ],

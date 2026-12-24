@@ -720,6 +720,7 @@ private def omega (g : MVarId) : MetaM Bool := do
   let all ← g.withContext <| all.filterM fun h => do
     let t ← instantiateMVars (← inferType h)
     return !((t.find? (·.isAppOf ``HMod.hMod)).isSome && (t.find? (·.isAppOf ``HMul.hMul)).isSome)
+  let all ← g.withContext <| Tactic.unchained all
   let some_ ← g.withContext <| all.filterM fun f => plain f
   for fs in if some_.length == all.length then [all] else [some_,all] do
     let s ← saveState
@@ -1031,6 +1032,10 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     (sizes := false) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
+  -- as it is written: a comparison up to unfolding does not come to an end on long numbers
+  if let some (h,_) := (← g.withContext factsOf).find? (·.2 == t) then
+    g.assign (.fvar h)
+    return
   -- the invariant of a solver and its measure are one statement
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t && !(← g.withContext <| oneNumber t) then
     -- what proves one part comes first for the next one
@@ -1085,6 +1090,11 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     else [(100,false,[5]),(96,false,[40,2,0]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
+  -- a goal of an ordinary kind begins with what helped on this path before
+  let plain := !behind && !sizes && !optimum && (Core.Tactic.Optima.exists? t).isNone && !Core.Tactic.aboutLoop t
+  let path ← Core.Tactic.Undecided.store
+  let before ← path.get
+  let last := last <|> (if plain then before.chosen else none)
   let rounds := match last with
     -- the facts about the goal's own numbers cost next to nothing
     | some (part,again,selection) => (100,false,[5]) :: (part,again,[selection]) :: rounds
@@ -1138,7 +1148,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
         let count := (← small.withContext factsOf).size
         say m!"    facts {selection}, effort 1/{part}: {count} facts, {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
       if done then
-        if let some r := last? then unless selection = 5 do r.set (some (part,again,selection))
+        unless selection = 5 do
+          if let some r := last? then r.set (some (part,again,selection))
+          if plain then path.modify ({· with chosen := some (part,again,selection)})
         return
       saved.restore
       if let some r := ← wrong.get then throwError r
@@ -2849,7 +2861,7 @@ private def nowhere (g : MVarId) (these : Array Expr) : MetaM Bool := do
   let own ← g.withContext <| (← facts g).filterM fun h => do
     let used ← numbers (← instantiateMVars (← inferType h))
     return !used.isEmpty && used.all these.contains
-  try Omega.omega own g; return true
+  try Omega.omega (← g.withContext <| Tactic.unchained own) g; return true
   catch _ => saved.restore; return false
 
 /-- A computation that ends in a number or drops an operand. -/

@@ -1627,6 +1627,12 @@ example (a b c w : Nat) : (modulus*(c*(a+b)/modulus - (a*c+b*c)/(modulus*w)*w) +
   core_arith
 -- Two parts of a quotient by a number, with the factors of the dividend in another order.
 example (a p : Nat) : (modulus*(105*10^18*a/(modulus*100)) + a*(105*10^18)/100%modulus)/p = 105*10^18*a/(100*p) := by core_arith
+-- The middle word of a product of two numbers with two words each, with whole numbers in place of their low words.
+example (a b i t : Nat) : ((a+b)/modulus*(i*t) + ((a+b)*(i*t/modulus) + (a+b)%modulus*(i*t%modulus)/modulus))%modulus =
+    (a+b)*(i*t)/modulus%modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b : Nat) : (a/modulus*b + a%modulus*(b%modulus)/modulus)%modulus = a*b/modulus%modulus := by core_arith
 -- The two words of a quotient that is too large, less a word.
 example (X w r : Nat) (hX : X < 10000*2^257) (hr : r < modulus) (hw : ¬10000 < w) (w0 : ¬w = 0) (z : ¬X/w/modulus = 0)
     (l : X/w - r < modulus) : X/w%modulus < r := by core_arith

@@ -267,6 +267,7 @@ private partial def conditional (ref : ST.Ref IO.RealWorld State) (e : Expr) : M
 /-- `q = q'` under `p`, as a function of `p`. The table learns `n`, which `to` derives from `p`. -/
 private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) : MetaM (Option (Expr × Expr)) :=
   withLocalDeclD `h p fun h => do
+    ref.modify fun s => {s with arrived := s.arrived.insertIfNew n s.arrived.size}
     let s ← ref.get
     let question := s.reading n q
     if s.fruitless.contains question then return none
@@ -281,6 +282,7 @@ private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) :
         let inner ← ref.get
         ref.set {s with
           asked := inner.asked.fold (fun m q r => if r.isNone then m.insert q none else m) s.asked
+          arrived := inner.arrived
           fruitless := inner.fruitless}
     if r.expr == q then
       ref.modify fun s => {s with fruitless := s.fruitless.insert question}
