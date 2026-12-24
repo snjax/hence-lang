@@ -25,8 +25,9 @@ makes. --tactics interpreted is several times slower and needs no C compiler.
 "tactics" in the report says which it was.
 
 Tests that alter a long contract need not prove all of it again. --since PACKAGE
-leaves out the paths that the code of PACKAGE has as well, and --only METHOD all
-other methods. Such a run never says "verified", whatever it finds. If nothing
+leaves out the paths that the code of PACKAGE has as well, --only METHOD all
+other methods, and --part K/N all but one part of the paths of each method. Together
+the N parts have every path. Such a run never says "verified", whatever it finds. If nothing
 is open in the rest, its status is "partial" and its exit code 4. build --only
 leaves a package that nobody has verified.
 
@@ -92,14 +93,23 @@ class Partial(Exception):
 @dataclass(frozen=True)
 class Scope:
     """What a test wants to have checked. `since` is the runtime of another version, whose paths are left out, and `only` is
-    a method, the only one that is not left out."""
+    a method, the only one that is not left out. A `part` (k, n) has the paths whose number ends with one of its digits."""
     since: bytes = b""
     only: str = ""
+    part: tuple = ()
+
+    def chosen(self):
+        """One of these texts is in the name of each path that is checked, and `|` separates them. No text: all paths.
+
+        A path is named `2.40 exchange(...), return at pc 7`. Only its number is a digit before a space, so every path is in
+        one of the n parts. If a name had another such place, two parts would check the path, but never none."""
+        k, n = self.part or (1, 1)
+        return "|".join(f"{d} " for d in range(10) if d % n == k - 1) if self.part else f" {self.only}, " if self.only else ""
 
     def settings(self):
-        """The options of Hence/Core/Exec/Verify.lean. There a path is named `2.40 exchange(...), return at pc 7`."""
+        """The options of Hence/Core/Exec/Verify.lean."""
         return ((f"set_option hence.core.since {quote(self.since.hex())}\n" if self.since else "")
-                + (f"set_option hence.core.only {quote(f' {self.only}, ')}\n" if self.only else ""))
+                + (f"set_option hence.core.only {quote(self.chosen())}\n" if self.chosen() else ""))
 
 
 def digest(data):
@@ -904,6 +914,14 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
 
+def portion(text):
+    """The value of --part. There are ten digits to divide."""
+    k, n = map(int, text.split("/"))
+    if not 1 <= k <= n or not 2 <= n <= 10:
+        raise ValueError(text)
+    return k, n
+
+
 def sample(text):
     """The value of --example. What it leaves out is zero or the default of the search."""
     x = {"value": 0, "time": 1_800_000_000, "sender": 0xde9107e5} | json.loads(text)
@@ -1067,6 +1085,7 @@ def main(argv=None, command=None):
     if command is None:
         parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package has as well")
         parser.add_argument("--only", metavar="METHOD", help="for tests: leave out all other methods, for example 'pay(address,uint256)'")
+        parser.add_argument("--part", type=portion, metavar="K/N", help="for tests: check the K-th of N parts of all paths, N from 2 to 10")
     parser.add_argument("--json", action="store_true", default=command is None,
                         help="print the report as one line of JSON" + (", which this program always does" if command is None else ""))
     args = parser.parse_args(argv)
@@ -1079,7 +1098,9 @@ def main(argv=None, command=None):
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
-    since, only = getattr(args, "since", None), getattr(args, "only", None)
+    since, only, part = (getattr(args, x, None) for x in ("since", "only", "part"))
+    if only and part:
+        parser.error("--only and --part exclude each other")
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
     if args.source.is_dir():
@@ -1090,14 +1111,14 @@ def main(argv=None, command=None):
     try:
         built(name, *(core_native.ROOTS if make else MODULES), make=make)
         tactics(args.tactics or "compiled", name, make)
-        scope = Scope(read_image(since / "runtime.hex") if since else b"", only or "") if since or only else None
+        scope = Scope(read_image(since / "runtime.hex") if since else b"", only or "", part or ()) if since or only or part else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
     except KeyboardInterrupt as exc:
         print(f"{name}: {exc or 'stopped'}", file=sys.stderr)
         return 130
     except Partial:
-        print(json.dumps({"schema": "hence.core.partial.v1", "status": "partial", "since": since and str(since), "only": only}))
+        print(json.dumps({"schema": "hence.core.partial.v1", "status": "partial", "since": since and str(since), "only": only, "part": part}))
         return 4
     except Rejected as exc:
         print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc)))

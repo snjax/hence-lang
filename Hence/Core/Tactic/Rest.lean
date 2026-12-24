@@ -35,6 +35,10 @@ theorem rest_limbs (hc : m%d = c) (hQ : Q = V/m) (hs : s = c*Q + V%m + R) : s%d 
     rw [Nat.add_mod,Nat.mod_mul_mod,← Nat.add_mod]
   rw [hs,Nat.add_mod,e,← Nat.add_mod]
 
+/-- The same without a rest. With `R = 0` the kernel would have to see that `V + 0` is `V`, and for that it takes a
+product with `2^256` in `V` apart, unit by unit. -/
+theorem rest_limbs_only (hc : m%d = c) (hQ : Q = V/m) (hs : s = c*Q + V%m) : s%d = V%d := rest_limbs (R := 0) hc hQ hs
+
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
 private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
@@ -106,13 +110,17 @@ def restLimbs? (highPart : Expr → Expr → Array Expr → M (Expr × Option Ex
     let some j := S.findIdx? fun t => t == mkNatMul (L c) Q || t == mkNatMul Q (L c) || c == 1 && t == Q | continue
     let rest := (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1)
     let R := rest.foldl (init := none) fun (r : Option Expr) t => some (match r with | none => t | some r => mkNatAdd r t)
-    let some hs ← Mono.equal? x (mkNatAdd (mkNatAdd (mkNatMul (L c) Q) S[i]!) (R.getD (L 0))) | continue
+    let both := mkNatAdd (mkNatMul (L c) Q) S[i]!
+    let some hs ← Mono.equal? x (match R with | none => both | some R => mkNatAdd both R) | continue
     let h ← match h with
       | some h => pure h
       | none => mkEqRefl Q
     let hc ← mkExpectedTypeHint (← mkEqRefl (L c)) (mkNatEq (mkNatMod m d) (L c))
     let r := mkNatMod (match R with | none => V | some R => mkNatAdd V R) d
-    let pf := C ``rest_limbs #[m,d,L c,V,Q,R.getD (L 0),x,hc,← mkExpectedTypeHint h (mkNatEq Q (mkNatDiv V m)),hs]
+    let hQ ← mkExpectedTypeHint h (mkNatEq Q (mkNatDiv V m))
+    let pf := match R with
+      | none => C ``rest_limbs_only #[m,d,L c,V,Q,x,hc,hQ,hs]
+      | some R => C ``rest_limbs #[m,d,L c,V,Q,R,x,hc,hQ,hs]
     return some {expr := r, proof? := ← mkExpectedTypeHint pf (mkNatEq e r)}
   return none
 
