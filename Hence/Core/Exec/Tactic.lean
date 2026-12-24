@@ -810,8 +810,12 @@ private partial def search (g : MVarId) : TacticM Unit := do
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
   let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
-    -- A round needs almost everything that is known, so all facts come early and with a large part.
-    else if Core.Tactic.aboutLoop t then [(24,true,[2]),(2,true,[1]),(4,true,[2]),(10,true,[0,40,200]),(4,true,[40,200,0])]
+    -- A round needs almost everything that is known, so all facts come early and with a large part. A start
+    -- often needs only the light ones. A round has its law and its rank in one goal and more effort (`owing`).
+    else if Core.Tactic.aboutLoop t then
+      let round := t.isAppOfArity ``And 2
+      [(24,true,[2]),(if round then 30 else 10,true,[200]),(2,true,[1]),(4,true,[2]),
+        (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
     else [(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   for (part,again,selections) in rounds do
@@ -840,14 +844,18 @@ private partial def search (g : MVarId) : TacticM Unit := do
         | .stuck _ => return false
       let out ← IO.mkRef false
       let start ← IO.monoMsNow
+      let spent ← IO.getNumHeartbeats
       let done ← tryCatchRuntimeEx run fun e => do
         if e.isInterrupt then throw e
         out.set e.isRuntime
         return false
+      let beats := ((← IO.getNumHeartbeats) - spent) / 1000
+      -- The large early attempt must not take away what the later ones need.
+      if !done && selection = 1 && part = 2 then IO.setNumHeartbeats spent
       if hence.core.steps.get (← getOptions) then
         let stopped ← out.get
         let how := if done then "found" else if stopped then "stopped" else "ended"
-        say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms"
+        say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
       if done then return
       saved.restore
       if let some r := ← wrong.get then throwError r
