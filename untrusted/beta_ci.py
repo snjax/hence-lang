@@ -18,14 +18,14 @@ PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
 # GitHub ends a job after six hours. These milestones have several jobs. Each does the first check of a case and its share
 # of the controls, and `summary` accepts them only together. The numbers are a guess until each has run on GitHub.
-PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 8}
+PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 6}
 # At least one job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
 READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part", f"{k}/{PARTS[name]}") if name in PARTS else ()))
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"round"}
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
-PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-small", "core-faults",
+PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-first", "core-library", "core-small", "core-faults",
         "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
 
@@ -40,6 +40,8 @@ MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migr
 # Each suite is one CI job. It passes from an empty Lake cache. The workflow compiles the engine once for all of them.
 SUITES = {
     **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in CORE.items()},
+    # The unaltered contracts of all ready milestones. This is the first answer whether a merge broke one of them.
+    "core-first": [ENGINE, (*PY, "untrusted/core_suite.py", "--first", "--jobs", "2")],
     "core-gas": [
         ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
@@ -112,6 +114,9 @@ SUITES = {
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300", *MIGRATED),
     ],
+    # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These use
+    # their whole time limit, so a push does not run them.
+    **{f"core-unseen-{k}": [ENGINE, (*PY, "untrusted/core_unseen.py", "--jobs", "2", "--part", f"{k}/2")] for k in (1, 2)},
     "spec-properties": [
         ENGINE,
         (*PY, "tests/core/spec/test_properties.py"),

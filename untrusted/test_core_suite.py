@@ -461,6 +461,23 @@ class Gate(unittest.TestCase):
                 core_suite.main()
             self.assertIn("--part takes K/N", said.getvalue())
 
+    def test_first(self):
+        """The unaltered sources of the ready milestones, and nothing that has to be rejected."""
+        self.add_shop()
+        self.run_suite(first=True)
+        said = self.log.getvalue()
+        self.assertEqual(self.rejected(), [])
+        self.assertNotIn("Passed", said)
+        self.assertEqual(re.findall(r"^Verified (\w+)  ", said, re.M), ["sample", "shop", "shop"])
+        self.assertIn("the unaltered sources, 3 in all", said)
+        # A pending milestone is left out. A ready one that is not accepted any more stops the check.
+        self.data["milestones"][0]["ready"] = False
+        self.run_suite(first=True, jobs=4)
+        self.assertIn("the unaltered sources, 2 in all", self.log.getvalue())
+        self.data["milestones"][0]["ready"] = True
+        with self.assertRaises(core_suite.Failure):
+            self.run_suite("extra-revert", first=True)
+
     def test_variants(self):
         self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]
         methods = "constructor", "spend(uint256)", "give(uint256)"
