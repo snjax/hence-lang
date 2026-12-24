@@ -79,14 +79,16 @@ structure State where
   normal : ExprSet := {}
   /-- The assumptions under which a part of a term is read now. -/
   assumed : List Expr := []
+  /-- The number of each such assumption, in the order of their first arrival. -/
+  arrived : ExprMap Nat := {}
   /-- Terms that a set of assumptions does not change with the present facts, see `State.reading`. The conditions of
   a long statement are read under each other, so the same question comes back from many sides. -/
   fruitless : ExprSet := {}
 
-/-- The question what `q` becomes under `p` and the present assumptions, whatever their order. -/
+/-- The question what `q` becomes under `p` and the present assumptions, whatever their order. All of them have arrived. -/
 def State.reading (s : State) (p q : Expr) : Expr :=
   let ps := if s.assumed.contains p then s.assumed else p :: s.assumed
-  mkApp ((ps.toArray.qsort fun a b => a.hash < b.hash).foldl mkApp (mkConst `reading)) q
+  mkApp ((ps.toArray.qsort fun a b => s.arrived.getD a 0 < s.arrived.getD b 0).foldl mkApp (mkConst `reading)) q
 
 abbrev M := StateRefT State MetaM
 
@@ -564,7 +566,14 @@ values of them, with the terms to apply it to. Without this the kernel may compa
 quotients by computing with them, which does not end for literals of this size. Local variables are
 replaced too: a caller may later put a term in the place of one. -/
 def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
-  let goal ← decisions goal
+  -- One fact after the other: many facts are a chain of implications that is deeper than a recursion may go.
+  let mut facts := #[]
+  let mut rest := goal
+  while true do
+    let .forallE n a b i := rest | break
+    facts := facts.push (n,← decisions a,i)
+    rest := b
+  let goal := facts.foldr (fun (n,a,i) b => .forallE n a b i) (← decisions rest)
   let mut terms := #[]
   let mut vars : ExprMap Expr := {}
   for t in linearAtoms goal (whole := true) do

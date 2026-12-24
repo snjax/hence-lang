@@ -1,0 +1,16 @@
+// VERIFIED
+// The unknown stands in a difference: the most that a pool can pay, and the least that has to be sold.
+// If nothing was given and the pool holds nothing of it, only the difference itself limits what it can pay.
+contract TakeOut {
+  external view most(give: UInt, get: UInt, amount: UInt) {
+    require give <= 2^112 && get <= 2^112 && amount <= 2^112
+    let out = max ? { (give * 1000 + amount * 997) * (get - out) >= give * get * 1000 }
+    return out
+  }
+
+  external view least(held: UInt, price: UInt, limit: UInt) {
+    require held <= 2^112 && price <= 2^112
+    let sold = min ? { (held - sold) * price <= limit }
+    return sold
+  }
+}

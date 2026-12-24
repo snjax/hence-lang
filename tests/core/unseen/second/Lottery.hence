@@ -1,0 +1,89 @@
+// Tickets for one price. After the end another contract gives a random number, and the owner of the ticket with
+// that number wins 95 percent of the income. If too few tickets were sold, everybody gets the money back.
+interface Beacon { random(): UInt }
+
+contract Lottery {
+  endpoint Chance using Beacon
+  enum Phase { selling, drawn, failed, claimed }
+
+  entity Ticket(number: UInt) { owner: address }
+  entity Player(account: address) { tickets: UInt }
+  state beacon: Chance
+  state operator, winner: address
+  state price, least: UInt
+  state end: uint256
+  state phase: Phase
+  // The tickets that have not been paid back.
+  state sold: UInt
+  invariant sum(Player.tickets) = sold
+  invariant sold <= 10^9
+  invariant price <= 10^24
+
+  event Bought(address, UInt)
+  event Drawn(address, UInt)
+  event Failed()
+  event Refunded(address, UInt)
+
+  constructor(source: Chance, cost: UInt, fewest: UInt, length: UInt) {
+    require 0 < cost && cost <= 10^24
+    require fewest > 0
+    beacon = source
+    operator = caller
+    price = cost
+    least = fewest
+    end = now + length
+  }
+
+  external payable buy() {
+    require phase == selling && now < end else "the sale is over"
+    require paid == price else "wrong price"
+    require sold < 10^9 else "sold out"
+    Ticket(sold).owner = caller
+    Player(caller).tickets += 1
+    sold += 1
+    emit Bought(caller, sold)
+  }
+
+  external draw() {
+    require phase == selling && now >= end
+    require sold >= least else "too few tickets"
+    let number = call beacon.random()
+    let lucky = Ticket(number % sold).owner
+    winner = lucky
+    phase = drawn
+    emit Drawn(lucky, number % sold)
+  }
+
+  external giveUp() {
+    require phase == selling && now >= end
+    require sold < least else "enough tickets"
+    phase = failed
+    emit Failed()
+  }
+
+  external claim() {
+    require phase == drawn else "nothing to claim"
+    require caller == winner else "not the winner"
+    let income = sold * price
+    let prize = income * 95 / 100
+    phase = claimed
+    send(winner, prize)
+    send(operator, income - prize)
+  }
+
+  external refund() {
+    require phase == failed else "no refunds"
+    let me = Player(caller)
+    let n = me.tickets
+    require n > 0 else "no tickets"
+    me.tickets = 0
+    sold -= n
+    send(caller, n * price)
+    emit Refunded(caller, n)
+  }
+
+  abi {
+    view operator, winner, price, least, end, sold, phase
+    view ownerOf = Ticket.owner, ticketsOf = Player.tickets
+  }
+}
