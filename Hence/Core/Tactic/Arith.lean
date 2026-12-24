@@ -1,3 +1,4 @@
+import Hence.Core.Tactic.Chain
 import Hence.Core.Tactic.Samples
 import Hence.Core.Tactic.Shared
 import Hence.Core.Tactic.Solver
@@ -669,7 +670,7 @@ def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
       for d in ← getLCtx do
         unless d.isImplementationDetail do
           if ← isFact d.type then own := own.push d.toExpr
-      Elab.Tactic.Omega.omega own.toList m
+      Elab.Tactic.Omega.omega (← unchained own.toList) m
 
 /-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
 a remainder, a difference or a logical term are `mixed`: nothing is concluded about them. -/

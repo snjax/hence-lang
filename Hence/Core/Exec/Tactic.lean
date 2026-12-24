@@ -722,6 +722,7 @@ private def omega (g : MVarId) : MetaM Bool := do
   let all ← g.withContext <| all.filterM fun h => do
     let t ← instantiateMVars (← inferType h)
     return !((t.find? (·.isAppOf ``HMod.hMod)).isSome && (t.find? (·.isAppOf ``HMul.hMul)).isSome)
+  let all ← g.withContext <| Tactic.unchained all
   let some_ ← g.withContext <| all.filterM fun f => plain f
   for fs in if some_.length == all.length then [all] else [some_,all] do
     let s ← saveState
@@ -2902,7 +2903,7 @@ private def nowhere (g : MVarId) (these : Array Expr) : MetaM Bool := do
   let own ← g.withContext <| (← facts g).filterM fun h => do
     let used ← numbers (← instantiateMVars (← inferType h))
     return !used.isEmpty && used.all these.contains
-  try Omega.omega own g; return true
+  try Omega.omega (← g.withContext <| Tactic.unchained own) g; return true
   catch _ => saved.restore; return false
 
 /-- A computation that ends in a number or drops an operand. -/
