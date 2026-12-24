@@ -893,8 +893,10 @@ private def notZero (t : Expr) (wide : Bool) : Bool :=
       ((Core.Tactic.rel? t ``LE.le).any fun (a,_) => (Core.Tactic.lit? a).any (0 < ·)))
 
 /-- The same goal with what its numbers are computed from, and with those numbers that the code computes from these
-alone and that are not zero: then no factor of them is. What a search has found stays out, because it speaks about
-the coefficients of that search. For `wide` see `notZero`. The result is `none` if that leaves nothing out. -/
+alone and that are not zero: then no factor of them is. An input without a bound comes with the tests of what is
+computed from it, and a bound of these numbers with the few others that it speaks about. What a search has found
+stays out, because it speaks about the coefficients of that search. For `wide` see `notZero`. The result is `none`
+if that leaves nothing out. -/
 private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withContext do
   let mut near ← numbers (← instantiateMVars (← g.getType))
   if near.isEmpty then return none
@@ -930,10 +932,42 @@ private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withC
     for (x,xs) in equations.reverse do if used.contains x then used := add used (xs.filter after.contains)
     if used.size = before then break
   near := near ++ used
-  for (h,xs,equation) in all do
-    let out := xs.filter (!near.contains ·)
-    -- a bounded sum may have one other summand
-    unless out.isEmpty && !xs.isEmpty || equation.isNone && out.size = 1 && 1 < xs.size do far := far.push h
+  -- The numbers outside that these ones need, if they are not more than `most`.
+  let outside (near xs : Array Expr) (most : Nat) : Option (Array Expr) := Id.run do
+    let mut new := xs.filter (!near.contains ·)
+    let mut i := 0
+    while i < new.size && new.size ≤ most do
+      for (x,ys) in equations do
+        if x == new[i]! then new := add new (ys.filter (!near.contains ·))
+      i := i+1
+    return if new.size ≤ most then some new else none
+  -- An input without a bound of its own, such as a deposit, has one from the tests of what is computed from it.
+  let facts ← factsOf
+  let bounded (x : Expr) := facts.any fun (_,t) => [``LT.lt,``LE.le].any fun r =>
+    (Core.Tactic.rel? t r).any fun (a,b) => a == x && (Core.Tactic.lit? b).all (· < 2^255)
+  let mut open_ := near.filter fun x => x.isFVar && !bounded x && !equations.any (·.1 == x)
+  let mut more : Array Expr := #[]
+  unless open_.isEmpty do
+    for _ in equations do
+      let before := open_.size
+      for (x,xs) in equations do
+        if !near.contains x && !open_.contains x && xs.any open_.contains then open_ := open_.push x
+      if open_.size = before then break
+    for (h,xs,equation) in all do
+      if equation.isNone && xs.any (fun x => open_.contains x && !near.contains x) then
+        -- its size as a word is no test
+        if facts.any fun (h',t) => h == h' && (Core.Tactic.rel? t ``LT.lt).any fun (a,b) => a.isFVar && (Core.Tactic.lit? b).any (2^255 ≤ ·) then continue
+        if let some new := outside near xs 10 then more := add more new
+  near := near ++ more
+  -- A bound may bring in a few more numbers, such as the limit of a deposit and what the contract holds already, with
+  -- what these are.
+  more := #[]
+  for (_,xs,equation) in all do
+    if equation.isNone && xs.any near.contains then
+      if let some new := outside near xs 4 then more := add more new
+  near := near ++ more
+  for (h,xs,_) in all do
+    if xs.isEmpty || !xs.all near.contains then far := far.push h
   if far.isEmpty then return none
   return some (← Core.Tactic.clearAll g far)
 
@@ -1052,7 +1086,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
         (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
     -- A size follows from the bounds that the path has checked, which are light facts, or from what its number is
     -- computed from. There are many facts, and with a small part of the effort the search only begins to read them.
-    else if sizes then [(100,false,[5]),(10,false,[6,200]),(4,false,[7]),(10,false,[2,0,40,1]),(4,true,[2,40,200,0])]
+    else if sizes then [(100,false,[5]),(4,false,[6]),(10,false,[200]),(4,false,[7]),(10,false,[2,0,40,1]),(4,true,[2,40,200,0])]
     else [(100,false,[5]),(96,false,[2,0,40]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
