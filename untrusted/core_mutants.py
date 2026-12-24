@@ -759,8 +759,8 @@ def run():
         ap.error("--clock is at least 32")
     if (args.effort or args.paths) and not args.only:
         ap.error("--effort and --paths need --only")
-    if args.paths and args.loops:
-        ap.error("--paths chooses the places by itself")
+    if args.paths and args.loops and set(args.paths) <= set(ENDS):
+        ap.error("a call that ends has left all loops, so --loops needs other --paths")
     inner = args.library == "answers"
     if inner and (args.only or args.creation or args.joins):
         ap.error("--library answers changes any place in the runtime of the library, or with --loops those in its loops")
