@@ -3243,7 +3243,8 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
           if e.isInterrupt || !e.isRuntime then throw e
           if hence.core.steps.get (← getOptions) then say m!"    an attempt ended: {e.toMessageData}"
           tries (if e.isMaxRecDepth then some g else deep) (some e) rest
-    tries none none [(ready,short,effort),(plain,g,effort/2),(ready,short,3*effort)]
+    let last := if hence.core.patient.get (← getOptions) then [(ready,short,3*effort)] else []
+    tries none none ([(ready,short,effort),(plain,g,effort/2)] ++ last)
 
 /-- Adds the bound of the block time that the package declares. `ticks` proves `P.Ticks` of it. -/
 private def clocked (k : Known) (g : MVarId) (ticks : MetaM Expr) : MetaM MVarId := do
@@ -3621,7 +3622,8 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
         then return
       saved.restore
     -- There is no other attempt after this one, and a round of a solver needs more than most paths.
-    within (if shared then effort/2 else 3*effort) g
+    let most := if hence.core.patient.get (← getOptions) then 3*effort else effort
+    within (if shared then effort/2 else most) g
 
 /-- One arrival at the head of a loop, or the bounds of the arguments at a call of a library. -/
 def arrival (k : Known) (bounds := false) (g : MVarId) : TacticM Unit := do
