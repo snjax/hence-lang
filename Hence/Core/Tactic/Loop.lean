@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Division
 import Hence.Core.Tactic.Round
+import Hence.Core.Tactic.Whole
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -463,6 +464,7 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
     for d in ← getLCtx do
       unless d.isImplementationDetail do
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+    hyps := Whole.apart hyps
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
       Verify.stage "models" <| sampled (hyps.map (·.1)) p

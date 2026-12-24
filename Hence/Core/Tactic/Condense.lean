@@ -1,6 +1,7 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Seal
 import Hence.Core.Tactic.Halves
+import Hence.Core.Tactic.Whole
 
 /-!
 The facts of a path in normal form, once for all of its goals.
@@ -103,7 +104,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
   let part ← mkFreshExprSyntheticOpaqueMVar claim
   let run : M (Option (Array (Name × Expr))) := do
-    let hyps := Halves.join ((facts ++ after).map fun (p,h,_) => (p,h))
+    let hyps := Whole.apart (Halves.join ((facts ++ after).map fun (p,h,_) => (p,h)))
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
     sampled (hyps.map (·.1)) p
     if (← get).models.isEmpty && !p.loose && Verify.hence.core.steps.get (← getOptions) then
