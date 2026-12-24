@@ -768,6 +768,9 @@ def check_report(report, package, case, limit, others=()):
         # An extra kind is an undeclared revert. A missing kind is an incomplete explanation.
         need(kinds - COMMON == set(case["methods"][name]),
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
+    import core_reasons  # It needs this module.
+    fault = core_reasons.compare(ROOT / case["source"], report)
+    need(not fault, fault)
 
 
 def prove(source, premises=(), package=None, limit=None, options=()):

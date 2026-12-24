@@ -1,0 +1,7 @@
+{
+"tests/core/small/Doubled.hence": {"clock": null, "reasons": {
+  "put(uint256), line 10, result-width: 2 * n does not fit uint256 in result": {"method": "put(uint256)", "call": {"state": [], "ctx": {"sender": 0, "self": 7, "value": 0, "balance": 0, "time": 0}, "args": [100000000000000000000000000000000000000000000000000000000000000000000000000000], "answers": []}}}},
+"tests/core/small/Halved.hence": {"clock": null, "reasons": {
+  "take(uint256), line 16, debit: Holder(msg.sender).units at entry does not cover all debits, here n": {"method": "take(uint256)", "call": {"state": [["Holder.units", [1], 16], ["Holder.units", [3], 2], ["Holder.units", [7], 16], ["Holder.units", [1461501637330902918203684832716283019655932542975], 2], ["total", [], 36]], "ctx": {"sender": 0, "self": 7, "value": 0, "balance": 0, "time": 0}, "args": [1], "answers": []}},
+  "take(uint256), line 17, debit: total at entry does not cover all debits, here n": {"method": "take(uint256)", "call": {"state": [["Holder.units", [1], 16], ["Holder.units", [3], 2], ["Holder.units", [7], 16], ["Holder.units", [1461501637330902918203684832716283019655932542975], 2], ["total", [], 36]], "ctx": {"sender": 0, "self": 7, "value": 0, "balance": 0, "time": 0}, "args": [100], "answers": []}}}}
+}

@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import beta_ci
 import core_cases
+import core_reasons
 import core_small
 import core_suite
 
@@ -585,6 +586,29 @@ class Gate(unittest.TestCase):
                        dict(methods={"constructor": []})):
             with self.subTest(change), self.assertRaises(core_suite.Failure):
                 core_cases.compare(case | change, listed)
+
+    def test_reasons_with_a_call(self):
+        source = "tests/core/small/Halved.hence"
+        calls = core_reasons.stored()[source]
+        debit, total = sorted(calls["reasons"])
+        self.assertEqual(core_reasons.replay(source, calls), [])
+        # One unit too many for the holder is not too many for the total, and nobody shows a reason without a failure.
+        for args in calls["reasons"][debit]["call"]["args"], [0]:
+            changed = copy.deepcopy(calls)
+            changed["reasons"][total]["call"]["args"] = args
+            self.assertEqual(core_reasons.replay(source, changed), [f"{source}: the call does not show '{total}'"])
+
+        def report(*labels):
+            rows = [dict(line=int(x.split("line ")[1].split(",")[0]), kind=x.split(", ")[2].split(":")[0], condition=x.split(": ", 1)[1],
+                         undecided=True) for x in labels]
+            rows.append(dict(line=None, kind="abi", condition="ether is sent", undecided=False))
+            return dict(constructor=dict(reverts=[]), methods=[dict(signature="take(uint256)", reverts=rows)])
+
+        self.assertIsNone(core_reasons.compare(source, report(debit, total)))
+        self.assertIn("leaves out what can occur", core_reasons.compare(source, report(debit)))
+        width = "take(uint256), line 17, result-width: 2 * n does not fit uint256 in result"
+        self.assertIn("no call is known", core_reasons.compare(source, report(debit, total, width)))
+        self.assertIsNone(core_reasons.compare("examples/core/Pot.hence", report(width)))
 
     def test_missing_engine(self):
         with self.assertRaisesRegex(core_suite.Failure, "ended with an error"):

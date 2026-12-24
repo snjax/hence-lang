@@ -177,6 +177,9 @@ class Run:
         self.choices, self.calls, self.values = [], [], []
         self.state = dict(contract.state)
         self.updates, self.logs = [], []
+        # The statement that runs and its line. A return has the line of the statement before it. `wrote` has both for
+        # each update, the last ones for those that are not booked yet.
+        self.at, self.line, self.wrote = None, 0, []
         self.ctx = {"sender": sender, "self": me, "value": value, "balance": world.ether.get(me, 0), "time": world.time}
 
     def eval(self, e, env, state=None):
@@ -269,9 +272,10 @@ class Run:
         return values[0] if len(values) == 1 else tuple(values)
 
     def body(self, steps, env):
-        env = list(env)
+        env, line = list(env), self.line
         for s in steps:
             op, ev = s["op"], lambda e: self.eval(e, env)
+            self.at, self.line = s, (line := s.get("line", line))
             if op == "bind":
                 env.append(ev(s["value"]))
             elif op == "choose":
@@ -282,6 +286,7 @@ class Run:
             elif op == "write":
                 how, x = s["change"]
                 self.updates.append((s["table"], tuple(map(ev, s["keys"])), how, x if how == "solve" else ev(x)))
+                self.wrote.append((s, line))
             elif op == "emit":
                 values = list(map(ev, s["args"]))
                 decl = next(e for e in self.c.spec["events"] if e["name"] == s["event"])
