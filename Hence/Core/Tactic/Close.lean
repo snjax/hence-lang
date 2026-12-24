@@ -2,7 +2,6 @@ import Hence.Core.Tactic.Inverse
 import Hence.Core.Tactic.Optima
 import Hence.Core.Tactic.Stages
 import Hence.Core.Tactic.Balance
-import Hence.Core.Tactic.Apart
 import Hence.Core.Tactic.Pin
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
@@ -751,18 +750,11 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     -- An equation between other things, such as two messages, has no proof from numbers. What is left is that the
     -- facts contradict each other, and more rules look for that if the goal says so.
     if let some (type,_,_) := t.eq? then
-      unless type.isConstOf ``Nat || type.isProp || (← g.assumptionCore) do
+      unless type.isConstOf ``Nat || type.isProp do
+        if ← g.assumptionCore then return none
         return ← solve (← g.exfalso) splits
-      if ← g.isAssigned then return none
     if let some (max,P) := Optima.exists? t then
-      if ← quickly (Optima.apart g t P fun g => quickly (return (← solve g splits).isNone)) then return none
       if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none
-      if let some gs ← Optima.starts? g t (splits > 0) normalize then
-        let s ← get
-        for g in gs do
-          set s
-          if let some o ← solve g (if gs.length > 1 then splits-1 else splits) then return some o
-        return none
     close g t splits
 
 partial def quickly (k : M Bool) : M Bool := do

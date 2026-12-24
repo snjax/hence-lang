@@ -1,0 +1,102 @@
+// Licences with a yearly fee in ether. An authority sets the fee and can suspend a licence. Who gives one back
+// gets the fee of every full year that is left.
+contract Licences {
+  const year = 365 * 86400
+  const grace = 30 * 86400
+
+  entity Licence(number: UInt) {
+    holder: address
+    // The fee for a year when the licence was issued or renewed last.
+    fee: UInt
+    expires: uint256
+    suspended: bool
+  }
+  state authority: address
+  state yearly: UInt
+  state count: uint256
+  state fees: uint256
+  invariant yearly <= 10^24
+  invariant each l: Licence, l.fee <= 10^24
+
+  event Issued(UInt, address, UInt)
+  event Renewed(UInt, UInt)
+  event Moved(UInt, address)
+  event Suspended(UInt, bool)
+  event Returned(UInt, UInt)
+
+  constructor(fee: UInt) {
+    require fee <= 10^24
+    authority = caller
+    yearly = fee
+  }
+
+  external payable issue(years: UInt) {
+    require 1 <= years && years <= 10 else "one to ten years"
+    require paid == years * yearly else "wrong fee"
+    let number = count + 1
+    let l = Licence(number)
+    count = number
+    l.holder = caller
+    l.fee = yearly
+    l.expires = now + years * year
+    fees += paid
+    emit Issued(number, caller, now + years * year)
+    return number
+  }
+
+  // A licence can be renewed until a month after its end, for one year at a time.
+  external payable renew(l: Licence) {
+    require l.holder != zero else "no such licence"
+    require now <= l.expires + grace else "too late"
+    require l.expires <= now + 9 * year else "too early"
+    require paid == yearly else "wrong fee"
+    l.expires += year
+    l.fee = yearly
+    fees += paid
+    emit Renewed(l, l.expires + year)
+  }
+
+  external move(l: Licence, to: address) {
+    require l.holder == caller else "not your licence"
+    require to != zero && !l.suspended
+    l.holder = to
+    emit Moved(l, to)
+  }
+
+  external giveBack(l: Licence) {
+    require l.holder == caller else "not your licence"
+    require now < l.expires && !l.suspended
+    let refund = (l.expires - now) / year * l.fee
+    l.holder = zero
+    l.expires = now
+    fees -= refund
+    send(caller, refund)
+    emit Returned(l, refund)
+  }
+
+  external suspend(l: Licence, on: bool) {
+    require caller == authority else "not the authority"
+    require l.holder != zero else "no such licence"
+    l.suspended = on
+    emit Suspended(l, on)
+  }
+
+  external setFee(fee: UInt) {
+    require caller == authority else "not the authority"
+    require fee <= 10^24
+    yearly = fee
+  }
+
+  external withdraw(amount: UInt) {
+    require caller == authority else "not the authority"
+    fees -= amount
+    send(caller, amount)
+  }
+
+  external view isValid(l: Licence) = l.holder != zero && !l.suspended && now < l.expires
+
+  abi {
+    view authority, yearly, count, fees
+    view holderOf = Licence.holder, expiresAt = Licence.expires, feeOf = Licence.fee, isSuspended = Licence.suspended
+  }
+}
