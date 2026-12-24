@@ -56,6 +56,8 @@ structure State where
   divisors : ExprSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
+  /-- Values that the code chose, by the word that holds them. The word stands for the choice in every other fact. -/
+  named : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
   truths : ExprMap (Bool × Expr) := {}
   /-- Terms whose bounds are being computed, with their depth. -/
@@ -71,6 +73,9 @@ structure State where
   keep : Bool := false
   /-- Variables of the goal: at first only the facts about them are used. -/
   focus : Option VarSet := none
+  /-- Searches in a row that found no values against a condition, and how many conditions go without one. -/
+  barren : Nat := 0
+  pause : Nat := 0
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
   /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
@@ -942,9 +947,9 @@ private def System.hard? (s : System) : Option Bool := Id.run do
   return some false
 
 /-- Whether `omega` meets such an equation in one of the cases that it distinguishes. The state
-is the number of cases that may still be looked at. -/
+is the number of cases that may still be looked at. With more than these it is hard as well. -/
 private partial def System.hard (s : System) : StateM Nat Bool := do
-  if (← get) = 0 then return false
+  if (← get) = 0 then return true
   modify (· - 1)
   match s.hard? with
   | none => return false
@@ -966,11 +971,10 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let links := types.filter fun p => let r := Row.of p; r.coeffs.size + r.mixed.size > 1
   if links.length > 6 then return false
-  if ((((types.forM (System.fact ·)) *> System.fact goal true).run {}).2.hard.run 300).1 then return false
   let mut seen : ExprSet := {}
   let mut n := 0
   let mut moduli : List Nat := []
-  for f in goal :: (← facts.mapM fun f => do instantiateMVars (← inferType f)) do
+  for f in goal :: types do
     let mut todo := [f]
     while !todo.isEmpty do
       let e := todo.head!
@@ -990,7 +994,8 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
       | .forallE _ d b _ => n := n+1; todo := d :: b :: todo
       | _ => pure ()
     if n > 8 then return false
-  return true
+  -- This one goes through the cases, so it comes last.
+  return !(((types.forM (System.fact ·)) *> System.fact goal true).run {}).2.hard.run' 60
 
 /-- Whether a proposition compares numbers somewhere under its connectives. -/
 partial def numeric (p : Expr) : Bool :=
@@ -1133,6 +1138,11 @@ def falsified (e : Expr) (look := false) : M Bool :=
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
   if !look || s.unbroken.contains e then return false
+  -- A path whose values are determined has none to find, and a search costs more than several attempts at a
+  -- proof. After each one in vain twice as many conditions go without.
+  if 0 < s.pause then
+    modify fun s => {s with pause := s.pause-1}
+    return false
   -- The unknowns are raised from a few of the choices: the others mostly lead to the same place.
   let n := s.models.size
   let starts := if n ≤ 3 then s.models else #[0,n/2,n-1].filterMap (s.models[·]?)
@@ -1142,7 +1152,9 @@ def falsified (e : Expr) (look := false) : M Bool :=
     | none => (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
   modify fun s => {s with
     models := s.models ++ found, problem := some p
-    unbroken := if found.isEmpty then s.unbroken.insert e else s.unbroken}
+    unbroken := if found.isEmpty then s.unbroken.insert e else s.unbroken
+    barren := if found.isEmpty then s.barren+1 else 0
+    pause := if found.isEmpty then 2^(min s.barren 6) - 1 else 0}
   return !found.isEmpty
 
 /-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it

@@ -20,6 +20,9 @@ ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
 # the others wait for it and divide the checks. `summary` accepts them only together. The numbers are a guess until each has
 # run on GitHub.
 PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 6}
+# The complete proof of ThreePool is one process that nothing can divide. Its paths add up to more than seven hours of one
+# thread, so it belongs to a release candidate only, on a machine with many threads.
+RELEASE = {"three-pool"}
 # At least one job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
 READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 MADE = {f"core-{name}-packages": (name, "--build", "--packages", f"dist/packages/{name}") for name in PARTS}
@@ -28,9 +31,10 @@ CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""):
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"round"}
 FIRST = "core-first-1", "core-first-2", "core-first-3"
-# Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites,
-# and a nightly run those that can pass today.
-PUSH = (*(job for job, (name, *_) in {**MADE, **CORE}.items() if READY[name] and (name not in PARTS or job.endswith(("-packages", "-2")))),
+# Every push runs these and the ready Core milestones. Of a divided one it runs the second part, since the first has only the
+# complete proofs of the long contracts. A release candidate runs all suites, and a nightly run those that can pass today.
+PUSH = (*(job for job, (name, *_) in {**MADE, **CORE}.items()
+          if READY[name] and name not in RELEASE and (name not in PARTS or job.endswith(("-packages", "-2")))),
         "core-first", *FIRST, "core-library", "core-small", "core-faults",
         "core-shared", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
@@ -94,6 +98,7 @@ SUITES = {
         (*PY, "scripts/test_core_hidden.py"),
         (*PY, "scripts/test_core_shown.py"),
         (*PY, "scripts/test_core_placement.py"),
+        (*PY, "scripts/test_core_open.py"),
     ],
     # Packages with a wrong statement, price, key or hint, which must be rejected.
     "core-faults": [
@@ -274,6 +279,8 @@ def together(paths):
         for k in range(1, n + 1):
             did, *whole, used = said(f"core-{name}-{k}", rf"^Part {k}/{n} of {name}: (\d+) of (\d+) checks succeeded, "
                                                          r"list ([0-9a-f]{16})\. Packages ([0-9a-f]{16})\.")
+            if did == "0":
+                raise ValueError(f"part {k} of {name} has nothing to check, so PARTS is too large")
             if used != packages:
                 raise ValueError(f"part {k} of {name} checked other packages")
             lists.add(tuple(whole))
@@ -303,10 +310,11 @@ def reconcile(paths, current):
 
 def jobs(candidate=False, nightly=False):
     """Matrices for the workflow. The archive has its own job, which the installed checks wait for. A nightly run has all
-    suites of a release candidate but those of the milestones that are not ready, which would only fail."""
+    suites of a release candidate but those of the milestones that are not ready, which would only fail, and of RELEASE."""
     checks = [s for s in SUITES if s not in INSTALLED and s != "archive"] if candidate or nightly else PUSH
     if nightly:
-        checks = [s for s in checks if s not in MADE | CORE or READY[(MADE | CORE)[s][0]]]
+        names = {s: name for s, (name, *_) in (MADE | CORE).items()}
+        checks = [s for s in checks if s not in names or READY[names[s]] and names[s] not in RELEASE]
     # The parts of a milestone wait for its packages, and all other checks do not.
     parts = [s for s in checks if s in CORE and CORE[s][0] in PARTS]
     return dict(packages=[s for s in checks if s in MADE], parts=parts, checks=[s for s in checks if s not in MADE and s not in parts], installed=[s for s in SUITES if s in INSTALLED] if candidate or nightly else [])

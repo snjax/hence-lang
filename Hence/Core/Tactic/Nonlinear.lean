@@ -192,11 +192,22 @@ private def upperWords (facts : Array (Expr × Expr)) (quots mods : Array Expr) 
         if let some (e,h) ← parts U D then out := out.push (C ``word_missed #[T,U,K,D,m,pos,e,h,f])
   return out
 
+theorem nonzero_left {x y : Nat} (h : 0 < x*y) : 0 < x := Nat.pos_of_ne_zero fun z => by rw [z,Nat.zero_mul] at h; exact Nat.lt_irrefl 0 h
+theorem nonzero_right {x y : Nat} (h : 0 < x*y) : 0 < y := nonzero_left (Nat.mul_comm x y ▸ h)
+
+/-- The factors of a product that is not zero are not zero either, each with a proof. The linear solver takes a product
+for one unknown and does not see that. -/
+private partial def positiveFactors (e pos : Expr) (acc : Array (Expr × Expr) := #[]) : Array (Expr × Expr) :=
+  match bin? e ``HMul.hMul with
+  | some (x,y) => positiveFactors y (C ``nonzero_right #[x,y,pos]) (positiveFactors x (C ``nonzero_left #[x,y,pos]) acc)
+  | none => if (lit? e).isSome then acc else acc.push (e,pos)
+
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
 def consequences (level : Nat) : M (Array Expr) := do
   let mut types := #[]
   let mut out : Array Expr := #[]
   let facts ← useful
+  let stated ← facts.mapM fun f => inferType f
   for f in facts do
     let t ← inferType f
     -- a bounded power bounds its root, which no linear solver sees
@@ -211,6 +222,10 @@ def consequences (level : Nat) : M (Array Expr) := do
       | _, _ => none
     if let some (n,m) := low then
       if let some (x,y) := bin? m ``HMul.hMul then
+        if 0 < n then
+          let pos := C ``Nat.lt_of_lt_of_le #[L 0,L n,m,C ``lit_lt #[L 0,L n,yes],f]
+          for (v,h) in positiveFactors m pos do
+            unless stated.contains (mkNatLT (L 0) v) do out := out.push h
         if 4 < n && (lit? x).isNone && (lit? y).isNone then
           out := out.push (C ``sum_of_product #[x,y,L n,L (root (4*n-1)),f,yes])
   out := out ++ (← roots)
@@ -309,7 +324,11 @@ def consequences (level : Nat) : M (Array Expr) := do
         let succ := mkNatAdd t (L 1)
         let mut rel := #[]
         for (v,h) in table.above.getD succ #[] do rel := rel.push (succ,v,v,h)
-        for (v,h) in table.above.getD t #[] do rel := rel.push (t,v,v,h)
+        let above := table.above.getD t #[]
+        for (v,h) in above do rel := rel.push (t,v,v,h)
+        -- the greatest value of a quotient by a number, such as a rate, is computed and stands in no table
+        if (bin? t ``HDiv.hDiv).any (lit? ·.2 |>.isSome) && !above.any (lit? ·.1 |>.isSome) then
+          if let some (K,h) ← hi t then rel := rel.push (t,L K,L K,h)
         for (u,h) in table.below.getD t #[] do
           let base := match bin? u ``HAdd.hAdd with
             | some (x,k) => if lit? k == some 1 then x else u

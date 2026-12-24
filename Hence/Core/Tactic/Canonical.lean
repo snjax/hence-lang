@@ -398,18 +398,22 @@ def byFactor (t : Expr) : M (Option Expr) := do
 theorem le_of_same {a b x y : Nat} (e : a+y = b+x) (h : x ≤ y) : a ≤ b := by omega
 
 /-- A comparison that is a known one, except for how sums and products are grouped. The facts have
-their products expanded, and expanding the goal as well can take the solver long. -/
+their products expanded, and expanding the goal as well can take the solver long. If that is not enough, sums and
+products inside of a difference or a quotient are grouped as well: the code and the specification write them in
+their own ways, and both can be among the facts. -/
 def known? (a b : Expr) : M (Option Expr) := do
   let product (e : Expr) := (e.find? fun e => (bin? e ``HMul.hMul).any fun (x,y) => (lit? x).isNone && (lit? y).isNone).isSome
   unless product a || product b do return none
   let vars (e : Expr) := (collectFVars {} e).fvarSet
   let own := vars (mkNatAdd a b)
   let mut goal : Option (Mono.P × Mono.P × Array Expr) := none
+  let mut near := #[]
   for f in (← get).facts do
     let p ← instantiateMVars (← inferType f)
     let some (x,y) := (rel? p ``LE.le).orElse fun _ => (rel? p ``LT.lt).map fun (x,y) => (mkNatAdd x (L 1),y) | continue
     unless product x || product y do continue
     if (vars p).any fun v => !own.contains v then continue
+    near := near.push (f,x,y)
     let (pa,pb,as) ← match goal with
       | some g => pure g
       | none =>
@@ -421,6 +425,19 @@ def known? (a b : Expr) : M (Option Expr) := do
     if as'.size > as.size then continue
     unless Mono.addP pa y'.norm == Mono.addP pb x'.norm do continue
     if let some e ← Mono.equal? (mkNatAdd a y) (mkNatAdd b x) then return some (mkAppN (mkConst ``le_of_same) #[a,b,x,y,e,f])
+  -- what is inside of the atoms
+  let some (_,_,atoms) := goal | return none
+  unless atoms.any fun e => (e.find? fun e => (bin? e ``HMul.hMul).any fun (x,y) => (lit? x).isNone || (lit? y).isNone).isSome do return none
+  let form (e : Expr) : Mono.R Mono.P := return (← Mono.reify (← canonicalForm e)).norm
+  let ((pa,pb),as) ← (do return (← form a,← form b) : Mono.R (Mono.P × Mono.P)).run #[]
+  for (f,x,y) in near do
+    let ((px,py),as') ← (do return (← form x,← form y) : Mono.R (Mono.P × Mono.P)).run as
+    if as'.size > as.size then continue
+    unless Mono.addP pa py == Mono.addP pb px do continue
+    let r ← canonical (mkNatAdd a y)
+    let r' ← canonical (mkNatAdd b x)
+    unless r.expr == r'.expr do continue
+    return some (mkAppN (mkConst ``le_of_same) #[a,b,x,y,← mkEqTrans (← r.getProof) (← mkEqSymm (← r'.getProof)),f])
   return none
 
 end Hence.Core.Tactic

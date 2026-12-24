@@ -45,13 +45,13 @@ from core_corpus import CORPUS
 from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded
 from core_mutants import encoded
 
-# Files without a contract that can be called, and sources that the reader or the compiler refuses.
+# Files without a contract that can be called, sources that the reader or the compiler refuses, and Safes, whose created
+# contract stands in the same file: this test compiles the created ones from their own files.
 LEFT_OUT = {f"{x}.hence" for x in (
     "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
     "examples/auto/WideBid", "examples/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
     "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther",
-    "tests/core/unseen/third/BasketSwap", "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes",
-    "tests/core/unseen/causes/CreatedAtOnce", "tests/core/unseen/causes/ListBesideValue")}
+    "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/causes/CreatedAtOnce")}
 # Methods without an example in sources that cannot say so in their first line.
 UNCALLED = {}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.

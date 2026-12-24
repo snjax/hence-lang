@@ -28,7 +28,7 @@ Commit 500f8bdd, 16 threads for four contracts at a time. The gas is the proved 
 | PaymentSplitter | open | 252 s | at least `ThreeRecords`, `ShareLessTaken` | verified, 47 s. Gas 87,550 and 213,655 |
 | YieldVault | open | 315 s | `BurnAtPrice`, in `redeem` only | verified, 291 s. Gas 106,301 and 798,939 |
 | StakingPool | open | 491 s | `FixedPoint`, `AddQuotient` | verified, 75 s. Gas 97,579 and 401,047 |
-| Loan | no answer | 1500 s | `DebtOverTime`. Of its methods alone only `deposit` verifies | verified, 206 s on e76b47e2, without an option. Gas 112,047 and 1,189,422. No example call for `liquidate` |
+| Loan | no answer | 1500 s | `DebtOverTime`. Of its methods alone only `deposit` verifies | verified, 206 s on e76b47e2, without an option. Gas 112,047 and 1,189,422. Example calls of all methods since fb3b7e3d |
 
 ## Four more, for shares, rewards and fees
 
@@ -59,9 +59,9 @@ The first twelve are no longer unseen, because the engine was repaired until it 
 | BondingCurve | verified, 24 s | | verified. Gas 107,336 and 291,711 |
 | Subscriptions | verified, 43 s | | verified. Gas 143,770 and 515,373 |
 | Crowdfund | verified, 21 s | | verified. Gas 86,997 and 349,507 |
-| Timelock | refused | `emit Cancelled(p)`: expected a number, found Payment | verified. Gas 117,169 and 363,034. No example call for `execute` and `setDelay` |
+| Timelock | refused | `emit Cancelled(p)`: expected a number, found Payment | verified. Gas 117,169 and 363,034 |
 | Licences | refused | `emit Renewed(l, ...)`: expected a number, found Licence | verified. Gas 114,762 and 416,043 |
-| JudgedEscrow | refused | `emit Closed(d, 0)`: expected a number, found Deal | verified. Gas 180,124 and 335,954. No example call for `rule` |
+| JudgedEscrow | refused | `emit Closed(d, 0)`: expected a number, found Deal | verified. Gas 180,124 and 335,954 |
 | TimedToken | refused | `relation allowed(Holder, Holder) {`: expected : | verified. Gas 70,631 and 307,435 |
 
 What was repaired:
@@ -69,7 +69,7 @@ What was repaired:
 - A record stood for its key only when the key is an address. Now it does so for every type of key.
 - A relation with several fields needed a colon before the brace, which the guide did not say. Now it is written like a record.
 
-The engine itself was not changed between the two runs. The author knew the first set and had worked on the engine, so somebody from outside may meet more gaps of the language than this. `scripts/test_core_examples.py` plays the example calls of the reports on Anvil: all of them do what the source says, with the promised gas.
+The engine itself was not changed between the two runs. The author knew the first set and had worked on the engine, so somebody from outside may meet more gaps of the language than this. `scripts/test_core_examples.py` plays the example calls of the reports on Anvil: all of them do what the source says, with the promised gas. At first there were none for `execute` and `setDelay` of Timelock and `rule` of JudgedEscrow. Since fb3b7e3d every method has one.
 
 ## Third set
 
@@ -77,18 +77,20 @@ Eight kinds that need more: contracts that create or call each other, hidden bid
 
 **First run: two of eight verified.**
 
-| Contract | First run | Gas or cause |
-| --- | --- | --- |
-| AveragePrice | verified, 98 s | 106,052 and 432,773 |
-| OrderBook | verified, 122 s | 146,238 and 685,339 |
-| Safes | refused | The contract that it creates needs a package of its own. The guide did not say so. In two files, with `--callee`, it verifies |
-| SealedBids | refused after 54 s | The search finds no creation that succeeds: two lengths have to lie between an hour and 30 days. With `--example` it verifies |
-| Council | refused | `CreatedAtOnce`: a constructor cannot create a contract |
-| BasketSwap | refused | `ListBesideValue`: a fault of the compiler |
-| Governor | open, 69 s | `ChosenEntry` in `unlock` and `delegate`, `LaterEnd` in `vote`. The other methods verify |
-| BatchPayments | no answer | Eight payments, each of which can be left out, give 256 paths in one method. The time doubles with each payment: 48 s for four and 99 s for five, with 8 threads |
+The second run was on fb3b7e3d with the same unchanged sources. The first two columns stay as the first run left them. **Five of eight verify now.**
 
-For Governor and BatchPayments only the proof is missing. On Anvil, the example calls of `scripts/test_core_examples.py` do what the sources say, but there are none for `vote` and `execute` of Governor and for `payEther`, `credit` and `take` of BatchPayments.
+| Contract | First run | Reason | Second run, source unchanged |
+| --- | --- | --- | --- |
+| AveragePrice | verified, 98 s | | verified, 69 s. Gas 106,052 and 432,773 |
+| OrderBook | verified, 122 s | | verified, 72 s. Gas 146,238 and 685,339 |
+| Safes | refused | The contract that it creates needed a package of its own, which the guide did not say | verified, 48 s. Gas 206,334 and 354,181. `hence build` makes that package now |
+| SealedBids | refused after 54 s | The search finds no creation that succeeds: two lengths have to lie between an hour and 30 days | verified, 35 s. Gas 149,965 and 483,998. The search finds one now |
+| BasketSwap | refused | `ListBesideValue`: a fault of the compiler | verified, 801 s alone and 487 s in a run of all sources. Gas 409,327 and 428,241 |
+| Council | refused | `CreatedAtOnce`: a constructor cannot create a contract | refused. This stays a limit of the beta, and the message names the line |
+| Governor | open, 69 s | `ChosenEntry` in `unlock` and `delegate`, `LaterEnd` in `vote`. The other methods verify | open, the same three methods |
+| BatchPayments | no answer | Eight payments, each of which can be left out, give 256 paths in one method. The time doubles with each payment: 48 s for four and 99 s for five, with 8 threads | refused after 8 s, for two reasons: the eight receivers can coincide in 4,140 ways, and there are up to 256 ways through the branches. The engine takes at most 1,024 cases for one method. This stays a limit of the beta |
+
+`scripts/test_core_examples.py` plays the example calls of six of them on Anvil, all but Council and Safes, and they do what the sources say.
 
 What the language could not say:
 

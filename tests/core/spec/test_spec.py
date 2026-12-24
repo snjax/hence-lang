@@ -30,6 +30,14 @@ PROTOCOLS = [
     ({"M.hence": 'import "A.hence"\ncontract M extends B { }', "A.hence": "contract A { }"},
      "no  M.hence: line 2: unknown contract B"),
     ({"M.hence": '\nimport "A.hence"\ncontract M { }'}, "no  M.hence: line 2: no file A.hence"),
+    # The code of a contract contains the code of those that it creates.
+    ({"M.hence": "contract M { external f() { let a = create M() } }"}, "no  M.hence: line 1: unknown contract M. A contract can create only those that are declared before it or imported, "
+     "so never itself, also not through others"),
+    ({"M.hence": "contract A { external f() { let m = create M() } }\ncontract M { external f() { let a = create A() } }"},
+     "no  M.hence: line 1: unknown contract M. A contract can create only those that are declared before it or imported, "
+     "so never itself, also not through others"),
+    ({"M.hence": "contract A { }\ncontract B { external f() { let a = create A() } }\ncontract M { external f() { let b = create B() } }"},
+     "ok  M.hence"),
     ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": '\nimport "M.hence"\ncontract A { }'},
      "no  A.hence: line 2: M.hence and this file import each other"),
     ({"M.hence": 'import "A.hence"\nimport "B.hence"\ncontract M { }', "A.hence": "contract X { }", "B.hence": "contract X { }"},
@@ -60,6 +68,14 @@ REJECTED = [
     ("entity P(who: address) { n: UInt } function g(p: P) = p.n external f() = g(caller)", "argument p of g: expected P, found address"),
     ("enum Side { buy, sell } function g(n: UInt[Side]) = n[buy] external f(n: UInt) = g(n)", "argument n of g: a family over one enumeration"),
     ("state s: UInt invariant root(true) <= s curve root(a: UInt) = r { r^2 == a }", "argument a of root: expected a number, found a condition"),
+    # The search for a number is a statement of its own.
+    ("external f(a: UInt) { let b = 1 + max ? { b * b <= a } }", "such as let x = max ? { … }, and the expression then uses x"),
+    ("external f(a: UInt) { require (min ? { true }) > a }", "such as let x = max ? { … }, and the expression then uses x"),
+    ("external f(a: UInt) { let b = a * ? }", "such as let x = max ? { … }, and the expression then uses x"),
+    ("external f(a: UInt) { if a > 1 { let b = a } else { let c = a } return b }", "b was declared inside of a branch or a loop and ended with it"),
+    ("external f(a: UInt) { if a > 1 { if a > 2 { let b = a } } return b }", "b was declared inside of a branch or a loop and ended with it"),
+    ("enum E { x, y } external f(a: UInt) { each i in E { let b = a } return b }", "b was declared inside of a branch or a loop and ended with it"),
+    ("external f(a: UInt) { if a > 1 { let b = a } return c }", "unknown name c"),
     # These words can follow a complete statement, so `receive 5 of t from (x)` would have two readings.
     ("state n: UInt transition from(x: UInt) { n = x }", "from cannot name a transition"),
     ("state n: UInt transition to(x: UInt) { n = x }", "to cannot name a transition"),

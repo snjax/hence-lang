@@ -39,7 +39,7 @@ def cause (r : Revert) : Lean.Json :=
     | .reentry _ => ["reentry"]
     | .require test => ["require",test.json]
     | .undefined o x y => ["undefined",(Expr.op o x y).json]
-    | .unsolvable k _ test => ["unsolvable",match k with | .only => "only" | .least => "least" | .greatest => "greatest",test.json]
+    | .unsolvable k _ _ test => ["unsolvable",match k with | .only => "only" | .least => "least" | .greatest => "greatest",test.json]
     | .large _ _ limit e => ["large",.num limit,e.json]
     | .call m target => ["call",m.canonical,target.json]
     | .send target => ["send",target.json]

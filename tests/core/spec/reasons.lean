@@ -17,6 +17,12 @@ elab "unproved_reasons " pkg:ident : command =>
   s.explain name
   let some skip := ((← getConstInfo name).type).getAppArgs[1]? | throwError "no list"
   let skip ← unsafe evalExpr (List (List Nat)) (toTypeExpr (List (List Nat))) skip
-  let row := fun (r : Spec.Revert) => toJson [toJson r.cause.kind,toJson (r.condition s.P.spec),toJson r.line]
-  let left := (s.P.entries.zip (s.P.remaining skip)).map fun ((_,m),rs) => toJson [toJson m.canonical,toJson ((rs.filter (·.cause.inner)).map row)]
-  logInfo m!"reasons {(Json.arr left.toArray).compress}"
+  let late ← match (← getEnv).find? (name ++ `onTime) with
+    | some info => unsafe evalExpr (List (List Nat)) (toTypeExpr (List (List Nat))) info.type.appArg!
+    | none => pure skip
+  let left := (s.P.entries.zip ((s.P.remaining skip).zip (s.P.remaining late))).map fun ((_,m),(rs,late)) =>
+    let text := fun (r : Spec.Revert) => (r.cause.kind,r.condition s.P.spec,r.line)
+    toJson [toJson m.canonical,toJson (((rs.filter (·.cause.inner)).map text).eraseDups.map fun r@(kind,condition,line) =>
+      toJson [toJson kind,toJson condition,toJson line,toJson !(late.map text).contains r])]
+  let moments := if (← getEnv).contains (name ++ `onTime) then s.P.spec.stamps else []
+  logInfo m!"reasons {(toJson (moments,Json.arr left.toArray)).compress}"
