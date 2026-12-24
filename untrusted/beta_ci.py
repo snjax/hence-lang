@@ -58,6 +58,7 @@ SUITES = {
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAbi.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreShared.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreFollow.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAlike.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSearch.lean"),
         (*PY, "scripts/test_core_math.py"),
         (*PY, "scripts/test_core_native.py"),

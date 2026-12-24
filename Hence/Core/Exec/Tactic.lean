@@ -1,3 +1,4 @@
+import Hence.Core.Exec.Alike
 import Hence.Core.Exec.Line
 import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
@@ -2111,7 +2112,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
   else if f.isAppOfArity ``Exec.heeding 3 then
     let [g] ← g.applyConst (if ended then ``Exec.Ended.heeding else ``Exec.Failed.heeding) | throwError "heeding"
     let (h,g) ← g.intro `told
-    for g in ← k.learn g h do follow k g valid s seen
+    for g in ← alike g (← k.learn g h) do follow k g valid s seen
   else if f.isAppOf ``ite then
     for g in ← g.applyConst (head ++ `ite) do
       let (h,g) ← g.intro1
