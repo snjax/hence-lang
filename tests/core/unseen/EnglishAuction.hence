@@ -1,0 +1,77 @@
+// An auction for one lot of tokens. Each bid is at least 5% above the last one. Whoever is outbid takes the
+// money back. A bid in the last ten minutes extends the auction, so that others can answer.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract EnglishAuction {
+  endpoint Asset using ERC20
+  const window = 600
+
+  entity Bidder(owner: address) { refund: UInt }
+  state asset: Asset
+  state seller, leader: address
+  state lot, reserve, best: UInt
+  state end: uint256
+  state open: bool
+  // What outbid bidders can take back.
+  state refunds: UInt
+  invariant sum(Bidder.refund) = refunds
+  invariant best + refunds <= 2^128
+
+  event Bid(address, UInt)
+  event Settled(address, UInt)
+
+  constructor(token: Asset, amount: UInt, lowest: UInt) {
+    require amount > 0 && lowest > 0
+    asset = token
+    seller = caller
+    lot = amount
+    reserve = lowest
+  }
+
+  external start(length: UInt) {
+    require caller == seller && end == 0
+    receive lot of asset
+    open = true
+    end = now + length
+  }
+
+  external payable bid() {
+    require open && now < end else "closed"
+    require paid >= reserve else "below the reserve"
+    require paid * 100 >= best * 105 else "too low"
+    require paid + best + refunds <= 2^128
+    Bidder(leader).refund += best
+    refunds = ?
+    best = paid
+    leader = caller
+    if now + window > end { end = now + window }
+    emit Bid(caller, paid)
+  }
+
+  external takeBack() {
+    let me = Bidder(caller)
+    require me.refund > 0
+    me.refund = 0
+    refunds = ?
+    send(caller, me.refund)
+  }
+
+  external settle() {
+    require open && now >= end
+    open = false
+    best = 0
+    if leader == zero { pay lot of asset to seller }
+    else {
+      pay lot of asset to leader
+      send(seller, best)
+    }
+    emit Settled(leader, best)
+  }
+
+  abi {
+    view leader, best, end
+  }
+}

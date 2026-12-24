@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Arith
+import Hence.Core.Tactic.Report
 
 /-! What a solver's condition is about. A path computes many words before it reaches a loop, and most
 of them say nothing about it. Two kinds of values matter only through their bounds: those that the
@@ -49,26 +50,31 @@ partial def isFlag (defs : Defs) (e : Expr) : Bool := Id.run do
   if e.isAppOfArity ``EVM.flag 2 then return input (e.getArg! 0)
   return e.isAppOfArity ``ite 5 && input (e.getArg! 1) && (lit? (e.getArg! 3)).isSome && (lit? (e.getArg! 4)).isSome
 
-/-- Whether a term only chooses between values: with XOR or OR and with products by a flag. -/
-partial def chosen (defs : Defs) (e : Expr) : StateM (Std.HashMap FVarId Bool) Bool := do
+/-- Whether a term only chooses between values: with XOR or OR and with products by a flag, or as the
+law of a place where paths meet. A choice that depends on `state`, the variables of the loops, is a step
+of a loop: there the condition says what the value is. -/
+partial def chosen (defs : Defs) (state : ExprSet) (e : Expr) : StateM (Std.HashMap FVarId Bool) Bool := do
   if let .fvar v := e then
     if let some b := (← get)[v]? then return b
     let b ← match defs[v]? with
-      | some t => chosen defs t
+      | some t => chosen defs state t
       | none => pure false
     modify (·.insert v b)
     return b
   if isFlag defs e then return true
-  if let some (a,_) := bin? e ``HMod.hMod then return ← chosen defs a
+  if e.isAppOfArity ``ite 5 && (e.getArg! 0).isConstOf ``Nat then
+    if (lit? (e.getArg! 3)).isSome && (lit? (e.getArg! 4)).isSome then return false
+    return !(behind defs (e.getArg! 1)).2.any state.contains
+  if let some (a,_) := bin? e ``HMod.hMod then return ← chosen defs state a
   for op in [``HXor.hXor,``HOr.hOr] do
-    if let some (a,b) := bin? e op then return (← chosen defs a) || (← chosen defs b)
+    if let some (a,b) := bin? e op then return (← chosen defs state a) || (← chosen defs state b)
   if let some (a,b) := bin? e ``HMul.hMul then return isFlag defs a || isFlag defs b
   return false
 
 /-- The chosen values that a term reads, also through the words it uses. -/
-partial def choices (defs : Defs) (e : Expr) : StateM (Std.HashMap FVarId Bool × FVarIdSet × Array Expr) Unit := do
+partial def choices (defs : Defs) (state : ExprSet) (e : Expr) : StateM (Std.HashMap FVarId Bool × FVarIdSet × Array Expr) Unit := do
   let (seen,_,_) ← get
-  let (b,seen) := (chosen defs e).run seen
+  let (b,seen) := (chosen defs state e).run seen
   modify fun (_,s) => (seen,s)
   if b && !e.hasLooseBVars then
     unless isFlag defs e do modify fun (m,s,out) => (m,s,if out.contains e then out else out.push e)
@@ -78,9 +84,9 @@ partial def choices (defs : Defs) (e : Expr) : StateM (Std.HashMap FVarId Bool �
     let (_,done,_) ← get
     unless done.contains v do
       modify fun (m,s,out) => (m,s.insert v,out)
-      if let some t := defs[v]? then choices defs t
-  | .app .. => for a in e.getAppArgs do choices defs a
-  | .lam _ _ b _ | .forallE _ _ b _ | .mdata _ b => choices defs b
+      if let some t := defs[v]? then choices defs state t
+  | .app .. => for a in e.getAppArgs do choices defs state a
+  | .lam _ _ b _ | .forallE _ _ b _ | .mdata _ b => choices defs state b
   | _ => return
 
 /-- `v = t` or `v < 2^256` for a computed word: it matters where the word is used. A second equation
@@ -134,13 +140,15 @@ def range (hyps : Array (Expr × Expr)) (e : Expr) : MetaM (Option (Nat × Nat))
   let some v := values[0]? | return none
   return some (values.foldl min v,values.foldl max v)
 
-/-- Upper bounds to try: the numbers that the hypotheses mention, from the values that occur upwards. -/
+/-- Upper bounds to try, from the values that occur upwards: the numbers that the hypotheses mention, and
+twice these numbers, for a sum with something that they bound, such as `d+1`. -/
 def limits (hyps : Array (Expr × Expr)) (top : Nat) : Array Nat := Id.run do
   let mut out : Array Nat := #[]
   for (p,_) in hyps do
     for n in Refute.literals p do
-      if top ≤ n && n < EVM.modulus-1 && !out.contains n then out := out.push n
-  return (out.qsort (· < ·)).extract 0 2
+      for n in [n,2*n] do
+        if top ≤ n && n < EVM.modulus-1 && !out.contains n then out := out.push n
+  return (out.qsort (· < ·)).extract 0 3
 
 end Summary
 
@@ -150,27 +158,39 @@ def summary (g : MVarId) (hyps : Array (Expr × Expr)) (prove : MVarId → Array
     MetaM (Option (MVarId × Array (Expr × Expr))) := g.withContext do
   let goal ← instantiateMVars (← g.getType)
   let defs := Summary.defsOf hyps
-  let ts := ((Summary.choices defs goal).run ({},{},#[])).2.2.2
+  let state := hyps.foldl (fun acc (p,_) => (Summary.loops p).foldl (fun acc x => Summary.unknowns x acc) acc) {}
+  let state := (Summary.loops goal).foldl (fun acc x => Summary.unknowns x acc) state
+  let ts := ((Summary.choices defs state goal).run ({},{},#[])).2.2.2
+  let report (line : MessageData) : MetaM Unit := do
+    if Hence.Core.Verify.hence.core.steps.get (← getOptions) then Hence.Core.Verify.say m!"    {line}"
+  let mut kept := #[]
   let mut bounds : Array (Expr × Expr) := #[]
   let mut limits : Array (Nat × Nat) := #[]
   for t in ts do
     let near := Summary.about defs hyps t 2 12
-    let some (least,top) ← Summary.range near t | return none
-    let low := min least 1
+    let some (least,top) ← Summary.range near t | report m!"no values for {t}"; continue
     let mut found := none
     for n in Summary.limits near top do
-      if found.isNone then
-        let m ← mkFreshExprSyntheticOpaqueMVar (mkAnd (mkNatLE (mkNatLit low) t) (mkNatLE t (mkNatLit n)))
-        if ← prove m.mvarId! near then found := some (n,← instantiateMVars m)
-    let some (n,h) := found | return none
+      -- That a value is positive can follow from a later test, such as one of a product with it.
+      for low in if 0 < least then [1,0] else [0] do
+        if found.isNone then
+          let m ← mkFreshExprSyntheticOpaqueMVar (mkAnd (mkNatLE (mkNatLit low) t) (mkNatLE t (mkNatLit n)))
+          if ← prove m.mvarId! near then found := some (low,n,← instantiateMVars m)
+    -- A value without a bound stays as it is.
+    let some (low,n,h) := found | report m!"no bound for {t}, seen from {least} to {top}"; continue
+    report m!"a number from {low} to {n} for {t}"
+    kept := kept.push t
     limits := limits.push (low,n)
     bounds := bounds.push (t,h)
+  let ts := kept
   let decls := ts.mapIdx fun i _ => ((`chosen).appendIndexAfter (i+1),fun _ => pure (mkConst ``Nat))
   let (type,same,proofs) ← withLocalDeclsD decls fun xs => do
     let swap (e : Expr) := e.replace fun e => (ts.findIdx? (· == e)).map (xs[·]!)
     let sizes := xs.zipIdx.map fun (x,i) =>
       let (low,top) := limits[i]!
       (mkAnd (mkNatLE (mkNatLit low) x) (mkNatLE x (mkNatLit top)),bounds[i]!.2)
+    -- a word that got a number is not computed any more
+    let hyps := hyps.filter fun (p,_) => !(eq? p).any fun (x,t) => x.isFVar && ts.contains x && defs[x.fvarId!]? == some t
     let hyps := hyps.map fun (p,h) => (swap p,h)
     let goal := swap goal
     let own := Summary.about (Summary.defsOf hyps) hyps goal 1 0

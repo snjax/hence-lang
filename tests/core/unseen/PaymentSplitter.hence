@@ -1,0 +1,43 @@
+// Three people share all ether that this contract ever receives, in fixed proportions. Each of them takes
+// the own part whenever they like.
+contract PaymentSplitter {
+  entity Payee(account: address) {
+    weight: UInt
+    released: UInt
+  }
+  state weights: UInt
+  state released: uint256
+  invariant sum(Payee.weight) = weights
+  invariant sum(Payee.released) = released
+  invariant 0 < weights && weights <= 10000
+
+  event Received(address, UInt)
+  event Released(address, UInt)
+
+  constructor(a: address, b: address, c: address, x: UInt, y: UInt, z: UInt) {
+    require a != b && b != c && a != c
+    require x > 0 && y > 0 && z > 0 && x + y + z <= 10000
+    Payee(a).weight = x
+    Payee(b).weight = y
+    Payee(c).weight = z
+    weights = x + y + z
+  }
+
+  receive() {
+    emit Received(caller, paid)
+  }
+
+  // What this person has not taken yet.
+  function due(p: Payee) = (self.balance + released) * p.weight / weights - p.released
+
+  external view releasable(who: Payee) = due(who)
+
+  external release() {
+    let me = Payee(caller)
+    require due(me) > 0 else "nothing to release"
+    me.released += due(me)
+    released += due(me)
+    send(caller, due(me))
+    emit Released(caller, due(me))
+  }
+}

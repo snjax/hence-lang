@@ -1,0 +1,131 @@
+// A vault with the interface of ERC-4626. Its shares are a token, and each share is the same part of the
+// assets. Every rounding is in favour of the vault, so the value of a share never falls. One virtual asset
+// and one virtual share keep the first depositor from raising the price of a share.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract YieldVault {
+  endpoint Asset using ERC20
+
+  entity Holder(owner: address) { shares: UInt }
+  relation allowed(Holder, Holder): UInt
+  state asset: Asset
+  state totalAssets, totalSupply: UInt
+  invariant sum(Holder.shares) = totalSupply
+  invariant totalAssets <= 2^128 && totalSupply <= 2^128
+  invariant nondecreasing((totalAssets + 1) / (totalSupply + 1))
+
+  event Transfer(indexed address, indexed address, UInt)
+  event Approval(indexed address, indexed address, UInt)
+  event Deposit(indexed address, indexed address, UInt, UInt)
+  event Withdraw(indexed address, indexed address, indexed address, UInt, UInt)
+
+  constructor(token: Asset) { asset = token }
+
+  // Shares for a deposit, rounded down, and assets for shares, rounded down.
+  function sharesFor(assets: UInt) = assets * (totalSupply + 1) / (totalAssets + 1)
+  function assetsFor(shares: UInt) = shares * (totalAssets + 1) / (totalSupply + 1)
+
+  external view convertToShares(assets: UInt) = sharesFor(assets)
+  external view convertToAssets(shares: UInt) = assetsFor(shares)
+
+  // The least amount of assets that is worth the shares.
+  transition costOf(shares: UInt) {
+    let assets = min ? { assets * (totalSupply + 1) >= shares * (totalAssets + 1) }
+    return assets
+  }
+
+  // The least number of shares that is worth the assets.
+  transition burnFor(assets: UInt) {
+    let shares = min ? { shares * (totalAssets + 1) >= assets * (totalSupply + 1) }
+    return shares
+  }
+
+  external view previewDeposit(assets: UInt) = sharesFor(assets)
+  external view previewMint(shares: UInt) = costOf(shares)
+  external view previewWithdraw(assets: UInt) = burnFor(assets)
+  external view previewRedeem(shares: UInt) = assetsFor(shares)
+
+  transition enter(assets: UInt, shares: UInt, to: Holder) {
+    require totalAssets + assets <= 2^128 && totalSupply + shares <= 2^128
+    receive assets of asset
+    totalAssets += assets
+    to.shares += shares
+    totalSupply = ?
+    emit Transfer(zero, to, shares)
+    emit Deposit(caller, to, assets, shares)
+  }
+
+  transition leave(assets: UInt, shares: UInt, to: address, owner: Holder) {
+    let me = Holder(caller)
+    if caller != owner && allowed(owner, me) != 2^256 - 1 {
+      allowed(owner, me) -= shares
+    }
+    owner.shares -= shares
+    totalSupply = ?
+    totalAssets -= assets
+    pay assets of asset to to
+    emit Transfer(owner, zero, shares)
+    emit Withdraw(caller, to, owner, assets, shares)
+  }
+
+  external deposit(assets: UInt, receiver: Holder) {
+    let shares = sharesFor(assets)
+    enter(assets, shares, receiver)
+    return shares
+  }
+
+  external mint(shares: UInt, receiver: Holder) {
+    let assets = costOf(shares)
+    enter(assets, shares, receiver)
+    return assets
+  }
+
+  external withdraw(assets: UInt, receiver: address, owner: Holder) {
+    let shares = burnFor(assets)
+    leave(assets, shares, receiver, owner)
+    return shares
+  }
+
+  external redeem(shares: UInt, receiver: address, owner: Holder) {
+    let assets = assetsFor(shares)
+    leave(assets, shares, receiver, owner)
+    return assets
+  }
+
+  // Yield, for example from a strategy.
+  external donate(amount: UInt) {
+    require totalAssets + amount <= 2^128
+    receive amount of asset
+    totalAssets += amount
+  }
+
+  external approve(spender: Holder, amount: UInt) {
+    allowed(Holder(caller), spender) = amount
+    emit Approval(caller, spender, amount)
+    return true
+  }
+
+  external transfer(to: Holder, amount: UInt) {
+    Holder(caller).shares -= amount
+    to.shares += amount
+    emit Transfer(caller, to, amount)
+    return true
+  }
+
+  external transferFrom(from: Holder, to: Holder, amount: UInt) {
+    let me = Holder(caller)
+    if allowed(from, me) != 2^256 - 1 { allowed(from, me) -= amount }
+    from.shares -= amount
+    to.shares += amount
+    emit Transfer(from, to, amount)
+    return true
+  }
+
+  abi {
+    view balanceOf = Holder.shares, allowance = allowed
+    view asset, totalAssets, totalSupply
+  }
+}

@@ -68,6 +68,19 @@ class Measurement(unittest.TestCase):
             self.assertTrue(all(r["core_minus_best"] > 0 for r in rows["losses"]))
             self.assertEqual(report["references"], {})
 
+    def test_table(self):
+        """The table shows a loss as a loss, and says when nothing was verified."""
+        for core, last, warned in (110, "+10 |", True), (90, "-10 |", False):
+            rows = {m: dict(gas=100) for m in ("deployment", "calls", "total")}
+            item = dict(deployment=core, calls=core, total=core, competitors=dict.fromkeys(("solc", "solar", "lithe"), rows))
+            text = core_packages.table(dict(verified=not warned, references={"pool": "less"}, workloads={"pool": {"calls": item}}))
+            self.assertEqual(text.count(last), 3)
+            self.assertEqual("were not verified" in text, warned)
+            self.assertIn("**90**" if core == 90 else "| 110 | **100**", text)
+            self.assertIn("pool: less", text)
+        alone = dict(verified=True, references={}, workloads={"factory": {"calls": dict(deployment=1, calls=2, total=3, competitors={})}})
+        self.assertIn("| factory/calls | total | 3 | – | – | – | – |", core_packages.table(alone))
+
     def test_unequal_references_are_named(self):
         """A reference that does less than the specification says so in its source, and the report repeats it."""
         for workload, limit in ("exchange", "2^122"), ("pool", "2^56"):
@@ -98,6 +111,8 @@ class Pools(unittest.TestCase):
         cls.root = Path(cls.enterClassContext(TemporaryDirectory()))
         cls.images = {}
         for workload, (_, name) in core_pools.HISTORIES.items():
+            if name is None:
+                continue
             images, _ = core_pools.references(name)
             cls.images[workload] = [(init, labels) for init, labels in images if set(labels) & set(cls.LABELS)]
 
@@ -149,6 +164,64 @@ class Pools(unittest.TestCase):
                  step(1, 794, "STOP", 0)]
         tree = dict(to="0xA", input="0x01", calls=[dict(to="0xB", input="0x02"), dict(to="0xC", input="0x")])
         self.assertEqual(core_pools.own_gas(steps, tree), (206, [("0xa", "0x01", 203), ("0xb", "0x02", 3)]))
+
+    def test_a_creation_pays_for_its_code(self):
+        """The deposit has no step of its own. It belongs to the created contract, unless the creation fails."""
+        def steps(left):
+            return [dict(depth=d, gas=g, op=op, gasCost=c) for d, g, op, c in (
+                (1, 100_000, "CREATE", 32_000), (2, 60_000, "ADD", 3), (2, 59_997, "RETURN", 0), (1, left, "STOP", 0))]
+
+        child = dict(type="CREATE", to="0xB", input="0x02", output="0x6000")
+        tree = dict(to="0xA", input="0x01", calls=[child])
+        self.assertEqual(core_pools.own_gas(steps(67_597), tree), (32_403, [("0xa", "0x01", 32_000), ("0xb", "0x02", 403)]))
+        child["error"] = "execution reverted"
+        self.assertEqual(core_pools.own_gas(steps(67_997), tree), (32_003, [("0xa", "0x01", 32_000), ("0xb", "0x02", 3)]))
+
+    FACTORY = """// SPDX-License-Identifier: MIT
+pragma solidity >=0.8.34 <0.10.0;
+contract Market {
+    address public tokenAddress;
+    address public factoryAddress = msg.sender;
+    constructor(address token) { tokenAddress = token; }
+}
+contract Factory {
+    uint256 public tokenCount;
+    mapping(address => address) public getExchange;
+    mapping(address => address) public getToken;
+    mapping(uint256 => address) public getTokenWithId;
+    function createExchange(address token) external returns (address market) {
+        require(token != address(0) && getExchange[token] == address(0));
+        market = address(new Market(token));
+        (getExchange[token], getToken[market], getTokenWithId[++tokenCount]) = (market, token, token);
+    }
+}
+"""
+
+    def test_factory(self):
+        """No reference stands next to the factory, so its history must find a wrong result by itself."""
+        run.toolchain.activate()
+        settings = {"evmVersion": "cancun", "optimizer": {"enabled": True, "runs": 200},
+                    "outputSelection": {"*": {"*": ["evm.bytecode.object", "evm.deployedBytecode.object", "evm.methodIdentifiers"]}}}
+
+        def measure(source, bound):
+            with TemporaryDirectory() as tmp:
+                (Path(tmp) / "Factory.sol").write_text(source)
+                init = bytes.fromhex(run.toolchain.compile_json("solc", "Factory", settings, Path(tmp))[0])
+                with mock.patch.object(core_packages, "package", lambda *_: (init, None, None, {"createExchange(address)": bound})):
+                    return core_packages.measure({"factory": Path(tmp)}, False)["workloads"]["factory"]["calls"]
+
+        result = measure(self.FACTORY, 10**6)
+        self.assertEqual(result["competitors"], {})
+        # The price of the market belongs to the market: this is less than the 32,000 of CREATE and five new slots.
+        self.assertLess(result["bounds"]["createExchange(address)"]["largest_measured"], 170_000)
+        with self.assertRaisesRegex(core_suite.Failure, "its bound is 5000"):
+            measure(self.FACTORY, 5_000)
+        for before, after, message in (("market, token, token)", "market, token, market)", "getTokenWithId"),
+                                       (" && getExchange[token] == address(0)", "", "a second market"),
+                                       ("factoryAddress = msg.sender", "factoryAddress", "factoryAddress")):
+            self.assertEqual(self.FACTORY.count(before), 1)
+            with self.assertRaisesRegex(core_suite.Failure, message):
+                measure(self.FACTORY.replace(before, after), 10**6)
 
 
 if __name__ == "__main__":

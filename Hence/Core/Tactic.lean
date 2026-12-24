@@ -34,6 +34,21 @@ def closes (g : MVarId) (splits : Nat := 4) (again := true) : MetaM Bool := do
   unless done do saved.restore
   return done
 
+/-- What the context says about numbers and other things. -/
+private def factsOf (g : MVarId) : MetaM (Array Expr) := g.withContext do
+  let mut hyps := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type)
+  return hyps
+
+/-- The report about `g` if a short search finds numbers that satisfy all facts and not the goal. A long search
+for a proof would be in vain. The state does not change. -/
+def refuted? (g : MVarId) (seconds : Nat := 5) : MetaM (Option MessageData) := g.withContext do
+  let some e ← Refute.search (← factsOf g) (← instantiateMVars (← g.getType)) (seconds := seconds) | return none
+  unless e.exact do return none
+  return some m!"the condition is false for {← values e}\n{← ppGoal g}"
+
 /-- Tries to prove `g`. On failure the metavariable context is unchanged. -/
 def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
   let saved ← saveState
@@ -42,11 +57,7 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
     pure (some ⟨g,s!"stopped: {← e.toMessageData.toString}"⟩)
   let some o := result | return .proved
   let find (h : MVarId) : MetaM (Option Refute.Example) := h.withContext do
-    let mut hyps := #[]
-    for d in ← getLCtx do
-      unless d.isImplementationDetail do
-        if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type)
-    Refute.search hyps (← instantiateMVars (← h.getType)) (known := o.reason == falsifiedReason)
+    Refute.search (← factsOf h) (← instantiateMVars (← h.getType)) (known := o.reason == falsifiedReason)
   let rest ← o.goal.withContext do
     ppExpr (← instantiateMVars (← o.goal.getType))
   -- The part that stays open can be false even if the whole goal is not executable.
@@ -55,6 +66,7 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
   saved.restore
   let (_,h) ← (← mkFreshExprSyntheticOpaqueMVar (← g.getType) |> fun m => g.withContext m).mvarId!.intros
   let example? ← find h
+  let unreadable ← h.withContext do Refute.unreadable? (← factsOf h) (← instantiateMVars (← h.getType))
   let condition ← ppGoal h
   match example? with
   | some e =>
@@ -62,9 +74,10 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
     saved.restore
     return .refuted e report
   | none =>
-    let why := match shown with
-      | some v => m!"This part is false for {v}"
-      | none => m!"No counterexample was found"
+    let why := match shown, unreadable with
+      | some v, _ => m!"This part is false for {v}"
+      | none, some e => m!"Counterexamples could not be looked for, {e}"
+      | none, none => m!"No counterexample was found"
     let report := m!"no proof ({o.reason}). What remains:\n  {rest}\n{why}\n{condition}"
     saved.restore
     return .stuck report

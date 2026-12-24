@@ -44,6 +44,13 @@ def bin? (e : Expr) (f : Name) : Option (Expr × Expr) :=
     if g == f && t.isConstOf ``Nat then some (a,b) else none
   | _ => none
 
+/-- `(x,k)` for `x*(x*..)` with `k ≥ 1` further factors, the form of a power in a normalized polynomial. -/
+partial def chain? (e : Expr) : Option (Expr × Nat) := do
+  let (x,y) ← bin? e ``HMul.hMul
+  if x == y then return (x,1)
+  let (z,k) ← chain? y
+  if z == x then return (x,k+1) else none
+
 def rel? (e : Expr) (f : Name) : Option (Expr × Expr) :=
   match e with
   | .app (.app (.app (.app (.const g _) t) _) a) b =>
@@ -95,6 +102,13 @@ structure Ctx where
   sampled : Bool := false
   /-- A fact was dropped or tested loosely: values that pass need not satisfy it. -/
   loose : Bool := false
+  /-- The dropped facts about numbers. -/
+  dropped : Array Expr := #[]
+  /-- A fact about all numbers was tested on some of them. Unlike `sampled` this leaves out facts that were
+  dropped because they say nothing about numbers. -/
+  guessed : Bool := false
+  /-- What must hold for a value to be the exact one. Other choices show nothing. -/
+  needs : Array (Code Bool) := #[]
 
 abbrev B := StateT Ctx MetaM
 
@@ -113,6 +127,21 @@ private def small (w : Nat) : List Nat :=
 words keep their truth. -/
 private def pow (a b : Nat) : Nat := if a.log2*b > 8192 then 2^8192 else a^b
 
+/-- The value of `Math.steps`, if so many rounds are enough. -/
+private def rounds (g : Nat → Nat) (e : Nat) : Nat → Option Nat
+  | 0 => none
+  | n+1 => if e = 0 then some 0 else (rounds g (min (g e) (e-1)) n).map (·+1)
+
+/-- The value counts only where `c` holds. Below a quantifier `c` cannot be tested once and for all, so there
+the result is a guess. -/
+private def need (c : Code Bool) (bound : List (FVarId × Nat)) : B Unit :=
+  modify fun s => if bound.isEmpty then {s with needs := s.needs.push c} else {s with sampled := true, guessed := true}
+
+/-- `c`, or something that `c` needs does not hold. -/
+private def guarded (c : Code Bool) (needs : Array (Code Bool)) : Code Bool :=
+  if needs.isEmpty then c else
+    ⟨needs.foldl (fun u n => union u n.uses) c.uses,fun ρ => c.run ρ || !needs.all (·.run ρ)⟩
+
 mutual
 partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Code Nat) := do
   let e := e.consumeMData
@@ -126,6 +155,29 @@ partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
       (``HShiftLeft.hShiftLeft,fun a b => if a = 0 then 0 else if b > 8192 then 2^8192 else a <<< b)] : List (Name × (Nat → Nat → Nat))) do
     if let some (a,b) := bin? e n then return map₂ f (← term a bound fuel) (← term b bound fuel)
   match e with
+  | .app (.const ``Nat.log2 _) a => let a ← term a bound fuel; return ⟨a.uses,fun ρ => (a.run ρ).log2⟩
+  -- The rank of a solver by Newton's method. The solutions of a convex constraint that holds at 0 are the
+  -- numbers up to the greatest one, so that one is found by halving.
+  | .app (.app (.const ``Math.Convex.root _) f) hi =>
+    let hi ← term hi bound fuel
+    let i := frame + bound.length
+    let c ← withLocalDeclD `z (mkConst ``Nat) fun z =>
+      prop (mkApp2 (.const ``Math.Convex.Below []) f z) ((z.fvarId!,i) :: bound) fuel
+    need ⟨c.uses,fun ρ => c.run (put ρ i 0)⟩ bound
+    return ⟨union hi.uses c.uses,fun ρ => Id.run do
+      let mut lo := 0
+      let mut hi := hi.run ρ + 1
+      while hi-lo > 1 do
+        let m := (lo+hi)/2
+        if c.run (put ρ i m) then lo := m else hi := m
+      return lo⟩
+  | .app (.app (.const ``Math.steps _) (.app (.app (.app (.app (.const ``Math.shrink _) k) K) W) L)) e =>
+    let k ← term k bound fuel; let K ← term K bound fuel; let W ← term W bound fuel
+    let L ← term L bound fuel; let e ← term e bound fuel
+    let count := fun ρ => rounds (Math.shrink (k.run ρ) (K.run ρ) (W.run ρ) (L.run ρ)) (e.run ρ) 4096
+    let uses := union (union (union k.uses K.uses) (union W.uses L.uses)) e.uses
+    need ⟨uses,fun ρ => (count ρ).isSome⟩ bound
+    return ⟨uses,fun ρ => (count ρ).getD 0⟩
   | .app (.app (.const ``EVM.flag _) p) _ =>
     let p ← prop p bound fuel
     return ⟨p.uses,fun ρ => if p.run ρ then 1 else 0⟩
@@ -188,7 +240,7 @@ partial def prop (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
     unless t.isConstOf ``Nat do throwError "not executable: {e}"
     let i := frame + bound.length
     let c ← withLocalDecl n bi t fun x => prop (b.instantiate1 x) ((x.fvarId!,i) :: bound) fuel
-    modify ({· with sampled := true, loose := true})
+    modify ({· with sampled := true, loose := true, guessed := true})
     return ⟨c.uses,fun ρ => (small (ρ.getD 0 0)).all fun z => c.run (put ρ i z)⟩
   | _ =>
     if fuel > 0 then
@@ -200,7 +252,7 @@ where
     let i := frame + bound.length
     let c ← withLocalDeclD `z (mkConst ``Nat) fun z =>
       prop (P.beta #[z]) ((z.fvarId!,i) :: bound) fuel
-    modify ({· with sampled := true})
+    modify ({· with sampled := true, guessed := true})
     return ⟨union w.uses c.uses,fun ρ =>
       let w := w.run ρ
       c.run (put ρ i w) && (small w).all fun z => !c.run (put ρ i z) || order z w⟩
@@ -284,10 +336,16 @@ structure Problem where
   derived : Array Nat := #[]
   /-- The constraint of the solver for such an unknown. It changes at the solution. -/
   leads : Array (Nat × Code Bool) := #[]
+  /-- Unknowns that a fact only bounds from below by the last number of a condition, see `released`. -/
+  bounded : Array Nat := #[]
   goal : Code Bool
   pools : Array (Array Nat)
   sampled : Bool
   loose : Bool
+  dropped : Array Expr := #[]
+  /-- The facts themselves, for a report. -/
+  facts : Array (Expr × Code Bool) := #[]
+  guessed : Bool := false
   /-- Places in the order, in groups that no condition connects. The largest group comes first. -/
   groups : Array (Array Nat) := #[]
 
@@ -323,16 +381,42 @@ private def choose (pool : Array Nat) (g : Nat) (attempt : Nat) : Nat :=
   | 6 => let p := pool.getD ((r/8) % pool.size) 7; (r*r*r*r*r) % (p+1)
   | _ => let k := (r/8) % 257; (r*r*r*r*r*r*r) % 2^k   -- every length of a word is as likely
 
+/-- Values of the defined unknowns at the given places, or the number of places that were computed before
+a condition failed, with that condition. -/
+def follow (p : Problem) (places : Array Nat) (start : Env) : Except (Nat × Option (Code Bool)) Env := Id.run do
+  let mut ρ := start
+  for n in [0:places.size] do
+    let k := places[n]!
+    let some v := p.sources[p.order[k]!]!.pick ρ | return .error (n,none)
+    ρ := ρ.set! p.order[k]! v
+    if let some c := p.tests[k]!.find? (!·.run ρ) then return .error (n+1,some c)
+  return .ok ρ
+
+/-- Defined unknowns at the given places, without any test. -/
+def compute (p : Problem) (places : Array Nat) (start : Env) : Env :=
+  places.foldl (fun ρ k => ρ.set! p.order[k]! ((p.sources[p.order[k]!]!.pick ρ).getD 0)) start
+
 /-- Values for the unknowns at the given places: every unknown is retried a few times against the
-facts it completes. A `quick` run looks for fewer places where a condition changes. -/
-def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (quick : Bool) : Option Env := Id.run do
+facts it completes, and against those about the unknowns that are computed right after it. Otherwise a run
+would end at the first condition on a computed word, such as a balance read from the storage that is not
+zero. A `quick` run looks for fewer places where a condition changes. -/
+def attemptUntil (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (quick : Bool) : Except (Nat × Env) Env := Id.run do
   let mut ρ := start
   let mut g := next (seed*7919+13)
   let mut first := true
-  for k in order do
+  let defined (k : Nat) := match p.sources[p.order[k]!]! with | .free => false | _ => true
+  let mut done := 0
+  for n in [0:order.size] do
+    -- These were computed together with the unknown before them.
+    if n < done then continue
+    let k := order[n]!
     let i := p.order[k]!
     let mut ok := false
-    let fixed := match p.sources[i]! with | .free => false | _ => true
+    let fixed := defined k
+    let behind := if fixed then #[] else (order.extract (n+1) order.size).takeWhile defined
+    -- Values where a condition on a computed unknown changes.
+    let mut wanted : Array Nat := #[]
+    let mut asked := 0
     -- The places where a condition changes are often the only values that satisfy all of them.
     g := next g
     -- One run in three takes the greatest values that fit, one the least, one mixes. One in nine
@@ -361,19 +445,36 @@ def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (q
       else (edges,turn)
     -- What a solver has found is the solution or the number after it, more often than anything else.
     let edges := match lead with
-      | some z => if (seed/3) % 2 = 0 then #[z,z+1] else #[z+1,z]
+      | some z =>
+        -- In the middle of its rounds a solver is anywhere above.
+        let above := if p.bounded.contains i then #[z+z/2^16+1,z+z/16+1,2*z+1,z*2^16+1,z*2^64+1] else #[]
+        (if (seed/3) % 2 = 0 then #[z,z+1] else #[z+1,z]) ++ above
       | none => edges
     let turn := if lead.isSome then 0 else turn
     if !fixed then first := false
     for attempt in [0:if fixed then 1 else 24] do
       g := next g
-      let v := if fixed then p.sources[i]!.pick ρ
-        else (if attempt < edges.size then edges[(attempt+turn) % edges.size]? else none).orElse fun _ => some (choose p.pools[i]! g attempt)
+      let v := if fixed then p.sources[i]!.pick ρ else if !wanted.isEmpty then wanted.back? else
+        (if attempt < edges.size then edges[(attempt+turn) % edges.size]? else none).orElse fun _ => some (choose p.pools[i]! g attempt)
+      wanted := wanted.pop
       let some v := v | break
       ρ := ρ.set! i v
-      if p.tests[k]!.all (·.run ρ) then ok := true; break
-    unless ok do return none
-  return some ρ
+      unless p.tests[k]!.all (·.run ρ) do continue
+      match follow p behind ρ with
+      | .ok ρ' => ρ := ρ'; ok := true; done := n+1+behind.size; break
+      | .error (m,some c) =>
+        if quick || asked ≥ 3 then continue
+        asked := asked+1
+        let part := behind.extract 0 m
+        let q := fun z => c.run (compute p part (ρ.set! i z))
+        if let some z := boundary q then wanted := wanted.push (if q z then z else z+1)
+      | .error (_,none) => continue
+    unless ok do return .error (k,ρ)
+  return .ok ρ
+
+/-- The same without the place where the run ended. -/
+def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (quick : Bool) : Option Env :=
+  (attemptUntil p order start seed quick).toOption
 
 /-- One run. The first group is tried once, since it is the hardest to find, and the others until they
 fit. Otherwise a run would need luck in all of them at the same time. -/
@@ -491,7 +592,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
       -- A fact that cannot be evaluated is dropped, which the report mentions.
       try codes := codes.push (h,← prop h [] 60) catch _ =>
         let numeric ← speaksOfNumbers h
-        modify fun s => {s with sampled := true, loose := s.loose || numeric}
+        modify fun s => {s with sampled := true, loose := s.loose || numeric, dropped := if numeric then s.dropped.push h else s.dropped}
     -- Entries of a table at the same place have the same value.
     let entries := (← get).atoms.filter (·.isApp)
     let mut shared := #[]
@@ -545,6 +646,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
               unless reaches sources c.uses i do sources := sources.set! i (.best max frame c)
     -- What a solver has found is the last number of its condition, unless another fact says more. As a
     -- free unknown it would hardly ever fit large values of the others.
+    let mut bounded := #[]
     for h in hyps do
       let .app (.app (.const ``Math.Top _) P) x := h | continue
       let some i ← index x | continue
@@ -554,7 +656,9 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
           pure (some c)
         catch _ => pure none
       if let some c := c then
-        unless reaches sources c.uses i do sources := sources.set! i (.best true frame c)
+        unless reaches sources c.uses i do
+          sources := sources.set! i (.best true frame c)
+          bounded := bounded.push i
     let atoms := (← get).atoms
     -- Definitions get values as soon as they can, and first come the unknowns that most of them
     -- depend on. The others then meet conditions about known numbers.
@@ -634,8 +738,20 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose} : Problem).regroup
+    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := guarded goal' (← get).needs, pools, sampled := (← get).sampled, guessed := (← get).guessed, loose := (← get).loose, dropped := (← get).dropped, facts := codes} : Problem).regroup
   (run.run' {} : MetaM Problem)
+
+/-- The problem for a solver that has not finished. Its last result is at least the solution, not the solution
+itself: with that value no further round would follow. The unknowns keep their order. -/
+def Problem.released (p : Problem) : Problem := Id.run do
+  let mut p := p
+  for i in p.bounded do
+    if let .best _ slot c := p.sources[i]! then
+      p := {p with
+        sources := p.sources.set! i .free
+        derived := p.derived.push i
+        leads := p.leads.push (i,⟨c.uses.push i,fun ρ => c.run (put ρ slot ρ[i]!)⟩)}
+  return p
 
 /-- Up to `count` choices of values that satisfy all facts. -/
 def Problem.models (p : Problem) (count runs : Nat) (start : Nat := 0) (quick := false) : Array Env := Id.run do
@@ -717,7 +833,7 @@ def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 12) : Array E
 def Problem.compile (p : Problem) (e : Expr) : MetaM (Option (Code Bool)) := do
   try
     let (c,s) ← (prop e [] 60).run {atoms := p.atoms}
-    return if s.atoms.size > p.atoms.size || s.loose then none else some c
+    return if s.atoms.size > p.atoms.size || s.loose then none else some (guarded c s.needs)
   catch _ => return none
 
 /-- One more unknown. -/

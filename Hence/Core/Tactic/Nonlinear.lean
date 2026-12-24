@@ -129,10 +129,10 @@ def knownLe (a b : Expr) : M (Option Expr) := do
 
 /-- `a^k ≤ X` and `X < b^k` compare `a` with `b`. -/
 private def roots : M (Array Expr) := do
-  let power (e : Expr) : Option (Expr × Nat) := match bin? e ``HPow.hPow, bin? e ``HMul.hMul with
-    | some (x,k), _ => (lit? k).map (x,·)
-    | _, some (x,y) => if x == y then some (x,0) else none
-    | _, _ => none
+  -- the flag says that the power is a product
+  let power (e : Expr) : Option (Expr × Bool × Nat) := match bin? e ``HPow.hPow with
+    | some (x,k) => (lit? k).map (x,false,·)
+    | none => (chain? e).map fun (x,k) => (x,true,k)
   let mut low := #[]
   let mut high := #[]
   for f in ← useful do
@@ -147,7 +147,7 @@ private def roots : M (Array Expr) := do
   for (x,k,X,f) in low do
     for (y,l,Y,g) in high do
       if k == l && X == Y && (lit? x).isNone then
-        out := out.push (if k = 0 then C ``root_lt_square #[x,y,X,f,g] else C ``root_lt #[x,y,X,L k,f,g])
+        out := out.push (C (if k.1 then ``root_lt_chain else ``root_lt) #[x,y,X,L k.2,f,g])
   return out
 
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
@@ -158,11 +158,7 @@ def consequences (level : Nat) : M (Array Expr) := do
     let t ← inferType f
     -- a bounded power bounds its root, which no linear solver sees
     if let some (m,_) := rel? t ``LE.le <|> rel? t ``LT.lt then
-      let base := match bin? m ``HPow.hPow, bin? m ``HMul.hMul with
-        | some (x,_), _ => some x
-        | _, some (x,y) => if x == y then some x else none
-        | _, _ => none
-      if let some x := base then
+      if let some x := (bin? m ``HPow.hPow).map (·.1) <|> (chain? m).map (·.1) then
         if let some (_,p) ← hi x then out := out.push p
     types := types.push t
     -- Read off the fact itself: a table of bounds knows a product only in one order of its factors.
@@ -195,8 +191,8 @@ def consequences (level : Nat) : M (Array Expr) := do
     if (lit? b).isNone then
       -- The same for any other factor of the whole dividend, however the product was written.
       let known ← out.mapM fun h => inferType h
-      for (c,h) in ← quotientFactors a b do
-        unless known.contains (mkNatLE q c) do out := out.push h
+      for ((u,c),h) in ← quotientFactors a b do
+        unless known.contains (mkNatLE u c) do out := out.push h
   out := out ++ (← quotientOrder quots.toArray)
   let mods := types.foldl (fun acc t => heads (fun e => (bin? e ``HMod.hMod).isSome) t acc) {}
   for r in mods.toArray do
@@ -362,16 +358,22 @@ def consequences (level : Nat) : M (Array Expr) := do
   return out
 
 /-- A contradiction between facts, after expansion of all products in them. If differences are
-left as unknowns and that is not enough, products by them are taken apart. -/
+left as unknowns and that is not enough, products by them are taken apart. Most questions have no answer,
+and to prove every expansion takes much longer than to ask, so the solver sees the expanded facts first. -/
 def refute (facts : Array Expr) : M (Option Expr) := do
-  let expand (apart : Bool) : M (Array Expr) := facts.mapM fun f => do
-    (← canonical (← instantiateMVars (← inferType f)) apart).mkCast f
-  let flat ← expand false
-  if let some p ← omega? (← prune flat).toList (mkConst ``False) then return some p
+  let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  let attempt (apart : Bool) : M (Array Expr × Option Expr) := do
+    let (flat,as) ← (types.mapM (canonicalForm · apart)).run (← get).atoms
+    modify ({· with atoms := as})
+    if ← satisfied ((pruned flat).map (flat[·]!)) then return (flat,none)
+    let proofs ← (facts.zip types).mapM fun (f,t) => do (← canonical t apart).mkCast f
+    return (flat,← omega? (← prune proofs).toList (mkConst ``False))
+  let (flat,r) ← attempt false
+  if r.isSome then return r
   let byDifference (e : Expr) : Bool := match bin? e ``HMul.hMul with
     | some (a,b) => (bin? a ``HSub.hSub).isSome || (bin? b ``HSub.hSub).isSome
     | none => false
-  unless (← flat.mapM fun f => inferType f).any fun t => (t.find? byDifference).isSome do return none
-  omega? (← prune (← expand true)).toList (mkConst ``False)
+  unless flat.any fun t => (t.find? byDifference).isSome do return none
+  return (← attempt true).2
 
 end Hence.Core.Tactic
