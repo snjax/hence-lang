@@ -1,6 +1,7 @@
 // VERIFIED
 // A till knows how much of its money is lent. What is left follows from the other two numbers. The
-// branch changes one of them before the other is read, and a call lets others in between.
+// branch changes one of them before the other is read, and a call lets others in between, who can also ask
+// what is left.
 contract Float {
   interface Guest { ring() }
   endpoint Visitor using Guest
@@ -31,7 +32,7 @@ contract Float {
     require amount <= idle
     lent += amount
     idle -= amount
-    call visitor.ring() during (deposit)
+    call visitor.ring() during (deposit, left)
     require idle <= 900000 else "Too much is left"
   }
 

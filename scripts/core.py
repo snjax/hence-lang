@@ -469,10 +469,11 @@ def expensive(main, limit):
 def endless(part):
     """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
     The engine would follow such a loop round by round and give no answer. The creation code of a child
-    is data here, whatever its bytes look like: nothing jumps into it."""
+    is data here, whatever its bytes look like: a number that is a place in it is no return address."""
     code = part.runtime
     known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
     heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    children = [range(c["offset"], c["offset"] + c["size"]) for c in part.hints.get("library", {}).values()]
     after, todo = {}, [(0, None)]
     while todo:
         pc, target = todo.pop()
@@ -486,7 +487,7 @@ def endless(part):
         pushed = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
         todo += [(x, pushed) for x in there]
         # It can also be the place where a shared function returns to.
-        if pushed is not None and code[pushed:pushed + 1] == b"\x5b":
+        if pushed is not None and code[pushed:pushed + 1] == b"\x5b" and not any(pushed in c for c in children):
             todo.append((pushed, None))
     done, open_ = set(), set()
     for start in sorted(after):

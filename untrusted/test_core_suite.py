@@ -649,6 +649,19 @@ class Gate(unittest.TestCase):
         with self.assertRaisesRegex(core_suite.Failure, "has the premises"):
             core_suite.check_premises([dict(row, line=2, condition="0 <= price()")], [row], [text])
 
+    def test_fields_without_a_slot(self):
+        text = "contract Till {\n  state a, b, sum: UInt\n  invariant a + b == sum\n}\n"
+        row = dict(contract="Till", table="b", line=3, condition="a + b == sum")
+        check = lambda **more: core_suite.check_computed([row | more], {"Till": text}, {"Till": {"a": {}, "sum": {}}})
+        check()
+        for line in 0, 1, 2, 4, 5, "3", True, None:
+            with self.assertRaisesRegex(core_suite.Failure, "is no invariant about b"):
+                check(line=line)
+        for more, message in (dict(contract="Shop"), "is no invariant about b"), (dict(table="c"), "is no invariant about c"), (
+                dict(condition=""), "does not say what determines b"), (dict(table="a"), "a computed, but it has a slot"):
+            with self.assertRaisesRegex(core_suite.Failure, message):
+                check(**more)
+
     def test_missing_solver(self):
         said = {"status": "rejected", "reason": "condition", "open": [{"method": None, "goal": "x < y"}]}
         self.assertEqual(core_suite.outcome("verify", 3, json.dumps(said)), said)
