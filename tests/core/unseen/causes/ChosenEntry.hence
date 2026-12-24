@@ -1,0 +1,15 @@
+// Tests and changes the entry of whoever acts for the caller. The address is a choice of two.
+contract ChosenEntry {
+  entity Member(account: address) {
+    agent: address
+    power: uint256
+    until: uint256
+  }
+  external give(who: address, n: UInt) { Member(who).power += n }
+  external take(n: UInt) {
+    let me = Member(caller)
+    let acting = Member(if me.agent == zero then caller else me.agent)
+    require now >= acting.until
+    acting.power -= n
+  }
+}

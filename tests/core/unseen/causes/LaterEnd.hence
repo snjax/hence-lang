@@ -1,0 +1,15 @@
+// Stores the later one of two times, written as a choice, after a branch of the method.
+contract LaterEnd {
+  entity Member(account: address) { busy: uint256 }
+  entity Vote(id: UInt) {
+    end: uint256
+    yes: uint256
+  }
+  external open(v: Vote, end: UInt) { v.end = end }
+  external vote(v: Vote, support: bool) {
+    let me = Member(caller)
+    require now < v.end
+    if support { v.yes += 1 }
+    me.busy = if me.busy < v.end then v.end else me.busy
+  }
+}

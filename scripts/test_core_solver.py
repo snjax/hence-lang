@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import z3
 
 import core
+import core_property
 import core_solvers
 import solver_server
 import solver_unknowns
@@ -70,6 +71,14 @@ class Missing(unittest.TestCase):
     def test_missing_solver(self):
         self.assertEqual(self.errors(PYTHON), [("the condition is false", False)])
         self.assertEqual(self.errors("/nowhere/python"), [("no proof", True), ("the condition is false", False)])
+
+    def test_a_certificate_needs_a_solver(self):
+        """Whoever counts open paths does not read their reports. So neither a certificate nor a property starts without one."""
+        with TemporaryDirectory() as tmp, patch.object(core_solvers, "find", return_value="/nowhere/python"):
+            for run in (lambda: core.build(ROOT / "examples/auto/Limits.hence", Path(tmp) / "package", core.BLOCK),
+                        lambda: core_property.prove(ROOT / "examples/core/properties/ShareLedger.hence")):
+                with self.assertRaisesRegex(RuntimeError, "needs Z3 and cvc5, but `/nowhere/python .* does not answer in /"):
+                    run()
 
 
 PROGRAMS = (

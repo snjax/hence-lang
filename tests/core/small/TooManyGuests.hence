@@ -1,0 +1,18 @@
+// REFUSED unsupported
+// Nothing is wrong here, but any of the eight guests may be the same person. That makes 4140 cases, and each would need a proof
+// of its own. The report has to say so at once and name the line, instead of running out of its budget.
+contract TooManyGuests {
+  enum Seat { s1, s2, s3, s4, s5, s6, s7, s8 }
+  entity Guest(account: address) { visits: uint256 }
+  state visits: uint256
+  invariant sum(Guest.visits) = visits
+  invariant visits <= 10^30
+
+  external visit(guest: address[Seat]) {
+    require visits + 8 <= 10^30
+    each s in Seat { Guest(guest[s]).visits += 1 }
+    visits += 8
+  }
+
+  abi { view visits, visitsOf = Guest.visits }
+}

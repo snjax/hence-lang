@@ -657,6 +657,64 @@ class Gate(unittest.TestCase):
         width = "take(uint256), line 17, result-width: 2 * n does not fit uint256 in result"
         self.assertIn("no call is known", core_reasons.compare(source, report(debit, total, width)))
         self.assertIsNone(core_reasons.compare("examples/core/Pot.hence", report(width)))
+        # Nobody knows whether this reason can occur. It counts neither as lost nor as shown.
+        with patch.object(core_reasons, "stored", lambda: {source: calls | {"unknown": {width: "nobody has tried"}}}):
+            self.assertIsNone(core_reasons.compare(source, report(debit, total, width)))
+            self.assertIsNone(core_reasons.compare(source, report(debit, total)))
+            self.assertIn("leaves out what can occur", core_reasons.compare(source, report(debit, width)))
+
+    def test_which_part_of_a_line_has_failed(self):
+        """The reasons that are true where a call fails, and no others of this line."""
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "Parts.hence"
+            source.write_text("""contract Parts {
+  entity Holder(who: address) { units: uint64 }
+  state start, end, total: uint256
+  invariant sum(Holder.units) = total
+  external view part() = if now < end then (now - start) / (end - start) else 0
+  external put(n: UInt, m: UInt) {
+    require n > 0 require m > 0
+    Holder(caller).units = ?
+    total += n
+  }
+  external two(n: UInt, m: UInt) { total -= n Holder(caller).units -= m }
+}
+""")
+            spec, rows = core_reasons.read(source)
+
+        def why(name, args=(), time=0, **state):
+            state = {("Holder.units" if k == "units" else k, (0,) if k == "units" else ()): v for k, v in state.items()}
+            call = dict(state=state, ctx=dict(sender=0, self=7, value=0, balance=0, time=time), args=list(args), answers=[])
+            name = next(k for k in rows if k.startswith(name))
+            return {label.split(": ", 1)[1].split(" when ")[0] for label in core_reasons.shown(spec, rows, name, call)}
+
+        before, order, zero = ("block.timestamp < start, so the difference is undefined", "end < start, so the difference is undefined",
+                               "end - start == 0, so the quotient is undefined")
+        self.assertEqual(why("part", time=3, start=5, end=9), {before})
+        self.assertEqual(why("part", time=3, start=5, end=4), {before, order})
+        self.assertEqual(why("part", time=9, start=5, end=4), set())
+        self.assertNotIn(zero, why("part", time=3, start=5, end=5))
+        self.assertEqual(why("put", (0, 0)), {"n <= 0"})
+        self.assertEqual(why("put", (1, 0)), {"m <= 0"})
+        self.assertEqual(why("put", (2**64, 1)), {"no value of Holder(msg.sender).units satisfies the invariants"})
+        self.assertEqual(why("two", (1, 1)), {"total at entry does not cover all debits, here n",
+                                              "Holder(msg.sender).units at entry does not cover all debits, here m"})
+        self.assertEqual(why("two", (1, 2), units=1, total=1), {"Holder(msg.sender).units at entry does not cover all debits, here m"})
+
+    def test_every_failure_has_a_reason(self):
+        """The lists are complete, and the theorem says so. If a call fails without a reason, the interpreter is wrong."""
+        for name in ("tests/core/small/NextY", "tests/core/small/Jar", "tests/core/small/Drawings", "tests/core/small/Written",
+                     "tests/core/unseen/adapted/WrappedEther", "examples/core/uniswap/Exchange", "examples/core/ThreePool"):
+            spec, rows = core_reasons.read(f"{name}.hence")
+            failed = 0
+            for method in rows:
+                draw, entry = core_reasons.reach.Draw(spec, 1, 64), core_reasons.reach.entry(spec, method)
+                for _ in range(200):
+                    if call := draw.call(entry):
+                        end, run = core_reasons.reach.start(spec, entry, call, draw.reply, draw.guest)
+                        failed += end[0] == "fail"
+                        self.assertTrue(end[0] != "fail" or core_reasons.reach.blamed(rows[method][1], end, run), (name, method, end, call))
+            self.assertGreater(failed, 10, name)
 
     def test_missing_engine(self):
         with self.assertRaisesRegex(core_suite.Failure, "ended with an error"):

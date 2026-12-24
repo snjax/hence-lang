@@ -6,7 +6,7 @@
 The first line of each source in tests/core/small says what it is. A source that does not say it
 is named and makes the run fail, after the others have been tried.
 An OPEN source is correct, but the engine rejects its package or gives no answer.
-A REFUSED source is wrong, and the engine has to reject it for the reason in that line.
+A REFUSED source is wrong or too much for the engine, which has to reject it for the reason in that line.
 The report of a VERIFIED source has to show a successful call of every method, except for those that
 the line names: "// VERIFIED without a successful reset()".
 Any of the three may add options of the driver: "// VERIFIED with --clock 64". The imports get them too.
