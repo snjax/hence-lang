@@ -236,11 +236,24 @@ private theorem less_fewer {a c k l m : Nat} (h : Nat.beq (k+m) l = true) : a+k-
   have := Nat.eq_of_beq_eq_true h; omega
 private theorem less_same (a c k : Nat) : a+k-(c+k) = a-c := Nat.add_sub_add_right a k c
 
+private theorem first_more {a k l m : Nat} (h : Nat.beq (l+m) k = true) : k+a-l = a+m := by
+  have := Nat.eq_of_beq_eq_true h; omega
+private theorem first_fewer {a k l m : Nat} (h : Nat.beq (k+m) l = true) : k+a-l = a-m := by
+  have := Nat.eq_of_beq_eq_true h; omega
+
 /-- Takes the same constant from both sides of a difference. The simplifier has the same rule, but leaves the
-difference of the constants to the kernel, which counts to them. -/
+difference of the constants to the kernel, which counts to them. It also does not see a constant that stands first, as
+in `(10000+30*a-1)/10000`. Inside of a product this has to be the same number as `(30*a+9999)/10000`. -/
 private def offsets (e : Expr) : Option Simp.Result := do
   let (x,y) ← bin? e ``HSub.hSub
   let (a,k') ← bin? x ``HAdd.hAdd
+  if let (some k,some l) := (lit? a,lit? y) then
+    let yes := mkApp2 (.const ``Eq.refl [1]) (.const ``Bool []) (.const ``Bool.true [])
+    if l ≤ k then
+      let m := mkNatLit (k-l)
+      return {expr := mkNatAdd k' m, proof? := mkAppN (.const ``first_more []) #[k',a,y,m,yes]}
+    let m := mkNatLit (l-k)
+    return {expr := mkNatSub k' m, proof? := mkAppN (.const ``first_fewer []) #[k',a,y,m,yes]}
   let (c,l') ← bin? y ``HAdd.hAdd
   let (k,l) := (← lit? k',← lit? l')
   let yes := mkApp2 (.const ``Eq.refl [1]) (.const ``Bool []) (.const ``Bool.true [])
