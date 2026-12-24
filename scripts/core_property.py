@@ -141,7 +141,9 @@ def show(report):
         for o in report["open"]:
             if o["claim"] == c["line"]:
                 example = o["example"]
-                how = "fails" if example else "is not proved"
+                # Such a claim can be true. The engine writes why it stopped in front of the details.
+                stopped = (o["goal"] or "").startswith("the search hit a limit")
+                how = "fails" if example else "is not proved, because the search hit its limit," if stopped else "is not proved"
                 yield f"    {how} in {o['entry']}, {o['file']}, line {o['line']}"
                 if example:
                     yield "      " + ", ".join(f"{k} = {v}" for k, v in example["call"])

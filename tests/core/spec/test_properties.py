@@ -337,6 +337,17 @@ def timed(tmp):
         yield f"a limit for block times without a package\n    got: {run.stderr or reports}"
 
 
+def limited(tmp):
+    """A search that ends at its limit says nothing about the claim, and the answer as text says so. The budget is tiny here."""
+    import core
+    import core_property
+    path, lean = importing(tmp, LEDGER, "property P of ShareLedger { issued <= issued + assets }"), core.lean
+    with mock.patch.object(core, "lean", lambda *args: lean("-Dweak.hence.property.effort=1", *args)):
+        text = "\n".join(x for r in core_property.prove(path) for x in core_property.show(r))
+    if "P of ShareLedger: open" not in text or "is not proved, because the search hit its limit, in " not in text or "fails in" in text:
+        yield f"a search with a tiny budget\n    got: {text}"
+
+
 def beside(tmp):
     """The certificate of a contract would not mention a property in its source."""
     path = tmp / "Property.hence"
@@ -398,7 +409,7 @@ def check(case):
 def main():
     core_solvers.find()
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
-        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (empty,), (alone,), (timed,), (placed,), (shares,), (listed,)]
+        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (limited,), (empty,), (alone,), (timed,), (placed,), (shares,), (listed,)]
     with ThreadPoolExecutor(WORKERS) as pool:
         failures = [x for found in pool.map(check, cases) for x in found]
     for x in failures:
