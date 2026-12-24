@@ -7,6 +7,7 @@ import Hence.Core.Exec.Meet
 import Hence.Core.Exec.Elsewhere
 import Hence.Core.Tactic
 import Hence.Core.Tactic.Parts
+import Hence.Core.Tactic.Names
 
 /-! The condition prover `core_path`.
 
@@ -2642,7 +2643,11 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
   -- a word from storage comes after the keys of its entry
   let (words,others) := names.partition fun (e,_) => e.isAppOfArity ``Exec.Val.var 2
   let words := words.qsort fun a b => (a.1.appArg!.nat?.getD 0) < (b.1.appArg!.nat?.getD 0)
-  for (e,name) in others ++ words do
+  let named ← observing? do
+    let some g ← Core.Tactic.nameAll g (others ++ words) | throwError "facts that depend on each other"
+    return g
+  if let some all := named then g := all
+  for (e,name) in if named.isSome then #[] else others ++ words do
     let hyps ← g.withContext do
       let mut out := #[]
       for d in ← getLCtx do
