@@ -20,6 +20,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 | The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs |
 | Keccak-256 behaves like a random function | Storage uses hashed slots for tables with several keys | See below |
 | Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
+| The C compiler that ships with Lean translates the engine correctly | The finite checks and the questions to the solvers run as this machine code | With `--tactics interpreted` no such code takes part. The report says under `tactics` which way it was |
 | Z3 and cvc5 are right when they answer `unsat` | Linear conditions about numbers are left to them, and the answer of one is enough. Z3 alone also gets short ones that multiply unknown numbers | `unknown`, a limit or an error proves nothing |
 | Our translation gives the solvers the condition that Lean has to prove, and the answers about its cases are put together correctly | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
 | The compiled engine in `.lake/build` was made from the sources beside it | `core.py` asks Lake whether anything has to be compiled again, and Lake compares the sources with its own records | A compiled file that somebody replaced. Lake does not notice it. If others can write to that folder, delete it and build the engine again |
@@ -34,7 +35,7 @@ The theorem of a package without an upgrade is [`Open.Guarantee`](../Hence/Core/
 | --- | --- |
 | A call that succeeds returns what the specification says, stores the new state and writes exactly the declared logs | `Acts.done` |
 | A call reverts only for a reason in the specification and with its error data. A call that the specification accepts succeeds if it has enough gas | `Acts.failed`, `Acts.done` |
-| Enough gas is the stated bound plus the gas that the called contracts used. Refused calls do not count | `Acts.short`, `Talk.used` |
+| Enough gas is the stated bound plus the gas that the called and created contracts used. Refused calls do not count | `Acts.short`, `Talk.used` |
 | A contract that is called gets all the gas that is left, except for the stated bound and the 64th part that the EVM keeps back. So a call to another contract does not fail because this one was stingy | `Visit.Meets.fed`, `Fed` |
 | A successful call changes nothing else: no balance, nonce, code or storage of anybody. Whatever else changed, the called contracts did it | `Threads`, `Alone` |
 | A creation ends as the constructor says, and between two transactions the storage holds a state that the specification can reach | `Begins`, `Settles`, `Explained.now` |
@@ -49,7 +50,7 @@ It does not say:
 * that a call which reverts asks other contracts only what the specification says. After the failure is certain it may call others. Nothing of it remains except the gas used.
 * anything about a contract with certified callees or assumptions once one of them turns out to be wrong. What happened in earlier transactions stays true.
 * anything about a contract with a library (`--library`) once the account of the library holds other code. While that account is empty, a method that asks the library can revert without effect. The same can happen at a call depth of 1024. The report says so under `libraries` and `deployment`.
-* that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the search found none, which does not mean that there is none.
+* that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the package shows none, which does not mean that there is none.
 * that our description of foreign code covers a real chain. The rules for `CREATE2`, `SELFDESTRUCT` and precompiles of other contracts are definitions, and no proof compares them with a client.
 
 ### Instructions outside of the model
@@ -89,7 +90,7 @@ Some queries are too hard for one question. Then a [small program](../scripts/so
 
 `verify` asks the solvers again and accepts only answers from the same run. It also evaluates every fact under `native` once more before it prints the report. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limits count the work of the solvers. Only a solver that hangs is ended by the clock. Two runs can still find different proofs of the same theorem, so their lists can differ. The programs of the engine stop if they find no Python with the [pinned versions](../requirements-solvers.txt) of Z3 and cvc5, and print the command that installs them.
 
-**Machine code.** `hence build` runs the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. So does `verify`. The kernel of Lean still checks every step of the proof, and the native checks above rely on the same compiler already. `--tactics interpreted` runs the search without it, which takes several times longer.
+**Machine code.** `hence build` runs the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. So does `verify`. The kernel of Lean checks what the search finds, so a wrong translation of the search alone cannot prove anything. But the native checks above run as this machine code as well, and so does the part that asks the solvers and remembers their answers. For these you trust the compiler. `--tactics interpreted` does without it and takes several times longer.
 
 Replacing solver answers and native checks with kernel proofs is planned after the release.
 

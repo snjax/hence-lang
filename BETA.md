@@ -82,6 +82,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `core-corpus` | [Counts the specifications](scripts/core_corpus.py) that the engine proves without help. A report without a threshold |
 | `spec-properties`, `spec-upgrades` | True properties are proved and false ones stay open. Faulty declarations of an upgrade are refused |
 | `spec-claims` | Each [invariant of the examples](tests/core/spec/test_claims.py), tried as a property of the other rules, gets its [recorded result](tests/core/spec/claims.json) or a better one. Too long for every push, which only compares the list with the sources |
+| `core-examples` | [Plays the example calls](scripts/test_core_examples.py) of every contract that verifies on Anvil, with exactly the promised gas. What the calls return, the calls to other contracts, the events, the ether and the whole storage are those of the specification |
 | `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
@@ -94,7 +95,7 @@ Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a sepa
 
 `python3 -B scripts/core_native.py` compiles the engine and a library of its tactics, which every suite uses. `untrusted/core_suite.py --milestone ID --part K/N` runs every N-th check of a milestone, so that several machines can share it. A release accepts the parts of a milestone only together, from one commit and from the same list of checks. All of them need the solvers in [requirements-solvers.txt](requirements-solvers.txt). They stop without them, and name the [command](scripts/core_solvers.py) that installs them.
 
-A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `core-corpus`, `spec-properties`, `spec-upgrades`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones, of a divided one only the first part. Starting the workflow by hand runs every suite and then reconciles the reports.
+A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `core-examples`, `core-corpus`, `spec-properties`, `spec-upgrades`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones, of a divided one only the first part. Starting the workflow by hand runs every suite and then reconciles the reports.
 
 ```sh
 python3 -B untrusted/beta_ci.py summary

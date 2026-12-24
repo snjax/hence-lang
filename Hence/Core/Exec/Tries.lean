@@ -1,11 +1,10 @@
-import Hence.Core.Exec.Example
+import Hence.Core.Exec.Shown
 
 /-! One successful call for each method.
 
 The conditions of a method can contradict each other. Then every call reverts and the certificate is
-still true. So the report shows a call that succeeds, or that none was found. The calls run on the
-machine of the certificate, one after another from the creation in the report. No theorem depends on
-them, and finding none proves nothing. -/
+still true. So the report shows a call that succeeds, or that none was found. The search belongs to
+`hence build`. Finding none proves nothing. -/
 namespace Hence.Core
 open EVM (Bytes)
 open World.Execution Storage Sound
@@ -30,71 +29,6 @@ def Spec.Body.asks : Spec.Body → List Spec.Signature
   | .branch _ _ yes no rest => yes.asks ++ no.asks ++ rest.asks
   | .inline _ _ _ _ body rest => body.asks ++ rest.asks
 
-/-- What a called contract does: it calls back, if `back` says so, and then answers. -/
-structure Partner where
-  /-- Every word of the answer. -/
-  word : Nat
-  /-- The methods that answer with another word. -/
-  replies : List (String × Nat) := []
-  /-- The method and its arguments. With `some n` it pays the ether that has just arrived and `n` wei more. -/
-  back : Option (String × List Nat × Option Nat) := none
-  /-- The addresses that were called. All of them do the same. -/
-  places : List Nat := []
-  deriving Repr, Inhabited
-
-/-- One call in a transaction of its own. -/
-structure Attempt where
-  method : String
-  args : List Nat
-  sender : Nat
-  value : Nat
-  time : Nat
-  /-- What every contract does that it calls. `none` if it calls nobody. -/
-  others : Option Partner
-  deriving Repr, Inhabited
-
-/-- A state that a history has come to. -/
-structure Stop where
-  /-- `none` for the example of the report. -/
-  creation : Option Sample
-  state : State
-  time : Nat
-  /-- The calls since the creation. -/
-  before : List Attempt := []
-
-/-- A successful call and the calls before it. With `inside` it is the one that a partner makes during the last of them. -/
-structure Shown where
-  creation : Option Sample
-  call : Attempt
-  before : List Attempt
-  inside : Bool := false
-  deriving Repr, Inhabited
-
-/-- The input of a call. Plain ether has no method. -/
-private def calldata (m : Option Spec.Method) (args : List Nat) : Bytes :=
-  match m with
-  | some m => EVM.write 4 (EVM.methodID m.canonical) ++ Abi.encode m.inputs args
-  | none => []
-
-/-- The code of a partner. When it is called for the first time in a transaction, it calls back, and it reverts if this
-fails. Then it returns its word four times. For each method with a word of its own it compares the selector and puts this
-word in the place of the other one. -/
-private def Partner.code (x : Partner) (method : String → Option Spec.Method) : Bytes :=
-  let answer (start : Nat) := [0x7f] ++ EVM.write 32 x.word ++ (x.replies.zipIdx.flatMap fun ((m,w),i) =>
-    [0x5f,0x35,0x60,0xe0,0x1c,0x63] ++ EVM.write 4 (EVM.methodID m) ++ [0x18,0x61] ++ EVM.write 2 (start+33+50*i+49) ++ [0x57,0x50,0x7f] ++
-      EVM.write 32 w ++ [0x5b]) ++ [0x80,0x5f,0x52,0x80,0x60,0x20,0x52,0x80,0x60,0x40,0x52,0x60,0x60,0x52,0x60,0x80,0x5f,0xf3]
-  match x.back with
-  | none => answer 0
-  | some (name,args,pays) =>
-    let data := calldata (method name) args
-    let store := (List.range ((data.length+31)/32)).flatMap fun i =>
-      let part := (data.drop (32*i)).take 32
-      [0x7f] ++ part ++ List.replicate (32 - part.length) 0 ++ [0x61] ++ EVM.write 2 (32*i) ++ [0x52]
-    let ask := [0x60,0x01,0x5f,0x5d] ++ store ++ [0x5f,0x5f,0x61] ++ EVM.write 2 data.length ++ [0x5f] ++
-      (match pays with | some n => [0x60] ++ EVM.write 1 n ++ [0x34,0x01] | none => [0x5f]) ++ [0x33,0x5a,0xf1]
-    let there := EVM.write 2 (ask.length+13)
-    [0x5f,0x5c,0x61] ++ there ++ [0x57] ++ ask ++ [0x61] ++ there ++ [0x57,0x5f,0x5f,0xfd,0x5b] ++ answer (ask.length+14)
-
 /-- Addresses that the storage names, perhaps next to other fields in the same word. -/
 def Package.named (P : Package) (j : State) : List Nat :=
   let words := P.fields.map (j.ledger.state.current Sample.place)
@@ -113,35 +47,6 @@ def Package.held (P : Package) (people : List Nat) (j : State) : List Nat × Lis
   ((addresses.map (·.2)).eraseDups,(numbers.map (·.2)).eraseDups)
 
 namespace Attempt
-
-/-- The world at the time of the call: the payment has arrived, and at `others` stands `code`. -/
-private def world (a : Attempt) (j : State) (others : List Nat) (code : Bytes) : State :=
-  let strange (x : World.Address) := x ≠ Sample.place && others.contains x.val && j.ledger.code x == []
-  {j with
-    ledger := {j.ledger with
-      state := {j.ledger.state with
-        timestamp := Fin.ofNat _ a.time
-        transient := fun _ _ => 0}
-      balance := fun x => if x = Sample.place then j.ledger.balance x + a.value else if strange x then 10^30 else j.ledger.balance x
-      code := fun x => if strange x then code else j.ledger.code x}
-    warm := fun _ => false
-    warmSlot := fun _ _ => false}
-
-/-- The state after the call and all calls that were made during it. If it fails, how far the contract came: the gas of its
-own code and of its libraries, without that of the partners that it called. An exception takes all gas and so says nothing. -/
-def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : State) (others : List Nat) : Except Nat (State × List Observation) :=
-  letI := EVM.Hash.keccak
-  let k := a.world j others ((a.others.map (·.code method)).getD [])
-  match LocalCreate.run k ⟨Sample.place,Sample.place,Fin.ofNat _ a.sender,a.value,calldata (method a.method) a.args,gas,false⟩ with
-  | some o => if o.exit.success then
-      -- the code of others was only there for this call
-      .ok ({o.pending with ledger := {o.pending.ledger with
-        code := fun x => if x ≠ Sample.place && others.contains x.val then j.ledger.code x else o.pending.ledger.code x}},o.observed)
-    else match o.exit with
-      | .reverted _ => .error (gas - o.gasLeft - ((o.observed.filter fun c =>
-          c.frame.sender = Sample.place && j.ledger.code c.frame.owner == []).map fun c => c.frame.gas - c.gasLeft).sum)
-      | _ => .error 0
-  | none => .error 0
 
 /-- `a` with one argument changed, by a small step or to that of `b`, and seldom with other parts of `b`. `draw` gives random
 numbers. -/
@@ -164,16 +69,6 @@ private def vary (a b : Attempt) (draw : Nat → Nat) : Attempt :=
 
 end Attempt
 
-/-- The contract that `x` creates. -/
-def Sample.origin (x : Sample) (P : Package) (init : Bytes) (need : Nat) (known : Bool) : Option Stop :=
-  let order := x.order P init need
-  match birth (H := EVM.Hash.keccak) order (P.initcode init order) with
-  | some (.created j) =>
-    -- the contract asks its libraries, and somebody has put them at their addresses
-    let code := fun a => match P.libraries.find? (·.place = a) with | some L => L.runtime | none => j.ledger.code a
-    some {creation := if known then none else some x, state := {j with ledger := {j.ledger with code}}, time := x.time}
-  | _ => none
-
 /-- The contract of the example `x`, and some that other arguments create. -/
 def Package.starts (P : Package) (init : Bytes) (need : Nat) (x : Sample) : IO (List Stop) := do
   let more ← if P.spec.creation.inputs.isEmpty then pure [] else P.samples init need 12 (tries := 200)
@@ -194,8 +89,6 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
   let mut found : Array (Option Shown) := methods.map fun _ => none
   let constants := pushed ⟨P.runtime.toArray⟩
   let clock := P.runtime.contains 0x42
-  -- a library is a part of the contract and not one of the others
-  let own := Sample.place.val :: P.libraries.map (·.place.val)
   let numbers := ([1,2,3,10,100,1000,10^6,10^12,10^18,10^24] ++ constants.flatMap fun n => [n,n+1,n-1]).eraseDups.toArray
   let users := [0xa11ce001,0xa11ce002]
   let known (x : Stop) : Stop × List Nat × List Nat :=
@@ -219,7 +112,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
       let some (state@(⟨creation,j,now,before⟩,near,amounts)) := (hold.map (·.2.1)).orElse fun _ =>
         states[if k % 3 = 0 then states.size - 1 else mixed s 1 % states.size]? | continue
       let given := (creation.map (·.args)).getD []
-      let people := ([(creation.getD {}).deployer.val] ++ given.filter (fun a => 2^16 ≤ a ∧ a < 2^160) ++ near ++ users).eraseDups.toArray
+      let people := ([(creation.getD {}).deployer.val] ++ given.filter (fun a => 2^16 ≤ a ∧ a < 2^160) ++ near ++ accounts constants ++ users).eraseDups.toArray
       let words := (P.fields.map (j.ledger.state.current Sample.place)).filter (· ≠ 0)
       let pool := numbers ++ words.toArray
       let simple := [1,100,10^18,0,2][k]?
@@ -227,8 +120,13 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
         if clock && mixed s (t+90) % 4 = 0 then now + [0,1,86400,10^7,10^8][mixed s t % 5]!
         else if amounts.length > 0 && mixed s (t+130) % 3 = 0 then amounts[mixed s t % amounts.length]?.getD 1
         else if mixed s (t+170) % 8 = 0 then 0 else pool[mixed s t % pool.size]!
+      let senders := people.filter (· ≠ Sample.place.val)
+      let sender := senders[if k < senders.size then k else mixed s 3 % senders.size]!
+      -- the first calls name other people than the caller, so that a reader sees who is who
+      let strangers := senders.filter (· ≠ sender)
       let guess (m : Spec.Method) (t : Nat) := (Spec.flat m.inputs).mapIdx fun i slot =>
-        let n := if slot.wire == .address then people[mixed s (t+i) % people.size]! else
+        let n := if slot.wire == .address then
+            if k < 3 && strangers.size > 0 then strangers[i % strangers.size]! else people[mixed s (t+i) % people.size]! else
           match slot.ty.bound with
           | some n => if n ≤ 256 then mixed s (t+i) % n else number (t+i)
           | none => number (t+i)
@@ -244,7 +142,6 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
         let args := guess m 50
         _root_.guard (Spec.accepts m.inputs args)
         return (title m bare,args,if m.payable then some (mixed s 7 % 2) else none)
-      let sender := people[if k < people.size then k else mixed s 3 % people.size]!
       -- an address is often compared with the caller or with the contract itself
       let word := if questions.any fun q => (Spec.flat q.outputs).any (·.wire == .address) then [sender,Sample.place.val,1,people[mixed s 9 % people.size]!][k / 2 % 4]! else [1,10^18,0,10^6][mixed s 5 % 4]!
       -- a method that asks for a number and for a success needs two words
@@ -256,7 +153,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
           else if mixed s (430+i) % 3 = 0 then 0 else number (450+i))
       let call : Attempt := {
         method := title m bare, args, time, sender
-        value := if m.payable && k % 4 ≠ 3 then number 4 else 0
+        value := if m.payable && k % 4 ≠ 3 then number 4 % (ether+1) else 0
         others := if asks then some {word, replies, back} else none}
       let call := match hold with
         | some (_,_,best) => best.vary call fun i => mixed s (610+i)
@@ -264,13 +161,15 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
       unless Spec.accepts m.inputs call.args do continue
       let others := (near ++ (given ++ call.args ++ constants).filter fun a => 2^16 ≤ a ∧ a < 2^160).eraseDups
       runs := runs + 1
-      let (after,seen) ← match call.run find P.block j others with
-        | .ok x => pure x
+      let seen : List Observation ← match call.run find P.block j others with
+        | .ok (_,seen) => pure seen
         | .error used =>
           if found[i]!.isNone && (far[i]!.all (·.1 ≤ used)) then far := far.set! i (some (used,state,call))
           continue
-      let asked := (seen.map (·.frame.owner.val)).filter (!own.contains ·) |>.eraseDups
-      let call := {call with others := if asked.isEmpty then none else call.others.map ({· with places := asked})}
+      -- the report names those who were called, and the call has to succeed if nobody else is there
+      let asked := Attempt.partners j others seen
+      let call : Attempt := {call with others := if asked.isEmpty then none else call.others.map fun o => {o with places := asked}}
+      let some (after,seen) := call.again P j now | continue
       if found[i]!.isNone then
         found := found.set! i (some {creation, call, before})
         news := k
@@ -292,9 +191,7 @@ def Succession.starts (C : Succession) (init : Bytes) (need : Nat) (x : Sample) 
   let some start := x.origin C.base.whole init need true | return []
   let (_,old,_) ← C.old.trials [start]
   return (start :: old.reverse.take 12).filterMap fun s => do
-    let i := C.request s.state who
-    let o ← World.Execution.run (H := EVM.Hash.keccak) i.world i.frame
     let call : Attempt := {method := C.sig, args := [site.val], sender := who.val, value := 0, time := s.time, others := none}
-    if o.exit.success then some {s with state := o.pending, before := s.before ++ [call]} else none
+    return {s with state := ← C.upgraded s.state who, before := s.before ++ [call]}
 
 end Hence.Core

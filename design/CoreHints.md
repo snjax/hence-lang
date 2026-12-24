@@ -110,10 +110,11 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
 | `fail` | PC of the shared empty revert |
 | `example` | `{arguments, value, time, sender}` of a creation that succeeds. Lean runs it, and searches for another one if it fails |
+| `examples` | One successful call for each method by `signature`, in the form of `example` of a method in the report. `build` searches them after the proof. `verify` runs each of them again and shows only those that do exactly what they say. It does not search for others |
 
 ### Layout
 
-`layout` is the `Storage.Layout` and `places` maps every table to a `Place`:
+`layout` is the `Storage.Layout` and `places` maps every table to a `Place`. Only a field may be missing that an invariant determines from others with places, as `free + reserved + fees == 10000` does for each of the three. Lean decides this again (`Package.housed`) and the report lists such fields under `computed`:
 
 ```json
 {"entries": [{"direct": ["0x0"], "bits": 160},
@@ -206,7 +207,7 @@ The search loops also say what they solve. The prover builds the invariant of th
 
 A coefficient is an expression over places at the head: `["stack", i]`, `["memory", offset]`, `["arg", i]`. A number of two words is `["+", low, ["*", high, 2^256]]`. If the code does not keep a coefficient itself, the hint computes it from its parts that the code does keep. A name of the program in such an expression means that no place holds the word any more, and the prover rejects the annotation.
 
-The code of a solver computes with as many words as its coefficients need, so a round is right only for coefficients of that size. A function that several callers share cannot see where its arguments come from. Its loops therefore state these sizes in `invariant`, such as `["<", coefficient, 2^424]`. The prover proves them where a caller enters the loop, and may use them in every round. The compiler leaves them out for a coefficient that the code computes from other numbers, because its size follows from theirs.
+The code of a solver computes with as many words as its coefficients need, so a round is right only for coefficients of that size. A function that several callers share cannot see where its arguments come from. Its loops therefore state these sizes in `invariant`, such as `["<", coefficient, 2^424]`. The prover proves them where a caller enters the loop, and may use them in every round. A loop in the method itself states no sizes, because its rounds know the path before them.
 
 Every memory word in `clobbers` exists before the first arrival at the head. Where the first round would have grown the memory, the compiler writes a zero to the last such word before the loop. So all rounds start from the same kind of state and cost the same. `price` is the most gas of one round. The checker proves it, and searches for a price only if the hint is missing.
 

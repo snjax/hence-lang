@@ -710,9 +710,6 @@
         "Losses are published next to the gains"
       ],
       "missing": {
-        "core-storage": [
-          "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,262 gas in the recorded calls because of it"
-        ],
         "core-gas": [
           "Measure the market and the factory on their final packages, and publish the losses next to the gains. The deployment of the market costs 733,308 gas more than Solar's shortest"
         ],

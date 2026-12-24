@@ -8,7 +8,8 @@ first answer counts. These queries are linear. One that multiplies unknowns says
 goes to Z3 alone.
 
 The same query gets the same answer on every machine and after any other queries: it has a context of
-its own, and the limits count the work of the solver. The clock only ends a solver that hangs."""
+its own, and the limits count the work of the solver. A solver that these limits do not stop ends after a time on
+the processor, which does not pass faster on a busy machine. The clock only ends one that waits for ever."""
 import gc
 import os
 import re
@@ -24,11 +25,12 @@ import solver_unknowns
 # Units of work, for one question to Z3 and for a whole query. Z3 does 200,000 to 600,000 in a second,
 # so no query comes near the limit of the clock.
 FIRST, STEP, LAST, SEARCH, TOTAL = 60_000, 20_000, 400_000, 50_000, 2_000_000
-SECONDS = 60
+SECONDS, CLOCK = 60, 900
 # For a query with products of unknowns. What Z3 can decide there it decides early.
 PRODUCTS = 4_000_000
-# The same for cvc5, in its own units.
-WORK = 2_000_000
+# The same for cvc5, in its own units. With long coefficients it does no more than 30,000 of them in a second,
+# and the queries that only cvc5 decides take fewer than 20,000.
+WORK = 200_000
 
 
 class Query:
@@ -97,6 +99,12 @@ gc.disable()
 gc.freeze()
 
 
+def limited(seconds=SECONDS, clock=CLOCK):
+    """Ends this process after so many seconds of its own work, or of any time."""
+    signal.setitimer(signal.ITIMER_PROF, seconds)
+    signal.alarm(clock)
+
+
 def answer(text):
     try:
         return decide(text)
@@ -149,7 +157,7 @@ def race(*ways):
             pid = os.fork()
             if not pid:
                 try:
-                    signal.alarm(SECONDS)
+                    limited()
                     os.write(into, way().encode())
                 finally:
                     os._exit(0)
@@ -178,11 +186,11 @@ def finish(out, pid):
 
 if __name__ == "__main__":
     for line in sys.stdin:
-        # This signal ends the process, and Lean starts another.
-        signal.alarm(SECONDS)
+        # These signals end the process, and Lean starts another.
+        limited()
         try:
             said = answer(line)
         except z3.Z3Exception:
             said = "unknown"
-        signal.alarm(0)
+        limited(0, 0)
         print(said, flush=True)

@@ -307,7 +307,8 @@ structure Package.CheckedFor (P : Package) (N : Exec.Needs) (helps : List Exec.H
     (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Settled P (w.doors P)
   /-- The constructors of the contracts that it creates can run under CREATE. -/
   kids : ∀ x ∈ P.children, Exec.Quiet x.2
-  /-- The limits follow from the specification, and every value that they bound has a place in storage. -/
+  /-- The limits follow from the specification, and the storage and the invariants determine every value that they
+  bound. -/
   limited : P.spec.Limited P.limits
   housed : ∀ l ∈ P.limits, P.houses l = true
   /-- The answers of its libraries follow from their bytes. -/

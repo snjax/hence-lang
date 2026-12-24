@@ -1,0 +1,18 @@
+// VERIFIED
+// The net part is a small number. A sale that exceeds it fails, whether the part has a slot or not.
+contract Vat {
+  state gross, tax: UInt
+  state net: uint16
+  invariant net + tax == gross
+  invariant gross <= 200000
+
+  external sell(price: UInt, rate: UInt) {
+    require rate <= 100 && price <= 200000 && gross <= 200000 - price
+    let part = price * rate / 100
+    gross += price
+    tax += part
+    net += price - part
+  }
+
+  external view gained() = net
+}

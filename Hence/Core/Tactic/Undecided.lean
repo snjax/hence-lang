@@ -1,4 +1,4 @@
-import Lean
+import Hence.Core.Tactic.Ordered
 
 /-!
 What the normal form of a path's facts tells the goals on that path: comparisons that stayed open, and the
@@ -18,10 +18,12 @@ namespace Hence.Core.Tactic.Undecided
 open Lean
 
 structure Known where
-  goals : Std.HashSet Expr := {}
+  goals : ExprSet := {}
   atoms : Array Expr := #[]
   /-- Values that satisfied the facts of some goal on the path. A goal uses them only after a test. -/
-  samples : Array (Std.HashMap Expr Nat) := #[]
+  samples : Array (ExprMap Nat) := #[]
+  /-- A long search on this path has found no values that satisfy all facts. -/
+  barren : Bool := false
   deriving Inhabited
 
 initialize extension : EnvExtension Known ← registerEnvExtension (pure {}) (asyncMode := .local)

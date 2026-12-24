@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Samples
+import Hence.Core.Tactic.Shared
 import Hence.Core.Tactic.Solver
 
 /-!
@@ -38,12 +39,14 @@ structure State where
   models : Array Refute.Env := #[]
   /-- The last choices that were known before an assumption that none of them satisfies. -/
   before : Array Refute.Env := #[]
+  /-- Tests of facts that are not learned yet, when no values are known that satisfy all facts. -/
+  coming : Array (Expr × Array (Refute.Code Bool)) := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
-  code : FVarIdMap (Expr × Expr) := {}
+  code : VarMap (Expr × Expr) := {}
   /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
-  pending : FVarIdSet := {}
+  pending : VarSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -55,7 +58,7 @@ structure State where
   /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
   keep : Bool := false
   /-- Variables of the goal: at first only the facts about them are used. -/
-  focus : Option FVarIdSet := none
+  focus : Option VarSet := none
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
   /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
@@ -63,12 +66,12 @@ structure State where
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
   /-- Comparisons that this attempt passes over, since the path could not decide them. -/
-  undecided : Std.HashSet Expr := {}
+  undecided : ExprSet := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
-  failed : Std.HashSet Expr := {}
+  failed : ExprSet := {}
   /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
   without this every fact would work through them again. -/
-  normal : Std.HashSet Expr := {}
+  normal : ExprSet := {}
 
 abbrev M := StateRefT State MetaM
 
@@ -147,11 +150,32 @@ partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
   if ← leave tag d outer then modify fun s => {s with hi := s.hi.insert e best}
   return best
 
+/-- What a share `x*y/z` of an amount is at most: the amount. -/
+partial def amounts (e : Expr) : M (Array (Expr × Expr)) := do
+  let some (n,z) := bin? e ``HDiv.hDiv | return #[]
+  let some (x,y) := bin? n ``HMul.hMul | return #[]
+  let mut out := #[]
+  for (part,all,rule) in [(x,y,``mul_div_le_right),(y,x,``mul_div_le_left)] do
+    if (bin? all ``HSub.hSub).isSome then
+      if let some le ← quickLe part z then out := out.push (all,C rule #[x,y,z,le])
+  return out
+
 partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
   let two (a b : Expr) := do return (← hi a,← hi b)
   if let some (a,b) := bin? e ``HAdd.hAdd then
     let (some (A,p),some (B,q)) ← two a b | return none
-    return some (A+B,C ``hi_add #[a,b,L A,L B,L (A+B),p,q,yes])
+    let mut best := (A+B,C ``hi_add #[a,b,L A,L B,L (A+B),p,q,yes])
+    -- One of the two takes only what the other leaves.
+    for (x,r,X,(R,q),rule) in [(a,b,A,(B,q),``hi_shared),(b,a,B,(A,p),``hi_shared')] do
+      if X = 0 || R = 0 then continue
+      for (t,h) in (← get).above.getD x #[] ++ (← amounts x) do
+        let some (w,g) := takes? t r | continue
+        let some (W,p) ← hi w | continue
+        let m := max W R
+        if m < best.1 then
+          best := (m,C rule #[x,r,w,L m,C ``Nat.le_trans #[x,t,mkNatSub w r,h,g],
+            C ``hi_weaken #[w,L W,L m,p,yes],C ``hi_weaken #[r,L R,L m,q,yes]])
+    return some best
   if let some (a,b) := bin? e ``HMul.hMul then
     let (some (A,p),some (B,q)) ← two a b | return none
     if (A*B).log2 > 4096 then return none
@@ -175,6 +199,14 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
             if let some le ← quickLe x b then
               let (u,v) := if n == ``mul_div_le_right then (x,y) else (y,x)
               best := some (Y,C ``hi_trans #[e,y,L Y,C n #[u,v,b,le],p])
+    -- The same for several terms, as in a share that rounds up.
+    if (lit? b).isNone && (best.isNone || (bin? a ``HMul.hMul).isNone) then
+      let (n,c) := (bin? a ``HSub.hSub).getD (a,L 0)
+      if let some (K,p) ← multiple n b then
+        let (one,pos) ← lo c
+        let (n',pf) := if 0 < one && 0 < K then (K-1,C ``share_less #[n,c,b,L K,L (K-1),p,C ``lo_weaken #[c,L one,L 1,pos,yes],yes])
+          else if n == a then (K,C ``share_times #[a,b,L K,p]) else (K,C ``share_times #[a,b,L K,C ``multiple_sub #[n,c,b,L K,p]])
+        if best.all (n' < ·.1) then best := some (n',pf)
     -- A dividend below a multiple of the divisor.
     if (lit? b).isNone then
       let offer (M : Nat) (r : Name) (pf : Expr) (best : Option (Nat × Expr)) :=
@@ -263,6 +295,35 @@ partial def lo (e : Expr) : M (Nat × Expr) := do
   if ← leave tag d outer then modify fun s => {s with lo := s.lo.insert e best}
   return best
 
+/-- A number `K` with `e ≤ K*z`, from the terms and factors of `e` that are at most `z`. -/
+partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
+  if let some n := lit? e then
+    let (k,p) ← lo z
+    if k = 0 then return none
+    let K := (n+k-1)/k
+    return some (K,C ``multiple_lit #[e,L k,z,L K,p,yes])
+  let sum := bin? e ``HAdd.hAdd
+  let product := bin? e ``HMul.hMul
+  if let some p ← quickLe e z (if sum.isSome || product.isSome then 0 else 3) then return some (1,C ``multiple_one #[e,z,p])
+  if let some (a,b) := sum then
+    let some (A,p) ← multiple a z | return none
+    let some (B,q) ← multiple b z | return none
+    return some (A+B,C ``multiple_add #[a,b,z,L A,L B,L (A+B),p,q,yes])
+  if let some (a,b) := bin? e ``HSub.hSub then
+    let some (A,p) ← multiple a z | return none
+    return some (A,C ``multiple_sub #[a,b,z,L A,p])
+  if let some (a,b) := product then
+    let mut best := none
+    if let some (A,p) ← hi a then
+      if let some (B,q) ← multiple b z then
+        if (A*B).log2 ≤ 4096 then best := some (A*B,C ``multiple_right #[a,b,z,L A,L B,L (A*B),p,q,yes])
+    if let some (B,q) ← hi b then
+      if let some (A,p) ← multiple a z then
+        if (A*B).log2 ≤ 4096 && best.all (A*B < ·.1) then
+          best := some (A*B,C ``multiple_left #[a,b,z,L A,L B,L (A*B),p,q,yes])
+    return best
+  return none
+
 partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   if let some (a,b) := bin? e ``HAdd.hAdd then
     let (A,p) ← lo a; let (B,q) ← lo b
@@ -313,6 +374,7 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
       let some (A,p) ← under c (some <$> lo a) | return zero
       let some (B,q) ← under not (some <$> lo b) | return zero
       let m := min A B
+      if m = 0 then return zero
       let weaken (p x : Expr) (X : Nat) (h : Expr) := Expr.lam `h p (C ``lo_weaken #[x,L X,L m,.app h (.bvar 0),yes]) .default
       return (m,C ``lo_cases #[a,b,L m,c,d,weaken c a A p,weaken not b B q])
     let (A,p) ← lo a; let (B,q) ← lo b
@@ -444,11 +506,38 @@ partial def linearAtoms (e : Expr) (acc : ExprSet := {}) (whole := false) : Expr
         | some (a,b) => linearAtoms b (linearAtoms a acc)
         | none => acc.insert e
 
+/-- The decision `d` of the proposition `p`, stated for the terms of `p`. A rewritten comparison keeps its old decision,
+which is the same for the kernel, but its terms are not those that become variables. -/
+private partial def decision (p d : Expr) : Expr :=
+  match d.getAppFn, d.getAppNumArgs with
+  | .const n _, 2 =>
+    let ab := if n == ``Nat.decLt then rel? p ``LT.lt else if n == ``Nat.decLe then rel? p ``LE.le
+      else if n == ``instDecidableEqNat || n == ``Nat.decEq then eq? p else none
+    match ab, p, n with
+    | some (a,b), _, _ => mkApp2 d.getAppFn a b
+    | none, .app (.const ``Not _) q, ``instDecidableNot =>
+      if d.appFn!.appArg! == q then mkApp2 d.getAppFn q (decision q d.appArg!) else d
+    | none, _, _ => d
+  | .const n _, 4 =>
+    match p with
+    | .app (.app (.const o _) a) b =>
+      if o == ``And && n == ``instDecidableAnd || o == ``Or && n == ``instDecidableOr then
+        mkAppN d.getAppFn #[a,b,decision a (d.getArg! 2),decision b (d.getArg! 3)]
+      else d
+    | _ => d
+  | _, _ => d
+
+private def decisions (e : Expr) : MetaM Expr := Core.transform e (post := fun e => return .done <| match e with
+  | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
+  | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
+  | e => e)
+
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or
 quotients by computing with them, which does not end for literals of this size. Local variables are
 replaced too: a caller may later put a term in the place of one. -/
 def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
+  let goal ← decisions goal
   let mut terms := #[]
   let mut vars : ExprMap Expr := {}
   for t in linearAtoms goal (whole := true) do
@@ -477,8 +566,12 @@ private def choice? (t : Expr) : Option (Expr × Expr) := do
   let proof := mkAppN (mkConst ``apply_ite [1,1]) #[ty,ty,fn,p,i,x,y]
   return (proof,mkApp3 (mkConst ``Eq [1]) ty t (mkApp5 (mkConst ``ite [1]) ty p i (at_ x) (at_ y)))
 
+theorem upper_quotient (T D c : Nat) : T/(c*D) = T/D/c := by rw [Nat.div_div_eq_div_mul,Nat.mul_comm]
+theorem upper_quotient' (T D c : Nat) : T/(D*c) = T/D/c := by rw [Nat.div_div_eq_div_mul]
+
 /-- What defines the quotients and remainders by a number in the given propositions, and those in
-these facts in turn. A product or a quotient with a choice of numbers is a choice of those. -/
+these facts in turn. A product or a quotient with a choice of numbers is a choice of those,
+and a quotient by `c*D` is the upper part of the one by `D`, if both occur. -/
 def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
   let mut facts := #[]
   let mut todo := props
@@ -493,6 +586,17 @@ def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
         facts := facts.push (← mkExpectedTypeHint f q,q)
         todo := q :: todo
         continue
+      if let some (a,d) := bin? t ``HDiv.hDiv then
+        if let some (u,v) := bin? d ``HMul.hMul then
+          let part := if (lit? u).any (0 < ·) then some (v,u,``upper_quotient)
+            else if (lit? v).any (0 < ·) then some (u,v,``upper_quotient') else none
+          if let some (d,c,rule) := part then
+            let q := mkNatDiv a d
+            if props.any fun p => (p.find? (· == q)).isSome then
+              let f := C rule #[a,d,c]
+              let q ← inferType f
+              facts := facts.push (f,q)
+              todo := q :: todo
       let some (a,b) := bin? t ``HDiv.hDiv <|> bin? t ``HMod.hMod | continue
       let some k := lit? b | continue
       if k = 0 then continue

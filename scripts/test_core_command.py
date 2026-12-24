@@ -42,6 +42,44 @@ class Command(unittest.TestCase):
         (self.folder / NAME).parent.mkdir(parents=True)
         (self.folder / NAME).write_text(COUNT)
 
+    def test_a_field_without_a_limit(self):
+        """The report names the field that has to fit one word, and not only the arithmetic of the bytecode."""
+        source = self.folder / "Box.hence"
+        source.write_text("contract Box {\n  state held: UInt\n  external payable put() { held += paid }\n}\n")
+        text = self.hence("build", "Box.hence", "out/Box", "--engine", "core", code=3)
+        self.assertIn("Rejected  condition\n  put(), line 3, ", text)
+        self.assertIn("    line 3: the new value of held has to fit one word of the storage\n    If nothing limits", text)
+        self.assertNotIn("--clock", text)
+        source.write_text(source.read_text().replace("held: UInt", "held: uint256"))
+        self.assertIn("Verified  out/Box\n", self.hence("build", "Box.hence", "out/Box", "--engine", "core"))
+
+    def test_a_time_without_a_limit(self):
+        (self.folder / "Clock.hence").write_text("contract Clock {\n  state end: UInt\n  external start() { end = now + 100 }\n}\n")
+        text = self.hence("build", "Clock.hence", "out/Clock", "--engine", "core", code=3)
+        self.assertIn("    line 3: the new value of end has to fit one word of the storage\n", text)
+        self.assertIn("    With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them\n", text)
+        self.hence("build", "Clock.hence", "out/Clock", "--engine", "core", "--clock", "64")
+
+    def test_a_build_that_is_stopped(self):
+        """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
+        source = ROOT / "tests/core/unseen/causes/DebtOverTime.hence"
+        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Debt", "--engine", "core"],
+                               cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            run.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            run.terminate()
+        out, err = run.communicate(timeout=10)
+        self.assertEqual((run.returncode, out), (130, ""), err)
+        self.assertRegex(err, r"^hence: stopped without an answer\n  the search was still busy with debtOf\(uint256\) \(\d+ paths?\)\n$")
+        self.assertEqual(list((self.folder / "out").iterdir()), [])
+
+    def test_the_lines_about_progress(self):
+        begun = ["2.0/9 pay(uint256), returned at pc 5", "2.1/9 pay(uint256), reverted at pc 7", "3.0/9 take(), returned at pc 9"]
+        self.assertEqual(core.unfinished(""), "stopped without an answer")
+        self.assertEqual(core.unfinished("\n".join(["cases of method_2", begun[0], begun[1], begun[1], "  proved after 5 ms", begun[2], begun[2], "  open after 7 ms"])),
+                         "stopped without an answer\n  no proof was found for take()\n  the search was still busy with pay(uint256) (1 path)")
+
     def test_a_contract_of_the_user(self):
         text = self.hence("explain", NAME, "--engine", "core")
         self.assertIn("add(uint256)\n  can revert if\n", text)
@@ -88,9 +126,15 @@ class Text(unittest.TestCase):
                                     deployment=[dict(contract="A", callee="B", condition="Look at B.")],
                                     callees=[dict(contract="B", sourceSha256="01", creationSha256="0b12", runtimeSha256="0b34")])
         text = "\n".join(core_explain.report(report, "out"))
-        for part in ("f()  at most 1,234 gas, and what the called contracts use", "line 7: a < b", "below 2^64 seconds",
+        for part in ("f()  at most 1,234 gas, and what the contracts use that it calls or creates", "line 7: a < b", "below 2^64 seconds",
                      "Fair, line 3: 0 < price()", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
             self.assertIn(part, text)
+
+    def test_the_compiler_of_the_engine_is_named(self):
+        """Its machine code also runs the native checks, so a reader has to trust it."""
+        for tactics in "compiled", "interpreted":
+            text = "\n".join(core_explain.report(core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5), [], tactics=tactics), "out"))
+            self.assertEqual("C compiler that ships with Lean" in text, tactics == "compiled")
 
     def test_a_rejection_says_how_much_it_leaves_out(self):
         facts = [f"fact {i}" for i in range(20)]

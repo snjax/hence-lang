@@ -9,6 +9,7 @@ down. The report command must accept the first and refuse the second.
 
 The hints of a package say where each table is stored. A table without a place of its own would be missing
 in the statement, so such hints are refused, whatever the code does. The same holds for each word of a string.
+scripts/test_core_computed.py is about the exception, a field that an invariant determines.
 The engine has to be compiled before (see scripts/core.py)."""
 import json
 from pathlib import Path
@@ -26,7 +27,7 @@ from core_report import entry, report
 
 SOURCE = core.ROOT / "tests/core/small/RaiseTotal.hence"
 TEXTS = core.ROOT / "tests/core/small/Caption.hence"
-UNPLACED = "layout: the storage layout keeps all entries apart and has a place for every table"
+UNPLACED = "layout: the storage layout keeps all entries apart and has a place for every table that no invariant determines"
 FORGED = "axiom {name} : type_of% @verified\ntheorem forged : type_of% @verified := {name}\ncore_report forged\nend Certificate\n"
 
 
@@ -67,6 +68,7 @@ class Trust(unittest.TestCase):
 
     def test_shape_of_the_report(self):
         """Tests that play the driver make up a report. It must not lag behind the real one."""
+        (core.ROOT / ".work").mkdir(exist_ok=True)
         with TemporaryDirectory(dir=core.ROOT / ".work") as tmp:
             real = core.build(core.ROOT / "tests/core/small/Stuck.hence", Path(tmp) / "package", core.BLOCK)
         made = report(b"", b"", b"", core.BLOCK, entry("constructor", 1), [entry("f()", 1)])

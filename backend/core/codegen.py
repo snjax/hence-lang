@@ -556,6 +556,13 @@ class Build:
 def compile(program, options=None, places=None, library=None):
     """`library` gives the outputs of the contracts that this one creates."""
     options = options or Options()
+    if program.others and places is None:
+        from .choose import reduce
+        program = reduce(program, options, library)
+    return compiled(program, options, places, library)
+
+
+def compiled(program, options, places, library):
     build = Build(program, options, places, library)
     if not options.search:
         shares, frames = {}, {}
