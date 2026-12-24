@@ -19,6 +19,14 @@ partial def asksForZero (p : Expr) : Bool := match p with
   | .app (.const ``Not _) a => asksForZero a
   | _ => (eq? p).any fun (a,b) => lit? a == some 0 || lit? b == some 0
 
+/-- The variables from which a term subtracts. A subtraction of words is `(a + 2^256 - b) % 2^256`. -/
+partial def minuends (e : Expr) (out : VarSet) : VarSet :=
+  let out := e.getAppArgs.foldl (fun out a => minuends a out) out
+  if !e.isAppOfArity ``HSub.hSub 6 then out else
+  let a := e.getArg! 4
+  let a := if a.isAppOfArity ``HAdd.hAdd 6 && (lit? (a.getArg! 5)).isSome then a.getArg! 4 else a
+  match a with | .fvar v => out.insert v | _ => out
+
 /-- Tests of guesses that were not taken, by their places. Before a solver starts, the code may test a
 guess for its result with a long computation. Afterwards that test says nothing new: the result has a
 description of its own, which is the invariant of the loop together with the first test behind it.
@@ -26,6 +34,9 @@ A test without a product, such as the limit of an amount, bounds the inputs and 
 Nor is a test for zero: a guess is compared with another number, and with a zero the code leaves a solver out.
 Nor is an equation `a + b * 2^256 = t` for the two words of a number that the code computes as a whole. Neither word
 has an operation of its own, so this equation is all that is known about them.
+Nor is a comparison with a number from which the code subtracts in a definition that is needed. It says that the
+subtraction does not wrap, also if the code has computed the other side in another way, such as a fee once in two words
+for the test and once in one.
 `order` is the order in which the code computes the variables. -/
 def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array Nat := Id.run do
   let variables (e : Expr) := (collectFVars {} e).fvarIds
@@ -53,6 +64,13 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
       todo := todo ++ defs.getD v #[]
     return seen
   let used := cone (variables goal)
+  let mut lessened : VarSet := {}
+  for i in defines do
+    let some (whole,t) := eq? facts[i]! | continue
+    unless (variables whole).any used.contains do continue
+    lessened := minuends t lessened
+  let guards (p : Expr) := (p.find? fun e => (e.isAppOfArity ``LT.lt 4 || e.isAppOfArity ``LE.le 4) &&
+    [e.getArg! 2,e.getArg! 3].any fun x => x.isFVar && lessened.contains x.fvarId!).isSome
   let results := facts.filterMap fun p => if p.isAppOfArity ``Math.Top 2 then
       match p.getArg! 1 with | .fvar v => some (order v) | _ => none
     else none
@@ -60,7 +78,8 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
   -- long conditions with what only they use, in the order of the code
   let mut long : Array (Nat × Nat × Array FVarId) := #[]
   for h : i in [0:facts.size] do
-    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] || asksForZero facts[i] then continue
+    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] || asksForZero facts[i] ||
+      guards facts[i] then continue
     let behind := (cone (variables facts[i])).toArray
     let own := behind.filter fun v => defs.contains v && !used.contains v
     let products := product facts[i] || own.any fun v => facts.any fun p =>
@@ -108,6 +127,8 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     (← instantiateMVars (← g.getType))
   let order := (← getLCtx).foldl (fun (m : VarMap Nat) d => m.insert d.fvarId d.index) {}
   let stale := rejected (facts.map (·.1)) about (order.getD · 0)
+  if Verify.hence.core.steps.get (← getOptions) then
+    for i in stale do Verify.say m!"    left out as the test of a guess: {← Verify.brief (facts[i]!.1)}"
   let facts := (facts.zipIdx.filter fun (_,i) => !stale.contains i).map (·.1)
   -- what the facts say together is known only at the end
   let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
