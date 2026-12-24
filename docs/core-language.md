@@ -438,7 +438,7 @@ Reversed of ShareLedger: open
       issued 2 → 3, assets 1 → 2, Member.units[caller] 0 → 1
 ```
 
-After the first example the script tries no more proofs, so other methods can break the claim too. The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
+Here the report goes on with an example in `withdraw` and one in `redeem`. The search looks at every method and shows each example that it finds. If there is one, the longer proofs do not start, so a method that is not listed can break the claim too. The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
 
 `nondecreasing(assets / issued) except (spoil)` leaves out the changes made by the method `spoil`. The report always prints the exceptions with the claim. It also lists the assumptions about other contracts that the proof needed.
 
