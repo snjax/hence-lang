@@ -32,8 +32,7 @@ guess for its result with a long computation. Afterwards that test says nothing 
 description of its own, which is the invariant of the loop together with the first test behind it.
 A test without a product, such as the limit of an amount, bounds the inputs and is never one of them.
 Nor is a test for zero: a guess is compared with another number, and with a zero the code leaves a solver out.
-Nor is an equation `a + b * 2^256 = t` for the two words of a number that the code computes as a whole. Neither word
-has an operation of its own, so this equation is all that is known about them.
+Nor is the equation for the two words of a number (`wholes`): it is all that is known about them.
 Nor is a comparison with a number from which the code subtracts in a definition that is needed. It says that the
 subtraction does not wrap, also if the code has computed the other side in another way, such as a fee once in two words
 for the test and once in one.
@@ -46,13 +45,10 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
     if let some (_,t) := eq? facts[i]! then
       defs := defs.insert v (variables t)
       defines := defines.push i
-  for h : i in [0:facts.size] do
-    let some (whole,t) := eq? facts[i] | continue
-    let words := variables whole
-    if whole.isFVar || words.isEmpty || words.any defs.contains then continue
-    if (variables t).any fun v => words.any (order · ≤ order v) then continue
-    for v in words do defs := defs.insert v (variables t)
-    defines := defines.push i
+  for (i,words) in wholes facts do
+    if let some (_,t) := eq? facts[i]! then
+      for v in words do defs := defs.insert v (variables t)
+      defines := defines.push i
   let cone (from_ : Array FVarId) : VarSet := Id.run do
     let mut seen := {}
     let mut todo := from_
