@@ -31,6 +31,8 @@ structure State where
   optima : Array (Bool × Expr × Expr × Expr) := #[]
   /-- Atoms of all polynomials seen so far. Their order fixes the order of monomials. -/
   atoms : Array Expr := #[]
+  /-- The canonical forms of the products in the facts, with proofs. -/
+  forms : ExprMap (Expr × Expr) := {}
   /-- Loop invariants as they were stated, with proofs. -/
   raw : Array (Expr × Expr) := #[]
   /-- Values of terms as they are written, before any normalization. -/
@@ -73,6 +75,9 @@ structure State where
   decisions : Nat := 16
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
+  /-- The canonical forms of the comparisons on which the last and longest step was spent, with these comparisons.
+  The answer stands in `asked`, and nobody knows it any more once a new fact has taken it out there. -/
+  spent : ExprMap Expr := {}
   /-- Comparisons that this attempt passes over, since the path could not decide them. -/
   undecided : ExprSet := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
@@ -457,6 +462,9 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
           return some (C ``Nat.le_trans #[a,u,b,C ``mul_div_le_left #[u,v,y,q],p])
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.div_le_self #[x,y],p])
+  if let some (x,y) := bin? a ``HMod.hMod then
+    if let some p ← quickLe x b (depth-1) then
+      return some (C ``Nat.le_trans #[a,x,b,C ``Nat.mod_le #[x,y],p])
   if let some (x,y) := bin? a ``HSub.hSub then
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.sub_le #[x,y],p])
@@ -469,6 +477,9 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
       if let some p ← quickLe x u (depth-1) then
         if let some q ← quickLe y v (depth-1) then
           return some (C ``mul_both #[x,u,y,v,p,q])
+      if let some p ← quickLe x v (depth-1) then
+        if let some q ← quickLe y u (depth-1) then
+          return some (C ``mul_cross #[x,v,y,u,p,q])
   if let some (x,y) := bin? b ``HAdd.hAdd then
     if let some p ← quickLe a x (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,p,C ``Nat.le_add_right #[x,y]])
@@ -668,7 +679,7 @@ def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
 /-- Proves `target` from `facts` by a statement about all values of the unknowns. A quotient by a
 number is an unknown with two inequalities, since the kernel would compute with it. The solver gets
 the goal with the variables and the facts introduced and no other hypotheses. -/
-private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
+private def abstractly (name : Name) (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
     if ← isFact d.type then ctx := ctx.erase d.fvarId
@@ -677,16 +688,24 @@ private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → M
   let facts := facts.toArray ++ more.map (·.1)
   let types := types.toArray ++ more.map (·.2)
   let (goal,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) target)
+  -- The same question of the same solver has the same answer.
+  let question := mkApp (.const name []) goal
+  let store ← Undecided.store
+  if (← store.get).refused.contains question then return none
+  -- What ends for lack of work can be proved with more of it, unless it had all that a question gets.
+  let limit := (← readThe Core.Context).maxHeartbeats
+  let finished ← IO.mkRef (limit = 0 || 20000*1000 ≤ limit : Bool)
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
     let (_,m) ← g.mvarId!.introNP (terms.size + facts.size)
-    m.withContext (solve m)
+    m.withContext (try solve m catch e => finished.set true; throw e)
     instantiateMVars g
+  if r.isNone && (← finished.get) then store.modify fun s => {s with refused := s.refused.insert question}
   return r.map fun p => mkAppN p (terms ++ facts)
 
 /-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
 def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=
-  abstractly facts target fun m => do
+  abstractly `lia facts target fun m => do
     let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
     let r ← Grind.main m (← Grind.mkParams config (← Grind.getLiaExtensions))
     if r.hasFailed then throwError "open"
@@ -694,7 +713,7 @@ def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=
 /-- Runs `omega` on `goal` with the given proofs. The other facts of the context are not used: they
 are in their original form there, and cost the solver far more than they tell it. -/
 def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
-  abstractly facts goal fun m => do
+  abstractly `omega facts goal fun m => do
     let some m ← m.falseOrByContra | return
     m.withContext do
       let mut own := #[]
@@ -950,7 +969,7 @@ def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   match ← Verify.stageOf (do return m!"z3 {facts.length}") <| z3? facts goal with
   | (.proved,p) => return p
   | (.refuted,_) => return none
-  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"cvc5 {facts.length}") <| lia? facts goal
+  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"lia {facts.length}") <| lia? facts goal
 
 
 
@@ -1026,10 +1045,26 @@ def prune (facts : Array Expr) : MetaM (Array Expr) := do
 /-- Whether a solver finds values that satisfy all of these statements. Then they have no contradiction, and
 nothing has to be proved about them. -/
 def satisfied (types : Array Expr) : MetaM Bool := do
-  let types := types.toList.filter numeric
+  -- the newest fact of a branch may still stand for its statement, and must not be passed over
+  let types := (← types.mapM fun t => instantiateMVars t).toList.filter numeric
   let more ← quotientFacts types
   let (statement,_) ← generalized ((types ++ more.toList.map (·.2)).foldr (fun p t => .forallE `h p t .default) (mkConst ``False))
   return (← Solver.answer statement) == .refuted
+
+/-- The facts around the newest ones: these share a number with one of them, or with a fact that does. A branch
+that had no contradiction before gets one here or not at all, up to longer chains. -/
+def recent (facts : Array Expr) (newest : Nat := 4) : MetaM (Array Expr) := do
+  let mut all : Array (Expr × ExprSet) := #[]
+  for f in facts do all := all.push (f,linearAtoms (← instantiateMVars (← inferType f)))
+  let mut near : ExprSet := {}
+  for (_,us) in all.extract (all.size - newest) all.size do
+    for u in us do near := near.insert u
+  let first := near
+  for (_,us) in all do
+    if us.any first.contains then
+      for u in us do near := near.insert u
+  -- a fact between fixed numbers, such as `1 = 0`, is false or tells nothing
+  return (all.filter fun (_,us) => us.isEmpty || us.any near.contains).map (·.1)
 
 /-- The facts that share linearAtoms with the goal, directly or through other facts. -/
 def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do
