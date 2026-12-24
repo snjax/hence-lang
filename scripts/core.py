@@ -941,6 +941,10 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
             folder.rename(package)
             raise
         except Rejected as exc:
+            file, line = home(version["files"], spec["constructor"]["line"])
+            for row in exc.open:
+                if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
+                    row |= {"line": line} | ({"file": file} if file else {})
             unlimited(exc.open, program.notes, clock)
             placed(exc.open, version["files"], "hint")
             raise
