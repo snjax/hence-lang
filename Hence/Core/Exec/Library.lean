@@ -21,7 +21,7 @@ def mute (op : Nat) : Bool := Coverage.localOpcode op && op != 0x20
 not even one that is never reached. -/
 def Package.computes (P : Package) : Bool :=
   Coverage.scan mute 0 P.runtime && P.spec.tables.isEmpty && P.spec.invariants.isEmpty && P.layout.entries.isEmpty &&
-  P.guard.isNone && P.clock.isNone && P.peers.isEmpty && P.laws.isEmpty && P.spec.methods.all (·.view) &&
+  P.guard.isNone && P.clock.isNone && P.peers.isEmpty && P.laws.isEmpty && P.libraries.isEmpty && P.spec.methods.all (·.view) &&
   P.spec.receive.isNone && P.spec.creation.inputs.isEmpty && P.spec.creation.outputs.isEmpty &&
   match P.spec.creation.body with | .stop => true | _ => false
 
@@ -123,18 +123,19 @@ private theorem born (tables : P.spec.tables = []) (rules : P.spec.invariants = 
     ⟨rfl,Nat.two_pow_pos 160,Nat.two_pow_pos 256,Nat.two_pow_pos 256,rfl,Nat.two_pow_pos 256,Nat.le_refl 0⟩
     (by rw [inputs]; rfl) ⟨_,by rw [flow]; rfl,rfl⟩
 
-/-- An account with these bytes, whoever created it, is asked for arguments within the bounds and has what the call paid. It answers
-what the specification says, or it had too little gas. -/
+/-- An account with these bytes, whoever created it, is asked for arguments within the bounds and has what the call paid.
+It answers what the specification says, or it had too little gas. An answer costs at most the claimed gas. -/
 theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime) (own : Sound.Own me f)
     (native : precompile me = false) (sane : Sound.Sane j f) (funds : f.value ≤ j.ledger.balance me) (sized : Open.Sized j)
     (words : ∀ k, k < modulus → j.ledger.state.current me k < modulus)
     (brief : ∀ k, k < modulus → j.ledger.state.transient me k < modulus)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked) (needs : N.Hold P.spec f.data) :
-    ∃ a ψ, run j f = some a ∧ P.Acts asked j f (.idle (Spec.State.empty.update [])) [] a ψ := by
+    ∃ a ψ, run j f = some a ∧ P.Acts asked j f (.idle (Spec.State.empty.update [])) [] a ψ ∧
+      (a.exit.success = true → f.gas ≤ a.gasLeft + P.claim f.data) := by
   have ok := lib.computes
   unfold Package.computes at ok
   simp only [Bool.and_eq_true,List.isEmpty_iff,Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨silent,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨silent,tables⟩,rules⟩,entries⟩,guard⟩,clock⟩,peers⟩,laws⟩,own_⟩,views⟩,receive⟩,inputs⟩,outputs⟩,body⟩ := ok
   have body : P.spec.creation.body = .stop := by
     generalize P.spec.creation.body = b at body
     cases b <;> first | rfl | contradiction
@@ -150,11 +151,17 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
   have installed : j.ledger.code f.codeAt = P.runtime := by rw [own.2]; exact code
   obtain ⟨q,e,left,walk,ends,ran⟩ := path (asked := asked) (j := j) silent (f.gas+1) (start j f) installed
     (Coverage.first silent) (Nat.lt_succ_self _)
-  obtain ⟨ψ,acts,_⟩ := Exec.acts lib.runtime needs entry walk (fun _ m => nomatch m) (.alone ⟨peers,laws⟩) ends
-  refine ⟨_,ψ,?_,acts⟩
-  unfold run
-  rw [ite_eq_right (by rw [own.2,native]; nofun)]
-  exact ran
+  obtain ⟨ψ,acts,_⟩ := Exec.acts lib.runtime needs entry walk (fun _ m => nomatch m) (fun _ m => nomatch m) (.alone ⟨peers,laws,own_⟩) ends
+  refine ⟨_,ψ,?_,acts,fun yes => ?_⟩
+  · unfold run
+    rw [ite_eq_right (by rw [own.2,native]; nofun)]
+    exact ran
+  · rcases Exec.ends lib.runtime needs entry walk (fun _ m => nomatch m) (fun _ m => nomatch m) ends with ⟨rfl,_⟩ |
+      ⟨_,_,l,_,_,_,_,_,_,_,_,rfl,_,_,_,paid,_⟩
+    · cases yes
+    · refine paid fun fault => ?_
+      change (Exec.Kind.exit l.kind _).success = true at yes
+      rw [fault] at yes; cases yes
 
 end Library
 end Hence.Core

@@ -155,6 +155,7 @@ theorem Crafted.returns (h : Crafted c o s i n) {v : W} {r : List W} (at_ : At �
   have scope_ := scope
   simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at scope_
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨stack,mem⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := scope_
+  have stack := stack.2
   rw [st] at stack
   have rest : r.all (W.within s.vars) = true :=
     List.all_eq_true.mpr fun w m => List.all_eq_true.mp stack _ (by simp [m])
