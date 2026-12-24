@@ -23,9 +23,9 @@ SHOPS, OWN = ROOT / "examples/core/external", ROOT / "tests/core/callees"
 SOURCES = {p.stem: p for p in (SHOPS / "PriceFeed.hence", SHOPS / "BoundShop.hence", ROOT / "examples/fixed/Token.hence", *OWN.glob("*.hence"))}
 # Every contract with all packages that its certificate needs.
 NEEDS = {"PriceFeed": [], "Rates": [], "Token": [], "Swap": ["Token"], "BoundShop": ["PriceFeed"], "Desk": ["Rates"], "Relay": ["PriceFeed"],
-         "RelayShop": ["Relay", "PriceFeed"]}
+         "RelayShop": ["Relay", "PriceFeed"], "Bell": [], "BellFee": ["Bell"]}
 RELIES = {"Swap": [("Swap", "Token")], "BoundShop": [("BoundShop", "PriceFeed")], "Desk": [("Desk", "Rates")], "Relay": [("Relay", "PriceFeed")],
-          "RelayShop": [("Relay", "PriceFeed"), ("RelayShop", "Relay")]}
+          "RelayShop": [("Relay", "PriceFeed"), ("RelayShop", "Relay")], "BellFee": [("BellFee", "Bell")]}
 
 
 def run(action, source, package, callees, *more):
@@ -56,7 +56,7 @@ def main():
             print(f"{name}: verified, {time.time()-start:.0f} s", flush=True)
 
         # Callees first, since a build reads their packages.
-        for wave in ("PriceFeed", "Rates", "Token"), ("BoundShop", "Desk", "Relay", "Swap"), ("RelayShop",):
+        for wave in ("PriceFeed", "Rates", "Token", "Bell"), ("BoundShop", "Desk", "Relay", "Swap", "BellFee"), ("RelayShop",):
             list(pool.map(positive, wave))
 
         def altered(name, tag, old, new):
@@ -108,7 +108,17 @@ def main():
             assert report["status"] == "rejected" and report["reason"] == reason, f"{what}: expected {reason}, got {report}"
             print(f"{what}: {reason}, {report['open'][0]['goal'][:90]!r}", flush=True)
         list(pool.map(control, controls))
-    print(f"{len(NEEDS)} contracts and {len(controls)} controls, {time.time()-start:.0f} s")
+
+        # The verified bell calls foreign code. If that may charge a fee, the bound can fail after the call.
+        text = SOURCES["BellFee"].read_text()
+        assert text.count("during (repay)") == 1
+        source = tmp / "BellOpen.hence"
+        source.write_text(text.replace("during (repay)", "during (repay, charge)"))
+        report = run("build", source, tmp / "BellOpen", [pair("Bell")])
+        assert report["status"] == "rejected" and report["reason"] == "condition", f"a write behind a callee: {report}"
+        assert {row["method"] for row in report["open"]} == {"loan(address,uint256)"}, report["open"]
+        print("a write behind a callee: condition", flush=True)
+    print(f"{len(NEEDS)} contracts and {len(controls)+1} controls, {time.time()-start:.0f} s")
 
 
 if __name__ == "__main__":
