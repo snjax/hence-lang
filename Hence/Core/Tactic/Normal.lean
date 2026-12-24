@@ -68,18 +68,18 @@ partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   return none
 
-/-- `x%m = x'%m` where factors `a+m-b` with `b ≤ a` have become `a-b`. The reduction of such a difference is
-dropped under an outer one, so the rule for `(a+m-b)%m` does not see it in a product. -/
-partial def borrowless (m x : Expr) (factor := false) : M (Option (Expr × Expr)) := do
+/-- `x%m = x'%m` where factors and summands `a+m-b` with `b ≤ a` have become `a-b`. The reduction of such a
+difference is dropped under an outer one, so the rule for `(a+m-b)%m` does not see it there. -/
+partial def borrowless (m x : Expr) (part := false) : M (Option (Expr × Expr)) := do
   let refl (x : Expr) := mkEqRefl (mkNatMod x m)
-  for (op,rule,mk,factor) in [(``HAdd.hAdd,``mod_add,mkNatAdd,false),(``HMul.hMul,``mod_mul,mkNatMul,true)] do
+  for (op,rule,mk) in [(``HAdd.hAdd,``mod_add,mkNatAdd),(``HMul.hMul,``mod_mul,mkNatMul)] do
     if let some (a,b) := bin? x op then
-      let (p,q) := (← borrowless m a factor,← borrowless m b factor)
+      let (p,q) := (← borrowless m a true,← borrowless m b true)
       if p.isNone && q.isNone then return none
       let (a',p) ← match p with | some r => pure r | none => pure (a,← refl a)
       let (b',q) ← match q with | some r => pure r | none => pure (b,← refl b)
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
-  unless factor do return none
+  unless part do return none
   let some (y,b) := bin? x ``HSub.hSub | return none
   let some (a,w) := bin? y ``HAdd.hAdd | return none
   unless w == m do return none

@@ -181,6 +181,15 @@ def shareLe (u b : Expr) : M (Option Expr) := do
       return some (C ``Nat.le_trans #[u,c,b,C ``quotient_below #[A,d,c,r,e,h,pos],top])
     return ← share u A zero (derivedLe one (mkNatMod A d)) fun c r e h m => C ``quotient_rest #[A,d,c,r,e,h,m]
   if let some p ← share u A zero free fun c r e h _ => C ``quotient_factor #[A,d,c,r,e,h] then return some p
+  -- A proper share of `c` is below `c`, so it is at most `b` if `c` is at most `b+1`.
+  for (c,r) in ← factorPairs A d do
+    if (lit? r).isSome then continue
+    let next := mkNatAdd b one
+    let some top ← derivedLe c next | continue
+    let some pos ← derivedLe one c | continue
+    let some h ← derivedLe (mkNatAdd r one) d | continue
+    let some e ← Mono.equal? A (mkNatMul c r) | continue
+    return some (C ``Nat.le_of_succ_le_succ #[u,b,C ``Nat.le_trans #[mkNatAdd u one,c,next,C ``quotient_below #[A,d,c,r,e,h,pos],top]])
   let some (x,y) := bin? A ``HAdd.hAdd | return none
   if let some p ← share u x zero (derivedLe (mkNatAdd y one) d) fun c r e h m =>
       C ``quotient_up #[x,d,c,r,y,e,h,m] then return some p
