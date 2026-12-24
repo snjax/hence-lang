@@ -887,6 +887,16 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
   if far.isEmpty then return none
   return some (← Core.Tactic.clearAll g far)
 
+/-- A number that is one of several, such as the balance after a deposit of the coin with the index `i`. What it is
+used for would be proved for every case, and a product of three such numbers has all combinations of their cases. -/
+private def choice (e : Expr) : MetaM Bool := do
+  unless e.isAppOfArity ``ite 5 do return false
+  return !(← numbers (e.getArg! 3)).isEmpty || !(← numbers (e.getArg! 4)).isEmpty
+
+/-- Whether a fact bounds a number by less than the size of a word. -/
+private def bounds (t x : Expr) : Bool := [``LT.lt,``LE.le].any fun r =>
+  (Core.Tactic.rel? t r).any fun (a,b) => a == x && (Core.Tactic.lit? b).any (· < 2^255)
+
 /-- Whether a fact says that a number is not zero. With `wide` also of a number of two words, which is not zero if not
 both words are, and by a lower bound. -/
 private def notZero (t : Expr) (wide : Bool) : Bool :=
@@ -913,6 +923,18 @@ private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withC
       | some (_,a,b) => if a.isFVar then pure (some (a,← numbers b)) else if b.isFVar then pure (some (b,← numbers a)) else pure none
       | none => pure none
     all := all.push (h,← numbers t,equation)
+  -- a choice with a bound takes part by its bounds, without its cases
+  unless wide do
+    let facts ← factsOf
+    let mut rest := #[]
+    for (h,xs,equation) in all do
+      let known ← match equation with
+        | some (x,_) => do
+          let some (_,a,b) := (← h.getType).eq? | pure false
+          pure ((← choice (if a == x then b else a)) && facts.any fun (_,t) => bounds t x)
+        | none => pure false
+      if known then far := far.push h else rest := rest.push (h,xs,equation)
+    all := rest
   let equations := all.filterMap (·.2.2)
   -- the definitions do not all stand in the order of the code
   for _ in equations do
@@ -947,8 +969,7 @@ private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withC
     return if new.size ≤ most then some new else none
   -- An input without a bound of its own, such as a deposit, has one from the tests of what is computed from it.
   let facts ← factsOf
-  let bounded (x : Expr) := facts.any fun (_,t) => [``LT.lt,``LE.le].any fun r =>
-    (Core.Tactic.rel? t r).any fun (a,b) => a == x && (Core.Tactic.lit? b).all (· < 2^255)
+  let bounded (x : Expr) := facts.any fun (_,t) => bounds t x
   let mut open_ := near.filter fun x => x.isFVar && !bounded x && !equations.any (·.1 == x)
   let mut more : Array Expr := #[]
   unless open_.isEmpty do
@@ -1106,16 +1127,17 @@ private partial def oneNumber (t : Expr) : MetaM Bool := do
   return parts.length > 1 && !first.isEmpty && sets.all fun s => s.any fun s => s.size == first.size && s.all first.contains
 
 /-- `last?` is what proved the part before this one: the share of the effort, whether it asked all questions again,
-and the selection of facts. The parts of a law are alike. -/
+and the selection of facts. The parts of a law are alike. With `own` nothing is tried but what the numbers of the goal
+are computed from. -/
 private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × Bool × Nat))) := none) (behind := false)
-    (sizes := false) : TacticM Unit := do
+    (sizes := false) (own := false) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t && !(← g.withContext <| oneNumber t) then
     -- what proves one part comes first for the next one
     let last ← match last? with | some r => pure r | none => IO.mkRef none
-    for g in ← g.applyConst ``And.intro do search g last (sizes := sizes)
+    for g in ← g.applyConst ``And.intro do search g last (sizes := sizes) (own := own)
     return
   g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
@@ -1149,7 +1171,8 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
   let free ← detached g
-  let rounds : List (Nat × Bool × List Nat) := if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
+  let rounds : List (Nat × Bool × List Nat) := if own then [(1,false,[6])]
+    else if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
     else if optimum then [(4,false,[0]),(4,true,[0,1,200])]
     -- an optimum exists for a reason that most of the facts have nothing to do with
     else if free.isSome then [(16,false,[4]),(10,false,[3]),(4,false,[3]),(4,true,[2,40,200,0])]
@@ -1233,6 +1256,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       -- a complete search finds nothing new the second time
       if ← out.get then spentOn := spentOn.push (part,again,selection)
       else if again || complete then ended := ended.push selection
+  if own then throwError "not from what its numbers are computed from"
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
@@ -1308,12 +1332,12 @@ private def pieced (g : MVarId) : MetaM MVarId := do
     g := g'
   return g
 
-/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind` and `sizes` choose the
-order of its attempts, see `search`. -/
-def arith (goal : MVarId) (behind := false) (sizes := false) : TacticM Unit :=
+/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind`, `sizes` and `own` choose
+the order of its attempts, see `search`. -/
+def arith (goal : MVarId) (behind := false) (sizes := false) (own := false) : TacticM Unit :=
   Core.Tactic.Seal.part goal fun g => do
   let g ← pieced g
-  unless hence.core.steps.get (← getOptions) do return ← search g none behind sizes
+  unless hence.core.steps.get (← getOptions) do return ← search g none behind sizes own
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
   let shown ← aside do addMessageContextFull m!"{← ppGoal g}"
@@ -1321,7 +1345,7 @@ def arith (goal : MVarId) (behind := false) (sizes := false) : TacticM Unit :=
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
-    search g none behind sizes
+    search g none behind sizes own
     slow "found"
   tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
   g.withContext do
@@ -3419,6 +3443,73 @@ private partial def projections (p proof : Expr) : List (Expr × Expr) :=
     projections a (mkApp3 (mkConst ``And.left) a b proof) ++ projections b (mkApp3 (mkConst ``And.right) a b proof)
   | _ => [(p,proof)]
 
+/-- Literals that bound something in these facts: first the greatest one that is no power of two, then the next power
+of two, which mostly is the size of a type. -/
+private def limits (facts : Array Expr) : List Nat :=
+  let all := facts.foldl (init := (#[] : Array Nat)) fun out t => Id.run do
+    let mut out := out
+    for r in [``LT.lt,``LE.le] do
+      for e in (Core.Tactic.heads (fun e => (Core.Tactic.rel? e r).isSome) t).toArray do
+        let some (a,b) := Core.Tactic.rel? e r | continue
+        for n in [a,b].filterMap Core.Tactic.lit? do
+          if 1 < n && n < 2^255 && !out.contains n then out := out.push n
+    return out
+  let power (n : Nat) := 2^n.log2 == n
+  let first := (all.filter (!power ·)).foldl max 0
+  let next := (all.filter fun n => power n && first < n).foldl (fun m n => if m = 0 then n else min m n) 0
+  [first,next].filter (0 < ·)
+
+/-- Bounds for the choices behind the sizes `goal`, as facts. The sizes are products of them, see `choice`. Those with
+the same numbers behind them come together, because most of the work is to read the facts. -/
+private def choicesFirst (g : MVarId) (goal : Expr) : TacticM MVarId := g.withContext do
+  let facts ← factsOf
+  let mut equations : Array (Expr × Expr × Array Expr) := #[]
+  for (_,t) in facts do
+    let some (_,a,b) := t.eq? | continue
+    if a.isFVar then equations := equations.push (a,b,← numbers b)
+    else if b.isFVar then equations := equations.push (b,a,← numbers a)
+  let behind (xs : Array Expr) : Array Expr := Id.run do
+    let mut near := xs
+    for _ in equations do
+      let before := near.size
+      for (x,_,ys) in equations.reverse do
+        if near.contains x then near := ys.foldl (fun near y => if near.contains y then near else near.push y) near
+      if near.size = before then break
+    return near
+  let used := behind (← numbers goal)
+  let mut groups : Array (Array Expr × Array Expr) := #[]
+  for (x,e,xs) in equations do
+    unless used.contains x && (← choice e) && !facts.any (fun (_,t) => bounds t x) do continue
+    let own := behind xs
+    match groups.findIdx? fun (_,ys) => ys.size = own.size && ys.all own.contains with
+    | some i => groups := groups.modify i fun (vs,ys) => if vs.contains x then (vs,ys) else (vs.push x,ys)
+    | none => groups := groups.push (#[x],own)
+  let effort := (← readThe Core.Context).maxHeartbeats
+  let mut g := g
+  for (vs,own) in groups do
+    let mut near := #[]
+    for (_,t) in facts do if (← numbers t).any own.contains then near := near.push t
+    let limits := limits near
+    let low (v : Expr) := mkNatLE (mkNatLit 1) v
+    let up (n : Nat) (v : Expr) := mkNatLE v (mkNatLit n)
+    let attempts := limits.take 1 |>.flatMap (fun n => [vs.toList.flatMap fun v => [low v,up n v],vs.toList.map (up n)])
+    for ps in attempts ++ (limits.drop 1).map fun n => vs.toList.map (up n) do
+      let all := conjunction ps
+      let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar all
+      let saved ← saveState
+      let ok ← tryCatchRuntimeEx (do
+          withTheReader Core.Context ({· with maxHeartbeats := effort/8}) <| separately <| arith m.mvarId! (own := true)
+          return true) fun e => do
+        if e.isInterrupt then throw e
+        return false
+      unless ok do saved.restore; continue
+      let (h,g') ← (← g.assert `choices all (← instantiateMVars m)).intro1P
+      g := g'
+      for (p,proof) in projections all (mkFVar h) do g := (← (← g.assert `choice p proof).intro1P).2
+      if ps.length > 1 then g ← g.tryClear h
+      break
+  return g
+
 /-- When the loop of a solver starts, the bounds in its law come first, and what follows may use them. In a
 round the context has them already. -/
 private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
@@ -3434,6 +3525,7 @@ private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
           continue
       groups := [p] :: groups
     let all := conjunction (groups.map conjunction)
+    g ← stage "choicesFirst" <| choicesFirst g all
     let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar all
     arith m.mvarId! (sizes := true)
     let (h,g') ← (← g.assert `bounds all (← instantiateMVars m)).intro1P
