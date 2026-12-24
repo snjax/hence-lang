@@ -61,11 +61,20 @@ def quoteAtoms (as : Array Expr) : Expr := listOf (mkConst ``Nat) as.toList
 kernel evaluates them when it compares the sums, and a term like `(x + (2^256-1)) % 2^256 / 4`
 is then unrolled one by one. -/
 def overAtoms (as : Array Expr) (type : Expr) (pf : Expr → Expr) : MetaM Expr := do
-  let decls := as.map fun _ => (`x,fun _ => pure (mkConst ``Nat))
+  -- The list belongs to many statements, and this one is about a few of its atoms.
+  let found ← IO.mkRef (Array.replicate as.size false)
+  type.forEach' fun e => do
+    let some i := as.findIdx? (· == e) | return true
+    found.modify (·.set! i true)
+    return false
+  let found ← found.get
+  let own := (Array.range as.size).filter (found[·]!)
+  let decls := own.map fun _ => (`x,fun _ => pure (mkConst ``Nat))
   let general ← withLocalDeclsD decls fun xs => do
-    let type := type.replace fun e => (as.findIdx? (· == e)).map (xs[·]!)
-    mkLambdaFVars xs (← mkExpectedTypeHint (pf (quoteAtoms xs)) type)
-  return mkAppN general as
+    let names := (own.zip xs).foldl (init := Array.replicate as.size (L 0)) fun names (i,x) => names.set! i x
+    let type := type.replace fun e => (as.findIdx? (· == e)).map (names[·]!)
+    mkLambdaFVars xs (← mkExpectedTypeHint (pf (quoteAtoms names)) type)
+  return mkAppN general (own.map (as[·]!))
 
 /-- The sum of monomials equal to `e`, with a proof. The atoms are shared between calls. -/
 def expand? (e : Expr) : R (Option (P × Expr × Expr)) := do
@@ -225,6 +234,48 @@ def canonical (e : Expr) (apart := false) : M Simp.Result := fun ref => do
     | some (_,e',pf) => return .done {expr := e', proof? := pf}
     | none => return .done {expr := e}
   return (← Simp.main e ctx {} {post}).1
+
+mutual
+/-- What `canonical` makes of a term, without the proof that both are equal. -/
+partial def canonicalForm (e : Expr) (apart := false) : Mono.R Expr := do
+  if e.hasLooseBVars then return e
+  let sum := (bin? e ``HAdd.hAdd).isSome
+  let product := (bin? e ``HMul.hMul).isSome
+  unless sum || product || (bin? e ``HPow.hPow).isSome do return ← inside e apart
+  let poly (e : Expr) : Mono.R Expr := do
+    let p := (← Mono.reify e).norm
+    let as ← get
+    return if p.length > 200 then e else Mono.build as p
+  if apart then
+    let e ← inside e apart
+    if product then
+      let fs := factors e
+      if let some i := fs.findIdx? fun t => (bin? t ``HSub.hSub).isSome then
+        if let some (a,b) := bin? fs[i]! ``HSub.hSub then
+          let rest := fs.eraseIdxIfInBounds i
+          if let some first := rest[0]? then
+            let k := rest[1:].foldl mkNatMul first
+            return mkNatSub (← poly (mkNatMul k a)) (← poly (mkNatMul k b))
+    return ← poly e
+  let p := (← reified e).norm
+  if p.length > 200 then return ← inside e apart
+  return Mono.build (← get) p
+where
+  /-- `Mono.reify` with every atom in canonical form. -/
+  reified (e : Expr) : Mono.R Mono.E := do
+    if let some n := lit? e then return .num n
+    if let some (a,b) := bin? e ``HAdd.hAdd then return .add (← reified a) (← reified b)
+    if let some (a,b) := bin? e ``HMul.hMul then return .mul (← reified a) (← reified b)
+    if let some (a,n) := bin? e ``HPow.hPow then
+      if let some n := lit? n then if n ≤ 16 then return .pow (← reified a) n
+    return .atom (← Mono.index (← inside e apart))
+  /-- The canonical form of all parts, but not of the term itself. -/
+  inside (e : Expr) (apart : Bool) : Mono.R Expr := match e with
+    | .app f a => return e.updateApp! (← inside f apart) (← canonicalForm a apart)
+    | .mdata _ a => return e.updateMData! (← canonicalForm a apart)
+    | .forallE _ d b _ => return e.updateForallE! (← canonicalForm d apart) (← canonicalForm b apart)
+    | _ => return e
+end
 
 /-- The goal with a difference written as in the facts: `k*(a-b)` there may be `k*a - k*b` here. What
 is known about a term is found by its form. -/

@@ -5,6 +5,7 @@ import Hence.Core.Exec.Commit
 import Hence.Core.Exec.Meet
 import Hence.Core.Exec.Elsewhere
 import Hence.Core.Tactic
+import Hence.Core.Tactic.Parts
 
 /-! The condition prover `core_path`.
 
@@ -827,12 +828,15 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
-private partial def search (g : MVarId) : TacticM Unit := do
+private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) := none) (behind := false) :
+    TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t then
-    for g in ← g.applyConst ``And.intro do search g
+    -- the facts that prove one part come first for the next one
+    let last ← match last? with | some r => pure r | none => IO.mkRef none
+    for g in ← g.applyConst ``And.intro do search g last
     return
   g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
@@ -848,17 +852,22 @@ private partial def search (g : MVarId) : TacticM Unit := do
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
-  let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
+  let rounds : List (Nat × Bool × List Nat) := if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
+    else if optimum then [(4,false,[0]),(4,true,[0,1,200])]
     -- A round needs almost everything that is known, so all facts come early and with a large part. A start
     -- often needs only the light ones. A round has its law and its rank in one goal and more effort (`owing`).
     else if Core.Tactic.aboutLoop t then
       let round := t.isAppOfArity ``And 2
       [(24,true,[2]),(if round then 30 else 10,true,[200]),(2,true,[1]),(4,true,[2]),
         (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
-    else [(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
+    else [(96,false,[2,0,40]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
+  let last ← match last? with | some r => r.get | none => pure none
   for (part,again,selections) in rounds do
     let mut before := 0
+    let selections : List Nat := match last with
+      | some s => if selections.contains s then s :: selections.erase s else selections
+      | none => selections
     for selection in selections do
       if ended.contains selection then continue
       let saved ← saveState
@@ -895,7 +904,9 @@ private partial def search (g : MVarId) : TacticM Unit := do
         let stopped ← out.get
         let how := if done then "found" else if stopped then "stopped" else "ended"
         say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
-      if done then return
+      if done then
+        if let some r := last? then r.set (some selection)
+        return
       saved.restore
       if let some r := ← wrong.get then throwError r
       -- a complete search finds nothing new the second time
@@ -976,9 +987,9 @@ private def pieced (g : MVarId) : MetaM MVarId := do
   return g
 
 /-- Closes a goal over numbers with a theorem of its own, or fails with a report. -/
-def arith (goal : MVarId) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
+def arith (goal : MVarId) (behind := false) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
   let g ← pieced g
-  unless hence.core.steps.get (← getOptions) do return ← search g
+  unless hence.core.steps.get (← getOptions) do return ← search g (behind := behind)
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
   let shown ← ppGoal g
@@ -986,7 +997,7 @@ def arith (goal : MVarId) : TacticM Unit := Core.Tactic.Seal.part goal fun g => 
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
-    search g
+    search g (behind := behind)
     slow "found"
   tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
   g.withContext do
@@ -2908,11 +2919,35 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
         dropped := true
     return if dropped || !words.isEmpty then some new else none
 
+/-- When the loop of a solver starts, the bounds in its law come first, and what follows may use them. In a
+round the context has them already. -/
+private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
+  let mut g := g
+  let bounds := (Core.Tactic.members law).dropLast
+  if rank.isAppOf ``LE.le && !bounds.isEmpty then
+    -- one search for all of them, because reading the facts of the path costs more than a bound
+    let all := bounds.dropLast.foldr mkAnd bounds.getLast!
+    let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar all
+    arith m.mvarId!
+    let (h,g') ← (← g.assert `bounds all (← instantiateMVars m)).intro1P
+    g := g'
+    let mut rest := mkFVar h
+    for p in bounds.dropLast do
+      let (left,right) ← g.withContext do return (← mkAppM ``And.left #[rest],← mkAppM ``And.right #[rest])
+      g := (← (← g.assert `bound p left).intro1P).2
+      rest := right
+    if bounds.length > 1 then
+      g := (← (← g.assert `bound bounds.getLast! rest).intro1P).2
+      g ← g.tryClear h
+  Core.Tactic.withoutKnown g
+
 /-- The law of a head and the size of its rank, from facts about numbers. -/
 private def owing (g : MVarId) : TacticM Unit := do
   -- a bound without unknowns is decided
   let goal ← instantiateMVars (← g.getType)
   let_expr And law rank := goal | arith g
+  let g ← if Core.Tactic.ofSolver law then boundsFirst g law rank else pure g
+  let_expr And law rank := ← instantiateMVars (← g.getType) | arith g
   if !rank.hasFVar then
     for g in ← g.applyConst ``And.intro do arith g
   else
@@ -2922,9 +2957,10 @@ private def owing (g : MVarId) : TacticM Unit := do
     -- `opaque_` assigns the goal, so the second attempt needs the state before it
     let saved ← saveState
     if let some short ← opaque_ g then
-      let part := (← readThe Core.Context).maxHeartbeats / 8
+      -- What the round needs is behind the goal now, so the facts there get all of this part.
+      let part := (← readThe Core.Context).maxHeartbeats / 4
       let run := withTheReader Core.Context ({· with maxHeartbeats := part}) <| withCurrHeartbeats do
-        arith short; return true
+        arith short (behind := true); return true
       if ← tryCatchRuntimeEx run fun e => do
           if e.isInterrupt then throw e
           say m!"    with opaque coefficients: {e.toMessageData}"
