@@ -64,7 +64,7 @@ class Expected(World):
     # --- Transactions. A Revert or Stuck says why the specification does not allow one ---
 
     def begin(self, sender):
-        self.frames, self.logs = [], []
+        self.frames, self.logs, self.step = [], [], None
         self.ether[sender] = RICH
 
     def create(self, spec, sender, args, value):
@@ -117,7 +117,7 @@ class Expected(World):
             reply = stock_test.answered(method, out)
         data = b"" if name == "receive" else interp.encode(selector(method["signature"]))[28:] + stock_test.encoded(method["inputs"], args)
         # The caller declares whether it only reads. People and partners always make a plain call.
-        quiet = name != "receive" and isinstance(self.at.get(sender), Contract) and step["method"]["view"]
+        quiet = name != "receive" and step is not None and isinstance(self.at.get(sender), Contract) and step["method"]["view"]
         self.frames[n] = ("view" if quiet else "call", sender, address, value, data, reply)
         return out
 
