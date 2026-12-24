@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """The `hence` command, called from a folder of the user."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -161,6 +163,23 @@ class Command(unittest.TestCase):
         self.assertEqual(core.unfinished(""), "stopped without an answer")
         self.assertEqual(core.unfinished("\n".join(["cases of method_2", begun[0], begun[1], begun[1], "  proved after 5 ms", begun[2], begun[2], "  open after 7 ms"])),
                          "stopped without an answer\n  no proof was found for take()\n  the search was still busy with pay(uint256) (1 path)")
+
+    def test_a_long_run_says_what_it_does(self):
+        path, other = "2.0/9 pay(uint256), success at pc 5", "2.1/9 pay(uint256), revert at pc 7"
+        loop, reason = "start of the loop at pc 9, for 2 paths", "pay(uint256), whether the debit in line 7 can fail"
+        progress = self.folder / "progress"
+
+        def said(*lines):
+            progress.write_text("".join(f"{x}\n" for x in lines))
+            with contextlib.redirect_stderr(io.StringIO()) as out, core.alive("Count", progress, every=.2, look=.05):
+                time.sleep(.35)
+            return out.getvalue()
+        begun = ["cases of method_2", path, other, loop, loop, other, "  proved after 5 ms, 1 beats", loop, "  open after 7 ms, 1 beats"]
+        self.assertEqual(core.pending("\n".join(begun)), ({path: 1, loop: 1}, 2))
+        self.assertEqual(said(*begun), "Count: 0 min: 2 parts checked, busy for 0 s with pay(uint256), success at pc 5, and with 1 more\n")
+        self.assertEqual(said(reason), "Count: 0 min: 0 parts checked, busy for 0 s with pay(uint256), whether the debit in line 7 can fail\n")
+        self.assertEqual(said(reason, reason, "  not decided, after 9 ms"), "Count: 0 min: 1 parts checked, Lean checks the finished proofs once more\n")
+        self.assertEqual(said(), "Count: 0 min: 0 parts checked, Lean reads the certificate\n")
 
     def test_a_contract_of_the_user(self):
         text = self.hence("explain", NAME)

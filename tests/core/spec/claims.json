@@ -517,6 +517,12 @@
   "13 proved",
   "15 refuted"
  ],
+ "tests/core/small/Kiosk.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/KioskV2.hence": [
+  "0 proved"
+ ],
  "tests/core/small/LeastField.hence": [
   "7 proved",
   "8 refuted"
