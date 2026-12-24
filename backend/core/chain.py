@@ -58,6 +58,17 @@ class Node:
             time.sleep(0.001)
         raise TimeoutError(f"no receipt for {tx}")
 
+    def revert(self, snapshot):
+        """Go back to a snapshot. Anvil shows a receipt before it clears the transaction from its pool. If the chain
+        went back in between, the clearing would remove the next transaction with the same sender and nonce."""
+        stop = time.monotonic() + 60
+        while int(self.rpc("txpool_status")["pending"], 16):
+            if time.monotonic() > stop:
+                raise TimeoutError("a transaction is still waiting to be mined")
+            time.sleep(0.001)
+        if self.rpc("evm_revert", snapshot) is not True:
+            raise RuntimeError(f"no snapshot {snapshot}")
+
 
 def attached():
     """The node stops with the test, also if the test is killed."""
