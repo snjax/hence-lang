@@ -1135,6 +1135,36 @@ example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below
 example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 1 0 1 := by core_arith
 end
 
+/-! ### Sample values for the facts of a goal -/
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- The search finds values for the facts, and each of them satisfies every fact. -/
+elab "has_values" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← isProp d.type) then return out.push d.type else return out
+  let (p,models) ← Refute.samples (← Refute.setup facts (mkConst ``False))
+  if models.isEmpty then throwError "no values"
+  for h in facts do
+    let (c,_) ← (Refute.prop h [] 60).run {atoms := p.atoms}
+    unless models.all (c.run ·) do throwError "values that do not satisfy {h}"
+  (← getMainGoal).assign (mkConst ``True.intro)
+
+-- A round of a solver. The last result is above the solution, otherwise no round would follow.
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : True := by has_values
+example (m x y : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : m < modulus) (_ : y = (x+m/x)/2)
+    (_ : y < modulus) (_ : ¬(x-y ≤ 1)) : True := by has_values
+-- A solver that has finished.
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : x ≤ (x+m/x)/2) : True := by has_values
+/-- error: no values -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 100 ≤ m) (_ : x < 10) : True := by has_values
+-- Numbers from a table, with conditions only about the words that are computed from them.
+example (r : List Nat → Nat) (a b c d e f g h : Nat) (_ : a = r [0]*10^12) (_ : b = r [1]*10^12) (_ : c = r [2]*10^12)
+    (_ : d = r [3]*10^12) (_ : e = r [4]*10^12) (_ : f = r [5]*10^12) (_ : g = r [6]*10^12) (_ : h = r [7]*10^12)
+    (_ : 10^18 ≤ a) (_ : 10^18 ≤ b) (_ : 10^18 ≤ c) (_ : 10^18 ≤ d) (_ : 10^18 ≤ e) (_ : 10^18 ≤ f) (_ : 10^18 ≤ g)
+    (_ : 10^18 ≤ h) (_ : a < 10^19) (_ : b < 10^19) (_ : c < 10^19) (_ : d < 10^19) (_ : e < 10^19) (_ : f < 10^19) :
+    True := by has_values
+
 end Hence.Core.Tactic.Tests
 
 /-! ### Terms in normal form are remembered until a fact can change them -/
