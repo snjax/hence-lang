@@ -46,6 +46,7 @@ The last line of stdout is a JSON object. A verified package reports
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
+   "computed": [{"contract": NAME, "table": FIELD, "line": N}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
@@ -96,6 +97,9 @@ before it. OTHERS is what every contract does that is called, {"answer": N, "at"
 their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
 too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
 call, the example is null. This is no error: the method may be hard to call, or it always fails.
+
+"computed" lists the fields that no storage slot holds. The invariant in that line gives such a
+field its value from others, and the theorem uses this wherever the contract rests or lets others in.
 
 "callees" lists every contract passed with --callee. The theorem relies on such a
 contract only at an address that was created from its package, with this creation

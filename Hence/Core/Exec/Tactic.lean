@@ -1750,13 +1750,46 @@ private def identified (g : MVarId) (h : FVarId) : MetaM (Option (FVarSubst × M
     if let some out ← gone g' (keep.get h).fvarId! keep then return some out
   return none
 
+/-- The value of an expression in the state `u` after the writes `ps`. No table in it has keys. Without `u` all
+tables were empty. -/
+private def valued (u : Option Expr) (ps : List Expr) : Spec.Expr → MetaM Expr
+  | .lit n => return mkNatLit n
+  | .read T [] => match ps.find? fun p => p.getArg! 2 == toExpr T with
+    | some p => return (p.getArg! 3).getArg! 3
+    | none => match u with
+      | some u => return mkApp2 u (toExpr T) (← natList [])
+      | none => return mkNatLit 0
+  | .op o x y => do
+    let (a,b) := (← valued u ps x,← valued u ps y)
+    match o with
+    | .add => mkAdd a b
+    | .sub => mkSub a b
+    | .mul => mkMul a b
+    | .div => mkAppM ``HDiv.hDiv #[a,b]
+    | .mod => mkAppM ``HMod.hMod #[a,b]
+    | _ => throwError "a computed table has no value"
+  | _ => throwError "a computed table has no value"
+
+/-- The type of an entry of a table with its value. -/
+private def entry_ : MetaM Expr := do
+  mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]
+
+/-- The entries that the writes `ps` to the state `u` change in tables without cells. A table keeps its value if the
+writes do not touch what it depends on. In the empty state before a creation the invariants need not hold, so there
+the value is new in any case. -/
+private def besides (k : Known) (u : Expr) (ps : List Expr) : MetaM (List Expr) := do
+  let u := if k.first || u.hasLooseBVars then none else some u
+  k.computed.filterMapM fun (t,e) => do
+    unless k.first || ps.any fun p => match p.getArg! 2 with | .lit (.strVal T) => e.reads T | _ => false do return none
+    return some (← mkAppM ``Prod.mk #[toExpr t,← mkAppM ``Prod.mk #[← natList [],← valued u ps e]])
+
 /-- The writes that a claim about the final tables speaks about, as entries of tables. -/
-private def tablesOf_ (claim : Expr) : MetaM Expr := do
+private def tablesOf_ (k : Known) (claim : Expr) : MetaM Expr := do
   if claim.isLambda then return claim.bindingBody!.appArg!.appArg!
   unless claim.isAppOfArity ``Exec.Fills 3 do throwError "a claim about the final tables{indentExpr claim}"
   let some ps ← listLit? claim.appArg! | throwError "the writes are not a finite list{indentExpr claim}"
-  let ty ← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]
-  mkListLit ty (← ps.mapM fun p => mkAppM ``Prod.mk #[(p.getArg! 2).getArg! 2,p.getArg! 3])
+  let ps ← ps.mapM fun p => mkAppM ``Prod.mk #[(p.getArg! 2).getArg! 2,p.getArg! 3]
+  mkListLit (← entry_) ((← besides k (claim.getArg! 1) ps) ++ ps)
 
 /-- The final tables are those that the code wrote. A string is one value of the specification and several
 words of the code, so it is taken from the updates and compared word by word. -/
@@ -1899,7 +1932,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
   else if f.isAppOf ``Spec.settle || f.isAppOf ``Spec.opened then
     let us := (← g.withContext <| instantiateMVars f.appArg!).appArg!
     let ps ← g.withContext do
-      if ended then return ← tablesOf_ (← instantiateMVars (← g.getType)).appFn!.appArg!
+      if ended then return ← tablesOf_ k (← instantiateMVars (← g.getType)).appFn!.appArg!
       mkListLit (← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod
         #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]) []
     let xs ← g.withContext <| placesOf us ps
@@ -2345,44 +2378,18 @@ private def normal (k : Known) (reads : Array Expr) (g : MVarId) : MetaM Unit :=
   unless ← isDefEq b v do throwError "the result has no normal form"
   g.assign proof
 
-/-- The value of an expression in the state `u` after the writes `ps`. No table in it has keys. Without `u` all
-tables were empty. -/
-private def valued (u : Option Expr) (ps : List Expr) : Spec.Expr → MetaM Expr
-  | .lit n => return mkNatLit n
-  | .read T [] => match ps.find? fun p => p.getArg! 2 == toExpr T with
-    | some p => return (p.getArg! 3).getArg! 3
-    | none => match u with
-      | some u => return mkApp2 u (toExpr T) (← natList [])
-      | none => return mkNatLit 0
-  | .op o x y => do
-    let (a,b) := (← valued u ps x,← valued u ps y)
-    match o with
-    | .add => mkAdd a b
-    | .sub => mkSub a b
-    | .mul => mkMul a b
-    | .div => mkAppM ``HDiv.hDiv #[a,b]
-    | .mod => mkAppM ``HMod.hMod #[a,b]
-    | _ => throwError "a computed table has no value"
-  | _ => throwError "a computed table has no value"
-
 /-- Gives the tables without cells the values that follow from the writes. `apart` says that they have none, `agree`
-speaks about the final state. A table keeps its value if the writes do not touch what it depends on. In the empty
-state before a creation the invariants need not hold, so there the value is new in any case. -/
+speaks about the final state. -/
 private def filled (k : Known) (apart agree : MVarId) : MetaM MVarId := agree.withContext do
   let goal ← instantiateMVars (← agree.getType)
   let some after := goal.find? fun e => e.isAppOfArity ``Spec.State.puts 2 && (e.getArg! 1).isAppOfArity ``HAppend.hAppend 6
     | throwError "the final tables{indentExpr goal}"
-  let (u,list) := (after.getArg! 0,after.getArg! 1)
+  let list := after.getArg! 1
   let some ps ← listLit? (list.getArg! 5) | throwError "the writes are not a finite list"
-  let u := if k.first || u.hasLooseBVars then none else some u
-  let mut entries := []
-  for (t,e) in k.computed do
-    if k.first || ps.any fun p => match p.getArg! 2 with | .lit (.strVal T) => e.reads T | _ => false then
-      entries := entries ++ [← mkAppM ``Prod.mk #[toExpr t,← mkAppM ``Prod.mk #[← natList [],← valued u ps e]]]
-  let ty ← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]
-  unless ← isDefEq (list.getArg! 4) (← mkListLit ty entries) do throwError "the values of the computed tables"
+  let new ← besides k (after.getArg! 0) ps
+  unless ← isDefEq (list.getArg! 4) (← mkListLit (← entry_) new) do throwError "the values of the computed tables"
   apart.refl
-  let all ← mkListLit ty (entries ++ ps)
+  let all ← mkListLit (← entry_) (new ++ ps)
   agree.replaceTargetDefEq (goal.replace fun e => if e == list then some all else none)
 
 /-- The last goals of a path that succeeds: about the flow and about the size of the input. With `part` the tables

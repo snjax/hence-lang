@@ -558,7 +558,7 @@ def compile(program, options=None, places=None, library=None):
     options = options or Options()
     if program.others and places is None:
         from .choose import reduce
-        return reduce(program, lambda p: compiled(p, options, None, library), options)
+        program = reduce(program, options, library)
     return compiled(program, options, places, library)
 
 

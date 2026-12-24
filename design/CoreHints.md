@@ -113,7 +113,7 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 
 ### Layout
 
-`layout` is the `Storage.Layout` and `places` maps every table to a `Place`:
+`layout` is the `Storage.Layout` and `places` maps every table to a `Place`. Only a field may be missing that an invariant determines from others with places, as `free + reserved + fees == 10000` does for each of the three. Lean decides this again (`Package.housed`) and the report lists such fields under `computed`:
 
 ```json
 {"entries": [{"direct": ["0x0"], "bits": 160},

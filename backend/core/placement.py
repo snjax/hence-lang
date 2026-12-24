@@ -45,7 +45,8 @@ def signature(f):
 def compile(program, address, options=None, library=None):
     """The outputs of both contracts and the source of the second one. The hints of the first name the second."""
     if program.others:      # which fields have a slot is settled before
-        program = replace(codegen.compile(program, options, library=library).program, others=())
+        from .choose import reduce
+        program = reduce(program, options or codegen.Options(), library)
     parts = split(program, address)
     if parts is None:
         raise ir.IRError(f"{program.name} has no shared mathematics that a library could hold")

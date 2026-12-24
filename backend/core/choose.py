@@ -10,7 +10,7 @@ The target is the sum of all claims and the cost of the code, spread over the
 expected calls. The result for fewer calls is always a candidate, and no other
 one may have a worse claim for any method. So more calls never raise a claim.
 
-The same target decides which fields get no slot, see computed.py.
+The same target decides before that which fields get no slot, see computed.py.
 """
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
@@ -36,18 +36,19 @@ def target(out, claims, options, runs):
     return sum(options.weights.get(m, 1)*c for m, c in claims.items() if c is not None) + BYTE*len(out.runtime)/runs
 
 
-def reduce(program, build, options):
-    """The contract with as many computed fields as pay for themselves, one after another.
+def reduce(program, options, library):
+    """The program with as many computed fields as pay for themselves, one after another.
 
     No method may read one more cold slot than with the field in a slot. A form that the compiler refuses is no
-    candidate.
+    candidate. The fields do not depend on the expected calls, which only choose between forms of the same program.
     """
-    best = build(program)
+    options = replace(options, runs=codegen.Options.runs, search=False)
+    best = codegen.compiled(program, options, None, library)
     while best.program.others:
         before, found = claims(best), []
         for other in best.program.others if None not in before.values() else ():
             try:
-                out = build(other()[0])
+                out = codegen.compiled(other()[0], options, None, library)
             except IRError:
                 continue
             after = claims(out)
@@ -57,7 +58,7 @@ def reduce(program, build, options):
         if target(out, claims(out), options, options.runs) >= target(best, before, options, options.runs):
             break
         best = out
-    return best
+    return replace(best.program, others=())
 
 
 def size(routine):

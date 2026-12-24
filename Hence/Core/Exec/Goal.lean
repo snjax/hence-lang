@@ -19,10 +19,13 @@ def Package.placed (P : Package) (t : Spec.Table) : Bool :=
   t.value.pieces.all fun part => P.places.any fun (name,p) =>
     name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
 
-/-- An invariant determines the table from others that have cells. No table concerned has keys. -/
+/-- The invariant determines a table without keys from others that have cells and no keys. -/
+def Package.fixes (P : Package) (t : Spec.Table) (i : Spec.Invariant) : Bool :=
+  i.rule.fixes t.name fun T => T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && P.placed u
+
+/-- A table without keys that some invariant determines from others. -/
 def Package.computed (P : Package) (t : Spec.Table) : Bool :=
-  t.keys.isEmpty && P.spec.invariants.any fun i => i.rule.fixes t.name fun T =>
-    T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && P.placed u
+  t.keys.isEmpty && P.spec.invariants.any (P.fixes t)
 
 /-- Every table has cells or follows from others by an invariant. A table with neither would be missing in what
 `Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a cell. -/
@@ -30,9 +33,13 @@ def Package.housed (P : Package) : Bool :=
   decide (P.places.map fun p => (p.1,p.2.part)).Nodup && decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup &&
     P.spec.tables.all fun t => P.placed t || P.computed t
 
-/-- The tables without cells, with the value that an invariant gives them. -/
+/-- The tables without cells, with the invariant that determines each. -/
+def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=
+  (P.spec.tables.filter fun t => !P.placed t).filterMap fun t => (P.spec.invariants.find? (P.fixes t)).map (t.name,·)
+
+/-- The tables without cells, with the value that the invariant gives them. -/
 def Package.recipes (P : Package) : List (String × Spec.Expr) :=
-  (P.spec.tables.filter fun t => !P.placed t).filterMap fun t => (P.spec.invariants.findSome? (·.rule.solve t.name)).map (t.name,·)
+  P.unplaced.filterMap fun (t,i) => (i.rule.solve t).map (t,·)
 
 /-- Decidable sanity of the untrusted layout data. -/
 def Package.sane (P : Package) : Bool :=
