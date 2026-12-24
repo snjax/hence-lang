@@ -479,18 +479,12 @@
     {
       "id": "libraries",
       "title": "Inline and separately deployed libraries",
-      "ready": false,
+      "ready": true,
       "shows": [
         "One source builds with its shared mathematics inline and in a separate contract, and both packages satisfy the same theorem",
         "The certificate of the second package binds the address and the runtime bytes of the library",
         "Control: a missing library, a library that always reverts and one with a wrong result are rejected"
       ],
-      "missing": {
-        "core-callee": [
-          "Certify a package with its library. Six conditions of Pot are open: the engine does not know what the library answers",
-          "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/Pot.hence",
@@ -498,7 +492,7 @@
           "methods": {
             "constructor": [],
             "add(uint256,uint256)": ["require", "static-write"],
-            "remove(uint256)": ["require", "undefined", "debit", "static-write"],
+            "remove(uint256)": ["require", "undefined", "debit", "result-width", "static-write"],
             "sizeOf()": [],
             "amounts()": [],
             "totalUnits()": [],
@@ -507,7 +501,7 @@
           "impossible": [
             {"kind": "no-solution", "methods": ["add", "remove", "sizeOf"], "because": "A number has a largest square root, and a sum that fits the invariants determines the total"},
             {"kind": "undefined", "methods": ["add"], "because": "The size does not fall when an amount grows"},
-            {"kind": "result-width", "methods": ["add", "remove", "sizeOf"], "because": "The invariants limit both amounts by 10^30, and with them the size and the total"}
+            {"kind": "result-width", "methods": ["add", "sizeOf"], "because": "The invariants limit both amounts by 10^30, and with them the size and the total. remove is not listed: a caller who has the units gets at most the amounts, but remove(2^255) with total = 1 and x = 10^30 computes 2^255 * 10^30. The debit would refuse that call anyway"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
