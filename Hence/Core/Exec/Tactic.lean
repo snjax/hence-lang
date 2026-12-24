@@ -3079,7 +3079,8 @@ private def owing (g : MVarId) (shared := false) : TacticM Unit := do
   let_expr And law rank := goal | once g
   let g ← if Core.Tactic.ofSolver law then stage "boundsFirst" <| do boundsFirst (← ends g) law rank else pure g
   let_expr And law rank := ← instantiateMVars (← g.getType) | once g
-  if !rank.hasFVar then
+  -- the start of a solver has the same condition with a rank that is a number
+  if !rank.hasFVar && !Core.Tactic.ofSolver law then
     for g in ← g.applyConst ``And.intro do once g
   else
     let (g,sizes) ← try settled g law rank catch _ => pure (g,[])
