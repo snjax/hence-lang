@@ -47,6 +47,10 @@ Add the Markdown path and short navigation title to `SECTIONS` in `website/build
 
 Open a guide with a level-one heading and the task the reader can complete. Show a runnable contract, a command, its expected result and a failure case. Second- and third-level headings form the table of contents. Relative links to guides become page links. A link to the repository root (`../`) in a guide resolves to the source archive. The renderer supports CommonMark, tables, strikethrough and standalone anchors.
 
+## Old addresses
+
+The guide of alpha.3 had twelve pages that no longer exist. [moved](moved) has a short page for each of these addresses: `moved/pool.md` stands at `/docs/pool/`. It says in a sentence or two what is true now and links to the guide. Navigation, search and the sitemap leave these pages out, and search engines are told not to list them. The build fails if such a page leads to no guide or takes the address of one.
+
 ## Examples and benchmarks
 
 The landing page uses static HTML and CSS. Edit `website/home.html` for the layout and Solidity snippet and `website/layout.html` for shared markup. JavaScript is confined to documentation. Press `/`, `Ctrl K` or `⌘ K` to load the local index on demand.

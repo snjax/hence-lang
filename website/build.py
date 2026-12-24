@@ -27,6 +27,8 @@ SECTIONS = {
     "The beta": {"docs/beta.md": "State of the beta", "docs/trust.md": "What you have to trust",
                  "docs/gas.md": "Gas", "docs/pair-brief.md": "Brief for independent authors"},
 }
+# Short pages at addresses that the guide of alpha.3 had: website/moved/NAME.md stands at docs/NAME/.
+MOVED = "website/moved/"
 ANCHOR = re.compile(r'<a (?:id|name)="([\w-]+)"></a>')
 LAYOUT = (HERE / "layout.html").read_text()
 DOCS_ONLY = re.compile(r"<!-- docs -->(.*?)<!-- /docs -->", re.S)
@@ -40,6 +42,8 @@ def fill(template, **values):
 
 def route(file):
     p = Path(file).with_suffix("")
+    if file.startswith(MOVED):
+        return f"docs/{p.name}/"
     if p.parts[0] == "docs":
         return ("docs/" if file == "docs/index.md" else
                 (str(p.parent) if p.name == "index" else str(p)) + "/")
@@ -280,15 +284,17 @@ def build(out, base, repo, revision, with_cli=False):
     urls, search = [], []
     shutil.copytree(HERE/"assets", out/"assets")
 
-    def write(path, title, description, body, kind):
+    def write(path, title, description, body, kind, listed=True):
         prefix = "../" * path.count("/") or "./"
         canonical = base + quote(path)
-        urls.append(canonical)
+        if listed:
+            urls.append(canonical)
         repo_link = f'<a class="repo" href="{repo}">GitHub ↗</a>' if repo else ""
         desc = description if len(description) <= 165 else description[:162].rsplit(" ",1)[0] + "…"
         html = fill(DOC_LAYOUT if path else HOME_LAYOUT, ROOT=prefix,
                     TITLE=escape(title), DESCRIPTION=escape(desc),
                     URL=escape(canonical), BASE=escape(base), BODY=body, KIND=kind, REPO=repo_link,
+                    ROBOTS="index,follow,max-image-preview:large" if listed else "noindex,follow",
                     THEME="#ffffff" if path else "#182fbd", VERSION=escape(version),
                     ACTIVE=' aria-current="page"' if path else "")
         folder = out / path
@@ -317,12 +323,22 @@ def build(out, base, repo, revision, with_cli=False):
         write(d.path, d.title+" · Hence", d.description, body, "manual")
         for anchor, label, parts in d.parts:
             search.append([quote(d.path)+"#"+quote(anchor), d.title, label, " ".join(" ".join(parts).split())])
+    moved = [Document(f) for f in sorted(files) if f.startswith(MOVED)]
+    for d in moved:
+        if (out/d.path).exists() or not any(target in docs for _, target, _ in d.links):
+            raise ValueError(f"{d.file} hides a page of the guide or leads to none")
+        prefix = "../" * d.path.count("/")
+        body = f'''<main class="docs container" id="main">
+        <nav id="sidebar" aria-label="Documentation">{sidebar(SECTIONS, d.file, prefix)}</nav>
+        <article>{render(d, docs, files, out, repo, revision, prefix)}</article></main>'''
+        # Neither search engines nor the search of the site shall offer these pages.
+        write(d.path, d.title+" · Hence", d.description, body, "manual", listed=False)
     (out/"search.json").write_text(json.dumps(search, ensure_ascii=False, separators=(",",":")))
     (out/"sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"<url><loc>{escape(u)}</loc></url>\n" for u in urls) + "</urlset>\n")
     (out/"robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: " + base + "sitemap.xml\n")
     (out/".nojekyll").touch()
-    print(f"{len(urls)} pages, {len(search)} indexed sections at {base}")
+    print(f"{len(urls)} pages, {len(moved)} short ones at old addresses, {len(search)} indexed sections at {base}")
 
 
 def main():

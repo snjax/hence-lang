@@ -78,8 +78,11 @@ def check():
     base = pages[""].canonical
     if urlsplit(base).scheme not in ("https", "http") or not base.endswith("/"):
         raise ValueError(f"Invalid base URL {base}")
+    moved = {f"docs/{f.stem}/" for f in (ROOT/"website/moved").glob("*.md")}
+    if moved != {route for route, page in pages.items() if page.meta.get("robots") == "noindex,follow"}:
+        raise ValueError("Only the pages at old addresses must be closed to search engines")
     urls = [loc.text for loc in ET.parse(SITE/"sitemap.xml").iterfind(".//{*}loc")]
-    if sorted(urls) != sorted(base + quote(route) for route in pages):
+    if sorted(urls) != sorted(base + quote(route) for route in pages.keys() - moved):
         raise ValueError("Sitemap differs from published HTML")
     if f"Sitemap: {base}sitemap.xml" not in (SITE/"robots.txt").read_text().splitlines():
         raise ValueError("Missing robots.txt sitemap reference")
@@ -116,7 +119,7 @@ def check():
         if page.canonical != base + quote(route) or meta.get("og:url") != page.canonical:
             raise ValueError(f"Inconsistent canonical at {route}")
         if (not page.title or page.title in titles or not meta.get("description")
-                or "index" not in meta.get("robots", "").split(",")
+                or route not in moved and "index" not in meta.get("robots", "").split(",")
                 or meta.get("og:title") != page.title or meta.get("og:description") != meta["description"]
                 or meta.get("og:image") != base + "assets/social.png"):
             raise ValueError(f"Invalid title or metadata at {route}")
@@ -125,7 +128,7 @@ def check():
             link(route, ref)
 
     index = json.loads((SITE/"search.json").read_text())
-    if {unquote(ref.split("#")[0]) for ref, *_ in index} != pages.keys() - {""}:
+    if {unquote(ref.split("#")[0]) for ref, *_ in index} != pages.keys() - moved - {""}:
         raise ValueError("Search coverage differs from published documentation")
     for ref, *_ in index:
         link("", ref)
@@ -136,7 +139,7 @@ def check():
             raise ValueError(f"The search box proposes “{words}”, which finds nothing")
     if not proposed:
         raise ValueError("The search box proposes nothing")
-    print(f"Validated metadata, links and fragments of {len(pages)} pages and {len(index)} search results")
+    print(f"Validated metadata, links and fragments of {len(pages)} pages, {len(moved)} of them at old addresses, and {len(index)} search results")
 
 
 if __name__ == "__main__":
