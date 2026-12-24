@@ -1341,4 +1341,51 @@ example (d k : Nat) : (modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modu
 example (a b x y k : Nat) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
     k*(modulus + x - y - flag (a%modulus < b%modulus))%modulus = k*((a-b)/modulus)%modulus := by core_arith
 
+/-! ### A false condition of a loop is reported and not searched for -/
+
+-- The size of the interval that a bisection leaves can be evaluated.
+/-- error: core_arith: the condition is false for a = 2, b = 0 -/
+#guard_msgs (error, substring := true) in
+example (a b : Nat) (_ : b < a) (_ : ¬a-b = 1) : Math.clog (a-(a+b)/2) < Math.clog (a-b)-1 := by core_arith
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- Some numbers satisfy the facts and not the goal, and every fact was evaluated exactly. -/
+elab "refuted_early" : tactic => withMainContext do
+  if (← refuted? (← getMainGoal)).isNone then throwError "not refuted"
+  admitGoal (← getMainGoal)
+
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : x*x ≤ m+x := by refuted_early
+-- true, so there is nothing to find
+/-- error: not refuted -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : m < (x+1)*(x+1) := by refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (a b : Nat) (_ : b < a) (_ : ¬a-b = 1) : Math.clog (a-(a+b)/2) < Math.clog (a-b) := by refuted_early
+-- The rank of Newton's method: the greatest solution, and the number of rounds.
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).root x*({p := [0,0,1], c := a} : Convex).root x < a := by
+  refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (a x : Nat) (_ : 0 < a) (_ : a < x) : ({p := [0,0,1], c := a} : Convex).root x*({p := [0,0,1], c := a} : Convex).root x ≤ a := by
+  refuted_early
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in
+example (x : Nat) : steps (shrink 2 2 (2^64) 1) x ≤ 5 := by refuted_early
+/-- error: not refuted -/
+#guard_msgs in
+example (x : Nat) : steps (shrink 2 2 (2^64) 1) x ≤ x := by refuted_early
+-- True, but 0 is not a solution here, so halving would find a wrong number for `x = 5`. It says nothing instead.
+/-- error: not refuted -/
+#guard_msgs in
+example (x : Nat) (_ : 5 ≤ x) (_ : x < 9) : ({p := [5], m := 1, c := 0} : Convex).root x = x := by refuted_early
+-- `IsMax` is tested on some numbers only. Such an example is a hint and does not end the search.
+/-- error: not refuted -/
+#guard_msgs in
+example (m x : Nat) (_ : Math.IsMax (fun z => z*z ≤ m) x) : x ≤ 2 := by refuted_early
+
 end Hence.Core.Tactic.Tests

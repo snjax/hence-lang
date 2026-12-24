@@ -888,6 +888,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
+  -- The effort for a loop is large, and none is enough if some numbers satisfy the facts and not the condition.
+  if Core.Tactic.aboutLoop t then
+    if let some r ← Core.Tactic.refuted? g then throwError r
   -- the facts behind the goal (2), those around it (0), the light ones, then all of them (1), and for the
   -- question about an optimum those that are left without the choices in it (3), and of these the ones about its own numbers (4); every
   -- selection with a small part of the effort before a larger one
