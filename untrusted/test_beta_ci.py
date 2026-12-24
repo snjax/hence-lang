@@ -340,7 +340,7 @@ class Evidence(unittest.TestCase):
     def test_the_engine_is_compiled_before_its_driver_starts(self):
         starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py",
                   "tests/core/spec/test_properties.py", "scripts/test_core_native.py", "scripts/test_core_trust.py", "scripts/test_core_text.py",
-                  "scripts/test_core_joins.py", "scripts/test_core_short.py", "scripts/test_core_strings.py",
+                  "scripts/test_core_joins.py", "scripts/test_core_keys.py", "scripts/test_core_short.py", "scripts/test_core_strings.py",
                   "scripts/test_core_callees.py", "scripts/test_core_placement.py", "scripts/test_core_balance.py", "scripts/test_core_division.py",
                   "untrusted/core_mutants.py", "scripts/test_core_mutants.py")
         found = 0

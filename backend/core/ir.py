@@ -18,7 +18,7 @@ READ = {"selfbalance": 0, "balance": 1, "extcodesize": 1,
         "argword": 1, "argsize": 0}
 EXITS = ("return", "revert", "returndata")
 # What the annotations of a loop may say, see design/CoreHints.md
-NOTES = "invariant", "measure", "bound", "solver", "below", "above", "top", "test"
+NOTES = "invariant", "limits", "measure", "bound", "solver", "below", "above", "top", "test"
 ENDS = EXITS + ("yield", "break", "continue")
 
 

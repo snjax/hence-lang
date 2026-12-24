@@ -64,6 +64,21 @@ class Mutants(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertGreaterEqual(last.get("HOLE", 0), 1)
 
+    def test_a_library(self):
+        real, shared = core.check, ROOT / "tests/core/small/SharedRoot.hence"
+
+        def credulous(main, others, limit, first, *rest, **more):
+            return None if first else real(main, others, limit, first, *rest, **more)
+
+        for part in "asks", "answers":
+            with self.subTest(part=part), patch.object(core, "check", credulous):
+                code, first, last = self.run_with(every("return", "revert"), "--library", part, source=shared)
+                self.assertEqual(code, 1)
+                self.assertGreaterEqual(last.get("HOLE", 0), 1)
+                self.assertTrue(all(first["successful"].values()), first)
+        code, _, last = self.run_with(every("return", "revert"), "--library", "answers", source=shared)
+        self.assertEqual((code, last.get("rejected")), (0, last["mutants"]))
+
     def test_one_method(self):
         method = "allocate(uint256,uint256)"
         code, _, last = self.run_with(every("or", "add"), "--only", method)
