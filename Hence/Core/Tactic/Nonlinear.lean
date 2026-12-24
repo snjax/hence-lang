@@ -358,16 +358,22 @@ def consequences (level : Nat) : M (Array Expr) := do
   return out
 
 /-- A contradiction between facts, after expansion of all products in them. If differences are
-left as unknowns and that is not enough, products by them are taken apart. -/
+left as unknowns and that is not enough, products by them are taken apart. Most questions have no answer,
+and to prove every expansion takes much longer than to ask, so the solver sees the expanded facts first. -/
 def refute (facts : Array Expr) : M (Option Expr) := do
-  let expand (apart : Bool) : M (Array Expr) := facts.mapM fun f => do
-    (← canonical (← instantiateMVars (← inferType f)) apart).mkCast f
-  let flat ← expand false
-  if let some p ← omega? (← prune flat).toList (mkConst ``False) then return some p
+  let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  let attempt (apart : Bool) : M (Array Expr × Option Expr) := do
+    let (flat,as) ← (types.mapM (canonicalForm · apart)).run (← get).atoms
+    modify ({· with atoms := as})
+    if ← satisfied ((pruned flat).map (flat[·]!)) then return (flat,none)
+    let proofs ← (facts.zip types).mapM fun (f,t) => do (← canonical t apart).mkCast f
+    return (flat,← omega? (← prune proofs).toList (mkConst ``False))
+  let (flat,r) ← attempt false
+  if r.isSome then return r
   let byDifference (e : Expr) : Bool := match bin? e ``HMul.hMul with
     | some (a,b) => (bin? a ``HSub.hSub).isSome || (bin? b ``HSub.hSub).isSome
     | none => false
-  unless (← flat.mapM fun f => inferType f).any fun t => (t.find? byDifference).isSome do return none
-  omega? (← prune (← expand true)).toList (mkConst ``False)
+  unless flat.any fun t => (t.find? byDifference).isSome do return none
+  return (← attempt true).2
 
 end Hence.Core.Tactic
