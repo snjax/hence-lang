@@ -175,6 +175,7 @@
         },
         {
           "source": "examples/core/ThreePool.hence",
+          "long": true,
           "callees": {"Token": "examples/fixed/Token.hence", "CurveLP": "examples/core/CurveLP.hence"},
           "clock": 64,
           "methods": {
@@ -250,17 +251,11 @@
     {
       "id": "uniswap-v1",
       "title": "Uniswap V1 exchange and factory",
-      "ready": false,
+      "ready": true,
       "shows": [
         "All methods of both contracts are specified in .hence",
         "The factory creates exchanges with the verified bytes, and trades between two exchanges are covered"
       ],
-      "missing": {
-        "core-create": [
-          "Verify both packages with interpreted tactics. scripts/core.py builds both, and the factory with this exchange is one theorem",
-          "Run the milestone in one piece, with all controls"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/uniswap/Exchange.hence",

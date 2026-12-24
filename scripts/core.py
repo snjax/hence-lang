@@ -62,7 +62,7 @@ FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
 # What `hence build --help` says instead of the text above.
-ABOUT = """Core, the default engine, compiles any contract of its language and proves one theorem about the bytecode.
+ABOUT = """Compile a contract from its specification, and prove one theorem about the bytecode.
 
   hence explain SOURCE            the methods and what can make them revert
   hence build SOURCE PACKAGE      compile SOURCE, verify the result and store it
@@ -182,6 +182,15 @@ def lean(*args):
         os.killpg(run.pid, signal.SIGKILL)
         raise
     return out, err, run.returncode
+
+
+def present(parser, *sources):
+    """A wrong path is a mistake in the command and says nothing about a contract."""
+    for path in sources:
+        if path.is_dir():
+            parser.error(f"{path} is a folder, and the source is one file")
+        if not path.exists():
+            parser.error(f"no such file: {path}")
 
 
 def specification(path, *options):
@@ -523,8 +532,11 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
     for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns."""
     alone = alone or scope is not None
-    if first and others and not main.replaces and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
-        # The family is proved together, the others first, and that can take much longer than `main`.
+    own = len(main.runtime) - sum(len(p.creation) for p in others if p.name in main.children)
+    if (first and others and not main.replaces and not alone and own < sum(len(p.runtime) for p in others)
+            and all(p.creation in main.runtime for p in others if p.name in main.children)):
+        # The family is proved together, the others first, and that can take much longer than `main`. If `main` is the longest,
+        # a fault of another one shows sooner without this.
         # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
         check(main, others, limit, first, clock, alone=True)
     try:
@@ -1032,8 +1044,7 @@ def main(argv=None, command=None):
         parser.error("--only and --part exclude each other")
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
-    if args.source.is_dir():
-        parser.error(f"{args.source} is a folder, and the source is one file")
+    present(parser, args.source, *(source for source, _ in args.callee))
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None

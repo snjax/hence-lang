@@ -113,6 +113,60 @@ class Mutants(unittest.TestCase):
         self.assertEqual((code, last.get("not checked")), (0, last["mutants"]))
         self.assertGreaterEqual(last["mutants"], 1)
 
+    def test_only_mutants_that_the_engine_follows(self):
+        method = "allocate(uint256,uint256)"
+
+        def both(*args):
+            return [*every("sstore", "tstore")(*args), *every("or", "add")(*args), *every("add", "sub")(*args)]
+
+        code, _, last = self.run_with(both, "--only", method, "--supported")
+        # A store in another place is no other computation. The rest is proved or rejected by a condition.
+        self.assertEqual((code, last["skipped"].get("unsupported", 0)), (0, 0))
+        self.assertGreaterEqual(last.get("equal", 0), 1)
+        self.assertGreaterEqual(last.get("rejected", 0), 1)
+        # The number of mutants is that of the checks and not that of the changes.
+        code, _, less = self.run_with(both, "--only", method, "--supported", "--count", "1")
+        self.assertEqual((code, less["mutants"]), (0, 1))
+        self.assertGreater(last["mutants"], 1)
+        # What changes no chosen path does not count at all.
+        code, _, last = self.run_with(lambda image, _, rng: both(image, {pc for pc, *_ in disassemble(image)}, rng), "--only", method,
+                                      "--paths", "revert", "--supported")
+        self.assertEqual(code, 0)
+        self.assertGreaterEqual(last["skipped"].get("not checked", 0), 1)
+        self.assertNotIn("not checked", last)
+
+    def test_a_part_of_the_paths_decides_nothing(self):
+        # Every path to the end is proved here, but the ones that revert are not checked.
+        method, change = "allocate(uint256,uint256)", every("or", "add")
+        for options, word in ((), "equal"), (("--paths", "success"), "equal so far"):
+            code, _, last = self.run_with(change, "--only", method, *options)
+            self.assertEqual(code, 0)
+            self.assertGreaterEqual(last.get(word, 0), 1, last)
+            self.assertNotIn("equal" if options else "equal so far", last)
+
+    def test_the_original_passes_the_same_check(self):
+        method, real, seen = "allocate(uint256,uint256)", core_mutants.restricted, []
+
+        def noted(*args):
+            check = real(*args)
+
+            def one(main, others, before, idle=False):
+                if not idle:
+                    seen.append((main.runtime, before))
+                return check(main, others, before, idle)
+            return one
+
+        with patch.object(core_mutants, "restricted", noted), patch.object(core_mutants, "told", lambda exc: "condition, somewhere"):
+            code, _, last = self.run_with(every("add", "sub"), "--only", method)
+            self.assertEqual((code, last["original"]), (0, "passes"))
+            # The control does not leave out the paths that the first mutant has in common with the original.
+            runtime = [r for r, before in seen if not before]
+            self.assertEqual(len(runtime), 1)
+            self.assertTrue(all(before == runtime[0] for r, before in seen if before))
+            # With too little effort both are open, and that has to be seen.
+            code, _, last = self.run_with(every("add", "sub"), "--only", method, "--effort", "1")
+        self.assertEqual((code, last["original"]), (0, "open too, condition, somewhere"))
+
     def test_a_limit_of_the_block_time(self):
         # The sum is too large only at the end of all block times, so another comparison is wrong only there.
         later, real, times = ROOT / "tests/core/small/Later.hence", core_mutants.execute, []

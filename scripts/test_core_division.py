@@ -16,7 +16,7 @@ fractions, and the call fails where the fraction of an invariant would fall.
 In Band.hence only a band of the width of the divisor fixes the quotient.
 LeastField.hence and GreatestField.hence store the least and the greatest value that the invariants allow.
 SharePaid.hence divides a sum of 257 bits times a weight by an unknown number. The quotient can need two words.
-In StakesWorth.hence the divisor can be 2^256, and the code leaves out a word that the size of the dividend rules out.
+In WorthOfStakes.hence the dividend has three words, of which the last is at most 1. The code leaves out what is zero.
 """
 from pathlib import Path
 import json
@@ -58,11 +58,11 @@ FAULTS = [
     ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "029093021060cc57", "029093021160cc57"),
     # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
     ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
-    # DUP2 LT PUSH1 1 DUP3: whether the stored number plus one is 2^256.
-    ("a divisor of 2^256 taken for zero", "StakesWorth", "worthOf(uint256)", "8110600182", "8111600182"),
     # PUSH1 1 ADD PUSH1 1 SSTORE and PUSH1 3 MUL: the stored values still satisfy every invariant.
     ("a value above the least one", "LeastField", "put(uint256)", "600101600155", "600201600155"),
     ("a value below the greatest one", "GreatestField", "put(uint256)", "600302600155", "600202600155"),
+    # DUP3 LT ADD: the second carry of the sum, which makes the third word of the dividend.
+    ("a wrong third word of the dividend", "WorthOfStakes", "worthOf(uint256,uint256,uint256,uint256)", "8210016004355f19", "8211016004355f19"),
     # The borrow of the last difference decides whether a quotient of two words is accepted.
     ("a borrow the wrong way round", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "5f5211918216", "5f5210918216"),
 ]
