@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,18 +85,19 @@ class Command(unittest.TestCase):
 
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
-        # Any contract does whose proof takes much longer than the build of its bytes.
-        source = ROOT / "examples/core/uniswap/Exchange.hence"
-        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Long"],
-                               cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            run.communicate(timeout=60)
-        except subprocess.TimeoutExpired:
-            run.terminate()
+        # This contract has many paths, and the signal comes as soon as the search for the first one has begun.
+        source, tmp = ROOT / "examples/core/uniswap/Exchange.hence", self.folder / "tmp"
+        tmp.mkdir()
+        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Long"], cwd=self.folder,
+                               env=os.environ | {"TMPDIR": str(tmp)}, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        while run.poll() is None and not any(re.search(r"^\d+\.\d+/", x.read_text(), re.M) for x in tmp.glob("hence-core-*/progress")):
+            time.sleep(.05)
+        run.terminate()
         out, err = run.communicate(timeout=10)
         self.assertEqual((run.returncode, out), (130, ""), err)
-        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+\(.*\) \(\d+ paths?\)")
+        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+(\(.*\))? \(\d+ paths?\)")
         self.assertEqual(list((self.folder / "out").iterdir()), [])
+        self.assertEqual(list(tmp.iterdir()), [])
 
     def test_the_lines_about_progress(self):
         begun = ["2.0/9 pay(uint256), returned at pc 5", "2.1/9 pay(uint256), reverted at pc 7", "3.0/9 take(), returned at pc 9"]

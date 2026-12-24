@@ -676,8 +676,8 @@ def declaration : P Decl := do
     let name ← ident
     expect "("
     let keys ← items ")" type'
-    expect ":"
     if ← sees "{" then return .relation name keys none (← braces fieldRow).flatten
+    expect ":"
     return .relation name keys (some (← type')) []
   | "state" =>
     let xs ← names 64

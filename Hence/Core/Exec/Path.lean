@@ -471,14 +471,15 @@ theorem Agree.past {n : Nat} {flow : Spec.Flow} (a : Agree n ρ σ) {xs : List S
   | nil => trivial
   | cons x xs ih =>
     refine ⟨ih (fun y m => ok y (List.mem_cons_of_mem _ m)) h.1,fun some_ => ?_⟩
-    obtain ⟨stands,valid,g,follows⟩ := h.2 some_
+    obtain ⟨stands,valid,⟨g,follows⟩,stays⟩ := h.2 some_
     have lt : x.id < n := by
       have := ok x List.mem_cons_self
       simp only [Sent.within,Bool.and_eq_true,decide_eq_true_eq] at this
       exact Nat.lt_of_succ_lt this.1.1.1.1
-    refine ⟨?_,by rw [a.state _ lt]; exact valid,g,?_⟩
+    refine ⟨?_,by rw [a.state _ lt]; exact valid,⟨g,?_⟩,?_⟩
     · rw [a.asked,a.state _ lt,Val.store,a.world _ lt,a.frame]; exact stands
     · rw [a.heard_all fun y m => ok y (List.mem_reverse.mp m)]; exact follows
+    · rw [a.heard_all fun y m => ok y (List.mem_reverse.mp m)]; exact stays
 
 theorem Pays.agree {all : List Leaf} {m : Nat} (h : Pays all ρ) (a : Agree m ρ σ) : Pays all σ :=
   fun l mem g owed τ b => h l mem g owed τ ((a.mono a.pos (Nat.succ_pos 0)).trans b (Nat.le_refl _))
@@ -1623,17 +1624,22 @@ theorem Agree.tells {n : Nat} (a : Agree n ρ σ) {pre xs : List Sent} {vs : Lis
 theorem Past.next {x : Sent} (ag : Agree s.vars ρ σ) (sents : ∀ y ∈ s.sent, y.within s.vars = true)
     (past : Past P ρ flow s.sent) (same : σ.asked = asked) (owner : σ.frame.owner = me)
     (window : x.during ≠ [] → ∃ q u k, Follows flow (s.sent.reverse.map (·.heard ρ)) (.call q (some ⟨u,x.during⟩) k) ∧
-      Abi.sent q = some (x.asks σ))
+      Abi.sent q = some (x.asks σ) ∧ P.spec.Stills x.during u (σ.state x.id))
     (made : x.during ≠ [] → x.made = none)
     (back : x.during ≠ [] → P.At asked (account me (σ.world x.id)) (.busy (some ⟨σ.state x.id,x.during⟩))) :
     Past P σ flow (x :: s.sent) := by
   refine ⟨ag.past sents past,fun some_ => ?_⟩
   obtain ⟨_,_,stands,valid⟩ := (back some_).phase
-  obtain ⟨q,u,k,follows,sends⟩ := window some_
-  refine ⟨?_,valid,k (σ.state x.id) ((x.heard σ).reply q),?_⟩
+  obtain ⟨q,u,k,follows,sends,still⟩ := window some_
+  have before := ag.heard_all fun y m => sents y (List.mem_reverse.mp m)
+  have one : Follows (.call q (some ⟨u,x.during⟩) k) [x.heard σ] (k (σ.state x.id) ((x.heard σ).reply q)) :=
+    .window (x := x.heard σ) some_ rfl (Heard.meets (made some_) sends) (.nil _)
+  refine ⟨?_,valid,⟨k (σ.state x.id) ((x.heard σ).reply q),?_⟩,?_⟩
   · rw [same]; unfold Val.store; rw [owner]; exact stands
-  · rw [List.reverse_cons,List.map_append,ag.heard_all fun y m => sents y (List.mem_reverse.mp m)]
-    exact follows.append (.window (x := x.heard σ) some_ rfl (Heard.meets (made some_) sends) (.nil _))
+  · rw [List.reverse_cons,List.map_append,before]
+    exact follows.append one
+  · rw [List.reverse_cons,List.map_append,before]
+    exact .append follows (past.stays follows) ⟨fun _ e => by cases e; exact still,.nil _⟩
 
 theorem Agree.logged_all {n : Nat} (a : Agree n ρ σ) {xs : List Sent} (ok : ∀ x ∈ xs, x.within n = true) :
     Exec.logged σ xs = Exec.logged ρ xs := by
@@ -1903,7 +1909,7 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
         rw [sent]
         refine .next ag h.sents past at'.asks at'.owner (fun some_ => ?_) (fun _ => made) fun some_ => ?_
         · obtain ⟨q,k,follows,sends,_⟩ := back some_
-          exact ⟨q,u,k,follows,by rw [(keep σ ag).1]; exact sends⟩
+          exact ⟨q,u,k,follows,by rw [(keep σ ag).1]; exact sends,by rw [state]; exact fun _ _ _ => rfl⟩
         · obtain ⟨_,_,_,_,here⟩ := back some_
           rw [state,id,world,eb]; exact here
       have arr := ih (U := U + ((ticket p m).child.gas - b.gasLeft)) stage at' (shown.agree ag) past'
@@ -1990,8 +1996,8 @@ theorem follow {vs : List Talk} {r : Process} (path : Open.Path asked p vs r) (h
       have past' : Past P σ flow t.sent := by
         rw [sent]
         refine .next ag h.sents past at'.asks at'.owner (fun some_ => ?_) (fun _ => made) fun some_ => ?_
-        · obtain ⟨q,w,k,follows,sends,_⟩ := back some_
-          exact ⟨q,w,k,follows,by rw [(keep σ ag).1]; exact sends⟩
+        · obtain ⟨q,w,k,follows,sends,_,moves,_⟩ := back some_
+          exact ⟨q,w,k,follows,by rw [(keep σ ag).1]; exact sends,by rw [state]; exact moves.kept⟩
         · obtain ⟨_,_,_,_,_,_,_,here⟩ := back some_
           rw [state,id,world]; exact here
       have arr := ih (U := U + ((ticket p m).child.gas - b.gasLeft)) stage at' (shown.agree ag) past'

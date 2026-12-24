@@ -73,6 +73,96 @@ theorem max_line (h : ∀ n, P n ↔ A + n * B ≤ D + n * C) (next : Nat → Fl
   · next k => exact choice_eq ((picks_max_line h _).mpr ⟨k,rfl⟩)
   · next k => exact choice_none (fun n x => k ((picks_max_line h n).mp x).1) (by decide)
 
+/-! The unknown can stand in a difference `R - n`, as in `c ≤ f * (R - n)`. What is left of `R` is then the unknown of a
+linear inequality, and the greatest `n` leaves the least rest. -/
+
+theorem picks_max_rest {Q : Nat → Prop} (h : ∀ m, Q m ↔ A + m * B ≤ D + m * C) (R n : Nat) :
+    Choice.greatest.Picks (fun n => n ≤ R ∧ Q (R - n)) n ↔
+      (if B < C then A - D ≤ R * (C - B) else A ≤ D) ∧ n = if B < C then (R * (C - B) - (A - D)) / (C - B) else R := by
+  by_cases b : B < C
+  · rw [ite_eq_left b,ite_eq_left b]
+    have pos : 0 < C - B := by omega
+    have e (m : Nat) (le : m ≤ R) : Q (R - m) ↔ A - D ≤ R * (C - B) ∧ m * (C - B) ≤ R * (C - B) - (A - D) := by
+      have := Nat.mul_le_mul_right (C - B) le
+      rw [h,line_up b,Nat.sub_mul]; omega
+    by_cases a : A - D ≤ R * (C - B)
+    · have f := (picks_max_mul (C - B) (R * (C - B) - (A - D)) _).mpr ⟨by omega,rfl⟩
+      have small : (R * (C - B) - (A - D)) / (C - B) ≤ R :=
+        Nat.div_le_of_le_mul (by rw [Nat.mul_comm (C - B)]; omega)
+      have picks : Choice.greatest.Picks (fun n => n ≤ R ∧ Q (R - n)) ((R * (C - B) - (A - D)) / (C - B)) :=
+        ⟨⟨small,(e _ small).mpr ⟨a,f.1⟩⟩,fun m k => f.2 m ((e m k.1).mp k.2).2⟩
+      exact ⟨fun k => ⟨a,k.unique picks⟩,fun k => k.2 ▸ picks⟩
+    · exact ⟨fun k => absurd ((e n k.1.1).mp k.1.2).1 a,fun k => absurd k.1 a⟩
+  · rw [ite_eq_right b,ite_eq_right b]
+    by_cases a : A ≤ D
+    · have picks : Choice.greatest.Picks (fun n => n ≤ R ∧ Q (R - n)) R :=
+        ⟨⟨Nat.le_refl R,(h _).mpr (by rw [Nat.sub_self]; omega)⟩,fun _ k => k.1⟩
+      exact ⟨fun k => ⟨a,k.unique picks⟩,fun k => k.2 ▸ picks⟩
+    · exact ⟨fun k => absurd ((h _).mp k.1.2) (line_none a b),fun k => absurd k.1 a⟩
+
+/-- What is left of `R` after a quotient that rounds down is a quotient that rounds up. -/
+theorem rest_up {E F R : Nat} (less : E < R * F) : R - E / F = 1 + (R * F - E - 1) / F := by
+  have pos : 0 < F := Nat.pos_of_ne_zero fun z => by simp [z] at less
+  have e := Nat.div_add_mod E F
+  have r := Nat.mod_lt E pos
+  have q : E / F < R := (Nat.div_lt_iff_lt_mul pos).mpr less
+  obtain ⟨k,hk⟩ : ∃ k, R = E / F + 1 + k := ⟨R - (E / F + 1),by omega⟩
+  have : R * F - E - 1 = (F - 1 - E % F) + F * k := by
+    have : R * F = F * (E / F) + F + F * k := by rw [hk,Nat.mul_comm _ F,Nat.mul_add,Nat.mul_add,Nat.mul_one]
+    omega
+  rw [this,Nat.add_mul_div_left _ _ pos,Nat.div_eq_of_lt (show F - 1 - E % F < F by omega)]; omega
+
+theorem picks_min_rest {Q : Nat → Prop} (h : ∀ m, Q m ↔ A + m * B ≤ D + m * C) (R n : Nat) :
+    Choice.least.Picks (fun n => n ≤ R ∧ Q (R - n)) n ↔
+      (¬ A + R * B ≤ D + R * C → C < B ∧ A ≤ D) ∧
+        n = if A + R * B ≤ D + R * C then 0 else 1 + (R * (B - C) - (D - A) - 1) / (B - C) := by
+  by_cases all : A + R * B ≤ D + R * C
+  · rw [ite_eq_left all]
+    have picks : Choice.least.Picks (fun n => n ≤ R ∧ Q (R - n)) 0 := ⟨⟨Nat.zero_le R,(h _).mpr all⟩,fun _ _ => Nat.zero_le _⟩
+    exact ⟨fun k => ⟨fun x => absurd all x,k.unique picks⟩,fun k => k.2 ▸ picks⟩
+  · rw [ite_eq_right all]
+    by_cases b : C < B ∧ A ≤ D
+    · have over : D - A < R * (B - C) := by
+        have := Nat.mul_le_mul_left R (Nat.le_of_lt b.1)
+        rw [Nat.mul_sub]; omega
+      rw [← rest_up over]
+      have f := (picks_max_line h ((D - A) / (B - C))).mpr ⟨b,rfl⟩
+      have less : (D - A) / (B - C) < R := by
+        refine Nat.lt_of_not_le fun le => all ?_
+        have one := (h _).mp f.1
+        have := Nat.mul_le_mul_right (B - C) le
+        rw [Nat.mul_sub,Nat.mul_sub] at this
+        have := Nat.mul_le_mul_left R (Nat.le_of_lt b.1)
+        have := Nat.mul_le_mul_left ((D - A) / (B - C)) (Nat.le_of_lt b.1)
+        omega
+      have picks : Choice.least.Picks (fun n => n ≤ R ∧ Q (R - n)) (R - (D - A) / (B - C)) :=
+        ⟨⟨Nat.sub_le _ _,by rw [Nat.sub_sub_self (Nat.le_of_lt less)]; exact f.1⟩,fun m k => by
+          have := f.2 _ k.2; have := k.1; omega⟩
+      exact ⟨fun k => ⟨fun _ => b,k.unique picks⟩,fun k => k.2 ▸ picks⟩
+    · refine ⟨fun k => absurd ((h _).mp k.1.2) fun le => ?_,fun k => absurd (k.1 all) b⟩
+      by_cases c : C < B
+      · have := Nat.mul_le_mul_left (R - n) (Nat.le_of_lt c); omega
+      · have c := Nat.le_of_not_lt c
+        have := Nat.mul_le_mul_right (C - B) (Nat.sub_le R n)
+        rw [Nat.mul_sub,Nat.mul_sub] at this
+        have := Nat.mul_le_mul_left R c
+        have := Nat.mul_le_mul_left (R - n) c
+        omega
+
+theorem max_rest {Q : Nat → Prop} (h : ∀ m, Q m ↔ A + m * B ≤ D + m * C) (R : Nat) (next : Nat → Flow) :
+    choice .greatest (fun n => n ≤ R ∧ Q (R - n)) next = if (if B < C then A - D ≤ R * (C - B) else A ≤ D) then
+      named (if B < C then (R * (C - B) - (A - D)) / (C - B) else R) next else .fail .empty := by
+  by_cases k : (if B < C then A - D ≤ R * (C - B) else A ≤ D)
+  · rw [ite_eq_left k]; exact choice_eq ((picks_max_rest h R _).mpr ⟨k,rfl⟩)
+  · rw [ite_eq_right k]; exact choice_none (fun n x => k ((picks_max_rest h R n).mp x).1) (by decide)
+
+theorem min_rest {Q : Nat → Prop} (h : ∀ m, Q m ↔ A + m * B ≤ D + m * C) (R : Nat) (next : Nat → Flow) :
+    choice .least (fun n => n ≤ R ∧ Q (R - n)) next = if ¬ A + R * B ≤ D + R * C → C < B ∧ A ≤ D then
+      named (if A + R * B ≤ D + R * C then 0 else 1 + (R * (B - C) - (D - A) - 1) / (B - C)) next else .fail .empty := by
+  by_cases k : (¬ A + R * B ≤ D + R * C → C < B ∧ A ≤ D)
+  · rw [ite_eq_left k]; exact choice_eq ((picks_min_rest h R _).mpr ⟨k,rfl⟩)
+  · rw [ite_eq_right k]; exact choice_none (fun n x => k ((picks_min_rest h R n).mp x).1) (by decide)
+
 /-! A difference in the condition adds that it is not below zero, and this says nothing about the unknown. -/
 
 theorem picks_side {c : Prop} {Q : Nat → Prop} (kind : Choice) (h : ∀ n, P n ↔ c ∧ Q n) (n : Nat) :
@@ -170,9 +260,51 @@ def side? (P : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr))
     if !n.occurs b then return some (b,← mkLambdaFVars #[n] a,← mkLambdaFVars #[n] (mkApp2 (mkConst ``and_comm) a b))
     return none
 
+private def le? (c : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
+  match c.getAppFnArgs with
+  | (``LE.le,#[.const ``Nat [],_,x,y]) => some (x,y)
+  | (``GE.ge,#[.const ``Nat [],_,y,x]) => some (x,y)
+  | _ => none
+
+/-- The parts of a conjunction, with a proof of each from a proof of the whole. -/
+partial def conjuncts (p h : Lean.Expr) : List (Lean.Expr × Lean.Expr) :=
+  match p with
+  | .app (.app (.const ``And _) a) b =>
+    conjuncts a (mkApp3 (mkConst ``And.left) a b h) ++ conjuncts b (mkApp3 (mkConst ``And.right) a b h)
+  | _ => [(p,h)]
+
+/-- A conjunction from proofs of its parts. -/
+partial def conjoin (known : List (Lean.Expr × Lean.Expr)) (p : Lean.Expr) : Option Lean.Expr :=
+  match p with
+  | .app (.app (.const ``And _) a) b => return mkApp4 (mkConst ``And.intro) a b (← conjoin known a) (← conjoin known b)
+  | _ => known.lookup p
+
+/-- `R`, `Q` and the proof of `∀ n, P n ↔ n ≤ R ∧ Q (R - n)`, if the unknown stands only in this difference. -/
+def rest? (P : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) :=
+  withLocalDeclD `n (mkConst ``Nat) fun n => do
+    let p := (P.beta #[n]).headBeta
+    let parts := (conjuncts p (.bvar 0)).map (·.1)
+    let some limit := parts.find? fun c => (le? c).any fun (x,y) => x == n && !n.occurs y | return none
+    let some (_,R) := le? limit | return none
+    let [q] := (parts.filter (· != limit)).eraseDups | return none
+    let left := mkNatSub R n
+    let Q ← withLocalDeclD `m (mkConst ``Nat) fun m => mkLambdaFVars #[m] (q.replace fun t => if t == left then some m else none)
+    if n.occurs Q then return none
+    let r := mkAnd limit q
+    let there ← withLocalDeclD `h p fun h => do
+      let known := conjuncts p h
+      let (some a,some b) := (known.lookup limit,known.lookup q) | return none
+      return some (← mkLambdaFVars #[h] (mkApp4 (mkConst ``And.intro) limit q a b))
+    let back ← withLocalDeclD `h r fun h => do
+      let some k := conjoin (conjuncts r h) p | return none
+      return some (← mkLambdaFVars #[h] k)
+    let (some there,some back) := (there,back) | return none
+    return some (R,Q,← mkLambdaFVars #[n] (mkApp4 (mkConst ``Iff.intro) p r there back))
+
 /-- Whether an inequality is left without such conditions. -/
 partial def lined (P : Lean.Expr) : MetaM Bool := do
   if (← line? P).isSome then return true
+  if let some (_,Q,_) ← rest? P then return (← line? Q).isSome
   let some (_,Q,_) ← side? P | return false
   lined Q
 
@@ -182,6 +314,28 @@ def solve (kind P : Lean.Expr) (least greatest : Name) (last : Lean.Expr) : Simp
     else if kind.isConstOf ``Choice.greatest then some greatest else none | return .continue
   let P ← instantiateMVars P
   let some #[A,B,C,D,h] ← line? P | do
+    if let some (R,Q,same) ← rest? P then
+      if let some #[A,B,C,D,h] ← line? Q then
+        -- `P` is this conjunction, and the rule speaks about the conjunction
+        let P' ← withLocalDeclD `n (mkConst ``Nat) fun n => do
+          mkLambdaFVars #[n] (mkAnd (mkNatLE n R) (Q.beta #[mkNatSub R n]))
+        let eq ← mkAppM ``funext #[← withLocalDeclD `n (mkConst ``Nat) fun n => do
+          let iff ← mkExpectedTypeHint (same.beta #[n]) (mkIff (P.beta #[n]) (P'.beta #[n]))
+          mkLambdaFVars #[n] (← mkPropExt iff)]
+        let flow := rule == ``min_line || rule == ``max_line
+        let least := kind.isConstOf ``Choice.least
+        let name := match flow,least with
+          | true,true => ``min_rest | true,false => ``max_rest
+          | false,true => ``picks_min_rest | false,false => ``picks_max_rest
+        let pf := mkAppN (mkConst name) #[A,B,C,D,Q,h,R,last]
+        let to ← instantiateMVars (← inferType pf)
+        let head := if flow then ``choice else ``Choice.Picks
+        let first ← mkCongrArg (← withLocalDeclD `P (← inferType P) fun X => do
+          mkLambdaFVars #[X] (mkAppN (mkConst head) #[kind,X,last])) eq
+        if let some (_,_,e) := to.eq? then
+          return .visit {expr := e, proof? := some (← mkEqTrans first pf)}
+        let some (_,e) := to.iff? | return .continue
+        return .visit {expr := e, proof? := some (← mkEqTrans first (← mkPropExt pf))}
     let some (c,Q,h) ← side? P | return .continue
     unless ← lined Q do return .continue
     let proof ← if rule == ``min_line || rule == ``max_line then
@@ -213,6 +367,16 @@ example (x y b : Nat) (next : Nat → Flow) (hx : 0 < x) (hb : 0 < b) (h : 997 *
   simp only [line_choice]
   simp_all [Nat.mul_comm b 997]
 
+-- the most that an exchange can pay, and the least that has to go
+example (f c R : Nat) (next : Nat → Flow) (pos : 0 < f) (fits : c ≤ R * f) :
+    choice .greatest (fun n => n ≤ R ∧ f * (R - n) ≥ c) next = named ((R * f - c) / f) next := by
+  simp only [line_choice]
+  simp_all
+example (f c R : Nat) (next : Nat → Flow) (less : c < R * f) :
+    choice .least (fun n => (n ≤ R ∧ n ≤ R) ∧ (R - n) * f ≤ c) next = named (1 + (R * f - c - 1) / f) next := by
+  simp only [line_choice]
+  have pos : 0 < f := Nat.pos_of_ne_zero fun z => by simp [z] at less
+  simp [pos,Nat.not_le_of_lt less]
 -- the unknown of a share that rounds up, behind the difference of two results
 example (x a b : Nat) (next : Nat → Flow) (h : b ≤ a) (pos : 0 < x * (a - b)) (less : 0 < a) :
     choice .least (fun n => b ≤ a ∧ x * (a - b) ≤ n * a) next = named (1 + (x * (a - b) - 1) / a) next := by

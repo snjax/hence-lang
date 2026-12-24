@@ -1,0 +1,61 @@
+// A token that anybody can buy from this contract and sell back to it. Its price grows with the supply: the reserve
+// is always the least amount of ether, or a little more, with supply^2 <= scale * reserve.
+contract BondingCurve {
+  const scale = 2 * 10^22
+
+  entity Holder(owner: address) { balance: UInt }
+  state supply, reserve: UInt
+  invariant sum(Holder.balance) = supply
+  invariant supply^2 <= scale * reserve
+  invariant reserve <= 10^27
+
+  event Transfer(indexed address, indexed address, UInt)
+  event Bought(address, UInt, UInt)
+  event Sold(address, UInt, UInt)
+  error Slippage(UInt)
+
+  // The supply for which a reserve is enough.
+  external view supplyFor(amount: UInt) {
+    let total = max ? { total^2 <= scale * amount }
+    return total
+  }
+
+  external payable buy(least: UInt) {
+    require paid > 0
+    require reserve + paid <= 10^27 else "the curve is full"
+    let total = max ? { total^2 <= scale * (reserve + paid) }
+    let bought = total - supply
+    require bought >= least else Slippage(bought)
+    Holder(caller).balance += bought
+    supply = total
+    reserve += paid
+    emit Transfer(zero, caller, bought)
+    emit Bought(caller, bought, paid)
+    return bought
+  }
+
+  external sell(amount: UInt, least: UInt) {
+    require amount > 0
+    Holder(caller).balance -= amount
+    let rest = min ? { (supply - amount)^2 <= scale * rest }
+    let income = reserve - rest
+    require income >= least else Slippage(income)
+    supply -= amount
+    reserve = rest
+    send(caller, income)
+    emit Transfer(caller, zero, amount)
+    emit Sold(caller, amount, income)
+    return income
+  }
+
+  external transfer(to: Holder, amount: UInt) {
+    Holder(caller).balance -= amount
+    to.balance += amount
+    emit Transfer(caller, to, amount)
+    return true
+  }
+
+  abi {
+    view balanceOf = Holder.balance, totalSupply = supply, reserve
+  }
+}
