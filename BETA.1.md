@@ -16,7 +16,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 [The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
 
-These contracts pass together with all their faulty variants, at least 19 for each:
+These contracts pass together with all their faulty variants, at least 20 for each:
 
 | Contract | What it shows |
 | --- | --- |
@@ -116,7 +116,8 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 | Number | Run | Commit |
 | --- | --- | --- |
-| Faulty variants of limits, token, external, property, reentrancy, upgrade and libraries | `untrusted/core_suite.py --milestone ID` for each | SEVEN |
+| Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
+| The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy`. At 7c5e8acd Lender did not verify | 9c3d93c8 |
 | 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | 7c5e8acd and d465e639 |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | 74 of 150 older examples are valid for Core | `hence explain` on each | eebc87b5 |
