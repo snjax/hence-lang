@@ -988,3 +988,19 @@ example (r : Nat → Nat) (j y fee share x1 x2 G C p a : Nat) (hj : j < 3) (h1 :
 /-- error: core_arith: -/
 #guard_msgs (error, substring := true) in
 example (r : Nat → Nat) (j : Nat) (hj : j < 4) (a : ¬j = 0) (b : ¬j = 1) (h : r 2 ≤ 7) : r j ≤ 7 := by core_arith
+
+/-! ### Polynomials term by term -/
+
+example (a b D : Nat) (ha : ¬a = 0) (hb : ¬b = 0) : D^4 ≤ 27*(a*b*D^5) := by core_arith
+-- At `D^4` the balance is large enough for the level `D`.
+example (A D a b : Nat) (ha : ¬a = 0) (hb : ¬b = 0) (hA : ¬A = 0) :
+    D^4 + 3*A*D*(27*(a*b*D^4)) ≤ (3*A*(a+b+D^4)+D)*(27*(a*b*D^4)) := by core_arith
+example (A D a b : Nat) (ha : ¬a = 0) (hb : ¬b = 0) (hA : ¬A = 0) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*(a*b*n)) ≤ (3*A*(a+b+n)+D)*(27*(a*b*n))) n := by core_arith
+-- Without `b > 0` the right side can be zero.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b D : Nat) (ha : ¬a = 0) : D^4 ≤ 27*(a*b*D^5) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a D : Nat) (ha : ¬a = 0) : 3*(a*D) + 1 ≤ 3*(a*D^2) := by core_arith
