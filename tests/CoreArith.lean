@@ -822,6 +822,17 @@ example (a b x y fee : Nat) (_ : fee = 0)
     (_ : Math.Top (⟨[0,27*(b-fee),0,0,1],0,a*(b-fee)⟩ : Math.Convex).Below y) (_ : y*(27*b + y*(y*y)) ≤ a*(b-fee))
     (_ : 0 < x) : 0 < y := by condensed; core_arith
 
+-- The bound of a rate that is computed stands in no fact, only the bound of what it is computed from.
+example (R d F : Nat) (_ : F ≤ 5000) (_ : 0 < R) (_ : d ≤ R) : ¬ R - 3*F/8*d/10000 = 0 := by core_arith
+
+-- A balance after a fee is not zero. That the balance itself is not zero is known only from the product of all balances.
+example (R R1 R2 A T b D rate : Nat) (_ : rate ≤ 5000000000) (_ : b < T)
+    (_ : 1208925819614629174706175 < 27000000000000000000000000*(R2*(R*(R1*(A*3-1))))) :
+    ¬ R - (3*rate/8*(if (R + R*((D*(T-b)+(T-b)-1)/T))/(1+D) < R then R - (R + R*((D*(T-b)+(T-b)-1)/T))/(1+D)
+      else (R + R*((D*(T-b)+(T-b)-1)/T))/(1+D) - R))/10000000000 = 0 := by core_arith
+-- With a fee of all that is there it can be zero.
+example : ¬ ∀ R d F : Nat, F ≤ 27000 → 0 < R → d ≤ R → ¬ R - 3*F/8*d/10000 = 0 := fun h => h 8 8 26700 (by decide) (by decide) (by decide) (by decide)
+
 -- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
 example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)
