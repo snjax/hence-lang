@@ -66,6 +66,9 @@ structure State where
   keep : Bool := false
   /-- Variables of the goal: at first only the facts about them are used. -/
   focus : Option VarSet := none
+  /-- Searches in a row that found no values against a condition, and how many conditions go without one. -/
+  barren : Nat := 0
+  pause : Nat := 0
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
   /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
@@ -1059,6 +1062,11 @@ def falsified (e : Expr) (look := false) : M Bool :=
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
   unless look do return false
+  -- A path whose values are determined has none to find, and a search costs more than several attempts at a
+  -- proof. After each one in vain twice as many conditions go without.
+  if 0 < s.pause then
+    modify fun s => {s with pause := s.pause-1}
+    return false
   -- The unknowns are raised from a few of the choices: the others mostly lead to the same place.
   let n := s.models.size
   let starts := if n ≤ 3 then s.models else #[0,n/2,n-1].filterMap (s.models[·]?)
@@ -1066,7 +1074,11 @@ def falsified (e : Expr) (look := false) : M Bool :=
   let found := match found with
     | some ρ => #[ρ]
     | none => (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
-  modify fun s => {s with models := s.models ++ found, problem := some p}
+  modify fun s => {s with
+    models := s.models ++ found
+    problem := some p
+    barren := if found.isEmpty then s.barren+1 else 0
+    pause := if found.isEmpty then 2^(min s.barren 6) - 1 else 0}
   return !found.isEmpty
 
 /-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it

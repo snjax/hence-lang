@@ -73,14 +73,17 @@ def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) : Array Nat
   return out
 
 /-- Changes one unknown after the other until all tests hold, or until no change makes fewer of them fail.
-The result has the tests that are left. -/
-def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Array (Nat × Code Bool) := Id.run do
+The result has the tests that are left. The first changes help most: one that does not help for a while is the
+last, since every change is tested on all facts. -/
+def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) (patience : Nat := 120) :
+    Env × Array (Nat × Code Bool) := Id.run do
+  let mut vain := 0
   let mut ρ := p.derive start
   let mut bad := p.broken ρ
   let mut best := (ρ,bad)
   let mut recent : List Nat := []
   for r in [0:rounds] do
-    if bad.isEmpty then break
+    if bad.isEmpty || vain ≥ patience then break
     let mut next : Option (Nat × Nat × Env) := none
     -- one test after the other, until a change of an unknown helps
     for k in [0:min bad.size 4] do
@@ -89,8 +92,11 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
       let free := p.order.reverse.filter fun i => behind.contains i && !recent.contains i &&
         match p.sources[i]! with | .free => true | _ => false
       for i in free.extract 0 10 do
+        if vain ≥ patience then break
+        vain := vain+1
         for v in p.cures c ρ i do
           let ρ' := p.derive (ρ.set! i v)
+          vain := vain+1
           let n := (p.broken ρ').size
           if next.all (n < ·.1) then next := some (n,i,ρ')
           if n = 0 then break
@@ -100,10 +106,15 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
     ρ := ρ'
     bad := p.broken ρ
     recent := (i :: recent).take 3
-    if n < best.2.size then best := (ρ,bad)
+    if n < best.2.size then
+      best := (ρ,bad)
+      vain := 0
   return best
 
 end Refute
+
+/-- At most one fact is left. Another start seldom does better, and the fact may contradict the others. -/
+private def single (bad : Array (Nat × Refute.Code Bool)) : Bool := bad.all (·.1 = (bad[0]?.elim 0 (·.1)))
 
 /-- Looks for values that satisfy the facts, or as many of them as it can. -/
 def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
@@ -122,8 +133,8 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
     for ρ in if known.barren then old else old.extract 0 2 ++ bare.models 3 60 do
       let new := p.climb ρ (if known.barren then 0 else 40)
       if best.all (new.2.size < ·.2.2.size) then best := some (p,new)
-      if new.2.isEmpty then break
-    if best.any (·.2.2.isEmpty) then break
+      if single new.2 then break
+    if best.any (single ·.2.2) then break
   let some (p,ρ,bad) := best | return
   let left := bad.map (·.1)
   let q := p.without left.contains
