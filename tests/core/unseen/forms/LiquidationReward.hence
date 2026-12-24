@@ -1,0 +1,36 @@
+// Whoever closes a bad loan gets five percent of the collateral, the lender the rest. The borrower may do it too.
+contract LiquidationReward {
+  entity Account(owner: address) { free: uint256 pledged: uint256 debt: uint256 }
+  state lender: address
+  state deposits, pledges, lent: uint256
+  invariant sum(Account.free) = deposits
+  invariant sum(Account.pledged) = pledges
+  invariant sum(Account.debt) = lent
+  constructor(l: address) { lender = l }
+  external put(n: UInt) {
+    deposits += n
+    Account(caller).free += n
+  }
+  external borrow(pledge: UInt, debt: UInt) {
+    let me = Account(caller)
+    require me.debt == 0 && debt * 3 <= pledge * 2
+    me.free -= pledge
+    deposits -= pledge
+    me.pledged += pledge
+    pledges += pledge
+    me.debt = debt
+    lent += debt
+  }
+  external liquidate(who: Account, price: UInt) {
+    require who.debt > 0 && who.pledged * price < who.debt * 10^18
+    let reward = max ? { reward * 100 <= who.pledged * 5 }
+    pledges -= who.pledged
+    lent -= who.debt
+    deposits += who.pledged
+    Account(caller).free += reward
+    Account(lender).free += who.pledged - reward
+    who.pledged = 0
+    who.debt = 0
+    return reward
+  }
+}

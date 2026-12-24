@@ -1,0 +1,23 @@
+// Somebody with an allowance moves shares, also from an account to itself. An allowance of everything is not used up.
+contract TransferFrom {
+  const ALL = 2^256 - 1
+  entity Holder(owner: address) { shares: uint256 }
+  relation allowed(Holder, Holder): uint256
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  external mint(n: UInt) {
+    supply += n
+    Holder(caller).shares += n
+  }
+  external approve(who: Holder, n: UInt) {
+    allowed(Holder(caller), who) = n
+  }
+  external move(from: Holder, to: Holder, n: UInt) {
+    let me = Holder(caller)
+    if from != me && allowed(from, me) != ALL {
+      allowed(from, me) -= n
+    }
+    from.shares -= n
+    to.shares += n
+  }
+}

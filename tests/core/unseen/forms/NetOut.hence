@@ -1,0 +1,45 @@
+// What goes out is less than the share by a fee, which is kept for the owner and collected by them.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract NetOut {
+  const BPS = 10000
+  endpoint Asset using IToken
+  entity Holder(owner: address) { shares: uint256 }
+  state asset: Asset
+  state owner: address
+  state assets, supply, fees, held: uint256
+  invariant sum(Holder.shares) = supply
+  invariant held == assets + fees
+  constructor(token: Asset, o: address) {
+    asset = token
+    owner = o
+  }
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    receive amount of asset
+    held += amount
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+  external redeem(shares: UInt) {
+    let gross = max ? { gross * (supply + 1) <= shares * (assets + 1) }
+    let net = max ? { net * BPS <= gross * 9950 }
+    Holder(caller).shares -= shares
+    supply -= shares
+    assets -= gross
+    fees += gross - net
+    held -= net
+    pay net of asset
+    return net
+  }
+  external collect() {
+    require caller == owner
+    held -= fees
+    fees = 0
+    pay fees of asset
+  }
+}

@@ -1,0 +1,21 @@
+// A least number of a field, and then a call that depends on whether the field is zero. With the least number by a division it verifies.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract LeastBid {
+  endpoint Asset using IToken
+  state asset: Asset
+  state bidder: address
+  state bid: uint256
+  constructor(token: Asset) { asset = token }
+  external raise(amount: UInt) {
+    let least = min ? { least * 100 >= bid * 105 }
+    require amount >= least
+    if bid > 0 {
+      pay bid of asset to bidder
+    }
+    bid = amount
+    bidder = caller
+  }
+}

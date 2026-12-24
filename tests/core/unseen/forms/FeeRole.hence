@@ -1,0 +1,39 @@
+// The owner sets a fee of at most ten percent and names who collects it. A sale pays the seller the rest.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract FeeRole {
+  const BPS = 10000
+  endpoint Asset using IToken
+  state asset: Asset
+  state owner, collector: address
+  state rate: uint16
+  state fees, held: uint256
+  invariant rate <= 1000
+  invariant fees == held
+  constructor(token: Asset, o: address) {
+    asset = token
+    owner = o
+    collector = o
+  }
+  external setFee(r: UInt, who: address) {
+    require caller == owner && r <= 1000 && who != zero
+    rate = r
+    collector = who
+  }
+  external buy(seller: address, price: UInt) {
+    let net = max ? { net * BPS <= price * (BPS - rate) }
+    receive price of asset
+    pay net of asset to seller
+    fees += price - net
+    held += price - net
+    return net
+  }
+  external collect() {
+    require caller == collector
+    fees = 0
+    held -= fees
+    pay fees of asset
+  }
+}

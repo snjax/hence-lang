@@ -1,0 +1,20 @@
+// A transfer of shares with a fee for a third one. All three can be the same account.
+contract TransferFee {
+  const BPS = 10000
+  entity Holder(owner: address) { shares: uint256 }
+  state treasury: address
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  constructor(t: address, first: Holder, amount: uint256) {
+    treasury = t
+    first.shares = amount
+    supply = amount
+  }
+  external transfer(to: Holder, n: UInt) {
+    let fee = min ? { fee * BPS >= n * 25 }
+    Holder(caller).shares -= n
+    to.shares += n - fee
+    Holder(treasury).shares += fee
+    return fee
+  }
+}

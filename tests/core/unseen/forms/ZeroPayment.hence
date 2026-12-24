@@ -1,0 +1,34 @@
+// A claim that can be zero. Then no token is moved, and nothing changes.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract ZeroPayment {
+  endpoint Asset using IToken
+  entity Member(owner: address) { weight: uint256 taken: uint256 }
+  state asset: Asset
+  state weights, income, spent: uint256
+  invariant sum(Member.weight) = weights
+  invariant sum(Member.taken) = spent
+  constructor(token: Asset, first: address, second: address) {
+    asset = token
+    weights = 3
+    Member(first).weight += 2
+    Member(second).weight += 1
+  }
+  external fund(amount: UInt) {
+    receive amount of asset
+    income += amount
+  }
+  external claim() {
+    let me = Member(caller)
+    let whole = max ? { whole * weights <= income * me.weight }
+    let due = if whole > me.taken then whole - me.taken else 0
+    if due > 0 {
+      me.taken += due
+      spent += due
+      pay due of asset
+    }
+    return due
+  }
+}

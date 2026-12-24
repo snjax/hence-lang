@@ -921,7 +921,7 @@
   "5 refuted"
  ],
  "tests/core/unseen/causes/ThereAndBack.hence": [
-  "4 open"
+  "4 proved"
  ],
  "tests/core/unseen/causes/ThreeRecords.hence": [
   "5 proved"
@@ -930,8 +930,16 @@
   "6 refuted",
   "7 proved"
  ],
+ "tests/core/unseen/forms/AddBoth.hence": [
+  "13 proved",
+  "14 proved"
+ ],
  "tests/core/unseen/forms/AverageCost.hence": [
   "4 proved"
+ ],
+ "tests/core/unseen/forms/BidSteps.hence": [
+  "12 proved",
+  "13 proved"
  ],
  "tests/core/unseen/forms/CeilIn.hence": [
   "5 proved",
@@ -953,6 +961,10 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/unseen/forms/DebtMoved.hence": [
+  "5 proved",
+  "6 proved"
+ ],
  "tests/core/unseen/forms/Decimals.hence": [
   "6 proved",
   "7 proved"
@@ -963,6 +975,9 @@
  "tests/core/unseen/forms/Donation.hence": [
   "5 proved",
   "6 proved"
+ ],
+ "tests/core/unseen/forms/EarlyExit.hence": [
+  "11 proved"
  ],
  "tests/core/unseen/forms/ExactOut.hence": [
   "5 proved",
@@ -987,6 +1002,10 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/unseen/forms/FeeRole.hence": [
+  "13 proved",
+  "14 proved"
+ ],
  "tests/core/unseen/forms/FeeThenShare.hence": [
   "6 proved",
   "7 proved"
@@ -1009,6 +1028,11 @@
   "5 proved",
   "6 proved"
  ],
+ "tests/core/unseen/forms/LiquidationReward.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/unseen/forms/LoanLimit.hence": [
   "4 proved"
  ],
@@ -1020,9 +1044,21 @@
   "4 proved",
   "5 proved"
  ],
+ "tests/core/unseen/forms/NetOut.hence": [
+  "13 proved",
+  "14 proved"
+ ],
  "tests/core/unseen/forms/NoAssetsNoShares.hence": [
   "5 proved",
   "6 proved"
+ ],
+ "tests/core/unseen/forms/Offers.hence": [
+  "14 proved"
+ ],
+ "tests/core/unseen/forms/PausedVault.hence": [
+  "14 proved",
+  "15 proved",
+  "16 proved"
  ],
  "tests/core/unseen/forms/Percent.hence": [
   "6 proved",
@@ -1066,6 +1102,9 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/unseen/forms/RoundTrip.hence": [
+  "4 proved"
+ ],
  "tests/core/unseen/forms/ShareLimit.hence": [
   "5 proved",
   "6 proved"
@@ -1088,9 +1127,30 @@
   "4 proved",
   "5 proved"
  ],
+ "tests/core/unseen/forms/ThreeParts.hence": [
+  "11 proved"
+ ],
+ "tests/core/unseen/forms/TokenSwap.hence": [
+  "13 proved",
+  "14 proved"
+ ],
+ "tests/core/unseen/forms/TokenVault.hence": [
+  "11 proved",
+  "12 proved"
+ ],
+ "tests/core/unseen/forms/TransferFee.hence": [
+  "7 proved"
+ ],
+ "tests/core/unseen/forms/TransferFrom.hence": [
+  "7 proved"
+ ],
  "tests/core/unseen/forms/TwoFees.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/unseen/forms/TwoTokensOut.hence": [
+  "13 proved",
+  "14 proved"
  ],
  "tests/core/unseen/forms/Wad.hence": [
   "6 proved",
@@ -1100,6 +1160,10 @@
   "6 proved",
   "7 proved",
   "8 proved"
+ ],
+ "tests/core/unseen/forms/ZeroPayment.hence": [
+  "11 proved",
+  "12 proved"
  ],
  "tests/core/unseen/second/BondingCurve.hence": [
   "8 proved",
