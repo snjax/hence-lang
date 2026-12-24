@@ -47,7 +47,7 @@ python3 -B bench/liquidity_compilers.py --pool-shares --check
 For a separate [rules of interaction with tokens](../../../examples/fixed/PoolShares.rules) check, you can first obtain a certificate, then verify its basic package.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/PoolShares.lean .work/PoolLinked \
+python3 -B scripts/hence_alpha.py certify examples/fixed/PoolShares.lean .work/PoolLinked \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/PoolShares.rules
 python3 -B bench/liquidity_compilers.py --pool-shares --package .work/PoolLinked/package --check
 ```

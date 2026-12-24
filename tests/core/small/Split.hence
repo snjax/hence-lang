@@ -1,0 +1,32 @@
+// VERIFIED
+// Two equations share the fee. Each of them can save a slot, but neither may rely on a field without one.
+contract Split {
+  event Paid(net: UInt, fee: UInt)
+  state paid, net, fee, owner_part, pool_part: UInt
+  invariant net + fee == paid
+  invariant owner_part + pool_part == fee
+  invariant paid <= 10^30
+
+  external pay(amount: UInt) {
+    require amount <= 10^30 && paid <= 10^30 - amount
+    let cut = amount * 3 / 1000
+    paid += amount
+    net += amount - cut
+    fee += cut
+    owner_part += cut / 2
+    pool_part += cut - cut / 2
+    emit Paid(amount - cut, cut)
+  }
+
+  external withdraw() {
+    require caller != zero
+    let sum = pool_part
+    pool_part = 0
+    fee -= sum
+    net += sum
+    return sum
+  }
+
+  external view parts() = owner_part
+  external view all() = paid
+}

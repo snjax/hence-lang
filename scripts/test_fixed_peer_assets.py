@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import hence
+import hence_alpha as hence
 import fixed_views as views
 
 BASE = views.fixed.ROOT / "examples/fixed"

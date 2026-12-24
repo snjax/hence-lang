@@ -131,7 +131,7 @@ def check(report, expected, engine, source):
 
 
 def reject(work, args, missing):
-    p = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", "verify", *args, "--cover"],
+    p = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence_alpha.py", "verify", *args, "--cover"],
                        cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     reasons = [line.partition("missing coverage:")[2] for line in p.stdout.splitlines()
                if "missing coverage:" in line]

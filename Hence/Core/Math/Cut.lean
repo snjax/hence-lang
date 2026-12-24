@@ -159,6 +159,9 @@ theorem round' {l h : Nat} (i : Inv P E lo hi) (wide : hi - lo ≠ 1)
   · simp only [c,if_true] at r; rw [el c,eh c]; exact r
   · simp only [c,if_false] at r; rw [el' c,eh' c]; exact r
 
+theorem Inv.order (i : Inv P E lo hi) : lo < hi := i.1
+theorem Inv.within (i : Inv P E lo hi) : hi ≤ E := i.2.1
+
 /-- What the search leaves for the Newton loop. -/
 theorem exit (i : Inv P E lo hi) (done : hi - lo = 1) : ¬ P (point hi) ∧ P (point hi / 2) := by
   obtain ⟨lt,_,p,q⟩ := i
@@ -176,6 +179,9 @@ namespace Halving
 variable {P : Nat → Prop} {lo hi H : Nat}
 
 def Inv (P : Nat → Prop) (H lo hi : Nat) : Prop := lo < hi ∧ hi ≤ H ∧ P lo ∧ ¬ P hi
+
+theorem Inv.order (i : Inv P H lo hi) : lo < hi := i.1
+theorem Inv.within (i : Inv P H lo hi) : hi ≤ H := i.2.1
 
 theorem start (zero : P 0) (out : ¬ P H) : Inv P H 0 H :=
   ⟨Nat.pos_of_ne_zero fun h => out (h ▸ zero),Nat.le_refl H,zero,out⟩

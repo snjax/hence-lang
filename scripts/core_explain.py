@@ -59,7 +59,7 @@ def report(found, package):
         yield from item(f"Library {x['name']} at {x['address']}", f"creation code SHA-256 {x['creationSha256']}", f"runtime code  SHA-256 {x['runtimeSha256']}",
                         x["bounds"], *(f"{m['signature']}: {b}" for m in x["methods"] for b in m["bounds"]), x["depth"])
     if found["clock"]:
-        yield from item("Block times", f"The theorem assumes that every block time is below 2^{found['clock']} seconds.")
+        yield from item("Block times", f"The theorem and the reasons to revert assume that every block time is below 2^{found['clock']} seconds.")
     if found["premises"]:
         yield from item("Assumptions about other contracts",
                         *(f"{p['assumption']}, line {p['line']}: {p['condition']}" for p in found["premises"]))
@@ -114,11 +114,13 @@ def show(found):
 
 
 def main(argv=None, command=None):
-    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else __doc__.split("\n\n")[0],
+    parser = argparse.ArgumentParser(prog=command and f"{command} explain", description=__doc__ if command is None else __doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path)
     parser.add_argument("--json", action="store_true", help="print one line of JSON")
     args = parser.parse_args(argv)
+    if args.source.is_dir():
+        parser.error(f"{args.source} is a folder, and the source is one file")
     core.core_solvers.find()
     core.built(command or "core_explain", *core.MODULES, make=command is not None)
     try:

@@ -27,7 +27,7 @@ def initial(name):
 
 def package(name, path, verify):
     """Both routes check evidence for the supplied source and exact code before Anvil."""
-    subprocess.run([sys.executable, ROOT / "scripts/hence.py", "verify" if verify else "build",
+    subprocess.run([sys.executable, ROOT / "scripts/hence_alpha.py", "verify" if verify else "build",
                     SOURCES / (name + ".hence"), path, "--engine", "auto"], check=True, cwd=ROOT)
     methods = METHODS[name]
     check = scalar_abi({m: (n, 1) for m, n in methods.items()}, methods.keys() - {"credit"})

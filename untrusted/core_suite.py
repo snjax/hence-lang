@@ -46,6 +46,7 @@ The last line of stdout is a JSON object. A verified package reports
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
+   "computed": [{"contract": NAME, "table": FIELD, "line": N}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,
@@ -67,7 +68,9 @@ for that in the upgraded contract, if the call sends only a selector.
 "reverts" omits a condition that the proof shows to be impossible. An "undecided"
 condition stays in the list because no such proof was found, so it may be impossible too.
 The others come from the call or from another contract. A
-condition is possible if some call fails because of it before any other. The call
+condition is possible if some call fails because of it before any other. If a debit is not
+covered and a result does not fit, the debit counts. With a "clock" only calls at block times below
+2^clock count, as in the theorem. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
@@ -103,6 +106,9 @@ are the methods that answer with another word than "answer". "at" has their addr
 too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the package shows no
 such call, the example is null. This is no error: the method may be hard to call, or it always fails. "build"
 searches the calls and keeps them in hints.json, and "verify" only runs them again.
+
+"computed" lists the fields that no storage slot holds. The invariant in that line gives such a
+field its value from others, and the theorem uses this wherever the contract rests or lets others in.
 
 "callees" lists every contract passed with --callee. The theorem relies on such a
 contract only at an address that was created from its package, with this creation

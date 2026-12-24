@@ -1,0 +1,10 @@
+// VERIFIED
+// A total with a limit grows by a rounded quotient.
+contract AddQuotient {
+  state total: UInt
+  invariant total <= 2^128
+  external add(amount: UInt, parts: UInt) {
+    require total + amount * 10^18 / parts <= 2^128
+    total += amount * 10^18 / parts
+  }
+}

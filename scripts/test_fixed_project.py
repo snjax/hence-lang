@@ -535,7 +535,7 @@ def reject_short_scope(tmp):
     spec["peerScope"] = str(EXAMPLES / "LiquidityToken.scope.json")
     source, out = tmp / "missing.json", tmp / "bad"
     source.write_text(json.dumps(spec))
-    result = subprocess.run([sys.executable, "-B", "scripts/hence.py", "build", source, out,
+    result = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "build", source, out,
                              "--engine", "project", "--trust", "native"], cwd=ROOT,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if not result.returncode or out.exists() or "history exceeds allowance scope" not in result.stdout:
@@ -570,7 +570,7 @@ def reject_receipts(tmp):
         h["replay"].append(dict(file=f, gas=str(fee), column="MarketGuided"))
     source, out = tmp / "altered.json", tmp / "bad"
     source.write_text(json.dumps(spec))
-    result = subprocess.run([sys.executable, "-B", "scripts/hence.py", "build", source, out,
+    result = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "build", source, out,
                              "--engine", "project", "--trust", "native"], cwd=ROOT,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if not result.returncode or out.exists() or not all(

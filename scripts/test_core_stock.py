@@ -23,7 +23,7 @@ sys.path[:0] = [str(ROOT), str(ROOT/"tests/core/spec")]
 import simulate
 from core_migrate import current
 from simulate import Revert, Stuck
-from backend.core import chain, codegen, interp, ir, stock
+from backend.core import chain, codegen, computed, interp, ir, stock
 from backend.core.evm import MAX, selector
 
 PEOPLE = [0xa11ce000+i for i in range(4)]
@@ -338,11 +338,14 @@ def check(node, name, spec, out, calls, seed, plan=None):
     pair, ref = chain.Pair(node, PEOPLE[:3]), simulate.World()
     for p in PEOPLE[:3]:
         ref.ether[p] = 10**24
+    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-{f.name for p in out.places.values() for f in p.fields}
+    assert gone <= {t for t, *_ in computed.candidates(spec, {})}, f"no slot for {gone}"
     stats = {"ok": 0, "reverted": 0, "stuck": 0, "large": 0, "unjudged": 0, "gas": 0}
 
     def same_state(a, b):
         got = {(f, k): v for (_, k, f), v in pair.world.at(a).storage.items() if v}
-        want = stored(spec, ref.at[b].state)
+        # A field without a slot shows only in what the methods return.
+        want = {k: v for k, v in stored(spec, ref.at[b].state).items() if k[0] not in gone}
         assert got == want, f"state {got}, specification {want}"
     for _ in range(60):
         args = first or arguments(rng, spec["constructor"]["inputs"], {}, PEOPLE)

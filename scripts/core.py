@@ -30,7 +30,7 @@ Exit code 0 means verified, 3 means rejected and anything else is an error. The
 engine has to be compiled before: python3 -B scripts/core_native.py, or without
 the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
 
-`hence build` and `hence verify` with --engine core are this program too. They
+`hence build` and `hence verify` are this program too. They
 compile the engine themselves and print the report as text.
 """
 import argparse
@@ -60,13 +60,13 @@ MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
-# What `hence build --engine core --help` says instead of the text above.
-ABOUT = """The Core engine compiles any contract of its language and proves one theorem about the bytecode.
+# What `hence build --help` says instead of the text above.
+ABOUT = """Core, the default engine, compiles any contract of its language and proves one theorem about the bytecode.
 
-  hence explain SOURCE --engine core            the methods and what can make them revert
-  hence build SOURCE PACKAGE --engine core      compile SOURCE, verify the result and store it
-  hence verify SOURCE PACKAGE --engine core     verify the bytes in PACKAGE against SOURCE
-  hence prove PROPERTIES --engine core          prove properties, also for a package
+  hence explain SOURCE            the methods and what can make them revert
+  hence build SOURCE PACKAGE      compile SOURCE, verify the result and store it
+  hence verify SOURCE PACKAGE     verify the bytes in PACKAGE against SOURCE
+  hence prove PROPERTIES          prove properties, also for a package
 
 A package counts only for the source, the options and the packages of other contracts that you name.
 Exit code 0 means verified, 3 means rejected and anything else is an error.
@@ -469,10 +469,11 @@ def expensive(main, limit):
 def endless(part):
     """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
     The engine would follow such a loop round by round and give no answer. The creation code of a child
-    is data here, whatever its bytes look like: nothing jumps into it."""
+    is data here, whatever its bytes look like: a number that is a place in it is no return address."""
     code = part.runtime
     known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
     heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
+    children = [range(c["offset"], c["offset"] + c["size"]) for c in part.hints.get("library", {}).values()]
     after, todo = {}, [(0, None)]
     while todo:
         pc, target = todo.pop()
@@ -486,7 +487,7 @@ def endless(part):
         pushed = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
         todo += [(x, pushed) for x in there]
         # It can also be the place where a shared function returns to.
-        if pushed is not None and code[pushed:pushed + 1] == b"\x5b":
+        if pushed is not None and code[pushed:pushed + 1] == b"\x5b" and not any(pushed in c for c in children):
             todo.append((pushed, None))
     done, open_ = set(), set()
     for start in sorted(after):
@@ -853,7 +854,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
@@ -956,7 +957,7 @@ def refusal(exc):
 def main(argv=None, command=None):
     """`command` is the name of the installed command that runs this program for a user."""
     name = command or "core"
-    parser = argparse.ArgumentParser(prog=command and f"{command} --engine core", description=__doc__ if command is None else ABOUT,
+    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else ABOUT,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("build", "verify"))
     parser.add_argument("source", type=Path)
@@ -992,6 +993,8 @@ def main(argv=None, command=None):
     since, only = getattr(args, "since", None), getattr(args, "only", None)
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
+    if args.source.is_dir():
+        parser.error(f"{args.source} is a folder, and the source is one file")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None

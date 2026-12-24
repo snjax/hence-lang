@@ -33,7 +33,7 @@ hence build "$src" "$out" --engine fixed --closed-peers "$peers" --trust native
 hence verify "$src" "$out" --engine fixed --closed-peers "$peers" --trust native
 ```
 
-Inspect `network` in `assumptions.json`. Only client slot 1, receiver slot 0 and counter slot 2 can change in persistent storage. From a source checkout with [Anvil installed](gas.md#how-to-reproduce), run `python3 scripts/test_network_certificate.py --anvil` to replay the table and check rejection of an altered write set.
+Inspect `network` in `assumptions.json`. Only client slot 1, receiver slot 0 and counter slot 2 can change in persistent storage. From a source checkout with [Anvil installed](gas.md), run `python3 scripts/test_network_certificate.py --anvil` to replay the table and check rejection of an altered write set.
 
 ## When the lock can go
 

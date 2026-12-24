@@ -1,0 +1,27 @@
+// VERIFIED
+// The number of free places follows from the number of names, which the storage counts entry by entry.
+contract Raffle {
+  relation owner(address): address
+  state count, free: UInt
+  const places = 500
+  invariant count + free == places
+
+  constructor() { free = places }
+
+  external join(name: address) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    count += 1
+    free -= 1
+  }
+
+  external leave(name: address) {
+    require owner(name) == caller
+    owner(name) = zero
+    count -= 1
+    free += 1
+  }
+
+  abi { view ownerOf = owner, joined = count }
+  external view room() = free
+}

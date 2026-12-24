@@ -105,7 +105,7 @@ def exercise(folder, name, text, proof, profile):
     source.write_text(text)
     flags = ["--engine", "fixed", "--trust", "native", "--expected-calls", "100",
              "--pair-scope", SCOPE, *profile]
-    subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", "certify", source, output, *flags],
+    subprocess.run([sys.executable, "-B", ROOT / "scripts/hence_alpha.py", "certify", source, output, *flags],
                    check=True, cwd=ROOT)
     result = subprocess.run([sys.executable, "-B", ROOT / "scripts/verify_pair_bundle.py",
                              source, output, *flags], check=True, cwd=ROOT, stdout=subprocess.PIPE, text=True)

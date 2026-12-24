@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import hence
+import hence_alpha as hence
 import fixed_roles as roles
 
 FIELDS = ["alpha", "beta"]

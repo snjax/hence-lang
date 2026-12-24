@@ -1,7 +1,7 @@
 import Hence.Core.Exec.Goal
 import Hence.Core.Exec.Text
 
-/-! What `Package.housed` is for: the storage of a contract has a cell for every entry of every table. -/
+/-! What `Package.housed` is for: the storage and the invariants determine every entry of every table. -/
 namespace Hence.Core
 open EVM (modulus)
 open Storage
@@ -31,16 +31,16 @@ theorem same_place {α β : Type} {f : α → β} {l : List α} (own : (l.map f)
     · exact absurd e (own.1 _ h)
     · exact ih own.2 h h'
 
-/-- For every table of the specification, each part of its values and all keys of the right types, the storage has a
+/-- For every table with places, each part of its values and all keys of the right types, the storage has a
 cell of its own, and `Stands` says what is in it. -/
-theorem Package.housed_cell {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
+theorem Package.housed_cell {P : Package} (ok : P.housed = true) {t : Spec.Table} (placed : P.placed t = true)
     {part : Piece} (one : part ∈ t.value.pieces) :
     ∃ p, (t.name,p) ∈ P.places ∧ p.part = part ∧ ∀ ks, ks.length = t.keys.length →
       (∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) →
       P.layout.Valid ⟨p.entry,ks,p.field⟩ ∧ ∀ s, P.cells s ⟨p.entry,ks,p.field⟩ = part.of (s t.name ks) := by
-  simp only [Package.housed,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at ok
-  obtain ⟨⟨_,own⟩,all⟩ := ok
-  obtain ⟨⟨name,p⟩,member,here⟩ := List.any_eq_true.mp (all t mem part one)
+  simp only [Package.housed,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨⟨_,own⟩,_⟩ := ok
+  obtain ⟨⟨name,p⟩,member,here⟩ := List.any_eq_true.mp (List.all_eq_true.mp placed part one)
   simp only [Bool.and_eq_true,beq_iff_eq] at here
   obtain ⟨⟨rfl,rfl⟩,here⟩ := here
   rw [Option.any_eq_true] at here
@@ -74,14 +74,13 @@ theorem Package.housed_cell {P : Package} (ok : P.housed = true) {t : Spec.Table
       subst this
       rfl
 
-/-- Two states with the same storage have the same tables, strings included. So no table and no part of a string is
-missing in what `Stands` says. -/
-theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
+/-- Two states with the same storage have the same entries in every table with places, strings included. -/
+theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (placed : P.placed t = true)
     {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c) {ks : List Nat}
     (len : ks.length = t.keys.length) (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus)
     (hs : t.value.has (s t.name ks) = true) (hu : t.value.has (u t.name ks) = true) : s t.name ks = u t.name ks := by
   have each : ∀ part ∈ t.value.pieces, part.of (s t.name ks) = part.of (u t.name ks) := fun part one => by
-    obtain ⟨p,_,_,cell⟩ := P.housed_cell ok mem one
+    obtain ⟨p,_,_,cell⟩ := P.housed_cell ok placed one
     have ⟨valid,is⟩ := cell ks len small
     rw [← is s,← is u]; exact same _ valid
   generalize t.value = ty at each hs hu
@@ -92,5 +91,27 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     refine (Piece.text_eq (Nat.le_trans hs wide) (Nat.le_trans hu wide)).mpr ⟨each .length List.mem_cons_self,fun i lt => ?_⟩
     exact each (.word i) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i,List.mem_range.mpr lt,rfl⟩))
   | _ => exact each .whole List.mem_cons_self
+
+/-- Two valid states with the same storage have the same tables. So no table and no part of a string is missing in
+what `Stands` and `Valid` say. -/
+theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
+    {s u : Spec.State} (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c) (hs : Spec.Valid P.spec s)
+    (hu : Spec.Valid P.spec u) {ks : List Nat} (len : ks.length = t.keys.length)
+    (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
+  have all := ok
+  simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
+  rcases all.2 t mem with placed | computed
+  · exact P.placed_same ok placed same len small (hs.1 t mem ks) (hu.1 t mem ks)
+  simp only [Package.computed,Bool.and_eq_true,List.isEmpty_iff] at computed
+  obtain ⟨none_,computed⟩ := computed
+  obtain ⟨i,rule,fixes⟩ := List.any_eq_true.mp computed
+  rw [none_] at len
+  rw [List.eq_nil_of_length_eq_zero len]
+  refine Spec.fixes_same (fun T h => ?_) fixes (hs.2 i rule) (hu.2 i rule)
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨v,there,h⟩ := List.any_eq_true.mp h.2
+  simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
+  obtain ⟨⟨rfl,flat⟩,placed⟩ := h
+  exact P.placed_same ok placed same (by rw [flat]; rfl) (by simp) (hs.1 v there []) (hu.1 v there [])
 
 end Hence.Core

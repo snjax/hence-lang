@@ -1,0 +1,8 @@
+// VERIFIED
+// The product of two numbers with 18 decimals. Without the two limits it verifies.
+contract FixedPoint {
+  external view f(a: UInt, b: UInt) {
+    require a <= 2^128 && b <= 2^128
+    return a * b / 10^18
+  }
+}
