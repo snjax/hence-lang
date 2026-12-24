@@ -29,6 +29,8 @@ A theorem can depend on the contracts at the other end of a call.
 | `external/TrustingShop` | Any contract with a price | The price is never zero |
 | The market in `uniswap/`, `Vault`, `Lender`, `CurveLP`, `external/OpenShop` | Any contract | Nothing. It can answer anything, fail, and call back |
 
+The theorem says what happens then, and not that every token is usable. The interface [ERC20](tokens/ERC20.hence) expects an answer from `transfer`. If a token returns nothing, such as USDT, every payment with it reverts, also in the market of Uniswap.
+
 The certificate cannot see how another contract was created. Its report lists the condition under `deployment`.
 
 ## Commands
@@ -109,6 +111,8 @@ Other differences:
   and its reserves, so tokens sent to it by mistake became admin fees.
 * The received amount equals the requested amount. The old contract measured it for the third asset,
   in case that token takes a fee. A certified token has no such fee.
+* A coin whose `transfer` and `transferFrom` return nothing, such as USDT, cannot be used: every payment with it
+  reverts, already that of the first deposit. The old contract accepts an empty answer.
 * No method can be entered during an outgoing call, views included.
 * The constructor checks the amplification and the fees.
 

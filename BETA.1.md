@@ -20,6 +20,8 @@ All eleven [milestones](BETA.md#milestones) of the beta pass. The [independent r
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. Its theorem holds only if all three coins were created with the package of our [Token](examples/fixed/Token.hence), and the share token with that of [CurveLP](examples/core/CurveLP.hence). The code of the real coins is not ours. So the theorem says nothing about a pool that holds them, nor about the pool that runs on Ethereum. The same holds for Exchange, one trade of this pool. The market of Uniswap V1 has no such condition: its token may have any code. A [table](examples/core/README.md#other-contracts-that-they-call) says for each example which contracts it can call.
 
+**A token that returns nothing, such as USDT, cannot be used in these examples.** 3pool, Exchange and the market of Uniswap V1 expect an answer from `transfer` and `transferFrom`. Without one every payment reverts, already that of the first deposit. For a token that is known by its interface, the language can accept an empty answer with `bool?`. The examples do not do this yet.
+
 These contracts pass together with all their faulty variants, at least 20 for each. A faulty variant is a copy whose bytecode or source was changed so that it is wrong, and every one has to be rejected:
 
 | Contract | What it shows |
