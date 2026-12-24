@@ -83,7 +83,6 @@ structure Starts (cs : List Child) (static : Bool) (w : Chain) (C : Child) (o : 
   writes : static = false
   drift : Drift static w o.world
   lawful : o.Lawful
-  args : Spec.accepts C.package.spec.creation.inputs o.args = true
 
 /-- A new transaction begins, in the same or in a later block. Balances may
     have changed in any way. -/
@@ -118,7 +117,7 @@ inductive Deed where
   /-- Others created a contract of ours, or tried to. -/
   | birth (C : Child) (o : Order) (b : Option Birth)
   /-- One of our contracts executed CREATE with the initcode of a package. -/
-  | child (C : Child) (args : List Nat) (value : Nat) (v : Talk)
+  | child (C : Child) (data : Bytes) (value : Nat) (v : Talk)
 
 /-- What the frame logs for the instruction that leads from `p` to `q`. -/
 def note (p q : Process) : List Talk :=
@@ -128,14 +127,12 @@ def note (p q : Process) : List Talk :=
   | .refused _ => [⟨p,.refused⟩]
   | _ => []
 
-/-- Our code creates a contract from the initcode of a package. An address
+/-- Our code creates a contract from the initcode of a package, with any bytes behind it. An address
     without code never has transient storage in the real machine. -/
-structure Adopts (cs : List Child) (p q : Process) (C : Child) (args : List Nat) (value : Nat) : Prop where
+structure Adopts (cs : List Child) (p q : Process) (C : Child) (data : Bytes) (value : Nat) : Prop where
   known : C ∈ cs
   creates : Creates p
-  makes : (Talk.mk p (.created q)).makes =
-    some (value,C.init ++ Abi.encode C.package.spec.creation.inputs args)
-  args : Spec.accepts C.package.spec.creation.inputs args = true
+  makes : (Talk.mk p (.created q)).makes = some (value,C.init ++ data)
   clean : Vacant (account (Talk.mk p (.created q)).fresh p.journal)
   odd : ¬ (Talk.mk p (.created q)).Odd
 
@@ -180,11 +177,11 @@ inductive Own : State → Ours → Process → List Deed → List Talk → Bool 
       (rest : Own entry r q l vs x a s) : Own entry r p l (note p q ++ vs) x a s
   /-- The same for a creation of one of our contracts. -/
   | adopt {entry : State} {r s : Ours} {p q : Process} {l : List Deed} {vs : List Talk} {x : Bool} {a : Outcome}
-      {C : Child} {args : List Nat} {value : Nat} (ours : Adopts cs p q C args value)
+      {C : Child} {data : Bytes} {value : Nat} (ours : Adopts cs p q C data value)
       (act : LocalCreate.step p = .next q) (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
       (rest : Own entry (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,C) :: r)
         q l vs x a s) :
-      Own entry r p (.child C args value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s
+      Own entry r p (.child C data value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s
   | call {entry : State} {r r' s : Ours} {p : Process} {t : Call} {b a : Outcome} {l l' : List Deed} {vs : List Talk}
       {x : Bool} (act : LocalCreate.step p = .enter t) (child : Called r t.entry t.child l b r')
       (rest : Own entry (settle ⟨t.entry,r⟩ r' b).ours (resume t b) l' vs x a s) :
@@ -255,8 +252,8 @@ structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) : Prop where
 def Deed.Meets [Hash] (asked : List Bytes) : Deed → Prop
   | .visit v => v.Meets asked
   | .birth C o r => ∃ b, r = some b ∧ C.package.Begins C.init asked C.need o b ∧
-      (o.intrinsic (C.package.initcode C.init o) + C.need ≤ o.gas → C.package.Settles C.init asked o b)
-  | .child C args value v => C.package.Raised asked C.need args value v (v.reply (.create "" [] [] 0))
+      ((C.package.initcode C.init o).length ≤ 49152 → o.intrinsic (C.package.initcode C.init o) + C.need ≤ o.gas → C.package.Settles C.init asked o b)
+  | .child C data value v => C.package.Raised asked C.need data value v (v.reply (.create "" [] [] 0))
 
 /-- A set of contracts, each with its address. -/
 abbrev Group := Address → Child → Prop
@@ -386,7 +383,7 @@ noncomputable def own (others : A.Memory → Bool → Chain → Game A.Turn) :
     | .unsupported => .done (A.lost m entry r)
     | .halt e left => .done {memory := m, ours := r, result := close entry p e left}
     | .next q =>
-      if h : ∃ x : Child × List Nat × Nat, Adopts cs p q x.1 x.2.1 x.2.2 then
+      if h : ∃ x : Child × Bytes × Nat, Adopts cs p q x.1 x.2.1 x.2.2 then
         let x := h.choose
         (own others n m entry (if raised p q = .failed then r else
           ((Talk.mk p (.created q)).fresh,x.1) :: r) q).bind fun y =>
@@ -549,6 +546,7 @@ structure Guarantee (cs : List Child) : Prop where
   affordable : ∀ C ∈ cs, C.package.Affordable C.init C.need
   endowed : ∀ C ∈ cs, C.package.Endowed C.init C.need cs
   wire : ∀ C ∈ cs, Abi.static C.package.spec = true
+  usual : ∀ C ∈ cs, C.package.Usual
   children : ∀ C ∈ cs, ∀ x ∈ C.package.children, ∃ D ∈ cs, (D.name,D.init) = x
   peers : ∀ C ∈ cs, ∀ x ∈ C.package.peers, ∃ D ∈ cs, D.name = x.1 ∧ D.package.spec = x.2
   /-- Every history is explained, if no two of the hashed inputs collide. This holds at the end of

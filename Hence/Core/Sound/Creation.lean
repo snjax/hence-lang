@@ -35,10 +35,10 @@ theorem Order.Lawful.wf [Hash] {o : Order} {c : Bytes} {asked : List Bytes} (ok 
 namespace Exec
 
 /-- What remains to be shown about one leaf of the initcode. `σ` ranges over
-    all worlds, senders, values and arguments, and over all hashes without a
+    all worlds, senders, values and bytes behind the initcode, and over all hashes without a
     collision in the history. -/
 def Leaf.Begins (P : Package) [Hash] (l : Leaf) (σ : Val) (o : Order) : Prop :=
-  let flow := P.spec.create (ctx σ.base σ.frame) o.args
+  let flow := Abi.create P.spec (ctx σ.base σ.frame) o.data
   match l.kind with
   | .fault => False
   | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
@@ -53,7 +53,6 @@ structure Leaf.Presumes (P : Package) (init : Bytes) [H : Hash] (l : Leaf) (σ :
   base : σ.base = o.entry (P.initcode init o)
   frame : σ.frame = o.frame (P.initcode init o)
   lawful : o.Lawful
-  args : Spec.accepts P.spec.creation.inputs o.args = true
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
   safe : ¬ Collides H P.layout.fieldBits σ.asked
   tick : P.Ticks (blockTime σ.base)
@@ -69,23 +68,22 @@ structure Package.Built (P : Package) (init : Bytes) (need : Nat) : Prop where
   /-- A longer initcode is never valid. The arguments count as well. -/
   size : init.length + Abi.size P.spec.creation.inputs ≤ 49152
   deposit : EVM.Deployment.validCode P.runtime = true
-  wire : P.spec.creation.inputs.all Abi.Slot.taken = true
+  usual : P.Usual
   explored : ∃ n ls, Exec.exec (Exec.Code.ofBytes init) n {} = .ok ls ∧
     ∀ l ∈ ls, l.plain = true ∧ l.state.need ≤ need ∧
       l.state.cost + EVM.Deployment.deposit P.runtime ≤ need ∧ l.Builds P init
 
 theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
     (built : P.Built init need) : P.Constructor init need where
+  usual := built.usual
   creates := by
-    intro H asked o ok args tick known safe
+    intro H asked o ok tick known safe
     obtain ⟨n,ls,run_,good⟩ := built.explored
     unfold birth
     unfold birthGame at known
     split
     next bad =>
-      have := built.size
-      have long := Package.initcode_le (init := init) built.wire args
-      exact ⟨_,rfl,.invalid (by omega)⟩
+      exact ⟨_,rfl,bad.elim .long .invalid⟩
     next fits =>
     rw [ite_eq_right fits,Game.asked_bind,Game.asked,List.append_nil] at known
     let c := P.initcode init o
@@ -114,7 +112,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
       change o.gas < o.intrinsic c + need
       omega
     have leaf (links : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked) : l.Begins P σ o :=
-      builds σ o ⟨wf',holds,base,frame,ok,args,links,by rw [asks]; exact safe,by
+      builds σ o ⟨wf',holds,base,frame,ok,links,by rw [asks]; exact safe,by
         rw [base]; change P.Ticks j.ledger.state.timestamp.val; rw [accounts]; exact tick⟩
     change ∃ b, Birth.settle o.me (eval j (start j f)) = some b ∧ _
     cases ends with

@@ -207,26 +207,29 @@ theorem asks_offered {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes
   offers_open sent is open_ old hs tables (fun t h => by
     rw [show t = post σ rows u from Eq.trans h (by rw [← post_puts,rs])]; exact wrote_plain single) long agree
 
-theorem founds_reverted {data : Bytes} {args : List Nat} (kind : l.kind = .reverted)
-    (is : l.data.den σ = data)
-    (fails : ∀ (w : Flow) (s : State), s.Blank →
-      Failed w P data (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) args)) :
-    l.Founds P rows σ args := by
+theorem founds_reverted {data : Bytes} {n : Nat} (kind : l.kind = .reverted)
+    (is : l.data.den σ = data) (short : Scant P n σ → data = [])
+    (fails : ¬ Scant P n σ → ∀ (w : Flow) (s : State), s.Blank →
+      Failed w P data (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
+    l.Founds P n rows σ := by
   subst is
   unfold Leaf.Founds; rw [kind]
-  exact flow_spared fun w => fails w _ fun _ _ => rfl
+  by_cases h : Scant P n σ
+  · exact .inl ⟨h,short h⟩
+  · exact .inr ⟨h,flow_spared fun w => fails h w _ fun _ _ => rfl⟩
 
 theorem founds_returned {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
-    {args : List Nat} (kind : l.kind = .returned)
+    {n : Nat} (kind : l.kind = .returned)
     (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps) (single : plain P rows = true)
+    (long : ¬ Scant P n σ)
     (agree : ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (· = s.puts ps)
-      (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) args)) :
-    l.Founds P rows σ args := by
+      (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
+    l.Founds P n rows σ := by
   subst ls rs
   unfold Leaf.Founds; rw [kind]
   obtain ⟨r,flow,_,logs,state⟩ := flow_spared fun w => agree w _ fun _ _ => rfl
-  exact ⟨r,flow,logs,state.trans (post_puts rows _) ▸ wrote_plain single⟩
+  exact ⟨long,r,flow,logs,state.trans (post_puts rows _) ▸ wrote_plain single⟩
 
 /-! With strings the code writes the words of a value and the specification names the value itself. -/
 
@@ -305,16 +308,17 @@ theorem offers_written {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Byt
     unfold Fills at h; rw [← rs,written_put] at h; exact h) long (agree long)
 
 theorem founds_written {logs : List Storage.Log} {ps : List ((String × Piece) × List Nat × Nat)}
-    {args : List Nat} (kind : l.kind = .returned)
+    {n : Nat} (kind : l.kind = .returned)
     (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
     (rs : (rows.map fun r => ((r.table,r.part),r.keys.map (W.den σ),r.value.den σ)) = ps)
-    (agree : ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (Fills P s ps)
-      (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) args)) :
-    l.Founds P rows σ args := by
+    (long : ¬ Scant P n σ)
+    (agree : ¬ Scant P n σ → ∀ (w : Flow) (s : State), s.Blank → Ended w P [] σ.frame.owner.val [] logs (Fills P s ps)
+      (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) (supplied P n σ))) :
+    l.Founds P n rows σ := by
   subst ls rs
   unfold Leaf.Founds; rw [kind]
-  obtain ⟨r,flow,_,logs,state⟩ := flow_spared fun w => agree w _ fun _ _ => rfl
-  refine ⟨r,flow,logs,?_⟩
+  obtain ⟨r,flow,_,logs,state⟩ := flow_spared fun w => agree long w _ fun _ _ => rfl
+  refine ⟨long,r,flow,logs,?_⟩
   unfold Fills at state; rwa [written_put] at state
 
 omit H in
@@ -2800,39 +2804,48 @@ def always (k : Known) (g : MVarId) : TacticM Unit := do
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do
-  let (xs,g) ← g.introN 10 [`H,`σ,`wf,`path,`eqs,`ro,`size,`lies,`ok,`tick]
-  let #[_,σ,wf,path,eqs,ro,size,lies,ok,tick] := xs | throwError "the condition has no path"
+  let (xs,g) ← g.introN 8 [`H,`σ,`wf,`path,`eqs,`ro,`size,`tick]
+  let #[_,σ,wf,path,eqs,ro,size,tick] := xs | throwError "the condition has no path"
   let g ← clocked k g (pure (.fvar tick))
   let g ← g.tryClear tick
-  let arrays := [``List.range,``List.range.loop,``Exec.supplied,``Exec.behind,``Abi.extent,``Abi.values,``Abi.words,
-    ``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries] ++ inputs_ ++ wire ++ lists
-  let some (size,g) ← simpFact g size true arrays | return
-  let some g ← if k.texts.isSome then do
-      let some (lies,g) ← simpFact g lies true arrays | return
-      scatter g lies
-    else some <$> g.tryClear lies | return
-  let some (ok,g) ← simpFact g ok true arrays | return
-  let some g ← scatter g ok | return
   let some (g,reads) ← prepare k g path eqs #[.fvar ro,.fvar size] | return
+  let short := [``Exec.Scant,``Exec.supplied,``Exec.behind,``Spec.flat,``Abi.words,``Abi.Wire.words] ++ inputs_
+  let lie := ``Abi.inside :: short
+  let long := fun (g : MVarId) => do
+    if let some g ← simpGoal g true lie then for g in ← pieces g do arith (← nameAtoms k.inputs k.start g wf σ (← k.funds) k.texts.isSome)
+  -- the bytes behind the initcode are long enough, and the strings lie inside of them
+  let given := fun (g : MVarId) => do
+    let (h,g) ← g.intro `long
+    let some (h,g) ← simpFact g h true short | return none
+    scatter g h
   match k.kind with
   | .fault => arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome)
   | .reverted =>
     let (kind :: is :: rest) ← g.applyConst ``Exec.founds_reverted | throwError "reverted"
     kind.refl; normal k reads is
-    let [fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst
+    let [empty,fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst
       | throwError "reverted"
+    let (h,empty) ← empty.intro `few
+    -- without data nothing is owed, with data the arguments are complete
+    if let [empty] ← compute empty then
+      if let some (_,g) ← simpFact empty h true lie then
+        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds) k.texts.isSome)
+    let some fails ← given fails | return
     start fails wf σ
   | .returned =>
     if k.texts.isSome then
       let (kind :: ls :: rs :: rest) ← g.applyConst ``Exec.founds_written | throwError "returned"
       kind.refl
       for g in [ls,rs] do normal k reads g
-      let [agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
+      let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
+      long size
+      let some agree ← given agree | return
       return ← start agree wf σ
     let (kind :: ls :: rs :: single :: rest) ← g.applyConst ``Exec.founds_returned | throwError "returned"
     kind.refl; single.refl
     for g in [ls,rs] do normal k reads g
-    let [agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
+    let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
+    long size
     start agree wf σ
 where
   start (g : MVarId) (wf σ : FVarId) : TacticM Unit := do

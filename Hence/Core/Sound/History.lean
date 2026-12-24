@@ -336,7 +336,6 @@ theorem Straight.apart {n : Nat} {entry : State} {p : Process} {a : Outcome} (al
 
 /-- A constructor changes the storage of the new account and nothing else. -/
 theorem birth_world {o : Order} (alone : C.package.Alone C.init) (lawful : o.Lawful)
-    (args : Spec.accepts C.package.spec.creation.inputs o.args = true)
     (made : birth o (C.package.initcode C.init o) = some (.created k)) :
     (∀ a, a ≠ o.me → k.ledger.code a = o.world.ledger.code a ∧
       k.ledger.state.current a = o.world.ledger.state.current a ∧
@@ -348,7 +347,7 @@ theorem birth_world {o : Order} (alone : C.package.Alone C.init) (lawful : o.Law
   split at made
   · cases made
   next fits =>
-  have straight := alone lawful args (by rw [code]; omega) ((o.frame c).gas+1)
+  have straight := alone lawful (by rw [code]; omega) ((o.frame c).gas+1)
   rw [code] at straight
   cases ran : eval (o.entry c) (start (o.entry c) (o.frame c)) with
   | none => rw [ran] at made; cases made
@@ -584,23 +583,24 @@ theorem Passed.create {o : Order} (cert : Certificate K.cs) (safe : ¬ Collides 
     Passed K asked static w (.birth C o (birth o (C.package.initcode C.init o)) :: l) v := by
   intro good ether honors
   have went := step.drift.went good
-  obtain ⟨b,made,begins⟩ := (cert.creation C step.known).creates step.lawful step.args
+  obtain ⟨b,made,begins⟩ := (cert.creation C step.known).creates step.lawful
     (went.good.ticks C step.known) asks fun h => safe (wider (le_width step.known) h)
   refine Passed.next (l := [_]) ether (Honors.right (l := [_]) honors) ⟨.one ?_ (fun _ => Deed.noConfusion),?_⟩ rest
   · exact ⟨⟨b,made,begins,begins.decided⟩,trivial⟩
   rw [made]
   cases begins with
-  | invalid | short | failed => exact went
+  | invalid | long | short | failed => exact went
   | done k r flow logs ready =>
     refine went.trans ?_
-    have ⟨others,warm,spent,time,sized⟩ := birth_world (cert.alone C step.known) step.lawful step.args made
+    have ⟨others,warm,spent,time,sized⟩ := birth_world (cert.alone C step.known) step.lawful made
     have apart (a D) (h : (a,D) ∈ w.ours) : a ≠ o.me := by
       intro e
       subst e
       have fine := went.good.solid _ D h
       exact cert.code D fine.known (fine.code.symm.trans step.lawful.code)
+    have ⟨_,⟨_,_,_,args⟩,flow⟩ := Abi.create_done flow
     have rests : Rests K asked o.me C k :=
-      ⟨_,by rw [time]; exact K.born step.known (birth_genuine step.lawful) step.args flow,ready⟩
+      ⟨_,by rw [time]; exact K.born step.known (birth_genuine step.lawful) args flow,ready⟩
     have ev : Evolves K asked Nobody w.ours o.world ((o.me,C) :: w.ours) k :=
       (Evolves.same (fun a D h _ => others a (apart a D h)) (fun a D h => (others a (apart a D h)).1) warm spent time).add id step.known step.lawful.native rests
     exact ⟨went.good.evolve ev (one_add good.one apart) (sized step.drift.sized),ev,
@@ -739,18 +739,18 @@ theorem Seen.next (cert : Certificate K.cs) (loose : Loose K) (act : LocalCreate
   exact ⟨met.back ev fun _ => List.mem_append_right _,fun v m => (List.mem_append.mp m).elim note_spoken (spoken v),ok,z,e,left,fin,stop,result,Nat.le_trans cheap less,ev.trans ev',quiet.trans ev.kept quiet'⟩
 
 /-- Our contract created one of ours. -/
-theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (width K.cs) asked) {D : Child} {args : List Nat} {value : Nat}
-    (ours : Adopts K.cs p q D args value) (act : LocalCreate.step p = .next q)
+theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (width K.cs) asked) {D : Child} {data : Bytes} {value : Nat}
+    (ours : Adopts K.cs p q D data value) (act : LocalCreate.step p = .next q)
     (asks : ∀ b ∈ (moveCreate p).asked H, b ∈ asked)
     (rest : Seen K asked j (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q l vs x a s) :
-    Seen K asked j r p (.child D args value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s := by
+    Seen K asked j r p (.child D data value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s := by
   intro C f φ ws known entry here honors served
   rw [← List.append_assoc] at served
   obtain ⟨there,less,ev,quiet⟩ := here.step cert loose act asks fun g => (served g).left
   obtain ⟨raises,apart,_⟩ := (cert.creation D ours.known).raises
     (fun h => safe (wider (le_width ours.known) h)) here.fit (creator_alive ours.creates (here.code.trans here.owner.symm)) rfl ours.clean ours.odd
-    ours.creates act ours.makes ours.args (here.good.ticks D ours.known) asks (name := "")
-  have met : (Deed.child D args value ⟨p,.created q⟩).Fits K asked := ⟨raises,trivial⟩
+    ours.creates act ours.makes (here.good.ticks D ours.known) asks
+  have met : (Deed.child D data value ⟨p,.created q⟩).Fits K asked := ⟨raises,trivial⟩
   have grown : Stands K asked C j f φ (ws ++ note p q)
         (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q ∧
       Evolves K asked (· = f.owner) r p.journal
@@ -767,7 +767,7 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
     have native : precompile (Talk.mk p (.created q)).fresh = false :=
       Bool.eq_false_iff.mpr fun h => ours.odd (.inr h)
     have rests : Rests K asked (Talk.mk p (.created q)).fresh D q.journal := by
-      have same : (Talk.mk p (.created q)).reply (.create "" D.package.spec.creation.inputs args value) = raised p q := rfl
+      have same : (Talk.mk p (.created q)).reply (.create "" [] [] 0) = raised p q := rfl
       rw [same] at raises
       have made := failed
       revert raises failed
@@ -776,10 +776,11 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
       cases raises with
       | barred | short | failed => exact absurd rfl failed
       | done r flow ready =>
+        have ⟨_,⟨_,_,_,args⟩,flow⟩ := Abi.create_done flow
         have real := child_genuine ours.creates act ours.makes made (apart made) here.fit.ether
         refine ⟨_,?_,ready⟩
         rw [top_time act]
-        exact K.born ours.known real ours.args flow
+        exact K.born ours.known real args flow
     have grows := ev.add other ours.known native rests
     exact ⟨⟨there.path,there.fair,there.served,there.within,there.fit,there.owner,there.code,there.static,List.mem_cons_of_mem _ there.mem,there.time,
       here.good.evolve grows (one_add here.good.one fresh) there.good.sized⟩,grows⟩

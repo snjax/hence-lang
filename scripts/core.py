@@ -624,11 +624,11 @@ def asked(package, name, hints):
     return Part(own["name"], (folder / "source.hence").read_text(), creation, runtime, own)
 
 
-CREATIONS = ("The theorem covers a contract that was created with exactly this creation code{}, followed by the standard ABI encoding "
-             "of the arguments. It says nothing about any other creation, for example with arguments that are too short, "
-             "too long or outside of their types.")
+CREATIONS = ("The theorem covers every creation with exactly this creation code{} and any bytes behind it. If they encode arguments "
+             "that the constructor accepts, the contract gets these arguments. Otherwise the creation fails. Surplus bytes are ignored. "
+             "The theorem says nothing about a contract with the same runtime code that was created in another way.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
-              "of this package and the standard ABI encoding of its arguments. The certificate cannot see this, so check the transaction that created that contract. "
+              "of this package and any arguments. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has. "
               "Check the values of these arguments too. The theorem holds for all of them, also for an owner or a limit that you would not accept.")
 
