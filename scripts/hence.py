@@ -4,12 +4,15 @@ import json
 import re
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 from protocol_package import PROTOCOLS
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINES = {
+    "core": "one engine for every contract, with a language and options of its own. "
+            "See hence build --engine core --help",
     **PROTOCOLS,
     "checked": "checked arithmetic expression",
     "update": "checked view or update on named state fields",
@@ -29,6 +32,28 @@ ENGINES = {
     "cei": "alias for fixed",
     "fixed": "trusted Lean Fixed DSL, flat UInt records, views, updates, events and external word reads",
 }
+
+
+def core_engine(argv):
+    """The exit code of a command for the Core engine, or None if another engine is meant.
+
+    Core has its own programs, which define its options, messages and exit codes. This only finds them."""
+    pick = argparse.ArgumentParser(add_help=False)
+    pick.add_argument("--engine", nargs="?")
+    found, rest = pick.parse_known_args(argv)
+    if found.engine != "core":
+        return None
+    command, *more = rest or [None]
+    if command in ("build", "verify"):
+        import core
+        return core.main(rest, "hence")
+    if command == "explain":
+        import core_explain
+        return core_explain.main(more, "hence")
+    if command == "prove":
+        import core_property
+        return core_property.main(more, "hence")
+    raise SystemExit("hence: --engine core belongs to explain, build, verify or prove")
 
 
 def show_profile(info):
@@ -80,7 +105,8 @@ def discover(source: Path, *, candidate=False, engine=None, explain=False, annou
                          f"  Update  {info['update']}\n"
                          f"  Inventory  {info['inventory']}\n"
                          f"  Static  {info['static']}\n"
-                         "For a deployment manifest, pass --engine bundle.")
+                         "For a deployment manifest, pass --engine bundle. The Core engine has its own language, "
+                         "pass --engine core for it.")
     if candidate and info["engine"] == "auto":
         contract = info["candidate"]["parsed"]["ast"]["contract"]
         if (info["name"] != contract["name"] or
@@ -516,8 +542,13 @@ def migration_route(args):
 
 
 def main():
+    code = core_engine(sys.argv[1:])
+    if code is not None:
+        raise SystemExit(code)
     parser = argparse.ArgumentParser(prog="hence", description=__doc__, epilog="""Examples
   hence examples
+  hence build examples/core/Lender.hence .work/Lender --engine core
+  hence verify examples/core/Lender.hence .work/Lender --engine core
   hence explain examples/checked/Square.hence
   hence build examples/checked/Square.hence .work/Square
   hence verify examples/checked/Square.hence .work/Square
@@ -661,8 +692,9 @@ def main():
                               "source. Unchanged examples/fixed/*.lean from Git select Fixed automatically.")
     prop = actions.add_parser("prove", help="check a property directly against the DSL relation")
     prop.add_argument("source", type=Path)
-    prop.add_argument("--engine", choices=("auto", "fixed"), default="auto",
-                      help="fixed executes a trusted local Lean source")
+    prop.add_argument("--engine", choices=("auto", "fixed", "core"), default="auto",
+                      help="fixed executes a trusted local Lean source. core reads the properties from a .hence file, "
+                           "see hence prove --engine core --help")
     certify = actions.add_parser("certify", help="build a Fixed package and certify additional claims in one run")
     build_options(certify)
     certify.add_argument("source", type=Path, help="trusted local Fixed source")
@@ -1153,6 +1185,9 @@ def main():
                     parser.exit(1, "hence: search did not establish the property. No counterexample was verified.\n"
                                 + str(exc))
                 raise
+        if args.command == "verify" and args.engine is None and all((args.package / f).is_file() for f in ("ir.json", "hints.json")):
+            # The files choose only this message, never a check.
+            raise ValueError("this looks like a package of the Core engine. Pass --engine core")
         if args.engine in PROTOCOLS:
             from protocol_package import perform as protocol
             return protocol(args)

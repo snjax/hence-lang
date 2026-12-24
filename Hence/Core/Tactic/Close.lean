@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Inverse
 import Hence.Core.Tactic.Optima
+import Hence.Core.Tactic.Pin
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -127,6 +128,12 @@ def record (p pf : Expr) : M Unit := do
     if let some (a,b) := eq? q then
       if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
+  -- a bound or an excluded value can leave an unknown with one value
+  let sides := (rel? p ``LE.le) <|> (rel? p ``LT.lt) <|> (p.not?.bind eq?)
+  if let some (a,b) := sides then
+    let x := if (lit? b).isSome then a else b
+    if (lit? a).isSome != (lit? b).isSome && opaque? x && !(← get).defs.contains x then
+      if let some (n,pf) ← pin? order x then define x (L n) pf
 
 /-! ### Normal form -/
 
@@ -759,6 +766,14 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     -- The normal form of the goal could undo this, and then it would never end.
     return ← close g'.mvarId! t' splits
   if let some r ← expanded t then g.assign r; return none
+  -- `x % m = x` says no more and no less than `x < m`, and a bound has the whole search
+  if let some (a,b) := eq? t then
+    for (a,b,rule) in [(a,b,``whole_rest),(b,a,``whole_rest')] do
+      let some (x,m) := bin? a ``HMod.hMod | continue
+      let some same ← expanded (mkNatEq x b) | continue
+      let small ← mkFreshExprSyntheticOpaqueMVar (mkNatLT x m)
+      g.assign (mkAppN (mkConst rule) #[x,m,b,same,small])
+      return ← solve small.mvarId! splits
   if let some r ← byFactor t then g.assign r; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
@@ -767,6 +782,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
         if let (some ea,some eb) := (← Mono.equal? a (mkNatMul k x),← Mono.equal? b (mkNatMul k y)) then
           g.assign (mkAppN (mkConst ``common_factor) #[a,b,k,x,y,ea,eb,h]); return none
     if let some p ← shares? a b then g.assign p; return none
+    if let some p ← termwise? a b then g.assign p; return none
   if ← quickly (contradictionOf g 0) then return none
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none

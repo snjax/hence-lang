@@ -132,6 +132,10 @@ class Find(unittest.TestCase):
                 self.assertEqual(os.environ["HENCE_SOLVER_PYTHON"], str(python))
 
 
+# What Z3 does by itself.
+ALONE = patch.object(solver_server, "other", lambda _: "unknown")
+
+
 class Solver(unittest.TestCase):
     def test_hard_queries(self):
         for text in HARD:
@@ -152,11 +156,26 @@ class Solver(unittest.TestCase):
                              input="\n".join(["(assert true)", *EASY, "(assert (= v0 1))", "(check-sat!)", HARD[0]]) + "\n")
         self.assertEqual(run.stdout.split(), ["sat", "unsat", "unsat", "sat", "sat", "unsat", "unknown", "unknown", "unsat"])
 
+    def test_the_second_solver_decides_what_the_first_does_not(self):
+        text = (ROOT / "tests/core/solver_second.smt2").read_text()
+        with patch.object(solver_server, "other", lambda _: "unknown"):
+            self.assertEqual(solver_server.answer(text), "unknown")
+        self.assertEqual(solver_server.answer(text), "unsat")
+
+    def test_one_answer_is_enough(self):
+        def fails():
+            raise RuntimeError
+        for ways, said in (("unknown", "unsat"), "unsat"), (("sat", "unknown"), "sat"), (("unknown", "unknown"), "unknown"):
+            self.assertEqual(solver_server.race(*[lambda way=way: way for way in ways]), said)
+        self.assertEqual(solver_server.race(fails, lambda: "unsat"), "unsat")
+        self.assertEqual(solver_server.race(fails), "unknown")
+
     def test_all_cases_count(self):
         # Without room for a direct answer, the server goes through the cases.
         with patch.object(solver_server, "FIRST", 1):
             self.assertEqual([solver_server.answer(text) for text in EASY], ["unsat", "unsat", "sat", "sat", "unsat"])
 
+    @ALONE
     def test_a_forgotten_case_proves_nothing(self):
         split = solver_server.Query.split
         for kept in 0, 1:
@@ -177,6 +196,7 @@ class Solver(unittest.TestCase):
             with patch.object(solver_unknowns, "combinations", lambda *_: [([2, 0], value), ([1, 1], None)]):
                 self.assertEqual(query.check(solver_server.LAST, query.settle(list(query.facts), [])), z3.sat)
 
+    @ALONE
     def test_the_name_of_a_sum_is_new(self):
         # With v0 = d0 + 1, a second meaning of d0 as v0 would be a contradiction.
         text = "(declare-const d0 Int)(assert (<= 0 d0))(declare-const v0 Int)(assert (= v0 (+ d0 1)))"
@@ -185,6 +205,7 @@ class Solver(unittest.TestCase):
             self.assertEqual(solver_server.answer(text), "unknown")
             self.assertEqual(solver_server.answer(text.replace("d0", "v1")), "sat")
 
+    @ALONE
     def test_the_limit_ends_a_query(self):
         with patch.object(solver_server, "TOTAL", 100_000):
             self.assertEqual(solver_server.answer(HARD[0]), "unknown")

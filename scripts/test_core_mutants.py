@@ -20,6 +20,7 @@ import core_mutants
 from backend.core.evm import OPS, disassemble
 
 SOURCE = ROOT / "examples/auto/Allocation.hence"
+CALLEES = ROOT / "tests/core/callees"
 # Cancun instructions outside of the model by the number of their arguments, and instructions of the source in whose
 # place they stand. ORIGIN, GASPRICE, COINBASE, NUMBER, PREVRANDAO, GASLIMIT, CHAINID, BASEFEE, BLOBBASEFEE. EXTCODEHASH,
 # BLOCKHASH, BLOBHASH. SDIV, SMOD, EXP, SIGNEXTEND, SAR. ADDMOD. MSTORE8, SELFDESTRUCT. EXTCODECOPY, CREATE2, CALLCODE.
@@ -34,10 +35,10 @@ def every(old, new):
 
 
 class Mutants(unittest.TestCase):
-    def run_with(self, changes, *options):
+    def run_with(self, changes, *options, source=SOURCE):
         out = io.StringIO()
         with patch.object(core_mutants, "changes", changes), redirect_stdout(out), \
-                patch.object(sys, "argv", ["core_mutants", str(SOURCE), "--calls", "2000", *options]):
+                patch.object(sys, "argv", ["core_mutants", str(source), "--calls", "2000", *options]):
             code = core_mutants.main()
         rows = out.getvalue().splitlines()
         return code, json.loads(rows[0]), json.loads(rows[-1])
@@ -62,6 +63,30 @@ class Mutants(unittest.TestCase):
                 code, _, last = self.run_with(every("return", "revert"), *options)
                 self.assertEqual(code, 1)
                 self.assertGreaterEqual(last.get("HOLE", 0), 1)
+
+    def test_one_method(self):
+        method = "allocate(uint256,uint256)"
+        code, _, last = self.run_with(every("or", "add"), "--only", method)
+        self.assertEqual(code, 0)
+        self.assertGreaterEqual(last.get("equal", 0), 1)
+        # Code with calls is followed in another way than code without.
+        code, _, last = self.run_with(every("iszero", "not"), "--callee", str(CALLEES / "Rates.hence"), "--only", "pledge(address,uint256)",
+                                      source=CALLEES / "Desk.hence")
+        self.assertEqual((code, last.get("rejected")), (0, last["mutants"]))
+        self.assertGreaterEqual(last["mutants"], 1)
+        # Here nothing is wrong with the paths that are checked, whatever the change is.
+        with patch.object(core, "check", side_effect=RuntimeError("the certificate failed for no stated reason\n3 open conditions")):
+            code, _, last = self.run_with(every("sstore", "tstore"), "--only", method)
+        self.assertEqual(code, 1)
+        self.assertGreaterEqual(last.get("HOLE", 0), 1)
+        # Any other failure is none of the method.
+        with patch.object(core, "check", side_effect=RuntimeError("the certificate failed for no stated reason\nunknown")), \
+                self.assertRaises(RuntimeError):
+            self.run_with(every("sstore", "tstore"), "--only", method)
+
+    def test_a_check_without_an_end(self):
+        code, _, last = self.run_with(every("or", "add"), "--seconds", "1")
+        self.assertEqual((code, last["no answer"]), (0, last["mutants"]))
 
     def test_a_record_that_changes_is_noticed(self):
         made = core_mutants.Calls.__init__

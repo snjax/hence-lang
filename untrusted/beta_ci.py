@@ -54,11 +54,13 @@ SUITES = {
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSolver.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSeal.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAbi.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreShared.lean"),
         (*PY, "scripts/test_core_math.py"),
         ENGINE,
         # The search has its own budget. This limit only ends a hang, also on a slow machine.
         (*PY, "untrusted/core_small.py", "--seconds", "1200"),
         (*PY, "scripts/test_core_native.py"),
+        (*PY, "scripts/test_core_command.py"),
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_computed.py"),
         (*PY, "scripts/test_core_hidden.py"),

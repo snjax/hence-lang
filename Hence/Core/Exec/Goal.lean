@@ -101,6 +101,7 @@ def Leaf.terms (l : Leaf) : List W :=
   match l.owed with
   | some (.start _ now) => now
   | some (.round _ now before _) => now ++ before
+  | some (.bounds _ _ args) => args
   | some .window | none => []
 
 def keysEqual : List W → List W → W
@@ -122,7 +123,7 @@ def Leaf.spot (k : W) : Option (Spot × String × Piece) := do
 def Leaf.read (t : W) : Except String (Option Read) :=
   match t with
   | .sel e k =>
-    if e ≠ 0 ∧ e ∉ l.epochs then .error s!"pc {l.state.pc}: a loop reads storage after a call that left methods open" else
+    if e ≠ 0 ∧ e ∉ l.epochs then .error s!"pc {l.state.pc}: a loop or a library needs storage after a call that left methods open" else
     match l.spot P k with
     | some (c,name,part) => .ok (some ⟨t,name,c.keys,e,part⟩)
     | none => .error s!"pc {l.state.pc}: read outside the layout"
@@ -643,15 +644,15 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = none)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) :
     l.Fine P doors := by
-  intro H σ s h free past told
+  intro H σ s h free answered past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
   have stand := stand (by unfold Leaf.loops; rw [owed])
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
     (h.path _ (route _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-  have ask := vc σ s h.wf h.valid h.path eqs free later fun long => by
+  have ask := vc σ s h.wf h.valid h.path eqs free later answered fun long => by
     unfold Package.entered at told
     rw [inp,ite_eq_right long,l.heard_split owed] at told
     simpa only [Spec.enter,find] using told
@@ -705,13 +706,13 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
     {doors : List Nat} (owed : l.owed = none)
     (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
-  intro H σ s h free past told
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Answered P σ → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
+  intro H σ s h free answered past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
   have stand := stand (by unfold Leaf.loops; rw [owed])
   have ⟨inp,enter⟩ := receive_input (s := s) mem inputs (h.path _ (route _ List.mem_cons_self))
-  have ask := vc σ s h.wf h.valid h.path eqs free later fun _ => by
+  have ask := vc σ s h.wf h.valid h.path eqs free later answered fun _ => by
     rw [← enter,← l.heard_split owed]; exact told
   have obeys := l.obeys owed enter.symm (lacks_none inputs) past ask
   unfold Leaf.Obeys
@@ -786,7 +787,7 @@ theorem Leaf.fine_other {w : Way}
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
     (vc : l.kind = .reverted ∧ l.data = []) {doors : List Nat} : l.Fine P doors := by
-  intro H σ s h _ _ _
+  intro H σ s h _ _ _ _
   obtain ⟨kind,data⟩ := vc
   · have fails : P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data) = .fail .empty := by
       unfold Abi.input
@@ -839,7 +840,7 @@ theorem Leaf.owes_of (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok 
   have := vc σ s h.wf h.valid h.path eqs free
   cases g with
   | window => unfold Leaf.loops at loops; rw [owed] at loops; contradiction
-  | start | round => exact this
+  | start | round | bounds => exact this
 
 end Exec
 end Hence.Core

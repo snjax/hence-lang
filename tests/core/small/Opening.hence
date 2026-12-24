@@ -1,0 +1,28 @@
+// VERIFIED
+// Asks another contract two questions in one call and needs different answers: a supply of zero for the first
+// deposit and a success of the mint. With one answer for everything no call of `open` succeeds.
+contract Opening {
+  interface ShareToken {
+    view totalSupply(): UInt
+    mint(to: address, amount: UInt): bool
+    burnFrom(from: address, amount: UInt): bool
+  }
+  endpoint Shares using ShareToken
+  state held: UInt
+  invariant held <= 10^30
+
+  external open(shares: Shares, amount: UInt) {
+    require 0 < amount && amount <= 10^30 && held == 0
+    let supply = call shares.totalSupply()
+    require supply == 0
+    held = amount
+    require call shares.mint(caller, amount)
+  }
+
+  external close(shares: Shares, amount: UInt) {
+    let supply = call shares.totalSupply()
+    require 7 < supply && 0 < held
+    held = 0
+    require call shares.burnFrom(caller, amount)
+  }
+}

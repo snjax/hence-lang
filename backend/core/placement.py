@@ -50,10 +50,13 @@ def compile(program, address, options=None, library=None):
     parts = split(program, address)
     if parts is None:
         raise ir.IRError(f"{program.name} has no shared mathematics that a library could hold")
-    main, other = codegen.compile(parts[0], options, library=library), codegen.compile(parts[1], options)
+    other = codegen.compile(parts[1], options)
+    # The bounds of the first contract include the gas of the second one.
+    prices = {m["signature"]: m["gas"]["max"] for m in other.hints["methods"]}
+    main = codegen.compile(split(program, address, prices)[0], options, library=library)
     main.hints["placement"] = {"address": f"{address:#042x}", "runtime": digest(other.runtime), "creation": digest(other.creation)}
     asked = [(m, program.functions[m.name].states) for m in parts[1].methods]
-    other.hints["requires"] = [{"signature": signature(program.functions[m.name]), "words": s["inputs"], "law": s["law"]}
+    other.hints["requires"] = [{"signature": signature(program.functions[m.name]), "words": s["inputs"], "law": s["law"], "beyond": s["beyond"]}
                                for m, s in asked]
     return main, other, statement(parts[1].name, asked)
 
@@ -67,8 +70,9 @@ def statement(name, asked):
     return "\n".join([*rows, "}", ""])
 
 
-def split(program, address):
-    """The contract that asks a library at `address`, and the library. None if there is nothing to move."""
+def split(program, address, prices={}):
+    """The contract that asks a library at `address`, and the library. None if there is nothing to move. `prices`
+    gives the gas of the methods of the library."""
     # Only what comes with a statement can move, since the library is proved on its own.
     pure = set()
     for f in program.functions.values():
@@ -87,8 +91,9 @@ def split(program, address):
                 count += 1
                 ok, size, fine = (f"lib'{count}{x}" for x in ("", "'size", "'fine"))
                 fail = [Node("revert", line=n.line)]
+                sig = signature(program.functions[n.attrs["function"]])
                 out.append(Node("staticcall", (ok, size, *n.out), (address, 0, *n.args),
-                                {"signature": signature(program.functions[n.attrs["function"]])}, line=n.line))
+                                {"signature": sig, "library": prices.get(sig)}, line=n.line))
                 out.append(Node("if", (), (ok,), line=n.line, blocks=([Node("yield")], fail)))
                 out.append(Node("eq", (fine,), (size, 32*len(n.out)), line=n.line))
                 out.append(Node("if", (), (fine,), line=n.line, blocks=([Node("yield")], fail)))
@@ -106,7 +111,7 @@ def split(program, address):
     keep = own | used(main, [m.body for m in [*methods, *([receive] if receive else [])]])
     main.functions = {k: f for k, f in functions.items() if k in keep}
     moved = {n.attrs["signature"] for m in [*methods, *([receive] if receive else []), *main.functions.values()]
-             for n in walk(m.body) if n.op == "staticcall" and n.args[0] == address}
+             for n in walk(m.body) if "library" in n.attrs}
     asked = [f for f in program.functions.values() if f.name in pure and signature(f) in moved]
     library = ir.Program(program.name+"Library", methods=[
         ir.Method(f.name, tuple(("uint256", p) for p in f.params), ("uint256",)*f.results, "view", f.body, f.line) for f in asked])

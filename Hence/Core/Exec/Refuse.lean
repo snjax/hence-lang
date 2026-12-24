@@ -12,6 +12,13 @@ satisfies it, and the rows that are left still explain every failure. -/
 namespace Hence.Core
 open EVM
 namespace Spec
+
+/-! The simplifier evaluates the condition of an `if` and leaves the instance that decides it as it was, with
+the state before the evaluation inside. No rule can match this `if` unless the two states are the same
+at sight, so what makes the one from the other has to be unfolded there. -/
+set_option allowUnsafeReducibility true in
+attribute [reducible] Track.bind Frame.bind
+
 variable {p : Core.Spec} {first : Bool} {c : Ctx} {h : Here} {t : Track} {G : State → Prop} {Q : Point → Prop}
 
 /-- Every failure of this run blames only points in `Q`, if calls with an open window leave
@@ -45,6 +52,12 @@ theorem avoids_ended {vs : List Nat} {k : Commit} (a : ∀ pt ∈ t.blame, Q pt)
 
 /-- A named value is an unknown with an equation. -/
 theorem avoids_named {v : Nat} {k : Nat → Trace} (a : ∀ x, x = v → (k x).Avoids G Q) : (named v k).Avoids G Q := a v rfl
+
+/-- `x = v`, which the simplifier does not use to put `v` in the place of `x`. -/
+def Means (x v : Nat) : Prop := x = v
+
+theorem avoids_means {v : Nat} {k : Nat → Trace} : (named v k).Avoids G Q ↔ ∀ x, Means x v → (k x).Avoids G Q :=
+  ⟨fun a _ e => e ▸ a,fun a => a v rfl⟩
 
 @[core_trace] theorem trace_stop (back : Point → List Nat → Track → Trace) (next : Track → Trace) :
     Body.stop.trace p first c h t back next = next t := rfl
@@ -132,6 +145,56 @@ variable {next : Track → Trace}
       · next many =>
         exact (avoids_fail _ _).mpr fun pt mem => List.mem_singleton.mp mem ▸ a.2 e many
 
+/-! The simplifier visits the arguments of a function before it applies a rule to it. What follows a
+statement is a function of the state, so it would write out the whole rest of the method for a state that it
+does not know, once for every statement. The rule below goes along the run from its beginning instead: only
+what decides about the next step is simplified first. -/
+
+open Lean Meta in
+/-- Goes one step along the run of `(…).Avoids G Q`. -/
+simproc_decl avoids_first (Trace.Avoids _ _ _) := fun e => do
+  let #[G,Q,r] := e.getAppArgs | return .continue
+  let r := (← instantiateMVars r).headBeta
+  let args := r.getAppArgs
+  let goal := mkApp2 (e.getAppFn) G Q
+  -- `r = r'` for the run gives the same for the statement
+  let visit (q : Simp.Result) : SimpM Simp.Step := return .visit (← Simp.mkCongrArg goal q)
+  let rule (q : Simp.Result) : SimpM Simp.Step := do
+    match ← Simp.rewritePost false q.expr with
+    | .visit r' | .done r' | .continue (some r') => visit (← q.mkEqTrans r')
+    | .continue none =>
+      -- a choice or a test that stays has a rule about the whole statement
+      let s ← Simp.mkCongrArg goal q
+      match ← Simp.rewritePost false s.expr with
+      | .visit r' | .done r' | .continue (some r') => return .visit (← s.mkEqTrans r')
+      | .continue none => return .continue
+  let some head := r.getAppFn.constName? | return .continue
+  if head == ``ite then
+    let c ← Simp.simp args[1]!
+    if c.expr.isTrue then visit {expr := args[3]!, proof? := some (← mkAppOptM ``ite_cond_eq_true #[none,none,args[2]!,args[3]!,args[4]!,← c.getProof])}
+    else if c.expr.isFalse then visit {expr := args[4]!, proof? := some (← mkAppOptM ``ite_cond_eq_false #[none,none,args[2]!,args[3]!,args[4]!,← c.getProof])}
+    else rule {expr := r}
+  else
+    let i := if head == ``Step.trace then 4 else if head == ``Body.trace then 5 else if head == ``given then 2
+      else if head == ``pick || head == ``namedAll || head == ``named then 1 else if head == ``ending then 4 else args.size
+    let some x := args[i]? | return ← rule {expr := r}
+    -- the statements may still hide behind the name of the method
+    let place := if head == ``Step.trace then some 6 else if head == ``Body.trace then some 3 else none
+    let args ← match place with
+      | some j => pure (args.set! j (← withDefault <| whnf args[j]!))
+      | none => pure args
+    let mut q ← Simp.mkCongrArg (mkAppN r.getAppFn args[:i]) (← Simp.simp x)
+    for a in args[i+1:] do q ← Simp.mkCongrFun q a
+    if head == ``named then
+      let #[_,v,k] := q.expr.getAppArgs | return .continue
+      if brief v then visit (← q.mkEqTrans {expr := (mkApp k v).headBeta, proof? := some (← mkAppM ``named_eq #[v,k])})
+      else
+        let s ← Simp.mkCongrArg goal q
+        let all := mkAppN (mkConst ``avoids_means) #[G,Q,v,k]
+        let some (_,to) := (← instantiateMVars (← inferType all)).iff? | return .continue
+        return .visit (← s.mkEqTrans {expr := to, proof? := some (← mkPropExt all)})
+    else rule q
+
 /-! The value of a choice with a linear constraint. Any other optimum is left to arithmetic. -/
 
 @[core_trace low] theorem picks_greatest (q : Nat → Prop) (n : Nat) : Choice.greatest.Picks q n ↔ Math.IsMax q n := Iff.rfl
@@ -174,6 +237,20 @@ variable {next : Track → Trace}
 def Spread : Nat → (List Nat → Prop) → Prop
   | 0, Q => Q []
   | n+1, Q => ∀ a, Spread n fun as => Q (a :: as)
+
+open Lean Meta in
+/-- Gives every number its variable before anything visits the statement about the list. -/
+simproc_decl spread_first (Spread _ _) := fun e => do
+  let #[n,Q] := e.getAppArgs | return .continue
+  let r ← Simp.simp n
+  let some k := r.expr.nat? <|> r.expr.rawNatLit? | return .continue
+  let rec go (k : Nat) (vs : Array Lean.Expr) : MetaM Lean.Expr := match k with
+    | 0 => do mkForallFVars vs (Q.beta #[← mkListLit (mkConst ``Nat) vs.toList])
+    | k+1 => withLocalDeclD `a (mkConst ``Nat) fun v => go k (vs.push v)
+  let to ← go k #[]
+  let all ← mkExpectedTypeHint (← mkEqRefl to) (← mkEq (mkApp2 (mkConst ``Spread) (mkNatLit k) Q) to)
+  let first ← Simp.mkCongrFun (← Simp.mkCongrArg (mkConst ``Spread) r) Q
+  return .visit (← first.mkEqTrans {expr := to, proof? := some all})
 
 theorem Spread.at {n : Nat} {Q : List Nat → Prop} (h : Spread n Q) (as : List Nat) (len : as.length = n) : Q as := by
   induction n generalizing Q as with
@@ -442,6 +519,24 @@ theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : 
       · cases pay : m.payable with
         | true => rfl
         | false => exact absurd ⟨v,pay⟩ free
+
+/-- What `Q` has to say about the failures of one run, whose arguments it gets as a list. -/
+def Package.Blames (P : Package) (first : Bool) (m : Spec.Method) (n : Nat) (Q : List Nat → Spec.Point → Prop)
+    (s : Spec.State) (c : Spec.Ctx) : Prop :=
+  Spread n fun args => accepts m.inputs args = true → (c.value ≠ 0 → m.payable = true) →
+    (m.body.trace P.spec first c ⟨m.line,[]⟩ {state := s, env := args}
+      (fun pt => ending P.spec first m.outputs [pt]) (ending P.spec first m.outputs [] [])).Avoids (P.Between first) (Q args)
+
+/-- The cases of a method, written out once for all reasons. -/
+def Package.Cases (P : Package) (first : Bool) (m : Spec.Method) (n : Nat)
+    (X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop) : Prop := ∀ Q s c, X Q s c → P.Blames first m n Q s c
+
+theorem Package.Cases.never {P : Package} {first : Bool} {m : Spec.Method} {n : Nat}
+    {X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop} (cases : P.Cases first m n X) {r : Spec.Revert}
+    (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
+    (all : ∀ s c, P.Begin first m s → c.Real →
+      X (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) : P.Never first m r :=
+  never_intro n len line fun s c start real => cases _ s c (all s c start real)
 
 /-- The rows without the dropped ones. -/
 def keep (skip : List Nat) (rows : List Spec.Revert) : List Spec.Revert :=
