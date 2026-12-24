@@ -169,6 +169,7 @@ class Evidence(unittest.TestCase):
                 for bad, message in ((good.replace("0a0a", "0b0b", 1), "do not make up"), (good.replace("of 100", "of 101"), "do not make up"),
                                      (good.replace(f": {len(range(n, 101, n))} of", ": 1 of"), "do not make up"),
                                      (good.replace(f"Part {n}/", "Part 1/"), "does not say"), ("ok", "does not say"), (good + "\n" + good, "does not say"),
+                                     (good.replace(f": {len(range(n, 101, n))} of", ": 0 of"), "nothing to check"),
                                      # Another part cannot know what this one has proved for itself, or for other packages.
                                      (good.replace("0c0c", "0d0d", 1), "checked other packages"),
                                      (good.replace(f"Packages {'0c' * 8}.", "Packages built by this part."), "does not say")):
@@ -270,11 +271,26 @@ class Evidence(unittest.TestCase):
 
     def test_a_nightly_run_leaves_out_what_is_not_ready(self):
         every, night = beta_ci.jobs(True), beta_ci.jobs(nightly=True)
-        pending = {job for job, (name, *_) in (beta_ci.MADE | beta_ci.CORE).items() if not beta_ci.READY[name]}
+        pending = {job for job, (name, *_) in (beta_ci.MADE | beta_ci.CORE).items() if not beta_ci.READY[name] or name in beta_ci.RELEASE}
         self.assertEqual({job for kind in every for job in set(every[kind]) - set(night[kind])}, pending)
         self.assertEqual(night["installed"], every["installed"])
         for kind, some in beta_ci.jobs().items():
             self.assertLessEqual(set(some), set(night[kind]))
+
+    def test_three_pool_runs_for_a_release_only(self):
+        """Also when it is ready. Its complete proof would take hours of every push."""
+        ready = subprocess.run([sys.executable, "-B", "-c", "import json, pathlib, sys; read = pathlib.Path.read_text\n"
+                                "def all_ready(path):\n    text = read(path)\n    return text.replace('\"ready\": false', '\"ready\": true') if path.name == 'milestones.json' else text\n"
+                                "pathlib.Path.read_text = all_ready\nimport beta_ci\n"
+                                "print(json.dumps([beta_ci.READY, beta_ci.jobs(), beta_ci.jobs(nightly=True), beta_ci.jobs(True)]))"],
+                               cwd=beta_ci.ROOT / "untrusted", capture_output=True, text=True, check=True).stdout
+        ready, push, night, every = json.loads(ready)
+        self.assertTrue(all(ready.values()))
+        found = lambda jobs: [job for kind in jobs.values() for job in kind if "three-pool" in job]
+        self.assertEqual((found(push), found(night), len(found(every))), ([], [], 1 + beta_ci.PARTS["three-pool"]))
+        # The first part of a milestone has nothing but the long proofs, and a push leaves them to the nightly run.
+        self.assertEqual({job for job in push["parts"] if not job.endswith("-2")}, set())
+        self.assertIn("core-slice-1", night["parts"])
 
     def cache(self, workflow, setup):
         """Checks that only a push and a pull request can start with a stored engine, and returns the key."""
