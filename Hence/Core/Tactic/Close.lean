@@ -1092,6 +1092,8 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       return ← solve small.mvarId! splits
   if let some r ← byFactor t then g.assign r; return none
   if ← Verify.stage "falsify" <| falsified t then return some ⟨g,falsifiedReason⟩
+  let known ← returnsIn t
+  unless known.isEmpty do if let some p ← linear t known then g.assign p; return none
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← sumsLe? a b then g.assign p; return none
     if let some (k,x,y) ← commonFactor? a b then

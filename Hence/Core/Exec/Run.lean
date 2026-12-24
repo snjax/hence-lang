@@ -106,6 +106,16 @@ def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option S
     | .go cost guard t => seek c pc n false hs (s.charge cost guard t).tidy
     | _ => none
 
+/-- Whether both sides of the branch at `s` come to `h` with the same words, as far as these are numbers. After a jump
+the word on top of the stack is a number if the condition of the jump says so, as for a test that is needed again
+later. The common state would take the number of one side, without its condition, and the other side could not go there. -/
+def Sym.agrees (c : Code) (n : Nat) (s : Sym) (h : Loop) : Bool :=
+  match symStep c s with
+  | .ask q => [true,false].all fun b => match seek c h.cut.pc n true [] (s.assume (q.fact b)) with
+    | some t => h.similar t
+    | none => true
+  | _ => true
+
 /-- The branch at `s` whose paths go on as one. -/
 def Sym.parting (c : Code) (n : Nat) (hs : List Loop) (s : Sym) : Option Loop :=
   match c.splitAt s.pc with
@@ -115,7 +125,7 @@ def Sym.parting (c : Code) (n : Nat) (hs : List Loop) (s : Sym) : Option Loop :=
     match seek c k.pc n true [] s with
     | none => none
     | some t => match s.meeting t k with
-      | .ok h => some h
+      | .ok h => if s.agrees c n h then some h else none
       | .error _ => none
 
 /-- `loops` are the heads that the path has passed, the last one first. A path
@@ -423,9 +433,11 @@ theorem parting_made {hs : List Loop} {n : Nat} {h : Loop} (e : s.parting c n hs
   · contradiction
   split at e
   · contradiction
-  split at e <;> cases e
-  next made =>
-  exact meeting_made made
+  split at e
+  · next made =>
+    split at e <;> cases e
+    exact meeting_made made
+  · contradiction
 
 omit H in
 /-- The leaves after a call, and the one for the call itself. -/

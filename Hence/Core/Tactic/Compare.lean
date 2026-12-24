@@ -2,6 +2,7 @@ import Hence.Core.Tactic.Limbs
 import Hence.Core.Tactic.Termwise
 import Hence.Core.Tactic.Sums
 import Hence.Core.Tactic.Report
+import Hence.Core.Tactic.Return
 
 /-! Comparisons as side conditions of the normal form. -/
 namespace Hence.Core.Tactic
@@ -130,6 +131,9 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   if ← falsified goal then route.set s!"models {models} falsified"; return none
   if let some p ← shareLe a b then route.set "share"; return ← note goal (some p)
   let direct ← linear goal
+  if direct.isNone then
+    let known ← returns a b
+    unless known.isEmpty do if let some p ← linear goal known then route.set "return"; return ← note goal (some p)
   if direct.isNone && (lit? b).isSome then if ← unlikely goal then route.set s!"models {models} unlikely"; return ← note goal none
   if direct.isNone then if let some p ← sumsLe? a b then route.set "sums"; return ← note goal (some p)
   route.set s!"models {models} direct {direct.isSome}"

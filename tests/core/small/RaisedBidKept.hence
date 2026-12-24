@@ -1,0 +1,25 @@
+// VERIFIED
+// The last bid goes back, and the contract holds the new one.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract RaisedBidKept {
+  endpoint Asset using IToken
+  state asset: Asset
+  state bidder: address
+  state bid, held: uint256
+  invariant held == bid
+  constructor(token: Asset) { asset = token }
+  external raise(amount: UInt) {
+    let least = min ? { least * 100 >= bid * 105 }
+    require amount >= least
+    if bid > 0 {
+      held -= bid
+      pay bid of asset to bidder
+    }
+    held += amount
+    bid = amount
+    bidder = caller
+  }
+}

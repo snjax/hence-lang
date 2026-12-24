@@ -1,0 +1,20 @@
+// VERIFIED
+// The least next bid is computed in two branches that meet, and whether there is a bid at all is tested before and after.
+interface IToken {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+contract RaisedBid {
+  endpoint Asset using IToken
+  state asset: Asset
+  state bidder: address
+  state bid: uint256
+  constructor(token: Asset) { asset = token }
+  external raise(amount: UInt) {
+    let least = min ? { least * 100 >= bid * 105 }
+    require amount >= least
+    if bid > 0 {
+      pay bid of asset to bidder
+    }
+  }
+}

@@ -673,6 +673,12 @@
  "tests/core/small/Raised.hence": [
   "7 proved"
  ],
+ "tests/core/small/RaisedBidKept.hence": [
+  "12 proved"
+ ],
+ "tests/core/small/RaisedBidLeast.hence": [
+  "12 wrong"
+ ],
  "tests/core/small/Ramp.hence": [
   "5 proved"
  ],
@@ -703,6 +709,18 @@
  ],
  "tests/core/small/RootStored.hence": [
   "6 proved"
+ ],
+ "tests/core/small/RoundTrip.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/RoundTripGain.hence": [
+  "5 refuted"
+ ],
+ "tests/core/small/RoundTripMost.hence": [
+  "5 open"
+ ],
+ "tests/core/small/RoundTripUp.hence": [
+  "5 open"
  ],
  "tests/core/small/Scale.hence": [
   "7 proved"
