@@ -2,7 +2,7 @@
 
 **Draft of 24 December 2026. There is no beta release.** The owner decides whether and when this is published. The numbers come from the development branch and have to be measured again on the candidate.
 
-The beta has one engine, called Core. You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
+You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
 
 ## What is certified
 
@@ -25,12 +25,15 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 | [Pot](examples/core/Pot.hence) | Shared mathematics in the contract or in a library, with the same theorem |
 | [Exchange](examples/core/Exchange.hence) | One exchange of 3pool with two verified tokens. The curve is an equation in the source |
 | [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
-| [Lender](examples/core/Lender.hence), [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call |
 | [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
 
 The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its methods and the [factory](examples/core/uniswap/Factory.hence) that creates it verify too, as a pair: one theorem covers the factory and every market that it creates. Their complete test with all faulty variants is still open.
 
+[Lender](examples/core/Lender.hence) and [NestedOffer](tests/core/small/NestedOffer.hence), where chosen methods may run during an external call, are open as well. They passed with their faulty variants, but the same Lender was also rejected: the search depended on the numbering of internal names. The repair is in, and several runs on it are missing.
+
 How far this carries beyond them: the engine proved the runtime code of 38 of 39 [specifications](examples/auto) without any help, and of 23 of 25 [converted examples](examples/core/migrated). The compiler refuses the other three, because a number in them can outgrow a storage word.
+
+Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now ten verify, four of them after a few lines were changed that the language refused. The loan and a payment splitter do not verify yet.
 
 ## What you have to trust
 
@@ -63,7 +66,6 @@ There was no independent audit.
 * **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
 * **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
-* **Command.** Name the engine: `hence build SOURCE PACKAGE --engine core`. Without `--engine`, `hence` still chooses a profile of the alpha.
 
 ## Gas
 
@@ -83,20 +85,7 @@ The market of Uniswap V1, its factory and 3pool are not in this table, because t
 
 First task after the beta: write large functions into the code once. The code of 3pool has 16,925 bytes, and the shortest reference has 6,459. Two causes make up 6,849 of the 10,466 additional bytes: the solver for the balance of a coin is there three times, and `amplification()` is written out at each of its ten uses. Sharing both could save about 1.1 million gas at deployment, for a slightly higher price of each call. The sizes come from packages that were not verified, and the saving is an estimate. Sharing changes the hardest paths of the proof, so 3pool has to verify first.
 
-## Changes since alpha.3
-
-| Topic | Alpha.3 | Beta |
-| --- | --- | --- |
-| Engine | About twenty profiles, chosen by the source or by `--engine` | One. The profiles stay in the repository as regressions |
-| Token allowances | A limited number of spenders, or an assumption about storage keys | Any number, with a proved bound for collisions |
-| Code of others | Chosen callers and callees | Any code at any point |
-| Gas | On request | A proved bound in every package |
-| Reasons to revert | A list of guards for some profiles | In every report, with source lines |
-| Square roots, curves and other unknowns | A solver in the source, with a limit and a tolerance | An equation. The compiler proves that its search finds the solution |
-| Solvers | Only with `--trust` | Z3 is always used, and cvc5 for hard conditions |
-| Block times | Per profile | Every block time, or below 2^N seconds with `--clock N` |
-
-Packages from alpha.3 do not verify with the beta. Rebuild them from the source. [Moving to the beta](docs/beta.md) says what changes in a source, and the storage layouts differ, so do not replace the code behind an alpha contract.
+Packages, options and older sources of alpha.3 are not supported.
 
 ## Try it
 
@@ -104,10 +93,10 @@ Install the archive as in the [guide](npm/README.md). Then, in an empty folder:
 
 ```sh
 hence examples
-hence explain examples/core/Lender.hence --engine core
-hence build examples/core/Lender.hence Lender --engine core
-hence verify examples/core/Lender.hence Lender --engine core
-hence prove examples/core/properties/ShareLedger.hence --engine core
+hence explain examples/core/Lender.hence
+hence build examples/core/Lender.hence Lender
+hence verify examples/core/Lender.hence Lender
+hence prove examples/core/properties/ShareLedger.hence
 ```
 
 The first build compiles the engine, which takes several minutes. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
@@ -121,12 +110,12 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
-| The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy`. At 7c5e8acd Lender did not verify | 9c3d93c8 |
-| 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | 7c5e8acd and d465e639 |
+| The same for Lender 52 and NestedOffer 42 | **Open**. `untrusted/core_suite.py --milestone reentrancy` passed at 9c3d93c8, but Lender was rejected at 7c5e8acd. To be repeated on f264628b or later | |
+| 38 of 39 and 23 of 25 | `scripts/core_corpus.py`, the two lists of the suite `core-corpus` | db163ef9 |
+| Ten of twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and 1e32d173 |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
-| 74 of 150 older examples are valid for Core | `hence explain` on each | eebc87b5 |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
-| Faulty variants of the exchange of 3pool | **Open**, the run has no name yet | |
+| Faulty variants of the exchange of 3pool, 44 rejected | `untrusted/core_suite.py --milestone slice` as a whole: one server, 20 threads, 2,839 s, verification with interpreted tactics | 4b3c8f70 |
 | The Uniswap market and its factory | **Open**, the run has no name yet. The complete test is missing | |
 | 3pool as a whole | **Open**, no proof yet | |
 | Gas of the market and of 3pool | **Open**, no final packages yet | |

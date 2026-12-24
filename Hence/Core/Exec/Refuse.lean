@@ -59,6 +59,23 @@ theorem runs_intro {k : Commit} {q : Prop} (h : q) : k.Runs q := fun _ => h
   | fail => exact ⟨fun a _ => (avoids_fail _ _).mp a,fun a => (avoids_fail _ _).mpr (a rfl)⟩
   | stuck => exact ⟨fun _ => nofun,fun _ => avoids_stuck.mpr trivial⟩
 
+/-- `q` holds unless the changes cannot be booked. -/
+def Commit.Stands (k : Commit) (q : Prop) : Prop := k ≠ .fail → q
+@[core_trace] theorem stands_true (k : Commit) : k.Stands True ↔ True := iff_true_intro fun _ => trivial
+
+/-- Then every debit is covered. -/
+theorem stands_intro {s : State} {us : List Update} {q : Prop}
+    (h : (us.any (fun u => clash (deltas us u.table u.keys)) = false →
+      ∀ u ∈ us, debits (deltas us u.table u.keys) ≤ s u.table u.keys) → q) : (commit p first s us).Stands q := by
+  refine fun stands => h fun plain u mem => ?_
+  unfold commit at stands
+  split at stands
+  · next none_ => rw [none_.1] at mem; cases mem
+  · rw [ite_eq_right (by simp [plain])] at stands
+    split at stands
+    · exact absurd rfl stands
+    · next covered => simpa [funded] using List.all_eq_true.mp (Classical.not_not.mp covered) u mem
+
 /-- What a run after a named value avoids is asked behind the name, so one pass over the run decides it for
 all its failures. -/
 @[core_trace] theorem avoids_named {v : Nat} {k : Nat → Trace} :
@@ -131,14 +148,25 @@ variable {next : Track → Trace}
           else .fail .empty [h.point t.toFrame] := by
   unfold Step.trace; dsimp only
   cases t.toFrame.evalAll c es <;> cases p.events.find? (·.name == e) <;> rfl
-@[core_trace] theorem ending_eq (outs : List Slot) (at' : List Point) (vs : List Nat) :
-    ending p first outs at' vs t =
-      if accepts outs vs then ended vs t (commit p first t.state t.updates) else .fail .empty at' := by
+/-- The debits are blamed first, so nothing about the results is known there. -/
+@[core_trace] theorem avoids_ending {outs : List Slot} {at' : List Point} {vs : List Nat} :
+    (ending p first outs at' vs t).Avoids G Q ↔
+      (ended vs t (commit p first t.state t.updates)).Avoids G Q ∧
+        (¬ accepts outs vs = true → (commit p first t.state t.updates).Stands (∀ pt ∈ at', Q pt)) := by
   unfold ending
   by_cases k : accepts outs vs = true
-  · rw [ite_eq_right (by simp [k]),ite_eq_left k]
+  · rw [ite_eq_right (by simp [k])]
+    refine Iff.trans ?_ (and_iff_left fun no => absurd k no).symm
     cases commit p first t.state t.updates <;> rfl
-  · rw [ite_eq_left k,ite_eq_right k]
+  · rw [ite_eq_left k]
+    cases commit p first t.state t.updates with
+    | fail => exact ⟨fun a => ⟨a,fun _ no => absurd rfl no⟩,fun a => a.1⟩
+    | ok u =>
+      exact ⟨fun a => ⟨(avoids_done _).mpr trivial,fun _ _ => (avoids_fail _ _).mp a⟩,
+        fun a => (avoids_fail _ _).mpr (a.2 k nofun)⟩
+    | stuck =>
+      exact ⟨fun a => ⟨avoids_stuck.mpr trivial,fun _ _ => (avoids_fail _ _).mp a⟩,
+        fun a => (avoids_fail _ _).mpr (a.2 k nofun)⟩
 
 /-- A choice goes on with every value that it can pick, and fails where there is none. -/
 @[core_trace] theorem avoids_choose (k : Choice) (test : Expr) :
@@ -509,19 +537,19 @@ def Package.Between (P : Package) (first : Bool) (s : Spec.State) : Prop :=
 theorem Package.Between.stored {P : Package} {s : Spec.State} (h : P.Between false s) : P.Stored s := (h.2 rfl).1
 theorem Package.Between.valid {P : Package} {s : Spec.State} (h : P.Between false s) : Spec.Valid P.spec s := (h.2 rfl).2
 
-/-- No failure of this method satisfies the row. -/
+/-- No failure of this method at a block time that the package is certified for satisfies the row. -/
 def Package.Never (P : Package) (first : Bool) (m : Spec.Method) (r : Spec.Revert) : Prop :=
-  ∀ s c args, P.Begin first m s → c.Real → (m.trace P.spec first s c args).Avoids (P.Between first) fun pt =>
+  ∀ s c args, P.Begin first m s → c.Real → P.Ticks c.time → (m.trace P.spec first s c args).Avoids (P.Between first) fun pt =>
     r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt
 
 theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : Spec.Revert} (n : Nat)
     (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
-    (all : ∀ s c, P.Begin first m s → c.Real → Spread n fun args => accepts m.inputs args = true →
+    (all : ∀ s c, P.Begin first m s → c.Real → P.Ticks c.time → Spread n fun args => accepts m.inputs args = true →
       (c.value ≠ 0 → m.payable = true) →
       (m.body.trace P.spec first c ⟨m.line,[]⟩ {state := s, env := args}
         (fun pt => ending P.spec first m.outputs [pt]) (ending P.spec first m.outputs [] [])).Avoids (P.Between first)
         fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) : P.Never first m r := by
-  intro s c args start real
+  intro s c args start real ticks
   have zero : (Trace.fail .empty [(Here.mk 0 []).point {state := s, env := args}]).Avoids (P.Between first)
       fun pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt :=
     (avoids_fail _ _).mpr fun pt mem e => absurd (by rw [e,List.mem_singleton.mp mem]; rfl) line
@@ -534,7 +562,7 @@ theorem Package.never_intro {P : Package} {first : Bool} {m : Spec.Method} {r : 
     split
     · exact zero
     · next free =>
-      refine (all s c start real).at args ?_ ok fun v => ?_
+      refine (all s c start real ticks).at args ?_ ok fun v => ?_
       · unfold accepts at ok
         rw [Bool.and_eq_true,beq_iff_eq] at ok
         exact ok.1.symm.trans len
@@ -556,9 +584,9 @@ def Package.Cases (P : Package) (first : Bool) (m : Spec.Method) (n : Nat)
 theorem Package.Cases.never {P : Package} {first : Bool} {m : Spec.Method} {n : Nat}
     {X : (List Nat → Spec.Point → Prop) → Spec.State → Spec.Ctx → Prop} (cases : P.Cases first m n X) {r : Spec.Revert}
     (len : (Spec.flat m.inputs).length = n) (line : r.line ≠ 0)
-    (all : ∀ s c, P.Begin first m s → c.Real →
+    (all : ∀ s c, P.Begin first m s → c.Real → P.Ticks c.time →
       X (fun args pt => r.line = pt.line → ¬ r.cause.Holds P.spec first c m args pt) s c) : P.Never first m r :=
-  never_intro n len line fun s c start real => cases _ s c (all s c start real)
+  never_intro n len line fun s c start real ticks => cases _ s c (all s c start real ticks)
 
 /-- A proof may exclude such a cause. The others come from outside the contract: from the call or from
 another contract. -/
@@ -571,9 +599,10 @@ def keep (skip : List Nat) (rows : List Spec.Revert) : List Spec.Revert :=
   (rows.zipIdx.filter fun x => !skip.contains x.2).map (·.1)
 
 /-- The rows that are left explain every failure of the method, whatever other contracts
-answer and whichever open methods they enter meanwhile. -/
+answer and whichever open methods they enter meanwhile. Like the guarantee this speaks only of block
+times that the package is certified for. -/
 def Package.Refuses (P : Package) (first : Bool) (m : Spec.Method) (rows : List Spec.Revert) : Prop :=
-  ∀ s c args why, P.Begin first m s → c.Real → (m.flow P.spec first s c args).CanFailIn (P.Between first) why →
+  ∀ s c args why, P.Begin first m s → c.Real → P.Ticks c.time → (m.flow P.spec first s c args).CanFailIn (P.Between first) why →
     ∃ r ∈ rows, ∃ points, (m.trace P.spec first s c args).ReachesIn (P.Between first) why points ∧
       ∃ pt ∈ points, r.Holds P.spec first c m args pt why
 
@@ -581,7 +610,7 @@ theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : L
     (formed : m.formed P.spec = true) (zero : ∀ t ∈ P.spec.tables, t.value.has 0 = true)
     (never : ∀ i ∈ skip, ∀ r, (m.reverts P.spec)[i]? = some r → P.Never first m r) :
     P.Refuses first m (keep skip (m.reverts P.spec)) := by
-  intro s c args why start real fails
+  intro s c args why start real ticks fails
   have good : P.Between first s := by
     unfold Begin at start
     split at start
@@ -598,7 +627,7 @@ theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : L
   cases k : skip.contains i with
   | false => rfl
   | true =>
-    exact absurd holds.cause (never i (List.contains_iff_mem.mp k) r here s c args start real why points reach pt at_ holds.line)
+    exact absurd holds.cause (never i (List.contains_iff_mem.mp k) r here s c args start real ticks why points reach pt at_ holds.line)
 
 deriving instance DecidableEq for Spec.Revert
 

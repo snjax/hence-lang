@@ -7,7 +7,7 @@ Thank you for testing Hence. You will describe two DeFi protocols from public do
 ## What to read
 
 * [Core language](core-language.md) for the source format
-* [Moving to the beta](beta.md), [Troubleshooting](troubleshooting.md) and [Trust assumptions](trust.md#core-engine) if you need them
+* [State of the beta](beta.md), [Troubleshooting](troubleshooting.md) and [Trust assumptions](trust.md#core-engine) if you need them
 * Anything about DeFi that is not part of this project
 
 Do not read the source code, tests, examples, issues or design notes of Hence, and do not ask its developers for help. If the documentation is unclear, write down the question and the answer you assumed. The operator can only answer by improving the public documentation for everyone. If you use an AI assistant, give it the same material only, and tell us which one you used.
@@ -89,7 +89,7 @@ The operator checks the format when you send the files. You may correct mistakes
 ## How to work
 
 1. Write `README.md`, then the specification and the expected results.
-2. You may run `hence explain Name.hence --engine core` from the frozen archive. It reads the file and lists the revert conditions. Keep every output. After the first run, change only what is needed to correct the syntax. If the language cannot express a rule, keep the rule in `README.md` and explain the problem in `notes.md`.
+2. You may run `hence explain Name.hence` from the frozen archive. It reads the file and lists the revert conditions. Keep every output. After the first run, change only what is needed to correct the syntax. If the language cannot express a rule, keep the rule in `README.md` and explain the problem in `notes.md`.
 3. Do not run `build`, `verify` or `prove`, not even on a part of the project.
 4. Create the checksums and send them to the operator before you send the files:
 

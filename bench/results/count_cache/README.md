@@ -8,7 +8,7 @@ LEAN_NUM_THREADS=1 python3 bench/count_cache.py --check
 ```
 
 The default run builds [Count](../../../examples/fixed/Count.lean) and
-[CountCache](../../../examples/fixed/CountCache.lean) using `scripts/hence.py build`
+[CountCache](../../../examples/fixed/CountCache.lean) using `scripts/hence_alpha.py build`
 with `--engine fixed --trust native`. Use trusted Lean sources. To verify existing
 packages with `hence.py verify`, add `--packages .work` for `.work/CountFixed` and
 `.work/CountCache`. Replace `--check` with `--write` to regenerate the results.

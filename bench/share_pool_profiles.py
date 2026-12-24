@@ -25,7 +25,7 @@ def frequencies():
 
 
 def certify(folder, expected, weights, *, skip_unlimited=False):
-    args = [sys.executable, "-B", bench.ROOT / "scripts/hence.py", "certify", SOURCE, folder,
+    args = [sys.executable, "-B", bench.ROOT / "scripts/hence_alpha.py", "certify", SOURCE, folder,
             "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix", "--optimize",
             "--expected-calls", str(expected), "--pair-scope", REQUESTS]
     if skip_unlimited:

@@ -1,6 +1,6 @@
 # Core language
 
-This page describes the source language of Core, the [beta engine](beta.md). The beta is not released. [Contracts that verify](../examples/core/README.md) range from a token to one exchange of 3pool. For alpha.3, use the [language guide](language.md).
+This page describes the source language of Hence. The [beta](beta.md) is not released. [Contracts that verify](../examples/core/README.md) range from a token to one exchange of 3pool.
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 
@@ -74,7 +74,7 @@ Put each field of an `entity` on its own line if there are several. A file can h
 * If a `UInt` in the state can grow without limit, the build fails and names the field. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts. An amount of ether needs this too, as in `state held: uint256` for `held += paid`: the engine does not know how much ether exists.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
-* The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. A `UInt` in the state cannot take such a sum without further help, and the build says so. Either declare the field as `uint256`: then the call reverts if the sum does not fit. Or give `hence build` and `hence verify` the option `--clock N`. It also helps if a product with a time, such as `rate * (now - start)`, has to fit. The certificate then assumes block times below 2^N seconds. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
+* The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. A `UInt` in the state cannot take such a sum without further help, and the build says so. Either declare the field as `uint256`: then the call reverts if the sum does not fit. Or give `hence build` and `hence verify` the option `--clock N`. It also helps if a product with a time, such as `rate * (now - start)`, has to fit. The certificate then assumes block times below 2^N seconds, also where it says for which reasons a method can revert. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
 * A `String[n]` can be an argument or a result of a method, an argument of the constructor, and a field in the storage. The build still refuses strings in calls to other contracts and in their answers, in `create`, in events and errors, and in a contract that is [upgraded](#upgrades). There is no notation for an array of strings.
 * `const`, `function` and `enum` give names to values and formulas. A function can have parameters, also records, as in `function due(p: Payee) = income * p.weight / weights - p.released`. It can use fields, `now`, `caller`, `paid` and `self.balance`. Its value is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
 * There is no hash function yet. A contract that has to compare hashes can ask another one: `interface Hasher { view hash(x: UInt): bytes32 }`.
@@ -125,7 +125,7 @@ A value is listed only if it multiplies a rounded quotient and leaves out parent
 A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
 
 ```sh
-hence build Contract.hence package --engine core --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
+hence build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
 ```
 
 Arguments are numbers in the order of the signature. An `address[3]` takes three of them, and a `UInt[Side]` one for each member.
@@ -239,7 +239,7 @@ The certificate lists every assumption it uses. For a method without arguments i
 For a certified endpoint, give the driver the package of the other contract:
 
 ```sh
-hence build BoundShop.hence package --engine core --callee PriceFeed.hence feed-package
+hence build BoundShop.hence package --callee PriceFeed.hence feed-package
 ```
 
 Repeat `--callee` for every certified contract, also for those that your callees rely on. All packages are proved together in one run. The certificate then holds under one condition, which the report lists under `deployment`: the contract behind the endpoint was created with the creation code of its package. The certificate cannot see this, so check the transaction that created that contract. The same runtime code is not enough, because other creation code can install it with a state that the specification never reaches. If somebody deploys your contract with a wrong address, only that deployment loses the guarantee.
@@ -300,7 +300,7 @@ property Backed of ShareLedger {
 }
 ```
 
-A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `hence prove FILE.hence --engine core` proves it from the specification alone, without any bytecode. The proof covers:
+A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `hence prove FILE.hence` proves it from the specification alone, without any bytecode. The proof covers:
 
 * the state right after the constructor;
 * the state after every change that a method stores, whoever calls it, whatever other contracts answer, and in every state that the invariants and the property allow;
@@ -363,8 +363,8 @@ The engine proves this from the two sources, without looking at the bytecode. If
 Build the versions one after the other. The second build needs the package of the first one:
 
 ```sh
-hence build Savings.hence out/v1 --engine core
-hence build SavingsV2.hence out/v2 --engine core --callee Savings.hence out/v1
+hence build Savings.hence out/v1
+hence build SavingsV2.hence out/v2 --callee Savings.hence out/v1
 ```
 
 To upgrade, deploy the second package like any other contract. The manager then calls `upgradeTo(address)` on the first contract with the address of the new one. The contract keeps its address, its ether and its storage. The call converts the storage in the same transaction, and it fails as a whole if anything goes wrong. The constructor of the second version runs only for its own deployment and has no part in the upgrade.

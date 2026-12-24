@@ -274,6 +274,15 @@ example (s e now start stop : Nat) (b : s < 10^6) (c : e < 10^6) (h : now < stop
 example (s e now start stop : Nat) (a : 0 < e) (b : s < 10^6) (h : now < stop) (p : start ≤ now) (l : e < s) :
   0 < s - (s-e)*(now-start)/(stop-start) := by core_arith
 
+/-! A product is not zero because one of its words is not. The first case adds that the second one does not hold. -/
+
+example (s c : Nat) (hs : s < modulus) (t : (¬s = 0 ∧ ¬c = 0) ∧ s*c < modulus ∨ modulus ≤ s*c) : 1 ≤ s*c := by core_arith
+-- three words, as the code tests them
+example (s a b i w : Nat) (hs : s < modulus)
+  (e : w = (((flag (¬s*(a*b+i)%modulus = 0) &&& flag (s*(a*b+i)/modulus%modulus = 0)) |||
+    flag (¬s*(a*b+i)/modulus%modulus = 0)) &&& flag (s*(a*b+i)/modulus/modulus = 0)))
+  (t : ¬(s*(a*b+i)/modulus/modulus = 0 ∧ w = 0)) : 1 ≤ s*(a*b+i) := by core_arith
+
 /-! Exact division by a constant, which multiplies by the inverse of its odd part. -/
 
 -- The quotient needs two words, and this is the lower one. The code has reduced the high word before, and the two
@@ -627,7 +636,7 @@ elab "recalled" n:num : tactic => withMainContext do
       if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
     Refute.setup facts (mkConst ``False)
   let p ← setup
-  let found := (p.recall (← Undecided.known).samples).size
+  let found := (p.recall (← (← Undecided.store).get).samples).size
   unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
   discard <| Refute.samples p
 
@@ -1138,6 +1147,17 @@ example (n d : Nat) (hd : 0 < d) (low : n/d < modulus*modulus*2) : n/(modulus*d)
 -- facts, so what the wrap needs is asked of the facts.
 example (a b c x y z u w p q : Nat) (_ : p*p = 2*(q*q)+1) (_ : 10^6 < p) (_ : a + c = b + 7)
     (_ : x + z*w % modulus = y + 5) (_ : b * u ≤ 100) (_ : y * u ≤ 200) : b * u + y * u ≤ 300 := by
+  condensed; core_arith
+-- The code tests two words for zero and leaves out its first solver. It comes before the second one, like the test
+-- of a guess, but nothing else says that one of the numbers is zero.
+example (x y z A p q s t u v w k c : Nat) (hx : x ≤ 10^30) (hy : y ≤ 10^18) (hz : z ≤ 10^18) (hA : A ≤ 10^6)
+    (h0 : ¬A = 0) (h1 : p < modulus) (h2 : p = x*y%modulus) (h3 : q < modulus) (h4 : q = z*p%modulus)
+    (h5 : s < modulus) (h6 : s = (x+(y+z)%modulus)%modulus) (h7 : t < modulus) (h8 : t = A*s%modulus)
+    (h9 : u < modulus) (h10 : u = t*q%(modulus-1)) (h11 : v < modulus) (h12 : v = q*t%modulus)
+    (h13 : ¬(((u+modulus-v)%modulus+modulus-if u < v then 1 else 0)%modulus = 0 ∧ ¬v = 0))
+    (h14 : ((u+modulus-v)%modulus+modulus-if u < v then 1 else 0)%modulus = 0)
+    (h15 : w < modulus) (h16 : Math.Top (⟨[0,k,0,0,1],0,c⟩ : Math.Convex).Below w) (h17 : ¬x = 0) (h18 : ¬z = 0) :
+    y = 0 := by
   condensed; core_arith
 
 /-! ### A share that rounds up is no more than the amount either -/

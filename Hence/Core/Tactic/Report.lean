@@ -26,10 +26,15 @@ def setBack (spent : Nat) : BaseIO Unit := do
 /-- All heartbeats of this thread, those that were set back as well. -/
 def work : BaseIO Nat := return (← IO.getNumHeartbeats) + ((← forgotten.get).lookup (← IO.getTID)).getD 0
 
+/-- A report on the side: it has no limit, and its work is not taken from the budget. -/
+def aside {α : Type} (x : MetaM α) : MetaM α := do
+  let spent ← IO.getNumHeartbeats
+  try withTheReader Core.Context ({· with maxHeartbeats := 0}) x finally IO.setNumHeartbeats spent
+
 /-- Progress of a long run. -/
 def say (line : MessageData) : MetaM Unit := do
   let file := hence.core.progress.get (← getOptions)
-  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← (← addMessageContextFull line).toString)
+  unless file.isEmpty do aside do (← IO.FS.Handle.mk file .append).putStrLn (← (← addMessageContextFull line).toString)
 
 /-- Reports the time and the heartbeats, in thousands, of a stage that takes long. -/
 def stageOf {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [MonadFinally m] (name : MetaM MessageData) (x : m α) :
@@ -41,7 +46,7 @@ def stageOf {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [Mona
     (show MetaM Unit from do
       let ms := (← IO.monoMsNow) - ms
       let now ← IO.getNumHeartbeats
-      if ms ≥ 50 then say m!"  stage {← name}: {ms} ms, {if beats ≤ now then (now-beats)/1000 else 0} beats")
+      if ms ≥ 50 then aside do say m!"  stage {← name}: {ms} ms, {if beats ≤ now then (now-beats)/1000 else 0} beats")
 
 def stage {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [MonadFinally m] (name : String) (x : m α) : m α :=
   stageOf (pure name) x

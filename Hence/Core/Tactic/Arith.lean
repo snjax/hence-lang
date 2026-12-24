@@ -998,7 +998,8 @@ def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do
   omega? (← connected ((← get).facts ++ extra) goal).toList goal
 
 /-- Some values satisfy all facts and not this condition, so it has no proof. -/
-def falsified (e : Expr) (look := false) : M Bool := do
+def falsified (e : Expr) (look := false) : M Bool :=
+  (if look then Verify.stage "values against a condition" else id) do
   let s ← get
   let some p := s.problem | return false
   let some c ← p.compile e | return false
@@ -1007,10 +1008,11 @@ def falsified (e : Expr) (look := false) : M Bool := do
   -- The unknowns are raised from a few of the choices: the others mostly lead to the same place.
   let n := s.models.size
   let starts := if n ≤ 3 then s.models else #[0,n/2,n-1].filterMap (s.models[·]?)
-  let found := match p.escape c starts with
+  let (found,p) := p.escape c starts
+  let found := match found with
     | some ρ => #[ρ]
     | none => (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
-  modify fun s => {s with models := s.models ++ found}
+  modify fun s => {s with models := s.models ++ found, problem := some p}
   return !found.isEmpty
 
 /-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it
@@ -1027,7 +1029,7 @@ def extend (x : Expr) : M Unit := do
 
 /-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
 need no such step. -/
-def restrict (e : Expr) : M Unit := do
+def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   let s ← get
   let some p := s.problem | return
   match ← p.compile e with

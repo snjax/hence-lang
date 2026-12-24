@@ -99,13 +99,13 @@ run_holdout() {
     cp "$folder/$src" "$src"
     "$hence" explain "$src" --engine auto | tee "$name.explain.log"
     grep -Fxq "Contract  $name" "$name.explain.log"
-    "$hence" prove "$src" "$@" --out "$name.lean"
+    "$hence" prove "$src" --engine alpha "$@" --out "$name.lean"
     test -s "$name.lean"
     "$hence" build "$src" "$name" --engine auto --qualify "${paths[@]}" | tee "$name.build.log"
     mv "$name" "$pkg"
     "$hence" verify "$src" "$pkg" --engine auto --qualify "${paths[@]}" | tee "$name.verify.log"
     check_qualification "$suite" "$name"
-    "$hence" prove "$src" "$@" --out "$name.lean" --check --package "$pkg" | tee "$name.link.log"
+    "$hence" prove "$src" --engine alpha "$@" --out "$name.lean" --check --package "$pkg" | tee "$name.link.log"
     if ! grep -Fq 'Verified existing property proof with strict replay.' "$name.link.log" ||
        ! grep -Fq 'each World receipt' "$name.link.log"; then
         echo "Missing strict property replay or package link for $name" >&2

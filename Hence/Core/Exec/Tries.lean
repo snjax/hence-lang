@@ -76,12 +76,13 @@ def Package.starts (P : Package) (init : Bytes) (need : Nat) (x : Sample) : IO (
 
 /-- For each method, and at last for plain ether, a call that succeeds, all states that the search has come to, and the number
 of calls that it has tried. Every history begins with one of `starts`. Half of the calls of a method are new. The others change
-a little the failed one that came furthest, since this one has passed the most conditions. A method that works is called a few
-times more, to reach other states. After `idle` rounds that have found nothing new it is called more often, since the others may
-need a state that nobody has reached so far. More states from the beginning would hide the few in which a rare call succeeds.
-The search ends after as many further rounds, or after `most` calls. It counts calls and no time, so the result is the same on
-every machine. -/
-def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idle : Nat := 200) (most : Nat := 30000) :
+a little the failed one that came furthest, since this one has passed the most conditions. That one also comes again after each
+step of another method, and half of these steps begin in its state: a payment may need three approvals. A method that works is
+called a few times more, to reach other states. After `idle` rounds that have found nothing new it is called more often, since
+the others may need a state that nobody has reached so far. More states from the beginning would hide the few in which a rare
+call succeeds. The search ends after as many further rounds with at least `20*idle` calls, or after `most` calls. It counts calls
+and no time, so the result is the same on every machine. -/
+def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (idle : Nat := 200) (most : Nat := 30000) :
     IO (List (Option Shown) × List Stop × Nat) := do
   let methods := (P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).toArray
   let find (name : String) := P.spec.methods.find? (·.canonical == name)
@@ -94,22 +95,33 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
   let known (x : Stop) : Stop × List Nat × List Nat :=
     let near := P.named x.state
     let given := (x.creation.map (·.args)).getD []
-    let (more,amounts) := P.held (((x.creation.getD {}).deployer.val :: given ++ near ++ users).eraseDups) x.state
-    (x,(near ++ more.filter (2^16 ≤ ·)).eraseDups,amounts)
+    let people := ((x.creation.getD {}).deployer.val :: given ++ near ++ users).eraseDups
+    let (more,amounts) := P.held people x.state
+    -- a record is found again only by the key that an earlier call has used
+    let keys := (x.before.flatMap (·.args)).filter (!people.contains ·)
+    (x,(near ++ more.filter (2^16 ≤ ·)).eraseDups,(amounts ++ keys).eraseDups)
   let mut states := (starts.map known).toArray
   let mut counts := methods.map fun _ => 0
   let mut far : Array (Option (Nat × (Stop × List Nat × List Nat) × Attempt)) := methods.map fun _ => none
+  let mut fresher : Array (Option (Stop × List Nat × List Nat)) := methods.map fun _ => none
   let mut runs := 0
   let mut news := 0
+  let mut fresh := 0
   for k in [0:tries] do
-    if found.all (·.isSome) || k > news + 2*idle || runs > most then break
+    if found.all (·.isSome) || (k > news + 2*idle && runs > fresh + 20*idle) || runs > most then break
     for i in [0:methods.size] do
       let some (m,bare) := methods[i]? | continue
       -- a method that works already is only there to reach more states
       if found[i]!.isSome && (m.view || counts[i]! ≥ 4 + (k-news-idle)/10) then continue
       let s := k * methods.size + i
+      -- a step of somebody else may be all that the failed call needed, so it comes again after each one
+      let again := if found[i]!.isNone then do return (← fresher[i]!,(← far[i]!).2.2) else none
+      fresher := fresher.set! i none
       let hold := if found[i]!.isNone && mixed s 600 % 2 = 0 then far[i]! else none
-      let some (state@(⟨creation,j,now,before⟩,near,amounts)) := (hold.map (·.2.1)).orElse fun _ =>
+      -- and such steps begin where a failed call of another method came furthest
+      let goals := far.toList.zipIdx.filterMap fun (x,n) => if found[n]!.isNone then x.map (·.2.1) else none
+      let goal := if found[i]!.isSome && goals.length > 0 && mixed s 601 % 2 = 0 then goals[mixed s 602 % goals.length]? else none
+      let some (state@(⟨creation,j,now,before⟩,near,amounts)) := (((again.map (·.1)).orElse fun _ => hold.map (·.2.1)).orElse fun _ => goal).orElse fun _ =>
         states[if k % 3 = 0 then states.size - 1 else mixed s 1 % states.size]? | continue
       let given := (creation.map (·.args)).getD []
       let people := ([(creation.getD {}).deployer.val] ++ given.filter (fun a => 2^16 ≤ a ∧ a < 2^160) ++ near ++ accounts constants ++ users).eraseDups.toArray
@@ -155,9 +167,10 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
         method := title m bare, args, time, sender
         value := if m.payable && k % 4 ≠ 3 then number 4 % (ether+1) else 0
         others := if asks then some {word, replies, back} else none}
-      let call := match hold with
-        | some (_,_,best) => best.vary call fun i => mixed s (610+i)
-        | none => call
+      let call := match again,hold with
+        | some (_,best),_ => {best with time := max best.time now}
+        | none,some (_,_,best) => best.vary call fun i => mixed s (610+i)
+        | none,none => call
       unless Spec.accepts m.inputs call.args do continue
       let others := (near ++ (given ++ call.args ++ constants).filter fun a => 2^16 ≤ a ∧ a < 2^160).eraseDups
       runs := runs + 1
@@ -173,9 +186,13 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
       if found[i]!.isNone then
         found := found.set! i (some {creation, call, before})
         news := k
+        fresh := runs
       counts := counts.modify i (· + 1)
       unless m.view do
-        if before.length < 12 then states := states.push (known ⟨creation,after,call.time,before ++ [call]⟩)
+        if before.length < 12 then
+          let next := known ⟨creation,after,call.time,before ++ [call]⟩
+          states := states.push next
+          fresher := fresher.map fun _ => some next
       if let some (name,args,_) := call.others.bind (·.back) then
         -- the partner has called back, and that worked
         let some o := seen.find? fun o => o.frame.owner = Sample.place && o.exit.success && o.frame.data == calldata (find name) args | continue
@@ -184,6 +201,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
           let inner := {method := name, args, sender := o.frame.sender.val, value := o.frame.value, time := call.time, others := none}
           found := found.set! n (some {creation, call := inner, before := before ++ [call], inside := true})
           news := k
+          fresh := runs
   return (found.toList,states.toList.map (·.1),runs)
 
 /-- The contract after an upgrade by `who`, from the example `x` on. The first version may have done something before. -/

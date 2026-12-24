@@ -19,7 +19,7 @@ From the root of the Linux x86-64 repository with the project environment instal
 
 ```sh
 python3 -B bench/toolchain.py
-python3 -B scripts/hence.py build examples/fixed/Pool.json .work/Pool --engine project --trust native
+python3 -B scripts/hence_alpha.py build examples/fixed/Pool.json .work/Pool --engine project --trust native
 python3 -B bench/project_pool.py .work/Pool --check
 ```
 
@@ -56,7 +56,7 @@ After installing the tools, run from the root of the project
 
 ```sh
 for name in PoolAuto PoolMinimax PoolLeanOps; do
-  python3 -B scripts/hence.py build examples/fixed/$name.json .work/$name --engine project --trust native
+  python3 -B scripts/hence_alpha.py build examples/fixed/$name.json .work/$name --engine project --trust native
   python3 -B bench/project_auto.py $name .work/$name --check
 done
 python3 -B bench/project_pool_compilers.py .work --check --lean .work/PoolReceipt.lean

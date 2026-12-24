@@ -36,7 +36,7 @@ python3 -B bench/token_profiles.py --check --jobs 3
 The `--write` option only updates the files in this series. To build p03, the next command with a free destination directory is enough.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/Token.lean .work/TokenP03 \
+python3 -B scripts/hence_alpha.py certify examples/fixed/Token.lean .work/TokenP03 \
   --engine fixed --trust native --allow-constructor-suffix --expected-calls 47 \
   --pair-scope bench/results/token_compilers/strict/requests.json \
   --zero-transfer-percent 20 --call-weight totalSupply=1 --call-weight balanceOf=3 \

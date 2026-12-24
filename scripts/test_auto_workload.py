@@ -255,7 +255,7 @@ def replay():
         report = target.with_suffix(".gas.json")
 
         def cli(action, *more, reject=None):
-            proc = subprocess.run([sys.executable, "scripts/hence.py", action, SOURCE, target,
+            proc = subprocess.run([sys.executable, "scripts/hence_alpha.py", action, SOURCE, target,
                                    "--engine", "auto", "--workload", PROFILE, *more],
                                   cwd=ROOT, capture_output=True, text=True)
             if reject:

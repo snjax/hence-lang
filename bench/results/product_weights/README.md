@@ -59,7 +59,7 @@ LEAN_NUM_THREADS=2 python3 bench/product_weights.py --check
 
 Use `--write` to regenerate this directory. The test builds four temporary
 [Product](../../../examples/fixed/Product.lean) packages with
-`scripts/hence.py build examples/fixed/Product.lean DIR --engine fixed --trust native`.
+`scripts/hence_alpha.py build examples/fixed/Product.lean DIR --engine fixed --trust native`.
 Only use trusted Lean sources. The forecast is fixed before deploying any
 contract. Each weight translates to one `--call-weight METHOD=N` option.
 

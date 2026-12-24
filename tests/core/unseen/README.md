@@ -6,7 +6,7 @@ Twelve specifications of common kinds of contracts. They were written on 24 Dece
 - `adapted/` has a copy of the four that the reader refused. Only two kinds of lines differ: those that it refused, and fields that got the type `uint256` because the build asked for a limit.
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. When a cause is repaired, copy the file to `tests/core/small`.
 
-Build one with `hence build tests/core/unseen/Vesting.hence out --engine core`.
+Build one with `hence build tests/core/unseen/Vesting.hence out`.
 
 ## First run and now
 
@@ -22,7 +22,7 @@ Commit 500f8bdd, 16 threads for four contracts at a time. The gas is the proved 
 | Raffle, adapted | refused | 1 s | `end` needs the type `uint256`. Then `Queue` | verified, 36 s. Gas 76,109 and 218,543. No example call for `reveal` |
 | EnglishAuction | open | 29 s | `Leader`, then `TotalAndEnd` | verified, 69 s. Gas 116,691 and 377,215 |
 | WrappedEther, adapted | open | 21 s | `supply` needs a limit. With `uint256` it is `MintTotal` | verified, 34 s. Gas 82,807 and 169,194 |
-| PaymentSplitter | open | 252 s | at least `ThreeRecords`, `ShareLessTaken` | open, 141 s. `releasable` and `release` use the same share of all ether |
+| PaymentSplitter | open | 252 s | at least `ThreeRecords`, `ShareLessTaken` | verified, 65 s. Gas 87,550 and 213,655 |
 | YieldVault | open | 315 s | `BurnAtPrice`, in `redeem` only | verified, 275 s. Gas 106,266 and 818,158 |
 | StakingPool | open | 491 s | `FixedPoint`, `AddQuotient` | verified, 78 s. Gas 97,516 and 412,659 |
 | Loan | no answer | 1500 s | `DebtOverTime`. Of its methods alone only `deposit` verifies | no answer in 300 s, busy with `withdraw` |

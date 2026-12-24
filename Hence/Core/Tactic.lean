@@ -45,10 +45,11 @@ private def factsOf (g : MVarId) : MetaM (Array Expr) := g.withContext do
   return hyps
 
 /-- The report about `g` if a short search finds numbers that satisfy all facts and not the goal. A long search
-for a proof would be in vain. The state does not change. -/
-def refuted? (g : MVarId) (limit : Nat := 20000) : MetaM (Option MessageData) := g.withContext do
+for a proof would be in vain. The state does not change. Without `exact` the facts about all numbers may have been
+tested on some of them only: then the report is a strong sign and no more. -/
+def refuted? (g : MVarId) (limit : Nat := 20000) (exact := true) : MetaM (Option MessageData) := g.withContext do
   let some e ← Refute.search (← factsOf g) (← instantiateMVars (← g.getType)) (limit := limit) | return none
-  unless e.exact do return none
+  unless e.exact || !exact do return none
   return some m!"the condition is false for {← values e}\n{← ppGoal g}"
 
 /-- Tries to prove `g`. On failure the metavariable context is unchanged. -/

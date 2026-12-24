@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import hence
+import hence_alpha as hence
 import fixed_pair_scope
 import fixed_views as views
 import lake_build

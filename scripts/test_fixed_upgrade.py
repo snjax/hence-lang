@@ -24,7 +24,7 @@ def run(folder, trust):
                          up.views.run("build", path, folder / path.stem, trust))
 
     out = folder / "Switch.lean"
-    cmd = [sys.executable, "-B", "scripts/hence.py", "upgrade", source, folder / source.stem,
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", "upgrade", source, folder / source.stem,
            target, folder / target.stem, "--engine", "fixed", "--out", out]
     if trust:
         cmd.extend(["--trust", trust])

@@ -80,7 +80,7 @@ Trace inclusion transfers universal properties of one or two histories. Existenc
 <a id="trust"></a>
 ## 2. Minimal trusted computing base
 
-In alpha.3, both reference packages use kernel replay. The [verification policy](scripts/auto_trust.py) also permits native evaluation and, for supported profiles, Z3 or cvc5 when explicitly selected. Review the [additional assumptions](docs/trust.md#trust-modes) of each request, including the verifier that constructs the statement, imported Lean modules and local toolchain. See [TASK.md](TASK.md) for the release policy.
+In alpha.3, both reference packages use kernel replay. The [verification policy](scripts/auto_trust.py) also permits native evaluation and, for supported profiles, Z3 or cvc5 when explicitly selected. Review the [additional assumptions](docs/trust.md) of each request, including the verifier that constructs the statement, imported Lean modules and local toolchain. See [TASK.md](TASK.md) for the release policy.
 
 The following table describes the longer-term goal of reducing trust. Even a correct proof depends on the approved invariant, tolerance and semantics of the selected EVM fork.
 
@@ -108,7 +108,7 @@ The following table describes the longer-term goal of reducing trust. Even a cor
 
 Each contract lives in the same file as the imports. One interface source specifies the constructor, external methods, reads, events, errors, and types of outgoing calls. `implements ABI.Token` requires precise coverage of the selected interface version. Extensions are announced separately. The relationship of the arguments on the position is checked along with the roles. Mathematical roles that are lost in the ABI JSON are assigned once in the imported adapter.
 
-The fragment below illustrates the [early Lean prototype](experiment/FixedToken.lean), with the current `UInt` spelling for amounts. It omits the other interface members. For a complete alpha.3 source, see [Token.hence](examples/fixed/Token.hence) and the [two supported layouts](docs/cli.md#check-an-indexed-token).
+The fragment below illustrates the [early Lean prototype](experiment/FixedToken.lean), with the current `UInt` spelling for amounts. It omits the other interface members. For a complete alpha.3 source, see [Token.hence](examples/fixed/Token.hence) and the [two supported layouts](scripts/hence.md).
 
 ```lean
 contract FixedToken implements ABI.Token {
@@ -360,7 +360,7 @@ A theorem with its type, transitive definitions and applicability parameters is 
 <a id="release"></a>
 ## 7. Release contents and acceptance criteria
 
-The target release model separates five responsibilities. For the files shipped in alpha.3, follow the [archive guide](docs/alpha.md#verify-the-archive) and [directory map](docs/trust.md#release-directories).
+The target release model separates five responsibilities. For the files shipped in alpha.3, follow the [archive guide](docs/alpha.md#verify-the-archive) and [directory map](docs/trust.md).
 
 | Part | Contents |
 |---|---|

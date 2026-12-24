@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Core engine behind the `hence` command, called from a folder of the user."""
+"""The `hence` command, called from a folder of the user."""
 import json
 import os
 from pathlib import Path
@@ -46,24 +46,24 @@ class Command(unittest.TestCase):
         """The report names the field that has to fit one word, and not only the arithmetic of the bytecode."""
         source = self.folder / "Box.hence"
         source.write_text("contract Box {\n  state held: UInt\n  external payable put() { held += paid }\n}\n")
-        text = self.hence("build", "Box.hence", "out/Box", "--engine", "core", code=3)
+        text = self.hence("build", "Box.hence", "out/Box", code=3)
         self.assertIn("Rejected  condition\n  put(), line 3, ", text)
         self.assertIn("    line 3: the new value of held has to fit one word of the storage\n    If nothing limits", text)
         self.assertNotIn("--clock", text)
         source.write_text(source.read_text().replace("held: UInt", "held: uint256"))
-        self.assertIn("Verified  out/Box\n", self.hence("build", "Box.hence", "out/Box", "--engine", "core"))
+        self.assertIn("Verified  out/Box\n", self.hence("build", "Box.hence", "out/Box"))
 
     def test_a_time_without_a_limit(self):
         (self.folder / "Clock.hence").write_text("contract Clock {\n  state end: UInt\n  external start() { end = now + 100 }\n}\n")
-        text = self.hence("build", "Clock.hence", "out/Clock", "--engine", "core", code=3)
+        text = self.hence("build", "Clock.hence", "out/Clock", code=3)
         self.assertIn("    line 3: the new value of end has to fit one word of the storage\n", text)
         self.assertIn("    With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them\n", text)
-        self.hence("build", "Clock.hence", "out/Clock", "--engine", "core", "--clock", "64")
+        self.hence("build", "Clock.hence", "out/Clock", "--clock", "64")
 
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
         source = ROOT / "tests/core/unseen/causes/DebtOverTime.hence"
-        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Debt", "--engine", "core"],
+        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Debt"],
                                cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             run.communicate(timeout=60)
@@ -81,33 +81,58 @@ class Command(unittest.TestCase):
                          "stopped without an answer\n  no proof was found for take()\n  the search was still busy with pay(uint256) (1 path)")
 
     def test_a_contract_of_the_user(self):
-        text = self.hence("explain", NAME, "--engine", "core")
+        text = self.hence("explain", NAME)
         self.assertIn("add(uint256)\n  can revert if\n", text)
         self.assertIn("    line 6: 100 < count + n\n", text)
-        text = self.hence("build", "--engine=core", NAME, "out/Count")
+        text = self.hence("build", NAME, "out/Count")
         self.assertIn("Verified  out/Count\n", text)
         self.assertRegex(text, r"add\(uint256\)  at most [\d,]+ gas\n")
         # The program and the command are the same check.
-        report = json.loads(self.hence("verify", NAME, "out/Count", "--engine", "core", "--json"))
+        report = json.loads(self.hence("verify", NAME, "out/Count", "--json"))
         run = subprocess.run([sys.executable, "-B", ROOT / "scripts/core.py", "verify", NAME, "out/Count"], cwd=self.folder, text=True, capture_output=True)
         self.assertEqual(report, json.loads(run.stdout))
-        self.assertIn("Pass --engine core", self.hence("verify", NAME, "out/Count", code=1))
         (self.folder / NAME).write_text(COUNT.replace("100", "101"))
-        text = self.hence("verify", NAME, "out/Count", "--engine", "core", code=3)
+        text = self.hence("verify", NAME, "out/Count", code=3)
         self.assertEqual(text, "Rejected  source\n    the package was built from a different source\n")
 
     def test_properties_of_the_user(self):
         rules = self.folder / "Rules.hence"
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 100 }}\n')
-        self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence", "--engine", "core"))
+        self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence"))
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 99 }}\n')
-        self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", "--engine", "core", code=3))
+        self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", code=3))
 
-    def test_options_belong_to_the_engine(self):
-        self.assertIn("unrecognized arguments: --trust native", self.hence("build", NAME, "out", "--engine", "core", "--trust", "native", code=2))
-        self.assertIn("belongs to explain, build, verify or prove", self.hence("upgrade", "--engine", "core", code=1))
-        self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--engine", "core", "--help"))
-        self.assertIn("unrecognized arguments: --clock 64", self.hence("build", NAME, "out", "--clock", "64", code=2))
+    def test_what_it_cannot_read(self):
+        """A message for the user and an exit code, but no package."""
+        (self.folder / "Broken.hence").write_text(COUNT.replace("state count: UInt", "state count UInt"))
+        (self.folder / "empty").mkdir()
+        for args, reason, code in (
+                (("explain", "Broken.hence"), "line 2: expected", 3),
+                (("build", "Broken.hence", "out"), "Rejected  source", 3),
+                (("build", "empty", "out"), "is a folder", 2),
+                (("build", "missing.hence", "out"), "missing.hence", 1),
+                (("build", NAME, "out", "--fast"), "unrecognized arguments: --fast", 2),
+                (("prove", NAME), "expected a property", 3),
+                (("verify", NAME, "empty"), "the package lacks", 3),
+                (("compile", NAME), "there is no command compile", 2),
+                ((), "hence build SOURCE PACKAGE", 2)):
+            with self.subTest(args, reason=reason):
+                self.assertIn(reason, self.hence(*args, code=code))
+        self.assertFalse((self.folder / "out").exists())
+
+    def test_help(self):
+        text = self.hence("--help")
+        for name in "examples", "explain", "build", "verify", "prove":
+            self.assertIn(f"  hence {name} ", text)
+        self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
+
+    def test_the_examples(self):
+        self.assertIn("File exists", self.hence("examples", code=1))
+        self.assertEqual((self.folder / NAME).read_text(), COUNT)
+        self.folder = self.folder / "new"
+        self.folder.mkdir()
+        self.assertEqual(self.hence("examples"), "Created examples/\n")
+        self.assertEqual((self.folder / NAME).read_bytes(), (ROOT / NAME).read_bytes())
 
 
 class Text(unittest.TestCase):

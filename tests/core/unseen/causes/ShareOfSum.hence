@@ -1,0 +1,4 @@
+// A product of three words, divided by any number. With limits for `w` and `all` it verifies.
+contract ShareOfSum {
+  external view due(a: UInt, b: UInt, w: UInt, all: UInt) = (a + b) * w / all
+}

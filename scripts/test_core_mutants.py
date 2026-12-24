@@ -85,9 +85,11 @@ class Mutants(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertGreaterEqual(last.get("equal", 0), 1)
         # Code with calls is followed in another way than code without.
-        code, _, last = self.run_with(every("iszero", "not"), "--callee", str(CALLEES / "Rates.hence"), "--only", "pledge(address,uint256)",
-                                      source=CALLEES / "Desk.hence")
+        code, made, last = self.run_with(every("iszero", "not"), "--callee", str(CALLEES / "Rates.hence"), "--only", "pledge(address,uint256)",
+                                         source=CALLEES / "Desk.hence")
         self.assertEqual((code, last.get("rejected")), (0, last["mutants"]))
+        # The examples lead there, although nothing was proved.
+        self.assertGreaterEqual(made["successful"]["pledge(address,uint256)"], 1)
         self.assertGreaterEqual(last["mutants"], 1)
         # Here nothing is wrong with the paths that are checked, whatever the change is.
         with patch.object(core, "check", side_effect=RuntimeError("the certificate failed for no stated reason\n3 open conditions")):
@@ -104,6 +106,14 @@ class Mutants(unittest.TestCase):
         closed, nothing = (core_mutants.execute(bytes.fromhex(x), {}, b"", 1, 0) for x in ("60015f5d00", "00"))
         self.assertEqual((closed[0], nothing[0]), ("returned", "returned"))
         self.assertNotEqual(closed, nothing)
+
+    def test_a_callee_asks_the_contract(self):
+        # Without an input the contract answers 7, and otherwise with what the callee says, which asks its caller.
+        callee = 0x7E000000
+        answer = "60205ff3"
+        contract = bytes.fromhex("36600c57" + "60075f52" + answer + "5b60205f5f5f63" + f"{callee:08x}" + "5afa50" + answer)
+        world = {(callee, core_mutants.CODE): bytes.fromhex("60205f5f5f335afa50" + answer)}
+        self.assertEqual(core_mutants.execute(contract, world, b"1", 1, 0)[:2], ("returned", (7).to_bytes(32, "big")))
 
     def test_a_check_without_an_end(self):
         code, _, last = self.run_with(every("or", "add"), "--seconds", "1")

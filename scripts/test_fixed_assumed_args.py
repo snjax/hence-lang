@@ -32,7 +32,7 @@ contract Quota (s, msg) {
 SIGNATURE = "quote(address,uint256,uint256)"
 LAW = SIGNATURE + "<=arg[2]"
 ENGINE = ["--engine", "fixed"]
-CLI = [sys.executable, "-B", str(check.fixed.ROOT / "scripts/hence.py")]
+CLI = [sys.executable, "-B", str(check.fixed.ROOT / "scripts/hence_alpha.py")]
 
 
 def validate():

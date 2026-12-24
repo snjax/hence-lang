@@ -146,6 +146,7 @@ def audit (root : Name) (again : Bool := false) : MetaM Unit := do
 /-- Proves a statement by one run of the prover. -/
 def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
   let goal ← mkFreshExprSyntheticOpaqueMVar type
+  Core.Tactic.Undecided.enter
   let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
@@ -875,7 +876,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   -- the methods come after the two ways without one
   let method := fun (first : Bool) (i : Nat) => s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
   let known := fun (first : Bool) (m : Spec.Method) (i : Nat) => ({
-    package := s.package, spec := s.P.spec, facts := s.root, leaf := .anonymous, low := .anonymous
+    package := s.package, spec := s.P.spec, clock := s.P.clock, facts := s.root, leaf := .anonymous, low := .anonymous
     method := method first i, flow := .anonymous, kind := .reverted, inputs := m.inputs
     first := first, homes := homes
     limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} : Known)

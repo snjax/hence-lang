@@ -84,7 +84,7 @@ def negative(base):
 
 def cli(base):
     for example in sorted((ROOT / "examples/rates").glob("*.hence")):
-        subprocess.run([sys.executable, "scripts/hence.py", "explain", str(example),
+        subprocess.run([sys.executable, "scripts/hence_alpha.py", "explain", str(example),
                         "--engine", "auto"], cwd=ROOT, check=True)
     for label, source in [("Invoice", INVOICE), ("Unwrapped", UNWRAPPED.replace(b"Invoice", b"Unwrapped")),
                           ("Nearest", NEAREST), ("Q128", Q128),
@@ -93,7 +93,7 @@ def cli(base):
         path = base / f"{label}.hence"
         path.write_bytes(source)
         package = base / label
-        subprocess.run([sys.executable, "scripts/hence.py", "build", str(path), str(package),
+        subprocess.run([sys.executable, "scripts/hence_alpha.py", "build", str(path), str(package),
                         "--engine", "auto"], cwd=ROOT, check=True)
         assert (package / "source.hence").read_bytes() == source
         assert (package / "manifest.json").is_file()
@@ -104,7 +104,7 @@ def cli(base):
                             source.replace(b"/ wad", b"/ (wad + 1)")):
                 path.write_bytes(altered)
                 (package / "source.hence").write_bytes(altered)
-                result = subprocess.run([sys.executable, "scripts/hence.py", "verify", str(path),
+                result = subprocess.run([sys.executable, "scripts/hence_alpha.py", "verify", str(path),
                                          str(package), "--engine", "auto"], cwd=ROOT,
                                         capture_output=True, text=True)
                 assert result.returncode == 1 and "DSL and EVM results on due(1, 1)" in result.stderr, result

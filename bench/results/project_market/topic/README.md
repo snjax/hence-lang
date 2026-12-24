@@ -29,7 +29,7 @@ In the second 60 series of 73, the more expensive receipts fall on quotes. By tr
 From the root of the repository with an installed set of compilers from [comparison](../README.md) run
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/MarketTopic.json .work/MarketTopic --engine project --trust native
+python3 -B scripts/hence_alpha.py build examples/fixed/MarketTopic.json .work/MarketTopic --engine project --trust native
 python3 -B bench/project_auto.py MarketTopic .work/MarketTopic --check
 python3 -B bench/project_methods.py
 ```

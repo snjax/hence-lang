@@ -12,7 +12,7 @@ On the [history](../history.jsonl), the creation savings were 4 110 gas, while t
 Prepare three basic [instruction](../README.md#reproduction) packages and run from the root of the repository
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native
-python3 -B scripts/hence.py verify examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native
+python3 -B scripts/hence_alpha.py build examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native
+python3 -B scripts/hence_alpha.py verify examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native
 python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/MarketCompact --shared .work/MarketShared --check
 ```

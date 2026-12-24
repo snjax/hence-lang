@@ -177,7 +177,7 @@ def run(folder, packages=None, rpc=None):
     else:
         first, second = folder / "first", folder / "second"
         for dest, options in ((first, []), (second, ["--zero-transfer-percent", "20", "--expected-calls", "100"])):
-            subprocess.run([sys.executable, "-B", "scripts/hence.py", "build", SOURCE, dest, "--engine", "fixed",
+            subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "build", SOURCE, dest, "--engine", "fixed",
                             "--trust", "native", *options], cwd=ROOT, check=True)
     doc = history(first, second, rpc)
     request = folder / "history.json"
@@ -199,7 +199,7 @@ def run(folder, packages=None, rpc=None):
     request.write_text(json.dumps(doc))
     out = folder / "Switch.lean"
     deploy = folder / "init.hex"
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "upgrade", SOURCE, first, SOURCE, second,
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "upgrade", SOURCE, first, SOURCE, second,
                     "--engine", "fixed", "--trust", "native", "--keep-behavior",
                     "--proxy", request, "--proxy-init", deploy, "--out", out], cwd=ROOT, check=True)
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())

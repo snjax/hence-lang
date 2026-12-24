@@ -49,7 +49,7 @@ python3 -B bench/liquidity_compilers.py --check
 You can separately obtain a certificate for [three-part](../../../examples/fixed/LiquidityMarket.rules) and compare the bytes of the basic package with the same report.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
+python3 -B scripts/hence_alpha.py certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/LiquidityMarket.rules
 python3 -B bench/liquidity_compilers.py --package .work/LiquidityFlow/package --check
 ```
