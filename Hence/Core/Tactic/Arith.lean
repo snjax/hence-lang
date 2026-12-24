@@ -444,11 +444,38 @@ partial def linearAtoms (e : Expr) (acc : ExprSet := {}) (whole := false) : Expr
         | some (a,b) => linearAtoms b (linearAtoms a acc)
         | none => acc.insert e
 
+/-- The decision `d` of the proposition `p`, stated for the terms of `p`. A rewritten comparison keeps its old decision,
+which is the same for the kernel, but its terms are not those that become variables. -/
+private partial def decision (p d : Expr) : Expr :=
+  match d.getAppFn, d.getAppNumArgs with
+  | .const n _, 2 =>
+    let ab := if n == ``Nat.decLt then rel? p ``LT.lt else if n == ``Nat.decLe then rel? p ``LE.le
+      else if n == ``instDecidableEqNat || n == ``Nat.decEq then eq? p else none
+    match ab, p, n with
+    | some (a,b), _, _ => mkApp2 d.getAppFn a b
+    | none, .app (.const ``Not _) q, ``instDecidableNot =>
+      if d.appFn!.appArg! == q then mkApp2 d.getAppFn q (decision q d.appArg!) else d
+    | none, _, _ => d
+  | .const n _, 4 =>
+    match p with
+    | .app (.app (.const o _) a) b =>
+      if o == ``And && n == ``instDecidableAnd || o == ``Or && n == ``instDecidableOr then
+        mkAppN d.getAppFn #[a,b,decision a (d.getArg! 2),decision b (d.getArg! 3)]
+      else d
+    | _ => d
+  | _, _ => d
+
+private def decisions (e : Expr) : MetaM Expr := Core.transform e (post := fun e => return .done <| match e with
+  | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
+  | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
+  | e => e)
+
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or
 quotients by computing with them, which does not end for literals of this size. Local variables are
 replaced too: a caller may later put a term in the place of one. -/
 def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
+  let goal ← decisions goal
   let mut terms := #[]
   let mut vars : ExprMap Expr := {}
   for t in linearAtoms goal (whole := true) do
@@ -460,8 +487,11 @@ def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let body := (goal.replace fun t => vars.get? t).abstract fvars
   return (terms.foldr (fun _ t => .forallE `v (mkConst ``Nat) t .default) body,terms)
 
+theorem upper_quotient (T D c : Nat) : T/(c*D) = T/D/c := by rw [Nat.div_div_eq_div_mul,Nat.mul_comm]
+theorem upper_quotient' (T D c : Nat) : T/(D*c) = T/D/c := by rw [Nat.div_div_eq_div_mul]
+
 /-- What defines the quotients and remainders by a number in the given propositions, and those in
-these facts in turn. -/
+these facts in turn. A quotient by `c*D` is the upper part of the one by `D`, if both occur. -/
 def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
   let mut facts := #[]
   let mut todo := props
@@ -472,6 +502,17 @@ def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
     for t in (linearAtoms p (whole := true)).toArray do
       if t.hasLooseBVars || seen.contains t then continue
       seen := seen.insert t
+      if let some (a,d) := bin? t ``HDiv.hDiv then
+        if let some (u,v) := bin? d ``HMul.hMul then
+          let part := if (lit? u).any (0 < ·) then some (v,u,``upper_quotient)
+            else if (lit? v).any (0 < ·) then some (u,v,``upper_quotient') else none
+          if let some (d,c,rule) := part then
+            let q := mkNatDiv a d
+            if props.any fun p => (p.find? (· == q)).isSome then
+              let f := C rule #[a,d,c]
+              let q ← inferType f
+              facts := facts.push (f,q)
+              todo := q :: todo
       let some (a,b) := bin? t ``HDiv.hDiv <|> bin? t ``HMod.hMod | continue
       let some k := lit? b | continue
       if k = 0 then continue

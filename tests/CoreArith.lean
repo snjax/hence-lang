@@ -1467,4 +1467,43 @@ example (x z : Nat) (_ : x < modulus) (_ : z*2^238 ≤ 1) : x ||| z*2^238 = x :=
 example (x z : Nat) (_ : x < modulus) (_ : z*2^238 ≤ 1) : z*2^238 ||| x = x := by core_arith
 example (x : Nat) (_ : x < modulus) : (x*10^18/modulus + modulus)%modulus = x*10^18/modulus := by core_arith
 
+/-! ### A quotient that is longer than a word
+
+The code divides the number of two words `w*(b+r)` by `W` in two steps, and the dividend stands there in two forms. The
+low word of the quotient is its remainder. Its upper part is known to the linear solver as a part of the whole. -/
+
+section
+variable (w W b r p X : Nat) (_ : ¬W = 0) (_ : W ≤ 10000) (_ : w ≤ W) (_ : b < modulus) (_ : r < modulus)
+include w W b r
+
+example : (modulus*(w*(b+r)/modulus - W*((b*w+r*w)/(modulus*W))) + w*(b+r)%modulus)/W = (b+r)*w/W%modulus := by core_arith
+example (_ : p ≤ r) (_ : p ≤ (b+r)*w/W) (_ : (b+r)*w/W - p < modulus) (_ : ¬(b*w+r*w)/(modulus*W) = flag ((b+r)*w/W%modulus < p)) :
+  False := by core_arith
+-- Without the borrow the upper part can be one.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : p ≤ r) (_ : p ≤ (b+r)*w/W) (_ : (b+r)*w/W - p < modulus) : (b*w+r*w)/(modulus*W) = 0 := by core_arith
+end
+-- A decision that still has the name of the number next to a comparison with its digits.
+example (Q p : Nat) (_ : p < modulus) (_ : Q - p < modulus) (_ : p ≤ Q) (_ : ¬Q/modulus = flag (Q%modulus < p)) : False := by core_arith
+
+/-! ### The words of a dividend in two orders
+
+The low word of the product is `b*a % 2^256`, the high one `a*b / 2^256`. What a division step leaves of the high word
+meets the low word all the same, in the next digit and in the remainder. -/
+
+section
+variable (W a b : Nat) (_ : ¬W = 0)
+include W a b
+
+example : (modulus*(a*b/modulus%W) + b*a%modulus)/W = a*b/W%modulus := by core_arith
+example : (modulus*(a*b/modulus%W) + b*a%modulus)%W = a*b%W := by core_arith
+example : (modulus*(a*1000/modulus - W*(1000*a/(modulus*W))) + 1000*a%modulus)/W = a*1000/W%modulus := by core_arith
+example : (modulus*(a*1000/modulus - W*(1000*a/(modulus*W))) + 1000*a%modulus)%W = a*1000%W := by core_arith
+-- The words of two different products do not meet.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example : (modulus*(a*1000/modulus%W) + 1001*a%modulus)%W = a*1000%W := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
