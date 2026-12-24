@@ -270,7 +270,7 @@ def empty(tmp):
     source.write_text("contract Never {\n  state a: UInt\n  constructor() { require 1 == 2 }\n  external put(n: UInt) { a = n }\n}\n")
     path.write_text('import "Never.hence"\nproperty P of Never { a < 5 && a > 5 }\n')
     # A build refuses this contract. These are its files without any check, and the hints claim an example.
-    claimed = {"example": {"arguments": [], "value": 0, "time": 1, "sender": 1}}
+    claimed = {"example": {"arguments": [], "value": 0, "time": 1, "sender": 1}, "methods": []}
     with mock.patch.object(core, "verify", return_value=claimed):
         core.build(source, package, core.BLOCK)
     run, _ = prove(path, "--package", package)
