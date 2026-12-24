@@ -1588,6 +1588,13 @@ example (hi x y : Nat) (r : hi ≤ 257) (one : 0 < hi) (low : (2^hi/2/2)*(2^hi/2
 #guard_msgs (error, substring := true) in
 example (hi x y : Nat) (r : hi ≤ 257) (low : (2^hi/2/2)*(2^hi/2/2) ≤ x*y) :
     (if 254 < hi - 1 then 2^510 else 0) ≤ x*y := by core_arith
+-- A number of two words that is at most 2^256: the upper word is zero, or the lower one is.
+example (P a b : Nat) (ha : a < modulus) (le : a + modulus*b ≤ modulus) (P_lt : P < modulus)
+    (t : ¬ b*b % modulus = 0 ∨ P < a*a) : P < (a + modulus*b)*(a + modulus*b) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (P a b : Nat) (ha : a < modulus) (le : a + modulus*b ≤ modulus + 1) (P_lt : P < modulus)
+    (t : ¬ b*b % modulus = 0) : P + modulus*modulus ≤ (a + modulus*b)*(a + modulus*b) := by core_arith
 -- The two words of a quotient that is too large, less a word.
 example (X w r : Nat) (hX : X < 10000*2^257) (hr : r < modulus) (hw : ¬10000 < w) (w0 : ¬w = 0) (z : ¬X/w/modulus = 0)
     (l : X/w - r < modulus) : X/w%modulus < r := by core_arith
