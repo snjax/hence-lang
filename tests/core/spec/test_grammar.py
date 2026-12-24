@@ -2,8 +2,9 @@
 
 The printer below follows that table and does not look at the parser. It writes a random expression with the
 fewest parentheses, and the parser has to read the same expression. Without any one pair of them it has to read
-something else or refuse the text, otherwise the parentheses were not needed. The second part takes the words in
-which a report shows an invariant: as a source they must mean the same invariant.
+something else or refuse the text, otherwise the parentheses were not needed. The reading of an expression, which
+has all parentheses, must be the same expression, and a report shows it if the source has fewer. The last part takes
+the words in which a report shows an invariant: as a source they must mean the same invariant.
 
     test_grammar.py [--count N] [--seed N]"""
 import argparse, json, random, subprocess, sys, tempfile
@@ -160,6 +161,8 @@ def check(count=2000, seed=1):
         words = write(t)
         questions.append({"tree": spaced(rng, words)})
         expected.append(("reads", t))
+        questions.append({"reading": spaced(rng, words)})
+        expected.append(("fully", t))
         opened = [k for k, w in enumerate(words) if type(w) is Open]
         if opened:
             first = rng.choice(opened)
@@ -185,6 +188,10 @@ def check(count=2000, seed=1):
             failures.append(f"{question['tree']!r}\n    expected: {json.dumps(t)}\n    read as:  {json.dumps(answer)}")
         elif what == "differs" and answer == t:
             failures.append(f"{question['tree']!r}\n    is read like the text with one more pair of parentheses")
+        elif what == "fully" and (not answer or answer["tree"] != t):
+            failures.append(f"{question['reading']!r}\n    its reading means something else: {json.dumps(answer)}")
+        elif what == "fully" and answer["complete"] != (answer["text"].count("(") == "".join(write(t)).count("(")):
+            failures.append(f"{question['reading']!r}\n    complete: {answer['complete']}, but the reading is {answer['text']!r}")
         elif what == "shows" and "claims" in answer:
             claims += 1
             failures += [f"{question['claim']!r}\n    a report shows it as {c['text']!r}, which means something else"
