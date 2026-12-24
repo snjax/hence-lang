@@ -38,16 +38,33 @@ def Problem.derive (p : Problem) (ρ : Env) (among : Option (Ordered.Set Nat) :=
     | s => ρ := ρ.set! i ((s.pick ρ).getD 0)
   return ρ
 
+/-- The unknowns that are found again when the one at `i` changes, in the order of the problem. -/
+def Problem.after (p : Problem) (i : Nat) : Array Nat := Id.run do
+  let mut reached := (Array.replicate p.sources.size false).set! i true
+  let mut out := #[]
+  for j in p.order do
+    match p.sources[j]! with
+    | .free => pure ()
+    | s => if s.uses.any (reached[·]?.getD false) then
+        reached := reached.set! j true
+        out := out.push j
+  return out
+
+/-- The values with only these unknowns found again, in the given order. -/
+def Problem.again (p : Problem) (places : Array Nat) (ρ : Env) : Env :=
+  places.foldl (fun ρ j => ρ.set! j ((p.sources[j]!.pick ρ).getD 0)) ρ
+
 /-- The tests that do not hold, with the numbers of their facts. -/
 def Problem.broken (p : Problem) (ρ : Env) : Array (Nat × Code Bool) :=
   p.placed.filterMap fun (n,_,c) => if c.run ρ then none else some (n,c)
 
 /-- Values of one unknown with which the test holds, a few of them: the nearest on both sides of the present
-one, and some that stand in the facts. -/
-def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) : Array Nat := Id.run do
+one, and some that stand in the facts. `after` are the unknowns that depend on this one. -/
+def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) (after : Array Nat) : Array Nat := Id.run do
   let among := p.behind c.uses
   let old := ρ[i]!
-  let holds := fun v => c.run (p.derive (ρ.set! i v) (some among))
+  let places := after.filter among.contains
+  let holds := fun v => c.run (p.again places (ρ.set! i v))
   let up := (Array.range 18).map fun k => old + 2^(15*k)
   let down := (Array.range 18).filterMap fun k => if 2^(15*k) ≤ old then some (old-2^(15*k)) else none
   let mut out := #[]
@@ -72,15 +89,26 @@ def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) : Array Nat
     if !out.contains v && holds v then out := out.push v
   return out
 
-/-- Changes one unknown after the other until all tests hold, or until no change makes fewer of them fail.
-The result has the tests that are left. -/
-def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Array (Nat × Code Bool) := Id.run do
+/-- Changes one unknown after the other until all tests hold, or until eight changes in a row have not made fewer of
+them fail. A climb that gets anywhere takes a step up at least every five rounds.
+The result has the tests that are left. A change reaches few unknowns and tests, and only these are looked at again: the
+results of solvers are among them, and each is a search of its own. It ends too when the thread has used `stop` heartbeats. -/
+def Problem.climb (p : Problem) (stop : Nat) (start : Env) (rounds : Nat := 40) : BaseIO (Env × Array (Nat × Code Bool)) := do
   let mut ρ := p.derive start
   let mut bad := p.broken ρ
   let mut best := (ρ,bad)
   let mut recent : List Nat := []
+  -- for an unknown: those that depend on it, the tests that read one of them, and the other tests
+  let reaches (i : Nat) : Array Nat × Array Nat × Array Nat :=
+    let after := p.after i
+    let marks := after.foldl (·.set! · true) ((Array.replicate p.sources.size false).set! i true)
+    let (tests,others) := (Array.range p.placed.size).partition fun k => p.placed[k]!.2.2.uses.any (marks[·]?.getD false)
+    (after,tests,others)
+  let mut reached : Array (Option (Array Nat × Array Nat × Array Nat)) := Array.replicate p.sources.size none
+  let mut fails := p.placed.map fun (_,_,c) => !c.run ρ
+  let mut better := 0
   for r in [0:rounds] do
-    if bad.isEmpty then break
+    if bad.isEmpty || r > better+8 then break
     let mut next : Option (Nat × Nat × Env) := none
     -- one test after the other, until a change of an unknown helps
     for k in [0:min bad.size 4] do
@@ -89,9 +117,13 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
       let free := p.order.reverse.filter fun i => behind.contains i && !recent.contains i &&
         match p.sources[i]! with | .free => true | _ => false
       for i in free.extract 0 10 do
-        for v in p.cures c ρ i do
-          let ρ' := p.derive (ρ.set! i v)
-          let n := (p.broken ρ').size
+        if (← IO.getNumHeartbeats) > stop then break
+        let (after,tests,others) := reached[i]!.getD (reaches i)
+        reached := reached.set! i (some (after,tests,others))
+        let kept := others.foldl (fun n k => if fails[k]! then n+1 else n) 0
+        for v in p.cures c ρ i after do
+          let ρ' := p.again after (ρ.set! i v)
+          let n := tests.foldl (fun n k => if p.placed[k]!.2.2.run ρ' then n else n+1) kept
           if next.all (n < ·.1) then next := some (n,i,ρ')
           if n = 0 then break
         if next.any (·.1 = 0) then break
@@ -99,11 +131,17 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
     let some (n,i,ρ') := next | break
     ρ := ρ'
     bad := p.broken ρ
+    fails := p.placed.map fun (_,_,c) => !c.run ρ
     recent := (i :: recent).take 3
-    if n < best.2.size then best := (ρ,bad)
+    if n < best.2.size then
+      best := (ρ,bad)
+      better := r
   return best
 
 end Refute
+
+/-- At most one fact is left. Another start seldom does better, and the fact may contradict the others. -/
+private def single (bad : Array (Nat × Refute.Code Bool)) : Bool := bad.all (·.1 = (bad[0]?.elim 0 (·.1)))
 
 /-- Looks for values that satisfy the facts, or as many of them as it can. -/
 def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
@@ -119,11 +157,17 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   for p in #[p] ++ (if p.bounded.isEmpty then #[] else #[p.released]) do
     let bare := p.without (· < facts.size)
     let old := bare.recall known.samples
-    for ρ in if known.barren then old else old.extract 0 2 ++ bare.models 3 60 do
-      let new := p.climb ρ (if known.barren then 0 else 40)
+    -- another start is worth no more than the search before, and the search never most of what the attempt has left
+    let start ← IO.getNumHeartbeats
+    let last := match ← left? with | some n => start+n/2 | none => start+60000000
+    let stop := min last (start+15000000)
+    let starts ← if known.barren then pure old else pure (old.extract 0 2 ++ (← bare.modelsWithin last 3 60 0))
+    for ρ in starts do
+      if best.isSome && (← IO.getNumHeartbeats) > stop then break
+      let new ← p.climb last ρ (if known.barren then 0 else 40)
       if best.all (new.2.size < ·.2.2.size) then best := some (p,new)
-      if new.2.isEmpty then break
-    if best.any (·.2.2.isEmpty) then break
+      if single new.2 then break
+    if best.any (single ·.2.2) then break
   let some (p,ρ,bad) := best | return
   let left := bad.map (·.1)
   let q := p.without left.contains
