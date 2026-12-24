@@ -1,6 +1,6 @@
 // VERIFIED
-// Some fields only ever receive the time of a call, zero or the value of another such field. As block times never
-// decrease, they are never in the future. An invariant cannot say this, so the report marks the reasons that need it.
+// No call gives some of these fields a value later than its own block time. As block times never decrease, they are
+// never in the future. An invariant cannot say this, so the report marks the reasons that need it.
 contract Notice {
   interface Visits { visit(): UInt }
   endpoint Guest using Visits
