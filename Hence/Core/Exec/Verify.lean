@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Learn
+import Hence.Core.Exec.Always
 import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 import Hence.Core.Exec.Library
@@ -145,6 +146,7 @@ def audit (root : Name) (again : Bool := false) : MetaM Unit := do
 /-- Proves a statement by one run of the prover. -/
 def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
   let goal ← mkFreshExprSyntheticOpaqueMVar type
+  Core.Tactic.Undecided.enter
   let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
@@ -360,6 +362,10 @@ private def opened (name : Name) (p : Core.Spec) : MetaM Expr := do
   exposed name e p
   return e
 
+/-- Where the tables of whole words live: entry, field and the entry itself. -/
+private def _root_.Hence.Core.Package.homes (P : Package) : List (String × Nat × Nat × Storage.Entry) :=
+  (P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
+
 def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) (needs : Exec.Needs := [])
     (aided : Option Name := none) : MetaM Session := do
   let E := Expr.const package []
@@ -374,6 +380,10 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
   addSimpTheorem ext (name ++ `limits) true false .local 1000
   let cuts := priced P.spec (P.code helps) loops needs
+  let k : Known := {
+    package := E, spec := P.spec, leaf := .anonymous, low := .anonymous, method := .anonymous, flow := .anonymous
+    kind := .reverted, inputs := [], homes := P.homes}
+  for (n,type,value) in ← onceForAll k name do theorem_ n type value
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs, helps, aided}
 
 /-- The places of the tables, if the contract stores strings or this method receives some. -/
@@ -669,7 +679,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
       let base ← getEnv
       let out : Outcome ← try
           budget <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
-            package := s.package, spec := s.P.spec, leaf := name ++ `leaf, low := .anonymous, method := .anonymous
+            package := s.package, spec := s.P.spec, facts := s.root, leaf := name ++ `leaf, low := .anonymous, method := .anonymous
             flow := .anonymous, kind := g.kind, inputs := []}
           match beyond base (← getEnv) name with
           | .ok ds => pure {decls := ds}
@@ -687,6 +697,15 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
     let name := s.root ++ Name.mkSimple s!"shared_{i}"
     lists.modify (·.push {leaf, name, uses, proved := !out.void, first := ← IO.mkRef none})
   lists.get
+
+/-- The line that creates a contract. -/
+private def creates (child : String) : Spec.Body → Option Nat
+  | .stop | .ret _ => none
+  | .step line _ s rest => (match s with
+    | .create name .. => if name == child then some line else none
+    | _ => none) <|> creates child rest
+  | .branch _ _ yes no rest => creates child yes <|> creates child no <|> creates child rest
+  | .inline _ _ _ _ body rest => creates child body <|> creates child rest
 
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. `closed` asks for `P.Runtime` as well, as
 `name.closed`, from the same paths. -/
@@ -758,17 +777,17 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
-              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
               texts := s.texts m.inputs}
           | some g, _ => some <| arrival (bounds := g matches .bounds ..) {
-              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
-              package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch, quits := l.quits s.P
               limits := if w.doors s.P = [0] then s.P.limits else []
@@ -777,7 +796,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
         (match w with
           | .method m | .receive m => some fun leaf low l => {
-              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, facts := s.root, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
           | _ => none) common (before.getD i [])
       parts := parts.set! i part
@@ -787,9 +806,11 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     (← mkListLit (.const ``Exec.Part []) parts.toList)
   if calls then
     for (child,code) in s.P.children do
-      unless Exec.isolated (Exec.Code.ofBytes code) fuel {} do
-        s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"the constructor of {child} runs under CREATE"}
-          m!"the constructor of {child} uses an instruction that is not modelled under CREATE"
+      unless Exec.isolated (Exec.Code.ofBytes code) Exec.startFuel {} do
+        let maker := s.P.spec.methods.findSome? fun m => (creates child m.body).map ((m.canonical,·))
+        s.owe {reason := "unsupported", method := maker.map (·.1), path := "", pc := 0, line := maker.map (·.2)
+               goal := s!"the constructor of {child} reads the block time or makes a call, which a contract that another one creates cannot do yet, or it takes more than {Exec.startFuel} steps"}
+          m!"the constructor of {child} uses an instruction that is not modelled under CREATE, or takes more than {Exec.startFuel} steps"
     s.settle
   let checked ← if calls then do
       let cuts ← define (name ++ `loops) (← mkAppM ``List #[.const ``Exec.Cut []]) (toExpr s.cuts)
@@ -822,8 +843,9 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
   let flow := s.root ++ `constructor_flow
   discard <| define method (.const ``Spec.Method []) (toExpr s.P.spec.creation)
   s.cases flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
-  match Exec.exec (Exec.Code.ofBytes code) fuel {} with
+  match Exec.exec (Exec.Code.ofBytes code) Exec.startFuel {} with
   | .error e =>
+    let e := if e.endsWith "step limit" then s!"{e}, a path takes more than {Exec.startFuel} steps. The loops of a constructor are followed round by round" else e
     s.owe {reason := refusal e, method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
     s.settle
   | .ok leaves =>
@@ -835,14 +857,14 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
         if l.kind == .returned && !l.carries s.P code then
           throwError "the constructor does not return the runtime"
         founding {
-          package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
+          package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs} g)
       (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     s.computed (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
-      mkNatLit code.length,mkNatLit need,mkNatLit fuel,part]) (.const ``Bool.true [])) "the paths of the constructor fit together"
+      mkNatLit code.length,mkNatLit need,mkNatLit Exec.startFuel,part]) (.const ``Bool.true [])) "the paths of the constructor fit together"
     prove name (← mkAppM ``Package.Built #[s.package,.const init [],mkNatLit need])
       (← `(Package.checkInit_sound $(global (name ++ `checked))
         $(← each (names.map fun n => ⟨global n⟩))))
@@ -850,12 +872,12 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
 /-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
 decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
-  let homes := (s.P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
+  let homes := s.P.homes
   let revert := Expr.const ``Spec.Revert []
   -- the methods come after the two ways without one
   let method := fun (first : Bool) (i : Nat) => s.root ++ if first then `constructor else (`method).appendIndexAfter (i+1)
   let known := fun (first : Bool) (m : Spec.Method) (i : Nat) => ({
-    package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
+    package := s.package, spec := s.P.spec, clock := s.P.clock, facts := s.root, leaf := .anonymous, low := .anonymous
     method := method first i, flow := .anonymous, kind := .reverted, inputs := m.inputs
     first := first, homes := homes
     limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} : Known)
@@ -998,7 +1020,7 @@ elab "core_library " name:ident " for " pkg:ident " from " init:ident " requires
   prove (root ++ `computes) (← mkEq (← mkAppM ``Package.computes #[s.package]) (.const ``Bool.true [])) (← `(by native_decide))
   let init ← realizeGlobalConstNoOverloadWithInfo init
   let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
-  let need := Exec.startGas s.P.runtime code fuel
+  let need := Exec.startGas s.P.runtime code Exec.startFuel
   discard <| define (root ++ `need) (.const ``Nat []) (mkNatLit need)
   s.creation (root ++ `built) init code need
   s.runtime root true
@@ -1036,7 +1058,7 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
     (← `(by native_decide))
   s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a form that the encoding knows"
-  let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
+  let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit Exec.startFuel,toExpr ({} : Exec.Sym)]
   s.computed (root ++ `alone) (← mkEq steps (.const ``Bool.true [])) "the constructor calls nobody"
 
 /-- The parts as one fact about a member of a family. -/
@@ -1048,7 +1070,7 @@ private def Session.holds (s : Session) (init : Name) (need : Nat) : TermElabM U
   let checked := mkApp3 (.const ``Package.CheckedFor.checked []) s.package (part (`runtime ++ `helps)) (part `runtime)
   let child ← mkAppM ``Child.mk #[← mkAppM ``Core.Spec.name #[← mkAppM ``Package.spec #[s.package]],s.package,.const init [],mkNatLit need]
   theorem_ (root ++ `holds) (.app (.const ``Child.Holds []) child) <| mkAppN (.const ``Child.Holds.of [])
-    #[child.appFn!.appFn!.appFn!.appArg!,s.package,.const init [],mkNatLit need,mkNatLit fuel,
+    #[child.appFn!.appFn!.appFn!.appArg!,s.package,.const init [],mkNatLit need,mkNatLit Exec.startFuel,
       checked,part `built,part `alone,part `affordable,part `wire,part `code]
 
 /-- What a contract proves for every family that it belongs to. The source binds its specification. -/

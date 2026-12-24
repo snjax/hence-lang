@@ -124,32 +124,24 @@ def recordShare (x d : Expr) : M Unit := do
   unless lit? k == some 1 do return
   let q := mkNatDiv x d
   let tag := mkApp (mkConst `share) q
-  -- The table is built anew now and then, and the fact that defines a share can bring a bound that says less. So
-  -- what was found is kept apart, as one term with the bounds and their proofs.
-  let found ← match (← get).asked[tag]? with
-    | some r => pure ((r.map (·.getAppArgs)).getD #[])
-    | none =>
-      let mut found := #[]
-      for ((u,c),h) in ← quotientFactors x d do
-        -- only what the rounding brings
-        if u == q then continue
-        let next := match bin? c ``HAdd.hAdd with
-          | some (a,b) => if lit? a == some 1 then some b else if lit? b == some 1 then some a else none
-          | none => none
-        found := found ++ match next with
-          | some y => #[y,if c == mkNatAdd (mkNatLit 1) y then mkAppN (mkConst ``share_up) #[q,y,h] else
-              mkAppN (mkConst ``Nat.le_of_succ_le_succ) #[q,y,h]]
-          | none => #[c,mkAppN (mkConst ``Nat.le_of_lt) #[q,c,h]]
-      let r := if found.isEmpty then none else some (mkAppN (mkConst `share) found)
-      modify fun s => {s with asked := s.asked.insert tag r}
-      pure found
-  for i in [0:found.size/2] do
-    let (c,h) := (found[2*i]!,found[2*i+1]!)
-    if ((← get).above.getD q #[]).any (·.1 == c) then continue
+  if (← get).above.contains q || (← get).asked.contains tag then return
+  let mut found := false
+  for ((u,c),h) in ← quotientFactors x d do
+    -- only what the rounding brings
+    if u == q then continue
+    let next := match bin? c ``HAdd.hAdd with
+      | some (a,b) => if lit? a == some 1 then some b else if lit? b == some 1 then some a else none
+      | none => none
+    let (c,h) := match next with
+      | some y => (y,if c == mkNatAdd (mkNatLit 1) y then mkAppN (mkConst ``share_up) #[q,y,h] else
+          mkAppN (mkConst ``Nat.le_of_succ_le_succ) #[q,y,h])
+      | none => (c,mkAppN (mkConst ``Nat.le_of_lt) #[q,c,h])
+    found := true
     modify fun s => {s with
       above := s.above.insert q ((s.above.getD q #[]).push (c,h))
       below := s.below.insert c ((s.below.getD c #[]).push (q,h))
-      hi := s.hi.filter fun t _ => (t.find? (· == q)).isNone}
+      hi := s.hi.erase q}
+  unless found do modify fun s => {s with asked := s.asked.insert tag none}
 
 /-- `u ≤ b` for a quotient `u`, or for `u+1`, if the quotient is a share of something not above `b`. -/
 def shareLe (u b : Expr) : M (Option Expr) := do

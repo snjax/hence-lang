@@ -31,7 +31,7 @@ VAULT = ("--nondecreasing-ratio", "assets", "issued")
 def derive(folder, name, raw, flags):
     source, out = folder / f"{name}.hence", folder / f"{name}.lean"
     source.write_bytes(raw)
-    cmd = [sys.executable, "-B", "scripts/hence.py", "prove", source, *flags, "--out", out]
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", "prove", source, *flags, "--out", out]
     subprocess.run(cmd, cwd=prop.ROOT, check=True)
     proof = out.read_text()
     assert f"def source : List Nat := {list(raw)}" in proof

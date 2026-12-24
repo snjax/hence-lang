@@ -1,6 +1,6 @@
 # Four DeFi failures in Hence
 
-What would a contract have to guarantee to rule out each failure? These four small contracts isolate one rule apiece. The numbers are illustrative. Each example comes with a faulty implementation that you can [run against the same specification](#run-the-checks).
+What would a contract have to guarantee to rule out each failure? These four small contracts isolate one rule apiece. The numbers are illustrative. [Verify them yourself](#run-the-checks) at the end.
 
 ## Euler
 
@@ -19,7 +19,7 @@ external donate(amount: UInt) {
 }
 ```
 
-The second equation does the extra work. In [Solvency.hence](../examples/auto/incidents/Solvency.hence), `headroom` is a `UInt`. No value can satisfy `79 == 80 + headroom`. Donating 21 reverts. Donating 20 succeeds and leaves exactly 80 backing the loan. The compiler derives the reserve balance without a separate storage slot.
+The second equation does the extra work. In [Solvency.hence](../examples/auto/incidents/Solvency.hence), `headroom` is a `UInt`. No value can satisfy `79 == 80 + headroom`. Donating 21 reverts. Donating 20 succeeds and leaves exactly 80 backing the loan. The reserves follow from the first equation, so the compiler gives them no storage slot.
 
 This example uses one position and a fixed valuation. A lending market also needs risk weights, prices and separate rules for liquidation.
 
@@ -42,17 +42,12 @@ The inequality rules out burning one share for 999. The minimum rules out burnin
 
 ### Verify the quote
 
-After [installing Hence](index.md#install-hence), choose a fresh output path. The demo includes its own copy of the contract.
-
 ```sh
-hence demo incidents --case ShareBurn --out .work/burn-demo
+hence build examples/auto/incidents/ShareBurn.hence .work/ShareBurn
+hence verify examples/auto/incidents/ShareBurn.hence .work/ShareBurn
 ```
 
-The [test](../scripts/test_incidents.py) checks creation and runtime bytecode against the method above. It then builds a second implementation using `burned * assets <= amount * shares` and `burned = max ?`. It tries to certify that bytecode against the original minimum. Look for `Verified ShareBurn` followed by `ShareBurn with fault` and `rejected by Lean`.
-
-From a source checkout, use `python3 scripts/test_incidents.py --case ShareBurn --gas` to run both versions on [Anvil](../bench/README.md). For the inputs `(999, 1000, 2)`, the two implementations store 2 and 1 respectively. At `(500, 1000, 2)` both store 1. Both implementations keep the full product, so the comparison isolates rounding even on large inputs. The simplified Solidity excerpt on the landing page assumes the product fits. Checked Solidity multiplication would revert on overflow.
-
-The proof covers the quote for the supplied totals in the [Auto EVM profile](verification.md). A vault must read authoritative totals and burn the quoted shares as part of the same withdrawal.
+The proof covers the quote for the totals that the caller supplies. A vault must read its own totals and burn the quoted shares in the same withdrawal.
 
 ## Beanstalk
 
@@ -94,12 +89,22 @@ The model starts with a funded balance. Proving an ETH settlement also requires 
 
 ## Run the checks
 
-To check all four examples with the installed CLI, choose a fresh output directory and run
+After [installing Hence](index.md#install-hence), run this next to the examples for the other three contracts:
 
 ```sh
-hence demo incidents --out .work/incidents-demo
+for name in Solvency Ballot Exercise; do
+  hence build examples/auto/incidents/$name.hence .work/$name
+  hence verify examples/auto/incidents/$name.hence .work/$name
+done
 ```
 
-The [test](../scripts/test_incidents.py) builds each contract, checks its creation and runtime bytecode in Lean, then compiles a faulty implementation and checks it against the original source. Expect four verified packages and four lines ending in `rejected by Lean`.
+To see a rejection, write the mistake into the bytecode. Copy `ShareBurn.hence`, change the choice to the greatest number that is not too much, and build it:
 
-From a source checkout, use `python3 scripts/test_incidents.py --gas` to execute both versions on [Anvil](../bench/README.md). The test checks return values, storage and reverts. These runs show concrete counterexamples. The [certificates](verification.md) cover the four model contracts within the Auto EVM profile. They make no claim about the full historical deployments.
+```hence
+invariant burned * assets <= amount * shares
+burned = max ?
+```
+
+Then replace `source.hence` in the new package by the approved source and verify the package against it. `hence` answers with `Rejected  condition` and names `quote` and the line of the choice.
+
+The certificates cover these four model contracts. They say nothing about the historical deployments.

@@ -14,6 +14,13 @@ structure Represents [H : Hash] (L : Layout) (asked : List Bytes)
   read : ∀ {c}, L.Valid c → L.Asked asked c → physical (L.slot c) = state c
   fresh : ∀ {c}, L.Valid c → ¬ L.Asked asked c → state c = 0
 
+/-- One storage, one state of the cells. -/
+theorem Represents.same [H : Hash] {L : Layout} {asked : List Bytes} {physical : Nat → Nat} {s t : Cell → Nat}
+    (a : Represents L asked physical s) (b : Represents L asked physical t) {c : Cell} (valid : L.Valid c) : s c = t c := by
+  by_cases known : L.Asked asked c
+  · exact (a.read valid known).symm.trans (b.read valid known)
+  · exact (a.fresh valid known).trans (b.fresh valid known).symm
+
 def update (state : Cell → Nat) (c : Cell) (v : Nat) : Cell → Nat :=
   fun d => if d = c then v else state d
 

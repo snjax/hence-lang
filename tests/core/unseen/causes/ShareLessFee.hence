@@ -1,0 +1,7 @@
+// Both sides have a number of two words and a factor. With `units` alone on the right it verifies.
+contract ShareLessFee {
+  external view paid(units: UInt, issued: UInt, held: UInt) {
+    let paid = max ? { paid * (issued + 1) * 100 <= units * (held + 1) * 98 }
+    return paid
+  }
+}

@@ -55,14 +55,14 @@ async function check(browser) {
   }
   console.log('Checked fonts, images and layout at ' + widths.length + ' widths');
   await page.locator('#protocol-proofs .more').click();
-  assert.match(new URL(page.url()).pathname, /\/docs\/no-arbitrage\/$/);
-  assert.match(await page.locator('article .language-lean').innerText(), /theorem roundTrip/);
+  assert.match(new URL(page.url()).pathname, /\/docs\/core-language\/$/);
+  assert.match(await page.locator('article .language-hence').last().innerText(), /./);
   await page.locator('#find').click();
-  await page.locator('dialog input').fill('arbitrage');
+  await page.locator('dialog input').fill('nondecreasing(');
   const result = page.locator('dialog a').first();
   await result.waitFor();
-  assert.match(await result.getAttribute('href'), /\/docs\/no-arbitrage\/#/);
-  console.log('Checked the no-arbitrage example and search result');
+  assert.match(await result.getAttribute('href'), /\/docs\/#prove-an-extra-rule$/);
+  console.log('Checked the link to the properties and a search result');
 }
 
 (async () => {

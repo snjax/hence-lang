@@ -16,7 +16,7 @@ open Lean Meta
 namespace Refute
 
 /-- The unknowns that some others depend on, with these. -/
-def Problem.behind (p : Problem) (from_ : Array Nat) : Std.HashSet Nat := Id.run do
+def Problem.behind (p : Problem) (from_ : Array Nat) : Ordered.Set Nat := Id.run do
   let mut seen := {}
   let mut todo := from_
   while !todo.isEmpty do
@@ -29,7 +29,7 @@ def Problem.behind (p : Problem) (from_ : Array Nat) : Std.HashSet Nat := Id.run
 
 /-- The values with everything found again that is defined, as far as `among` has it. An optimum that does not
 exist counts as 0, and the tests show whether that does harm. -/
-def Problem.derive (p : Problem) (ρ : Env) (among : Option (Std.HashSet Nat) := none) : Env := Id.run do
+def Problem.derive (p : Problem) (ρ : Env) (among : Option (Ordered.Set Nat) := none) : Env := Id.run do
   let mut ρ := ρ
   for i in p.order do
     if among.any (!·.contains i) then continue
@@ -110,10 +110,10 @@ end Refute
 /-- Looks for values that satisfy the facts, or as many of them as it can. -/
 def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   if p.loose || p.atoms.size ≥ Refute.frame || p.order.size < p.atoms.size then return
-  let known ← Undecided.found
+  let store ← Undecided.store
+  let known ← store.get
   -- after a long search without result only the values that it has found are of use
-  let barren := known.barren.any (· ≤ facts.size)
-  let (q,models) ← if barren then pure (p,p.recall known.samples) else Refute.samples p
+  let (q,models) ← if known.barren then pure (p,p.recall known.samples) else Refute.samples p
   modify ({· with problem := some q, models})
   unless models.isEmpty do return
   let mut best : Option (Refute.Problem × Refute.Env × Array (Nat × Refute.Code Bool)) := none
@@ -125,8 +125,8 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   for p in #[p] ++ (if p.bounded.isEmpty then #[] else #[p.released]) do
     let bare := p.without (· < facts.size)
     let old := bare.recall known.samples
-    for ρ in if barren then old else old.extract 0 2 ++ bare.models 3 60 do
-      let new ← p.climb ρ late (if barren then 0 else 40)
+    for ρ in if known.barren then old else old.extract 0 2 ++ bare.models 3 60 do
+      let new ← p.climb ρ late (if known.barren then 0 else 40)
       if best.all (new.2.size < ·.2.2.size) then best := some (p,new)
       if new.2.isEmpty || (← late) then break
     if best.any (·.2.2.isEmpty) || (← late) then break
@@ -135,15 +135,13 @@ def sampled (facts : Array Expr) (p : Refute.Problem) : M Unit := do
   let left := bad.map (·.1)
   let q := p.without left.contains
   let old := (p.without (· < facts.size)).recall known.samples
-  let models := if barren then old.filterMap (Refute.valid q) else (q.raised #[ρ]).filterMap (Refute.valid q)
+  let models := if known.barren then old.filterMap (Refute.valid q) else (q.raised #[ρ]).filterMap (Refute.valid q)
   if Verify.hence.core.steps.get (← getOptions) then
     Verify.say m!"    {models.size} choices of values for all facts but {left.size}"
     for (n,_) in bad do Verify.say m!"      no values with {← Verify.brief (facts[n]?.getD (mkConst ``True))}"
   if models.isEmpty then return
-  unless barren do
-    Undecided.keep fun k => {
-      barren := if left.isEmpty || stopped then k.barren else some ((k.barren.getD facts.size).min facts.size)
-      samples := (models.map q.values ++ k.samples).extract 0 48}
+  unless known.barren do
+    store.modify fun s => {s with barren := !left.isEmpty && !stopped, samples := (models.map q.values ++ s.samples).extract 0 48}
   let coming := (left.foldl (fun ns n => if ns.contains n then ns else ns.push n) #[]).filterMap fun n =>
     facts[n]?.map fun e => (e,p.placed.filterMap fun (m,_,c) => if m = n then some c else none)
   modify ({· with problem := some q, models, coming})

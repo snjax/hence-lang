@@ -1,9 +1,19 @@
-"""Division by a number of two words: a package that verifies, and altered ones that must not.
+"""Long divisions: packages that verify, and altered ones that must not.
 
     python3 -B scripts/test_core_division.py
 
 The source is tests/core/small/Share.hence. The code divides in a loop by estimates from below. Each
 estimate comes from the leading bits of both numbers, with the divisor's rounded up.
+
+Two more sources divide by a constant, which needs no loop. In GrownPart.hence the quotient has two words, and in
+SinceThen.hence the condition of the number holds a difference that must not be negative.
+
+OwedSum.hence divides nothing: it compares a product of three words, which the other sources only have inside.
+StockPlusOne.hence and ShareLessFee.hence divide by numbers of two words that come from storage or have a factor.
+In WideRoot.hence the root of a product of two words starts at a number that can be 2^256.
+In NextY.hence the divisor is a sum of two words less a word. PoolExit.hence needs no division: the code compares two
+fractions, and the call fails where the fraction of an invariant would fall.
+SharePaid.hence divides a sum of 257 bits times a weight by an unknown number. The quotient can need two words.
 """
 from pathlib import Path
 import json
@@ -13,7 +23,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "untrusted"))
-from core_suite import DRIVER, FAST, accept, need, read_hex, reject, write_image
+from core_suite import BEHAVIOR, DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
 
 SOURCE = ROOT / "tests/core/small/Share.hence"
 METHOD = "part(uint256,uint256,uint256,uint256)"
@@ -21,37 +31,83 @@ METHOD = "part(uint256,uint256,uint256,uint256)"
 # too large, for rare inputs only.
 ROUNDED, SHORT = bytes.fromhex("1760011c600101"), bytes.fromhex("1760011c600001")
 
+# What the code does, the source, its method, the old bytes and the new ones.
+FAULTS = [
+    # PUSH1 231 SHL puts the last 25 bits of the high word above the lower word.
+    ("a high word in the wrong place", "GrownPart", "part(uint256,uint256,uint256,uint256)", "60e71b", "60e61b"),
+    # TIMESTAMP DUP2 TIMESTAMP SUB SWAP2 GT asks whether the start is later than now.
+    ("a time before the start", "SinceThen", "bought(uint256)", "4281420391 11", "4281420391 10"),
+    # PUSH1 254 SHL: the last two bits of the high word, for a division by 100.
+    ("two bits in the wrong place", "SeizedPart", "seized(uint256,uint256)", "60fe1b", "60fd1b"),
+    # DUP2 LT PUSH1 196: the carry of the sum, which is a word of its own in the product.
+    ("a lost carry in a product of three words", "OwedSum", "covered(uint256,uint256,uint256,uint256,uint256,uint256)",
+     "5f52811060c4", "5f52811160c4"),
+    # DUP7 LT: the second word of the divisor, a number from storage plus one.
+    ("a lost carry in a divisor from storage", "StockPlusOne", "share(uint256)", "60018601958610", "60018601958611"),
+    # SWAP7 PUSH1 100 MUL: what a round subtracts is the estimate times both factors of the divisor.
+    ("a wrong factor of the divisor in a round", "ShareLessFee", "paid(uint256,uint256,uint256)", "96606402808803", "96606302808803"),
+    # SHL PUSH2 257 SWAP1 SWAP2 SUB: the upper word of the start value, which only products from 2^510 on have.
+    ("a start above one word at the wrong bit", "WideRoot", "root(uint256,uint256)", "1b610101909103", "1b610100909103"),
+    # ADD SWAP5 SUB SWAP1 DUP5 LT ADD: the carry of the sum in the divisor.
+    ("a carry of the divisor the wrong way round", "NextY", "nextY(uint256,uint256,uint256,uint256)", "01940390841001", "01940390841101"),
+    # MUL SWAP1 SWAP4 MUL LT PUSH1 JUMPI compares the two fractions by their products.
+    ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "029093021060cc57", "029093021160cc57"),
+    # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
+    ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
+    # The borrow of the last difference decides whether a quotient of two words is accepted.
+    ("a borrow the wrong way round", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "5f5211918216", "5f5210918216"),
+]
+
+
+def faults(tmp, name):
+    """One package of the source, altered in every way that the list has for it."""
+    source, folder = ROOT / f"tests/core/small/{name}.hence", Path(tmp) / name
+    accept(DRIVER, "build", source, folder, *FAST)
+    code, creation = (read_hex(folder / f"{k}.hex") for k in ("runtime", "creation"))
+    for i, (what, method, old, new) in enumerate((w, *rest) for w, n, *rest in FAULTS if n == name):
+        old, new = bytes.fromhex(old), bytes.fromhex(new)
+        need(code.count(old) == 1 and creation.count(code) == 1, f"'{what}' has no place in the code")
+        altered = code.replace(old, new)
+        bad = Path(shutil.copytree(folder, Path(tmp) / f"{name}-altered{i}"))
+        write_image(bad, runtime=altered, creation=creation.replace(code, altered))
+        reject(DRIVER, what, "verify", source, bad, *FAST, "--first", reasons=BEHAVIOR, methods=[method])
+
+
+def estimates(tmp):
+    good = Path(tmp) / "good"
+    accept(DRIVER, "build", SOURCE, good)
+
+    def altered(name):
+        return shutil.copytree(good, Path(tmp) / name)
+
+    def hinted(name, **changes):
+        folder = altered(name)
+        hints = json.loads((folder / "hints.json").read_text())
+        loop, = (x for x in hints["loops"] if x.get("solver") == "division")
+        need(all(loop[k] != v for k, v in changes.items()), f"'{name}' changes nothing")
+        loop.update(changes)
+        (folder / "hints.json").write_text(json.dumps(hints))
+        return folder
+
+    bad = altered("estimate")
+    images = {}
+    for image in ("runtime", "creation"):
+        code = read_hex(bad / f"{image}.hex")
+        need(code.count(ROUNDED) == 1, f"the {image} code does not round one estimate")
+        images[image] = code.replace(ROUNDED, SHORT)
+    write_image(bad, **images)
+    reject(DRIVER, "an estimate from above", "verify", SOURCE, bad, "--first", *FAST, reasons={"condition"}, methods=[METHOD])
+    reject(DRIVER, "one round too few", "verify", SOURCE, hinted("rounds", bound=2), "--first", *FAST,
+           reasons={"condition"}, methods=[METHOD])
+    reject(DRIVER, "an unknown rule", "verify", SOURCE, hinted("rule", solver="long"), reasons={"hints"})
+
 
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
+    names = list(dict.fromkeys(f[1] for f in FAULTS))
     with TemporaryDirectory(dir=ROOT / ".work", prefix="division-") as tmp:
-        good = Path(tmp) / "good"
-        accept(DRIVER, "build", SOURCE, good)
-
-        def altered(name):
-            return shutil.copytree(good, Path(tmp) / name)
-
-        def hinted(name, **changes):
-            folder = altered(name)
-            hints = json.loads((folder / "hints.json").read_text())
-            loop, = (x for x in hints["loops"] if x.get("solver") == "division")
-            need(all(loop[k] != v for k, v in changes.items()), f"'{name}' changes nothing")
-            loop.update(changes)
-            (folder / "hints.json").write_text(json.dumps(hints))
-            return folder
-
-        bad = altered("estimate")
-        images = {}
-        for image in ("runtime", "creation"):
-            code = read_hex(bad / f"{image}.hex")
-            need(code.count(ROUNDED) == 1, f"the {image} code does not round one estimate")
-            images[image] = code.replace(ROUNDED, SHORT)
-        write_image(bad, **images)
-        reject(DRIVER, "an estimate from above", "verify", SOURCE, bad, "--first", *FAST, reasons={"condition"}, methods=[METHOD])
-        reject(DRIVER, "one round too few", "verify", SOURCE, hinted("rounds", bound=2), "--first", *FAST,
-               reasons={"condition"}, methods=[METHOD])
-        reject(DRIVER, "an unknown rule", "verify", SOURCE, hinted("rule", solver="long"), reasons={"hints"})
-    print("division: one package verified, 3 altered ones rejected")
+        parallel([lambda: estimates(tmp), *(lambda n=n: faults(tmp, n) for n in names)], 2)
+    print(f"division: {1 + len(names)} packages verified, {3 + len(FAULTS)} altered ones rejected")
 
 
 if __name__ == "__main__":

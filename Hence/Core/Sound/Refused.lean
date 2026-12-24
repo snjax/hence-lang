@@ -36,11 +36,11 @@ theorem Package.Walk.canFail {me : Address} {now : Nat} {φ : Phase} {f g : Spec
 /-- The rows that are left explain every failure that the guarantee admits for this method. -/
 theorem Package.Refuses.explain {m : Spec.Method} {rows : List Spec.Revert} (refuses : P.Refuses false m rows)
     (wf : P.layout.WellFormed) {me : Address} {now : Nat} {φ : Phase} {s : Spec.State} {c : Spec.Ctx}
-    {args : List Nat} {vs : List Talk} {g : Spec.Flow} (start : P.Begin false m s) (real : c.Real)
+    {args : List Nat} {vs : List Talk} {g : Spec.Flow} (start : P.Begin false m s) (real : c.Real) (ticks : P.Ticks c.time)
     (walk : P.Walk asked me now φ (m.flow P.spec false s c args) vs g) {why : Spec.Failure} (fails : g.Fails why) :
     ∃ r ∈ rows, ∃ pt, r.Holds P.spec false c m args pt why := by
   have good : P.Between false s := ⟨start.valid.1,fun _ => ⟨start.stored,start.valid⟩⟩
-  obtain ⟨r,mem,_,_,pt,_,holds⟩ := refuses s c args why start real (walk.canFail wf good fails)
+  obtain ⟨r,mem,_,_,pt,_,holds⟩ := refuses s c args why start real ticks (walk.canFail wf good fails)
   exact ⟨r,mem,pt,holds⟩
 
 end Hence.Core

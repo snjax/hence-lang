@@ -503,6 +503,9 @@ class Stock:
         if value(c) == 0:
             p.dead = True
         p.guard(p.truth(c), reason)
+        if any(u.op == "ite" for u in subterms(c).values()):
+            # Only one arm of the choice may have to test it, and it holds for both where they meet.
+            needs_note(p, p, [("need", c)])
         p.assume(c)
 
     def fit(self, p, t, top):
@@ -853,7 +856,7 @@ class Stock:
             place = table, p.line
             if place not in self.large:
                 self.large.append(place)
-            self.note(p, f"the new value of {table} must be proved to fit a word")
+            self.note(p, f"the new value of {table} has to fit one word of the storage")
             if self.probe:
                 log = Node("log", (), (self.large.index(place),), {"event": excess.EVENT}, line=p.line)
                 p.out.append(Node("if", (), (p.truth(compare("le", new, lit(MAX))),), line=p.line,
@@ -1339,6 +1342,7 @@ def lower(spec, gone=None):
             table, line = probe.large[found[0]]
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
     program.others = tuple(partial(lower, source, gone | {t: sums}) for t, *sums in computed.candidates(spec, gone))
+    program.notes = s.notes
     return program, s.notes
 
 

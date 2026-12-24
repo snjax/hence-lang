@@ -73,7 +73,7 @@ def proposals(weights, abi):
 def certify(folder, profile, weights, *, direct=False, mixed_jumps=False, compact_debits=False,
             fuse_widths=False, compact_indexed=False, compact_pairs=False, requests=REQUESTS):
     expected, zero, label = profile
-    args = [sys.executable, "-B", ROOT / "scripts/hence.py", "certify", SOURCE, folder,
+    args = [sys.executable, "-B", ROOT / "scripts/hence_alpha.py", "certify", SOURCE, folder,
             "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix",
             "--expected-calls", str(expected), "--pair-scope", requests,
             "--zero-transfer-percent", str(zero)]

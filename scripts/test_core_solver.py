@@ -46,12 +46,11 @@ def work(text):
     return said, queries[0].asked, queries[0].searched
 
 
-# Only Z3 closes the first goal. The second one is false.
+# No choice of these ten numbers has the sum 30000. Lean's own rules do not try all of them. The second goal is false.
 GOALS = """import Hence.Core.Tactic
-open Hence.EVM
-example (n r : Nat) (_ : r = n/modulus*936%1000 + n%modulus%1000) (_ : r < 1000) (_ : r ≤ n%modulus) (_ : n/1000 < modulus) :
-  77812283967476483324639701925838274077397429695310459034515496453317623118037 *
-    (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+example (a b c d e f g h i j : Nat) (_ : a ≤ 1) (_ : b ≤ 1) (_ : c ≤ 1) (_ : d ≤ 1) (_ : e ≤ 1) (_ : f ≤ 1) (_ : g ≤ 1)
+    (_ : h ≤ 1) (_ : i ≤ 1) (_ : j ≤ 1) :
+  1235*a + 2347*b + 3469*c + 4583*d + 5693*e + 6803*f + 7919*g + 8537*h + 9649*i + 10753*j ≠ 30000 := by core_arith
 example (x y : Nat) (_ : x ≤ y) : x < y := by core_arith
 """
 
@@ -151,6 +150,13 @@ class Solver(unittest.TestCase):
             for text in texts:
                 self.assertEqual(work(text), first[text])
 
+    def test_products_of_unknowns(self):
+        """x·x ≤ y·y gives x ≤ y, but not x < y. Without the first word there is no such query."""
+        text = FEW + "(assert (<= (* v0 v0) (* v1 v1)))"
+        for goal, said in ("(<= v0 v1)", "unsat"), ("(< v0 v1)", "sat"):
+            self.assertEqual(solver_server.answer(f"products {text}(assert (not {goal}))"), said)
+        self.assertEqual(solver_server.answer(f"products {text}(check-sat!)"), "unknown")
+
     def test_the_process_that_lean_starts(self):
         run = subprocess.run([PYTHON, "scripts/solver_server.py"], cwd=ROOT, text=True, capture_output=True, check=True,
                              input="\n".join(["(assert true)", *EASY, "(assert (= v0 1))", "(check-sat!)", HARD[0]]) + "\n")
@@ -167,6 +173,16 @@ class Solver(unittest.TestCase):
                 for one in no_whole, no_other:
                     with one:
                         self.assertEqual(solver_server.answer(text), said)
+
+    def test_a_quick_question_ends_early(self):
+        """It gets one attempt of Z3. A hard one stays open then, and the same question without the word is decided."""
+        for text in EASY:
+            self.assertEqual(solver_server.answer(f"quick {text}"), solver_server.answer(text))
+        text = (ROOT / "tests/core/solver_second.smt2").read_text()
+        with patch.object(solver_server, "race", side_effect=AssertionError):
+            said, asked, searched = work(f"quick {text}")
+        self.assertEqual((said, searched), ("unknown", 0))
+        self.assertLess(asked, 1.2 * solver_server.QUICK)
 
     def test_one_answer_is_enough(self):
         def fails():

@@ -40,7 +40,7 @@ From the root of the repository on Linux x86-64
 python3 -B bench/toolchain.py
 for name in MarketShared MarketGuided
 do
-    python3 -B scripts/hence.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
+    python3 -B scripts/hence_alpha.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
 done
 python3 -B bench/project_market_holdout.py .work/MarketShared .work/MarketGuided --check
 ```

@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / "scripts/hence.py"
+CLI = ROOT / "scripts/hence_alpha.py"
 SAMPLES = {
     "checked": ROOT / "examples/checked/Square.hence",
     "static": ROOT / "examples/static/Weighted.hence",

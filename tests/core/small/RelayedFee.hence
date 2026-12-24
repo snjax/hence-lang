@@ -1,0 +1,20 @@
+// REFUSED condition
+// The open method writes nothing itself, but it calls somebody who may charge a fee.
+contract RelayedFee {
+  interface Client { onFlash(amount: UInt): bool }
+  endpoint Borrower using Client
+  state fees: UInt
+  invariant fees <= 2^200
+  external loan(borrower: Borrower, amount: UInt) {
+    require amount > 0 && amount <= 2^100 && fees + amount <= 2^200
+    require call borrower.onFlash(amount) during (relay)
+    fees += amount
+  }
+  external relay(next: Borrower) {
+    require call next.onFlash(1) during (charge)
+  }
+  external charge(extra: UInt) {
+    require extra <= 2^100 && fees + extra <= 2^200
+    fees += extra
+  }
+}

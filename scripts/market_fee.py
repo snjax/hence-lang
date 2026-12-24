@@ -179,7 +179,7 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
                 args.append("--compare")
             if cover:
                 args.append("--cover")
-        output = run("scripts/hence.py", command, source.absolute(), *args,
+        output = run("scripts/hence_alpha.py", command, source.absolute(), *args,
                      extra_env={"HENCE_MARKET_SPECIALIZED": "1"})
         if folder is None:
             details = output[output.index("Swap fee  "):]

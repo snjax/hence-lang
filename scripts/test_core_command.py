@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""The Core engine behind the `hence` command, called from a folder of the user."""
+"""The `hence` command, called from a folder of the user."""
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,34 +44,157 @@ class Command(unittest.TestCase):
         (self.folder / NAME).parent.mkdir(parents=True)
         (self.folder / NAME).write_text(COUNT)
 
+    def test_a_field_without_a_limit(self):
+        """The report names the field that has to fit one word, and not only the arithmetic of the bytecode."""
+        source = self.folder / "Box.hence"
+        source.write_text("contract Box {\n  state held: UInt\n  external payable put() { held += paid }\n}\n")
+        text = self.hence("build", "Box.hence", "out/Box", code=3)
+        self.assertIn("Rejected  condition\n  put(), line 3, ", text)
+        self.assertIn("    line 3: the new value of held has to fit one word of the storage\n    If nothing limits", text)
+        self.assertNotIn("--clock", text)
+        source.write_text(source.read_text().replace("held: UInt", "held: uint256"))
+        self.assertIn("Verified  out/Box\n", self.hence("build", "Box.hence", "out/Box"))
+
+    def test_a_time_without_a_limit(self):
+        (self.folder / "Clock.hence").write_text("contract Clock {\n  state end: UInt\n  external start() { end = now + 100 }\n}\n")
+        text = self.hence("build", "Clock.hence", "out/Clock", code=3)
+        self.assertIn("    line 3: the new value of end has to fit one word of the storage\n", text)
+        self.assertIn("    With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them\n", text)
+        self.hence("build", "Clock.hence", "out/Clock", "--clock", "64")
+
+    def test_a_constructor_that_searches(self):
+        """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
+        lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",
+                 "    root = max ? { root^2 <= a }", "  }", "}"]
+        (self.folder / "Root.hence").write_text("\n".join(lines))
+        text = self.hence("build", "Root.hence", "out/Root", code=3)
+        self.assertRegex(text, r"^Rejected  unsupported\n    line 6: a constructor does not support a search for a root yet, .*\. Take the root as an argument")
+        lines[3:6] = ["  constructor(a: UInt, r: UInt) {", "    require a <= 2^100 && r^2 <= a && a < (r + 1)^2", "    root = r"]
+        (self.folder / "Root.hence").write_text("\n".join(lines))
+        self.hence("build", "Root.hence", "out/Root")
+
+    def test_a_line_of_an_imported_file(self):
+        """Lines count in the file that has them, and not in the text of all files."""
+        (self.folder / "Box.hence").write_text("contract Box {\n  state held: UInt\n  external payable put() { held += paid }\n}\n")
+        (self.folder / "More.hence").write_text('import "Box.hence"\ncontract More extends Box {\n  state sent: UInt\n  external payable add() { sent += paid }\n}\n')
+        text = self.hence("build", "More.hence", "out/More", code=3)
+        self.assertIn("  add(), line 4, ", text)
+        self.assertIn("    line 4: the new value of sent has to fit", text)
+        self.assertIn("  put(), Box.hence, line 3, ", text)
+        self.assertIn("    Box.hence, line 3: the new value of held has to fit", text)
+
+    def test_a_build_that_is_stopped(self):
+        """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
+        # This contract has many paths, and the signal comes as soon as the search for the first one has begun.
+        source, tmp = ROOT / "examples/core/uniswap/Exchange.hence", self.folder / "tmp"
+        tmp.mkdir()
+        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Long"], cwd=self.folder,
+                               env=os.environ | {"TMPDIR": str(tmp)}, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        while run.poll() is None and not any(re.search(r"^\d+\.\d+/", x.read_text(), re.M) for x in tmp.glob("hence-core-*/progress")):
+            time.sleep(.05)
+        run.terminate()
+        out, err = run.communicate(timeout=10)
+        self.assertEqual((run.returncode, out), (130, ""), err)
+        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+(\(.*\))? \(\d+ paths?\)")
+        self.assertEqual(list((self.folder / "out").iterdir()), [])
+        self.assertEqual(list(tmp.iterdir()), [])
+
+    def test_the_lines_about_progress(self):
+        begun = ["2.0/9 pay(uint256), returned at pc 5", "2.1/9 pay(uint256), reverted at pc 7", "3.0/9 take(), returned at pc 9"]
+        self.assertEqual(core.unfinished(""), "stopped without an answer")
+        self.assertEqual(core.unfinished("\n".join(["cases of method_2", begun[0], begun[1], begun[1], "  proved after 5 ms", begun[2], begun[2], "  open after 7 ms"])),
+                         "stopped without an answer\n  no proof was found for take()\n  the search was still busy with pay(uint256) (1 path)")
+
     def test_a_contract_of_the_user(self):
-        text = self.hence("explain", NAME, "--engine", "core")
+        text = self.hence("explain", NAME)
         self.assertIn("add(uint256)\n  can revert if\n", text)
         self.assertIn("    line 6: 100 < count + n\n", text)
-        text = self.hence("build", "--engine=core", NAME, "out/Count")
+        text = self.hence("build", NAME, "out/Count")
         self.assertIn("Verified  out/Count\n", text)
         self.assertRegex(text, r"add\(uint256\)  at most [\d,]+ gas\n")
         # The program and the command are the same check.
-        report = json.loads(self.hence("verify", NAME, "out/Count", "--engine", "core", "--json"))
+        report = json.loads(self.hence("verify", NAME, "out/Count", "--json"))
         run = subprocess.run([sys.executable, "-B", ROOT / "scripts/core.py", "verify", NAME, "out/Count"], cwd=self.folder, text=True, capture_output=True)
         self.assertEqual(report, json.loads(run.stdout))
-        self.assertIn("Pass --engine core", self.hence("verify", NAME, "out/Count", code=1))
         (self.folder / NAME).write_text(COUNT.replace("100", "101"))
-        text = self.hence("verify", NAME, "out/Count", "--engine", "core", code=3)
+        text = self.hence("verify", NAME, "out/Count", code=3)
         self.assertEqual(text, "Rejected  source\n    the package was built from a different source\n")
 
     def test_properties_of_the_user(self):
         rules = self.folder / "Rules.hence"
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 100 }}\n')
-        self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence", "--engine", "core"))
+        self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence"))
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 99 }}\n')
-        self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", "--engine", "core", code=3))
+        self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", code=3))
 
-    def test_options_belong_to_the_engine(self):
-        self.assertIn("unrecognized arguments: --trust native", self.hence("build", NAME, "out", "--engine", "core", "--trust", "native", code=2))
-        self.assertIn("belongs to explain, build, verify or prove", self.hence("upgrade", "--engine", "core", code=1))
-        self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--engine", "core", "--help"))
-        self.assertIn("unrecognized arguments: --clock 64", self.hence("build", NAME, "out", "--clock", "64", code=2))
+    def test_lines_of_a_source_with_imports(self):
+        """The report of a build names the places that `hence explain` names, and they are right."""
+        (self.folder / "Base.hence").write_text("""// first line
+contract Base {
+  interface Feed { view price(): UInt }
+  assumption Low of Feed { price() <= 100 }
+  endpoint Source using Feed assumed Low
+  state feed: Source
+  state used, free: UInt
+  invariant used + free == 100
+  transition take(n: UInt) { require n <= free free -= n used += n }
+  external back(n: UInt) { require n <= used used -= n free += n }
+  external ask() {
+    let price = call feed.price() during (back)
+    require price != 5
+  }
+}
+""")
+        (self.folder / "Main.hence").write_text("""import "Base.hence"
+
+contract Main extends Base {
+  constructor(source: Source) { feed = source free = 100 }
+  external buy() {
+    let price = call feed.price() during (back)
+    require price != 7
+    take(1)
+  }
+}
+""")
+        built, listed = self.hence("build", "Main.hence", "out/Main"), self.hence("explain", "Main.hence")
+        rows = lambda text: {x.strip() for x in text.splitlines() if re.match(r"\s+(\S+, )?line \d+: |.*, unless the latest such call", x)}
+        self.assertLessEqual(rows(built.split("\nAssumptions")[0]), rows(listed))
+        for line in ("Base.hence, line 13: price == 5", "line 7: price == 7", "Base.hence, line 10: used < n", "Low, Base.hence, line 4: price() <= 100",
+                     "another contract calls it while a call of this contract is running, unless the latest such call is one of those in "
+                     "Base.hence, line 12 or in line 6", "free of Main, Base.hence, line 8: used + free == 100"):
+            self.assertRegex(built, rf"(?m)^ +{re.escape(line)}$")
+
+    def test_what_it_cannot_read(self):
+        """A message for the user and an exit code, but no package."""
+        (self.folder / "Broken.hence").write_text(COUNT.replace("state count: UInt", "state count UInt"))
+        (self.folder / "empty").mkdir()
+        for args, reason, code in (
+                (("explain", "Broken.hence"), "line 2: expected", 3),
+                (("build", "Broken.hence", "out"), "Rejected  source", 3),
+                (("build", "empty", "out"), "is a folder", 2),
+                (("build", "missing.hence", "out"), "missing.hence", 1),
+                (("build", NAME, "out", "--fast"), "unrecognized arguments: --fast", 2),
+                (("prove", NAME), "expected a property", 3),
+                (("verify", NAME, "empty"), "the package lacks", 3),
+                (("compile", NAME), "there is no command compile", 2),
+                ((), "hence build SOURCE PACKAGE", 2)):
+            with self.subTest(args, reason=reason):
+                self.assertIn(reason, self.hence(*args, code=code))
+        self.assertFalse((self.folder / "out").exists())
+
+    def test_help(self):
+        text = self.hence("--help")
+        for name in "examples", "explain", "build", "verify", "prove":
+            self.assertIn(f"  hence {name} ", text)
+        self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
+
+    def test_the_examples(self):
+        self.assertIn("File exists", self.hence("examples", code=1))
+        self.assertEqual((self.folder / NAME).read_text(), COUNT)
+        self.folder = self.folder / "new"
+        self.folder.mkdir()
+        self.assertEqual(self.hence("examples"), "Created examples/\n")
+        self.assertEqual((self.folder / NAME).read_bytes(), (ROOT / NAME).read_bytes())
 
 
 class Text(unittest.TestCase):
@@ -85,11 +210,12 @@ class Text(unittest.TestCase):
         row = core_report.entry("f()", 1234, calls=1, reverts=[dict(kind="require", condition="a < b", line=7), dict(kind="gas", condition="gas", line=None)])
         report = core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5), [row], clock=64,
                                     premises=[dict(assumption="Fair", condition="0 < price()", line=3, method="price()")],
+                                    computed=[dict(contract="A", table="fees", line=9, condition="free + fees == 100")],
                                     deployment=[dict(contract="A", callee="B", condition="Look at B.")],
                                     callees=[dict(contract="B", sourceSha256="01", creationSha256="0b12", runtimeSha256="0b34")])
         text = "\n".join(core_explain.report(report, "out"))
         for part in ("f()  at most 1,234 gas, and what the contracts use that it calls or creates", "line 7: a < b", "below 2^64 seconds",
-                     "Fair, line 3: 0 < price()", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
+                     "Fair, line 3: 0 < price()", "fees of A, line 9: free + fees == 100", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
             self.assertIn(part, text)
 
     def test_the_compiler_of_the_engine_is_named(self):

@@ -165,7 +165,7 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
 
 /-- The old specification comes whole, because the lines of the upgrade speak about its state. -/
 def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj
-  [("from",u.old.name),("old",u.old.json),
+  [("from",u.old.name),("line",Spec.nat u.line),("old",u.old.json),
    ("fields",Spec.list (fun (x,c) => .mkObj (("field",Lean.Json.str x) :: match c with
      | .value e => [("text",.str (e.print u.old [] 0)),("value",e.json)]
      | .table t => [("text",.str t),("table",.str t)])) u.fields),
@@ -207,8 +207,11 @@ def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n =
     let (file,line) := if line == 0 then (none,0) else place line
     .mkObj ([("kind",.str kind),("condition",.str condition),("line",if line == 0 then .null else Spec.nat line)] ++
       (file.map fun f => ("file",Lean.Json.str f)).toList)
+  let at_ : Nat → String := fun n => match place n with
+    | (some file,n) => s!"{(file.splitOn "/").getLast?.getD file}, line {n}"
+    | (none,n) => s!"line {n}"
   Spec.list (fun (name,rs) => .mkObj [("signature",.str name),("reverts",Spec.list row
-    ((rs.map fun r => (r.cause.kind,r.condition p,r.line)).eraseDups ++
+    ((rs.map fun r => (r.cause.kind,r.condition p at_,r.line)).eraseDups ++
       ((p.methods.filter (·.canonical == name)).flatMap (·.refused)) ++ [("gas","less gas than the proved bound",0)]))]) p.remaining
 
 end Hence.Core

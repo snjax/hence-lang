@@ -1,0 +1,16 @@
+import "std/uint";
+
+storage is record { free : uint; reserved : uint; fees : uint; }
+deploy() is { storage.free := 10000; }
+
+external function allocate(const amount : uint; const fee : uint) raises forwarded is {
+  const balance : uint := storage.free;
+  if amount > balance then { const err : bytes := 0x; forward err; }
+  const remaining : uint := Uint.wrappingSub(balance, amount);
+  if fee > remaining then { const err : bytes := 0x; forward err; }
+  storage.free := Uint.wrappingSub(remaining, fee);
+  storage.reserved := Uint.wrappingAdd(storage.reserved, amount);
+  storage.fees := Uint.wrappingAdd(storage.fees, fee);
+}
+
+external view function available() : uint is storage.free

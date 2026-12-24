@@ -1,0 +1,19 @@
+// The bound that was tested before the call has to hold after it. Only repay() is open, and it writes no table.
+contract BellFee {
+  interface Ring { ring(listener: address) }
+  endpoint Tower using Ring certified Bell
+  state fees: UInt
+  state tower: Tower
+  invariant fees <= 2^200
+  constructor(bell: Tower) { tower = bell }
+  external loan(listener: address, amount: UInt) {
+    require amount > 0 && amount <= 2^100 && fees + amount <= 2^200
+    call tower.ring(listener) during (repay)
+    fees += amount
+  }
+  external payable repay() { require msg.value > 0 }
+  external charge(extra: UInt) {
+    require extra <= 2^100 && fees + extra <= 2^200
+    fees += extra
+  }
+}

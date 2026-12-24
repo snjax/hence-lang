@@ -8,7 +8,7 @@ LEAN_NUM_THREADS=2 python3 bench/schedule.py --check
 ```
 
 The runner builds [Schedule](../../../examples/fixed/Schedule.lean) through
-`scripts/hence.py build --engine fixed --trust native`. Pass `--package DIR` to
+`scripts/hence_alpha.py build --engine fixed --trust native`. Pass `--package DIR` to
 verify an existing package against the example instead. The recorded build
 used no additional trusted facts. Use `--write` to refresh the data.
 

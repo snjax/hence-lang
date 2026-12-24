@@ -320,6 +320,18 @@ theorem total_of {T : String} {e : Expr} {v : Nat} (valid : Valid p s) (i : Inva
 theorem holds_sum {T : String} {e : Expr} {v : Nat} (eval : e.eval s nobody [] = some v)
     (total : Total s T v) : (Rule.sum T e).Holds s := ⟨v,eval,total⟩
 
+/-- Another solution does not lower the fraction of an invariant either. -/
+theorem solution_grows {t : State} (sol : Solution p first us s t) (later : first = false) (i : Invariant)
+    (mem : i ∈ p.invariants) {x y : Expr} (rule : i.rule = .grows x y) {n d n' d' : Nat}
+    (hn : x.eval s nobody [] = some n) (hd : y.eval s nobody [] = some d)
+    (hn' : x.eval t nobody [] = some n') (hd' : y.eval t nobody [] = some d') : n*d' ≤ n'*d := by
+  have h := (sol.2.2.resolve_left (by simp [later])) i mem
+  rw [rule] at h
+  obtain ⟨a,b,a',b',ha,hb,ha',hb',le⟩ := h
+  rw [hn] at ha; rw [hd] at hb; rw [hn'] at ha'; rw [hd'] at hb'
+  cases ha; cases hb; cases ha'; cases hb'
+  exact le
+
 /-- Facts about another solution at the touched places. -/
 theorem solution_facts {t : State} (sol : Solution p first us s t) (xs : List (String × List Nat)) :
     ∀ x ∈ xs, Reaches us s t x := fun x _ => sol.1 x.1 x.2

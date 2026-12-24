@@ -48,7 +48,7 @@ class Evidence(unittest.TestCase):
             for i, cmd in enumerate(commands):
                 log = out / f"{suite}-{i}.log"
                 # As core_suite.py says it, for a list of 100 checks.
-                k, n = map(int, cmd[cmd.index("--part") + 1].split("/")) if "--part" in cmd else (0, 1)
+                k, n = map(int, cmd[cmd.index("--part") + 1].split("/")) if "--milestone" in cmd and "--part" in cmd else (0, 1)
                 log.write_text(f"Part {k}/{n} of {cmd[cmd.index('--milestone') + 1]}: {len(range(k, 101, n))} of 100 checks succeeded, "
                                f"list {'0a' * 8}. Only all" if k else "ok")
                 data["stages"].append(dict(command=cmd, status="passed", exit=0, log=log.name,
@@ -127,8 +127,8 @@ class Evidence(unittest.TestCase):
             other = Path(tmp) / "second"
             self.reports(other, current)
             archived = other / beta_ci.archive_name()
-            path = other / "checks/protocols.json"
-            paths = [path if p.stem == "protocols" else p for p in paths]
+            path = other / "checks/round.json"
+            paths = [path if p.stem == "round" else p for p in paths]
             beta_ci.reconcile(paths, current)
             archived.write_bytes(b"different")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
@@ -139,141 +139,24 @@ class Evidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different npm archives"):
                 beta_ci.reconcile(paths, current)
 
-    def test_saved_measurements_alone_do_not_qualify(self):
+    def test_every_stage_is_required(self):
         current = dict(commit="f00", dirty=False)
         with TemporaryDirectory() as tmp:
             paths = self.reports(Path(tmp), current)
-            path = Path(tmp) / "checks/gas.json"
-            data = json.loads(path.read_text())
-            self.assertIn([*beta_ci.PY, "bench/beta_performance.py", ".work/beta-gas"],
-                          [stage["command"] for stage in data["stages"]])
-            data["stages"] = data["stages"][:1]
-            self.assertEqual(data["stages"][0]["command"],
-                             [*beta_ci.PY, "website/gas.py", "--qualify"])
-            path.write_text(json.dumps(data))
-            with self.assertRaisesRegex(ValueError, "incomplete stage list"):
-                beta_ci.reconcile(paths, current)
-
-    def test_linked_checks_are_mandatory(self):
-        current = dict(commit="f00", dirty=False)
-        with TemporaryDirectory() as tmp:
-            paths = self.reports(Path(tmp), current)
-            path = Path(tmp) / "checks/linked.json"
-            with self.assertRaisesRegex(ValueError, "missing checks for linked"):
-                beta_ci.reconcile([p for p in paths if p != path], current)
-            data = json.loads(path.read_text())
-            stages = data["stages"]
-            commands = [row["command"][2:] for row in stages]
-            self.assertCountEqual(commands, [
-                ["scripts/test_storage_suffix.py"],
-                ["scripts/test_storage_paths.py", "--recheck"],
-                ["scripts/test_bounded_upgrade.py"],
-                ["scripts/test_market_route_orders.py"],
-                ["scripts/test_service_network.py"],
-                ["scripts/test_protocol_cover.py", "--linked", "--engine", "market"],
-                ["scripts/test_protocol_cover.py", "--linked", "--engine", "three-pool-linked"],
-                ["scripts/test_three_pool_rebuild.py", "--rename", "--reverse", "--extend",
-                 "--native-images", "--recheck"],
-            ])
-            for i, row in enumerate(stages):
-                # A cheaper mode can also return zero with a valid log.
-                weaker = [arg for arg in row["command"] if arg not in ("--linked", "--recheck")]
-                changes = [dict(status="skipped"), dict(exit=1)]
-                if weaker != row["command"]:
-                    changes.append(dict(command=weaker))
-                for change in changes:
-                    with self.subTest(stage=i, change=change):
-                        rows = [*stages[:i], row | change, *stages[i+1:]]
-                        path.write_text(json.dumps(data | {"stages": rows}))
-                        with self.assertRaises(ValueError):
+            for path in paths:
+                with self.subTest(path.stem):
+                    with self.assertRaisesRegex(ValueError, f"missing checks for {path.stem}"):
+                        beta_ci.reconcile([p for p in paths if p != path], current)
+                    saved = path.read_text()
+                    data = json.loads(saved)
+                    rows = data["stages"]
+                    # A cheaper command can also succeed with a valid log.
+                    for bad, message in ((rows[:-1], "incomplete stage list"), ([*rows[:-1], rows[-1] | dict(status="skipped")], "missing, failed or changed"),
+                                         ([*rows[:-1], rows[-1] | dict(command=rows[-1]["command"][:-1])], "command changed")):
+                        path.write_text(json.dumps(data | dict(stages=bad)))
+                        with self.assertRaisesRegex(ValueError, message):
                             beta_ci.reconcile(paths, current)
-            path.write_text(json.dumps(data | {"stages": stages[:-1]}))
-            with self.assertRaisesRegex(ValueError, "incomplete stage list"):
-                beta_ci.reconcile(paths, current)
-
-    def test_composition_and_compatibility(self):
-        commands = [row[2:] for row in beta_ci.SUITES["compiler"]]
-        self.assertIn(("untrusted/replay_alpha.py", "--compat"), commands)
-        commands = [row[2:] for row in beta_ci.SUITES["cancun-programs"]]
-        for stage in [
-            ("scripts/test_affine_chain.py", "--linked", "--gas"),
-            ("scripts/test_auto_share_ledger.py", "--linked", "--gas"),
-            ("scripts/test_placement.py", "--wide", "--anvil"),
-            ("scripts/test_flash_source.py",),
-            ("scripts/test_land_flash.py", "--full", "--anvil"),
-            ("scripts/test_publication.py", "--anvil"),
-        ]:
-            self.assertIn(stage, commands)
-            self.assertLess(commands.index(("bench/toolchain.py", "--only", "anvil")),
-                            commands.index(stage))
-        self.assertLess(commands.index(("bench/toolchain.py", "--only", "solc")),
-                        commands.index(("scripts/test_publication.py", "--anvil")))
-
-    def test_market_edit_requires_execution_and_replay(self):
-        current = dict(commit="f00", dirty=False)
-        with TemporaryDirectory() as tmp:
-            paths = self.reports(Path(tmp), current)
-            path = Path(tmp) / "checks/cancun-market.json"
-            data = json.loads(path.read_text())
-            stages = data["stages"]
-            commands = [row["command"][2:] for row in stages]
-            self.assertIn(["scripts/test_market_input_limit.py", "--anvil"], commands)
-            sale = ["scripts/test_market_sale_limit.py", "--anvil", "--model"]
-            self.assertIn(sale, commands)
-            row = stages[commands.index(sale)]
-            for flag in ("--model", "--anvil"):
-                with self.subTest(missing=flag):
-                    row["command"] = [*beta_ci.PY, *(x for x in sale if x != flag)]
-                    path.write_text(json.dumps(data))
-                    with self.assertRaisesRegex(ValueError, "command changed"):
-                        beta_ci.reconcile(paths, current)
-
-    def test_properties_required(self):
-        current = dict(commit="f00", dirty=False)
-        with TemporaryDirectory() as tmp:
-            paths = self.reports(Path(tmp), current)
-            path = Path(tmp) / "checks/properties.json"
-            with self.assertRaisesRegex(ValueError, "missing checks for properties"):
-                beta_ci.reconcile([p for p in paths if p != path], current)
-            # A zero exit from just one pair must not count for another pair.
-            data = json.loads(path.read_text())
-            stages = data["stages"]
-            commands = [stage["command"] for stage in stages]
-            self.assertCountEqual(commands, [
-                [*beta_ci.PY, "untrusted/property_pairs.py", "--only", name]
-                for name in ("supply", "vault", "stable")
-            ])
-            for i, row in enumerate(stages):
-                with self.subTest(command=row["command"]):
-                    changes = [{"command": commands[i-1]}, {"status": "skipped"}]
-                    for change in changes:
-                        rows = [*stages[:i], row | change, *stages[i+1:]]
-                        path.write_text(json.dumps(data | {"stages": rows}))
-                        with self.assertRaises(ValueError):
-                            beta_ci.reconcile(paths, current)
-            path.write_text(json.dumps(data | {"stages": stages[:-1]}))
-            with self.assertRaisesRegex(ValueError, "incomplete stage list"):
-                beta_ci.reconcile(paths, current)
-            path.write_text(json.dumps(data | {"archive": None}))
-            with self.assertRaisesRegex(ValueError, "archive digest mismatch"):
-                beta_ci.reconcile(paths, current)
-
-    def test_incomplete_holdout_run(self):
-        current = dict(commit="f00", dirty=False)
-        with TemporaryDirectory() as tmp:
-            paths = self.reports(Path(tmp), current)
-            for name, command in (("holdouts", ["bash", "npm/holdouts.sh"]),
-                                  ("holdouts-third", ["bash", "npm/holdouts.sh", "--third"])):
-                path = Path(tmp) / f"checks/{name}.json"
-                with self.assertRaisesRegex(ValueError, f"missing checks for {name}"):
-                    beta_ci.reconcile([p for p in paths if p != path], current)
-                saved = path.read_text()
-                data = json.loads(saved)
-                self.assertEqual(data["stages"].pop()["command"], command)
-                path.write_text(json.dumps(data))
-                with self.assertRaisesRegex(ValueError, "incomplete stage list"):
-                    beta_ci.reconcile(paths, current)
-                path.write_text(saved)
+                    path.write_text(saved)
 
     def test_the_parts_of_a_milestone_belong_together(self):
         for name, n in beta_ci.PARTS.items():
@@ -296,12 +179,11 @@ class Evidence(unittest.TestCase):
             self.assertEqual(parts, [f"{k}/{n}" for k in range(1, n + 1)] if n else [name])
 
     def test_core_library_runs_on_every_push(self):
-        self.assertLessEqual({"core-library", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
-        # One stage builds the modules that the next one imports.
-        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:11]],
-                         ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean",
-                          "tests/CoreSolver.lean", "tests/CoreSeal.lean", "tests/CoreAbi.lean",
-                          "tests/CoreShared.lean", "tests/CoreFollow.lean", "tests/CoreSearch.lean", "scripts/test_core_math.py"])
+        self.assertLessEqual({"core-library", "core-small", "core-faults", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
+        # The first stage builds the modules that the others import.
+        stages = [row[-1] for row in beta_ci.SUITES["core-library"]]
+        first = stages.index("scripts/test_core_library.py")
+        self.assertTrue(all(i > first for i, x in enumerate(stages) if x.startswith("tests/Core")))
 
     def test_every_core_test_belongs_to_a_suite(self):
         """The streams add tests for the parts that they build. One that no job runs is forgotten."""
@@ -351,35 +233,22 @@ class Evidence(unittest.TestCase):
                     found += 1
         self.assertGreater(found, len(beta_ci.CORE))
 
-    def test_stable_jobs_cover_every_variant_once(self):
-        source = (beta_ci.ROOT / "scripts/beta_pools.py").read_text()
-        edits = re.findall(r'^    "(\w+)": \[', source.split("EDITS = {", 1)[1].split("\n}", 1)[0], re.M)
-        self.assertIn('CASES = ("baseline", *EDITS, "combined")', source)
-        found, folders = [], []
-        for name, commands in beta_ci.SUITES.items():
-            if name.startswith("stable-"):
-                install, command = commands
-                self.assertEqual(install, beta_ci.ANVIL)
-                script, full, out, folder, only, *cases = command[2:]
-                self.assertEqual((script, full, out, only), ("scripts/beta_pools.py", "--full", "--out", "--only"))
-                found += cases
-                folders.append(folder)
-        self.assertCountEqual(found, ["baseline", *edits, "combined"])
-        self.assertEqual(len(found), 8)
-        self.assertEqual(len(set(folders)), len(folders))
-
     def test_workflow_runs_every_suite(self):
         every = beta_ci.jobs(True)
         self.assertCountEqual([*every["checks"], *every["installed"], "archive"], beta_ci.SUITES)
         self.assertLessEqual(set(beta_ci.jobs(False)["checks"]), set(every["checks"]))
         for commands in beta_ci.SUITES.values():
             # A job that needs Anvil installs the pinned version first.
-            if any("--anvil" in c for c in commands):
-                self.assertEqual(commands[0], beta_ci.ANVIL)
+            for i, command in enumerate(commands):
+                if "--anvil" in command:
+                    self.assertIn(beta_ci.ANVIL, commands[:i])
         workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
         for name in ("checks", "installed"):
             self.assertEqual(workflow.count(f"suite: ${{{{ fromJSON(needs.plan.outputs.{name}) }}}}"), 1)
         self.assertIn("needs: [plan, archive, check, installed]", workflow)
+        # The jobs that prove something take the compiled engine from one job, and the archive compiles its own.
+        self.assertIn("needs: [plan, engine]", workflow)
+        self.assertEqual(workflow.count("name: hence-${{ github.run_id }}-engine"), 2)
 
     def test_archive_replacement(self):
         with TemporaryDirectory() as tmp:

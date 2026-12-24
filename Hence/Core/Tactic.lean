@@ -1,6 +1,9 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Condense
 import Hence.Core.Tactic.Seal
+import Hence.Core.Tactic.Outside
+import Hence.Core.Tactic.Plain
+import Hence.Core.Tactic.Size
 
 /-!
 `core_arith` closes conditions over words from the local context. An open condition is reported
@@ -42,10 +45,11 @@ private def factsOf (g : MVarId) : MetaM (Array Expr) := g.withContext do
   return hyps
 
 /-- The report about `g` if a short search finds numbers that satisfy all facts and not the goal. A long search
-for a proof would be in vain. The state does not change. -/
-def refuted? (g : MVarId) (limit : Nat := 20000) : MetaM (Option MessageData) := g.withContext do
+for a proof would be in vain. The state does not change. Without `exact` the facts about all numbers may have been
+tested on some of them only: then the report is a strong sign and no more. -/
+def refuted? (g : MVarId) (limit : Nat := 20000) (exact := true) : MetaM (Option MessageData) := g.withContext do
   let some e ← Refute.search (← factsOf g) (← instantiateMVars (← g.getType)) (limit := limit) | return none
-  unless e.exact do return none
+  unless e.exact || !exact do return none
   return some m!"the condition is false for {← values e}\n{← ppGoal g}"
 
 /-- Tries to prove `g`. On failure the metavariable context is unchanged. -/
@@ -83,6 +87,11 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
 
 elab "core_arith" : tactic => Elab.Tactic.withMainContext do
   let g ← Elab.Tactic.getMainGoal
+  if ← Optima.direct g (closes · 2) then return ← Elab.Tactic.replaceMainGoal []
+  let t ← instantiateMVars (← g.getType)
+  if (rel? t ``LE.le <|> rel? t ``LT.lt).isSome then
+    if ← plainly g then Elab.Tactic.replaceMainGoal []; return
+  let g ← if Optima.width? t then (·.1) <$> Optima.sizes g plainly else pure g
   match ← attempt g with
   | .proved => Elab.Tactic.replaceMainGoal []
   | .refuted _ m => throwError "core_arith: {m}"

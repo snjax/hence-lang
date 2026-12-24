@@ -1,6 +1,6 @@
 # Your first contract
 
-Reserve 250 units from a budget of 10,000 and charge a fee of 3. How many storage slots do you need for the three balances? With Hence, **two**. The invariant determines the third.
+Reserve 250 units from a budget of 10,000 and charge a fee of 3. What does the fee balance have to be afterwards? You do not have to write it down. The invariant leaves **one** answer, and Hence finds it.
 
 ```hence
 contract Allocation {
@@ -20,7 +20,7 @@ contract Allocation {
 }
 ```
 
-`fees = ?` asks Hence to infer the new balance. The invariant leaves one answer, `10000 - (free + reserved)`. Anyone can call this example. It tracks a budget without moving ETH.
+`fees = ?` asks Hence for the new balance. Only `10000 - (free + reserved)` keeps the invariant. Anyone can call this example. It tracks a budget without moving ETH.
 
 ## Install Hence
 
@@ -34,8 +34,6 @@ npm install --global ./hence-lang-cli-0.1.0-alpha.3.tgz
 ```
 <!-- /npm-install -->
 
-To reproduce the published build, [install the tagged archive](alpha.md#install-the-tagged-cli). The npm command `hence --version` should report `0.1.0-alpha.3`.
-
 Start in an empty directory. Skip `hence examples` if you already have the examples in a checkout.
 
 ```sh
@@ -45,18 +43,33 @@ hence examples
 
 ## Build and verify
 
-Elan downloads the [pinned Lean toolchain](../lean-toolchain) on first use. Building the Lean modules can take several minutes. Hence caches them for future runs. No wallet or RPC endpoint is needed.
+Elan downloads the [pinned Lean toolchain](../lean-toolchain) on first use. The first command compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version of Hence. No wallet or RPC endpoint is needed.
 
-The code above is already in [Allocation.hence](../examples/auto/Allocation.hence). Run it with a fresh output directory.
+The code above is already in [Allocation.hence](../examples/auto/Allocation.hence). Ask what can make a call fail, build the contract into a new directory and verify the result.
 
 ```sh
 src=examples/auto/Allocation.hence
 out=.work/Allocation
-hence build "$src" "$out" --engine auto
-hence verify "$src" "$out" --engine auto
+hence explain "$src"
+hence build "$src" "$out"
+hence verify "$src" "$out"
 ```
 
-Look for `Verified Allocation`. The alpha produces 96 creation bytes and 78 runtime bytes. Open `plan.json` in the output directory. The `slots` object lists `free` and `reserved`. Look under `derived` for the formula for `fees`.
+`build` and `verify` print `Verified` with the hashes of the bytecode, and then what the certificate says about each method:
+
+```text
+allocate(uint256,uint256)  at most 66,446 gas
+  reverts only if it gets less gas or if
+    the calldata does not match the signature
+    ether is sent
+    it runs inside a static call and has an effect
+    line 7: free < amount
+    line 8: free - amount < fee
+```
+
+Lines 7 and 8 are the two `require` statements. `explain` also listed that no value of `fees` might satisfy the invariant. The proof excluded that, so this list no longer has it.
+
+The bytecode is in `creation.hex` and `runtime.hex`, and the interface in `abi.json`. Whoever receives the package runs `verify` with their own copy of the source. Nothing else in the package has to be trusted.
 
 ## Follow a call
 
@@ -71,16 +84,27 @@ The second request fits the amount check. Its fee would put the budget one unit 
 
 ## Prove an extra rule
 
-Can another successful call reduce fees? Ask Lean about the specification alone. You can run this even before `hence build`.
+Can a later call reduce the fees? State what you expect in a [file of its own](../examples/core/properties/Allocation.hence).
 
-```sh
-hence prove "$src" --nondecreasing fees
+```hence
+import "../../auto/Allocation.hence"
+
+property FeesStay of Allocation {
+  nondecreasing(fees)
+}
 ```
 
-Once you have a build, connect the rule to its verified bytecode.
+Hence proves it from the specification alone, so you can do this before you build anything.
 
 ```sh
-hence prove "$src" --nondecreasing fees --package "$out"
+rule=examples/core/properties/Allocation.hence
+hence prove "$rule"
 ```
 
-The rule compares fees before and after each allowed transition. It says nothing about [who can spend the budget](language.md#caller-and-abi). Next, try [splitting a payment](transfers.md#split-a-payment) or [proving a no-arbitrage rule](no-arbitrage.md) across many calls.
+Once you have a build, state the rule for its bytecode.
+
+```sh
+hence prove "$rule" --package "$out"
+```
+
+The rule compares the fees before and after each change of the state. It says nothing about who can spend the budget: in this contract, anyone can. Next, read the [language](core-language.md) or the [commands](cli.md), or look at the [examples](../examples/core/README.md).

@@ -87,7 +87,7 @@ def profiles(spec, *, base=Path()):
                 raise ValueError("callHistory requires a request file name")
             options["call_history"] = views.call_counts(base / path)
         if "callWeights" in hints:
-            from hence import method_weights
+            from hence_alpha import method_weights
             weights = hints["callWeights"]
             if not isinstance(weights, dict) or not weights or any(type(n) is not int for n in weights.values()):
                 raise ValueError("callWeights requires a nonempty object with natural number values")

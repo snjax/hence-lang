@@ -370,6 +370,7 @@ def place : P Term := do postfix' (← atom depth) depth
 def type' : P Type' := do
   let name ← plain
   let size ← if ← accept "[" then
+      if ← sees "]" then error s!"a list has a fixed length, such as {name}[3]"
       let n ← plain
       expect "]"
       pure (some n)
@@ -675,8 +676,8 @@ def declaration : P Decl := do
     let name ← ident
     expect "("
     let keys ← items ")" type'
-    expect ":"
     if ← sees "{" then return .relation name keys none (← braces fieldRow).flatten
+    expect ":"
     return .relation name keys (some (← type')) []
   | "state" =>
     let xs ← names 64

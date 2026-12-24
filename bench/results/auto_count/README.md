@@ -8,7 +8,7 @@ LEAN_NUM_THREADS=1 python3 bench/fixed_profile.py --engine auto --check
 ```
 
 This builds [Count.hence](../../../examples/auto/Count.hence) with
-`scripts/hence.py build SOURCE DIR --engine auto --trust native`. Use
+`scripts/hence_alpha.py build SOURCE DIR --engine auto --trust native`. Use
 `--packages DIR` to verify an existing `DIR/Count` with that policy,
 or `--write` in place of `--check` to update the measurements. The
 certificate relies on 23 additional `native_decide` facts. The count and

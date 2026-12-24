@@ -67,7 +67,7 @@ COUNTER = b"""contract Counter {
 
 
 def run_cli(path, method, expected, *out, issue='Ambiguous specification'):
-    res = subprocess.run([sys.executable, "-B", "scripts/hence.py", method, path, *out],
+    res = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", method, path, *out],
                          cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert res.returncode != 0 and issue in res.stdout, res.stdout
     assert expected in res.stdout and (method != "build" or "Compiler reported" in res.stdout), res.stdout

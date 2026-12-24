@@ -1,0 +1,9 @@
+// VERIFIED
+// A sum of two debts at a common index against a value. The sum can need 257 bits and the index two words, so the
+// comparison is one of three words.
+contract OwedSum {
+  external view covered(share: UInt, more: UInt, index: UInt, growth: UInt, value: UInt, price: UInt) {
+    require (share + more) * (index * growth) <= value * price
+    return more
+  }
+}

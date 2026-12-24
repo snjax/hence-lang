@@ -18,7 +18,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=2 python3 bench/dispatch_volume.py --check
 ```
 
-The runner builds six temporary packages with `python3 scripts/hence.py build
+The runner builds six temporary packages with `python3 scripts/hence_alpha.py build
 examples/fixed/NAME.lean DIR --engine fixed --trust native`. The second build
 for each contract adds `--expected-calls 100`. It compiles the references,
 repeats each history on Cancun Anvil and checks all three data files.

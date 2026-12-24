@@ -20,12 +20,15 @@ import core
 KNOWN = 12
 
 
+def place(row):
+    return (f"{os.path.relpath(row['file'])}, " if row.get("file") else "") + f"line {row['line']}"
+
+
 def reasons(rows):
     """The bound for the gas has a place of its own."""
     for r in rows:
         if r["kind"] != "gas":
-            where = f"{os.path.relpath(r['file'])}, " if r.get("file") else ""
-            yield f"  {where}line {r['line']}: {r['condition']}" if r["line"] else f"  {r['condition']}"
+            yield f"  {place(r)}: {r['condition']}" if r["line"] else f"  {r['condition']}"
 
 
 def report(found, package):
@@ -40,7 +43,8 @@ def report(found, package):
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
 
     if any(r.get("undecided") for m in [found["constructor"], *found["methods"]] for r in m["reverts"]):
-        yield from ["", "No proof was found that excludes the reasons with a line. Some of them may still be impossible."]
+        yield from ["", "A reason with a line stays in the list unless a proof excludes it. For a `require` that a call can fail this is what "
+                    "you expect. Nothing here shows that each of these reasons can really occur."]
 
     def item(title, *lines):
         yield from ["", title, *(f"  {x}" for x in lines)]
@@ -59,10 +63,13 @@ def report(found, package):
         yield from item(f"Library {x['name']} at {x['address']}", f"creation code SHA-256 {x['creationSha256']}", f"runtime code  SHA-256 {x['runtimeSha256']}",
                         x["bounds"], *(f"{m['signature']}: {b}" for m in x["methods"] for b in m["bounds"]), x["depth"])
     if found["clock"]:
-        yield from item("Block times", f"The theorem assumes that every block time is below 2^{found['clock']} seconds.")
+        yield from item("Block times", f"The theorem and the reasons to revert assume that every block time is below 2^{found['clock']} seconds.")
     if found["premises"]:
         yield from item("Assumptions about other contracts",
-                        *(f"{p['assumption']}, line {p['line']}: {p['condition']}" for p in found["premises"]))
+                        *(f"{p['assumption']}, {place(p)}: {p['condition']}" for p in found["premises"]))
+    if found["computed"]:
+        yield from item("Fields without a storage slot, each computed from an invariant",
+                        *(f"{c['table']} of {c['contract']}, {place(c)}: {c['condition']}" for c in found["computed"]))
     if found["deployment"]:
         yield from item("To check before you rely on it", *(d["condition"] for d in found["deployment"]))
     yield from item("Creation", found["creations"], f"One that succeeds: {json.dumps(found['example'])}")
@@ -82,10 +89,11 @@ def rejection(exc):
     """The lines about a source or a package that was not accepted."""
     yield f"Rejected  {exc.reason}"
     for o in exc.open:
-        line = f"line {o['line']}" if o.get("line") else ""
+        line = ", ".join(filter(None, [o.get("file"), f"line {o['line']}" if o.get("line") else ""]))
         where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
         if any(where):
             yield "  " + ", ".join(x for x in where if x)
+        yield from (f"    {x}" for x in o.get("hint", "").splitlines())
         yield from (f"    {x}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
         if known:
@@ -113,11 +121,13 @@ def show(found):
 
 
 def main(argv=None, command=None):
-    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else __doc__.split("\n\n")[0],
+    parser = argparse.ArgumentParser(prog=command and f"{command} explain", description=__doc__ if command is None else __doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path)
     parser.add_argument("--json", action="store_true", help="print one line of JSON")
     args = parser.parse_args(argv)
+    if args.source.is_dir():
+        parser.error(f"{args.source} is a folder, and the source is one file")
     core.core_solvers.find()
     core.built(command or "core_explain", *core.MODULES, make=command is not None)
     try:

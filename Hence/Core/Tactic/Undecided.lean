@@ -13,25 +13,31 @@ The order of the unknowns fixes how a polynomial is written. With another order 
 facts anew, and would not find its comparisons in the list.
 
 Both belong to the environment, so paths that are proved at the same time do not see each other's.
-
-The values that satisfied some facts are the third thing. An attempt that fails is undone with its environment,
-but the search for values can cost more than the attempt was given, and the next attempt would search again. So
-they are kept beside it. They prove nothing: every goal tests them before it uses them.
 -/
 namespace Hence.Core.Tactic.Undecided
 open Lean
 
+/-- What searches for values have found on a path. Failed attempts are taken back, and this stays: the same search
+would only run again, with the same result. -/
 structure Found where
-  /-- Values that satisfied the facts of some goal on the path. -/
+  /-- Values that satisfied the facts of some goal on the path. A goal uses them only after a test. -/
   samples : Array (ExprMap Nat) := #[]
-  /-- For how many facts a long search on this path has found no values that satisfy them all. Fewer of them can
-  still have some. -/
-  barren : Option Nat := none
+  /-- Finished searches: the unknowns and the facts, whether the results of solvers were numbers above the
+  solutions, and the values for the unknowns, if there are any. -/
+  searches : Array (Array Expr × Array Expr × Bool × Array (Array Nat)) := #[]
+  /-- A long search at this stage of the path has found no values that satisfy all facts. -/
+  barren : Bool := false
+  /-- What proved the last goal: the share of the effort, whether all questions were asked again, and the selection of
+  facts. The goals of one path are alike, and the other selections would use up their share on each of them. -/
+  chosen : Option (Nat × Bool × Nat) := none
+  deriving Inhabited
 
 structure Known where
   goals : ExprSet := {}
   atoms : Array Expr := #[]
-  /-- What stays when an attempt is undone. -/
+  /-- Divisors that may be zero, so that a division of two words by them has no value yet. -/
+  divisors : Array Expr := #[]
+  /-- `none` outside of a path. -/
   found : Option (IO.Ref Found) := none
   deriving Inhabited
 
@@ -40,17 +46,22 @@ initialize extension : EnvExtension Known ← registerEnvExtension (pure {}) (as
 def known : CoreM Known := return extension.getState (← getEnv)
 def replace (k : Known) : CoreM Unit := modifyEnv (extension.setState · k)
 
-/-- The beginning of a path, about which nothing is known. -/
-def fresh : CoreM Unit := do replace {found := some (← IO.mkRef {})}
+/-- Gives a path its own store. Attempts take back what they add to the environment, so the store must be there before
+the first of them. -/
+def enter : CoreM Unit := do replace {found := some (← IO.mkRef {})}
 
-def found : CoreM Found := do
-  match (← known).found with
-  | some r => r.get
-  | none => return {}
+/-- Forgets the comparisons and the order of the unknowns. The values stay: they are tested before each use. -/
+def restart : CoreM Unit := do
+  let found := (← known).found
+  if let some r := found then r.modify ({· with barren := false})
+  replace {found}
 
-def keep (f : Found → Found) : CoreM Unit := do
-  match (← known).found with
-  | some r => r.modify f
-  | none => replace {← known with found := some (← IO.mkRef (f {}))}
+/-- The store of the path. Without a path there is a new one, which lasts as long as the present attempt. -/
+def store : CoreM (IO.Ref Found) := do
+  let k ← known
+  if let some r := k.found then return r
+  let r ← IO.mkRef {}
+  replace {k with found := some r}
+  return r
 
 end Hence.Core.Tactic.Undecided

@@ -113,11 +113,13 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
     let all := (own ++ more).map fun (p,h) => (sub p,h)
     let mut defs : VarMap (Nat × Array FVarId) := {}
     let mut facts := #[]
+    let nat (v : FVarId) : MetaM Bool := return (← v.getType).isConstOf ``Nat
     for ((p,_),i) in all.zipIdx do
       match eq? p with
       | some (.fvar v,t) =>
         let vs := (collectFVars {} t).fvarIds
-        if defs.contains v || vs.contains v then facts := facts.push i else defs := defs.insert v (i,vs)
+        -- A word that was read from storage has no number behind it. It is free, and conditions on it count.
+        if defs.contains v || vs.contains v || !(← vs.anyM nat) then facts := facts.push i else defs := defs.insert v (i,vs)
       | _ => facts := facts.push i
     -- The variables behind some others, with the numbers of their definitions.
     let behind (from_ : Array FVarId) : VarSet × Ordered.Set Nat := Id.run do
@@ -137,7 +139,6 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
     let mut (seen,used) := behind (given_.foldl (fun s i => collectFVars s all[i]!.1) (collectFVars {} goal)).fvarIds
     used := given_.foldl (·.insert ·) used
     let start := seen
-    let nat (v : FVarId) : MetaM Bool := return (← v.getType).isConstOf ``Nat
     let mut sizes := #[]
     for i in facts do
       let p := all[i]!.1
@@ -190,7 +191,7 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
   let mut hyps := #[]
   for d in ← getLCtx do
     unless d.isImplementationDetail do
-      if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+      if ← isFact d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
   let #[a,b,q',r'] := inv.getAppArgs | return none
   let some (p,h) := hyps.find? fun (p,_) => p.isAppOfArity ``Division.Inv 4 && p.getArg! 0 == a && p.getArg! 1 == b
     | stop "no invariant for the state before"
@@ -316,7 +317,7 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
   let (bt,be) ← if found.isNone then pure (#[],#[]) else shifted b bs
   -- A shift by a literal needs no recognition.
   let fixed := found.isNone
-  if !fixed && (rt.isEmpty || bt.isEmpty) then return ← stop "the shifted words are not recognized"
+  if !fixed && (rt.isEmpty || bt.isEmpty) then return ← stop s!"the shifted words of the {if bt.isEmpty then "divisor" else "remainder"} are not recognized"
   let (R,B) := (mkNatDiv r power,mkNatDiv b power)
   let high ← plain (mkNatLE (mkNatMul x base) b)
   let top ← plain (mkNatLT b (mkNatMul (mkNatAdd x (L 1)) base))
@@ -348,7 +349,25 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
   let some ls := limbs r' | stop "a number is not a sum of words"
   let ls := ls.zipIdx.map fun (w,i) => (subtracted (rs.getD i (L 0)) (said w)).getD (L 0)
   let .ok minus ← measure ls | stop "the size of the product"
-  let hl ← match ← ask opaque_ context (mkNatEq (number ls) (mkNatMul E b)) false with
+  -- The code can multiply by the factors of the divisor instead of its words. Then it matters what the words are.
+  let used := Id.run do
+    let mut seen : ExprSet := {}
+    let mut todo := ls
+    while !todo.isEmpty do
+      let e := todo.back!
+      todo := todo.pop
+      if seen.contains e then continue
+      seen := seen.insert e
+      -- The estimate has a name here, so it does not matter that it depends on the divisor.
+      if opaque_.contains e then continue
+      match e with
+      | .app f a => todo := (todo.push f).push a
+      | .mdata _ a => todo := todo.push a
+      | .fvar v => if let some (d,_) := code.get? v then todo := todo.push d
+      | _ => pure ()
+    return seen
+  let opaqueHere := opaque_.filter fun w => !bs.contains w || used.contains w
+  let hl ← match ← ask opaqueHere context (mkNatEq (number ls) (mkNatMul E b)) false with
     | .ok pf => pure pf
     | .error o => return some (some o)
   let low ← mkAppM ``Nat.le_trans #[← mkAppM ``Nat.le_of_eq #[hl],fits]

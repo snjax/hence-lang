@@ -76,6 +76,14 @@ class Hints(unittest.TestCase):
         self.assertIn(child.creation, maker.runtime)
         self.assertIsNone(core.endless(maker))
 
+    def test_a_number_that_is_a_place_in_a_child_is_no_return_address(self):
+        """The code pushes 4 and stops. A loop begins at 4. Only what the hints call a child is data, and only
+        as long as no jump goes there."""
+        loop, child = bytes.fromhex("5b600456"), {"library": {"Child": {"offset": 4, "size": 4}}}
+        for code, hints, found in (("60045000", child, None), ("60045000", {}, 4), ("60045600", child, 4), ("60045600", {}, 4)):
+            with self.subTest(code=code, hints=hints):
+                self.assertEqual(core.endless(SimpleNamespace(runtime=bytes.fromhex(code) + loop, hints=hints)), found)
+
     def test_what_every_way_has_checked_holds_where_they_meet(self):
         """The compiler copies the balance before the payment and its test into both arms. The statement of the join has
         to say both, or nothing is known about the balance after it. What one arm alone has tested stays a condition."""

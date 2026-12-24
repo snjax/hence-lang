@@ -72,10 +72,13 @@ def digit? (x d : Expr) (rest := false) : M (Option Simp.Result) := do
     let some (p,s) := bin? w ``HSub.hSub | continue
     let some (T,K) := bin? p ``HDiv.hDiv | continue
     let some hX ← highOf X m p | continue
-    for q in (heads (fun e => (bin? e ``HDiv.hDiv).any (·.1 == T)) s).toArray do
-      let some (_,K') := bin? q ``HDiv.hDiv | continue
+    for q in (heads (fun e => (bin? e ``HDiv.hDiv).isSome) s).toArray do
+      let some (U,K') := bin? q ``HDiv.hDiv | continue
+      let some same ← (if U == T then some <$> mkEqRefl T else Mono.equal? U T) | continue
       let some hK ← productIs K' K d | continue
       let some hs ← Mono.equal? s (mkNatMul q d) | continue
+      let F := .lam `n (mkConst ``Nat) (mkNatMul (mkNatDiv (.bvar 0) K') d) .default
+      let hs ← mkEqTrans hs (← mkExpectedTypeHint (← mkCongrArg F same) (mkNatEq (mkNatMul q d) (mkNatMul (mkNatDiv T K') d)))
       return some {expr := r, proof? := ← mkAppM ``next_digit' #[hx,hs,hK,hX]}
   return none
 

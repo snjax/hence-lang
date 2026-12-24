@@ -1,7 +1,7 @@
 import Hence.Core.Tactic.Model
 
 /-!
-Linear conditions decided by Z3 or cvc5.
+Linear conditions decided by Z3 or cvc5, and small ones with products of unknowns.
 
 A query is a closed statement about all values of some natural numbers. When one of them finds no
 counterexample, the statement becomes an axiom of the certificate, and the report names it. The
@@ -22,7 +22,8 @@ inductive Answer where
 /-- What the variables of the enclosing binders are called. A hypothesis has no name. -/
 private abbrev Scope := List (Option String)
 
-private abbrev Read := OptionT MetaM
+/-- The flag allows products of unknowns. -/
+private abbrev Read := ReaderT Bool (OptionT MetaM)
 
 /-- The operations of numbers as Lean writes them, with the functions that they are. A node of a statement is
 compared with these terms first, since unification for each node took half of the time of a hard goal. -/
@@ -83,8 +84,18 @@ private partial def number (scope : Scope) (e : Expr) : Read String := do
       standard e ``Nat.sub 2; two a b fun a b => s!"(ite (<= {b} {a}) (- {a} {b}) 0)"
     else if let some (a,b) := bin? e ``HMul.hMul then
       standard e ``Nat.mul 2
-      guard ((lit? a).isSome || (lit? b).isSome)
+      guard ((lit? a).isSome || (lit? b).isSome || (← read))
       two a b fun a b => s!"(* {a} {b})"
+    else if let some (a,b) := bin? e ``HPow.hPow then
+      guard (← read)
+      let some k := lit? b | failure
+      guard (0 < k && k ≤ 8)
+      -- that the literal is this number
+      discard <| number scope b
+      let op := e.stripArgsN 2
+      guard (← withReducibleAndInstances <| isDefEqGuarded op (mkConst ``Nat.pow))
+      let s ← number scope a
+      return (List.range (k-1)).foldl (fun out _ => s!"(* {s} {out})") s
     else if let some (a,b) := bin? e ``HDiv.hDiv then quotient ``Nat.div a b "div"
     else if let some (a,b) := bin? e ``HMod.hMod then quotient ``Nat.mod a b "mod"
     else failure
@@ -125,7 +136,7 @@ private partial def query (e : Expr) (scope : Scope := []) (vars : Nat := 0) (ac
       let v := s!"v{vars}"
       query b (some v :: scope) (vars+1) (acc.push s!"(declare-const {v} Int)(assert (<= 0 {v}))") whole
     else
-      match ← (liftM (formula scope a).run : Read (Option String)) with
+      match ← (fun products => liftM ((formula scope a).run products).run : Read (Option String)) with
       | some s => query b (none :: scope) vars (acc.push s!"(assert {s})") whole
       | none => query b (none :: scope) vars acc false
   | _ =>
@@ -208,11 +219,13 @@ def restore (proof : Expr) : CoreM Unit := do
     if (← getEnv).contains c then continue
     if let some type := (← session.get).proved.find? c then declare_ c type
 
-/-- Asks about a closed statement. A proof is an axiom with this statement. -/
-def decide (statement : Expr) : MetaM (Answer × Option Expr) := do
+/-- Asks about a closed statement. A proof is an axiom with this statement. With `products` the statement
+may multiply unknowns, which the solver only decides for few of them. -/
+def decide (statement : Expr) (products := false) : MetaM (Answer × Option Expr) := do
   if statement.hasFVar || statement.hasMVar || statement.hasLooseBVars || statement.hasLevelParam then
     return (.unknown,none)
-  let some (text,whole) ← (query statement).run | return (.unknown,none)
+  let some (text,whole) ← ((query statement).run products).run | return (.unknown,none)
+  let text := if products then "products " ++ text else text
   match ← send text with
   | .proved =>
     -- inside a theorem Lean accepts only names under its own
@@ -224,11 +237,12 @@ def decide (statement : Expr) : MetaM (Answer × Option Expr) := do
   | .refuted => return (if whole then .refuted else .unknown,none)
   | .unknown => return (.unknown,none)
 
-/-- Only the answer, to find out whether a proof is worth its effort. It declares nothing. -/
+/-- Only the answer, to find out whether a proof is worth its effort. It declares nothing, and the solver gives it a
+small part of its work: an answer that takes long costs more than the attempt that it might save. -/
 def answer (statement : Expr) : MetaM Answer := do
   if statement.hasFVar || statement.hasMVar || statement.hasLooseBVars || statement.hasLevelParam then return .unknown
-  let some (text,whole) ← (query statement).run | return .unknown
-  match ← send text with
+  let some (text,whole) ← ((query statement).run false).run | return .unknown
+  match ← send s!"quick {text}" with
   | .refuted => return if whole then .refuted else .unknown
   | a => return a
 
