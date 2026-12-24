@@ -2086,6 +2086,15 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2 (again := false)) then return (true,count)
   saved.restore; return (false,count)
 
+/-- Whether the specification has already used every number that a loop of the path has found. The next choice has no
+loop of its own then: a code that reverts has done so before it, for a reason that the specification has passed. -/
+private def used (g : MVarId) (f : Expr) (greatest : Bool) : MetaM Bool := g.withContext do
+  let mut told := #[f]
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && d.userName.eraseMacroScopes == `is then told := told.push (← instantiateMVars d.type)
+  let found := (← solutions g f greatest).map fun x => if x.isAppOf ``HAdd.hAdd then x.getArg! 4 else x
+  return !found.isEmpty && found.all fun x => told.any (x.occurs ·)
+
 /-- Two fixed answers that differ. -/
 private partial def clash (gs : List MVarId) : TacticM Bool := gs.anyM fun g => do
   differ (← instantiateMVars (← g.getType))
@@ -2385,6 +2394,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     let kind := f.getArg! 0
     let greatest := kind.isConstOf ``Spec.Choice.greatest
     let reverts := !ended && !fated && (greatest || kind.isConstOf ``Spec.Choice.least)
+    if reverts && (← used g f greatest) then
+      if (← stage "before the choice" <| attempt (share := 2) do arith (← lastly (← g.exfalso) true)).isSome then return
     let found ← try pure (Except.ok (← stage "choose" <| choose g f !reverts)) catch e => pure (Except.error e)
     match found with
     | .ok next => follow k next valid s seen
