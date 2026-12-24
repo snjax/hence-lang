@@ -598,7 +598,7 @@ private def factsOf : MetaM (Array (FVarId × Expr)) := do
   let mut out := #[]
   for d in ← getLCtx do
     unless d.isImplementationDetail do
-      if ← isProp d.type then out := out.push (d.fvarId,← instantiateMVars d.type)
+      if ← Core.Tactic.isFact d.type then out := out.push (d.fvarId,← instantiateMVars d.type)
   return out
 
 /-- Names that the context gives to terms. -/
@@ -719,7 +719,7 @@ def tidy (g : MVarId) : MetaM MVarId := do
   for d in (← g.getDecl).lctx do
     unless d.isImplementationDetail do
       if foreign (← instantiateMVars d.type) then far := far.push d.fvarId
-  g.tryClearMany far
+  Core.Tactic.clearAll g far
 
 /-- Keeps the facts of at most `limit` leaves that are connected with the goal.
 A path carries wide computations, and most goals need none of them. The second
@@ -755,13 +755,8 @@ private def light (g : MVarId) (limit : Nat) : MetaM (MVarId × Nat) := g.withCo
     if used.contains a then
       kept := kept.push h
       used := used ++ unknowns t
-  let mut g := g
-  let mut dropped := 0
-  for (h,_) in facts.reverse do
-    unless kept.contains h do
-      g ← g.tryClear h
-      dropped := dropped + 1
-  return (g,dropped)
+  let far := facts.filterMap fun (h,_) => if kept.contains h then none else some h
+  return (← Core.Tactic.clearAll g far,far.size)
 
 /-- The numbers and the entries of tables in a term, without other variables. -/
 private def numbers (e : Expr) (acc : Array Expr := #[]) : MetaM (Array Expr) := do
@@ -786,7 +781,7 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
   let mut all : Array (FVarId × Array Expr × Option (Expr × Array Expr)) := #[]
   let mut found : Array (Array Expr) := #[]
   for d in ← getLCtx do
-    if d.isImplementationDetail || !(← isProp d.type) then continue
+    if d.isImplementationDetail || !(← Core.Tactic.isFact d.type) then continue
     let t ← instantiateMVars d.type
     let equation ← match t.eq? with
       | some (_,a,b) => if a.isFVar then pure (some (a,← numbers b)) else if b.isFVar then pure (some (b,← numbers a)) else pure none
@@ -823,7 +818,7 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
     let other := !forward && equation.any fun (x,_) => !near.contains x
     if out.size < xs.size && out.size ≤ 1 && !other || xs.size = 1 && xs.all more.contains then none else some h
   if far.isEmpty then return none
-  return some (← g.tryClearMany far)
+  return some (← Core.Tactic.clearAll g far)
 
 /-- Whether a fact says that a number is not zero. With `wide` also of a number of two words, which is not zero if not
 both words are, and by a lower bound. -/
@@ -877,7 +872,7 @@ private def tested (g : MVarId) (wide : Bool) : MetaM (Option MVarId) := g.withC
     -- a bounded sum may have one other summand
     unless out.isEmpty && !xs.isEmpty || equation.isNone && out.size = 1 && 1 < xs.size do far := far.push h
   if far.isEmpty then return none
-  return some (← g.tryClearMany far)
+  return some (← Core.Tactic.clearAll g far)
 
 /-- Only the facts whose numbers all stand in the goal, without what is known about other optima. With
 `through` also what the numbers of the goal are computed from. -/
@@ -894,7 +889,7 @@ private def strictly (g : MVarId) (through : Bool) : MetaM MVarId := g.withConte
   for (h,p) in facts do
     let xs ← numbers p
     unless xs.all own.contains && !(p.getAppFn.constName?.any (`Hence.Core.Math).isPrefixOf) do far := far.push h
-  g.tryClearMany far
+  Core.Tactic.clearAll g far
 
 /-- For the question whether an optimum exists: a number in it whose definition contains a choice, such as a fee
 or an amplification that moves in time, is any number, and a positive one if this can be proved. With the
@@ -933,11 +928,11 @@ private def direct (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   let number (e : Expr) := isOf e ``Nat || !e.hasLooseBVars && e.getAppNumArgs == 2 && isOf e.getAppFn ``Spec.State
   let mut far := #[]
   for d in ctx do
-    if d.isImplementationDetail || !(← isProp d.type) then continue
+    if d.isImplementationDetail || !(← Core.Tactic.isFact d.type) then continue
     let t ← instantiateMVars d.type
     if (t.find? fun e => number e && !own.contains e).isSome || (t.find? number).isNone then far := far.push d.fvarId
   if far.isEmpty then return none
-  return some (← g.tryClearMany far)
+  return some (← Core.Tactic.clearAll g far)
 
 /-- Whether a condition is a list of literal bounds for one number, such as `1 ≤ x ∧ x < 2^72`. The facts behind it are
 the same for all of them, and to read these costs more than a bound. -/
@@ -1805,7 +1800,7 @@ private def meets (g : MVarId) (none_ : FVarId) (P : Expr) (greatest : Bool) : T
 private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext do
   let mut last := #[]
   for d in ← getLCtx do
-    unless d.isImplementationDetail do if ← isProp d.type then
+    unless d.isImplementationDetail do if ← Core.Tactic.isFact d.type then
       if !tested then last := #[d]
       else if d.userName.eraseMacroScopes == `test then last := last.push d
   if h : last.size = 1 then
@@ -1830,7 +1825,7 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
   let mut later := #[]
   let mut cases := false
   for d in ← getLCtx do
-    if d.isImplementationDetail || !(← isProp d.type) then continue
+    if d.isImplementationDetail || !(← Core.Tactic.isFact d.type) then continue
     let t ← instantiateMVars d.type
     let xs ← numbers t
     if d.userName.eraseMacroScopes == `test then
@@ -1905,8 +1900,8 @@ private def identified (g : MVarId) (h : FVarId) : MetaM (Option (FVarSubst × M
       let mut out := #[]
       for d in ← getLCtx do
         unless d.isImplementationDetail do
-          if ← isProp d.type then
-            if e.occurs (← instantiateMVars d.type) then out := out.push d.fvarId
+          if e.occurs (← instantiateMVars d.type) then
+            if ← Core.Tactic.isFact d.type then out := out.push d.fvarId
       return out
     let some (keep,_,g') ← observing? (g.withContext <| g.generalizeHyp #[{expr := e, xName? := `key}] hyps) | continue
     if let some out ← gone g' (keep.get h).fvarId! keep then return some out
@@ -2376,8 +2371,8 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       let mut out := #[]
       for d in ← getLCtx do
         unless d.isImplementationDetail do
-          if ← isProp d.type then
-            if e.occurs (← instantiateMVars d.type) then out := out.push d.fvarId
+          if e.occurs (← instantiateMVars d.type) then
+            if ← Core.Tactic.isFact d.type then out := out.push d.fvarId
       return out
     let (_,_,g') ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := name}] hyps
     g := g'
@@ -2653,7 +2648,7 @@ private partial def evaluated (g : MVarId) (keep : FVarSubst) : MetaM (Option (M
   let ctx := (← g.getDecl).lctx
   for d in ctx do
     if d.isImplementationDetail then continue
-    unless ← g.withContext <| isProp d.type do continue
+    unless ← g.withContext <| Core.Tactic.isFact d.type do continue
     unless ready (← instantiateMVars d.type) do continue
     let some (h,g') ← simpFact g d.fvarId false [``Nat.mul_zero,``Nat.zero_mul,``Nat.mul_one,``Nat.one_mul,``Nat.zero_mod,
       ``Nat.zero_div,``Nat.div_one,``Nat.xor_zero,``Nat.zero_xor,``Nat.add_zero,``Nat.zero_add,``not_false_eq_true,

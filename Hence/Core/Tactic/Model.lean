@@ -3,6 +3,7 @@ import Hence.Core.Math.Cut
 import Hence.Core.Math.Power
 import Hence.Core.Math.Division
 import Hence.Core.Tactic.Word
+import Hence.Core.Tactic.Clear
 
 /-!
 Evaluation of conditions. Concrete values that satisfy all facts decide quickly that a question has

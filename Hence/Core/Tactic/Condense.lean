@@ -72,7 +72,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let mut all : Array (Expr × Expr × Name) := #[]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
-    unless ← isProp d.type do continue
+    unless ← isFact d.type do continue
     let t ← instantiateMVars d.type
     unless skip t do all := all.push (t,d.toExpr,d.userName.eraseMacroScopes)
   let mut defined : FVarIdSet := {}
@@ -116,7 +116,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let defines : FVarIdSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
-      if ← isProp d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
+      if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     for (p,h) in s.raw do
       let r ← normalize p
       new := new.push (`found,r.expr,← r.mkCast h)
@@ -186,6 +186,6 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       rest ← mkAppM ``And.right #[rest]
   for (p,h,n) in after do hyps := hyps.push {userName := n, type := p, value := h}
   let (_,g) ← g.assertHypotheses hyps
-  return some (← g.tryClearMany (all.map (·.2.1.fvarId!)))
+  return some (← clearAll g (all.map (·.2.1.fvarId!)))
 
 end Hence.Core.Tactic

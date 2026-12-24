@@ -512,7 +512,7 @@ the goal with the variables and the facts introduced and no other hypotheses. -/
 private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
-    if ← isProp d.type then ctx := ctx.erase d.fvarId
+    if ← isFact d.type then ctx := ctx.erase d.fvarId
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let more ← quotientFacts (target :: types)
   let facts := facts.toArray ++ more.map (·.1)
@@ -541,7 +541,7 @@ def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
       let mut own := #[]
       for d in ← getLCtx do
         unless d.isImplementationDetail do
-          if ← isProp d.type then own := own.push d.toExpr
+          if ← isFact d.type then own := own.push d.toExpr
       Elab.Tactic.Omega.omega own.toList m
 
 /-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
@@ -788,10 +788,10 @@ its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   -- Other facts cost much and tell nothing: a solver may even unfold them.
   let facts ← facts.filterM fun f => return numeric (← instantiateMVars (← inferType f))
-  match ← z3? facts goal with
+  match ← Verify.stageOf (do return m!"z3 {facts.length}") <| z3? facts goal with
   | (.proved,p) => return p
   | (.refuted,_) => return none
-  | (.unknown,_) => if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"cvc5 {facts.length}") <| lia? facts goal
 
 
 
