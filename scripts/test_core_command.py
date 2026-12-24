@@ -128,11 +128,14 @@ class Command(unittest.TestCase):
             self.assertIn("the package given for Leaf was built from another Leaf than the one in the source of Tree", text)
 
     def test_a_given_package_stays_as_it_is(self):
-        """The build of a second version reads the package of the first one and writes only its own."""
+        """The build of a second version reads the package of the first one and writes only its own, and never into the same folder."""
         small, old = ROOT / "tests/core/small", self.folder / "out/Jar"
         self.hence("build", small / "Jar.hence", old)
         before = {x.name: x.read_bytes() for x in old.iterdir()}
         self.hence("build", small / "JarV2.hence", "out/JarV2", "--callee", small / "Jar.hence", old)
+        self.assertEqual({x.name: x.read_bytes() for x in old.iterdir()}, before)
+        # Both packages in one folder.
+        self.hence("build", small / "JarV2.hence", old, "--callee", small / "Jar.hence", old, code=1)
         self.assertEqual({x.name: x.read_bytes() for x in old.iterdir()}, before)
         self.assertIn("source.hence", {x.name for x in (self.folder / "out/JarV2").iterdir()})
 

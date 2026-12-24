@@ -52,9 +52,9 @@ PROTOCOLS = [
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
     # The search for a number is a statement of its own.
-    ("external f(a: UInt) { let b = 1 + max ? { b * b <= a } }", "Give it a name first, such as let x = max ? { … }"),
-    ("external f(a: UInt) { require (min ? { true }) > a }", "Give it a name first, such as let x = max ? { … }"),
-    ("external f(a: UInt) { let b = a * ? }", "Give it a name first, such as let x = max ? { … }"),
+    ("external f(a: UInt) { let b = 1 + max ? { b * b <= a } }", "such as let x = max ? { … }, and the expression then uses x"),
+    ("external f(a: UInt) { require (min ? { true }) > a }", "such as let x = max ? { … }, and the expression then uses x"),
+    ("external f(a: UInt) { let b = a * ? }", "such as let x = max ? { … }, and the expression then uses x"),
     ("external f(a: UInt) { if a > 1 { let b = a } else { let c = a } return b }", "b was declared inside of a branch or a loop and ended with it"),
     ("external f(a: UInt) { if a > 1 { if a > 2 { let b = a } } return b }", "b was declared inside of a branch or a loop and ended with it"),
     ("enum E { x, y } external f(a: UInt) { each i in E { let b = a } return b }", "b was declared inside of a branch or a loop and ended with it"),

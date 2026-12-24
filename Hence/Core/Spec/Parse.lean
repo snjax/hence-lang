@@ -283,7 +283,7 @@ def strength : String → Option Nat
 
 /-- The search `max ? { … }` is a statement's right side and no operand. -/
 private def unnamed : String :=
-  "a number that is searched for with ? cannot stand inside of an expression. Give it a name first, such as let x = max ? { … }, and use the name here"
+  "a search with ? cannot stand inside of an expression. It is a statement of its own in the body of a method or transition, such as let x = max ? { … }, and the expression then uses x"
 
 mutual
 /-- An expression whose operators bind at least as strongly as `level`. -/
