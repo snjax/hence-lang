@@ -2540,11 +2540,12 @@ private def selected (g : MVarId) (e : Expr) : MetaM (Option (FVarSubst × MVarI
     proofs := proofs.push (← mkAppM ``Nat.mod_eq_of_lt #[← instantiateMVars small])
   return none
 
-/-- Whether the function `rest` uses its argument as a key of a table, in a read or in a write. -/
+/-- Whether the function `rest` uses its argument as a key of a table, in a read `s "T" [k]` or in a write. The
+arguments of an event and of an error follow a name too, but they are no keys. -/
 private def keyOf (rest : Expr) : MetaM Bool := lambdaBoundedTelescope rest 1 fun xs body => do
   let some x := xs[0]? | return false
-  return (body.find? fun e => e.isApp && e.appArg!.isAppOf ``List.cons && e.appFn!.isApp &&
-    e.appFn!.appArg! matches .lit (.strVal _) && ((e.appArg!.listLit?).any fun (_,ks) => ks.contains x)).isSome
+  return (body.find? fun e => e.getAppNumArgs == 2 && (e.getAppFn.isFVar || e.isAppOf ``Spec.Update.mk) &&
+    ((e.appArg!.listLit?).any fun (_,ks) => ks.contains x)).isSome
 
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) (tested := false) :
@@ -2586,7 +2587,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s seen tested
     else if ← pure (v.isAppOfArity ``ite 5) <&&> g.withContext (keyOf rest) then
       -- An entry has one key. With a choice as its key, its slot and the facts about it would be choices as well.
-      let r ← g.withContext <| mkCongrArg (← g.getType).appFn! (← mkAppM ``Spec.named_ite #[v.getArg! 1,v.getArg! 3,v.getArg! 4,rest])
+      let r ← g.withContext do mkCongrArg (← g.getType).appFn! (← mkAppM ``Spec.named_ite #[v.getArg! 1,v.getArg! 3,v.getArg! 4,rest])
       let to := (← g.withContext <| inferType r).appArg!
       follow k (← g.replaceTargetEq to r) valid s seen tested
     else

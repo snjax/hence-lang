@@ -1,11 +1,13 @@
 // VERIFIED
 // Large payments go to one till and small ones to another. A number and not a stored address decides which entry.
+// In tip this number is computed on the way.
 contract Tills {
   entity Till(owner: address) {
     held: uint256
     closed: bool
   }
   state large, small: address
+  event Tipped(UInt, UInt)
   constructor(a: address, b: address) {
     require a != b
     large = a
@@ -15,6 +17,12 @@ contract Tills {
     let till = Till(if n >= 1000 then large else small)
     require !till.closed
     till.held += n
+  }
+  external tip(n: UInt) {
+    let part = n - n / 10
+    let till = Till(if part >= 1000 then large else small)
+    till.held += part
+    emit Tipped(n, if part >= 1000 then 1 else 2)
   }
   external close(who: address) {
     require caller == large
