@@ -1,0 +1,45 @@
+// VERIFIED with --clock 64
+// A number that is written into a field fits its type, or the report lists this as a reason. The block time is below
+// 2^64 here, so `last` is just possible for every call and `over` is one too much. See core_reasons.py.
+contract Written {
+  entity Holder(who: address) { points: uint256 }
+  state until: uint256
+  state seen: uint64
+  state count: uint256
+
+  constructor() { until = now + 60 * 86400 }
+
+  // Both statements stand on one line, so a reason for the second one is also compared with a failure of the first.
+  external extend(n: UInt) { require n <= 100 until = now + n * 86400 }
+
+  external last(n: UInt) {
+    require n <= 2^256 - 2^64
+    until = now + n
+  }
+
+  external over(n: UInt) {
+    require n <= 2^256 - 2^64 + 1
+    until = now + n
+  }
+
+  external see() { seen = now }
+
+  external next() { seen = now + 1 }
+
+  external add(n: UInt) {
+    require count <= 2^255 && n < 2^255
+    count += n
+  }
+
+  external more(n: UInt) {
+    require count <= 2^255 && n <= 2^255
+    count += n
+  }
+
+  // The two holders can be the same. Then the credit comes back to the one who pays.
+  external move(to: address, n: UInt) {
+    require Holder(to).points <= 10^30 && n <= 10^30
+    Holder(caller).points -= n
+    Holder(to).points += n
+  }
+}

@@ -60,6 +60,7 @@ A container with Ubuntu 24.04 and four processors runs the steps of the [workflo
 | `core-faults` | 6eb7d677 | Passes in 29 min |
 | `core-chain` | e76b47e2 | Passes in 7 min with at most 1.7 GB: 272 contracts and worlds, 3,067 calls, 3,452 altered images noticed |
 | `spec-claims` | | Passes on the development machines, not run in a container |
-| `core-first` | eb6cb421 | Passes in 19 min, all 13 sources. The exchange of 3pool takes almost all of it |
+| `core-first` | 17ee0a09 | Passes in 4 min with 12 sources |
+| `core-first-3` | 17ee0a09 | Passes in 6 min. The other two parts ran on a development machine only, in 4 min each |
 | `round` | 88ba5a00 | Passes in 10 min, with an archive built from the same commit |
 | The other milestones | | Not run on a clean machine |

@@ -2,9 +2,10 @@
 
 Without options every milestone must be ready and pass. --milestone ID does the
 same for one of them, and a release needs all. --ready runs the finished ones
-during development. --first does so without the controls: it builds and verifies
-their unaltered sources and proves their properties, at most --jobs cases at a
-time. This finds a fall back early and decides about no milestone. --check validates the manifest without starting the engine.
+during development. --first does so without the controls: it builds their
+unaltered sources and proves their properties, at most --jobs cases at a time. A
+contract that is marked "long" is left out there. --first --part K/N checks
+the K-th of N parts of its paths, and all parts together have every path. This finds a fall back early and decides about no milestone. --check validates the manifest without starting the engine.
 The checks of a case run in parallel, at most --jobs at a time. --part K/N takes
 every N-th check of a milestone, so that N calls on several machines share the
 work. All of them have to print the same digest of the whole list. Such calls do
@@ -841,13 +842,10 @@ def once(make):
     return get
 
 
-# What has to be accepted without any change to the source or the package.
-FIRST = "the package", "properties", "properties of the package"
-
-
 def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=False):
     """Run every check of a case, or those that belong to PART of the list. START counts the checks
-    of earlier cases. With FIRST only the unaltered contract counts. Returns the names of all checks and how many of them ran."""
+    of earlier cases. Returns the names of all checks and how many of them ran. With FIRST the case is only built, and PART
+    is a part of its paths."""
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
     clock = ("--clock", case["clock"]) if "clock" in case else ()
@@ -868,7 +866,16 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         linked = (*option, *flags(others))
 
         built = root / "built"
+        if first and part:
+            consent(driver, "build", source, built, *linked, "--part", "{}/{}".format(*part))
+            return ["the paths"], 1
         said = accept(driver, "build", source, built, *linked)
+        if first:
+            # The milestone itself verifies the package again.
+            check_report(said, built, case, limit, others)
+            if row := case.get("properties"):
+                need(prove(ROOT / row["source"], case.get("premises", ()), None, limit), f"{row['source']} is not proved")
+            return ["the package"] + ["properties"] * bool(row), 1 + bool(row)
         # Verification must not depend on the directory that produced the package.
         package = root / "moved/package"
         package.parent.mkdir()
@@ -1121,8 +1128,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=Fal
         if long:
             print(f"{case['source']} is a long contract: {len(short)} of {len(names)} checks prove only what they change. "
                   f"All others run in full: {', '.join(x for x in names if x not in short)}\n", end="", flush=True)
-        chosen = [x for i, (name, x) in enumerate(controls, start)
-                  if (name in FIRST if first else part is None or i % part[1] == part[0] - 1)]
+        chosen = [x for i, (_, x) in enumerate(controls, start) if part is None or i % part[1] == part[0] - 1]
         parallel(chosen, jobs)
         return names, len(chosen)
 
@@ -1138,12 +1144,18 @@ def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=Non
     if first:
         def one(row, case):
             start = time.monotonic()
-            _, count = run_case(case, data, driver, 1, first=True)
-            print(f"Verified {row['id']}  {case['source']}, {count} checks without controls, {time.monotonic() - start:.0f} s", flush=True)
+            names, _ = run_case(case, data, driver, 1, part, first=True)
+            said = "Nothing is open in part {}/{} of the paths of".format(*part) if part else "Verified"
+            also = " and its properties" if "properties" in names else ""
+            print(f"{said} {case['source']}{also}, milestone {row['id']}, {time.monotonic() - start:.0f} s", flush=True)
 
-        cases = [(row, case) for row in rows if row["ready"] for case in row["cases"]]
+        ready = [(row, case) for row in rows if row["ready"] for case in row["cases"]]
+        cases, left = ([x for x in ready if x[1].get("long", False) == long] for long in (bool(part), not part))
+        need(cases, "no ready milestone has a long contract, so there are no parts")
         parallel([partial(one, *x) for x in cases], jobs)
-        print(f"Verified the unaltered sources, {len(cases)} in all. Without the controls no milestone has passed.", flush=True)
+        print(f"{len(cases)} sources, without the controls. This decides about no milestone.", flush=True)
+        for row, case in () if part else left:
+            print(f"Left out: {case['source']}, a long contract. Check it with --first --part K/N", flush=True)
         return
     for row in rows:
         listed, ran = [], 0
@@ -1170,7 +1182,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
                         help="controls to run at the same time (default: %(default)s)")
     parser.add_argument("--part", metavar="K/N",
-                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit")
+                        help="with --milestone: run every N-th check, from the K-th on. A milestone needs all parts, from the same commit. "
+                             "With --first: check a part of the paths of the long contracts, N from 2 to 10")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
@@ -1178,8 +1191,8 @@ def main():
     if args.part is not None:
         found = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", args.part)
         part = tuple(map(int, found.groups())) if found else (1, 0)
-        if part[0] > part[1] or not args.milestone:
-            parser.error("--part takes K/N with K from 1 to N, and needs --milestone")
+        if part[0] > part[1] or not (args.milestone or args.first and 2 <= part[1] <= 10):
+            parser.error("--part takes K/N with K from 1 to N, and needs --milestone or --first")
     try:
         data = load()
         if not args.check:
