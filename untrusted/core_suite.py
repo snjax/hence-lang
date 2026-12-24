@@ -82,7 +82,7 @@ too, and the theorem then covers both, from the creation of the first one on.
 "removed" the methods that the new version does not have, with receive(), "narrowed" the
 methods that no longer take ether or no longer are views, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
-"example" is a creation of the first version and an upgrade by "sender" that succeeds.
+"example" is a creation of the first version by "creator" and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
 
 "histories" says that other code may run before, between and during the calls, and
@@ -608,9 +608,11 @@ def upgrading(code, hints):
     return images
 
 
-def write_image(package, **images):
-    """Store altered code and keep the hints consistent with it."""
+def write_image(package, spare=0, **images):
+    """Store altered code and keep the hints consistent with it. Each method claims SPARE more gas."""
     hints = json.loads((package / "hints.json").read_text())
+    for row in hints["methods"] if spare else ():
+        row["gas"]["max"] += spare
     for name, code in images.items():
         write_hex(package / f"{name}.hex", code)
         hints[name] |= {"size": len(code), "sha256": sha256(code).hexdigest()}
@@ -885,12 +887,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                     short.append(item["name"])
                 controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
-        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None):
-            """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
+        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None, spare=0):
+            """Install NEW instead of OLD, a part of the creation code, and expect a rejection. Each method
+            claims SPARE more gas, so that the price of the new code does not hide what else is wrong with it."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
-                        runtime=new if old is runtime else runtime)
+                        runtime=new if old is runtime else runtime, spare=spare)
             # The constructor comes first anyway, and --since leaves it out.
             rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step, since=old is runtime)
 
@@ -911,7 +914,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         for name, code in upgrading(runtime, hints).items():
             # These two use places that the running version does not have, and the checker has to say this.
             outside = name in ("the migration can run twice", "the migration writes a slot that no field has")
-            image(name, code, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout") if outside else {})
+            image(name, code, spare=10_000, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout")
+                  if outside else dict(reasons={"condition"}))
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
             image(f"runtime only {word}", whole(runtime, body))

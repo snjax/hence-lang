@@ -361,9 +361,8 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
   audit root (again := true)
   let x ← evalAs Sample (.const ``Sample []) x
   let who ← evalAs World.Address (.const ``World.Address []) who
-  let digits := String.ofList (Nat.toDigits 16 who.val)
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
-    ("sender","0x" ++ String.ofList (List.replicate (40 - digits.length) '0') ++ digits)]
+    ("sender",who.val)]
 
 syntax librariesFrom := " using " ident+
 
