@@ -16,7 +16,6 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | --- | --- | --- |
 | Decision to freeze the compiler and the verifier | After the last milestone. Any later fix starts a new candidate | Lead |
 | All suites of `beta_ci.py jobs --candidate` pass on one clean commit | Never done. See the table below | core-release |
-| `reentrancy` passes every time | Lender was rejected at 7c5e8acd and 81f0fd01 and verified at 9c3d93c8: the search depended on the numbering of names. The repair is in f264628b. Since then three complete runs passed all 96 checks, at 05b4e01f, 58fd1ca17 and db163ef9. The lead decides whether that is enough | core-order, core-release |
 | No ready milestone falls back | Nobody noticed when `reentrancy` failed at 7c5e8acd. Every merge that changes the engine needs at least the first check of every ready milestone | Lead decides, core-release can run it |
 | No job takes more than six hours | The long milestones are divided into jobs. How many they need is a guess until their time on four processors is known | core-create measures, core-release |
 | The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in two suites of the old profiles, which are no longer part of the beta | Owner allows the push, core-release |
