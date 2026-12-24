@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Samples
+import Hence.Core.Tactic.Shared
 import Hence.Core.Tactic.Solver
 
 /-!
@@ -147,11 +148,32 @@ partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
   if ← leave tag d outer then modify fun s => {s with hi := s.hi.insert e best}
   return best
 
+/-- What a share `x*y/z` of an amount is at most: the amount. -/
+partial def amounts (e : Expr) : M (Array (Expr × Expr)) := do
+  let some (n,z) := bin? e ``HDiv.hDiv | return #[]
+  let some (x,y) := bin? n ``HMul.hMul | return #[]
+  let mut out := #[]
+  for (part,all,rule) in [(x,y,``mul_div_le_right),(y,x,``mul_div_le_left)] do
+    if (bin? all ``HSub.hSub).isSome then
+      if let some le ← quickLe part z then out := out.push (all,C rule #[x,y,z,le])
+  return out
+
 partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
   let two (a b : Expr) := do return (← hi a,← hi b)
   if let some (a,b) := bin? e ``HAdd.hAdd then
     let (some (A,p),some (B,q)) ← two a b | return none
-    return some (A+B,C ``hi_add #[a,b,L A,L B,L (A+B),p,q,yes])
+    let mut best := (A+B,C ``hi_add #[a,b,L A,L B,L (A+B),p,q,yes])
+    -- One of the two takes only what the other leaves.
+    for (x,r,X,(R,q),rule) in [(a,b,A,(B,q),``hi_shared),(b,a,B,(A,p),``hi_shared')] do
+      if X = 0 || R = 0 then continue
+      for (t,h) in (← get).above.getD x #[] ++ (← amounts x) do
+        let some (w,g) := takes? t r | continue
+        let some (W,p) ← hi w | continue
+        let m := max W R
+        if m < best.1 then
+          best := (m,C rule #[x,r,w,L m,C ``Nat.le_trans #[x,t,mkNatSub w r,h,g],
+            C ``hi_weaken #[w,L W,L m,p,yes],C ``hi_weaken #[r,L R,L m,q,yes]])
+    return some best
   if let some (a,b) := bin? e ``HMul.hMul then
     let (some (A,p),some (B,q)) ← two a b | return none
     if (A*B).log2 > 4096 then return none

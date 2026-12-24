@@ -1464,4 +1464,24 @@ example (x z : Nat) (_ : x < modulus) (_ : z*2^238 ≤ 1) : x ||| z*2^238 = x :=
 example (x z : Nat) (_ : x < modulus) (_ : z*2^238 ≤ 1) : z*2^238 ||| x = x := by core_arith
 example (x : Nat) (_ : x < modulus) : (x*10^18/modulus + modulus)%modulus = x*10^18/modulus := by core_arith
 
+/-! ### Two numbers under one bound
+
+A deposit takes only what the holdings leave under the cap, and an amplification on its way between two values stays
+between them. The parts one by one would give twice as much for each sum, which is too much for the product. -/
+
+section
+variable (s0 s1 t t0 t1 x0 x1 x2 r0 r1 r2 c0 c1 c2 : Nat) (_ : s1 < 10^6) (_ : s0 < s1) (_ : 0 < s0) (_ : t0 ≤ t) (_ : t < t1)
+  (_ : r0+c0 ≤ 10^30) (_ : x0 ≤ 10^30-c0-r0) (_ : r1+c1 ≤ 10^18) (_ : x1 ≤ 10^18-(r1+c1)) (_ : r2+c2 ≤ 10^18) (_ : x2 ≤ 10^18-c2-r2)
+include s0 s1 t t0 t1 x0 x1 x2 r0 r1 r2 c0 c1 c2
+
+example : 27*10^24*((s0+(t-t0)*(s1-s0)/(t1-t0))*3-1)*((r0+x0)*((x1+r1)*(x2+r2))) ≤ 2^328-1 := by core_arith
+example : (s0+(t-t0)*(s1-s0)/(t1-t0))*((r0+x0)*((x1+r1)*(x2+r2))) ≤ 10^72 := by core_arith
+example : (x0+(c0+r0))*(x1+(c1+r1)) ≤ 10^48 := by core_arith
+end
+
+-- All of the cap can be in use, so nothing less is a bound.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x r c : Nat) (_ : r+c ≤ 10^30) (_ : x ≤ 10^30-c-r) : 3*(r+x) ≤ 3*10^30-1 := by core_arith
+
 end Hence.Core.Tactic.Tests
