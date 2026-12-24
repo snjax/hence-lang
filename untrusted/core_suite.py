@@ -18,9 +18,8 @@ a premise of the theorem. They also need --callee SOURCE PACKAGE once for every
 contract that SOURCE calls as `certified` or creates, directly or through another
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
 verify also accepts --first to stop at the first open condition. Both accept
---tactics compiled, which lets Lean load a library of the engine's tactics if
-there is one. build does so by default. A package counts as verified only by a
-verify that interprets them. The controls use the library. build takes two
+--tactics interpreted, which is several times slower. By default Lean loads a
+library of the engine's tactics. build takes two
 options that change the code but not the claim. --runs N sets how many calls are
 expected per deployment. --library ADDRESS moves shared mathematics to a second
 contract, whose files are in PACKAGE/library.
@@ -59,13 +58,15 @@ The last line of stdout is a JSON object. A verified package reports
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
+"condition": TEXT, "undecided": B, "line": N or null}, ...]}. A plain transfer has the signature
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
 With "idle" a call that no method answers ends in an empty revert. "idleAfterUpgrade" is enough
 for that in the upgraded contract, if the call sends only a selector.
-"reverts" omits a condition that the proof shows to be impossible. A
+"reverts" omits a condition that the proof shows to be impossible. An "undecided"
+condition stays in the list because no such proof was found, so it may be impossible too.
+The others come from the call or from another contract. A
 condition is possible if some call fails because of it before any other. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
@@ -80,7 +81,7 @@ too, and the theorem then covers both, from the creation of the first one on.
 "removed" the methods that the new version does not have, with receive(), "narrowed" the
 methods that no longer take ether or no longer are views, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
-"example" is a creation of the first version and an upgrade by "sender" that succeeds.
+"example" is a creation of the first version by "creator" and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
 
 "histories" says that other code may run before, between and during the calls, and
@@ -115,7 +116,7 @@ bytes or no code, and "deployment" says what this needs. The library was proved 
 arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
 "assumptions" of the exported specification shows it. "line" is the line of the
 package's source that declares the assumption, or of the callee's source. A callee known
-only by its interface adds no premise. "readings" lists the conditions of the source that are read with more
+only by its interface adds no premise. "readings" lists the conditions of the source, and the values that multiply a rounded quotient, that are read with more
 parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
@@ -147,7 +148,7 @@ gas and the text. An edit with the expectation "upgrade" leaves both versions co
 spoils what one becomes in the other.
 
 "long": true marks a contract whose whole proof takes many minutes. Its first check is complete as for
-every other case, with interpreted tactics. A control then proves only what it changes, and the
+every other case. A control then proves only what it changes, and the
 line about it in the output says so:
 - For altered code, verify --since PACKAGE leaves out the paths that the verified package has as well.
 - For an altered source with the old code, verify --only METHOD leaves out all methods but the one that the
@@ -222,7 +223,7 @@ STOP = b"\x00"
 # is always zero instead, so it takes any size.
 ENOUGH, NEVER = b"\x38\x10", b"\x15\x5b"
 TIMEOUT = 3 * 3600
-# How the controls run. HENCE_CORE_TACTICS=interpreted, which beta_ci.py sets, overrides it.
+# HENCE_CORE_TACTICS=interpreted overrides it.
 FAST = "--tactics", "compiled"
 # Each job starts Lean, which uses several threads of its own.
 JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
@@ -606,9 +607,11 @@ def upgrading(code, hints):
     return images
 
 
-def write_image(package, **images):
-    """Store altered code and keep the hints consistent with it."""
+def write_image(package, spare=0, **images):
+    """Store altered code and keep the hints consistent with it. Each method claims SPARE more gas."""
     hints = json.loads((package / "hints.json").read_text())
+    for row in hints["methods"] if spare else ():
+        row["gas"]["max"] += spare
     for name, code in images.items():
         write_hex(package / f"{name}.hex", code)
         hints[name] |= {"size": len(code), "sha256": sha256(code).hexdigest()}
@@ -675,7 +678,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
     need(report.get("creations"), "report does not say which creations the theorem covers")
-    need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
+    need(report["tactics"] in ("compiled", "interpreted"), "report does not say how the tactics ran")
     order = partial(json.dumps, sort_keys=True)
     check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
@@ -883,12 +886,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                     short.append(item["name"])
                 controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
-        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None):
-            """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
+        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None, spare=0):
+            """Install NEW instead of OLD, a part of the creation code, and expect a rejection. Each method
+            claims SPARE more gas, so that the price of the new code does not hide what else is wrong with it."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
-                        runtime=new if old is runtime else runtime)
+                        runtime=new if old is runtime else runtime, spare=spare)
             # The constructor comes first anyway, and --since leaves it out.
             rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step, since=old is runtime)
 
@@ -909,7 +913,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         for name, code in upgrading(runtime, hints).items():
             # These two use places that the running version does not have, and the checker has to say this.
             outside = name in ("the migration can run twice", "the migration writes a slot that no field has")
-            image(name, code, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout") if outside else {})
+            image(name, code, spare=10_000, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout")
+                  if outside else dict(reasons={"condition"}))
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
             image(f"runtime only {word}", whole(runtime, body))

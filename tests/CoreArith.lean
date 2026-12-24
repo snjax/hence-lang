@@ -968,6 +968,18 @@ example (j v d : Nat) (_ : j < 3) (_ : ¬2 = j) (_ : v = if fin ≤ now then b e
   core_arith
 end
 
+/-! ### The third word of a sum of two long products -/
+
+/-- The middle words give one carry at most. The statement about that is not asked of a solver: with
+these polynomials it does not answer. -/
+example (now beg fin a b r s c y : Nat) (_ : now < 2^64) (_ : a < 10^6) (_ : b < 10^6)
+    (_ : r < 2^100) (_ : s < 2^100) (_ : c < 2^112) (_ : y < 2^224) :
+    let A := if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b
+    let P := 81*(y*(A*s))*(r*(1+c))
+    let Q := (1+c)*((1+c)*((1+c)*(1+c)))
+    (Hence.EVM.flag ((P+Q)/2^256%2^256 < (P/2^256+Q/2^256)%2^256) ||| (Q/2^256+P/2^256%2^256)/2^256) + P/2^256/2^256 =
+      (P+Q)/2^512 := by intro A P Q; subst A P Q; core_arith
+
 /-! ### Several reasons to refuse, collected in one word -/
 
 example (w a b c v : Nat) (_ : v < 2^256) (_ : a < 2^256) (_ : b < 2^256) (_ : c < 2^256) (_ : w = 0)
@@ -1028,6 +1040,15 @@ example (a b c k d : Nat) (_ : ¬a = 0) (_ : ¬b = 0 ∧ ¬c = 0 ∨ k < c*(a*b)
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (a b c k : Nat) (_ : k < a*b ∨ ¬c = 0) : 0 < c := by core_arith
+-- The code tests both words of a product for zero, and one of its factors is a sum.
+example (x y z A : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^18) (_ : z ≤ 10^18) (_ : A < 10^6)
+    (_ : ¬(z*(x*y)*(A*(z*10^12 + (x + y*10^12)))/modulus = 0 ∧
+      ¬(z*(x*y)*(A*(z*10^12 + (x + y*10^12)))/modulus = 0 ∧ ¬z*(x*y)*(A*(z*10^12 + (x + y*10^12)))%modulus = 0))) :
+    0 < 81*(x*(y*(z*A)))*(x + (10^12*y + 10^12*z)) := by core_arith
+-- The sum is positive, its parts need not be.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b c : Nat) (_ : ¬(a*(b+c)/modulus = 0 ∧ ¬(a*(b+c)/modulus = 0 ∧ ¬a*(b+c)%modulus = 0))) : 0 < b := by core_arith
 
 /-! ### The upper part of a quotient that fits its words -/
 
@@ -1230,5 +1251,28 @@ example (A a b c : Nat) : ∃ n, IsMax (fun z => 3*A*z*(27*(a*b*c)) ≤ (3*A*(a+
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (A a z : Nat) (h : z^4 + A*z*a ≤ 5*A*a + z*a) : z ≤ 5*A*a := by core_arith
+
+/-! ### A share of a share that is rounded up
+
+`y` is the part of `1+D` that remains, rounded up, so it is at most `1+D`. The bound is a sum, it counts
+under the outer quotient, and no product of the words wraps because of it. -/
+
+section
+variable (x D s b y f p : Nat) (_ : x ≤ 10^30) (_ : D ≤ 2^112) (_ : b < s) (_ : s < modulus) (_ : f ≤ 5*10^9)
+  (_ : y = if (1+D)*(s-b) ≤ 0 then 0 else ((1+D)*(s-b)-1)/s+1)
+include x D s b y f p
+
+example (c : Nat) (_ : c ≤ s) (_ : 0 < s) : x*((D*c+c-1)/s) ≤ x*D := by core_arith
+example : x*y/(1+D) ≤ x := by core_arith
+example (q r u w g : Nat) (_ : q = x*y%modulus) (_ : q < modulus) (_ : p = q/((1+D)%modulus)) (_ : p < modulus)
+    (_ : g = 3*f%modulus) (_ : g < modulus)
+    (_ : r = (((p+modulus-x)%modulus ^^^ (x+modulus-p)%modulus) * if p < x then 1 else 0)%modulus) (_ : r < modulus)
+    (_ : u = g>>>3*((p+modulus-x)%modulus ^^^ r)%modulus) (_ : u < modulus) (_ : w = u/10^10) (_ : w < modulus) :
+    (x+modulus-w)%modulus = x - (if p < x then x-p else p-x)*g>>>3/10^10 := by core_arith
+-- Rounded up, the part can be all of `1+D`.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example : y ≤ D := by core_arith
+end
 
 end Hence.Core.Tactic.Tests

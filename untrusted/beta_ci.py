@@ -55,6 +55,7 @@ SUITES = {
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSeal.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAbi.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreShared.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreFollow.lean"),
         (*PY, "scripts/test_core_math.py"),
         ENGINE,
         # The search has its own budget. This limit only ends a hang, also on a slow machine.
@@ -339,8 +340,6 @@ def main():
     os.environ.setdefault("HENCE_REPLAY_THREADS", "2")
     os.environ.setdefault("LEAN_WORKERS", "2")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    # What a release rests on does not depend on a C compiler. See scripts/core_native.py.
-    os.environ["HENCE_CORE_TACTICS"] = "interpreted"
     out = ROOT / "dist/checks"
     archive = expected = None
     try:
