@@ -1,0 +1,50 @@
+"""Conditions with a name, and quotients of two words: packages that verify, and altered ones that must not.
+
+    python3 -B scripts/test_core_names.py
+
+tests/core/small/Trio.hence tests all arguments of its constructor at once, and the prover looks behind the name of
+this long condition. It must find only what the code tests there.
+
+tests/core/small/Accrual.hence divides a product of two words by 10^18 and joins the parts of the quotient.
+"""
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "untrusted"))
+from core_suite import DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
+
+SMALL = ROOT / "tests/core/small"
+TRIO, ACCRUAL = SMALL / "Trio.hence", SMALL / "Accrual.hence"
+CONTROLS = {
+    # PUSH2 0x140, MLOAD, PUSH1 160, SHR: PUSH1 255 leaves only the highest bit of the third account in the test.
+    "an account that is no address": (TRIO, "creation", "61014051" "60a01c", "61014051" "60ff1c", "constructor", {"layout", "unsupported", "condition"}),
+    # PUSH1 238, SHL joins the upper part of the quotient by 10^18. One bit less is a wrong quotient if it is not empty.
+    "the upper part of the quotient a bit too low": (ACCRUAL, "runtime", "60121c", "60131c", "earnedBy(address)", {"condition"}),
+}
+
+
+def main():
+    (ROOT / ".work").mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=ROOT / ".work", prefix="names-") as tmp:
+        tmp = Path(tmp)
+        parallel([lambda x=x: accept(DRIVER, "build", x, tmp / x.stem) for x in (TRIO, ACCRUAL)], 2)
+        tasks = []
+        for name, (source, image, old, new, method, reasons) in CONTROLS.items():
+            good, bad = tmp / source.stem, tmp / f"{source.stem}-altered"
+            old, new = bytes.fromhex(old), bytes.fromhex(new)
+            code = {k: read_hex(good / f"{k}.hex") for k in ("runtime", "creation")}
+            need(code[image].count(old) == 1, f"the place for '{name}' is not unique")
+            shutil.copytree(good, bad)
+            altered = {k: v.replace(old, new) for k, v in code.items()}
+            write_image(bad, **altered)
+            tasks.append(lambda name=name, source=source, bad=bad, method=method, reasons=reasons:
+                         reject(DRIVER, name, "verify", source, bad, "--first", *FAST, reasons=reasons, methods=[method]))
+        parallel(tasks, 2)
+    print(f"names: 2 packages verified, {len(CONTROLS)} altered ones rejected")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,67 @@
+// A wallet of three owners. A payment needs the approval of as many of them as the threshold says.
+contract MultiSig {
+  entity Owner(account: address) { member: bool }
+  entity Payment(id: UInt) {
+    to: address
+    amount: UInt
+    approvals: UInt
+    done: bool
+  }
+  relation approved(Payment, Owner): bool
+  state threshold: UInt
+  state count: uint256
+  invariant 1 <= threshold && threshold <= 3
+
+  event Proposed(UInt, address, UInt)
+  event Approved(UInt, address)
+  event Executed(UInt)
+
+  constructor(first: address, second: address, third: address, needed: UInt) {
+    require first != second && second != third && first != third
+    require 1 <= needed && needed <= 3
+    Owner(first).member = true
+    Owner(second).member = true
+    Owner(third).member = true
+    threshold = needed
+  }
+
+  receive() { }
+
+  external propose(to: address, amount: UInt) {
+    require Owner(caller).member else "not an owner"
+    let p = Payment(count)
+    p.to = to
+    p.amount = amount
+    count += 1
+    emit Proposed(count, to, amount)
+    return count
+  }
+
+  external approve(id: UInt) {
+    let me = Owner(caller)
+    let p = Payment(id)
+    require me.member else "not an owner"
+    require id < count else "unknown payment"
+    require !p.done else "already paid"
+    require !approved(p, me) else "already approved"
+    approved(p, me) = true
+    p.approvals += 1
+    emit Approved(id, caller)
+  }
+
+  external execute(id: UInt) {
+    let p = Payment(id)
+    require Owner(caller).member else "not an owner"
+    require id < count else "unknown payment"
+    require !p.done else "already paid"
+    require p.approvals >= threshold else "not enough approvals"
+    p.done = true
+    send(p.to, p.amount)
+    emit Executed(id)
+  }
+
+  abi {
+    view isOwner = Owner.member, payments = Payment
+    view threshold, count
+  }
+}

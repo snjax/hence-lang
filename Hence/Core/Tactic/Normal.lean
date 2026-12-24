@@ -107,19 +107,19 @@ def upperWord (m x : Expr) : M (Option (Expr × Expr)) := do
   let pf := C ``upper_word #[m,k,a,b,p,q,t,z,C ``lit_lt #[L 0,k,yes],C ``lit_lt #[L 0,m,yes],hz,hp,hq,le,ht]
   return some (r,← mkExpectedTypeHint pf (mkNatEq (mkNatMod x m) (mkNatMod r m)))
 
-/-- `x%m = x'%m` where factors `a+m-b` with `b ≤ a` have become `a-b`. The reduction of such a difference is
-dropped under an outer one, so the rule for `(a+m-b)%m` does not see it in a product. -/
-partial def borrowless (m x : Expr) (factor := false) : M (Option (Expr × Expr)) := do
+/-- `x%m = x'%m` where factors and summands `a+m-b` with `b ≤ a` have become `a-b`. The reduction of such a
+difference is dropped under an outer one, so the rule for `(a+m-b)%m` does not see it there. -/
+partial def borrowless (m x : Expr) (part := false) : M (Option (Expr × Expr)) := do
   let refl (x : Expr) := mkEqRefl (mkNatMod x m)
-  for (op,rule,mk,factor) in [(``HAdd.hAdd,``mod_add,mkNatAdd,false),(``HMul.hMul,``mod_mul,mkNatMul,true)] do
+  for (op,rule,mk) in [(``HAdd.hAdd,``mod_add,mkNatAdd),(``HMul.hMul,``mod_mul,mkNatMul)] do
     if let some (a,b) := bin? x op then
-      let (p,q) := (← borrowless m a factor,← borrowless m b factor)
+      let (p,q) := (← borrowless m a true,← borrowless m b true)
       if p.isNone && q.isNone then return none
       let (a',p) ← match p with | some r => pure r | none => pure (a,← refl a)
       let (b',q) ← match q with | some r => pure r | none => pure (b,← refl b)
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   if let some r ← upperWord m x then return r
-  unless factor do return none
+  unless part do return none
   let some (y,b) := bin? x ``HSub.hSub | return none
   let some (a,w) := bin? y ``HAdd.hAdd | return none
   let (a,rule) ← if w == m then pure (a,``wrap_sub) else if a == m then pure (w,``wrap_sub') else return none
@@ -752,6 +752,13 @@ def step (e : Expr) : M (Option Simp.Result) := do
           if let some lt ← under x (L (2*K)) then
             return ← done (mkNatDiv x k) (← mkExpectedTypeHint
               (← mkAppM ``carry_bit #[C ``lit_lt #[L 0,k,yes],lt]) (mkNatEq e (mkNatDiv x k)))
+    if let some (k,x) := rel? p ``LT.lt then
+      if (lit? k).any (· + 1 = EVM.modulus) then
+        let m := L EVM.modulus
+        if let some lt ← under x (L (2*EVM.modulus)) then
+          let next ← mkExpectedTypeHint yes (← mkEq (mkApp2 (mkConst ``Nat.beq) (mkNatAdd k (L 1)) m) (mkConst ``Bool.true))
+          return ← done (mkNatDiv x m) (← mkExpectedTypeHint
+            (← mkAppM ``carry_bit' #[next,lt]) (mkNatEq e (mkNatDiv x m)))
     if let some (u,v) := rel? p ``LT.lt then return ← carryOf e u v
     return none
   if let some (x,m) := bin? e ``HMod.hMod then
@@ -896,10 +903,12 @@ def step (e : Expr) : M (Option Simp.Result) := do
         pf ← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F h) (mkNatEq (← mk Q) (← mk (mkNatDiv D m)))) pf
       if flip then pf ← mkEqTrans (C ``Nat.or_comm #[a,b]) pf
       return ← done r (← mkExpectedTypeHint pf (mkNatEq e r))
-    for (n,x,y) in [(``or_field,a,b),(``or_field',b,a)] do
+    for (n,gone,x,y) in [(``or_field,``or_nothing,a,b),(``or_field',``or_nothing',b,a)] do
       if let some (z,k) := bin? y ``HMul.hMul then
         if let some s := (lit? k).bind two then
           let some (Y,q) ← hi y | continue
+          if Y < 2^s then
+            return ← done x (← mkExpectedTypeHint (C gone #[x,z,L s,C ``lt_of_hi #[L (2^s),y,L Y,q,yes]]) (mkNatEq e x))
           let t := Y.log2+1
           let free := mkNatEq (mkNatMod (mkNatDiv x k) (L (2^(t-s)))) (L 0)
           if let some h ← omega? (← get).facts.toList free then

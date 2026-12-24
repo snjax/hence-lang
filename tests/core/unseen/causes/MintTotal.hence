@@ -1,0 +1,10 @@
+// The invariant determines the total, which has to fit its type. With supply += n it verifies.
+contract MintTotal {
+  entity Holder(owner: address) { balance: UInt }
+  state supply: uint256
+  invariant sum(Holder.balance) = supply
+  external mint(n: UInt) {
+    Holder(caller).balance += n
+    supply = ?
+  }
+}

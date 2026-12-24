@@ -298,10 +298,10 @@ class Evidence(unittest.TestCase):
     def test_core_library_runs_on_every_push(self):
         self.assertLessEqual({"core-library", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
         # One stage builds the modules that the next one imports.
-        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:10]],
+        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:11]],
                          ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean",
                           "tests/CoreSolver.lean", "tests/CoreSeal.lean", "tests/CoreAbi.lean",
-                          "tests/CoreShared.lean", "tests/CoreFollow.lean", "scripts/test_core_math.py"])
+                          "tests/CoreShared.lean", "tests/CoreFollow.lean", "tests/CoreSearch.lean", "scripts/test_core_math.py"])
 
     def test_every_core_test_belongs_to_a_suite(self):
         """The streams add tests for the parts that they build. One that no job runs is forgotten."""
@@ -341,7 +341,7 @@ class Evidence(unittest.TestCase):
         starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py",
                   "tests/core/spec/test_properties.py", "scripts/test_core_native.py", "scripts/test_core_trust.py", "scripts/test_core_text.py",
                   "scripts/test_core_joins.py", "scripts/test_core_keys.py", "scripts/test_core_short.py", "scripts/test_core_strings.py",
-                  "scripts/test_core_callees.py", "scripts/test_core_placement.py", "scripts/test_core_balance.py", "scripts/test_core_division.py",
+                  "scripts/test_core_callees.py", "scripts/test_core_placement.py", "scripts/test_core_balance.py", "scripts/test_core_division.py", "scripts/test_core_names.py",
                   "untrusted/core_mutants.py", "scripts/test_core_mutants.py")
         found = 0
         for name, commands in beta_ci.SUITES.items():

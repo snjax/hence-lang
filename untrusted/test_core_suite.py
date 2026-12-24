@@ -526,6 +526,20 @@ class Gate(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)
 
+    def test_same_theorem(self):
+        """Counters in the names of native evaluations do not matter, their number and all else does."""
+        ax = "_private._stdin.0._native.native_decide.ax"
+        said = dict(theorem="Certificate.verified", tactics="compiled", solvers=["q1"], axioms=["propext"],
+                    native=[f"{ax}_164_64", f"{ax}_3", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
+        again = dict(said, tactics="interpreted", solvers=["q2", "q3"],
+                     native=[f"{ax}_164_69", f"{ax}_4", "Certificate.spec.parsed._native.native_decide.ax_1_1"])
+        self.assertTrue(core_suite.same(said, again))
+        for change in (dict(native=again["native"][:2]), dict(native=again["native"] + [f"{ax}_5"]),
+                       dict(native=again["native"][:2] + ["Certificate.other._native.native_decide.ax_1_1"]),
+                       dict(axioms=["propext", "sorryAx"]), dict(theorem="Certificate.member")):
+            with self.subTest(change=change):
+                self.assertFalse(core_suite.same(said, dict(again, **change)))
+
     def test_gas_target(self):
         self.case["gasBelow"] = {"comment": "baseline", "spend(uint256)": 50_001}
         self.run_suite()

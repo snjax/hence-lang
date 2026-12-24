@@ -104,6 +104,11 @@ structure Ctx where
   loose : Bool := false
   /-- The dropped facts about numbers. -/
   dropped : Array Expr := #[]
+  /-- A fact about all numbers was tested on some of them. Unlike `sampled` this leaves out facts that were
+  dropped because they say nothing about numbers. -/
+  guessed : Bool := false
+  /-- What must hold for a value to be the exact one. Other choices show nothing. -/
+  needs : Array (Code Bool) := #[]
 
 abbrev B := StateT Ctx MetaM
 
@@ -122,6 +127,21 @@ private def small (w : Nat) : List Nat :=
 words keep their truth. -/
 private def pow (a b : Nat) : Nat := if a.log2*b > 8192 then 2^8192 else a^b
 
+/-- The value of `Math.steps`, if so many rounds are enough. -/
+private def rounds (g : Nat → Nat) (e : Nat) : Nat → Option Nat
+  | 0 => none
+  | n+1 => if e = 0 then some 0 else (rounds g (min (g e) (e-1)) n).map (·+1)
+
+/-- The value counts only where `c` holds. Below a quantifier `c` cannot be tested once and for all, so there
+the result is a guess. -/
+private def need (c : Code Bool) (bound : List (FVarId × Nat)) : B Unit :=
+  modify fun s => if bound.isEmpty then {s with needs := s.needs.push c} else {s with sampled := true, guessed := true}
+
+/-- `c`, or something that `c` needs does not hold. -/
+private def guarded (c : Code Bool) (needs : Array (Code Bool)) : Code Bool :=
+  if needs.isEmpty then c else
+    ⟨needs.foldl (fun u n => union u n.uses) c.uses,fun ρ => c.run ρ || !needs.all (·.run ρ)⟩
+
 mutual
 partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Code Nat) := do
   let e := e.consumeMData
@@ -135,6 +155,29 @@ partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
       (``HShiftLeft.hShiftLeft,fun a b => if a = 0 then 0 else if b > 8192 then 2^8192 else a <<< b)] : List (Name × (Nat → Nat → Nat))) do
     if let some (a,b) := bin? e n then return map₂ f (← term a bound fuel) (← term b bound fuel)
   match e with
+  | .app (.const ``Nat.log2 _) a => let a ← term a bound fuel; return ⟨a.uses,fun ρ => (a.run ρ).log2⟩
+  -- The rank of a solver by Newton's method. The solutions of a convex constraint that holds at 0 are the
+  -- numbers up to the greatest one, so that one is found by halving.
+  | .app (.app (.const ``Math.Convex.root _) f) hi =>
+    let hi ← term hi bound fuel
+    let i := frame + bound.length
+    let c ← withLocalDeclD `z (mkConst ``Nat) fun z =>
+      prop (mkApp2 (.const ``Math.Convex.Below []) f z) ((z.fvarId!,i) :: bound) fuel
+    need ⟨c.uses,fun ρ => c.run (put ρ i 0)⟩ bound
+    return ⟨union hi.uses c.uses,fun ρ => Id.run do
+      let mut lo := 0
+      let mut hi := hi.run ρ + 1
+      while hi-lo > 1 do
+        let m := (lo+hi)/2
+        if c.run (put ρ i m) then lo := m else hi := m
+      return lo⟩
+  | .app (.app (.const ``Math.steps _) (.app (.app (.app (.app (.const ``Math.shrink _) k) K) W) L)) e =>
+    let k ← term k bound fuel; let K ← term K bound fuel; let W ← term W bound fuel
+    let L ← term L bound fuel; let e ← term e bound fuel
+    let count := fun ρ => rounds (Math.shrink (k.run ρ) (K.run ρ) (W.run ρ) (L.run ρ)) (e.run ρ) 4096
+    let uses := union (union (union k.uses K.uses) (union W.uses L.uses)) e.uses
+    need ⟨uses,fun ρ => (count ρ).isSome⟩ bound
+    return ⟨uses,fun ρ => (count ρ).getD 0⟩
   | .app (.app (.const ``EVM.flag _) p) _ =>
     let p ← prop p bound fuel
     return ⟨p.uses,fun ρ => if p.run ρ then 1 else 0⟩
@@ -197,7 +240,7 @@ partial def prop (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
     unless t.isConstOf ``Nat do throwError "not executable: {e}"
     let i := frame + bound.length
     let c ← withLocalDecl n bi t fun x => prop (b.instantiate1 x) ((x.fvarId!,i) :: bound) fuel
-    modify ({· with sampled := true, loose := true})
+    modify ({· with sampled := true, loose := true, guessed := true})
     return ⟨c.uses,fun ρ => (small (ρ.getD 0 0)).all fun z => c.run (put ρ i z)⟩
   | _ =>
     if fuel > 0 then
@@ -209,7 +252,7 @@ where
     let i := frame + bound.length
     let c ← withLocalDeclD `z (mkConst ``Nat) fun z =>
       prop (P.beta #[z]) ((z.fvarId!,i) :: bound) fuel
-    modify ({· with sampled := true})
+    modify ({· with sampled := true, guessed := true})
     return ⟨union w.uses c.uses,fun ρ =>
       let w := w.run ρ
       c.run (put ρ i w) && (small w).all fun z => !c.run (put ρ i z) || order z w⟩
@@ -302,6 +345,7 @@ structure Problem where
   dropped : Array Expr := #[]
   /-- The facts themselves, for a report. -/
   facts : Array (Expr × Code Bool) := #[]
+  guessed : Bool := false
   /-- Places in the order, in groups that no condition connects. The largest group comes first. -/
   groups : Array (Array Nat) := #[]
 
@@ -694,7 +738,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose, dropped := (← get).dropped, facts := codes} : Problem).regroup
+    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := guarded goal' (← get).needs, pools, sampled := (← get).sampled, guessed := (← get).guessed, loose := (← get).loose, dropped := (← get).dropped, facts := codes} : Problem).regroup
   (run.run' {} : MetaM Problem)
 
 /-- The problem for a solver that has not finished. Its last result is at least the solution, not the solution
@@ -789,7 +833,7 @@ def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 12) : Array E
 def Problem.compile (p : Problem) (e : Expr) : MetaM (Option (Code Bool)) := do
   try
     let (c,s) ← (prop e [] 60).run {atoms := p.atoms}
-    return if s.atoms.size > p.atoms.size || s.loose then none else some c
+    return if s.atoms.size > p.atoms.size || s.loose then none else some (guarded c s.needs)
   catch _ => return none
 
 /-- One more unknown. -/
