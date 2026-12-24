@@ -225,7 +225,7 @@ class Part:
     peers: list = field(default_factory=list)
     version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
     replaces: str = ""          # the name of the version before
-    readings: list = field(default_factory=list)  # the conditions that are read with more parentheses than written
+    readings: list = field(default_factory=list)  # what is read with more parentheses than written
     library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
 
     def said(self):
