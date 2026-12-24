@@ -1,6 +1,9 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Condense
 import Hence.Core.Tactic.Seal
+import Hence.Core.Tactic.Outside
+import Hence.Core.Tactic.Plain
+import Hence.Core.Tactic.Size
 
 /-!
 `core_arith` closes conditions over words from the local context. An open condition is reported
@@ -84,6 +87,11 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
 
 elab "core_arith" : tactic => Elab.Tactic.withMainContext do
   let g ← Elab.Tactic.getMainGoal
+  if ← Optima.direct g (closes · 2) then return ← Elab.Tactic.replaceMainGoal []
+  let t ← instantiateMVars (← g.getType)
+  if (rel? t ``LE.le <|> rel? t ``LT.lt).isSome then
+    if ← plainly g then Elab.Tactic.replaceMainGoal []; return
+  let g ← if Optima.width? t then (·.1) <$> Optima.sizes g plainly else pure g
   match ← attempt g with
   | .proved => Elab.Tactic.replaceMainGoal []
   | .refuted _ m => throwError "core_arith: {m}"
