@@ -114,5 +114,35 @@
   "methods": [
    "due(uint256,uint8,uint8,uint256)"
   ]
+ },
+ "earlier/Checks.hence": {
+  "result": "open",
+  "methods": [
+   "nextY(uint256,uint256,uint256,uint256)",
+   "root(uint256,uint256)"
+  ]
+ },
+ "earlier/Clock.hence": {
+  "result": "open",
+  "methods": [
+   "accrue(uint256)"
+  ]
+ },
+ "earlier/Flash.hence": {
+  "result": "open",
+  "methods": [
+   "loan(address,uint256)"
+  ]
+ },
+ "earlier/NextD.hence": {
+  "result": "refused",
+  "reason": "unrepresentable"
+ },
+ "earlier/Pool.hence": {
+  "result": "open",
+  "methods": [
+   "remove(uint256)",
+   "seed(uint256[2])"
+  ]
  }
 }

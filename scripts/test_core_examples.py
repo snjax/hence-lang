@@ -48,7 +48,8 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "examples/auto/WideBid", "examples/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
     "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther", "tests/core/unseen/adapted/Raffle")}
 # Methods without an example in sources that cannot say so in their first line.
-UNCALLED = {"tests/core/unseen/Loan.hence": {"liquidate(address,uint256)"}}
+UNCALLED = {"tests/core/unseen/Loan.hence": {"liquidate(address,uint256)"},
+            "tests/core/unseen/earlier/Flash.hence": {"loan(address,uint256)"}}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.
 # Without an earlier version, these contracts also have to fail with half of the promised gas.
 CHANGES = {

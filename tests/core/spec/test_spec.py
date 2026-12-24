@@ -363,8 +363,10 @@ def library_token():
     """A token that extends the one of the library is the same specification as a token that says everything itself."""
     text = (ROOT / "examples/tokens/OpenTwo.hence").read_text().replace("Open Two", "Open Token").replace("OP2", "OPN")
     with tempfile.TemporaryDirectory() as tmp:
+        for library in (ROOT / "examples/core/tokens").glob("*.hence"):
+            (Path(tmp) / library.name).write_text(library.read_text())
         path = Path(tmp) / "OpenTwo.hence"
-        path.write_text(text.replace("../core/tokens/", f"{ROOT}/examples/core/tokens/"))
+        path.write_text(text.replace("../core/tokens/", ""))
         short, whole = run(path), run("examples/tokens/OpenToken.hence")
     if short.returncode or whole.returncode or plain(json.loads(short.stdout)) != plain(json.loads(whole.stdout)):
         yield f"the token of the library differs from OpenToken\n    {short.stderr}{whole.stderr}"

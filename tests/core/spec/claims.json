@@ -102,6 +102,10 @@
   "9 refuted",
   "10 refuted"
  ],
+ "examples/auto/curves/FeeBand.hence": [
+  "5 proved",
+  "5 proved"
+ ],
  "examples/auto/curves/Join.hence": [
   "5 proved",
   "6 proved",
@@ -134,6 +138,10 @@
   "9 refuted",
   "10 refuted"
  ],
+ "examples/auto/curves/TwoWay.hence": [
+  "5 proved",
+  "5 proved"
+ ],
  "examples/auto/formulas/Pair.hence": [
   "11 proved",
   "12 proved",
@@ -153,6 +161,9 @@
  "examples/auto/incidents/Solvency.hence": [
   "5 refuted",
   "6 refuted"
+ ],
+ "examples/cells/Pair.hence": [
+  "3 proved"
  ],
  "examples/core/CurveLP.hence": [
   "12 proved",
@@ -228,6 +239,12 @@
  ],
  "examples/historical/LiquidityToken.hence": [
   "5 refuted"
+ ],
+ "examples/inventory/Inventory.hence": [
+  "4 proved"
+ ],
+ "examples/inventory/Warehouse.hence": [
+  "4 proved"
  ],
  "examples/ledgers/Credits.hence": [
   "5 refuted"
@@ -635,5 +652,18 @@
  "tests/core/unseen/causes/TotalAndEnd.hence": [
   "6 refuted",
   "7 proved"
+ ],
+ "tests/core/unseen/earlier/Clock.hence": [
+  "3 proved"
+ ],
+ "tests/core/unseen/earlier/Flash.hence": [
+  "19 open"
+ ],
+ "tests/core/unseen/earlier/Pool.hence": [
+  "20 refuted unchecked",
+  "21 proved",
+  "22 proved",
+  "22 proved",
+  "23 refuted unchecked"
  ]
 }
