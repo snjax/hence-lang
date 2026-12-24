@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Arith
 import Hence.Core.Tactic.Report
+import Hence.Core.Tactic.Samples
 
 /-! What a solver's condition is about. A path computes many words before it reaches a loop, and most
 of them say nothing about it. Two kinds of values matter only through their bounds: those that the
@@ -130,15 +131,18 @@ def about (defs : Defs) (hyps : Array (Expr × Expr)) (goal : Expr) (more size :
       | none => kept[i]!
     if keep then some (p,h) else none
 
-/-- The least and the greatest value of a term among values that satisfy the hypotheses. -/
-def range (hyps : Array (Expr × Expr)) (e : Expr) : MetaM (Option (Nat × Nat)) := do
+/-- The least and the greatest value of a term among values that satisfy the hypotheses. Those that the path knows
+come first: they satisfy more than these hypotheses, and a search by chance can miss a choice with several tests.
+Without values the result says how to find out why. -/
+def range (hyps : Array (Expr × Expr)) (e : Expr) : MetaM (Except (MetaM MessageData) (Nat × Nat)) := do
   let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-  if p.loose then return none
+  if p.loose then return .error p.obstacle
   let (c,s) ← (Refute.term e [] 60).run {atoms := p.atoms}
-  if s.atoms.size > p.atoms.size then return none
-  let values := (p.raised (p.models 6 200)).map c.run
-  let some v := values[0]? | return none
-  return some (values.foldl min v,values.foldl max v)
+  if s.atoms.size > p.atoms.size then return .error (pure "the term has other unknowns")
+  let known := p.recall (← (← Undecided.store).get).samples
+  let values := (p.raised (if known.isEmpty then p.models 6 200 else known)).map c.run
+  let some v := values[0]? | return .error p.obstacle
+  return .ok (values.foldl min v,values.foldl max v)
 
 /-- Upper bounds to try, from the values that occur upwards: the numbers that the hypotheses mention, and
 twice these numbers, for a sum with something that they bound, such as `d+1`. -/
@@ -161,14 +165,16 @@ def summary (g : MVarId) (hyps : Array (Expr × Expr)) (prove : MVarId → Array
   let state := hyps.foldl (fun acc (p,_) => (Summary.loops p).foldl (fun acc x => Summary.unknowns x acc) acc) {}
   let state := (Summary.loops goal).foldl (fun acc x => Summary.unknowns x acc) state
   let ts := ((Summary.choices defs state goal).run ({},{},#[])).2.2.2
-  let report (line : MessageData) : MetaM Unit := do
-    if Hence.Core.Verify.hence.core.steps.get (← getOptions) then Hence.Core.Verify.say m!"    {line}"
+  let report (line : MetaM MessageData) : MetaM Unit := do
+    if Hence.Core.Verify.hence.core.steps.get (← getOptions) then Hence.Core.Verify.say m!"    {← line}"
   let mut kept := #[]
   let mut bounds : Array (Expr × Expr) := #[]
   let mut limits : Array (Nat × Nat) := #[]
   for t in ts do
     let near := Summary.about defs hyps t 2 12
-    let some (least,top) ← Summary.range near t | report m!"no values for {t}"; continue
+    let (least,top) ← match ← Summary.range near t with
+      | .ok r => pure r
+      | .error why => report (return m!"no values for {t}: {← why}"); continue
     let mut found := none
     for n in Summary.limits near top do
       -- That a value is positive can follow from a later test, such as one of a product with it.
@@ -177,8 +183,8 @@ def summary (g : MVarId) (hyps : Array (Expr × Expr)) (prove : MVarId → Array
           let m ← mkFreshExprSyntheticOpaqueMVar (mkAnd (mkNatLE (mkNatLit low) t) (mkNatLE t (mkNatLit n)))
           if ← prove m.mvarId! near then found := some (low,n,← instantiateMVars m)
     -- A value without a bound stays as it is.
-    let some (low,n,h) := found | report m!"no bound for {t}, seen from {least} to {top}"; continue
-    report m!"a number from {low} to {n} for {t}"
+    let some (low,n,h) := found | report (pure m!"no bound for {t}, seen from {least} to {top}"); continue
+    report (pure m!"a number from {low} to {n} for {t}")
     kept := kept.push t
     limits := limits.push (low,n)
     bounds := bounds.push (t,h)

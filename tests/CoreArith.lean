@@ -673,6 +673,23 @@ example (x y : Nat) (_ : x < y) (_ : y < 2^20) (_ : 1000 < x) : True := by
   kept_values
   trivial
 
+open Lean Elab Tactic in
+/-- The range of a number that a law takes instead of a choice comes from values that the path knows. Chance finds none
+for these facts. -/
+elab "known_range" x:term:max y:term:max : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push (d.type,d.toExpr) else return out
+  let (x,y) := (← elabTerm x none,← elabTerm y none)
+  Undecided.enter
+  if let .ok (low,top) ← Summary.range facts y then throwError "chance finds values from {low} to {top}"
+  (← Undecided.store).modify fun s => {s with samples := #[(({} : Hence.Core.Tactic.ExprMap Nat).insert x 5152704713).insert y (5152704713+5)]}
+  let .ok (low,top) ← Summary.range facts y | throwError "the known values are not used"
+  unless low ≤ 5152704713+5 && 5152704713+5 ≤ top do throwError "from {low} to {top}"
+
+example (x y : Nat) (_ : y = x+5) (_ : x < 2^40) (_ : x % 1009 = 17) (_ : x % 2003 = 1234) (_ : x % 3001 = 2718) : True := by
+  known_range x y
+  trivial
+
 -- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :
     w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
