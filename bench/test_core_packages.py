@@ -68,6 +68,17 @@ class Measurement(unittest.TestCase):
             self.assertTrue(all(r["core_minus_best"] > 0 for r in rows["losses"]))
             self.assertEqual(report["references"], {})
 
+    def test_table(self):
+        """The table shows a loss as a loss, and says when nothing was verified."""
+        for core, last, warned in (110, "+10 |", True), (90, "-10 |", False):
+            rows = {m: dict(gas=100) for m in ("deployment", "calls", "total")}
+            item = dict(deployment=core, calls=core, total=core, competitors=dict.fromkeys(("solc", "solar", "lithe"), rows))
+            text = core_packages.table(dict(verified=not warned, references={"pool": "less"}, workloads={"pool": {"calls": item}}))
+            self.assertEqual(text.count(last), 3)
+            self.assertEqual("were not verified" in text, warned)
+            self.assertIn("**90**" if core == 90 else "| 110 | **100**", text)
+            self.assertIn("pool: less", text)
+
     def test_unequal_references_are_named(self):
         """A reference that does less than the specification says so in its source, and the report repeats it."""
         for workload, limit in ("exchange", "2^122"), ("pool", "2^56"):
