@@ -13,10 +13,7 @@
   "result": "verified"
  },
  "Loan.hence": {
-  "result": "verified",
-  "methods": [
-   "liquidate(address,uint256)"
-  ]
+  "result": "verified"
  },
  "ManagedFund.hence": {
   "result": "verified"
@@ -108,8 +105,7 @@
   "result": "verified"
  },
  "causes/ListBesideValue.hence": {
-  "result": "refused",
-  "reason": "unrepresentable"
+  "result": "verified"
  },
  "causes/MintTotal.hence": {
   "result": "verified"
@@ -145,10 +141,7 @@
   "result": "verified"
  },
  "second/JudgedEscrow.hence": {
-  "result": "verified",
-  "methods": [
-   "rule(uint256,uint256)"
-  ]
+  "result": "verified"
  },
  "second/Licences.hence": {
   "result": "verified"
@@ -163,21 +156,17 @@
   "result": "verified"
  },
  "second/Timelock.hence": {
-  "result": "verified",
-  "methods": [
-   "execute(uint256)",
-   "setDelay(uint256)"
-  ]
+  "result": "verified"
  },
  "third/AveragePrice.hence": {
   "result": "verified"
  },
  "third/BasketSwap.hence": {
-  "result": "refused",
-  "reason": "unrepresentable"
+  "result": "verified"
  },
  "third/BatchPayments.hence": {
-  "result": "open"
+  "result": "refused",
+  "reason": "unsupported"
  },
  "third/Council.hence": {
   "result": "refused",
@@ -199,7 +188,6 @@
   "reason": "callee"
  },
  "third/SealedBids.hence": {
-  "result": "refused",
-  "reason": "example"
+  "result": "verified"
  }
 }

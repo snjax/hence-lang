@@ -104,14 +104,6 @@ An `if` can also stand after an operator, as in `n + if c then a else b`. Its la
 
 Line breaks and spaces have no meaning, also for the order.
 
-### Names
-
-These words cannot be names: `let`, `require`, `if`, `then`, `else`, `return`, `emit`, `send`, `call`, `create`, `each`, `in`, `where`, `external`, `view`, `payable`, `constructor`, `transition`, `function`, `curve`, `state`, `entity`, `relation`, `endpoint`, `interface`, `enum`, `const`, `event`, `error`, `invariant`, `receive`, `contract`, `abi`, `during`, `true`, `false`, `zero`, `self`, `msg`, `block`.
-
-Every other word is free, also `value`, `from`, `to` and `paid`, with two exceptions: a declaration cannot be called `sum` or `nondecreasing`, and a transition cannot be called `value`, `from`, `to` or `of`, because these words can continue the statement before it.
-
-A `let` or a parameter of a method cannot repeat a name that is in use there: that of another `let`, a parameter, a constant, a member of an `enum`, a `state` field or a `relation`.
-
 `hence build` and `hence verify` show how they read the conditions of a source, with all parentheses:
 
 ```text
@@ -124,6 +116,14 @@ The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a 
 A value is listed only if it multiplies a rounded quotient and leaves out parentheses. `let fee = amount / 1000 * 3` appears as `= (amount / 1000) * 3`: it can be almost 3 too low, while `amount * 3 / 1000` is less than 1 too low. This covers the values behind `=`, `+=`, `-=` and `return`. A quotient that has a name of its own, as in `let part = amount / 1000`, is not followed.
 
 The JSON report has the list under `readings`, and `hence prove` prints the reading below the claim. In a checkout, `lake env lean --run scripts/core_spec.lean --readings Payout.hence` prints it without a build. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
+
+### Names
+
+These words cannot be names: `let`, `require`, `if`, `then`, `else`, `return`, `emit`, `send`, `call`, `create`, `each`, `in`, `where`, `external`, `view`, `payable`, `constructor`, `transition`, `function`, `curve`, `state`, `entity`, `relation`, `endpoint`, `interface`, `enum`, `const`, `event`, `error`, `invariant`, `receive`, `contract`, `abi`, `during`, `true`, `false`, `zero`, `self`, `msg`, `block`.
+
+Every other word is free, also `value`, `from`, `to` and `paid`, with two exceptions: a declaration cannot be called `sum` or `nondecreasing`, and a transition cannot be called `value`, `from`, `to` or `of`, because these words can continue the statement before it.
+
+A `let` or a parameter of a method cannot repeat a name that is in use there: that of another `let`, a parameter, a constant, a member of an `enum`, a `state` field or a `relation`.
 
 ## State
 
@@ -176,7 +176,7 @@ All changes in a method happen at the same time, at the end. **Every expression 
 
 `external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method.
 
-Every statement can stand in a branch, also `let`, `return`, `emit`, a payment and another `if`. A name from a `let` in a branch is unknown after it. `return` is the last statement of its block and needs a value, so a method without a result cannot end early. If one way through a method returns values, every way has to, with the same types. `each k in Side { ... }` holds everything but `return`.
+Every statement can stand in a branch, also `let`, `return`, `emit`, a payment and another `if`. `return` is the last statement of its block and needs a value, so a method without a result cannot end early. If one way through a method returns values, every way has to, with the same types. `each k in Side { ... }` holds everything but `return`.
 
 ### Shared formulas and statements
 
@@ -265,8 +265,8 @@ contract Quotes {
 
 * `let n = max ? { ... }` is the greatest number that satisfies the condition, and `min ?` the least. Here `side(10)` is 4. If there is no such number, as for a zero price, the call reverts. State the condition without a rounded division where you can, such as `n * price <= budget` instead of `n <= budget / price`. The compiler solves this form directly.
 * An unknown needs a `let` or a field of its own. `if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`. Give the unknown a name, and use the name in the next line. If it has no solution, the call reverts, also if the next line would not need it. To avoid that, put its `let` into a branch of an `if` statement.
-* `max ?` and `min ?` stand only directly behind `let x =` or behind `field =`, where the field is one of `state`. For a field of a record choose a number first, `let n = max ? { ... }`, and then write `me.units = n`. A formula, a `require` or a `function` cannot hold them. To use such a number in several methods, let a [transition](#shared-formulas-and-statements) return it, as `worth` does.
-* `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
+* The same holds in a `require` and in a `function`. For a field of a record choose a number first, `let n = max ? { ... }`, and then write `me.units = n`. To use such a number in several methods, let a [transition](#shared-formulas-and-statements) return it, as `worth` does.
+* `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An invariant that does not mention the field determines nothing here: the conditions of the method have to keep it, and the code does not test it. If a call can break it, the build fails and shows such a call. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
 ## Calls to other contracts
