@@ -13,10 +13,6 @@
   "result": "verified",
   "methods": [
    "liquidate(address,uint256)"
-  ],
-  "options": [
-   "--clock",
-   "64"
   ]
  },
  "MultiSig.hence": {
@@ -75,10 +71,7 @@
   ]
  },
  "causes/DivideTwice.hence": {
-  "result": "open",
-  "methods": [
-   "seized(uint256,uint256)"
-  ]
+  "result": "verified"
  },
  "causes/FixedPoint.hence": {
   "result": "verified"
@@ -93,10 +86,7 @@
   "result": "verified"
  },
  "causes/ShareLessFee.hence": {
-  "result": "open",
-  "methods": [
-   "paid(uint256,uint256,uint256)"
-  ]
+  "result": "verified"
  },
  "causes/ShareLessTaken.hence": {
   "result": "verified"
@@ -105,10 +95,7 @@
   "result": "verified"
  },
  "causes/StockPlusOne.hence": {
-  "result": "open",
-  "methods": [
-   "share(uint256)"
-  ]
+  "result": "verified"
  },
  "causes/ThreeRecords.hence": {
   "result": "verified"
