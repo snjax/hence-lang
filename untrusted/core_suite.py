@@ -859,16 +859,16 @@ def content(folder):
 
 
 def revision():
-    """The commit of this checkout, with a hash of its uncommitted changes. A snapshot without a commit has its tree instead."""
+    """The commit of this checkout, with a hash of its uncommitted changes. A snapshot without a commit has its tree instead,
+    with a hash of what was changed after it was made."""
     def git(*args):
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True)
-    head = git("rev-parse", "--verify", "HEAD")
+    head, kind, since = git("rev-parse", "--verify", "HEAD"), "", ("HEAD",)
     if head.returncode:
-        head = git("write-tree")
+        head, kind, since = git("write-tree"), "tree ", ()
         need(not head.returncode, "stored packages belong to a commit, and this folder has none")
-        return "tree " + head.stdout.decode().strip()
-    changes = git("diff", "HEAD").stdout
-    return head.stdout.decode().strip() + (f" with changes {sha256(changes).hexdigest()[:16]}" if changes else "")
+    changes = git("diff", *since).stdout
+    return kind + head.stdout.decode().strip() + (f" with changes {sha256(changes).hexdigest()[:16]}" if changes else "")
 
 
 class Packages:
