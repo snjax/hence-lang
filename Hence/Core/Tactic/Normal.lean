@@ -858,10 +858,12 @@ def step (e : Expr) : M (Option Simp.Result) := do
         pf ← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F h) (mkNatEq (← mk Q) (← mk (mkNatDiv D m)))) pf
       if flip then pf ← mkEqTrans (C ``Nat.or_comm #[a,b]) pf
       return ← done r (← mkExpectedTypeHint pf (mkNatEq e r))
-    for (n,x,y) in [(``or_field,a,b),(``or_field',b,a)] do
+    for (n,gone,x,y) in [(``or_field,``or_nothing,a,b),(``or_field',``or_nothing',b,a)] do
       if let some (z,k) := bin? y ``HMul.hMul then
         if let some s := (lit? k).bind two then
           let some (Y,q) ← hi y | continue
+          if Y < 2^s then
+            return ← done x (← mkExpectedTypeHint (C gone #[x,z,L s,C ``lt_of_hi #[L (2^s),y,L Y,q,yes]]) (mkNatEq e x))
           let t := Y.log2+1
           let free := mkNatEq (mkNatMod (mkNatDiv x k) (L (2^(t-s)))) (L 0)
           if let some h ← omega? (← get).facts.toList free then

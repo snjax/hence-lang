@@ -401,6 +401,16 @@ theorem or_field' {x y : Nat} (s t : Nat) (st : Nat.ble s t = true) (hx : x/2^s 
     (hy : y*2^s < 2^t) : y*2^s ||| x = x + y*2^s := by
   rw [Nat.or_comm]; exact or_field s t st hx hy
 
+/-- A multiple of `2^s` below `2^s` is zero, so there is no field to join. -/
+theorem or_nothing {x y : Nat} (s : Nat) (h : y*2^s < 2^s) : x ||| y*2^s = x := by
+  have : y = 0 := by
+    rcases Nat.eq_zero_or_pos y with z | p
+    · exact z
+    · exact absurd (Nat.le_mul_of_pos_left (2^s) p) (Nat.not_le_of_lt h)
+  rw [this,Nat.zero_mul,Nat.or_zero]
+theorem or_nothing' {x y : Nat} (s : Nat) (h : y*2^s < 2^s) : y*2^s ||| x = x := by
+  rw [Nat.or_comm]; exact or_nothing s h
+
 /-- Clearing the field of `b` bits at offset `s` of a word of `w` bits. -/
 theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :
     x &&& (2^w-1 - (2^b-1)*2^s) = x%2^s + x/2^(s+b)*2^(s+b) := by
