@@ -75,12 +75,26 @@ def limits(spec, gone):
     return out
 
 
+def unknown(x):
+    """The fields that some method leaves to the invariants, as in `fees = ?`."""
+    if isinstance(x, dict):
+        own = {x["table"]} if x.get("op") == "write" and x["change"][0] == "solve" else set()
+        return own.union(*map(unknown, x.values()))
+    return set().union(*map(unknown, x)) if isinstance(x, list) else set()
+
+
 def candidates(spec, gone):
     """Triples of a field and two lists: it is the sum of the first minus the sum of the second in every valid state.
 
     Neither sum exceeds a word. The fields in `gone` have no slot already. Nothing else may depend on them, and what
-    they depend on keeps its slot.
+    they depend on keeps its slot. Fields that the source itself leaves to the invariants come first, because the
+    first one wins if the estimate finds no difference.
     """
+    open_ = unknown(spec["methods"])
+    return sorted(offers(spec, gone), key=lambda x: x[0] not in open_)
+
+
+def offers(spec, gone):
     bounds, used = limits(spec, gone), {t for sums in gone.values() for t in tables_of(list(sums))}
     for a, b in equations(spec):
         for one, other in (a, b), (b, a):

@@ -116,6 +116,13 @@ class Computed(unittest.TestCase):
         out = codegen.compile(lowered(SMALL / "Split.hence"), OPTIONS)
         self.assertEqual(len(out.hints["places"]), 3)
         self.assertIn("fee", out.hints["places"])
+        # Without a difference the field goes that the source leaves to the invariant, in whatever order they are declared.
+        text = (ROOT / "examples/auto/Allocation.hence").read_text()
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            source = Path(tmp) / "Allocation.hence"
+            for order in "free, reserved, fees", "fees, reserved, free", "reserved, fees, free":
+                source.write_text(text.replace("free, reserved, fees", order))
+                self.assertEqual(set(codegen.compile(lowered(source), OPTIONS).hints["places"]), {"free", "reserved"}, order)
         # Never more than a cold slot for a method, and less in all.
         for name in "Float", "Raffle", "Split", "Vat":
             old, new = (choose.claims(f(lowered(SMALL / f"{name}.hence"))) for f in (
