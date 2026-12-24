@@ -825,12 +825,12 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
-private partial def search (g : MVarId) : TacticM Unit := do
+private partial def search (g : MVarId) (once := false) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t then
-    for g in ← g.applyConst ``And.intro do search g
+    for g in ← g.applyConst ``And.intro do search g once
     return
   g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
@@ -846,7 +846,8 @@ private partial def search (g : MVarId) : TacticM Unit := do
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
-  let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
+  let rounds := if once then [(4,false,[0])]
+    else if optimum then [(4,false,[0]),(4,true,[0,1,200])]
     -- A round needs almost everything that is known, so all facts come early and with a large part. A start
     -- often needs only the light ones. A round has its law and its rank in one goal and more effort (`owing`).
     else if Core.Tactic.aboutLoop t then
@@ -898,6 +899,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
       if let some r := ← wrong.get then throwError r
       -- a complete search finds nothing new the second time
       unless ← out.get do if again || complete then ended := ended.push selection
+  if once then throwError "the facts around the goal do not decide it at once"
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
@@ -973,10 +975,11 @@ private def pieced (g : MVarId) : MetaM MVarId := do
     g := g'
   return g
 
-/-- Closes a goal over numbers with a theorem of its own, or fails with a report. -/
-def arith (goal : MVarId) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
+/-- Closes a goal over numbers with a theorem of its own, or fails with a report. With `once` it makes only one
+attempt, with the facts around the goal. -/
+def arith (goal : MVarId) (once := false) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
   let g ← pieced g
-  unless hence.core.steps.get (← getOptions) do return ← search g
+  unless hence.core.steps.get (← getOptions) do return ← search g once
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
   let shown ← ppGoal g
@@ -984,7 +987,7 @@ def arith (goal : MVarId) : TacticM Unit := Core.Tactic.Seal.part goal fun g => 
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
-    search g
+    search g once
     slow "found"
   tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
   g.withContext do
@@ -1575,7 +1578,7 @@ private def computed (P : Expr) (greatest : Bool) : MetaM (Option Expr) := do
 
 /-- Replaces a choice of the specification by the number that the code found. With `plain` it is a number
 that needs no search, such as the root of zero. -/
-private def choose (g : MVarId) (f : Expr) (plain := false) : TacticM MVarId := do
+private def choose (g : MVarId) (f : Expr) (plain := false) (once := false) : TacticM MVarId := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
   let greatest := kind.isConstOf ``Spec.Choice.greatest
   unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
@@ -1587,7 +1590,7 @@ private def choose (g : MVarId) (f : Expr) (plain := false) : TacticM MVarId := 
     try
       let h ← g.withContext <| mkFreshExprSyntheticOpaqueMVar
         (mkApp2 (.const (if greatest then ``Math.IsMax else ``Math.IsMin) []) P x)
-      arith (← near h.mvarId! x)
+      arith (← near h.mvarId! x) once
       return ← g.withContext do
         let goal ← instantiateMVars (← g.getType)
         let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
@@ -1689,7 +1692,10 @@ private def heard (g : MVarId) : MetaM Bool := g.withContext do
 
 /-- The code has reverted at its newest test. Once the specification has passed what
 this test is about, the path contradicts itself. `seen` counts the facts that were
-there at the last attempt. -/
+there at the last attempt.
+
+This is asked after every test, so it may only cost little. A contradiction that needs more work is found
+at the end of the specification or at a choice without a number. -/
 private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   if (← g.withContext <| whnfR (← instantiateMVars (← g.getType)).appArg!).isAppOf ``Spec.Flow.fail then
     return (false,seen)
@@ -1700,7 +1706,7 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   let count := (← facts near).length
   if count ≤ seen || (← near.getType).isConstOf ``False then
     saved.restore; return (false,seen)
-  if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2 (again := false)) then return (true,count)
+  if let some none ← Core.Tactic.limited 6000 (Core.Tactic.prove near 2 (again := false)) then return (true,count)
   saved.restore; return (false,count)
 
 /-- Two fixed answers that differ. -/
@@ -1965,7 +1971,9 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     for g in gs do same g
   else if f.isAppOfArity ``Spec.choice 3 then
     let saved ← saveState
-    let found ← try pure (Except.ok (← stage "choose" <| choose g f)) catch e => pure (Except.error e)
+    -- Where the code has failed, it may not have come to this number at all. So one attempt has to do before the
+    -- question whether the path contradicts itself.
+    let found ← try pure (Except.ok (← stage "choose" <| choose g f (once := !ended))) catch e => pure (Except.error e)
     match found with
     | .ok next => follow k next valid s seen
     | .error e =>
@@ -1978,6 +1986,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
       -- the code reverts first: either no call comes here, or every number leads to this failure
       let some_ ← g.withContext <| observing? do arith (← lastly (← g.exfalso) true)
       if some_.isSome then return
+      if let some next ← observing? (stage "choose" <| choose g f) then return ← follow k next valid s seen
       let [no,all] ← g.applyConst (if greatest then ``Exec.Failed.greatest else ``Exec.Failed.least)
         | throwError "choice"
       let (none_,no) ← no.intro `none_
