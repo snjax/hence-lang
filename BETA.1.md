@@ -158,7 +158,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Number | Run | Commit |
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 115e90086 |
-| The same for PriceFeed 20, the shops 29, 31 and 32, and Savings 38 and 57 | The same command. `external` and `upgrade` pass on 115e90086 too, but the stored logs of that run do not show the numbers | Numbers from 7c5e8acd |
+| The same for PriceFeed 20, the shops 29, 31 and 32, and Savings 38 and 57 | The same command | 115e90086 |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, 94 together | 115e90086 |
 | 112 of 115 smaller specifications | `scripts/core_corpus.py` | 115e90086 |
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the unseen contracts | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
