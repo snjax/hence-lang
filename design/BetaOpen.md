@@ -16,7 +16,7 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | --- | --- | --- |
 | Decision to freeze the compiler and the verifier | After the last milestone. Any later fix starts a new candidate | Lead |
 | All suites of `beta_ci.py jobs --candidate` pass on one clean commit | Never done. See the table below | core-release |
-| `reentrancy` passes every time | Lender was rejected at 7c5e8acd and 81f0fd01 and verified at 9c3d93c8: the search depended on the numbering of names. The repair is in f264628b. Several complete runs on it are missing | core-order, core-release |
+| `reentrancy` passes every time | Lender was rejected at 7c5e8acd and 81f0fd01 and verified at 9c3d93c8: the search depended on the numbering of names. The repair is in f264628b. Since then three complete runs passed all 96 checks, at 05b4e01f, 58fd1ca17 and db163ef9. The lead decides whether that is enough | core-order, core-release |
 | No ready milestone falls back | Nobody noticed when `reentrancy` failed at 7c5e8acd. Every merge that changes the engine needs at least the first check of every ready milestone | Lead decides, core-release can run it |
 | No job takes more than six hours | The long milestones are divided into jobs. How many they need is a guess until their time on four processors is known | core-create measures, core-release |
 | The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in two suites of the old profiles, which are no longer part of the beta | Owner allows the push, core-release |
@@ -55,6 +55,8 @@ A container with Ubuntu 24.04 and four processors runs the steps of the [workflo
 | `core-backend` | 2015fbbf | Passes |
 | `spec-properties` | 7c5e8acd | Passes |
 | `spec-upgrades` | 46049430 | Passes |
-| `core-library` | 0a67db2c | 27 of 38 steps pass. Then the comparison of the EVM model with Anvil failed. The fault was in the test and is repaired in cd030937. The suite is now three: `core-library`, `core-small` and `core-faults` |
+| `core-small` | 5c0a7254 | Passes in 25 min |
+| `core-library` | 5c0a7254 | Fails at the 13th step. The fault was in the test and is repaired in 1f0710f9. The steps after it are being repeated |
+| `core-faults` | 5c0a7254 | Fails at `test_core_hints.py`: the factory of Uniswap V1 was rejected for a loop that it does not have. Repaired in 017586d5. To be repeated |
 | `spec-claims`, `core-corpus` | | Pass on the development machines, not run in a container |
 | `round`, the other milestones | | Not run on a clean machine |
