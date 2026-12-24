@@ -779,6 +779,12 @@ example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/mo
 example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
     (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
 
+-- Two searches for the same number: without a fee the second level is the first one.
+example (a b x y fee : Nat) (_ : fee = 0)
+    (_ : Math.Top (⟨[0,27*b,0,0,1],0,a*b⟩ : Math.Convex).Below x) (_ : x*(27*b + x*(x*x)) ≤ a*b)
+    (_ : Math.Top (⟨[0,27*(b-fee),0,0,1],0,a*(b-fee)⟩ : Math.Convex).Below y) (_ : y*(27*b + y*(y*y)) ≤ a*(b-fee))
+    (_ : 0 < x) : 0 < y := by condensed; core_arith
+
 -- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
 example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)

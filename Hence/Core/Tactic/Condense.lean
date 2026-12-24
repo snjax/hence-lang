@@ -1,6 +1,7 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Seal
 import Hence.Core.Tactic.Halves
+import Hence.Core.Tactic.Repeated
 
 /-!
 The facts of a path in normal form, once for all of its goals.
@@ -122,6 +123,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       return none
     let some g' ← Verify.stage "condense: learn" <| learnAll part.mvarId! hyps (tests.map (·.1)) | contradiction
     let some g' ← Verify.stage "condense: settle" <| settle g' | contradiction
+    let some g' ← unify g' | contradiction
     g'.withContext do
     let s ← get
     let outer := (← g.getDecl).lctx
