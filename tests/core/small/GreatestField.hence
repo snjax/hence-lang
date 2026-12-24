@@ -1,0 +1,13 @@
+// VERIFIED
+// The largest of several values that the invariants allow.
+contract GreatestField {
+  state x, y: UInt
+  constructor() { x = 1 y = 1 }
+  invariant x <= 1000
+  invariant y <= 3 * x
+  external put(more: UInt) {
+    require more <= 1000 - x
+    x += more
+    y = max ?
+  }
+}

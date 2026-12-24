@@ -158,6 +158,48 @@ private theorem covered_ {xs : List (String × List Nat)} (cover : ∀ x ∈ tou
     us.all (fun u => funded (deltas us u.table u.keys) (s u.table u.keys)) = true :=
   List.all_eq_true.mpr fun u m => decide_eq_true (each _ (cover _ (List.mem_map.mpr ⟨u,m,rfl⟩))).2
 
+/-- No other solution `t'` has a better value at this place. A place without a choice has the same value in both. -/
+def Settles (us : List Update) (t t' : State) (x : String × List Nat) : Prop :=
+  match deltas us x.1 x.2 with
+  | [.solve .least] => t x.1 x.2 ≤ t' x.1 x.2
+  | [.solve .greatest] => t' x.1 x.2 ≤ t x.1 x.2
+  | _ => t' x.1 x.2 = t x.1 x.2
+
+theorem Settles.prefers {t t' : State} {u : Update} (mem : u ∈ us) (h : Settles us t t' (u.table,u.keys)) :
+    u.Prefers t t' false := by
+  have own : u.delta ∈ deltas us u.table u.keys :=
+    List.mem_map.mpr ⟨u,List.mem_filter.mpr ⟨mem,by simp⟩,rfl⟩
+  unfold Settles at h
+  unfold Update.Prefers
+  dsimp only at h ⊢
+  split at h
+  · next e => rw [e] at own; rw [List.mem_singleton.mp own]; simpa using h
+  · next e => rw [e] at own; rw [List.mem_singleton.mp own]; simpa using h
+  · split
+    · simp [h]
+    · simp [h]
+    · rfl
+
+theorem Settles.strict {t t' : State} {x : String × List Nat} (h : Settles us t t' x)
+    (ne : t' x.1 x.2 ≠ t x.1 x.2) : ∃ u ∈ us, u.Prefers t t' true := by
+  have find {d : Delta} (e : deltas us x.1 x.2 = [d]) : ∃ u ∈ us, u.delta = d ∧ u.table = x.1 ∧ u.keys = x.2 := by
+    have m : d ∈ deltas us x.1 x.2 := by rw [e]; exact List.mem_singleton.mpr rfl
+    obtain ⟨u,m,e⟩ := List.mem_map.mp m
+    have := List.mem_filter.mp m
+    simp only [Bool.and_eq_true,beq_iff_eq] at this
+    exact ⟨u,this.1,e,this.2⟩
+  unfold Settles at h
+  split at h
+  · next e =>
+    obtain ⟨u,m,d,a,b⟩ := find e
+    refine ⟨u,m,?_⟩
+    unfold Update.Prefers; rw [d,a,b]; simp only [ite_true]; omega
+  · next e =>
+    obtain ⟨u,m,d,a,b⟩ := find e
+    refine ⟨u,m,?_⟩
+    unfold Update.Prefers; rw [d,a,b]; simp only [ite_true]; omega
+  · exact absurd h ne
+
 /-- The commit reaches `t`. `alone` is only needed where the specification
     leaves a value open. -/
 theorem commit_reaches {t : State} (xs : List (String × List Nat))
@@ -167,7 +209,7 @@ theorem commit_reaches {t : State} (xs : List (String × List Nat))
     (valid : Valid p t) (keeps : first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t)
     (alone : us.any (fun u => solved (deltas us u.table u.keys)) = true →
       ∀ t', Solution p first us s t' → (∀ T k, (T,k) ∉ xs → t' T k = s T k) →
-        ∀ x ∈ xs, t' x.1 x.2 = t x.1 x.2) :
+        ∀ x ∈ xs, Settles us t t' x) :
     commit p first s us = .ok t := by
   have changes := (changes_iff xs cover same).mpr reach
   have sol : Solution p first us s t := ⟨changes,valid,keeps⟩
@@ -176,24 +218,21 @@ theorem commit_reaches {t : State} (xs : List (String × List Nat))
     ite_eq_right (calm_ cover each),ite_eq_right (not_not_intro (covered_ cover each))]
   split
   · next open_ =>
-    have only : ∀ t', Solution p first us s t' → t' = t := by
-      intro t' h
-      have out := h.1.outside xs cover
-      funext T k
-      by_cases mem : (T,k) ∈ xs
-      · exact alone open_ t' h out _ mem
-      · rw [out T k mem,same T k mem]
     have best : Best p first us s t := by
       refine ⟨sol,fun t' h => ?_⟩
-      cases only t' h
-      refine ⟨fun u _ => ?_,.inl rfl⟩
-      unfold Update.Prefers
-      split
-      · exact Nat.le_refl _
-      · exact Nat.le_refl _
-      · rfl
+      have out := h.1.outside xs cover
+      have all := alone open_ t' h out
+      refine ⟨fun u m => (all _ (cover _ (List.mem_map.mpr ⟨u,m,rfl⟩))).prefers m,?_⟩
+      by_cases same_ : ∀ x ∈ xs, t' x.1 x.2 = t x.1 x.2
+      · refine .inl (funext fun T => funext fun k => ?_)
+        by_cases mem : (T,k) ∈ xs
+        · exact same_ _ mem
+        · rw [out T k mem,same T k mem]
+      · obtain ⟨x,no⟩ := Classical.not_forall.mp same_
+        obtain ⟨mem,ne⟩ := Classical.not_imp.mp no
+        exact .inr ((all x mem).strict ne)
     have ex : ∃ t, Best p first us s t := ⟨t,best⟩
-    rw [dite_eq_left ex,only _ ex.choose_spec.1]
+    rw [dite_eq_left ex,ex.choose_spec.unique best]
   · next closed =>
     have state : s.update us = t := by
       funext T k

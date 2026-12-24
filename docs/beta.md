@@ -25,9 +25,21 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 
 The time limit was 150 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
-Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify, four of them after a few lines were changed that the language refused.
+How far this carries to a contract that nobody tried before:
 
-Then eight more kinds of contracts were written from the guide alone. On the first run four of them verified. The reader refused the other four, each with the line and the reason. After two repairs of the reader all eight verify, and their sources did not change. Four more were written for shares, rewards and fees, where the engine had needed most repairs. Two of them verified on the first run, and after repairs all four do. Eight [harder kinds](../tests/core/unseen/README.md#third-set) followed, among them a council with a treasury, hidden bids, votes with delegates and payments to eight people at once. On the first run two of them verified. After repairs five do, with unchanged sources. Two of the others meet a limit of the beta, and one is still open. For your own contract the first runs are the better guide: 3 of 12, 4 of 8, 2 of 4 and 2 of 8. Their author also works on the engine, so you may meet more gaps than these runs did.
+| Contracts written from the guide alone | Verified on the first run | Verified now |
+| --- | ---: | ---: |
+| Twelve common kinds, such as a vault, a loan, an auction and a multi-signature wallet | 3 | 12 |
+| Eight more common kinds, such as a lottery, a timelock and a bonding curve | 4 | 8 |
+| Four for shares, rewards and fees, where the engine had needed most repairs | 2 | 4 |
+| Eight harder kinds, such as a governor, a council, an order book and payments to many people | 2 | 5 |
+
+All 32 were written [from the guide alone](../tests/core/unseen/README.md), before the engine was run on them. After the first runs the failures were repaired in general, with small examples and not for these contracts. Four contracts of the first set also needed a few other lines, because the language refused the old ones. Three contracts of the last set are left:
+
+* **Two meet a limit of the beta** and are refused at once, with the line and the reason. In one a constructor creates a contract ([example](../tests/core/unseen/causes/CreatedAtOnce.hence)). The other pays up to eight people in one method, which makes more than 1,024 cases ([example](../tests/core/small/TooManyGuests.hence)).
+* **For one a proof is missing.** In the governor three methods stay open, for two reasons ([one](../tests/core/unseen/causes/ChosenEntry.hence), [two](../tests/core/unseen/causes/LaterEnd.hence)).
+
+For your own contract the first runs are the better guide: 11 of 32. Their author also works on the engine, so you may meet more gaps than these runs did.
 
 ## What to expect
 
