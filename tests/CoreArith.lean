@@ -1139,6 +1139,17 @@ example (n d : Nat) (hd : 0 < d) (low : n/d < modulus*modulus*2) : n/(modulus*d)
 example (a b c x y z u w p q : Nat) (_ : p*p = 2*(q*q)+1) (_ : 10^6 < p) (_ : a + c = b + 7)
     (_ : x + z*w % modulus = y + 5) (_ : b * u ≤ 100) (_ : y * u ≤ 200) : b * u + y * u ≤ 300 := by
   condensed; core_arith
+-- The code tests two words for zero and leaves out its first solver. It comes before the second one, like the test
+-- of a guess, but nothing else says that one of the numbers is zero.
+example (x y z A p q s t u v w k c : Nat) (hx : x ≤ 10^30) (hy : y ≤ 10^18) (hz : z ≤ 10^18) (hA : A ≤ 10^6)
+    (h0 : ¬A = 0) (h1 : p < modulus) (h2 : p = x*y%modulus) (h3 : q < modulus) (h4 : q = z*p%modulus)
+    (h5 : s < modulus) (h6 : s = (x+(y+z)%modulus)%modulus) (h7 : t < modulus) (h8 : t = A*s%modulus)
+    (h9 : u < modulus) (h10 : u = t*q%(modulus-1)) (h11 : v < modulus) (h12 : v = q*t%modulus)
+    (h13 : ¬(((u+modulus-v)%modulus+modulus-if u < v then 1 else 0)%modulus = 0 ∧ ¬v = 0))
+    (h14 : ((u+modulus-v)%modulus+modulus-if u < v then 1 else 0)%modulus = 0)
+    (h15 : w < modulus) (h16 : Math.Top (⟨[0,k,0,0,1],0,c⟩ : Math.Convex).Below w) (h17 : ¬x = 0) (h18 : ¬z = 0) :
+    y = 0 := by
+  condensed; core_arith
 
 /-! ### A share that rounds up is no more than the amount either -/
 

@@ -12,10 +12,17 @@ and take the place of the operations in the context.
 namespace Hence.Core.Tactic
 open Lean Meta
 
+/-- A test that asks only whether numbers are zero. -/
+partial def asksForZero (p : Expr) : Bool := match p with
+  | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b => asksForZero a && asksForZero b
+  | .app (.const ``Not _) a => asksForZero a
+  | _ => (eq? p).any fun (a,b) => lit? a == some 0 || lit? b == some 0
+
 /-- Tests of guesses that were not taken, by their places. Before a solver starts, the code may test a
 guess for its result with a long computation. Afterwards that test says nothing new: the result has a
 description of its own, which is the invariant of the loop together with the first test behind it.
 A test without a product, such as the limit of an amount, bounds the inputs and is never one of them.
+Nor is a test for zero: a guess is compared with another number, and with a zero the code leaves a solver out.
 `order` is the order in which the code computes the variables. -/
 def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array Nat := Id.run do
   let variables (e : Expr) := (collectFVars {} e).fvarIds
@@ -43,7 +50,7 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
   -- long conditions with what only they use, in the order of the code
   let mut long : Array (Nat × Nat × Array FVarId) := #[]
   for h : i in [0:facts.size] do
-    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] then continue
+    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] || asksForZero facts[i] then continue
     let behind := (cone (variables facts[i])).toArray
     let own := behind.filter fun v => defs.contains v && !used.contains v
     let products := product facts[i] || own.any fun v => facts.any fun p =>
