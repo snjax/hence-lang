@@ -326,7 +326,7 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
 private def variables (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
 
 /-- The variables that a loop invariant is about. -/
-private def loopVariables (p : Expr) : Array FVarId := Id.run do
+def loopVariables (p : Expr) : Array FVarId := Id.run do
   let mut out := #[]
   let mut todo := [p]
   while !todo.isEmpty do
@@ -345,12 +345,10 @@ depend on any of them: it speaks about values from before the loop. -/
 def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × Expr)) := Id.run do
   let mut defs : Std.HashMap FVarId (Array FVarId) := {}
   let mut defines : Std.HashSet Nat := {}
-  for ((p,_),i) in hyps.zipIdx do
-    if let some (.fvar v,t) := eq? p then
-      let vs := variables t
-      unless defs.contains v || vs.contains v do
-        defs := defs.insert v vs
-        defines := defines.insert i
+  for (v,i) in definitions (hyps.map (·.1)) do
+    if let some (_,t) := eq? hyps[i]!.1 then
+      defs := defs.insert v (variables t)
+      defines := defines.insert i
   -- All variables behind some variables, and those without a definition among them.
   let cone (from_ : Array FVarId) (known : Std.HashSet FVarId := {}) : Std.HashSet FVarId := Id.run do
     let mut seen := known

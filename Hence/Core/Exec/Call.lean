@@ -150,6 +150,10 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     split at h
     · contradiction
     next whole =>
+    split at h
+    · contradiction
+    split at h
+    · contradiction
     obtain ⟨k,rfl⟩ : ∃ k, m = 32*k := ⟨m/32,by omega⟩
     rw [Nat.mul_div_cancel_left k (by decide)] at h
     simp only [Move.call.injEq] at h

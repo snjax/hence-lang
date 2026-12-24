@@ -395,6 +395,14 @@ private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) �
   for (line,d) in rows do b ← locate line (declare b d)
   return (rows,{b with g := ← assume rows b.g})
 
+/-- The methods that calls leave open, with the lines of the calls. -/
+def _root_.Hence.Core.Spec.Body.opened : Body → List (Nat × String)
+  | .stop | .ret _ => []
+  | .step n _ (.call _ _ _ _ _ during) rest => during.map ((n,·)) ++ rest.opened
+  | .step _ _ _ rest => rest.opened
+  | .branch _ _ yes no rest => yes.opened ++ no.opened ++ rest.opened
+  | .inline _ _ _ _ body rest => body.opened ++ rest.opened
+
 def contract (all : List Contract) (c : Contract) : M Spec := do
   let (rows,b) ← built all c
   let invariants ← rows.flatMapM fun
@@ -422,6 +430,8 @@ def contract (all : List Contract) (c : Contract) : M Spec := do
       receive := some {← method b.g defs .external line {name := "receive", payable := true} none body with outputs := []}
     | _ => pure ()
   unique "method" (methods.map fun m => (m.line,m.canonical))
+  for m in creation :: methods ++ receive.toList do for (line,x) in m.body.opened do
+    unless methods.any (·.name == x) do throw s!"line {line}: there is no external method {x} that could stay open during the call"
   -- Every line of the `abi` section belongs to a declaration.
   let key (event : Bool) (name : String) (count : Nat) := (if event then "event " else "") ++ s!"{name} with {count} values"
   let known := (creation :: methods).map (fun m => key false m.name m.inputs.length) ++

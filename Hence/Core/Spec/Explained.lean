@@ -661,7 +661,7 @@ theorem method_flow {first : Bool} (m : Method) (s : State) (args : List Nat) :
 /-- The condition of a row is true at this statement. A choice is judged where it is made and not
 where its value is written, and an unknown is blamed only if all debits are covered. -/
 def Cause.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List Nat) (pt : Point) : Cause → Prop
-  | .arguments => accepts m.inputs input = false
+  | .arguments _ => accepts m.inputs input = false
   | .ether => c.value ≠ 0 ∧ m.payable = false
   | .require test => Truth pt.frame c test false
   | .undefined o x y => Lacks pt.frame c o x y
@@ -1652,7 +1652,7 @@ theorem method_explained (fine : Fine p first l G K) (real : c.Real) (m : Method
   unfold Method.trace
   dsimp only
   split
-  · next bad => exact head .arguments (by simp [Method.rows]) (Bool.eq_false_iff.mpr bad)
+  · next bad => exact head (.arguments m.strings) (by simp [Method.rows]) (Bool.eq_false_iff.mpr bad)
   · next ok =>
     have bounds := accepts_bounded (by simpa using ok)
     split
@@ -1798,17 +1798,19 @@ theorem Spec.enter_table (formed : p.formed = true) (fine : ∀ m, p.Knows false
       have ⟨f,empty⟩ := receive m (by simp [e])
       obtain ⟨_,fine,mild⟩ := fine m
       obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_known fine real mild good f h
-      refine .inr ⟨"receive()",m,[],(m.rows p (later m)).filter (·.cause != .arguments),?_,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
+      refine .inr ⟨"receive()",m,[],(m.rows p (later m)).filter (!·.cause.isArguments),?_,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
       · simp only [Spec.table,List.mem_append]
         exact .inr (by simp [e])
       · -- Empty calldata cannot be the reason.
         have := holds.cause
         have none_ : m.inputs = [] := by simpa using empty
-        simp only [bne_iff_ne,ne_eq]
-        intro e
-        have : accepts m.inputs [] = false := by rw [e] at this; exact this
-        rw [none_] at this
-        cases this
+        rw [Bool.not_eq_true']
+        cases e : r.cause with
+        | arguments strings =>
+          have : accepts m.inputs [] = false := by rw [e] at this; exact this
+          rw [none_] at this
+          cases this
+        | _ => rfl
   | method sig args =>
     simp only [Spec.enter] at h
     cases e : p.methods.find? (·.canonical == sig) with

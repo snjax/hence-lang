@@ -1,0 +1,19 @@
+// VERIFIED
+// It has no receive(), takes no ether for give(), and its half() is not a view.
+import "Purse.hence"
+
+contract PurseV2 {
+  upgrade from Purse { total = old.total }
+
+  state total: UInt
+  invariant total <= 10^30
+
+  external give(n: UInt) {
+    require total + n <= 10^30
+    total += n
+  }
+
+  external half() {
+    total = 0
+  }
+}

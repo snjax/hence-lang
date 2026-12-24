@@ -1,0 +1,14 @@
+// VERIFIED
+// A contract with a loop, for one that creates it (MakerOfRoot).
+contract RootOf {
+  state area: UInt
+  constructor(n: UInt) {
+    require n <= 2^100
+    area = n
+  }
+  invariant area <= 2^100
+  external view side(): UInt {
+    let s = max ? { s^2 <= area }
+    return s
+  }
+}

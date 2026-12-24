@@ -14,7 +14,7 @@ attribute [word_simp] EVM.modulus Nat.shiftLeft_eq Nat.lt_add_one_iff Nat.add_on
   and_true true_and and_false false_and or_true true_or or_false false_or not_true_eq_false
   not_false_eq_true ite_true ite_false iff_true true_iff iff_false false_iff eq_self
   and_self or_self iff_self ite_self forall_const true_implies implies_true false_implies
-  Nat.zero_or Nat.or_zero Nat.zero_and Nat.and_zero
+  Nat.zero_or Nat.or_zero Nat.or_eq_zero_iff Nat.zero_and Nat.and_zero
   Nat.min_self Nat.max_self dite_true dite_false dite_eq_ite
 
 @[word_simp] theorem flag_ne (p : Prop) [Decidable p] : (1 = flag p) = p := by
@@ -618,6 +618,23 @@ theorem sub_part_small_top {m k a b : Nat} (word : 0 < m) (hb : b < k) (le : b �
     (a/k + m - flag (a%k < b))%m = (a-b)/k%m := by
   have := sub_part_small word hb le
   rwa [Nat.mod_eq_of_lt h] at this
+/-- The borrow of a number less one. -/
+private theorem borrow_one (u : Nat) : flag (u = 0) = flag (u < 1) := by unfold flag; simp only [Nat.lt_one_iff]
+theorem sub_part_one {m k a : Nat} (word : 0 < m) (hb : 1 < k) (le : 1 ≤ a) :
+    (a/k%m + m - flag (a%k = 0))%m = (a-1)/k%m := by rw [borrow_one]; exact sub_part_small word hb le
+theorem sub_part_one_top {m k a : Nat} (word : 0 < m) (hb : 1 < k) (le : 1 ≤ a) (h : a/k < m) :
+    (a/k + m - flag (a%k = 0))%m = (a-1)/k%m := by rw [borrow_one]; exact sub_part_small_top word hb le h
+
+/-! A test of two words for zero. The high word of a product is positive only if both factors are, so its
+half of the test says nothing new. As a choice it would hide that the product is positive. -/
+@[word_simp] theorem positive_or {k a : Nat} : (k < a ∨ ¬a = 0) = ¬a = 0 := by apply propext; omega
+@[word_simp] theorem or_positive {k a : Nat} : (¬a = 0 ∨ k < a) = ¬a = 0 := by apply propext; omega
+@[word_simp] theorem product_positive_or {k a b : Nat} : (k < a*b ∨ ¬a = 0 ∧ ¬b = 0) = (¬a = 0 ∧ ¬b = 0) := by
+  refine propext ⟨fun h => h.elim (fun h => ⟨?_,?_⟩) id,.inr⟩
+  · rintro rfl; rw [Nat.zero_mul] at h; exact Nat.not_lt_zero _ h
+  · rintro rfl; rw [Nat.mul_zero] at h; exact Nat.not_lt_zero _ h
+@[word_simp] theorem or_product_positive {k a b : Nat} : (¬a = 0 ∧ ¬b = 0 ∨ k < a*b) = (¬a = 0 ∧ ¬b = 0) := by
+  rw [or_comm]; exact product_positive_or
 
 /-! Long division of a double word: the high word is reduced first. -/
 @[word_simp] theorem rest (x d : Nat) : x - x/d*d = x%d := by rw [Nat.mod_def,Nat.mul_comm]

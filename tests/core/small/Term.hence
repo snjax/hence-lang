@@ -1,0 +1,21 @@
+// VERIFIED with --clock 64
+// The keeper can replace this version. Its times fit a word only because block times are small.
+contract Term {
+  upgradeable by keeper
+
+  const day = 86400
+  state keeper: address
+  state end: UInt
+
+  constructor() {
+    keeper = caller
+    end = now + 60 * day
+  }
+
+  external extend() {
+    require caller == keeper && end < now
+    end = now + 60 * day
+  }
+
+  abi { setCode(address) = upgrade  view until = end }
+}

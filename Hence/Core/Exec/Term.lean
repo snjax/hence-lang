@@ -34,6 +34,8 @@ inductive W where
   | bal (epoch : Nat)
   | size (b : Buf)
   | word (b : Buf) (off : Nat)
+  /-- 32 bytes at a place that the input itself names. -/
+  | fetch (b : Buf) (at_ : W)
   | un (op : Un) (a : W)
   | bin (op : Bin) (a b : W)
   | mulmod (a b m : W)
@@ -110,6 +112,7 @@ def W.den (ρ : Val) : W → Nat
   | .bal e => ρ.balance e
   | .size b => (ρ.buf b).length
   | .word b off => read 32 ((ρ.buf b).drop off)
+  | .fetch b k => read 32 ((ρ.buf b).drop (k.den ρ))
   | .un op a => op.eval (a.den ρ)
   | .bin op a b => op.eval (a.den ρ) (b.den ρ)
   | .mulmod a b m => if m.den ρ = 0 then 0 else (a.den ρ * b.den ρ) % m.den ρ
@@ -188,7 +191,7 @@ theorem W.den_lt {ρ : Val} (h : ρ.WF) (t : W) : t.den ρ < modulus := by
   | time => rw [den]; exact ρ.base.ledger.state.timestamp.isLt
   | bal => rw [den]; exact h.rich _
   | size => rw [den]; exact h.size _
-  | word => rw [den]; exact read_lt 32 _
+  | word | fetch => rw [den]; exact read_lt 32 _
   | un => rw [den]; exact Un.eval_lt _ _
   | bin _ _ _ ha hb => rw [den]; exact Bin.eval_lt _ ha hb
   | mulmod a b m _ _ hm =>
@@ -210,9 +213,12 @@ def W.mkUn (op : Un) : W → W
   | .lit n => .lit (op.eval (n % modulus))
   | a => .un op a
 
-def W.mkBin (op : Bin) : W → W → W
-  | .lit x, .lit y => .lit (op.eval (x % modulus) (y % modulus))
-  | a, b => .bin op a b
+/-- A counter that goes down by constants stays one difference, however often the loop ran. -/
+def W.mkBin (op : Bin) (a b : W) : W :=
+  match op, a, b with
+  | op, .lit x, .lit y => .lit (op.eval (x % modulus) (y % modulus))
+  | .sub, .bin .sub a (.lit x), .lit y => .bin .sub a (.lit ((x+y) % modulus))
+  | op, a, b => .bin op a b
 
 def W.mkIte (c a b : W) : W :=
   if a = b then a else .ite c a b
@@ -229,6 +235,11 @@ theorem W.mkBin_den (ρ : Val) (op : Bin) (a b : W) :
   unfold mkBin
   split
   · rw [den,den,den,Nat.mod_eq_of_lt (Bin.eval_lt _ (Nat.mod_lt _ (by decide)) (Nat.mod_lt _ (by decide)))]
+  · next a x y =>
+    simp only [den,Bin.eval]
+    generalize a.den ρ = n
+    unfold modulus
+    omega
   · rw [den]
 
 theorem W.mkIte_den (ρ : Val) (c a b : W) :
@@ -250,6 +261,7 @@ def Buf.within (n : Nat) : Buf → Bool
 def W.within (n : Nat) : W → Bool
   | .var i | .bal i => i < n
   | .size b | .word b _ => b.within n
+  | .fetch b a => b.within n && a.within n
   | .un _ a => a.within n
   | .bin _ a b => a.within n && b.within n
   | .mulmod a b m => a.within n && b.within n && m.within n
@@ -264,7 +276,7 @@ theorem Buf.within_more {b : Buf} {m n : Nat} (h : b.within m = true) (le : m �
 
 theorem W.within_more {w : W} {m n : Nat} (h : w.within m = true) (le : m ≤ n) : w.within n = true := by
   induction w <;> simp_all only [within,Bool.and_eq_true,decide_eq_true_eq,and_self,and_true] <;>
-    first | omega | exact Buf.within_more h le
+    first | omega | exact Buf.within_more h le | exact Buf.within_more h.1 le
 
 structure Agree (n : Nat) (ρ σ : Val) : Prop where
   pos : 0 < n
@@ -308,6 +320,9 @@ theorem Agree.both {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) (t : W) (ok : t.w
   | time => simp only [W.den,W.bytes,h.base,and_self]
   | bal e => simp only [W.den,W.bytes,Val.balance,h.world e (of_decide_eq_true ok),h.frame,and_self]
   | size | word => simp only [W.den,W.bytes,h.buf ok,and_self]
+  | fetch _ _ ih =>
+    simp only [W.within,Bool.and_eq_true] at ok
+    simp only [W.den,W.bytes,h.buf ok.1,(ih ok.2).1,and_self]
   | un _ _ ih => simp only [W.den,W.bytes,(ih ok).1,and_self]
   | bin _ _ _ ha hb =>
     simp only [W.within,Bool.and_eq_true] at ok

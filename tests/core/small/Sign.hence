@@ -1,0 +1,13 @@
+// VERIFIED
+// Its keeper can replace this version, which has a string in its storage.
+contract Sign {
+  upgradeable by keeper
+  state keeper: address
+  state title: String[40]
+  state seen: UInt
+  invariant seen <= 10^9
+  constructor(first: String[40]) { keeper = caller
+    title = first }
+  external put(text: String[40]) { title = text }
+  external view shown() = title
+}

@@ -18,6 +18,6 @@ def constants (source : String) : IO (List String × List String) := do
 #guard_msgs (info, whitespace := lax) in
 #eval constants "examples/core/CurveLP.hence"
 
-/-- info: (["cash"], []) -/
+/-- info: (["stock", "cash"], []) -/
 #guard_msgs (info, whitespace := lax) in
-#eval constants "tests/core/small/Payout.hence"
+#eval constants "tests/core/small/PaidShares.hence"
