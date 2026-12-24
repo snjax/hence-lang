@@ -20,6 +20,7 @@ import core_solvers
 WORKERS, LIMIT = 4, 600
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 LEDGER, CELLAR = "examples/auto/ShareLedger.hence", "tests/core/round/Cellar/Cellar.hence"
+FIELDS = "tests/core/spec/TwoFields.hence"
 LENDER, POT = "examples/core/Lender.hence", "examples/core/Pot.hence"
 FILES = ["examples/core/properties/ShareLedger.hence", "examples/core/properties/Allocation.hence"]
 
@@ -117,6 +118,8 @@ CLAIMS = [
     (LEDGER, "ShareLedger", "sum(Member.units) = issued + 1", {"constructor"}),
     (LEDGER, "ShareLedger", "each m: Member, m.units <= issued issued <= 10^18", set()),
     (LEDGER, "ShareLedger", "each m: Member, m.units <= 5", {"mint(uint256,uint256)"}),
+    (FIELDS, "TwoFields", "each p: Partner, p.due <= dues", set()),
+    (FIELDS, "TwoFields", "each p: Partner, p.due <= 5", {"credit(uint256,uint256)", "move(uint256)"}),
     (CELLAR, "Cellar", "nondecreasing((held + 1) / (issued + 1)) except (spoil)", set()),
     (CELLAR, "Cellar", "nondecreasing((held + 1) / (issued + 1))", {"spoil(uint256)"}),
     (CELLAR, "Cellar", "keeper != zero", set()),
