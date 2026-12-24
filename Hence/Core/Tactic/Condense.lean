@@ -69,8 +69,8 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
   let mut out := #[]
   let mut exit : Option (Nat × Array FVarId) := none
   for (i,last,own) in inOrder do
-    -- the solvers that had ended by then
-    let ended := (results.filter (· < last)).size
+    -- the solvers that had ended by then, with the one whose result is the last number of the test
+    let ended := (results.filter (· ≤ last)).size
     if ended = results.size then continue
     if ended > 0 then
       if exit.all (·.1 != ended) then exit := some (ended,own); continue
@@ -107,6 +107,8 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     (← instantiateMVars (← g.getType))
   let order := (← getLCtx).foldl (fun (m : VarMap Nat) d => m.insert d.fvarId d.index) {}
   let stale := rejected (facts.map (·.1)) about (order.getD · 0)
+  if Verify.hence.core.steps.get (← getOptions) then
+    for i in stale do Verify.say m!"  left out, the test of a guess that was not taken: {facts[i]!.1}"
   let facts := (facts.zipIdx.filter fun (_,i) => !stale.contains i).map (·.1)
   -- what the facts say together is known only at the end
   let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
