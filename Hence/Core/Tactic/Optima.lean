@@ -57,7 +57,7 @@ def compare (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.
         if max && a == y then if ← use b ``max_past #[lt] then return true
         if !max && b == y then if ← use a ``min_past #[lt] then return true
       -- a least number that the bounds keep above zero
-      if !max then if let some lt ← proveLe (mkNatLit 1) y then if ← use (mkNatLit 0) ``min_past #[lt] then return true
+      if !max then if let some lt ← quickLe (mkNatLit 1) y then if ← use (mkNatLit 0) ``min_past #[lt] then return true
   return false
 
 /-- What the facts say about other numbers with the property of a known optimum: `a ≤ b` with a proof. -/
