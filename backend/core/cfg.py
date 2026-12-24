@@ -251,7 +251,9 @@ class Builder:
         elif op == "revert":
             self.revert(n)
         elif op == "note":
-            if self.block.id.startswith("join") and not self.block.insts:
+            # A definition of a word that does not reach the join says nothing.
+            idle = n.attrs["gives"] and not any(a in self.block.params for a in n.args[:n.attrs["gives"]])
+            if self.block.id.startswith("join") and not self.block.insts and not idle:
                 self.block.notes.append(Inst("note", None, n.args, attrs=n.attrs, line=line))
         elif op == "if":
             self.conditional(n)
@@ -568,10 +570,11 @@ class Graph:
         return total
 
     def told(self):
-        """Joins whose notes say where every word comes from."""
+        """Joins whose notes say what every word is. It is not enough that a note uses the word."""
         out = []
         for b, block in self.blocks.items():
-            if block.loop is None and block.notes and all(any(p in n.args for n in block.notes) for p in block.params):
+            given = {a for n in block.notes for a in n.args[:n.attrs["gives"]]}
+            if block.loop is None and block.notes and given.issuperset(block.params):
                 out.append(b)
         return out
 
