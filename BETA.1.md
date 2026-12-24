@@ -1,6 +1,6 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 24 December 2026. There is no beta release.** The owner decides whether and when this is published. The results and numbers on this page are from the second candidate, `e6b08aa1d`, unless the [table of the runs](#where-the-numbers-come-from) names an older commit. That is so for the first runs of the unseen contracts, for the [trial pair](#trial-pair) and for Exchange without `certified`. For the last two the compiler of `e6b08aa1d` makes the same bytes.
+**Draft of 24 December 2026. There is no beta release.** The owner decides whether and when this is published. The results and numbers on this page are from the second candidate, `e6b08aa1d`, or from an older commit where the [table of the runs](#where-the-numbers-come-from) names one. The third one repairs the engine. **They are not repeated on it yet.**
 
 You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
 
@@ -175,7 +175,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 ## Where the numbers come from
 
-**For the draft only, to be removed before publication.** The commits below are those of the runs.
+**For the draft only, to be removed before publication.** The commits below are those of the runs. No run is repeated on the third candidate yet.
 
 | Number | Run | Commit |
 | --- | --- | --- |
