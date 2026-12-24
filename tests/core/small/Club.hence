@@ -1,0 +1,53 @@
+// VERIFIED
+contract Club {
+  const NOTICE = 10 * 86400
+
+  entity Member(owner: address) {
+    units: uint256
+    asked: uint256
+  }
+  state issued, pool: uint256
+  invariant sum(Member.units) = issued
+
+  event Left(address, UInt)
+  error NoNotice()
+  error TooEarly(UInt)
+
+  function end(m: Member) = m.asked + NOTICE
+  function waiting(m: Member) = now < end(m)
+
+  // What these units are worth, rounded down.
+  transition worth(units: UInt) {
+    let amount = max ? { amount * issued <= units * pool }
+    return amount
+  }
+
+  transition burn(m: Member, units: UInt) {
+    m.units -= units
+    issued -= units
+  }
+
+  external payable join() {
+    Member(caller).units += paid
+    issued += paid
+    pool += paid
+  }
+
+  external ask() { Member(caller).asked = now }
+
+  external quote(units: UInt) = worth(units)
+
+  external leave() {
+    let me = Member(caller)
+    require me.asked > 0 else NoNotice()
+    require !waiting(me) else TooEarly(end(me))
+    let amount = worth(me.units)
+    burn(me, me.units)
+    me.asked = 0
+    pool -= amount
+    send(caller, amount)
+    // Fields still have their values from before the call.
+    emit Left(caller, me.units)
+    return amount
+  }
+}

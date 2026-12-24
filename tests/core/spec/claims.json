@@ -106,9 +106,9 @@
   "5 proved",
   "6 proved",
   "7 proved",
-  "8 refuted",
+  "8 proved",
   "9 refuted",
-  "10 refuted",
+  "10 proved",
   "12 refuted"
  ],
  "examples/auto/curves/ProductBand.hence": [
@@ -173,6 +173,11 @@
   "50 proved",
   "50 proved",
   "50 proved"
+ ],
+ "examples/core/Vault.hence": [
+  "21 proved",
+  "22 proved",
+  "23 proved"
  ],
  "examples/core/external/BoundShop.hence": [
   "12 proved",
@@ -340,6 +345,11 @@
   "22 refuted",
   "23 refuted"
  ],
+ "tests/core/small/AboveTotal.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted"
+ ],
  "tests/core/small/Accrual.hence": [
   "14 proved",
   "15 proved",
@@ -370,6 +380,9 @@
  ],
  "tests/core/small/ClockedShare.hence": [
   "6 proved"
+ ],
+ "tests/core/small/Club.hence": [
+  "10 proved"
  ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
@@ -420,6 +433,11 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/FairLeave.hence": [
+  "6 proved",
+  "7 refuted",
+  "8 proved"
+ ],
  "tests/core/small/FiveGuests.hence": [
   "6 proved",
   "7 proved"
@@ -430,6 +448,10 @@
  ],
  "tests/core/small/Fund.hence": [
   "16 proved"
+ ],
+ "tests/core/small/GreatestField.hence": [
+  "6 proved",
+  "7 proved"
  ],
  "tests/core/small/GuestList.hence": [
   "10 proved"
@@ -448,8 +470,24 @@
  "tests/core/small/JarV2.hence": [
   "0 proved"
  ],
+ "tests/core/small/Join.hence": [
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 refuted",
+  "13 proved",
+  "15 refuted"
+ ],
+ "tests/core/small/LeastField.hence": [
+  "7 proved",
+  "8 refuted"
+ ],
  "tests/core/small/LevelOfThree.hence": [
   "5 proved"
+ ],
+ "tests/core/small/LimitOfPart.hence": [
+  "5 refuted"
  ],
  "tests/core/small/LowerTotal.hence": [
   "6 proved",
@@ -618,6 +656,11 @@
  "tests/core/small/Trio.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/core/small/Uneven.hence": [
+  "10 proved",
+  "11 proved",
+  "11 proved"
  ],
  "tests/core/small/Vat.hence": [
   "6 proved",

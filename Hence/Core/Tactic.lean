@@ -4,6 +4,7 @@ import Hence.Core.Tactic.Seal
 import Hence.Core.Tactic.Outside
 import Hence.Core.Tactic.Plain
 import Hence.Core.Tactic.Size
+import Hence.Core.Tactic.Twins
 
 /-!
 `core_arith` closes conditions over words from the local context. An open condition is reported
