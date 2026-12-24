@@ -128,6 +128,11 @@ def record (p pf : Expr) : M Unit := do
     if let some (a,b) := eq? q then
       if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
+      -- Two different numbers, one of them at most the other. The code can test this in either order.
+      if (lit? a).isNone && (lit? b).isNone then
+        for (x,y,rule) in [(a,b,``strictly_below),(b,a,``strictly_above)] do
+          if let some (_,le) := ((← get).above.getD x #[]).find? (·.1 == y) then
+            order (mkNatAdd x (L 1)) y (C rule #[a,b,le,pf])
   -- a bound or an excluded value can leave an unknown with one value
   let sides := (rel? p ``LE.le) <|> (rel? p ``LT.lt) <|> (p.not?.bind eq?)
   if let some (a,b) := sides then
@@ -811,6 +816,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some r ← byFactor t then g.assign r; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
+    if let some p ← sumsLe? a b then g.assign p; return none
     if let some (k,x,y) ← commonFactor? a b then
       if let some h ← proveLe x y then
         if let (some ea,some eb) := (← Mono.equal? a (mkNatMul k x),← Mono.equal? b (mkNatMul k y)) then

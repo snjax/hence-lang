@@ -1375,4 +1375,46 @@ example (d k : Nat) : (modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modu
 example (a b x y k : Nat) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
     k*(modulus + x - y - flag (a%modulus < b%modulus))%modulus = k*((a-b)/modulus)%modulus := by core_arith
 
+/-! Sums inside a product. A deposit `a` and the balance `r` stay below a cap together with the fees `c`. Read one
+by one each sum would count twice, and three of them eight times. -/
+section
+variable (a b c r s t f g h : Nat) (_ : a+f+r ≤ 10^30) (_ : (b+g+s)*10^12 ≤ 10^30) (_ : (c+h+t)*10^12 ≤ 10^30)
+include a b c r s t f g h
+example : (c+t)*((a+r)*(b+s)) ≤ 10^66 := by core_arith
+example : 27*((c+t)*((a+r)*(b+s))) + 5*(a+r) < 28*10^66 := by core_arith
+example : (c+t)%modulus*((a+r)%modulus*((b+s)%modulus)%modulus)%modulus*10^24%modulus = 10^24*((c+t)*(a+r)*(b+s))%modulus := by core_arith
+-- The same after fees `u`, `v` and `w` are taken from the sums.
+example (u v w : Nat) (_ : u < a+r) (_ : v < b+s) (_ : w < c+t) :
+    ((c+t+modulus-w)%modulus*((a+r+modulus-u)%modulus*((b+s+modulus-v)%modulus)%modulus)%modulus*7) ≤ 7*10^66 := by core_arith
+-- The bound is reached, so one less is false.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example : (c+t)*((a+r)*(b+s)) ≤ 10^66-1 := by core_arith
+end
+
+/-! A share that is rounded up is at most the amount. The table can know something worse about it before, as here
+from a comparison with its dividend, and must still learn that. -/
+section
+variable (w a b y : Nat) (_ : w ≤ 2^112) (_ : b < a) (_ : a < modulus) (_ : (w*(a-b)+(a-b)-1)/a ≤ w*(a-b)+(a-b)-1)
+include w a b y
+example : (1+(w*(a-b)+(a-b)-1)/a)*(1+(w*(a-b)+(a-b)-1)/a) ≤ (1+2^112)*(1+2^112) := by core_arith
+example (_ : y = 1+(w*(a-b)+(a-b)-1)/a) : 0 < y*(y*(y*y)) % modulus + y*(y*(y*y))/modulus % modulus * modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : y = 1+(w*(a-b)+(a-b)-1)/a) : y ≤ w := by core_arith
+end
+
+/-! Two numbers that differ, one of them at most the other: the greater one is not zero. The code tests in either order
+whether something remains after a payment. -/
+section
+variable (a b r s : Nat) (_ : a < modulus) (_ : b < modulus) (_ : r ≤ 10^30) (_ : s ≤ 10^18)
+include a b r s
+example (_ : ¬(r+modulus-a) % modulus = 0) (_ : a ≤ r) (_ : ¬(s+modulus-b) % modulus = 0) (_ : b ≤ s) : 2^80 ≤ 27*10^24*(r*s) := by core_arith
+example (_ : a ≤ r) (_ : ¬(r+modulus-a) % modulus = 0) (_ : b ≤ s) (_ : ¬(s+modulus-b) % modulus = 0) : 2^80 ≤ 27*10^24*(r*s) := by core_arith
+example (_ : ¬r = a) (_ : a ≤ r) (_ : ¬b = s) (_ : b ≤ s) : 2 ≤ 3*(r*s) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : ¬r = a) (_ : a ≤ r) (_ : b ≤ s) : 2 ≤ 3*(r*s) := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
