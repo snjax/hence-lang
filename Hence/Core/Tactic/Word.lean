@@ -275,6 +275,31 @@ theorem rest_of_way {a c v w : Nat} (le : c ≤ a) (part : v ≤ w) : c ≤ a-(a
   omega
 theorem rest_of_way' {a c v w : Nat} (le : c ≤ a) (part : v ≤ w) : c ≤ a-v*(a-c)/w := by
   rw [Nat.mul_comm v]; exact rest_of_way le part
+/-! A dividend of several terms, each at most some times the divisor: a share that rounds up is
+`(x*y+(z-1))/z` or `(x*y-1)/z+1`, and with `y ≤ z` it is no more than `x`. -/
+
+theorem multiple_one {a z : Nat} (h : a ≤ z) : a ≤ 1*z := by rwa [Nat.one_mul]
+theorem multiple_lit {n k z C : Nat} (h : k ≤ z) (e : Nat.ble n (C*k) = true) : n ≤ C*z :=
+  Nat.le_trans (Nat.le_of_ble_eq_true e) (Nat.mul_le_mul_left C h)
+theorem multiple_add {a b z A B C : Nat} (h : a ≤ A*z) (g : b ≤ B*z) (e : Nat.ble (A+B) C = true) : a+b ≤ C*z :=
+  Nat.le_trans (Nat.add_le_add h g) (Nat.add_mul A B z ▸ Nat.mul_le_mul_right z (Nat.le_of_ble_eq_true e))
+theorem multiple_sub {a b z A : Nat} (h : a ≤ A*z) : a-b ≤ A*z := Nat.le_trans (Nat.sub_le _ _) h
+theorem multiple_right {a b z A B C : Nat} (h : a ≤ A) (g : b ≤ B*z) (e : Nat.ble (A*B) C = true) : a*b ≤ C*z :=
+  Nat.le_trans (Nat.mul_le_mul h g) (Nat.mul_assoc A B z ▸ Nat.mul_le_mul_right z (Nat.le_of_ble_eq_true e))
+theorem multiple_left {a b z A B C : Nat} (h : a ≤ A*z) (g : b ≤ B) (e : Nat.ble (A*B) C = true) : a*b ≤ C*z := by
+  rw [Nat.mul_comm a]; exact multiple_right g h (Nat.mul_comm A B ▸ e)
+theorem share_times {a z A : Nat} (h : a ≤ A*z) : a/z ≤ A := Nat.div_le_of_le_mul (Nat.mul_comm A z ▸ h)
+theorem share_less {a c z A C : Nat} (h : a ≤ A*z) (pos : 1 ≤ c) (e : Nat.beq A (C+1) = true) : (a-c)/z ≤ C := by
+  have e := Nat.eq_of_beq_eq_true e
+  subst e
+  rcases Nat.eq_zero_or_pos z with k | k
+  · subst k; rw [Nat.div_zero]; exact Nat.zero_le _
+  · refine Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul ?_)
+    have : 0 < (C+1)*z := Nat.mul_pos (Nat.succ_pos C) k
+    rw [Nat.mul_comm z]
+    generalize (C+1)*z = m at *
+    omega
+
 /-- Roots compare like the powers. -/
 theorem root_lt {X : Nat} (k : Nat) (h : a^k ≤ X) (g : X < b^k) : a < b :=
   Nat.lt_of_not_le fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le g (Nat.le_trans (Nat.pow_le_pow_left le k) h))

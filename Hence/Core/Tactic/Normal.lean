@@ -840,7 +840,8 @@ def step (e : Expr) : M (Option Simp.Result) := do
       if let some (z,k) := bin? y ``HMul.hMul then
         if let some s := (lit? k).bind two then
           let some (Y,q) ← hi y | continue
-          let t := Y.log2+1
+          -- a field that is known to be zero has no bits, and the other one still ends where it starts
+          let t := max s (Y.log2+1)
           let free := mkNatEq (mkNatMod (mkNatDiv x k) (L (2^(t-s)))) (L 0)
           if let some h ← omega? (← get).facts.toList free then
             let r := mkNatAdd x y

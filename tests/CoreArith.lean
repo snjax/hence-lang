@@ -1058,6 +1058,17 @@ example (a b c x y z u w p q : Nat) (_ : p*p = 2*(q*q)+1) (_ : 10^6 < p) (_ : a 
     (_ : x + z*w % modulus = y + 5) (_ : b * u ≤ 100) (_ : y * u ≤ 200) : b * u + y * u ≤ 300 := by
   condensed; core_arith
 
+/-! ### A share that rounds up is no more than the amount either -/
+
+example (w S b : Nat) (_ : w ≤ 2^112) (_ : b < S) (_ : S ≤ 2^112) :
+    (w*(S-b)+(S-b)-1)/S * ((w*(S-b)+(S-b)-1)/S) < modulus := by core_arith
+example (w S b c d : Nat) (_ : w ≤ 2^112) (_ : b < S) (_ : S ≤ 2^112) (_ : c ≤ 2^112) (_ : d ≤ S) :
+    (1 + (w*(S-b)-1)/S) * ((c*(2*d)+w*b)/S) < 2^227 := by core_arith
+
+-- The upper word of the product is zero, and then the field above the other one has no bits.
+example (x a b c : Nat) (_ : a ≤ 1000) (_ : b ≤ 1000) (_ : x < modulus) :
+    x/1024 ||| (a*b/modulus - flag (a*b % modulus < c))*2^246 ≤ x/1024 := by core_arith
+
 /-! ### A proof about a sum mentions the terms of that sum only -/
 
 open Lean Meta Elab Command in
