@@ -724,10 +724,29 @@ example (j amount minimum r0 r1 r2 a1 fee w7 w8 w9 w11 w12 w13 w16 w18 w19 w22 w
     (e0 : v0 = (v2 - v1) / if ¬j = 0 then 10^12 else 1) (ok : ¬ v0 < minimum) : ¬ w24 < minimum := by
   core_arith
 
-end Hence.Core.Tactic.Tests
+/-! ### A coefficient that is a choice: a value on its way between two others -/
+
+section
+variable (now beg fin a b r s q : Nat) (_ : now < 2^64) (_ : a < 10^6) (_ : b < 10^6) (_ : 0 < a) (_ : 0 < b)
+  (_ : r ≤ 10^30) (_ : s ≤ 10^18) (_ : q ≤ 10^18)
+include now beg fin a b r s q
+
+/-- The product fits into a word because the share stays below the way, which only the case tells. -/
+example (w v d : Nat) (_ : w = r*s*q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b) % 2^256) (_ : v = w*27 / 10^20) (_ : d ≤ v) :
+    d ≤ r*s*q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*27 / 10^20 := by core_arith
+
+/-- The code and the statement spell the choice in different ways, and it is the same number. -/
+example (d : Nat)
+    (_ : 27*(r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1))))*d + d^4 ≤ 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q))
+    (_ : Math.Top ({ p := [0,27*(r*(s*(q*((if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b)*3-1)))),0,0,1],c := 81*(r*(s*(q*(if now < fin then if a < b then a + (now-beg)*(b-a)/(fin-beg) else a - (a-b)*(now-beg)/(fin-beg) else b))))*(r+s+q) } : Math.Convex).Below d) :
+    Math.IsMax (fun n => n^4 + 3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*n*(27*(r*s*q)) ≤ (3*(if fin ≤ now then b else if b ≤ a then a - (a-b)*(now-beg)/(fin-beg) else a + (b-a)*(now-beg)/(fin-beg))*(r+s+q) + n)*(27*(r*s*q))) d := by
+  core_arith
+end
 
 /-! ### Several reasons to refuse, collected in one word -/
 
 example (w a b c v : Nat) (_ : v < 2^256) (_ : a < 2^256) (_ : b < 2^256) (_ : c < 2^256) (_ : w = 0)
     (_ : w = ((if 10^10 < c then 1 else 0) ||| (b >>> 160 ||| (v ||| 0)) ||| if 10^6 ≤ a then 1 else 0)) :
     v = 0 ∧ b < 2^160 ∧ a < 10^6 := by refine ⟨?_,?_,?_⟩ <;> core_arith
+
+end Hence.Core.Tactic.Tests

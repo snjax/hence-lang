@@ -378,6 +378,68 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
     if keep then some (p,h) else none
   return if out.size + 8 ≤ hyps.size then some out else none
 
+/-- The choices `if p then a else b` that are factors of a product. -/
+def factors (e : Expr) : Array Expr := Id.run do
+  let choice (e : Expr) := e.isAppOfArity ``ite 5 && (e.getArg! 0).isConstOf ``Nat && e.hasFVar && !e.hasLooseBVars
+  let rec go (e : Expr) (acc : ExprSet × Array Expr) : ExprSet × Array Expr :=
+    if acc.1.contains e then acc else
+    let acc := (acc.1.insert e,acc.2)
+    let acc := match bin? e ``HMul.hMul with
+      | some (a,b) => #[a,b].foldl (init := acc) fun acc x =>
+          if choice x && !acc.2.contains x then (acc.1,acc.2.push x) else acc
+      | none => acc
+    match e with
+    | .app f a => go a (go f acc)
+    | .lam _ d b _ | .forallE _ d b _ => go b (go d acc)
+    | .mdata _ a => go a acc
+    | _ => acc
+  return (go e ({},#[])).2
+
+/-- The goal with a number in place of every choice that is a factor in it and that a fact mentions as
+well. Of such a number only the bounds and those facts are known. Products of a choice would otherwise
+be taken apart into its cases again and again, although both sides only need that it is the same number. -/
+private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := g.withContext do
+  let goal ← instantiateMVars (← g.getType)
+  let r ← normalize goal
+  let mut es := factors r.expr
+  if es.isEmpty then return none
+  -- the facts in the same normal form: what was learned from them, and the result of a solver
+  let mut known := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      if ← isProp d.type then known := known.push (← instantiateMVars d.type)
+  let mut found := #[]
+  for (p,h) in (← get).raw do
+    let r ← normalize p
+    found := found.push (r.expr,← r.mkCast h)
+  let mentions (e p : Expr) := (p.find? (· == e)).isSome
+  es := es.filter fun e => known.any (mentions e) || found.any (mentions e ·.1)
+  -- a choice inside of another one goes with it
+  es := es.filter fun e => !es.any fun x => x != e && mentions e x
+  if es.isEmpty then return none
+  let mut g ← applySimpResultToTarget g goal r
+  for (p,h) in found do g := (← g.note `found h p).2
+  for e in es do
+    let (l,p) ← lo e
+    if 0 < l then g := (← g.note `size p (mkNatLE (mkNatLit l) e)).2
+    else if let some p ← proveLe (mkNatLit 1) e then g := (← g.note `size p (mkNatLE (mkNatLit 1) e)).2
+    if let some (n,p) ← hi e then g := (← g.note `size p (mkNatLE e (mkNatLit n))).2
+  g.withContext do
+    let mut own := #[]
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do
+        if ← isProp d.type then
+          if es.any (mentions · (← instantiateMVars d.type)) then own := own.push d.fvarId
+    let (_,_,g) ← g.generalizeHyp (es.map fun e => {expr := e, xName? := `choice}) own
+    g.withContext do
+      -- What was learned from a fact is there. In its old spelling it would bring the cases back.
+      let mut old := hyps.filterMap fun (p,h) => if (eq? p).any (·.1.isFVar) then none else h.fvarId?
+      for d in ← getLCtx do
+        unless d.isImplementationDetail do
+          if ← isProp d.type then
+            if !(factors (← instantiateMVars d.type)).isEmpty then old := old.push d.fvarId
+      return some (← g.tryClearMany' old).1
+
 /-- Proves the goal from the local context, or returns what stays open. Unless `again`, it does not ask
 what the path could not decide. -/
 partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true) : MetaM (Option Open) :=
@@ -411,6 +473,17 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
       before.restore
       return false
     let goal ← instantiateMVars (← g.getType)
+    if !(factors goal).isEmpty then
+      if ← part 2 ((do
+        let some g ← learnAll g hyps | return none
+        let some g ← settle g | return none
+        let some g ← choices g hyps | return some ⟨g,"no choice"⟩
+        g.withContext do
+          let mut hyps := #[]
+          for d in ← getLCtx do
+            unless d.isImplementationDetail do
+              if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+          (run g hyps splits).run' {undecided,atoms}).run' {undecided,atoms}) then return none
     if aboutLoop goal then
       if ← part 2 (do
         let bounds (m : MVarId) (near : Array (Expr × Expr)) := part 8 ((run m near 6).run' {undecided,atoms})
