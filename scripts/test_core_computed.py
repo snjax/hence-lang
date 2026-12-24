@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Fields that an invariant computes and no slot holds.
+
+    python3 -B scripts/test_core_computed.py
+
+The compiler leaves a slot out if that pays for itself. Every form that it can offer has to verify, not only
+the cheapest one, and hints that leave out any other slot are refused: a field that nothing determines, two
+that only determine each other, or one that the code still stores.
+"""
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
+import core
+from backend.core import choose, codegen, computed, stock, upgrade
+from backend.core.evm import OPS, disassemble
+
+SMALL = ROOT / "tests/core/small"
+OPTIONS = codegen.Options(packing=False)
+UNPLACED = "the storage layout keeps all entries apart and has a place for every table that no invariant determines"
+UPGRADEABLE = """contract Shelf {
+  upgradeable by keeper
+  state keeper: address
+  state used, free: UInt
+  invariant used + free == 100
+  constructor() { keeper = caller free = 100 }
+  external put(n: UInt) { require n <= free free -= n used += n }
+  abi { setCode(address) = upgrade }
+}
+"""
+
+
+def lowered(source):
+    return stock.lower(json.loads(core.specification(source)))[0]
+
+
+def stored(source):
+    """The contract with every field in a slot."""
+    return codegen.compiled(lowered(source), OPTIONS, None, {})
+
+
+def judge(source, out, runtime=None, **hints):
+    """What the theorem says about the contract, or why it is rejected."""
+    runtime = runtime or out.runtime
+    part = core.Part("", core.joined(source), out.creation.replace(out.runtime, runtime), runtime, out.hints | hints)
+    try:
+        return "verified", core.check(part, [], core.BLOCK, True)["computed"]
+    except core.Rejected as exc:
+        return exc.reason, exc.open[0]["goal"]
+
+
+class Computed(unittest.TestCase):
+    def test_every_form(self):
+        for name, fields in ("Vat", {"gross": 6, "tax": 6, "net": 6}), ("Float", {"total": 9, "lent": 9, "idle": 9}), ("Raffle", {"count": 7, "free": 7}):
+            source = SMALL / f"{name}.hence"
+            forms = [codegen.compiled(other()[0], OPTIONS, None, {}) for other in lowered(source).others]
+            left = [fields.keys() - out.hints["places"].keys() for out in forms]
+            self.assertEqual(sorted(x for gone in left for x in gone), sorted(fields))
+            for (field,), out in zip(left, forms):
+                with self.subTest(contract=name, field=field):
+                    self.assertEqual(judge(source, out), ("verified", [{"contract": name, "table": field, "line": fields[field]}]))
+
+    def test_slots_that_must_not_be_left_out(self):
+        """The first contract has a slot for every field, and only the hints say something else."""
+        source = SMALL / "Float.hence"
+        out = stored(source)
+        places = out.hints["places"]
+        self.assertEqual(judge(source, out), ("verified", []))
+        without = lambda *gone: {k: v for k, v in places.items() if k not in gone}
+        for gone in ("lent", "idle"), ("lent", "total"), ("lent", "idle", "total"):
+            with self.subTest(gone=gone):
+                self.assertEqual(judge(source, out, places=without(*gone)), ("layout", UNPLACED))
+        # Here the code still uses the slot, which is no part of the storage any more.
+        for field in places:
+            with self.subTest(field=field):
+                reason, goal = judge(source, out, places=without(field))
+                self.assertEqual(reason, "layout")
+                self.assertRegex(goal, "^pc [0-9]+: read outside the layout$")
+
+    def test_a_field_that_nothing_determines(self):
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            source = Path(tmp) / "Loose.hence"
+            for rule in "a <= b", "a + b == a + b", "a - a == b - b", "a * 0 == b * 0", "a + c(zero) == b":
+                source.write_text(f"contract Loose {{\n  state a, b: UInt\n  relation c(address): UInt\n  invariant {rule}\n"
+                                  "  external f() { }\n  external view g() = a\n  external view h() = b\n}\n")
+                out = codegen.compile(lowered(source), OPTIONS)
+                places = out.hints["places"]
+                self.assertEqual(set(places), {"a", "b", "c"}, rule)
+                for field in "a", "b":
+                    with self.subTest(rule=rule, field=field):
+                        self.assertEqual(judge(source, out, places={k: v for k, v in places.items() if k != field}), ("layout", UNPLACED))
+
+    def test_a_wrong_value(self):
+        """The value is computed in the code, so a wrong operation has to break the proof."""
+        source = SMALL / "Vat.hence"
+        out = next(x for other in lowered(source).others if "net" not in (x := codegen.compiled(other()[0], OPTIONS, None, {})).hints["places"])
+        entry = next(m["entry"] for m in out.hints["methods"] if m["signature"] == "gained()")
+        after = [(pc, name) for pc, name, _ in disassemble(out.runtime) if pc > entry]
+        pc = next(pc for pc, name in after if name == "sub")
+        code = lambda op: out.runtime[:pc] + bytes([OPS[op][0]]) + out.runtime[pc+1:]
+        self.assertEqual(judge(source, out, code("sub"))[0], "verified")
+        for op in "add", "xor", "lt":
+            with self.subTest(op=op):
+                self.assertEqual(judge(source, out, code(op))[0], "condition")
+
+    def test_the_choice(self):
+        # One method writes both numbers, and the view would need two slots for the value of one.
+        both = lowered(ROOT / "examples/auto/affine/Batches.hence")
+        self.assertTrue(both.others)
+        self.assertEqual(len(codegen.compile(both, OPTIONS).hints["places"]), 3)
+        # Two equations share a field, which therefore keeps its slot.
+        out = codegen.compile(lowered(SMALL / "Split.hence"), OPTIONS)
+        self.assertEqual(len(out.hints["places"]), 3)
+        self.assertIn("fee", out.hints["places"])
+        # Without a difference the field goes that the source leaves to the invariant, in whatever order they are declared.
+        text = (ROOT / "examples/auto/Allocation.hence").read_text()
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            source = Path(tmp) / "Allocation.hence"
+            for order in "free, reserved, fees", "fees, reserved, free", "reserved, fees, free":
+                source.write_text(text.replace("free, reserved, fees", order))
+                self.assertEqual(set(codegen.compile(lowered(source), OPTIONS).hints["places"]), {"free", "reserved"}, order)
+        # Never more than a cold slot for a method, and less in all.
+        for name in "Float", "Raffle", "Split", "Vat":
+            old, new = (choose.claims(f(lowered(SMALL / f"{name}.hence"))) for f in (
+                lambda p: codegen.compiled(p, OPTIONS, None, {}), lambda p: codegen.compile(p, OPTIONS)))
+            self.assertLess(sum(new.values()), sum(old.values())-20000, name)
+            self.assertTrue(all(new[m] < old[m]+choose.COLD for m in old), name)
+
+    def test_sums_that_exceed_a_word(self):
+        """Both sides of the equation fit a word in the storage, so the sum of two of them has to."""
+        def fields(text):
+            with TemporaryDirectory(prefix="hence-computed-") as tmp:
+                source = Path(tmp) / "Sum.hence"
+                source.write_text(f"contract Sum {{\n  state a, b, c: UInt\n{text}\n  external f() {{ }}\n}}\n")
+                return {t for t, *_ in computed.candidates(json.loads(core.specification(source)), {})}
+        self.assertEqual(fields("  invariant a + b == c"), {"a", "b"})
+        self.assertEqual(fields("  invariant a + b == c\n  invariant c <= 100"), {"a", "b", "c"})
+        self.assertEqual(fields("  invariant a == b * 3"), set())
+        self.assertEqual(fields("  invariant a == b * 3\n  invariant b < 100"), {"a"})
+
+    def test_contracts_with_versions(self):
+        """The next version may not have the invariant, so every field keeps its slot."""
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            source = Path(tmp) / "Shelf.hence"
+            source.write_text(UPGRADEABLE)
+            program, places = upgrade.lower(json.loads(core.specification(source, "--version")))
+            out = codegen.compile(program, OPTIONS, places=places)
+            self.assertLessEqual({"used", "free"}, out.hints["places"].keys())
+            source.write_text(UPGRADEABLE.replace("  upgradeable by keeper\n", "").replace("  abi { setCode(address) = upgrade }\n", ""))
+            self.assertEqual(len(codegen.compile(lowered(source), OPTIONS).hints["places"]), 2)
+
+
+if __name__ == "__main__":
+    core.tactics("compiled")
+    unittest.main()

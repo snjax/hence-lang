@@ -74,17 +74,19 @@ def report(found, package):
     yield from item("Storage", f"Two table entries share a slot with a probability of at most {found['storage']['bound']}.",
                     "hashes counts what anybody ever computes, gas is what all calls together use.")
     yield from item("Accepted without a proof in the kernel of Lean",
-                    f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.")
+                    f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
+                    *["The engine ran as machine code, made by the C compiler that ships with Lean. --tactics interpreted does without it."] * (found["tactics"] == "compiled"))
 
 
 def rejection(exc):
     """The lines about a source or a package that was not accepted."""
     yield f"Rejected  {exc.reason}"
     for o in exc.open:
-        line = f"line {o['line']}" if o.get("line") else ""
+        line = ", ".join(filter(None, [o.get("file"), f"line {o['line']}" if o.get("line") else ""]))
         where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
         if any(where):
             yield "  " + ", ".join(x for x in where if x)
+        yield from (f"    {x}" for x in o.get("hint", "").splitlines())
         yield from (f"    {x}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
         if known:

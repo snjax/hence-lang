@@ -1,0 +1,39 @@
+// VERIFIED
+// A till knows how much of its money is lent. What is left follows from the other two numbers. The
+// branch changes one of them before the other is read, and a call lets others in between.
+contract Float {
+  interface Guest { ring() }
+  endpoint Visitor using Guest
+
+  state total, lent, idle: UInt
+  invariant lent + idle == total
+  invariant total <= 1000000
+
+  external deposit(amount: UInt) {
+    require amount <= 1000000 && total <= 1000000 - amount
+    total += amount
+    idle += amount
+  }
+
+  external lend(amount: UInt) {
+    require amount <= idle else "Not enough is left"
+    lent += amount
+    idle -= amount
+  }
+
+  external settle(amount: UInt, back: bool) {
+    require amount <= lent
+    if back { idle += amount } else { total -= amount }
+    lent -= amount
+  }
+
+  external visit(visitor: Visitor, amount: UInt) {
+    require amount <= idle
+    lent += amount
+    idle -= amount
+    call visitor.ring() during (deposit)
+    require idle <= 900000 else "Too much is left"
+  }
+
+  external view left() = idle
+}

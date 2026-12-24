@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Seal
+import Hence.Core.Tactic.Halves
 
 /-!
 The facts of a path in normal form, once for all of its goals.
@@ -18,13 +19,13 @@ A test without a product, such as the limit of an amount, bounds the inputs and 
 `order` is the order in which the code computes the variables. -/
 def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array Nat := Id.run do
   let variables (e : Expr) := (collectFVars {} e).fvarIds
-  let mut defs : Std.HashMap FVarId (Array FVarId) := {}
+  let mut defs : VarMap (Array FVarId) := {}
   let mut defines : Array Nat := #[]
   for (v,i) in definitions facts do
     if let some (_,t) := eq? facts[i]! then
       defs := defs.insert v (variables t)
       defines := defines.push i
-  let cone (from_ : Array FVarId) : Std.HashSet FVarId := Id.run do
+  let cone (from_ : Array FVarId) : VarSet := Id.run do
     let mut seen := {}
     let mut todo := from_
     while !todo.isEmpty do
@@ -75,7 +76,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     unless ← isProp d.type do continue
     let t ← instantiateMVars d.type
     unless skip t do all := all.push (t,d.toExpr,d.userName.eraseMacroScopes)
-  let mut defined : FVarIdSet := {}
+  let mut defined : VarSet := {}
   for (p,_) in all do if let some (.fvar v,_) := eq? p then defined := defined.insert v
   let variables (e : Expr) := (collectFVars {} e).fvarIds
   let place := (all.zipIdx.filter fun ((_,_,n),_) => n == `test).back?.elim all.size (·.2)
@@ -88,21 +89,18 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   -- nor does the test of a guess that was not taken
   let about := (tests ++ facts.filter fun (p,_) => p.isAppOf ``Math.Top || isLoopLaw p).foldl (fun e (p,_) => mkAnd p e)
     (← instantiateMVars (← g.getType))
-  let order := (← getLCtx).foldl (fun (m : Std.HashMap FVarId Nat) d => m.insert d.fvarId d.index) {}
+  let order := (← getLCtx).foldl (fun (m : VarMap Nat) d => m.insert d.fvarId d.index) {}
   let stale := rejected (facts.map (·.1)) about (order.getD · 0)
   let facts := (facts.zipIdx.filter fun (_,i) => !stale.contains i).map (·.1)
   -- what the facts say together is known only at the end
   let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
   let part ← mkFreshExprSyntheticOpaqueMVar claim
   let run : M (Option (Array (Name × Expr))) := do
-    let hyps := (facts ++ after).map fun (p,h,_) => (p,h)
+    let hyps := Halves.join ((facts ++ after).map fun (p,h,_) => (p,h))
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-    let mut found := false
-    unless p.loose do
-      let (p,models) ← Refute.samples p
-      found := !models.isEmpty
-      modify ({· with problem := some p, models})
-    if !found && Verify.hence.core.steps.get (← getOptions) then Verify.say m!"  no sample values: {← p.obstacle}"
+    sampled (hyps.map (·.1)) p
+    if (← get).models.isEmpty && !p.loose && Verify.hence.core.steps.get (← getOptions) then
+      Verify.say m!"  no sample values: {← p.obstacle}"
     let contradiction : M (Option (Array (Name × Expr))) := do
       claim.mvarId!.assign (mkConst ``False)
       return none
@@ -113,7 +111,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let outer := (← g.getDecl).lctx
     let mut new : Array (Name × Expr × Expr) := #[]
     -- what was learned is in the context, next to the definitions
-    let defines : FVarIdSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
+    let defines : VarSet := s.eqs.foldl (fun m (_,_,h) => match h with | .fvar h => m.insert h | _ => m) {}
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
       if ← isProp d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
@@ -127,12 +125,12 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
         return ← contradiction
       new := new.push (`test,r.expr,← r.mkCast h)
     -- a definition is written out everywhere but in the goal
-    let mut known : FVarIdMap (Expr × Expr) := {}
+    let mut known : VarMap (Expr × Expr) := {}
     for (p,h,_) in facts do if let some (.fvar v,t) := eq? p then unless known.contains v do known := known.insert v (h,t)
     -- A division of two words by one is the division only if its result is a word. The specification may say
     -- so later. The sequence, with everything that it is computed from, then has to be there as the code
     -- states it.
-    let mut raw : FVarIdSet := {}
+    let mut raw : VarSet := {}
     let mut open_ := s.pending.toArray
     while !open_.isEmpty do
       let v := open_.back!
@@ -142,22 +140,25 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       if let some (_,t) := known.get? v then open_ := open_ ++ variables t
     -- A fact may give the value of a variable already, such as the quotient that a sequence computes. The
     -- operations behind it would only come back with all their steps.
-    let stated : FVarIdSet := new.foldl (init := {}) fun m (_,p,_) => match eq? p with
+    let stated : VarSet := new.foldl (init := {}) fun m (_,p,_) => match eq? p with
       | some (.fvar v,t) => if t.containsFVar v || raw.contains v then m else m.insert v
       | _ => m
     let mut definitions : Array (Name × Expr × Expr) := #[]
     let mut todo := variables (← instantiateMVars (← g.getType))
     for (_,p,_) in new do todo := todo ++ variables p
     for (p,_) in after do todo := todo ++ variables p
-    let mut seen : FVarIdSet := {}
+    let mut seen : VarSet := {}
     while !todo.isEmpty do
       let v := todo.back!
       todo := todo.pop
       if seen.contains v then continue
       seen := seen.insert v
       if stated.contains v then continue
-      let eq? := if raw.contains v then none else (s.eqs.find? (·.1 == .fvar v)).map (·.2)
-      let some (t,h) := eq?.orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
+      let stated? := (known.get? v).map fun (h,t) => (t,h)
+      let learned? := (s.eqs.find? (·.1 == .fvar v)).map (·.2)
+      -- An input has no operation behind it. What a test says about it, such as `0 = amount`, is all there is,
+      -- and the facts have it put in already.
+      let some (t,h) := if raw.contains v then stated?.orElse fun _ => learned? else learned?.orElse fun _ => stated? | continue
       definitions := definitions.push (`found,mkNatEq (.fvar v) t,h)
       todo := todo ++ variables t
     new := definitions.reverse ++ new

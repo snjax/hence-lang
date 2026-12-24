@@ -165,7 +165,7 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
 
 /-- The old specification comes whole, because the lines of the upgrade speak about its state. -/
 def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj
-  [("from",u.old.name),("old",u.old.json),
+  [("from",u.old.name),("line",Spec.nat u.line),("old",u.old.json),
    ("fields",Spec.list (fun (x,c) => .mkObj (("field",Lean.Json.str x) :: match c with
      | .value e => [("text",.str (e.print u.old [] 0)),("value",e.json)]
      | .table t => [("text",.str t),("table",.str t)])) u.fields),

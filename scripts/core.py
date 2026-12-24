@@ -34,6 +34,7 @@ the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
 compile the engine themselves and print the report as text.
 """
 import argparse
+from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
@@ -255,6 +256,7 @@ class Part:
     version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
     replaces: str = ""          # the name of the version before
     readings: list = field(default_factory=list)  # what is read with more parentheses than written
+    files: list = field(default_factory=list)     # the imported files and the source, with their numbers of lines in `source`
     library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
 
     def said(self):
@@ -529,7 +531,11 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     with TemporaryDirectory(prefix="hence-core-") as tmp:
         path = Path(tmp) / "Certificate.lean"
         path.write_text(text)
-        out, err, code = lean("--json", path)
+        progress = Path(tmp) / "progress"
+        try:
+            out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
+        except KeyboardInterrupt:
+            raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
     found, report, failures = [], None, []
     for line in out.splitlines():
         message = json.loads(line)
@@ -556,6 +562,24 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     return report
 
 
+def unfinished(progress):
+    """What a run was working on when it was stopped, from the lines that Hence/Core/Tactic/Report.lean writes. A path has one
+    line at its start and the same line with the result at its end."""
+    begun, ended = {}, {}
+    lines = progress.splitlines()
+    for line, after in zip(lines, [*lines[1:], ""]):
+        if m := re.match(r"\d+\.\d+/\d+ (.+?), \w+ at pc \d+$", line):
+            begun[line] = m[1]
+            if m := re.match(r"  (proved|open)\b", after):
+                ended[line] = m[1]
+    count = Counter(method for line, method in begun.items() if line not in ended)
+    failed = dict.fromkeys(begun[line] for line, how in ended.items() if how == "open")
+    said = [f"no proof was found for {', '.join(failed)}"] if failed else []
+    if count:
+        said.append("the search was still busy with " + ", ".join(f"{x} ({n} path{'s' * (n > 1)})" for x, n in count.most_common()))
+    return "stopped without an answer" + "".join(f"\n  {x}" for x in said)
+
+
 def opened(found, hints):
     foreign = [r for r in found if r.get("contract")]
     if foreign:
@@ -577,6 +601,39 @@ def opened(found, hints):
     rejected.open = [dict(method=r["method"], line=line(r), pc=r["pc"], path=r["path"], reason=r["reason"],
                           **split(r["goal"])) for r in found]
     return rejected
+
+
+def placed(rows, files, *keys):
+    """Names lines as they stand in the files of a source, and not in the joined text: the fields `line`, with the imported
+    file as `file`, and each "line 7: " at the start of a line of the goal. With `keys` only at such starts in these fields."""
+    def find(line):
+        for name, count in files[:-1]:
+            if line <= count:
+                return os.path.relpath(name), line
+            line -= count
+        return None, line
+
+    def named(m):
+        file, line = find(int(m[1]))
+        return f"{file}, line {line}: " if file else f"line {line}: "
+
+    for row in rows:
+        if row.get("line") and not keys:
+            file, row["line"] = find(row["line"])
+            if file:
+                row["file"] = file
+        for key in keys or ("goal",):
+            if key in row:
+                row[key] = re.sub(r"^line (\d+): ", named, row[key], flags=re.M)
+
+
+def unlimited(rows, notes, clock):
+    """Adds a hint to each open condition about 2^256 in a method that lets a field without a limit grow."""
+    for row in rows:
+        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")]
+        if found and row["reason"] == "condition" and str(2**256) in row["goal"] and not row.get("contract"):
+            row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
+                                     *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
 
 
 def split(text):
@@ -679,7 +736,7 @@ def member(source, package):
     if number and len(runtime) < upgrade.BEGIN:
         raise Rejected("bytes", "the code is shorter than its prologue")
     replaces = version["upgrade"]["from"] if version["upgrade"] else ""
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"],
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"], version["files"],
                 asked(package, spec["name"], hints))
 
 
@@ -762,7 +819,11 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
         raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
-    found = check(main, others, limit, first, clock, scope=scope, search=search)
+    try:
+        found = check(main, others, limit, first, clock, scope=scope, search=search)
+    except Rejected as exc:
+        placed(exc.open, main.files)
+        raise
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]
     also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
@@ -790,7 +851,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
@@ -833,7 +894,9 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
         else:
             out, second, text = placement.compile(program, address, options, library)
     except ir.IRError as exc:
-        raise Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc)) from exc
+        rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
+        placed(rejected.open, version["files"])
+        raise rejected from exc
     package.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
         folder = Path(tmp) / "package"
@@ -855,6 +918,10 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
             report = verify(source, folder, limit, callees, first, clock, scope, search=True)
         except Partial:
             folder.rename(package)
+            raise
+        except Rejected as exc:
+            unlimited(exc.open, program.notes, clock)
+            placed(exc.open, version["files"], "hint")
             raise
         # With the examples in the package, the next check does not have to search.
         calls = {m["signature"]: m["example"] for m in report["methods"] if m["example"]}
@@ -919,14 +986,18 @@ def main(argv=None, command=None):
     since, only = getattr(args, "since", None), getattr(args, "only", None)
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None
-    built(name, *(core_native.ROOTS if make else MODULES), make=make)
-    tactics(args.tactics or "compiled", name, make)
     try:
+        built(name, *(core_native.ROOTS if make else MODULES), make=make)
+        tactics(args.tactics or "compiled", name, make)
         scope = Scope(read_image(since / "runtime.hex") if since else b"", only or "") if since or only else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
+    except KeyboardInterrupt as exc:
+        print(f"{name}: {exc or 'stopped'}", file=sys.stderr)
+        return 130
     except Partial:
         print(json.dumps({"schema": "hence.core.partial.v1", "status": "partial", "since": since and str(since), "only": only}))
         return 4
