@@ -16,13 +16,13 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 
 ## How general the engine is
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 103 of 111:
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 104 of 111:
 
 | Not proved | Reason |
 | --- | --- |
 | [WideBid](../examples/auto/WideBid.hence), [ExactOut](../examples/auto/curves/ExactOut.hence) | The compiler refuses them, because a number can outgrow a storage word |
 | [Boundary](../examples/auto/curves/Boundary.hence), [ProductBand](../examples/auto/curves/ProductBand.hence), [Rate](../examples/auto/curves/Rate.hence), [StoredBand](../examples/auto/curves/StoredBand.hence) | One or two conditions stay open |
-| [Join](../examples/auto/curves/Join.hence), [Sharing](../examples/auto/affine/Sharing.hence) | No answer in 120 seconds |
+| [Join](../examples/auto/curves/Join.hence) | No answer in 120 seconds. With more time five conditions stay open |
 
 Six of the specifications were written [from the guide of alpha.3, without running Hence](../tests/auto), as a test of the engine before this one. All six are proved. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
