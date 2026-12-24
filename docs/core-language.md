@@ -119,8 +119,8 @@ A value is listed only if it multiplies a rounded quotient and leaves out parent
 
 * `state a, b: UInt` declares fields. All state is zero before the constructor runs.
 * `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(caller)` names one. An address `a` is not a record, so write `Buyer(a).deposit`. A record can be used as an address without conversion.
-* The key of a record can also be a number or a `bytes32`. With `entity Payment(id: UInt) { to: address amount: UInt }`, the third payment is `Payment(3)`, and `Payment(3).to` its receiver. A method can take the record itself: `external cancel(p: Payment)` has the signature `cancel(uint256)`.
-* `relation limit(Buyer, Buyer): UInt` stores a value for each pair. Read and change it as `limit(from, Buyer(caller)) -= n`, where `from` is an argument of type `Buyer`. More keys are allowed, and `{ ... }` declares several fields.
+* The key of a record can also be a number or a `bytes32`. With `entity Payment(id: UInt) { to: address amount: UInt }`, the third payment is `Payment(3)`, and `Payment(3).to` its receiver. A method can take the record itself: `external cancel(p: Payment)` has the signature `cancel(uint256)`. Such a record can be used as its number: `emit Cancelled(p)`.
+* `relation limit(Buyer, Buyer): UInt` stores a value for each pair. Read and change it as `limit(from, Buyer(caller)) -= n`, where `from` is an argument of type `Buyer`. More keys are allowed. `relation allowed(Buyer, Buyer) { amount: UInt until: uint256 }` declares several fields, such as `allowed(from, to).until`.
 
 A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
 
