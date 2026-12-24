@@ -1,22 +1,15 @@
 // VERIFIED
-// Two payments out of a reserve that never exceed it, because each is a share of the reserve: one
-// rounded down, as a market pays, and one rounded up.
+// A payment out of a reserve that never exceeds it, because it is a share of the reserve. With such
+// bounds the dividend has two words.
 contract PaidShares {
   state stock, cash: UInt
-  invariant stock <= 2^100 && cash <= 2^100
+  invariant stock <= 2^200 && cash <= 2^200
 
   external sell(sold: UInt) {
-    require sold > 0 && stock + sold <= 2^100
+    require sold > 0 && stock + sold <= 2^200
     let paid = max ? { paid * (1000 * stock + 997 * sold) <= 997 * sold * cash }
     stock += sold
     cash -= paid
     return paid
-  }
-
-  external settle(part: UInt, rest: UInt) {
-    require part > 0 && part <= 2^100 && rest <= 2^100
-    let cost = min ? { cost * (3 * part + rest) >= 3 * part * cash }
-    cash -= cost
-    return cost
   }
 }

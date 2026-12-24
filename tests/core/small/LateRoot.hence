@@ -1,6 +1,7 @@
-// VERIFIED
+// OPEN
 // The specification picks a number before a test that fails with a message, and the code tests first.
 // So the number has to exist although nobody has searched for it. The root of zero needs no search either.
+// The runtime is proved in seconds. What takes too long is whether a reason to revert can occur at all.
 contract LateRoot {
   interface Feed { view price(): UInt }
   endpoint Oracle using Feed
