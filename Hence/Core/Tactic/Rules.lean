@@ -588,6 +588,20 @@ attribute [word_simp] Math.Convex.Below Math.Convex.gap Math.Convex.slope Math.P
     (flag p * (v ^^^ u)) ^^^ v = if p then u else v := by
   rw [Nat.xor_comm]; exact xor_select' p u v
 
+/-- The same four with the flag as the second factor. -/
+@[word_simp] theorem xor_choice (p : Prop) [Decidable p] (u v : Nat) :
+    v ^^^ ((u ^^^ v) * flag p) = if p then u else v := by
+  rw [Nat.mul_comm]; exact xor_select p u v
+@[word_simp] theorem xor_choice' (p : Prop) [Decidable p] (u v : Nat) :
+    v ^^^ ((v ^^^ u) * flag p) = if p then u else v := by
+  rw [Nat.mul_comm]; exact xor_select' p u v
+@[word_simp] theorem choice_xor (p : Prop) [Decidable p] (u v : Nat) :
+    ((u ^^^ v) * flag p) ^^^ v = if p then u else v := by
+  rw [Nat.mul_comm]; exact select_xor p u v
+@[word_simp] theorem choice_xor' (p : Prop) [Decidable p] (u v : Nat) :
+    ((v ^^^ u) * flag p) ^^^ v = if p then u else v := by
+  rw [Nat.mul_comm]; exact select_xor' p u v
+
 /-! ### Shifts of a number in limbs -/
 
 /-- A shift across a limb boundary: `m = p*2^s`. -/

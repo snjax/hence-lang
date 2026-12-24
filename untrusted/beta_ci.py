@@ -25,7 +25,8 @@ CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part",
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"round"}
 FIRST = "core-first-1", "core-first-2", "core-first-3"
-# Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
+# Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites,
+# and a nightly run those that can pass today.
 PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-first", *FIRST, "core-library", "core-small", "core-faults",
         "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
@@ -38,7 +39,7 @@ ENGINE = *PY, "scripts/core_native.py"
 MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migrated").rglob("*.hence"))]
 
 
-# Each suite is one CI job. It passes from an empty Lake cache. The workflow compiles the engine once for all of them.
+# Each suite is one CI job. It passes from an empty Lake cache. The workflow has one job that provides the engine for all of them.
 SUITES = {
     **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in CORE.items()},
     # The unaltered contracts of all ready milestones. This is the first answer whether a merge broke one of them. The paths
@@ -288,22 +289,27 @@ def reconcile(paths, current):
     return dict(source=current, archive=archive, report_sha256=reports)
 
 
-def jobs(candidate):
-    """Matrices for the workflow. The archive has its own job, which the installed checks wait for."""
-    checks = [s for s in SUITES if s not in INSTALLED and s != "archive"] if candidate else PUSH
-    return dict(checks=list(checks), installed=[s for s in SUITES if s in INSTALLED] if candidate else [])
+def jobs(candidate=False, nightly=False):
+    """Matrices for the workflow. The archive has its own job, which the installed checks wait for. A nightly run has all
+    suites of a release candidate but those of the milestones that are not ready, which would only fail."""
+    checks = [s for s in SUITES if s not in INSTALLED and s != "archive"] if candidate or nightly else PUSH
+    if nightly:
+        checks = [s for s in checks if s not in CORE or READY[CORE[s][0]]]
+    return dict(checks=list(checks), installed=[s for s in SUITES if s in INSTALLED] if candidate or nightly else [])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=[*SUITES, "summary", "jobs"])
     parser.add_argument("reports", type=Path, nargs="*", help="explicit suite JSON files for summary")
-    parser.add_argument("--candidate", action="store_true", help="with jobs, list every suite of a release candidate")
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--candidate", action="store_true", help="with jobs, list every suite of a release candidate")
+    kind.add_argument("--nightly", action="store_true", help="with jobs, leave out the milestones that are not ready")
     args = parser.parse_args()
-    if args.candidate and args.suite != "jobs":
-        parser.error("only jobs accepts --candidate")
+    if (args.candidate or args.nightly) and args.suite != "jobs":
+        parser.error("only jobs accepts --candidate and --nightly")
     if args.suite == "jobs":
-        print("\n".join(f"{name}={json.dumps(suites)}" for name, suites in jobs(args.candidate).items()))
+        print("\n".join(f"{name}={json.dumps(suites)}" for name, suites in jobs(args.candidate, args.nightly).items()))
         return
     if not __debug__:
         parser.error("test assertions must be enabled")
