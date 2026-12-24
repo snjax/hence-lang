@@ -36,7 +36,7 @@ def report(found, package):
     for m in [found["constructor"], *found["methods"]]:
         gas = f"{m['gas']:,} gas" + (f", after an upgrade {m['gasAfterUpgrade']:,}" if m.get("gasAfterUpgrade") else "")
         yield ""
-        yield f"{m['signature']}  at most {gas}" + (", and what the called contracts use" if m["calls"] else "")
+        yield f"{m['signature']}  at most {gas}" + (", and what the contracts use that it calls or creates" if m["calls"] else "")
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
 
     def item(title, *lines):

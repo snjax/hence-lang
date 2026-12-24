@@ -72,7 +72,7 @@ condition is possible if some call fails because of it before any other. The cal
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
-external calls comes on top. So does the price of the transaction and its input.
+external calls and creations comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
 
 "upgradeable" says which method replaces the code and who can call it. "upgrade" is

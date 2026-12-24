@@ -34,7 +34,7 @@ The theorem of a package without an upgrade is [`Open.Guarantee`](../Hence/Core/
 | --- | --- |
 | A call that succeeds returns what the specification says, stores the new state and writes exactly the declared logs | `Acts.done` |
 | A call reverts only for a reason in the specification and with its error data. A call that the specification accepts succeeds if it has enough gas | `Acts.failed`, `Acts.done` |
-| Enough gas is the stated bound plus the gas that the called contracts used. Refused calls do not count | `Acts.short`, `Talk.used` |
+| Enough gas is the stated bound plus the gas that the called and created contracts used. Refused calls do not count | `Acts.short`, `Talk.used` |
 | A contract that is called gets all the gas that is left, except for the stated bound and the 64th part that the EVM keeps back. So a call to another contract does not fail because this one was stingy | `Visit.Meets.fed`, `Fed` |
 | A successful call changes nothing else: no balance, nonce, code or storage of anybody. Whatever else changed, the called contracts did it | `Threads`, `Alone` |
 | A creation ends as the constructor says, and between two transactions the storage holds a state that the specification can reach | `Begins`, `Settles`, `Explained.now` |

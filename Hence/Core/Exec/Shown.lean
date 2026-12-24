@@ -120,9 +120,9 @@ def Package.inputs? (P : Package) (name : String) : Option (List Spec.Slot) :=
 
 def Package.takes (P : Package) (name : String) (args : List Nat) : Bool := (P.inputs? name).any (Spec.accepts · args)
 
-/-- Every number is what it stands for: an address, a time that the contract can see, a word. -/
+/-- Every number is what it stands for: an address, a time that the contract can see, a payment that somebody can make, a word. -/
 def Attempt.sane (a : Attempt) (P : Package) (now : Nat) : Bool :=
-  P.takes a.method a.args && now ≤ a.time && a.time < 2^64 && P.clock.all (a.time < 2^·) && a.value < modulus &&
+  P.takes a.method a.args && now ≤ a.time && a.time < 2^64 && P.clock.all (a.time < 2^·) && a.value ≤ ether &&
   a.sender < 2^160 && a.sender ≠ Sample.place.val &&
   a.others.all fun o =>
     o.word < modulus && o.replies.all (·.2 < modulus) && !o.places.isEmpty && o.places.all (fun x => 2^16 ≤ x && x < 2^160) &&
@@ -176,7 +176,7 @@ the report creates. With `C` the second version has to be there at the end. -/
 def Shown.holds (x : Shown) (P : Package) (init : Bytes) (need : Nat) (first : Option Stop) (C : Option Succession) : Bool :=
   let start := match x.creation with
     | none => first
-    | some c => if C.isNone && c.founds P init need && c.sender < 2^160 && c.time < 2^64 then c.origin P init need false else none
+    | some c => if C.isNone && c.founds P init need && c.sender < 2^160 && c.time < 2^64 && c.value ≤ ether then c.origin P init need false else none
   (do
     let s ← start
     let (j,now,seen) ← P.follow C s.state s.time [] x.before

@@ -78,7 +78,7 @@ class Text(unittest.TestCase):
                                     premises=[dict(assumption="Fair", condition="0 < price()", line=3, method="price()")],
                                     deployment=[dict(contract="A", callee="B", condition="Look at B.")])
         text = "\n".join(core_explain.report(report, "out"))
-        for part in ("f()  at most 1,234 gas, and what the called contracts use", "line 7: a < b", "below 2^64 seconds",
+        for part in ("f()  at most 1,234 gas, and what the contracts use that it calls or creates", "line 7: a < b", "below 2^64 seconds",
                      "Fair, line 3: 0 < price()", "Look at B.", "No call was tried."):
             self.assertIn(part, text)
 

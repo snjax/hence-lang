@@ -44,6 +44,7 @@ def damaged(x):
     yield "the contract calls itself", but(sender=SELF)
     yield "a sender that is no address", but(sender=x["sender"] + 2**160)
     yield "a payment that is no word", but(value=x["value"] + 2**256)
+    yield "more ether than there is", but(value=10**26 + 1)
     yield "a payment as text", but(value=str(x["value"]))
     yield "a payment below zero", but(value=-1)
     yield "half a wei", but(value=0.5)
@@ -62,6 +63,7 @@ def damaged(x):
     if x["creation"]:
         made = x["creation"]
         yield "a creation by nobody", but(creation=made | {"sender": made["sender"] + 2**160})
+        yield "a creation for more ether than there is", but(creation=made | {"value": 10**26 + 1})
         yield "a creation with an argument more", but(creation=made | {"arguments": made["arguments"] + [1]})
     if o := x["others"]:
         yield "a partner that is not named", but(others=None)

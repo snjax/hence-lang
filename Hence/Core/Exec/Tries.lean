@@ -150,7 +150,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
           else if mixed s (430+i) % 3 = 0 then 0 else number (450+i))
       let call : Attempt := {
         method := title m bare, args, time, sender
-        value := if m.payable && k % 4 ≠ 3 then number 4 else 0
+        value := if m.payable && k % 4 ≠ 3 then number 4 % (ether+1) else 0
         others := if asks then some {word, replies, back} else none}
       let call := match hold with
         | some (_,_,best) => best.vary call fun i => mixed s (610+i)
