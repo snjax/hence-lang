@@ -4,7 +4,6 @@ import Hence.Core.Tactic.Stages
 import Hence.Core.Tactic.Balance
 import Hence.Core.Tactic.Apart
 import Hence.Core.Tactic.Pin
-import Hence.Core.Tactic.Grown
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
 namespace Hence.Core.Tactic
@@ -45,15 +44,12 @@ partial def orderParts (a b pf : Expr) (depth : Nat) : M Unit := do
       if let some (B,q) ← hi b then
         let R := rootBound (n+1) B
         order x (L R) (C ``power_hi #[x,k,b,L B,L R,pf,q,yes]) (depth-1)
-      else if let some (R,h) ← size? x (n+1) b pf then order x (L R) h (depth-1)
   if let some (x,y) := bin? a ``HMul.hMul then
     let bound ← hi b
     if let some (_,k) := chain? a then
       if let some (B,q) := bound then
         let R := rootBound (k+1) B
         order x (L R) (C ``chain_hi #[x,L k,b,L B,L R,pf,q,yes]) (depth-1)
-      else if let some x := (chain? a).map (·.1) then
-        if let some (R,h) ← size? x (k+1) b (C ``chain_le #[x,L k,b,pf]) then order x (L R) h (depth-1)
     for (left,u,v) in [(true,x,y),(false,y,x)] do
       if (lit? u).isSome then continue
       let (k,p) ← lo v
