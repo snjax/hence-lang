@@ -29,8 +29,8 @@ If the proof of the method is long or not complete yet, give each path less with
 more is then open as well, and the control says so. "false for some numbers" needs no control: there the engine has found numbers
 for which the condition of the mutant is false.
 If the loops of the method have no proof yet, `--paths success,revert` checks only the paths that end the method and changes no
-instruction inside of a loop. Then a difference can also come from a loop that starts with other numbers, so check the starts of
-that mutant before you call it a hole.
+instruction inside of a loop. Then a proved mutant that differs is marked LOOK and not HOLE: the difference can come from a path of
+another kind, for example from a loop that starts with other numbers. Check that kind for this mutant.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
@@ -826,13 +826,13 @@ def run():
         with ThreadPoolExecutor(args.jobs) as pool:
             for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
                 found = calls.born(image) if args.creation else calls.differ(whole.runtime, image) if inner else calls.differ(image)
-                result = verdict if verdict != "proved" else "equal" if found is None else "HOLE"
+                result = verdict if verdict != "proved" else "equal" if found is None else "LOOK" if args.paths else "HOLE"
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"
                 counts[result] += 1
-                holes += result == "HOLE"
+                holes += result in ("HOLE", "LOOK")
                 print(f"{pc:5} {old:>14} -> {new:14} {result:26} {why[:110]}", flush=True)
-                if result == "HOLE":
+                if result in ("HOLE", "LOOK"):
                     print(json.dumps(found), flush=True)
                 if check and why.startswith("condition") and not controlled:
                     start = monotonic()
