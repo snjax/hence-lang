@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Alike
+import Hence.Core.Exec.Chosen
 import Hence.Core.Exec.Line
 import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
@@ -3144,7 +3145,8 @@ private def separately (x : TacticM Unit) : TacticM Unit := do
 
 /-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
 once `i` is one of these numbers. So a key is replaced by the numbers that the
-facts mention for the same table. These are few, and each has an effort of its own. -/
+facts mention for the same table. These are few, and each has an effort of its own.
+The same is done for an unknown on which the choices of a long path depend. -/
 private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → FVarId → FVarId → TacticM Unit) :
     TacticM Unit := do
   let places ← mentioned g s
@@ -3158,6 +3160,10 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
       match ks'[i]? with
       | some n => if t == t' && n.nat?.isSome && !known.contains (x,n) then some (x,n) else none
       | none => none
+  let pick ← pick.elim (g.withContext do
+    let facts ← factsOf
+    let names := namesOf facts
+    return (chosen (facts.map (·.2)) fun x => names.any (·.1 == x)).find? (!known.contains ·)) (pure <| some ·)
   let some (x,n) := pick | separately <| closed g fun g => next g valid s
   let (yes,no) ← g.byCases (← g.withContext <| mkEq x n)
   unless ← stage "nowhere" <| nowhere no.mvarId #[x] do numbered no.mvarId valid s next
@@ -3206,8 +3212,7 @@ path that is too long for it stays as it is. -/
 private def condensed (g : MVarId) : TacticM (Option MVarId) := do
   Core.Tactic.Undecided.restart
   let facts ← g.withContext factsOf
-  let operations := facts.filter fun (_,t) => (Core.Tactic.eq? t).any fun (a,b) => a.isFVar && !b.isFVar
-  unless operations.size > 32 || facts.any (·.2.isAppOf ``Math.Top) do return some g
+  unless long? (facts.map (·.2)) do return some g
   let saved ← saveState
   let skip := fun t => foreign t || t.isAppOf ``Package.Opens
   tryCatchRuntimeEx (withCurrHeartbeats <| Core.Tactic.condense g skip) fun e => do
