@@ -30,7 +30,7 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 
 The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its methods and the [factory](examples/core/uniswap/Factory.hence) that creates it verify too, as a pair: one theorem covers the factory and every market that it creates. Their complete test with all faulty variants is still open.
 
-How far this carries beyond them: the engine proved the runtime code of 104 of 111 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of alpha.3, without running Hence](tests/auto), and all six are proved. The compiler refuses two of the other seven, because a number in them can outgrow a storage word.
+How far this carries beyond them: the engine proved the runtime code of 107 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of alpha.3, without running Hence](tests/auto), and all six are proved. The compiler refuses two of the other eight, because a number in them can outgrow a storage word.
 
 Twelve more contracts were [written from the guide alone](tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify, four of them after a few lines were changed that the language refused.
 
@@ -113,7 +113,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, in two parts | db163ef9 |
-| 104 of 111 smaller specifications | `scripts/core_corpus.py --seconds 120` | e76b47e2 |
+| 107 of 115 smaller specifications | `scripts/core_corpus.py --seconds 120` | e4dd4363 |
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The same page, by the spec stream | b1368184 and 4c671381 |
 | Four more: two of four on the first run, all four after repairs | The same page, by the vault stream | 88ba5a00 and 5e17d070 |
