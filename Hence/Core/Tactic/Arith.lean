@@ -39,6 +39,8 @@ structure State where
   models : Array Refute.Env := #[]
   /-- The last choices that were known before an assumption that none of them satisfies. -/
   before : Array Refute.Env := #[]
+  /-- Tests of facts that are not learned yet, when no values are known that satisfy all facts. -/
+  coming : Array (Expr × Array (Refute.Code Bool)) := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
@@ -197,6 +199,14 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
             if let some le ← quickLe x b then
               let (u,v) := if n == ``mul_div_le_right then (x,y) else (y,x)
               best := some (Y,C ``hi_trans #[e,y,L Y,C n #[u,v,b,le],p])
+    -- The same for several terms, as in a share that rounds up.
+    if (lit? b).isNone && (best.isNone || (bin? a ``HMul.hMul).isNone) then
+      let (n,c) := (bin? a ``HSub.hSub).getD (a,L 0)
+      if let some (K,p) ← multiple n b then
+        let (one,pos) ← lo c
+        let (n',pf) := if 0 < one && 0 < K then (K-1,C ``share_less #[n,c,b,L K,L (K-1),p,C ``lo_weaken #[c,L one,L 1,pos,yes],yes])
+          else if n == a then (K,C ``share_times #[a,b,L K,p]) else (K,C ``share_times #[a,b,L K,C ``multiple_sub #[n,c,b,L K,p]])
+        if best.all (n' < ·.1) then best := some (n',pf)
     -- A dividend below a multiple of the divisor.
     if (lit? b).isNone then
       let offer (M : Nat) (r : Name) (pf : Expr) (best : Option (Nat × Expr)) :=
@@ -285,6 +295,35 @@ partial def lo (e : Expr) : M (Nat × Expr) := do
   if ← leave tag d outer then modify fun s => {s with lo := s.lo.insert e best}
   return best
 
+/-- A number `K` with `e ≤ K*z`, from the terms and factors of `e` that are at most `z`. -/
+partial def multiple (e z : Expr) : M (Option (Nat × Expr)) := do
+  if let some n := lit? e then
+    let (k,p) ← lo z
+    if k = 0 then return none
+    let K := (n+k-1)/k
+    return some (K,C ``multiple_lit #[e,L k,z,L K,p,yes])
+  let sum := bin? e ``HAdd.hAdd
+  let product := bin? e ``HMul.hMul
+  if let some p ← quickLe e z (if sum.isSome || product.isSome then 0 else 3) then return some (1,C ``multiple_one #[e,z,p])
+  if let some (a,b) := sum then
+    let some (A,p) ← multiple a z | return none
+    let some (B,q) ← multiple b z | return none
+    return some (A+B,C ``multiple_add #[a,b,z,L A,L B,L (A+B),p,q,yes])
+  if let some (a,b) := bin? e ``HSub.hSub then
+    let some (A,p) ← multiple a z | return none
+    return some (A,C ``multiple_sub #[a,b,z,L A,p])
+  if let some (a,b) := product then
+    let mut best := none
+    if let some (A,p) ← hi a then
+      if let some (B,q) ← multiple b z then
+        if (A*B).log2 ≤ 4096 then best := some (A*B,C ``multiple_right #[a,b,z,L A,L B,L (A*B),p,q,yes])
+    if let some (B,q) ← hi b then
+      if let some (A,p) ← multiple a z then
+        if (A*B).log2 ≤ 4096 && best.all (A*B < ·.1) then
+          best := some (A*B,C ``multiple_left #[a,b,z,L A,L B,L (A*B),p,q,yes])
+    return best
+  return none
+
 partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   if let some (a,b) := bin? e ``HAdd.hAdd then
     let (A,p) ← lo a; let (B,q) ← lo b
@@ -335,6 +374,7 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
       let some (A,p) ← under c (some <$> lo a) | return zero
       let some (B,q) ← under not (some <$> lo b) | return zero
       let m := min A B
+      if m = 0 then return zero
       let weaken (p x : Expr) (X : Nat) (h : Expr) := Expr.lam `h p (C ``lo_weaken #[x,L X,L m,.app h (.bvar 0),yes]) .default
       return (m,C ``lo_cases #[a,b,L m,c,d,weaken c a A p,weaken not b B q])
     let (A,p) ← lo a; let (B,q) ← lo b
