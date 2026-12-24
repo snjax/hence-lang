@@ -48,4 +48,4 @@ From the root of the repository, prepare three [instruction](../README.md#reprod
 python3 -B bench/project_market_frontier.py .work/Market .work/MarketProfiled .work/MarketCompact --jobs 4 --check
 ```
 
-The `--jobs` parameter limits the number of parallel Anvil processes. To update the results, replace `--check` with `--write`. The script checks the metadata of finished projects. Use `scripts/hence.py verify` to re-check the proof, as in the first comparison.
+The `--jobs` parameter limits the number of parallel Anvil processes. To update the results, replace `--check` with `--write`. The script checks the metadata of finished projects. Use `scripts/hence_alpha.py verify` to re-check the proof, as in the first comparison.

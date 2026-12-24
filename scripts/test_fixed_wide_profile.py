@@ -11,7 +11,7 @@ SOURCE = ROOT / "tests/FixedWideProfile.lean"
 
 def exercise(folder):
     def hence(command, *options, reject=False):
-        proc = subprocess.run([sys.executable, "-B", "scripts/hence.py", command, SOURCE, folder,
+        proc = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", command, SOURCE, folder,
                                "--engine", "fixed", "--trust", "native", *options],
                               cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if reject:

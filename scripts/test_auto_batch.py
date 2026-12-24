@@ -58,7 +58,7 @@ def controls(base):
 
 def cli(base, packages, out=None):
     def run(*args, fail=None):
-        cmd = [sys.executable, "-B", "scripts/hence.py", *args]
+        cmd = [sys.executable, "-B", "scripts/hence_alpha.py", *args]
         if fail is None:
             subprocess.run(cmd, cwd=ROOT, check=True)
         else:

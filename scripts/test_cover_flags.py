@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-import hence
+import hence_alpha as hence
 import journal_budget
 import protocol_package as package
 from test_hence_replay import MARKET, POOL, SOURCE, THREE

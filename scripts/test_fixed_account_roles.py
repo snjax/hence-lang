@@ -50,7 +50,7 @@ def check(folder, *, anvil=False):
                for p, dst in ((path, client), (count, peer))]
     record = account_package.run("build", BOOK, book)
     out = folder / "Joined.lean"
-    command = [sys.executable, ROOT / "scripts/hence.py", "link-roles", path, client,
+    command = [sys.executable, ROOT / "scripts/hence_alpha.py", "link-roles", path, client,
                "--token", "token", "--account", "book", BOOK, book, "--peer", "counter", count, peer,
                "--trust", "native", "--out", out]
     subprocess.run(command, check=True)

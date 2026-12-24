@@ -39,7 +39,7 @@ From the root of the repository on Linux x86-64
 python3 -B bench/toolchain.py
 for name in Market MarketProfiled MarketCompact MarketShared MarketGuided
 do
-    python3 -B scripts/hence.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
+    python3 -B scripts/hence_alpha.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
 done
 python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/MarketCompact \
     --shared .work/MarketShared --guided .work/MarketGuided --check

@@ -142,6 +142,6 @@ To recheck a saved Fixed package, use the following commands. Replace
 `--check` with `--write` to regenerate the five output files.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/MeasuredMarket.lean .work/MeasuredMarket --engine fixed --trust native
+python3 scripts/hence_alpha.py build examples/fixed/MeasuredMarket.lean .work/MeasuredMarket --engine fixed --trust native
 python3 bench/measured_compilers.py --package .work/MeasuredMarket --check
 ```

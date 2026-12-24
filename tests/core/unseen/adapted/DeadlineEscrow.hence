@@ -13,7 +13,7 @@ contract DeadlineEscrow {
   }
   state count: uint256
   // The money of all open deals.
-  state held: UInt
+  state held: uint256
 
   event Opened(UInt, address, address, UInt, UInt)
   event Closed(UInt, address, UInt)

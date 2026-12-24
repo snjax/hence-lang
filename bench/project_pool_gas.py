@@ -82,7 +82,7 @@ def main():
         folder = Path(temp)
         source = example(args.package, folder)
         for action in ["build", "verify"]:
-            subprocess.run([sys.executable, "-B", "scripts/hence.py", action, source, folder / "project",
+            subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", action, source, folder / "project",
                             "--engine", "project", "--trust", "native"], cwd=pm.liq.ROOT, check=True)
     print("SharePool child exhaustion, parent rollback and exact-budget retry checked.")
 

@@ -46,6 +46,7 @@ The last line of stdout is a JSON object. A verified package reports
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
    "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
+   "computed": [{"contract": NAME, "table": FIELD, "line": N}, ...],
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
    "libraries": [{"contract": NAME, "name": NAME, "address": A, "sourceSha256": H, "creationSha256": H,
@@ -104,6 +105,9 @@ too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so fa
 such call, the example is null. This is no error: the method may be hard to call, or it always fails. "build"
 searches the calls and keeps them in hints.json, and "verify" only runs them again.
 
+"computed" lists the fields that no storage slot holds. The invariant in that line gives such a
+field its value from others, and the theorem uses this wherever the contract rests or lets others in.
+
 "callees" lists every contract passed with --callee. The theorem relies on such a
 contract only at an address that was created from its package, with this creation
 code. It asks for this of each account by itself: an account with another contract
@@ -122,6 +126,9 @@ parentheses than they were written with, as they are read. It is a help for the 
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
+
+There "line" is the line in the source itself, or in the imported file that "file" names. "hint" can say in words what is
+missing. A build that is stopped has the exit code 130 and says on the error output which methods it was busy with.
 
 The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
 KINDS and REASONS below list the values of K and R. "method" is null when the

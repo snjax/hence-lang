@@ -35,7 +35,7 @@ class Case:
     wrong_source: str
     mixed_image: str
     wrong_runtime: str
-    common: tuple = ()
+    common: tuple = ("--engine", "alpha")
     trust: tuple = ()
     prefix: str = ""
 
@@ -152,7 +152,7 @@ def check_case(out, cli, name, case, supplied):
     changed.write_bytes(raw.replace(old.encode(), new.encode()))
 
     def prove(label, src, proof, package=None, *, reject=None):
-        args = ["prove", src, *case.claim, "--out", proof]
+        args = ["prove", src, "--engine", "alpha", *case.claim, "--out", proof]
         if package is not None:
             args.extend(("--check", "--package", package, *case.trust))
         run(cwd, label, cli, *args, reject=reject,
@@ -166,7 +166,7 @@ def check_case(out, cli, name, case, supplied):
     check_model(other, changed.read_bytes())
     edited = stamp(other)
     require(edited[0] != saved[0], "same model proof after a semantic edit")
-    run(cwd, "stale-model", cli, "prove", changed, *case.claim, "--out", model, "--check",
+    run(cwd, "stale-model", cli, "prove", changed, "--engine", "alpha", *case.claim, "--out", model, "--check",
         reject="proof differs from the requested")
     require(stamp(model) == saved, "stale model replay rewrote the proof")
 

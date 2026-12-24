@@ -145,6 +145,7 @@ def audit (root : Name) (again : Bool := false) : MetaM Unit := do
 /-- Proves a statement by one run of the prover. -/
 def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
   let goal ← mkFreshExprSyntheticOpaqueMVar type
+  Core.Tactic.Undecided.enter
   let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
@@ -688,6 +689,15 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
     lists.modify (·.push {leaf, name, uses, proved := !out.void, first := ← IO.mkRef none})
   lists.get
 
+/-- The line that creates a contract. -/
+private def creates (child : String) : Spec.Body → Option Nat
+  | .stop | .ret _ => none
+  | .step line _ s rest => (match s with
+    | .create name .. => if name == child then some line else none
+    | _ => none) <|> creates child rest
+  | .branch _ _ yes no rest => creates child yes <|> creates child no <|> creates child rest
+  | .inline _ _ _ _ body rest => creates child body <|> creates child rest
+
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. `closed` asks for `P.Runtime` as well, as
 `name.closed`, from the same paths. -/
 def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false) : TermElabM Unit := do
@@ -759,17 +769,17 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
               texts := s.texts m.inputs}
           | some g, _ => some <| arrival (bounds := g matches .bounds ..) {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
+              flow := flow, kind := l.kind, words := s.P.words, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch, quits := l.quits s.P
               limits := if w.doors s.P = [0] then s.P.limits else []
               texts := s.texts m.inputs}
@@ -778,7 +788,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         (match w with
           | .method m | .receive m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
           | _ => none) common (before.getD i [])
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
@@ -788,7 +798,9 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   if calls then
     for (child,code) in s.P.children do
       unless Exec.isolated (Exec.Code.ofBytes code) fuel {} do
-        s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"the constructor of {child} runs under CREATE"}
+        let maker := s.P.spec.methods.findSome? fun m => (creates child m.body).map ((m.canonical,·))
+        s.owe {reason := "unsupported", method := maker.map (·.1), path := "", pc := 0, line := maker.map (·.2)
+               goal := s!"the constructor of {child} reads the block time or makes a call, which a contract that another one creates cannot do yet"}
           m!"the constructor of {child} uses an instruction that is not modelled under CREATE"
     s.settle
   let checked ← if calls then do
@@ -836,7 +848,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
           throwError "the constructor does not return the runtime"
         founding {
           package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-          flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
+          flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs} g)
       (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves)
     s.settle

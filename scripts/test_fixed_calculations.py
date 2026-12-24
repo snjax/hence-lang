@@ -45,7 +45,7 @@ contract Repeat (s, _msg) {
 
 def package(path, out):
     def run(command):
-        text = subprocess.check_output([sys.executable, "-B", "scripts/hence.py", command,
+        text = subprocess.check_output([sys.executable, "-B", "scripts/hence_alpha.py", command,
                                         path, out, "--engine", "fixed", "--gas"], cwd=ROOT)
         result = json.loads(text.splitlines()[-1])
         assert result["trust"]["policy"] == "kernel"
