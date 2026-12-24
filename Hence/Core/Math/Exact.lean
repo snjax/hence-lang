@@ -178,6 +178,46 @@ theorem quotient {b a c n t o c' n' p g w y m i0 s1 u1 i1 s2 u2 i2 s3 u3 i3 s4 u
   rw [hq,← Nat.mod_mul_mod,parts,Nat.mod_mul_mod,Nat.mul_assoc,← Nat.mul_mod_mod,inverse,Nat.mul_one,
     Nat.mod_eq_of_lt small]
 
+/-- What a division leaves is the upper word for the next one. The code takes the product with the quotient away and
+looks at the lowest word alone. The quotient is that of `quotient`, with the same operations. -/
+theorem left {z s b a c n t o c' n' p g w y m i0 s1 u1 i1 s2 u2 i2 s3 u3 i3 s4 u4 i4 s5 u5 i5 s6 u6 i6 : Nat}
+    (hb : b = flag (l < r)) (ha : a = (h+modulus-b)%modulus) (hc : c = (l+modulus-r)%modulus)
+    (hn : n = (0+modulus-d)%modulus) (ht : t = d &&& n) (ho : o = d/t) (hc' : c' = c/t)
+    (hn' : n' = (0+modulus-t)%modulus) (hp : p = n'/t) (hg : g = (p+1)%modulus)
+    (hw : w = a*g%modulus) (hy : y = c' ||| w)
+    (hm : m = o*3%modulus) (h0 : i0 = m ^^^ 2)
+    (hs1 : s1 = o*i0%modulus) (hu1 : u1 = (2+modulus-s1)%modulus) (h1 : i1 = i0*u1%modulus)
+    (hs2 : s2 = o*i1%modulus) (hu2 : u2 = (2+modulus-s2)%modulus) (h2 : i2 = i1*u2%modulus)
+    (hs3 : s3 = o*i2%modulus) (hu3 : u3 = (2+modulus-s3)%modulus) (h3 : i3 = i2*u3%modulus)
+    (hs4 : s4 = o*i3%modulus) (hu4 : u4 = (2+modulus-s4)%modulus) (h4 : i4 = i3*u4%modulus)
+    (hs5 : s5 = o*i4%modulus) (hu5 : u5 = (2+modulus-s5)%modulus) (h5 : i5 = i4*u5%modulus)
+    (hs6 : s6 = o*i5%modulus) (hu6 : u6 = (2+modulus-s6)%modulus) (h6 : i6 = i5*u6%modulus)
+    (hq : q = y*i6%modulus)
+    (hz : z = d*q%modulus) (hs : s = (l+modulus-z)%modulus)
+    (pos : 0 < d) (hd : d < modulus) (hl : l < modulus) (fits : h < d)
+    (rem : (modulus*h+l)%d = r) : s = (modulus*h+l)%d := by
+  have e := quotient hb ha hc hn ht ho hc' hn' hp hg hw hy hm h0 hs1 hu1 h1 hs2 hu2 h2 hs3 hu3 h3 hs4 hu4 h4 hs5 hu5 h5 hs6 hu6 h6 hq pos hd hl fits rem
+  have whole := Nat.div_add_mod (modulus*h+l) d
+  have small := Nat.mod_lt (modulus*h+l) pos
+  rw [hs,hz,e]
+  clear hb ha hc hn ht ho hc' hn' hp hg hw hy hm h0 hs1 hu1 h1 hs2 hu2 h2 hs3 hu3 h3 hs4 hu4 h4 hs5 hu5 h5 hs6 hu6 h6 hq hz hs e rem
+  generalize d*((modulus*h+l)/d) = p at *
+  generalize (modulus*h+l)%d = r at *
+  simp only [modulus,Nat.reducePow] at *
+  omega
+
+/-- The same for one word. -/
+theorem left_word {z s : Nat} (hq : q = l/d) (hz : z = d*q%modulus) (hs : s = (l+modulus-z)%modulus)
+    (pos : 0 < d) (hl : l < modulus) : s = l%d := by
+  have whole := Nat.div_add_mod l d
+  have small := Nat.mod_lt l pos
+  rw [hs,hz,hq]
+  clear hz hs hq
+  generalize d*(l/d) = p at *
+  generalize l%d = r at *
+  simp only [modulus,Nat.reducePow] at *
+  omega
+
 /-- The remainder through `2^256 % d`, for machines without a double-word dividend. -/
 theorem remainder {x a z m k s c' c p : Nat}
     (hx : x = if d = 0 then 0 else (modulus-1)%d) (ha : a = (x+1)%modulus)

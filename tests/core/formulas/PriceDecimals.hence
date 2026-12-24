@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // The value of a collateral with a price of eight decimals
 contract PriceDecimals {
   enum Coin { eth, usdc, wbtc }

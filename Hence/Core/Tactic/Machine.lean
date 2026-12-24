@@ -13,7 +13,8 @@ namespace Hence.Core.Tactic
 open Lean Meta
 
 /-- The known sequences. -/
-def sequences : List Name := [``Math.Exact.high,``Math.Exact.high',``Math.Exact.quotient,``Math.Exact.remainder,``Math.Exact.remainder']
+def sequences : List Name := [``Math.Exact.high,``Math.Exact.high',``Math.Exact.quotient,``Math.Exact.remainder,``Math.Exact.remainder',
+  ``Math.Exact.left,``Math.Exact.left_word]
 
 theorem swap_add {x a b m : Nat} (h : x = (a+b)%m) : x = (b+a)%m := by rw [Nat.add_comm]; exact h
 theorem times_one {v x m : Nat} (h : v = x % m) : v = x*1 % m := by rw [Nat.mul_one]; exact h
