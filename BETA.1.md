@@ -16,7 +16,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 [The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
 
-All eleven [milestones](BETA.md#milestones) of the beta pass. The [independent round](docs/pair-round.md), for which a new author writes two contracts, has not taken place yet. What ran is a trial, after repairs. It is described below.
+All eleven [milestones](BETA.md#milestones) of the beta pass. The [independent round](docs/pair-round.md), for which a new author writes two contracts, has not taken place yet. What ran is a [trial with an earlier pair](#trial-pair). It passed only after repairs.
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. Its theorem holds only if all three coins were created with the package of our [Token](examples/fixed/Token.hence), and the share token with that of [CurveLP](examples/core/CurveLP.hence). The code of the real coins is not ours. So the theorem says nothing about a pool that holds them, nor about the pool that runs on Ethereum. The same holds for Exchange, one trade of this pool. The market of Uniswap V1 has no such condition: its token may have any code. A [table](examples/core/README.md#other-contracts-that-they-call) says for each example which contracts it can call.
 
@@ -47,7 +47,9 @@ How far this carries to a contract that nobody tried before:
 
 All 32 were written [from the guide alone](tests/core/unseen/README.md), before the engine was run on them. In the set of four, two mistakes of the author were corrected before the first run. After the first runs the failures were repaired in general, with small examples and not for these contracts. Four contracts of the first set also needed a few other lines, because the language refused the old ones. Two contracts of the last set are left. They meet a limit of the beta and are refused at once, with the line and the reason. In one a constructor creates a contract ([example](tests/core/unseen/causes/CreatedAtOnce.hence)). The other pays up to eight people in one method, which makes more than 1,024 cases ([example](tests/core/small/TooManyGuests.hence)).
 
-Before the freeze we rehearsed the [independent round](docs/pair-round.md). An AI model that had read only the guide and has not worked on the engine wrote a share vault and a lending market, and the results that it expected of 440 calls. The vault verified on the first run, and all of its calls gave these results. The market was refused. We repaired the causes in general, with small examples. The market as a whole has not verified yet. This does not replace the round itself, which needs a new author after the freeze.
+<a id="trial-pair"></a>
+
+Before the freeze we rehearsed the [independent round](docs/pair-round.md). An AI model that had read only the guide and has not worked on the engine wrote a share vault and a lending market, and the results that it expected of 440 calls. The vault verified on the first run, and all of its calls gave these results. The market was refused. We repaired the causes in general, with small examples. After these repairs both verify from the unchanged sources, and all 440 calls give the expected results. Building and checking the market took about an hour with 28 threads. We knew the contract by then, so this shows that the repairs work, not how Hence does with a contract that it has never seen. It does not replace the round itself, which needs a new author after the freeze.
 
 For your own contract the first runs are the better guide: 11 of 32. Their author also works on the engine, so you may meet more gaps than these runs did.
 
@@ -182,4 +184,5 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice`. It passes on 115e90086 too, but the stored log of that run does not show the number | Number from 8fb2c0cd |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages 456804aea63c95de | 115e90086 |
 | 3pool as a whole: 37 methods, 943 paths, 42 minutes on 28 threads | `untrusted/core_suite.py --milestone three-pool` in eight parts, packages 4eb0f8cbc72746c9 | 115e90086 |
+| The trial pair: 23 and 22 histories with 440 calls, three refused deployments | `untrusted/core_round.py run` on the unchanged submission ed6bb19f1736cf84, with the archive 652f4f847f8f4978. First run, with the market refused: 5276be175 | 115e90086 |
 | Gas of all five contracts | `untrusted/beta_ci.py core-gas` in the clean container, with the packages of `uniswap-v1` and `three-pool` above | 115e90086 |
