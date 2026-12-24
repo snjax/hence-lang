@@ -1,0 +1,9 @@
+// A list that grows: the number of the new record is read from the storage.
+contract Queue {
+  entity Item(id: UInt) { size: UInt }
+  state count: uint256
+  external push(n: UInt) {
+    Item(count).size = n
+    count += 1
+  }
+}
