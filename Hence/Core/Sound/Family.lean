@@ -102,14 +102,14 @@ theorem Package.Acts.answers (h : P.Acts asked j f φ vs a ψ) (at_ : P.At asked
     ∃ m values, P.spec.methods.find? (·.canonical == sig) = some m ∧ P.spec.Answers sig args values ∧
       Spec.accepts m.outputs values = true ∧ bs = Abi.encode m.outputs values := by
   cases h with
-  | short _ e | static _ _ e | failed _ _ _ _ _ e => rw [e] at exit; cases exit
+  | short _ e | static _ _ e | unhelped _ _ e | failed _ _ _ _ _ e => rw [e] at exit; cases exit
   | done r walk e =>
     rw [e] at exit
     cases exit
     rw [asks] at walk ⊢
     -- the flow is an ordinary entry in a valid state
     have ⟨s,valid,walk⟩ : ∃ s, Spec.Valid P.spec s ∧
-        P.Walk asked f.owner (blockTime j) φ (P.spec.enter s (ctx j f) (.method sig args)) vs (.done r) := by
+        P.Walk asked f.owner (blockTime j) φ (P.spec.enter s (ctx j f) (.method sig args)) (P.foreign vs) (.done r) := by
       match φ, at_.phase, walk with
       | .idle s, ⟨_,_,valid⟩, walk => exact ⟨s,valid,walk⟩
       | .busy none, _, walk => exact absurd (walk.failed rfl) nofun

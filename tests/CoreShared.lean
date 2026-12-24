@@ -1,0 +1,44 @@
+import Hence.Core.Exec.Verify
+
+/-! Conditions of a function that several methods call. They are proved for any arguments, so nothing
+names the tables behind the storage that the function reads. -/
+open Lean Meta Elab Hence.Core Hence.Core.Exec
+
+/-- The function has loaded two slots and has seen that the first value is smaller than the second. At
+the place where its paths meet it owes that the words `a` and `b` are in this order. -/
+def compared (a b : W) : Leaf :=
+  ⟨{path := [.test (.bin .lt (.var 1) (.var 2)) true,.name 2 (.sel 0 (.lit 1)),.name 1 (.sel 0 (.lit 0))], vars := 3},.fault,[],
+    some (.start {pc := 0, vars := [], args := [], law := .rel .lt (.arg 0) (.arg 1), rank := .num (.lit 0), bound := 0, price := 0}
+      [a,b])⟩
+
+/-- `owes n : l` proves for any arguments what the path `l` owes, as a certificate does it. -/
+elab "owes " name:ident " : " leaf:term : command => Command.liftTermElabM do
+  let .ok spec := Spec.parse "contract Any {}" | throwError "no contract"
+  let l ← Term.withSynthesize <| Term.elabTermEnsuringType leaf (some (.const ``Leaf []))
+  let l ← Verify.define (name.getId ++ `leaf) (.const ``Leaf []) (toExpr (← Verify.evalAs Leaf (.const ``Leaf []) l))
+  let type := Expr.app (.const ``Leaf.Always []) l
+  let goal ← mkFreshExprSyntheticOpaqueMVar type
+  let rest ← Tactic.run goal.mvarId! <| do
+    try Verify.always {
+      package := .const ``Bool.true [], spec, leaf := name.getId ++ `leaf, low := .anonymous, method := .anonymous
+      flow := .anonymous, kind := .fault, inputs := []} (← Tactic.getMainGoal)
+    catch _ => throwError "open"
+    Tactic.setGoals []
+  unless rest.isEmpty do throwError "open"
+  Verify.theorem_ name.getId type goal
+
+-- the tests and the statement speak about the same places of the storage
+owes same : compared (.sel 0 (.lit 0)) (.sel 0 (.lit 1))
+owes mixed : compared (.sel 0 (.lit 0)) (.var 2)
+
+/-- error: open -/
+#guard_msgs in owes swapped : compared (.sel 0 (.lit 1)) (.sel 0 (.lit 0))
+-- another slot
+/-- error: open -/
+#guard_msgs in owes other : compared (.sel 0 (.lit 0)) (.sel 0 (.lit 2))
+-- after a call the slot can hold anything
+/-- error: open -/
+#guard_msgs in owes after : compared (.sel 0 (.lit 0)) (.sel 5 (.lit 1))
+-- transient storage has places of its own
+/-- error: open -/
+#guard_msgs in owes transient : compared (.sel 0 (.lit 0)) (.tsel 0 (.lit 1))

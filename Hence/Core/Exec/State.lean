@@ -64,8 +64,10 @@ structure Sym where
   asks : List W := []
   /-- The last reading of the gas counter, if no call was made since. -/
   fuel : Option Nat := none
-  /-- The calls so far. `logs` contains only what was logged after the last one. -/
+  /-- The calls so far, without those of libraries. `logs` contains only what was logged after the last one. -/
   sent : List Sent := []
+  /-- The success flags of the calls of libraries. -/
+  aids : List Nat := []
   deriving DecidableEq, Repr, Inhabited
 
 variable [H : Hash]
@@ -154,7 +156,7 @@ def Fact.within (n : Nat) : Fact → Bool
   | .law _ args => args.all (W.within n)
 
 def Sym.within (n : Nat) (s : Sym) : Bool :=
-  s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
+  s.aids.all (· < n) && s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
   s.warm.all (W.within n) && s.logs.all (SLog.within n) && s.path.all (Fact.within n) &&
   (match s.ret with | none => true | some i => i < n) && s.epoch < n && s.outer < n && s.asks.all (W.within n) &&
   s.sent.all (Sent.within n)
@@ -303,7 +305,7 @@ theorem Agree.at_ (h : Agree n ρ σ) (ok : s.within n = true) (r : At ρ s p) :
   constructor
   · rw [h.frame]; exact r.env
   · exact r.pc
-  · rw [h.words st]; exact r.stack
+  · rw [h.words st.2]; exact r.stack
   · rw [h.mem mm]; exact r.mem
   · rw [r.ret]
     unfold Sym.returned
