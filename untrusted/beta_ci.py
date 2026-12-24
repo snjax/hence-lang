@@ -28,7 +28,7 @@ FIRST = "core-first-1", "core-first-2", "core-first-3"
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites,
 # and a nightly run those that can pass today.
 PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-first", *FIRST, "core-library", "core-small", "core-faults",
-        "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
+        "core-shared", "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
 
 # scripts/core.py and scripts/core_property.py start only with a compiled engine. Without the library of its tactics they
@@ -111,6 +111,7 @@ SUITES = {
         (*PY, "scripts/test_core_balance.py"),
         (*PY, "scripts/test_core_division.py"),
     ],
+    "core-shared": [ENGINE, (*PY, "scripts/test_core_shared.py")],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
     # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
