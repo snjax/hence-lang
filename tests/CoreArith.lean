@@ -777,7 +777,8 @@ example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/mo
 
 -- The fee on the difference of two numbers. The code computes the difference as two words, the fee with a wide product,
 -- and divides by a constant with its inverse. The difference has an equation for both words, whose operations (`e`) may
--- stand behind their uses. It comes first all the same, its high word is 0, and the fee is a quotient.
+-- stand behind their uses. It comes first all the same, its high word is 0, and the fee is a quotient. The low word is
+-- the difference, and it keeps its name.
 example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 5000000000) (_ : x ≤ 1000000000000000000000000000000)
     (bq : q ≤ 10000000000000000000000000000000) (by' : y ≤ 10000000000000000000000000000000) (blo : lo < modulus) (bhi : hi < modulus) (bf : f < modulus) (_ : f = 3*F % modulus)
     (whole : lo + hi*modulus = if q < e then e - q else q - e)
@@ -789,7 +790,11 @@ example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 50000000
     (_ : c < modulus) (_ : c = (10000000000 * if ((modulus+10000000000) - m2) % modulus ≤ m1 then 1 else 0) % modulus)
     (_ : r < modulus) (_ : r = 81863965147246757098411786939990848674991852293977863475845059238470645849929 * (((p3 + modulus - ((m1 + m2) % modulus + modulus - c) % modulus) % modulus) >>> 10 ||| ((((((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus + modulus - t2) % modulus + modulus - if p3 < ((m1 + m2) % modulus + modulus - c) % modulus then 1 else 0) % modulus) <<< 246 % modulus) % modulus)
     (_ : ¬(x < r ∧ t1 = 0)) (_ : a < modulus) (_ : e < modulus) (_ : e = (y + a) % modulus) (_ : a = q*0) :
-    3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by condensed; assumption
+    3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by
+  condensed
+  have difference : lo = if q < y then y - q else q - y := by assumption
+  have fee : 3*F/8*lo/10000000000 ≤ x := by assumption
+  rwa [difference] at fee
 
 -- The high word of a number that fits into one word.
 example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
