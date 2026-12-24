@@ -4,7 +4,7 @@ Twelve specifications of common kinds of contracts. They were written on 24 Dece
 
 - `*.hence` are the contracts as they were first written.
 - `adapted/` has a copy of the four that the reader refused. Only two kinds of lines differ: those that it refused, and fields that got the type `uint256` because the build asked for a limit.
-- `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. When a cause is repaired, copy the file to `tests/core/small`.
+- `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. `StockPlusOne` and `ShareLessFee` come from the [vault of the rehearsal round](../round/Cellar/Cellar.hence). When a cause is repaired, copy the file to `tests/core/small`.
 
 Build one with `hence build tests/core/unseen/Vesting.hence out`.
 

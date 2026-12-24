@@ -62,8 +62,9 @@ class Command(unittest.TestCase):
 
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
-        source = ROOT / "tests/core/unseen/causes/DebtOverTime.hence"
-        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Debt"],
+        # Any contract does whose proof takes much longer than the build of its bytes.
+        source = ROOT / "examples/core/uniswap/Exchange.hence"
+        run = subprocess.Popen([sys.executable, "-B", ROOT / "scripts/hence.py", "build", source, "out/Long"],
                                cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             run.communicate(timeout=60)
@@ -71,7 +72,7 @@ class Command(unittest.TestCase):
             run.terminate()
         out, err = run.communicate(timeout=10)
         self.assertEqual((run.returncode, out), (130, ""), err)
-        self.assertRegex(err, r"^hence: stopped without an answer\n  the search was still busy with debtOf\(uint256\) \(\d+ paths?\)\n$")
+        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+\(.*\) \(\d+ paths?\)")
         self.assertEqual(list((self.folder / "out").iterdir()), [])
 
     def test_the_lines_about_progress(self):
@@ -148,11 +149,12 @@ class Text(unittest.TestCase):
         row = core_report.entry("f()", 1234, calls=1, reverts=[dict(kind="require", condition="a < b", line=7), dict(kind="gas", condition="gas", line=None)])
         report = core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5), [row], clock=64,
                                     premises=[dict(assumption="Fair", condition="0 < price()", line=3, method="price()")],
+                                    computed=[dict(contract="A", table="fees", line=9, condition="free + fees == 100")],
                                     deployment=[dict(contract="A", callee="B", condition="Look at B.")],
                                     callees=[dict(contract="B", sourceSha256="01", creationSha256="0b12", runtimeSha256="0b34")])
         text = "\n".join(core_explain.report(report, "out"))
         for part in ("f()  at most 1,234 gas, and what the contracts use that it calls or creates", "line 7: a < b", "below 2^64 seconds",
-                     "Fair, line 3: 0 < price()", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
+                     "Fair, line 3: 0 < price()", "fees of A, line 9: free + fees == 100", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
             self.assertIn(part, text)
 
     def test_the_compiler_of_the_engine_is_named(self):
