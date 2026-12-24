@@ -98,6 +98,8 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     (← instantiateMVars (← g.getType))
   let order := (← getLCtx).foldl (fun (m : VarMap Nat) d => m.insert d.fvarId d.index) {}
   let stale := rejected (facts.map (·.1)) about (order.getD · 0)
+  if Verify.hence.core.steps.get (← getOptions) then
+    for i in stale do Verify.say m!"  left out, the test of a guess that was not taken: {facts[i]!.1}"
   let facts := (facts.zipIdx.filter fun (_,i) => !stale.contains i).map (·.1)
   -- what the facts say together is known only at the end
   let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
