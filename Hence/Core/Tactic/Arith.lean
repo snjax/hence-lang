@@ -668,7 +668,7 @@ def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
 /-- Proves `target` from `facts` by a statement about all values of the unknowns. A quotient by a
 number is an unknown with two inequalities, since the kernel would compute with it. The solver gets
 the goal with the variables and the facts introduced and no other hypotheses. -/
-private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
+private def abstractly (name : Name) (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
     if ← isFact d.type then ctx := ctx.erase d.fvarId
@@ -677,16 +677,24 @@ private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → M
   let facts := facts.toArray ++ more.map (·.1)
   let types := types.toArray ++ more.map (·.2)
   let (goal,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) target)
+  -- The same question of the same solver has the same answer.
+  let question := mkApp (.const name []) goal
+  let store ← Undecided.store
+  if (← store.get).refused.contains question then return none
+  -- What ends for lack of work can be proved with more of it, unless it had all that a question gets.
+  let limit := (← readThe Core.Context).maxHeartbeats
+  let finished ← IO.mkRef (limit = 0 || 20000*1000 ≤ limit : Bool)
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
     let (_,m) ← g.mvarId!.introNP (terms.size + facts.size)
-    m.withContext (solve m)
+    m.withContext (try solve m catch e => finished.set true; throw e)
     instantiateMVars g
+  if r.isNone && (← finished.get) then store.modify fun s => {s with refused := s.refused.insert question}
   return r.map fun p => mkAppN p (terms ++ facts)
 
 /-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
 def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=
-  abstractly facts target fun m => do
+  abstractly `lia facts target fun m => do
     let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
     let r ← Grind.main m (← Grind.mkParams config (← Grind.getLiaExtensions))
     if r.hasFailed then throwError "open"
@@ -694,7 +702,7 @@ def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=
 /-- Runs `omega` on `goal` with the given proofs. The other facts of the context are not used: they
 are in their original form there, and cost the solver far more than they tell it. -/
 def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
-  abstractly facts goal fun m => do
+  abstractly `omega facts goal fun m => do
     let some m ← m.falseOrByContra | return
     m.withContext do
       let mut own := #[]
@@ -950,7 +958,7 @@ def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   match ← Verify.stageOf (do return m!"z3 {facts.length}") <| z3? facts goal with
   | (.proved,p) => return p
   | (.refuted,_) => return none
-  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"cvc5 {facts.length}") <| lia? facts goal
+  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"lia {facts.length}") <| lia? facts goal
 
 
 
