@@ -774,6 +774,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
         if let (some ea,some eb) := (← Mono.equal? a (mkNatMul k x),← Mono.equal? b (mkNatMul k y)) then
           g.assign (mkAppN (mkConst ``common_factor) #[a,b,k,x,y,ea,eb,h]); return none
     if let some p ← shares? a b then g.assign p; return none
+    if let some p ← termwise? a b then g.assign p; return none
   if ← quickly (contradictionOf g 0) then return none
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
