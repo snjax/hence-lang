@@ -24,8 +24,9 @@ READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/miles
 CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part", f"{k}/{PARTS[name]}") if name in PARTS else ()))
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"round"}
+FIRST = "core-first-1", "core-first-2", "core-first-3"
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
-PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-first", "core-library", "core-small", "core-faults",
+PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-first", *FIRST, "core-library", "core-small", "core-faults",
         "core-backend", "core-chain", "core-corpus", "spec-properties", "spec-upgrades")
 
 
@@ -40,8 +41,10 @@ MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migr
 # Each suite is one CI job. It passes from an empty Lake cache. The workflow compiles the engine once for all of them.
 SUITES = {
     **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in CORE.items()},
-    # The unaltered contracts of all ready milestones. This is the first answer whether a merge broke one of them.
+    # The unaltered contracts of all ready milestones. This is the first answer whether a merge broke one of them. The paths
+    # of a long contract are divided, since they would take longer than all the others together.
     "core-first": [ENGINE, (*PY, "untrusted/core_suite.py", "--first", "--jobs", "2")],
+    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--first", "--part", f"{k}/{len(FIRST)}")] for k, name in enumerate(FIRST, 1)},
     "core-gas": [
         ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
