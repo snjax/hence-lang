@@ -343,14 +343,14 @@ computations that end in a condition and are not used later, such as the test of
 Such a condition is left out if the goal is about the variables of a loop and the condition does not
 depend on any of them: it speaks about values from before the loop. -/
 def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × Expr)) := Id.run do
-  let mut defs : Std.HashMap FVarId (Array FVarId) := {}
-  let mut defines : Std.HashSet Nat := {}
+  let mut defs : VarMap (Array FVarId) := {}
+  let mut defines : Ordered.Set Nat := {}
   for (v,i) in definitions (hyps.map (·.1)) do
     if let some (_,t) := eq? hyps[i]!.1 then
       defs := defs.insert v (variables t)
       defines := defines.insert i
   -- All variables behind some variables, and those without a definition among them.
-  let cone (from_ : Array FVarId) (known : Std.HashSet FVarId := {}) : Std.HashSet FVarId := Id.run do
+  let cone (from_ : Array FVarId) (known : VarSet := {}) : VarSet := Id.run do
     let mut seen := known
     let mut todo := from_.toList
     while !todo.isEmpty do
@@ -363,7 +363,7 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
   let mut used := cone (variables goal)
   let state := (hyps.flatMap fun (p,_) => loopVariables p).filter used.contains
   if state.isEmpty then return none
-  let mut kept : Std.HashSet Nat := {}
+  let mut kept : Ordered.Set Nat := {}
   for ((p,_),i) in hyps.zipIdx do
     if defines.contains i then continue
     let behind := cone (variables p)
@@ -465,9 +465,7 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do
-        let (p,models) ← Verify.stage "models" <| Refute.samples p
-        modify ({· with problem := some p, models})
+      Verify.stage "models" <| sampled (hyps.map (·.1)) p
       let some g ← Verify.stage "learnAll" <| learnAll g hyps | return none
       let some g' ← Verify.stage "settle" <| settle g | return none
       let some g' ← Verify.stage "powerExits" <| powerExits g' | return none

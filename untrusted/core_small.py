@@ -33,11 +33,11 @@ def children(source):
     return [path for path in found if re.search(rf"\b(create|upgrade from) {path.stem}\b", text)]
 
 
-def build(source, folder, seconds, options=()):
-    """Build one package, after those that it needs. The packages, or a rejection."""
+def build(source, folder, seconds, options=(), needs=children):
+    """Build one package, after those that it NEEDS. The packages, or a rejection."""
     linked = {}
-    for path in children(source):
-        rows, data = build(path, folder, seconds, options)
+    for path in needs(source):
+        rows, data = build(path, folder, seconds, options, needs)
         if data["status"] != "verified":
             return linked, data
         linked |= rows

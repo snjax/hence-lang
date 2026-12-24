@@ -14,6 +14,18 @@ register_option hence.core.steps : Bool := {
   descr := "for debugging: the kernel checks every arithmetic step on its own, and slow ones go to the progress file"
 }
 
+/-- What was set back, by thread. -/
+initialize forgotten : IO.Ref (List (UInt64 × Nat)) ← IO.mkRef []
+
+/-- Sets the count of heartbeats back to `spent`: the work since then is not taken from the budget. -/
+def setBack (spent : Nat) : BaseIO Unit := do
+  let (id,now) := (← IO.getTID,← IO.getNumHeartbeats)
+  forgotten.modify fun xs => (id,(xs.lookup id).getD 0 + (now-spent)) :: xs.filter (·.1 != id)
+  IO.setNumHeartbeats spent
+
+/-- All heartbeats of this thread, those that were set back as well. -/
+def work : BaseIO Nat := return (← IO.getNumHeartbeats) + ((← forgotten.get).lookup (← IO.getTID)).getD 0
+
 /-- Progress of a long run. -/
 def say (line : MessageData) : MetaM Unit := do
   let file := hence.core.progress.get (← getOptions)

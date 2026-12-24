@@ -519,6 +519,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
       let name := s!"{index}.{j}/{leaves.length} {at_}"
       say name
       let start ← IO.monoMsNow
+      let spent ← work
       let base ← getEnv
       let proof_ : TermElabM (Array Declaration) := do
         match beyond base (← getEnv) (tag "path") with
@@ -578,7 +579,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
           catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
-      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms"
+      say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms, {((← work)-spent)/1000} beats"
       return {out with messages := ← Core.getMessageLog, traces := ← getTraces}
   let old := (← getTraces).size
   let said := (← Core.getMessageLog).toList.length

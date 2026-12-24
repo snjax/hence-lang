@@ -9,6 +9,9 @@ key, and neither may the number of another record.
 
 In tests/core/small/Extend.hence one value is asked for and another one can be too large for its type. The
 call has to revert exactly then.
+
+In tests/core/small/ThreeRecords.hence a constructor writes three records, and one long test says that they
+are different.
 """
 from pathlib import Path
 import shutil
@@ -17,7 +20,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "untrusted"))
-from core_suite import BEHAVIOR, DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
+from core_suite import BEHAVIOR, DRIVER, FAST, FOUND, accept, need, parallel, read_hex, reject, write_image
 
 # What the code does, the source, its method, the old bytes, the new ones and the reasons.
 FAULTS = [
@@ -31,6 +34,8 @@ FAULTS = [
     ("a key that is computed wrongly", "Queue", "push(uint256)", "5f 54 80 19 81 6020 52", "5f 54 80 19 80 6020 52", BEHAVIOR, ""),
     # TIMESTAMP NOT PUSH2 600 GT: the sum wraps around in one more second, or the call reverts in one more.
     ("a sum that wraps around", "Extend", "bid(uint256)", "42 19 610258 11", "42 19 610257 11", BEHAVIOR, ""),
+    # DUP1 DUP3 EQ asks whether the first and the third person are the same. PUSH0 never says so.
+    ("a test that is left out", "ThreeRecords", "constructor", "80 82 14 91", "5f 5b 5b 91", FOUND, ""),
     ("a revert that nobody states", "Extend", "bid(uint256)", "42 19 610258 11", "42 19 610259 11", BEHAVIOR, ""),
 ]
 
@@ -38,18 +43,21 @@ FAULTS = [
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="keys-") as tmp:
-        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader", "Extend")}
+        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader", "Extend", "ThreeRecords")}
         good = {name: Path(tmp) / name for name in sources}
         parallel([lambda name=name: accept(DRIVER, "build", sources[name], good[name], *FAST) for name in sources], 2)
         tasks = []
         for i, (what, name, method, old, new, reasons, goal) in enumerate(FAULTS):
             old, new = bytes.fromhex(old), bytes.fromhex(new)
             code, creation = (read_hex(good[name] / f"{k}.hex") for k in ("runtime", "creation"))
-            need(len(old) == len(new) and code.count(old) == 1, f"'{what}' has no place in the code")
             need(creation.count(code) == 1, "the creation code does not hold the runtime code once")
+            whole = method == "constructor"
+            need(len(old) == len(new) and (creation if whole else code).count(old) == 1, f"'{what}' has no place in the code")
             altered = code.replace(old, new)
+            images = dict(creation=creation.replace(old, new)) if whole else dict(
+                runtime=altered, creation=creation.replace(code, altered))
             bad = Path(shutil.copytree(good[name], Path(tmp) / f"bad{i}"))
-            write_image(bad, runtime=altered, creation=creation.replace(code, altered))
+            write_image(bad, **images)
             tasks.append(lambda what=what, name=name, bad=bad, method=method, reasons=reasons, goal=goal: reject(
                 DRIVER, what, "verify", sources[name], bad, *FAST, reasons=reasons, methods=[method], goal=goal))
         parallel(tasks, 2)
