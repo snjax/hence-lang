@@ -757,6 +757,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
     if let some (x',pf) ← borrowless m x then return ← done (mkNatMod x' m) pf
     if let some r ← restLimbs? highPart e x m then return some r
+    if let some lt ← quotientPartUnder? proveLt x m then
+      noteBound x m lt
+      return ← done x (C ``word_small #[m,x,lt])
     if let some lt ← proveLt x m then
       noteBound x m lt
       return ← done x (C ``word_small #[m,x,lt])
