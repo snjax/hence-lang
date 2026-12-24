@@ -341,7 +341,9 @@ private def narrowed (old new : Core.Spec) : List String :=
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
-elab "core_report " name:ident : command => liftTermElabM do
+elab "core_report " name:ident : command =>
+  -- the report of a contract with many reasons to revert takes more than the usual limit
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
   let (says,args) := info.type.getAppFnArgs
