@@ -372,6 +372,11 @@
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],
+ "tests/core/small/Covered.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/small/DebtOverTime.hence": [
   "5 proved"
  ],
@@ -419,6 +424,10 @@
   "10 proved"
  ],
  "tests/core/small/HalfRoots.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/Halved.hence": [
   "7 proved",
   "8 proved"
  ],

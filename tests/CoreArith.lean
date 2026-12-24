@@ -1807,6 +1807,53 @@ example : (modulus*(a*1000/modulus - W*(1000*a/(modulus*W))) + 1000*a%modulus)%W
 example : (modulus*(a*1000/modulus%W) + 1001*a%modulus)%W = a*1000%W := by core_arith
 end
 
+/-! ### The words of a quotient whose dividend is written in two orders -/
+
+example (a p : Nat) (_ : 0 < p) : (modulus*(105000000000000000000*a/(modulus*100)) + a*105000000000000000000/100%modulus)/p = 105000000000000000000*a/(100*p) := by core_arith
+example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*7)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
+-- The high word belongs to another quotient.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*8)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
+
+/-! ### An exact quotient whose dividend stands in two orders
+
+The remainder and the borrow name `a*105`, the dividend is `105*a`. -/
+
+example (a : Nat) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100 - flag (a*105%modulus < a*5%100)))%modulus = 105*a/100%modulus := by core_arith
+example (a : Nat) (_ : a*5%100 ≤ a*105%modulus) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100))%modulus = 105*a/100%modulus := by core_arith
+-- Without the borrow the high word can be one too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a : Nat) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100))%modulus = 105*a/100%modulus := by core_arith
+
+/-! ### The product of two numbers that are longer than a word -/
+
+example (x y a : Nat) (_ : a < modulus) : ((x+y)%modulus*a/modulus + (x+y)/modulus*a)%modulus = (x+y)*a/modulus%modulus := by core_arith
+example (x y a b : Nat) : ((x+y)%modulus*((a+b)%modulus)/modulus + ((x+y)/modulus%modulus*((a+b)%modulus) + (a+b)/modulus%modulus*((x+y)%modulus))%modulus)%modulus = (x+y)*(a+b)/modulus%modulus := by core_arith
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) (_ : b < modulus) (_ : (a+b)/modulus < 2^100) : (4*((x+y)%modulus*((a+b)%modulus))/modulus + 4*((a+b)*((x+y)/modulus)) + 4*((x+y)*((a+b)/modulus)))%modulus = 4*((x+y)*(a+b))/modulus%modulus := by core_arith
+-- The third word of the product, with the carry of the middle ones as a test.
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) : (x*((a+b)/modulus) + y*((a+b)/modulus) + (a+b)%modulus*((x+y)%modulus)/modulus)/modulus + flag ((x+y)*(a+b)/modulus%modulus < (a+b)%modulus*((x+y)/modulus)) = (x+y)*(a+b)/modulus^2 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) : (x*((a+b)/modulus) + y*((a+b)/modulus) + (a+b)%modulus*((x+y)%modulus)/modulus)/modulus = (x+y)*(a+b)/modulus^2 := by core_arith
+-- One of the two partial products is missing.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a b : Nat) : ((x+y)%modulus*((a+b)%modulus)/modulus + (x+y)/modulus%modulus*((a+b)%modulus))%modulus = (x+y)*(a+b)/modulus%modulus := by core_arith
+
+/-! ### An exact quotient whose words are a sum
+
+The high word less its borrow comes before the low word, and `|||` has become `+`. Whether there is a borrow is not
+known, and the rule must not need it. The value of the word then stands in all later facts instead of its parts. -/
+
+example (X : Nat) : 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000 - flag (X%modulus < X%31536000000000000000000000)) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus = X/31536000000000000000000000%modulus := by core_arith
+example (X i s : Nat) : s*((i + 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000 - flag (X%modulus < X%31536000000000000000000000)) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus)%modulus)%modulus = s*(i + X/31536000000000000000000000)%modulus := by core_arith
+-- Without the borrow the high word is one too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (X : Nat) : 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus = X/31536000000000000000000000%modulus := by core_arith
+
 /-! ### Two numbers under one bound
 
 A deposit takes only what the holdings leave under the cap, and an amplification on its way between two values stays

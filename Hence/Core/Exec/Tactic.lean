@@ -1,3 +1,4 @@
+import Hence.Core.Exec.Alike
 import Hence.Core.Exec.Line
 import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
@@ -1126,7 +1127,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     -- A size follows from the bounds that the path has checked, which are light facts, or from what its number is
     -- computed from. There are many facts, and with a small part of the effort the search only begins to read them.
     else if sizes then [(100,false,[5]),(10,false,[6,200]),(4,false,[7]),(10,false,[2,0,40,1]),(4,true,[2,40,200,0])]
-    else [(100,false,[5]),(96,false,[2,0,40]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
+    -- The light facts come first in the first round: they decide most goals behind a solver, and where they do not, the
+    -- search with them soon ends. The two selections around the goal's numbers have its large facts and use up their part.
+    else [(100,false,[5]),(96,false,[40,2,0]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
   let rounds := match last with
@@ -2282,7 +2285,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
   else if f.isAppOfArity ``Exec.heeding 3 then
     let [g] ← g.applyConst (if ended then ``Exec.Ended.heeding else ``Exec.Failed.heeding) | throwError "heeding"
     let (h,g) ← g.intro `told
-    for g in ← k.learn g h do follow k g valid s seen
+    for g in ← alike g (← k.learn g h) do follow k g valid s seen
   else if f.isAppOf ``ite then
     for g in ← g.applyConst (head ++ `ite) do
       let (h,g) ← g.intro1
@@ -3080,6 +3083,20 @@ private partial def pinned (g : MVarId) : MetaM MVarId := do
   let some (_,g) ← observing? (substCore g h (symm := false) (clearH := true)) | return g
   pinned g
 
+/-- The path with the normal form of its facts. The division of two words by one has its value only if the divisor is
+not zero, and a method may leave that open: the same exit is then taken for a price of zero and for a result that is
+too large. Without the value every goal would work with the steps of the division, so the path has two cases. -/
+private partial def condensedBy (g : MVarId) (next : Tactic.SavedState → MVarId → MVarId → TacticM Unit)
+    (cases : Nat := 2) : TacticM Unit := do
+  Core.Tactic.Undecided.restart
+  let saved ← saveState
+  let some short ← stage "condense" <| condensed g | return
+  let open_ := (← Core.Tactic.Undecided.known).divisors
+  let some d := if short == g || cases == 0 then none else open_[0]? | next saved g short
+  saved.restore
+  let (yes,no) ← g.byCases (← g.withContext <| mkEq d (mkNatLit 0))
+  for g in [yes.mvarId,no.mvarId] do condensedBy g next (cases-1)
+
 /-- Replaces the method by its cases, names the unknowns and follows them. The goal lies behind one step
 for every fact of the path, and each case behind several for every word. Lean keeps a copy of the whole
 proof for each step, so both are theorems of their own. -/
@@ -3107,9 +3124,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   let g ← match free with | some h => g.tryClear h | none => pure g
   numbered g valid s fun g valid s => Core.Tactic.Seal.part g fun g => do
     let some g ← entries k g (.fvar valid) | return
-    Core.Tactic.Undecided.restart
-    let plain ← saveState
-    let some short ← stage "condense" <| condensed g | return
+    condensedBy g fun plain g short => do
     -- a normal form that was not found must not cost the path its own effort
     if short == g then withCurrHeartbeats <| follow k g valid s else
     let ready ← saveState

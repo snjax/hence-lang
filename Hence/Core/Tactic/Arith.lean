@@ -47,6 +47,8 @@ structure State where
   code : VarMap (Expr × Expr) := {}
   /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
   pending : VarSet := {}
+  /-- Divisors of sequences for which nothing says whether they are zero. -/
+  divisors : ExprSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -72,11 +74,21 @@ structure State where
   /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
   without this every fact would work through them again. -/
   normal : ExprSet := {}
+  /-- The assumptions under which a part of a term is read now. -/
+  assumed : List Expr := []
+  /-- Terms that a set of assumptions does not change with the present facts, see `State.reading`. The conditions of
+  a long statement are read under each other, so the same question comes back from many sides. -/
+  fruitless : ExprSet := {}
+
+/-- The question what `q` becomes under `p` and the present assumptions, whatever their order. -/
+def State.reading (s : State) (p q : Expr) : Expr :=
+  let ps := if s.assumed.contains p then s.assumed else p :: s.assumed
+  mkApp ((ps.toArray.qsort fun a b => a.hash < b.hash).foldl mkApp (mkConst `reading)) q
 
 abbrev M := StateRefT State MetaM
 
 /-- Something new is known that may change any term. -/
-def renewed : M Unit := modify ({· with normal := {}})
+def renewed : M Unit := modify ({· with normal := {}, fruitless := {}})
 
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
@@ -1069,7 +1081,7 @@ def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
   let new := match eq? p with
     | some (.fvar v,t) => if seen v || t.containsFVar v then none else some v
     | _ => none
-  {s with normal := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
+  {s with normal := {}, fruitless := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
 
 /-- Answers for a part of a term under an assumption: open questions about other linearAtoms stay. -/
 def State.afterAssumption (s : State) (p : Expr) : State :=
