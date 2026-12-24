@@ -514,6 +514,9 @@ class Stock:
 
     # Invariants as facts about the state before the method
     def facts(self, p, st):
+        if self.payable:
+            # The balance at entry includes the payment.
+            p.assume(compare("le", term("ctx", "value", MAX), term("ctx", "balance", MAX)))
         if self.first:
             return
         for i in self.spec["invariants"]:
