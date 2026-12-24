@@ -43,7 +43,8 @@ def report(found, package):
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
 
     if any(r.get("undecided") for m in [found["constructor"], *found["methods"]] for r in m["reverts"]):
-        yield from ["", "No proof was found that excludes the reasons with a line. Some of them may still be impossible."]
+        yield from ["", "A reason with a line stays in the list unless a proof excludes it. For a `require` that a call can fail this is what "
+                    "you expect. Only a few of these reasons may be impossible."]
 
     def item(title, *lines):
         yield from ["", title, *(f"  {x}" for x in lines)]
