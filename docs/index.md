@@ -34,8 +34,6 @@ npm install --global ./hence-lang-cli-0.1.0-alpha.3.tgz
 ```
 <!-- /npm-install -->
 
-To reproduce the published build, [install the tagged archive](alpha.md#install-the-tagged-cli). The npm command `hence --version` should report `0.1.0-alpha.3`.
-
 Start in an empty directory. Skip `hence examples` if you already have the examples in a checkout.
 
 ```sh

@@ -126,7 +126,7 @@ This result covers the swap phase of one pool after its initial deposit. If you 
 
 Write the protocol as a **machine-readable whitepaper**. Specify the state, ABI, allowed transitions and assumptions about other contracts. An AI agent can generate and optimize the implementation and run the verifier. Reviewers can test the rules and challenge the assumptions directly.
 
-1. **Does the design work?** Add a Certora-style rule as a separate theorem. Prove it for every behavior the specification permits. The no-arbitrage proof above only uses the model. For simpler properties, [`hence prove`](cli.md#prove-a-property-of-the-model) can generate a proof automatically.
+1. **Does the design work?** Add a Certora-style rule as a separate theorem. Prove it for every behavior the specification permits. The no-arbitrage proof above only uses the model. For simpler properties, [`hence prove`](../scripts/hence.md) can generate a proof automatically.
 2. **Does the code implement that design?** Prove that every supported execution of the actual bytes matches a permitted history, including the observations the theorem uses. For Stable, [checkedLifetime](../Hence/Stable/CycleVolume.lean) connects the result to the pool’s exchange logs and token transfers under the checked deployment, call, storage and gas assumptions.
 
 To check the two stages independently from a [source checkout](..), run the first two commands for the model and the last one for the linked implementation.

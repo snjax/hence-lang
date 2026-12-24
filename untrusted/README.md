@@ -1,22 +1,14 @@
-# Untrusted components of the alpha
+# Tests of the engine
 
-The [release](../docs/alpha.md) includes the compiler, optimizer, proof generators, helper lemmas, tests and benchmarks. In Git, see [backend](../backend), [Hence](../Hence), [scripts](../scripts), [tests](../tests) and [bench](../bench). The [trusted module list](../trusted/README.md) identifies the files that require audit.
+Nothing here is trusted. These programs build packages, alter them and compare them with other implementations, to find mistakes in the compiler, in the checker and in the specifications.
 
-The [packer](alpha.py) collects sources from the commit and includes two verifiable packages. The [replay script](replay_alpha.py) rebuilds and verifies both. Packaging alone cannot establish bytecode correctness. Check the final statement using the [development workflow](../docs/development.md).
-
-## Check the alpha.3 release
-
-Follow the [release procedure](../docs/alpha.md) to verify the unpacked files against Git and replay both included certificates. The source archive and npm package share the version in [package.json](../package.json). The [engineering notes](../ALPHA.3.md) distinguish checks of those artifacts from earlier experiments.
-
-## Replay the alpha.2 examples with current tools
-
-Run `python3 -B untrusted/replay_alpha.py --compat` in the current checkout. The test uses the two original sources and the [frozen packages](../tests/alpha.2/artifacts) without downloading a release. Inside an unpacked release, run `python3 -B untrusted/replay_alpha.py` with its own tools to verify both shipped packages directly.
-
-| Example | What the current tools accept |
+| Program | What it does |
 | --- | --- |
-| [Count](../examples/fixed/Count.lean) | The original Fixed package verifies. Rebuilding reproduces every file and proving `increase` reproduces `CountProof.lean`. |
-| [Claim](../examples/auto/Claim.hence) | The original Auto proof fails the current statement check. Rebuild from source and verify the new package. Only `AutoProof.lean` and `manifest.json` change. The ABI, initcode, runtime and plan stay identical. |
+| [beta_ci.py](beta_ci.py) | Runs one suite of the [release gates](../BETA.md#release-gates), writes a report and reconciles all reports |
+| [core_suite.py](core_suite.py) | Runs a milestone: builds its contracts, verifies them again elsewhere, and requires a rejection of every faulty variant. Its help describes the report of `hence` |
+| [core_small.py](core_small.py) | Verifies the [smallest contracts](../tests/core/small) that show one step of the engine |
+| [core_mutants.py](core_mutants.py) | Changes single instructions of a package. Each change is rejected, or random calls find no difference |
+| [core_cases.py](core_cases.py) | Finds a recorded call for every expected revert and every changed source, before the engine can run the case |
+| [core_round.py](core_round.py) | Builds and replays the projects of an [independent author](../docs/pair-round.md) with the frozen archive |
 
-The current [Auto verifier](../scripts/verify_auto.py) also requires evidence of `DSL.Contract.Determined`. Keep that check when migrating Claim. The regression changes one runtime byte in the newly verified package, updates its manifest and requires the verifier to reject it. These results cover the two shipped examples only.
-
-The [checksums](../tests/alpha.2/sha256.json) are the 16 relevant SHA-256 entries from `alpha.json` in `hence-0.1.0-alpha.2.tar.gz` at revision `b02b721f89c32cc1ba2291694c73dd9f36c05df0`. The archive SHA-256 is `3f35ea82763830b770367fcad01b1777db1563a0ebc3562e24a3eab418a766fe`.
+The `test_*` files test these programs with a stand-in for the engine.

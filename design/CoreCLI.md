@@ -1,10 +1,10 @@
-# Connecting Core to the `hence` command
+# The `hence` command
 
-Status: **Core is the default engine.** The profiles of alpha.3 need `--engine alpha` or their name. The release stream owns this page and [scripts/hence.py](../scripts/hence.py). The checker stream owns [scripts/core.py](../scripts/core.py), whose interface is defined in [untrusted/core_suite.py](../untrusted/core_suite.py).
+Status: **done.** There is one engine. The release stream owns this page and [scripts/hence.py](../scripts/hence.py). The checker stream owns [scripts/core.py](../scripts/core.py), whose interface is defined in [untrusted/core_suite.py](../untrusted/core_suite.py).
 
 ## Commands
 
-| Command | Effect with Core |
+| Command | Effect |
 | --- | --- |
 | `hence explain SOURCE` | Parses only. Prints every method and every revert condition |
 | `hence build SOURCE PACKAGE` | Creates and verifies a package. Prints the gas bounds, the remaining revert conditions, the storage bound and what a reader has to check |
@@ -17,39 +17,23 @@ Status: **Core is the default engine.** The profiles of alpha.3 need `--engine a
 
 `--block-gas-limit N` sets the gas limit of one transaction, 16,777,216 by default. There is no option to skip the gas bound. `--clock N` lets the certificate assume block times below 2^N seconds, with `N` from 32 on. Both are part of the claim. `verify` proves the claim for the values that it is given and does not read them from the package, so whoever relies on a package chooses them.
 
-`build --example JSON` names a creation that succeeds, for a constructor whose arguments the search does not find. `--tactics compiled` lets `verify` use the [compiled tactics](../scripts/core_native.py), which adds a C compiler to the trusted parts. The report records it. Options of other profiles are errors, not ignored.
+`build --example JSON` names a creation that succeeds, for a constructor whose arguments the search does not find. `--tactics interpreted` runs the search without the [library of compiled tactics](../scripts/core_native.py), which takes several times longer and needs no C compiler. The report records it.
 
 `--json` prints the report as one line of JSON, the same that `scripts/core.py` prints. The exit code is 3 when the checker rejects a package, 2 for wrong options and 1 for other errors, so a script can tell a failed proof from a broken installation.
 
 ## Where the code is
 
-There is one implementation. [scripts/hence.py](../scripts/hence.py) only looks at `--engine` and passes everything else to a program that defines its own options and messages:
+[scripts/hence.py](../scripts/hence.py) copies the examples for `hence examples`. Everything else goes to a program that defines its own options and messages:
 
 | Command | Program |
 | --- | --- |
 | `build`, `verify` | [scripts/core.py](../scripts/core.py) |
 | `explain` | [scripts/core_explain.py](../scripts/core_explain.py), which also prints the reports as text |
 | `prove` | [scripts/core_property.py](../scripts/core_property.py) |
-| everything with another engine | [scripts/hence_alpha.py](../scripts/hence_alpha.py) |
 
-Called as `hence`, these programs differ in two ways. They print text unless `--json` is given, and they compile the engine when it is missing instead of naming the command for it. `build` also makes the library of [compiled tactics](../scripts/core_native.py). [scripts/test_core_command.py](../scripts/test_core_command.py) compares both ways, and [npm/core.sh](../npm/core.sh) tests the installed archive through `hence` alone.
+Called as `hence`, these programs differ in two ways. They print text unless `--json` is given, and they compile the engine when it is missing instead of naming the command for it. `build` also makes the library of [compiled tactics](../scripts/core_native.py). [scripts/test_core_command.py](../scripts/test_core_command.py) compares both ways, and [npm/test.sh](../npm/test.sh) tests the installed archive through `hence` alone.
 
 `explain` does not show the storage layout, because the compiler chooses it during `build`. It is in `hints.json` of the package.
-
-## The choice of the engine
-
-| Command line | Engine |
-| --- | --- |
-| No `--engine`, or `--engine core` | Core |
-| `--engine alpha` | A profile of alpha.3, which the source chooses |
-| `--engine NAME` | This profile |
-| `certify`, `link`, `upgrade`, `demo` and the other commands that Core does not have | The profiles, without an option |
-
-* Only the command line chooses. No source, package or failed proof starts another engine, because that would replace the requested claim with a different one.
-* If Core refuses something that may belong to the alpha, it adds one line that names `--engine alpha`. This happens for a source that it cannot read, an option that it does not know, a folder as the source and a package without `hints.json`. A failed proof gets no such line. The files in a package can select a message but never a weaker check.
-* With `--engine core` the line is left out. The two are the same otherwise.
-
-The regressions of the alpha call `scripts/hence_alpha.py` directly and do not depend on this choice. The documented commands of the profiles name their engine. The frozen contracts in [tests/auto](../tests/auto) keep their text, since it is covered by checksums, so their `prove` commands need `--engine alpha` when you run them by hand.
 
 ## Output of `explain`
 
@@ -68,5 +52,5 @@ The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solu
 
 ## Open questions
 
-* **Trust options.** Core always uses native evaluation, Z3 and cvc5, and `--trust` is an error. Decide whether it should narrow that set. The report lists what a proof used in either case.
+* **Trust options.** The engine always uses native evaluation, Z3 and cvc5. Decide whether an option should narrow that set. The report lists what a proof used in either case.
 * **`upgrade`.** `hence build NEW PACKAGE --callee OLD OLD_PACKAGE` verifies a migration between two versions, because the new source names the old one. Decide whether the public command gets a word of its own for the old version.

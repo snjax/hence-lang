@@ -7,7 +7,7 @@ Thank you for testing Hence. You will describe two DeFi protocols from public do
 ## What to read
 
 * [Core language](core-language.md) for the source format
-* [Moving to the beta](beta.md), [Troubleshooting](troubleshooting.md) and [Trust assumptions](trust.md#core-engine) if you need them
+* [State of the beta](beta.md), [Troubleshooting](troubleshooting.md) and [Trust assumptions](trust.md#core-engine) if you need them
 * Anything about DeFi that is not part of this project
 
 Do not read the source code, tests, examples, issues or design notes of Hence, and do not ask its developers for help. If the documentation is unclear, write down the question and the answer you assumed. The operator can only answer by improving the public documentation for everyone. If you use an AI assistant, give it the same material only, and tell us which one you used.

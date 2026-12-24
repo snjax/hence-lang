@@ -1,6 +1,6 @@
 # Core language
 
-This page describes the source language of Core, the [beta engine](beta.md). The beta is not released. [Contracts that verify](../examples/core/README.md) range from a token to one exchange of 3pool. For alpha.3, use the [language guide](language.md).
+This page describes the source language of Hence. The [beta](beta.md) is not released. [Contracts that verify](../examples/core/README.md) range from a token to one exchange of 3pool.
 
 A `.hence` file states what a contract does, as mathematics. It says nothing about storage slots, word sizes, loops or how a formula is computed. The compiler finds an implementation, and the verifier proves that the bytecode does what the file says.
 

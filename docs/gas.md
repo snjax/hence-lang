@@ -2,7 +2,7 @@
 
 Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For the [Alpha.2 token](#token-transfers), Solar cost 50,572 gas less than Hence. The [Token.hence account book](#tokenhence-on-cancun) saved 11,450 gas against Solar on the same workload.
 
-These tables use archived Cancun receipts. The [Alpha.3 checks](../ALPHA.3.md#results-at-the-alpha-freeze) did not rerun every workload. Neither token comparison measures [indexed Auto](cli.md#check-an-indexed-token).
+These tables use archived Cancun receipts. The [Alpha.3 checks](../ALPHA.3.md#results-at-the-alpha-freeze) did not rerun every workload. Neither token comparison measures [indexed Auto](../scripts/hence.md).
 
 ## Pool and two tokens
 

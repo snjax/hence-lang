@@ -16,10 +16,11 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | Demand | State | Who |
 | --- | --- | --- |
 | Decision to freeze the compiler and the verifier | After the last milestone. Any later fix starts a new candidate | Lead |
-| All 50 suites pass on one clean commit | Never done with Core in the tree. See the table below | core-release |
-| No ready milestone falls back | `reentrancy` failed between 7c5e8acd and 392595d5 and nobody noticed. Every merge that changes the engine needs at least the first check of every ready milestone | Lead decides, core-release can run it |
+| All suites of `beta_ci.py jobs --candidate` pass on one clean commit | Never done. See the table below | core-release |
+| `reentrancy` passes every time | Lender was rejected at 7c5e8acd and 81f0fd01 and verified at 9c3d93c8: the search depended on the numbering of names. The repair is in f264628b. Several complete runs on it are missing | core-order, core-release |
+| No ready milestone falls back | Nobody noticed when `reentrancy` failed at 7c5e8acd. Every merge that changes the engine needs at least the first check of every ready milestone | Lead decides, core-release can run it |
 | No job takes more than six hours | The long milestones are divided into jobs. How many they need is a guess until their time on four processors is known | core-create measures, core-release |
-| The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in `compiler` and `cancun`. Both causes are repaired | Owner allows the push, core-release |
+| The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in two suites of the old profiles, which are no longer part of the beta | Owner allows the push, core-release |
 | `summary` accepts all reports | After the complete run | core-release |
 
 ## Unseen projects
@@ -45,20 +46,15 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 
 ## Suites that ran on a clean machine
 
-A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate.
+A container with Ubuntu 24.04 and four processors runs the steps of the [workflow](../.github/workflows/beta.yml) exactly. A suite counts for the release only on the candidate. All of these ran before the profiles of alpha.3 left the beta and before the engine was compiled once for all jobs, so they have to be repeated.
 
 | Suite | Commit | Result |
 | --- | --- | --- |
-| `archive` | 0a67db2c, and eebc87b5 with Core as the default | Passes |
-| `properties` | 0a67db2c | Passes |
-| `protocols` | ea5aae98 | Passes |
+| `archive` | 0a67db2c, eebc87b5 | Passes, with the earlier and larger archive |
 | `core-limits` | ea5aae98 | Passes |
 | `core-backend` | 2015fbbf | Passes |
 | `spec-properties` | 7c5e8acd | Passes |
 | `spec-upgrades` | 46049430 | Passes |
 | `core-library` | 0a67db2c | 27 of 38 steps pass. Then the comparison of the EVM model with Anvil failed. The fault was in the test and is repaired in cd030937. The repetition at 9c3d93c8 is running |
-| `compiler` | 46049430, d465e639 | Failed in two outdated tests, which are repaired in d465e639 and 9c5185be. The repetition at 9c3d93c8 is in the queue |
-| `engine` | d465e639 | Passes |
-| `linked`, `cancun`, `cancun-market`, `cancun-programs`, `gas` | d465e639 | Running or in the queue |
 | `spec-claims`, `core-corpus` | | Pass on the development machines, not run in a container |
-| The other milestones, the four Stable suites, `holdouts`, `holdouts-third` | | Not run on a clean machine |
+| `round`, the other milestones | | Not run on a clean machine |

@@ -2,7 +2,7 @@
 
 A user calls `collect(50)` after approving the collection contract. The user is the caller of `collect`. The token sees the collection contract as the caller of `transferFrom`. Mixing up the two addresses spends the wrong allowance.
 
-For [Token.hence](../examples/fixed/Token.hence), omit `--engine` to select the Fixed account book. [Indexed Auto](cli.md#check-an-indexed-token) accepts the same file with `--engine auto` and uses a different allowance layout. The later examples use embedded Lean. Only load trusted Lean sources, which can execute code even during verification.
+For [Token.hence](../examples/fixed/Token.hence), omit `--engine` to select the Fixed account book. [Indexed Auto](../scripts/hence.md) accepts the same file with `--engine auto` and uses a different allowance layout. The later examples use embedded Lean. Only load trusted Lean sources, which can execute code even during verification.
 
 ## Building the token from a specification
 
