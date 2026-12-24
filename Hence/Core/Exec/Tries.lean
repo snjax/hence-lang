@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Shown
+import Hence.Core.Exec.Quick
 
 /-! One successful call for each method.
 
@@ -37,7 +38,7 @@ def Package.named (P : Package) (j : State) : List Nat :=
 
 /-- What the tables with one key say about these people, or about the first numbers. The addresses come first. -/
 def Package.held (P : Package) (people : List Nat) (j : State) : List Nat × List Nat :=
-  letI := EVM.Hash.keccak
+  letI := Quick.hash
   let rows := P.spec.tables.flatMap fun t => (P.places.filter fun (name,p) => name == t.name && p.part == .whole).flatMap fun (_,p) =>
     match t.keys with
     | [key] => ((if key == .address then people else List.range 4).filter key.has).map fun k =>
@@ -185,7 +186,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
       unless Spec.accepts m.inputs call.args do continue
       let others := (near ++ (given ++ call.args ++ constants).filter fun a => 2^16 ≤ a ∧ a < 2^160).eraseDups
       runs := runs + 1
-      let seen : List Observation ← match call.run find P.block j others with
+      let seen : List Observation ← match call.run find P.block j others Quick.hash Quick.selector with
         | .ok (_,seen) => pure seen
         | .error used =>
           if found[i]!.isNone && (far[i]!.all (·.1 ≤ used)) then far := far.set! i (some (used,state,call))
@@ -206,7 +207,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
           fresher := fresher.map fun _ => some next
       if let some (name,args,_) := call.others.bind (·.back) then
         -- the partner has called back, and that worked
-        let some o := seen.find? fun o => o.frame.owner = Sample.place && o.exit.success && o.frame.data == calldata (find name) args | continue
+        let some o := seen.find? fun o => o.frame.owner = Sample.place && o.exit.success && o.frame.data == calldata (find name) args Quick.selector | continue
         let some n := methods.findIdx? fun (m,bare) => title m bare == name | continue
         if found[n]!.isNone then
           let inner := {method := name, args, sender := o.frame.sender.val, value := o.frame.value, time := call.time, others := none}

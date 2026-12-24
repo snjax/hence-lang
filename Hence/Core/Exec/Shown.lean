@@ -53,17 +53,17 @@ structure Shown where
   inside : Bool := false
   deriving Repr, Inhabited
 
-/-- The input of a call. Plain ether has no method. -/
-def calldata (m : Option Spec.Method) (args : List Nat) : Bytes :=
+/-- The input of a call. Plain ether has no method. `id` gives the selectors. -/
+def calldata (m : Option Spec.Method) (args : List Nat) (id : String → Nat := EVM.methodID) : Bytes :=
   match m with
-  | some m => EVM.write 4 (EVM.methodID m.canonical) ++ Abi.encode m.inputs args
+  | some m => EVM.write 4 (id m.canonical) ++ Abi.encode m.inputs args
   | none => []
 
 /-- The code of a partner. When it is called for the first time in a transaction, it calls back, and it reverts if this
 fails. Then it returns its word four times. For each method with a word of its own it compares the selector and puts this
 word in the place of the other one. Slot 1 of its transient storage says that the first method of `later` was called. -/
-private def Partner.code (x : Partner) (method : String → Option Spec.Method) : Bytes :=
-  let differs (m : String) := [0x5f,0x35,0x60,0xe0,0x1c,0x63] ++ EVM.write 4 (EVM.methodID m) ++ [0x18]
+private def Partner.code (x : Partner) (method : String → Option Spec.Method) (id : String → Nat := EVM.methodID) : Bytes :=
+  let differs (m : String) := [0x5f,0x35,0x60,0xe0,0x1c,0x63] ++ EVM.write 4 (id m) ++ [0x18]
   let answer (start : Nat) := [0x7f] ++ EVM.write 32 x.word ++ (x.replies.zipIdx.flatMap fun ((m,w),i) =>
     differs m ++ [0x61] ++ EVM.write 2 (start+33+50*i+49) ++ [0x57,0x50,0x7f] ++ EVM.write 32 w ++ [0x5b]) ++
     (match x.later with
@@ -75,7 +75,7 @@ private def Partner.code (x : Partner) (method : String → Option Spec.Method) 
   match x.back with
   | none => answer 0
   | some (name,args,pays) =>
-    let data := calldata (method name) args
+    let data := calldata (method name) args id
     let store := (List.range ((data.length+31)/32)).flatMap fun i =>
       let part := (data.drop (32*i)).take 32
       [0x7f] ++ part ++ List.replicate (32 - part.length) 0 ++ [0x61] ++ EVM.write 2 (32*i) ++ [0x52]
@@ -100,11 +100,13 @@ private def world (a : Attempt) (j : State) (others : List Nat) (code : Bytes) :
     warmSlot := fun _ _ => false}
 
 /-- The state after the call and all calls that were made during it. If it fails, how far the contract came: the gas of its
-own code and of its libraries, without that of the partners that it called. An exception takes all gas and so says nothing. -/
-def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : State) (others : List Nat) : Except Nat (State × List Observation) :=
-  letI := EVM.Hash.keccak
-  let k := a.world j others ((a.others.map (·.code method)).getD [])
-  match LocalCreate.run k ⟨Sample.place,Sample.place,Fin.ofNat _ a.sender,a.value,calldata (method a.method) a.args,gas,false⟩ with
+own code and of its libraries, without that of the partners that it called. An exception takes all gas and so says nothing. Only
+the search gives another hash and other selectors. -/
+def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : State) (others : List Nat)
+    (hash : EVM.Hash := EVM.Hash.keccak) (id : String → Nat := EVM.methodID) : Except Nat (State × List Observation) :=
+  letI := hash
+  let k := a.world j others ((a.others.map (·.code method id)).getD [])
+  match LocalCreate.run k ⟨Sample.place,Sample.place,Fin.ofNat _ a.sender,a.value,calldata (method a.method) a.args id,gas,false⟩ with
   | some o => if o.exit.success then
       -- the code of others was only there for this call
       .ok ({o.pending with ledger := {o.pending.ledger with
