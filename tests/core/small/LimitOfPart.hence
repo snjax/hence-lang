@@ -1,0 +1,11 @@
+// VERIFIED
+// The first condition of the rule is not about the unknown share. The call keeps it, and the code does not test it.
+contract LimitOfPart {
+  entity Member(owner: address) { part: UInt share: UInt }
+  invariant each m: Member, m.part <= 1000 && m.part <= m.share && m.share <= 5000
+  external put(more: UInt) {
+    require more <= 1000
+    Member(caller).part = more
+    Member(caller).share = min ?
+  }
+}

@@ -2115,6 +2115,13 @@ example : True := by
   trivial
 end
 
+/-! ### A number with itself. The two sides can look different until a difference of words is computed. -/
+example (a g n : Nat) (_ : g ≤ a) (_ : a ≤ n) (_ : n < modulus) : ((a + modulus - g) % modulus) ^^^ (a - g) ≤ 5 := by core_arith
+example (x : Nat) : (x &&& x) + (x ||| x) = 2*x := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) (_ : x ≤ 9) (_ : y ≤ 9) : x ^^^ y ≤ 5 := by core_arith
+
 /-! A goal after a `have`: Lean puts a note around it, and the rules have to see its form nevertheless. -/
 
 section

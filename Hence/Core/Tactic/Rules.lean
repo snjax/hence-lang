@@ -363,6 +363,9 @@ theorem mod_drop {m a b : Nat} (h : a%m = b%m) : (a%m)%m = b%m := by rw [Nat.mod
   · rw [Nat.zero_mul,Nat.xor_zero]
 @[word_simp] theorem xor_zero_left (p : Nat) : 0 ^^^ p = p := Nat.zero_xor p
 @[word_simp] theorem xor_zero_right (p : Nat) : p ^^^ 0 = p := Nat.xor_zero p
+@[word_simp] theorem xor_same (p : Nat) : p ^^^ p = 0 := Nat.xor_self p
+@[word_simp] theorem and_same (p : Nat) : p &&& p = p := Nat.and_self p
+@[word_simp] theorem or_same (p : Nat) : p ||| p = p := Nat.or_self p
 /-- The test of the code whether two words are equal. -/
 @[word_simp] theorem xor_eq_zero (u v : Nat) : (u ^^^ v = 0) = (u = v) := by
   refine propext ⟨fun h => ?_,fun h => by rw [h,Nat.xor_self]⟩

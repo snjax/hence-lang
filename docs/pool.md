@@ -22,7 +22,7 @@ Alice's deposit takes both X and the share count to 101. To keep V at least 1.5,
 invariant nondecreasing(x * y / s^2)
 
 external mint(dx: UInt, m: UInt)
-  where dx * s <= x * m
+  where dx * s <= x * m && dx <= cap - x && m <= cap - s
 {
   x += dx
   s += m
@@ -45,7 +45,7 @@ Lean expands the declaration into two integer comparisons. Set `target = x · y 
 - `target ≤ Y · unit` to protect existing LPs.
 - `Y · unit < target + unit` to limit Alice’s charge.
 
-The domain condition `dx * s <= x * m` limits X to its proportional contribution so the pool never has to pay out Y. The [full contract](../examples/auto/curves/Join.hence) requires positive reserves and supply, and caps each field at `2^60 - 1`. That leaves room for four factors and the rounding adjustment in a 256-bit word. The compiler derives the two deposit limits from the caps on X and supply. The invariant `y <= cap` generates a feasibility check. If `target > cap · unit`, no Y fits and the call reverts.
+The domain condition `dx * s <= x * m` limits X to its proportional contribution so the pool never has to pay out Y. The [full contract](../examples/auto/curves/Join.hence) requires positive reserves and supply, and caps each field at `2^60 - 1`. That leaves room for four factors and the rounding adjustment in a 256-bit word. The conditions `dx <= cap - x` and `m <= cap - s` keep the caps on X and supply. Without them the build fails and shows a call that breaks a cap, because these invariants say nothing about Y. The invariant `y <= cap` does, so it generates a feasibility check. If `target > cap · unit`, no Y fits and the call reverts.
 
 ## Verify the bytecode
 
@@ -56,7 +56,7 @@ hence build "$src" "$out" --engine auto
 hence verify "$src" "$out" --engine auto
 ```
 
-The build and verify commands generate and check a certificate for the 276-byte runtime and its deployment. The [regression test](../scripts/test_join.py) changes the rounding arithmetic in the bytecode and checks that Lean rejects both variants against the same specification. From a source checkout, `python3 scripts/test_join.py --gas` also deploys all three versions on Anvil and reads the resulting reserves and share counts.
+The build and verify commands generate and check a certificate for the runtime and its deployment. The [regression test](../scripts/test_join.py) changes the rounding arithmetic in the bytecode and checks that Lean rejects both variants against the same specification. From a source checkout, `python3 scripts/test_join.py --gas` also deploys all three versions on Anvil and reads the resulting reserves and share counts.
 
 | Implementation | First mint, 1 X for 1 share | Next proportional mint, 101 X for 101 shares |
 |---|---|---|

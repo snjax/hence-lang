@@ -533,7 +533,7 @@ implicit steps the kernel expands numbers of 256 bits. -/
 
 /-- Definitions that turn lists of updates, values and wire data into numbers. -/
 def lists : List Name := [``Spec.touched,``Spec.deltas,``Spec.clash,``Spec.assigned,``Spec.debits,
-  ``Spec.credits,``Spec.solved,``Spec.result,``Spec.Sound,``Spec.Reaches,``Spec.State.puts,
+  ``Spec.credits,``Spec.solved,``Spec.result,``Spec.Sound,``Spec.Reaches,``Spec.Settles,``Spec.State.puts,
   ``Spec.Ty.has,``Spec.Ty.bound,``Spec.Rule.Keeps,``Spec.Expr.True,``Spec.Expr.eval,``Spec.evalAll,
   ``Spec.Op.apply,``Spec.nobody,``Spec.Ctx.get]
 
@@ -1900,7 +1900,7 @@ where
         g := g'
     for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do arith h
 
-/-- The specification leaves no other final value where it asks for one, or none
+/-- The specification leaves no better final value where it asks for one, or none
 at all. The first premise is about cover. -/
 private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
     TacticM Unit := do
