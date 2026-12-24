@@ -7,6 +7,8 @@ estimate comes from the leading bits of both numbers, with the divisor's rounded
 
 Two more sources divide by a constant, which needs no loop. In GrownPart.hence the quotient has two words, and in
 SinceThen.hence the condition of the number holds a difference that must not be negative.
+
+SharePaid.hence divides a sum of 257 bits times a weight by an unknown number. The quotient can need two words.
 """
 from pathlib import Path
 import json
@@ -30,19 +32,25 @@ FAULTS = [
     ("a high word in the wrong place", "GrownPart", "part(uint256,uint256,uint256,uint256)", "60e71b", "60e61b"),
     # TIMESTAMP DUP2 TIMESTAMP SUB SWAP2 GT asks whether the start is later than now.
     ("a time before the start", "SinceThen", "bought(uint256)", "4281420391 11", "4281420391 10"),
+    # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
+    ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
+    # The borrow of the last difference decides whether a quotient of two words is accepted.
+    ("a borrow the wrong way round", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "5f5211918216", "5f5210918216"),
 ]
 
 
-def fault(tmp, what, name, method, old, new):
-    old, new = bytes.fromhex(old), bytes.fromhex(new)
+def faults(tmp, name):
+    """One package of the source, altered in every way that the list has for it."""
     source, folder = ROOT / f"tests/core/small/{name}.hence", Path(tmp) / name
     accept(DRIVER, "build", source, folder, *FAST)
     code, creation = (read_hex(folder / f"{k}.hex") for k in ("runtime", "creation"))
-    need(code.count(old) == 1 and creation.count(code) == 1, f"'{what}' has no place in the code")
-    altered = code.replace(old, new)
-    bad = Path(shutil.copytree(folder, Path(tmp) / f"{name}-altered"))
-    write_image(bad, runtime=altered, creation=creation.replace(code, altered))
-    reject(DRIVER, what, "verify", source, bad, *FAST, "--first", reasons=BEHAVIOR, methods=[method])
+    for i, (what, method, old, new) in enumerate((w, *rest) for w, n, *rest in FAULTS if n == name):
+        old, new = bytes.fromhex(old), bytes.fromhex(new)
+        need(code.count(old) == 1 and creation.count(code) == 1, f"'{what}' has no place in the code")
+        altered = code.replace(old, new)
+        bad = Path(shutil.copytree(folder, Path(tmp) / f"{name}-altered{i}"))
+        write_image(bad, runtime=altered, creation=creation.replace(code, altered))
+        reject(DRIVER, what, "verify", source, bad, *FAST, "--first", reasons=BEHAVIOR, methods=[method])
 
 
 def estimates(tmp):
@@ -76,9 +84,10 @@ def estimates(tmp):
 
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
+    names = list(dict.fromkeys(f[1] for f in FAULTS))
     with TemporaryDirectory(dir=ROOT / ".work", prefix="division-") as tmp:
-        parallel([lambda: estimates(tmp), *(lambda f=f: fault(tmp, *f) for f in FAULTS)], 2)
-    print(f"division: {1 + len(FAULTS)} packages verified, {3 + len(FAULTS)} altered ones rejected")
+        parallel([lambda: estimates(tmp), *(lambda n=n: faults(tmp, n) for n in names)], 2)
+    print(f"division: {1 + len(names)} packages verified, {3 + len(FAULTS)} altered ones rejected")
 
 
 if __name__ == "__main__":

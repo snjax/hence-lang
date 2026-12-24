@@ -44,6 +44,10 @@ def digit? (x d : Expr) : M (Option Simp.Result) := do
     let high (p : Expr) : M (Option Expr) := do
       let q := mkNatDiv X m
       if q == p then return some (← mkEqRefl q)
+      -- A quotient by a literal keeps the factors of its number, the other ones hold a sum.
+      if let some (Y,k) := bin? p ``HDiv.hDiv then if k == m then
+        if let some h ← Mono.equal? X Y then
+          return some (← mkExpectedTypeHint (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatDiv (.bvar 0) m) .default) h) (mkNatEq q p))
       let (some (T,k),some (T',K)) := (bin? X ``HDiv.hDiv,bin? p ``HDiv.hDiv) | return none
       unless T == T' do return none
       let some h ← productIs K k m | return none
@@ -56,10 +60,13 @@ def digit? (x d : Expr) : M (Option Simp.Result) := do
     let some (p,s) := bin? w ``HSub.hSub | continue
     let some (T,K) := bin? p ``HDiv.hDiv | continue
     let some hX ← high p | continue
-    for q in (heads (fun e => (bin? e ``HDiv.hDiv).any (·.1 == T)) s).toArray do
-      let some (_,K') := bin? q ``HDiv.hDiv | continue
+    for q in (heads (fun e => (bin? e ``HDiv.hDiv).isSome) s).toArray do
+      let some (U,K') := bin? q ``HDiv.hDiv | continue
+      let some same ← (if U == T then some <$> mkEqRefl T else Mono.equal? U T) | continue
       let some hK ← productIs K' K d | continue
       let some hs ← Mono.equal? s (mkNatMul q d) | continue
+      let F := .lam `n (mkConst ``Nat) (mkNatMul (mkNatDiv (.bvar 0) K') d) .default
+      let hs ← mkEqTrans hs (← mkExpectedTypeHint (← mkCongrArg F same) (mkNatEq (mkNatMul q d) (mkNatMul (mkNatDiv T K') d)))
       return some {expr := r, proof? := ← mkAppM ``next_digit' #[hx,hs,hK,hX]}
   return none
 
