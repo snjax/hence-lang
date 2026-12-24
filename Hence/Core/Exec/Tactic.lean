@@ -746,11 +746,17 @@ private def connected (t : Expr) (fs : List Expr) : MetaM (List Expr) := do
 whether a branch is worth following, so it must stay quick. With `about` it takes the facts around this statement:
 the solver works through all that it gets, and a path has hundreds of facts. -/
 private def omega (g : MVarId) (about : Option Expr := none) : MetaM Bool := do
-  let first ← facts g
-  let first ← g.withContext <| match about with
-    | some t => connected t first
-    | none => pure first
-  let all ← g.withContext <| first.mapM fun h => do
+  let all ← facts g
+  let all ← g.withContext <| match about with
+    | some t => connected t all
+    | none => pure all
+  -- Most branches are alive, and `omega` needs a hundred times the work of a solver to find nothing.
+  let numbers ← g.withContext <| all.filterM fun h => return Core.Tactic.numeric (← instantiateMVars (← inferType h))
+  match ← g.withContext <| Core.Tactic.z3? numbers (mkConst ``False) with
+  | (.proved,some pf) => g.assign pf; return true
+  | (.refuted,_) => return false
+  | _ => pure ()
+  let all ← g.withContext <| all.mapM fun h => do
     -- `x ≠ 0` would be two cases
     let some p := (← instantiateMVars (← inferType h)).not? | return h
     let some (ty,a,b) := p.eq? | return h
