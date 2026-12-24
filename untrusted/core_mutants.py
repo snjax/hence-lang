@@ -96,13 +96,20 @@ class Fault(Exception):
     pass
 
 
+class Unfinished(Exception):
+    """More than STEPS instructions. How the call ends is not known, so no frame may go on after it."""
+
+
 def execute(code, storage, data, caller, value, time=1, play=Play(), me=ME):
     """The outcome of one call: status, answer, events and storage. Gas is not counted. The calls to
-    others are events too, together with what a call back has seen."""
+    others are events too, together with what a call back has seen. The status is unfinished after STEPS instructions."""
     storage, transient, events = dict(storage), {}, []
     if me == ME:
         play = play._replace(main=code)
-    status, out = enter(code, (storage, transient, events), data, caller, value, time, play, me=me)
+    try:
+        status, out = enter(code, (storage, transient, events), data, caller, value, time, play, me=me)
+    except Unfinished:
+        return "unfinished", b"", [], None
     if left := {k: v for k, v in transient.items() if v}:
         # The next call of the same transaction would find this, for example a lock that is still closed.
         events.append(("left", left))
@@ -323,7 +330,7 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                     raise RuntimeError(f"the interpreter has no {name} at {here}")
             if len(stack) > 1024:
                 raise Fault("stack")
-        raise Fault("steps")
+        raise Unfinished
     except (Fault, IndexError):
         return "failed", b""
 

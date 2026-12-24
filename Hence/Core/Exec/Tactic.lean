@@ -2437,7 +2437,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     else if let some (a,b) ← undecided g xs then
       -- two keys may name one place
       let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
+      -- a case that is proved does not shorten the search for the next one
+      let spent ← IO.getNumHeartbeats
       unless ← dead? no.mvarId do follow k no.mvarId valid s seen
+      setBack spent
       let y := yes.mvarId
       unless ← dead? y do
         let some (σ,y) ← identified y yes.fvarId | throwError "cannot identify the keys {a} and {b}"

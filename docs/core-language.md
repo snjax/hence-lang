@@ -411,4 +411,8 @@ A call reverts only for a reason that the source implies: a false `require`, a d
 
 Every method also needs a proved gas bound below the transaction limit, 16,777,216 by default. No statement runs over all accounts, so the cost of a call cannot grow with their number.
 
-The engine proves every way through the branches of a method on its own, and branches in a row multiply: ten independent `if` make 1,024 ways. That is the most for one method or constructor, and proving so many can take twenty minutes. A method with more is refused at once, and the report names the lines. If the branches only choose numbers, write `let x = if a > 5 then 1 else 0` instead. Such a value makes no further way.
+The engine proves every way through the branches of a method on its own, and branches in a row multiply: ten independent `if` make 1,024 ways. If the branches only choose numbers, write `let x = if a > 5 then 1 else 0` instead. Such a value makes no further way.
+
+Entries that can be the same multiply as well. If a method pays into the accounts of several people, any two of them may be one person, and the engine proves each combination: 5 for three people, 52 for five, 203 for six, 4,140 for eight. A condition such as `require a != b` rules combinations out.
+
+Both numbers together make at most 1,024 cases for one method or constructor. A method with more is refused at once, and the report names the lines. Near this limit a proof can take an hour. Let such a method handle fewer people in one call, or let each person claim on their own.
