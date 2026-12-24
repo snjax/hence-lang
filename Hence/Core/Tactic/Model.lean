@@ -368,7 +368,7 @@ structure Problem where
   placed : Array (Nat × Nat × Code Bool) := #[]
   /-- What `raise` has found for a choice and an unknown. Many comparisons in a row ask for the same. It holds for
   these sources, tests and this goal, so whoever changes one of them has to forget it. -/
-  peaks : Std.HashMap (UInt64 × Nat) (Env × Option Env) := {}
+  peaks : Ordered.Map (UInt64 × Nat) (Env × Option Env) := {}
 
 /-- Finds the groups again. Values for one group say nothing about another, so each is found alone. -/
 def Problem.regroup (p : Problem) : Problem := Id.run do
