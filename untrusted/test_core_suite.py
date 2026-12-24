@@ -616,6 +616,13 @@ class Gate(unittest.TestCase):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.patch(code, entry, core_suite.REVERT)
 
+    def test_an_empty_image_keeps_the_jump_destinations(self):
+        """The hints of a loop name one. If it is gone, the checker refuses the hints and never sees the code."""
+        # JUMPDEST, PUSH2 5b5b, POP, STOP, JUMPDEST, STOP
+        code = bytes.fromhex("5b615b5b50005b00")
+        for body, expected in (core_suite.STOP, "00fefefefefe5bfe"), (core_suite.REVERT, "5f5ffdfefefe5bfe"):
+            self.assertEqual(core_suite.whole(code, body), bytes.fromhex(expected))
+
     def test_images_with_a_wrong_lock(self):
         # test the lock, take it for a window, put the old value back, release it
         code = bytes.fromhex("5f5c80600757" "60025f5d" "805f5d" "5f5f5d00")
