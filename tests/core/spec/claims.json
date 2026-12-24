@@ -582,6 +582,9 @@
  "tests/core/small/LevelOfThree.hence": [
   "5 proved"
  ],
+ "tests/core/small/LimitByKind.hence": [
+  "6 proved"
+ ],
  "tests/core/small/LimitOfPart.hence": [
   "5 refuted"
  ],
