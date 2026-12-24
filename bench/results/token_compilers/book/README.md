@@ -47,10 +47,10 @@ set -eu
 src=examples/fixed/Token.hence
 out=$(mktemp -d)
 data=bench/results/token_compilers
-python3 -B scripts/hence.py build "$src" "$out/default" --trust native
-python3 -B scripts/hence.py build "$src" "$out/deploy" --trust native --expected-calls 0
-python3 -B scripts/hence.py build "$src" "$out/guided" --trust native --call-history "$data/strict/requests.json"
-python3 -B scripts/hence.py build "$src" "$out/positive" --trust native --call-history "$data/mixed/positive.json"
+python3 -B scripts/hence_alpha.py build "$src" "$out/default" --trust native
+python3 -B scripts/hence_alpha.py build "$src" "$out/deploy" --trust native --expected-calls 0
+python3 -B scripts/hence_alpha.py build "$src" "$out/guided" --trust native --call-history "$data/strict/requests.json"
+python3 -B scripts/hence_alpha.py build "$src" "$out/positive" --trust native --call-history "$data/mixed/positive.json"
 for image in creation runtime; do
   cmp "$out/guided/$image.hex" "$out/default/$image.hex"
   cmp "$out/positive/$image.hex" "$out/deploy/$image.hex"
@@ -63,6 +63,6 @@ for mode in default guided deploy; do
   cmp "$out/$mode.json" "$data/book/$mode.json"
 done
 for mode in default deploy; do
-  python3 -B scripts/hence.py prove "$src" --conserves-supply --package "$out/$mode" --trust native --out "$out/$mode.lean"
+  python3 -B scripts/hence_alpha.py prove "$src" --conserves-supply --package "$out/$mode" --trust native --out "$out/$mode.lean"
 done
 ```

@@ -190,7 +190,7 @@ def check_project(out, cli, role, project, inputs):
     fields = project["fields"]
     claim = ("--nondecreasing-ratio", *fields) if role == "vault" else ("--constant", " + ".join(fields))
     model = folder / "Model.lean"
-    prove = ("prove", source, *claim, "--out", model)
+    prove = ("prove", source, "--engine", "alpha", *claim, "--out", model)
     run(folder, "explain", cli, "explain", source, "--engine", "auto")
     lines = (folder / "explain.log").read_text().splitlines()
     require([s for s in lines if s.startswith("Contract  ")] == ["Contract  " + source.stem],

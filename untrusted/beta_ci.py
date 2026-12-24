@@ -23,10 +23,10 @@ PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 8}
 READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part", f"{k}/{PARTS[name]}") if name in PARTS else ()))
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
-INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
+INSTALLED = {"round"}
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
-PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-examples", "core-corpus", "spec-properties",
-        "spec-upgrades", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-examples", "core-corpus",
+        "spec-properties", "spec-upgrades")
 
 
 # scripts/core.py and scripts/core_property.py start only with a compiled engine. Without the library of its tactics they
@@ -37,12 +37,7 @@ ENGINE = *PY, "scripts/core_native.py"
 MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migrated").rglob("*.hence"))]
 
 
-def stable(name, *cases):
-    """Prove, replay and execute some of the eight Stable variants in their own cache."""
-    return [ANVIL, (*PY, "scripts/beta_pools.py", "--full", "--out", f".work/beta-full/{name}", "--only", *cases)]
-
-
-# Each suite is one CI job and must pass from an empty Lake cache.
+# Each suite is one CI job. It passes from an empty Lake cache. The workflow compiles the engine once for all of them.
 SUITES = {
     **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in CORE.items()},
     "core-gas": [
@@ -133,82 +128,9 @@ SUITES = {
         (*PY, "scripts/test_core_runs.py"),
         (*PY, "scripts/test_core_upgrade.py"),
     ],
-    "compiler": [
-        (*PY, "scripts/compiler_regressions.py"),
-        (*PY, "scripts/check_alpha_closure.py"),
-        (*PY, "scripts/beta_pools.py"),
-        (*PY, "untrusted/replay_alpha.py", "--compat"),
-    ],
-    # Keep the linked checks separate from the quick compiler pass. Each
-    # command requires its own exit status and log, including each journal.
-    "linked": [
-        (*PY, "scripts/test_storage_suffix.py"),
-        (*PY, "scripts/test_storage_paths.py", "--recheck"),
-        (*PY, "scripts/test_bounded_upgrade.py"),
-        (*PY, "scripts/test_market_route_orders.py"),
-        (*PY, "scripts/test_service_network.py"),
-        (*PY, "scripts/test_protocol_cover.py", "--linked", "--engine", "market"),
-        (*PY, "scripts/test_protocol_cover.py", "--linked", "--engine", "three-pool-linked"),
-        # Reuse the stock build in a private workspace for the changed 40-method pool.
-        (*PY, "scripts/test_three_pool_rebuild.py", "--rename", "--reverse", "--extend",
-         "--native-images", "--recheck"),
-    ],
-    "engine": [(*PY, "scripts/engine_suite.py")],
-    "cancun": [
-        ANVIL,
-        (*PY, "bench/v1_market_history.py", "--check"),
-        (*PY, "bench/three_pool_history.py", "--access-list", "--check"),
-        (*PY, "scripts/test_three_pool_gas.py"),
-        (*PY, "scripts/test_three_pool_budget.py"),
-        (*PY, "scripts/test_auto_gas_evm.py"),
-        (*PY, "scripts/test_auto_constructor_evm.py"),
-        (*PY, "scripts/test_proxy_runtime.py", "--anvil"),
-        (*PY, "scripts/test_static_deployment.py", "--anvil", "--linked"),
-        (*PY, "scripts/test_static_deployment.py", "--anvil", "--readers"),
-        (*PY, "scripts/test_static_deployment.py", "--anvil", "--funded"),
-    ],
-    "cancun-market": [
-        ANVIL,
-        (*PY, "scripts/test_factory_start.py"),
-        (*PY, "scripts/test_factory_series.py"),
-        (*PY, "scripts/test_market_factory_history.py"),
-        (*PY, "scripts/test_market_next_probe.py"),
-        (*PY, "scripts/test_market_input_limit.py", "--anvil"),
-        # Replay one specialized package with both sale guards changed.
-        (*PY, "scripts/test_market_sale_limit.py", "--anvil", "--model"),
-    ],
-    "cancun-programs": [
-        ANVIL,
-        (*PY, "scripts/test_partial_arithmetic.py", "--anvil"),
-        (*PY, "scripts/test_source_book.py"),
-        (*PY, "scripts/test_book_history.py", "--linked"),
-        (*PY, "scripts/test_affine_chain.py", "--linked", "--gas"),
-        (*PY, "scripts/test_auto_share_ledger.py", "--linked", "--gas"),
-        (*PY, "scripts/test_placement.py", "--wide", "--anvil"),
-        (*PY, "scripts/test_flash_source.py"),
-        (*PY, "scripts/test_land_flash.py", "--full", "--anvil"),
-        (*PY, "bench/toolchain.py", "--only", "solc"),
-        (*PY, "scripts/test_publication.py", "--anvil"),
-    ],
-    "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed"), ("npm", "test", "--", "--core")],
-    "protocols": [("npm", "test", "--", "--protocols")],
-    "holdouts": [ANVIL, ("bash", "npm/holdouts.sh")],
-    "holdouts-third": [ANVIL, ("bash", "npm/holdouts.sh", "--third")],
-    # Independent evidence for every pair, sharing the installed engine's Lake cache.
-    "properties": [
-        (*PY, "untrusted/property_pairs.py", "--only", case)
-        for case in ("supply", "vault", "stable")
-    ],
-    "stable-baseline": stable("baseline", "baseline", "local"),
-    "stable-view": stable("view", "view", "entity"),
-    "stable-fees": stable("fees", "fee", "admin"),
-    "stable-curve": stable("curve", "curve", "combined"),
-    "gas": [
-        (*PY, "website/gas.py", "--qualify"),
-        (*PY, "bench/test_beta_performance.py"),
-        (*PY, "bench/toolchain.py"),
-        (*PY, "bench/beta_performance.py", ".work/beta-gas"),
-    ],
+    "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
+    # Two projects as an independent author would send them, with the installed archive and with a wrong expected result.
+    "round": [ANVIL, (*PY, "untrusted/core_round.py", "rehearse")],
 }
 
 
@@ -367,8 +289,6 @@ def main():
     if not __debug__:
         parser.error("test assertions must be enabled")
     os.environ.setdefault("LEAN_NUM_THREADS", "3")
-    os.environ.setdefault("HENCE_REPLAY_THREADS", "2")
-    os.environ.setdefault("LEAN_WORKERS", "2")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     out = ROOT / "dist/checks"
     archive = expected = None

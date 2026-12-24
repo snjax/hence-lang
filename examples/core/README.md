@@ -125,17 +125,3 @@ set travel as `uint256`, and the first three addresses of an event are indexed.
   the tokens taken by `addLiquidity`. In the random scenarios all prices were equal.
 * Large products do not make a method fail. The old contract failed on overflow.
 * The factory creates an exchange with a constructor. The old one deployed a proxy and called `setup`.
-
-## Sources of the older engines
-
-Of the 172 sources outside `core`, 85 are valid in Core as they are. `scripts/core_migrate.py` converts
-25 more. In most of them only names change, for example `external pure` to `external view` and `formula`
-to `function`, or an ABI type moves to the `abi` section. In `CreditLines.hence` a field for a list of
-addresses becomes a relation, and `require` says that only these addresses can lend. The script refuses
-the other 62 and says why:
-
-* `checked` methods fail when an intermediate result exceeds 256 bits. Core computes with exact
-  numbers, so the same formula would accept more inputs.
-* `storage` parameters, `via` and `deploy` have another form in Core, which an author has to choose.
-* Deployments, fragments and the historical sources with old library contracts are not contracts of
-  their own. Curve and Uniswap are written for Core in this folder.

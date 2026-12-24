@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def check(args, expected_error=None):
-    proc = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", *args],
+    proc = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence_alpha.py", *args],
                           text=True, capture_output=True, cwd=ROOT)
     log = proc.stdout + proc.stderr
     if expected_error is None:

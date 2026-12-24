@@ -18,7 +18,7 @@ From the root of the repository after installing dependencies
 python3 -B bench/toolchain.py
 for name in MarketAuto MarketGuided
 do
-    python3 -B scripts/hence.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
+    python3 -B scripts/hence_alpha.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
 done
 d=bench/results/project_market
 python3 -B bench/project_market_replay.py --output .work/market-comparison --jobs 2 \

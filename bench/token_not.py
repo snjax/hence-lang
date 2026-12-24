@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import token_unlimited as previous
 import fixed_pair_scope
 
-# Resolve scripts/hence.py before bench/hence.py, as in project_market.
+# Resolve scripts/hence_alpha.py before bench/hence.py, as in project_market.
 sys.path.insert(0, str(previous.profiles.ROOT / "scripts"))
 import fixed_project
 sys.path.pop(0)

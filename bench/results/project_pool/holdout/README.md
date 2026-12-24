@@ -37,9 +37,9 @@ From the root of the repository in the [comparison](../README.md) environment, u
 
 ```sh
 for name in PoolAuto PoolMinimax PoolLeanOps; do
-  python3 -B scripts/hence.py build examples/fixed/$name.json .work/$name --engine project --trust native
+  python3 -B scripts/hence_alpha.py build examples/fixed/$name.json .work/$name --engine project --trust native
 done
-python3 -B scripts/hence.py build bench/results/project_pool/holdout/PoolLeanOps.json .work/PoolBoth --engine project --trust native
+python3 -B scripts/hence_alpha.py build bench/results/project_pool/holdout/PoolLeanOps.json .work/PoolBoth --engine project --trust native
 python3 -B bench/project_pool_compilers.py .work --holdout --check --linked .work/PoolBoth --lean .work/PoolHeld.lean
 ```
 

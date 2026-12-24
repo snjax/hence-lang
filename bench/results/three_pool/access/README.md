@@ -27,8 +27,8 @@ The `--write` flag instead of `--check` updates only the files in this directory
 ```sh
 history=bench/results/three_pool/access
 package=.work/PoolAccess
-python3 -B scripts/hence.py build Hence/DSL/ThreePool "$package" \
+python3 -B scripts/hence_alpha.py build Hence/DSL/ThreePool "$package" \
   --engine three-pool-linked --trust native --replay "$history"
-python3 -B scripts/hence.py verify Hence/DSL/ThreePool "$package" \
+python3 -B scripts/hence_alpha.py verify Hence/DSL/ThreePool "$package" \
   --engine three-pool-linked --trust native --replay "$history"
 ```

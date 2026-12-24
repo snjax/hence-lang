@@ -19,7 +19,7 @@ def build(folder):
   view mine() : uint256 => readWord s.token "balanceOf" [msg.sender]
   view stored()"""))
     bundle = folder / "verified"
-    subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", "certify", source, bundle,
+    subprocess.run([sys.executable, "-B", ROOT / "scripts/hence_alpha.py", "certify", source, bundle,
                     "--engine", "fixed", "--link-token", "--trust", "native"], cwd=ROOT, check=True)
     check_delivery((bundle / "TokenLink.lean").read_text(), "TokenDelivery", "FixedRequest")
     return bundle / "package"

@@ -6,7 +6,7 @@ Twelve specifications of common kinds of contracts. They were written on 24 Dece
 - `adapted/` has a copy of the four that the reader refused. Only two kinds of lines differ: those that it refused, and fields that got the type `uint256` because the build asked for a limit.
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. When a cause is repaired, copy the file to `tests/core/small`.
 
-Build one with `hence build tests/core/unseen/Vesting.hence out --engine core`.
+Build one with `hence build tests/core/unseen/Vesting.hence out`.
 
 ## First run and now
 

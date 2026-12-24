@@ -28,7 +28,7 @@ From the root of the repository, collect the certificate in the new directory an
 
 ```sh
 hence build examples/auto/formulas/Pair.hence .work/Pair --engine auto
-hence verify examples/auto/formulas/Pair.hence .work/Pair
+hence verify examples/auto/formulas/Pair.hence .work/Pair --engine alpha
 python3 scripts/test_auto_formulas.py --linked --gas
 ```
 
@@ -39,8 +39,8 @@ Without flags, the test checks parsing, matching ABI, placing fields and both by
 To confirm that the product of reserves never decreases, a single check of the lower bound is not enough, for example, a drop from 6 trillion to 5 trillion fits into this boundary.
 
 ```sh
-hence prove examples/auto/formulas/Pair.hence --nondecreasing 'product()'
-hence prove examples/auto/formulas/Pair.hence --nondecreasing 'product()' --package .work/Pair
+hence prove examples/auto/formulas/Pair.hence --nondecreasing 'product()' --engine alpha
+hence prove examples/auto/formulas/Pair.hence --nondecreasing 'product()' --package .work/Pair --engine alpha
 ```
 
 The first command checks all model transitions, including failures. The second transfers the result to the verified bytecode from the package. For any finite sequence of calls from the correct state with invariants executed, the final product is not less than the initial product. The input and gas are arbitrary. Between calls, the values of the contract fields must be maintained. Each environment must be acceptable according to the EVM model.

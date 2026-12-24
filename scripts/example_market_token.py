@@ -2,7 +2,7 @@ r"""Print an Exchange --history JSON using the repository's real ERC-20 runtime.
 
     mkdir -p .work
     python3 -B scripts/example_market_token.py > .work/MarketToken.json
-    python3 -B scripts/hence.py build examples/historical .work/MarketToken \
+    python3 -B scripts/hence_alpha.py build examples/historical .work/MarketToken \
         --engine market-slices --trust native --history .work/MarketToken.json
     python3 -B scripts/test_example_market_token.py
 
