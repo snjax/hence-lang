@@ -7,7 +7,7 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | Demand | State | Who |
 | --- | --- | --- |
 | `three-pool` passes with its controls | No verdict about the whole pool yet. Token and CurveLP verify | core-paths, core-upgrade |
-| `uniswap-v1` passes with its controls | Market and factory verify with compiled tactics. Missing are a run with interpreted tactics and one complete run | core-create |
+| `uniswap-v1` passes with its controls | Market and factory verify. One complete run with all controls is missing | core-create |
 | `gas`: the final packages of the market, the factory and 3pool are measured, and no frame exceeds its bound | Waits for the two rows above. The token and Allocation are measured | core-gas |
 | `gas`: a field that an invariant determines is not stored | Listed as missing in the [milestone file](../tests/core/milestones.json), which keeps the milestone closed. Do it, or decide that the beta goes without it and publishes the loss of 39,262 gas | core-storage, or the lead decides |
 
@@ -17,7 +17,7 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | --- | --- | --- |
 | Decision to freeze the compiler and the verifier | After the last milestone. Any later fix starts a new candidate | Lead |
 | All 50 suites pass on one clean commit | Never done with Core in the tree. See the table below | core-release |
-| No job takes more than six hours | The long milestones are divided into jobs. How many they need is a guess until their interpreted time on four processors is known | core-create measures, core-release |
+| No job takes more than six hours | The long milestones are divided into jobs. How many they need is a guess until their time on four processors is known | core-create measures, core-release |
 | The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in `compiler` and `cancun`. Both causes are repaired | Owner allows the push, core-release |
 | `summary` accepts all reports | After the complete run | core-release |
 

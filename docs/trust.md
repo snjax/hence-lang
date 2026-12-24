@@ -12,7 +12,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 
 ## Core engine
 
-**Pending.** The beta engine is in development, and eight of its eleven [milestones](../BETA.md#milestones) pass. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
+**Pending.** The beta engine is in development, and not all of its [milestones](../BETA.md#milestones) pass. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
 
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |
@@ -20,8 +20,8 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 | The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs |
 | Keccak-256 behaves like a random function | Storage uses hashed slots for tables with several keys | See below |
 | Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
-| Z3 is right when it answers `unsat` | Linear conditions about numbers are left to it | `unknown`, a limit or an error proves nothing |
-| Our translation gives Z3 the condition that Lean has to prove, and the answers about its cases are put together correctly | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
+| Z3 and cvc5 are right when they answer `unsat` | Linear conditions about numbers are left to them, and the answer of one is enough | `unknown`, a limit or an error proves nothing |
+| Our translation gives the solvers the condition that Lean has to prove, and the answers about its cases are put together correctly | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
 | The compiled engine in `.lake/build` was made from the sources beside it | `core.py` asks Lake whether anything has to be compiled again, and Lake compares the sources with its own records | A compiled file that somebody replaced. Lake does not notice it. If others can write to that folder, delete it and build the engine again |
 
 The compiler, its intermediate representation, the hints and any generated implementation are not trusted. A mistake there can only make a check fail.
@@ -48,6 +48,7 @@ It does not say:
 * anything about a contract that was created in another way than with this creation code and some arguments behind it. Equal runtime code is not enough.
 * that a call which reverts asks other contracts only what the specification says. After the failure is certain it may call others. Nothing of it remains except the gas used.
 * anything about a contract with certified callees or assumptions once one of them turns out to be wrong. What happened in earlier transactions stays true.
+* anything about a contract with a library (`--library`) once the account of the library holds other code. While that account is empty, a method that asks the library can revert without effect. The same can happen at a call depth of 1024. The report says so under `libraries` and `deployment`.
 * that a method can succeed. The report shows one creation that succeeds and, for each method, a successful call that was run on the model. For a method the entry can be `null`. Then the search found none, which does not mean that there is none.
 * that our description of foreign code covers a real chain. The rules for `CREATE2`, `SELFDESTRUCT` and precompiles of other contracts are definitions, and no proof compares them with a client.
 
@@ -73,7 +74,7 @@ Selectors, event topics and contract addresses use the concrete Keccak-256.
 
 ### Solvers and native evaluation
 
-[TASK.md](../TASK.md) allows both in the trusted base for the first release. In alpha.3 you opt in with `--trust`, as described under [trust modes](#trust-modes). Core uses both without an option, and the report of each package says what its proof rests on:
+[TASK.md](../TASK.md) allows both in the trusted base for the first release. In alpha.3 you opt in with `--trust`, as described under [trust modes](#trust-modes). Core uses both without an option, and the report of each package says what its proof rests on. The report about a [property](core-language.md#properties) has the last three fields too.
 
 | Field | What it lists |
 | --- | --- |
@@ -88,7 +89,7 @@ Some queries are too hard for one question. Then a [small program](../scripts/so
 
 `verify` asks the solvers again and accepts only answers from the same run. It also evaluates every fact under `native` once more before it prints the report. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limits count the work of the solvers. Only a solver that hangs is ended by the clock. Two runs can still find different proofs of the same theorem, so their lists can differ. The programs of the engine stop if they find no Python with the [pinned versions](../requirements-solvers.txt) of Z3 and cvc5, and print the command that installs them.
 
-**Machine code.** `hence build` runs the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. This only shortens the search. `verify` interprets them, so its report does not depend on that compiler. Rely on the report of `verify`.
+**Machine code.** `hence build` runs the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. So does `verify`. The kernel of Lean still checks every step of the proof, and the native checks above rely on the same compiler already. `--tactics interpreted` runs the search without it, which takes several times longer.
 
 Replacing solver answers and native checks with kernel proofs is planned after the release.
 

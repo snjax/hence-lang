@@ -300,7 +300,7 @@ A property has the same forms as an `invariant`. It never determines a `?`, neve
 * the state that a method stores before a call with `during`, and every entry that arrives during that call;
 * for `nondecreasing`, every single one of these changes, compared with the state just before it.
 
-The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel. Only the step from the text of the file to the specification runs as compiled code, and the parser is trusted.
+The proof does not cover states between two statements of a method. Nobody can see them: they are not stored yet. Lean checks the proof in its kernel, except for answers of Z3 or cvc5 and results of compiled code. The report counts them, and `--json` names them under `solvers` and `native`. The step from the text of the file to the specification always runs as compiled code, and the parser is trusted.
 
 Such a proof says something about a contract only together with a verified package. Alone it does not show that the contract can exist. If the conditions of the constructor contradict each other, as in `require n > 5 && n < 3`, there is no state to look at, and every claim is proved. The proof also leaves out each call that would break an invariant, since the specification gives it no result. The compiler refuses both contracts. Without `--package` the script repeats this under its results, and with `--json` in the field `limits`.
 

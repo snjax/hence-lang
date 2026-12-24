@@ -16,10 +16,9 @@ theorem covers both versions and the step from the first to the second.
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
-build searches with compiled tactics if scripts/core_native.py has made a library
-of them. verify always interprets them, unless --tactics compiled asks for the
-other way. "tactics" in the report says which it was. Whoever relies on a package
-runs verify, and then no C compiler belongs to what they have to trust.
+build and verify run the tactics as machine code, which scripts/core_native.py
+makes. --tactics interpreted is several times slower and needs no C compiler.
+"tactics" in the report says which it was.
 
 Tests that alter a long contract need not prove all of it again. --since PACKAGE
 leaves out the paths that the code of PACKAGE has as well, and --only METHOD all
@@ -900,7 +899,7 @@ def main(argv=None, command=None, note=None):
                         help="build: a creation that succeeds, if none is found, for example "
                              "'{\"arguments\": [1, 2], \"value\": 0, \"sender\": 3735928559, \"time\": 1800000000}'")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
-                        help="default: compiled for build if there is a library, interpreted for verify")
+                        help="default: compiled. The other way is several times slower")
     if command is None:
         parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package has as well")
         parser.add_argument("--only", metavar="METHOD", help="for tests: leave out all other methods, for example 'pay(address,uint256)'")
@@ -924,7 +923,7 @@ def main(argv=None, command=None, note=None):
     core_solvers.find()
     make = command is not None
     built(name, *(core_native.ROOTS if make else MODULES), make=make)
-    tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"), name, make)
+    tactics(args.tactics or "compiled", name, make)
     try:
         scope = Scope(read_image(since / "runtime.hex") if since else b"", only or "") if since or only else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock

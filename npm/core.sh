@@ -19,7 +19,7 @@ mv Shares "sent package"
 hence verify mine/Shares.hence "sent package" --json > core-verify.json
 node -e '
   const r = JSON.parse(require("fs").readFileSync("core-verify.json", "utf8"));
-  if (r.status !== "verified" || r.tactics !== "interpreted" || !r.methods.every(m => m.gas > 0)) throw Error("Unexpected report");
+  if (r.status !== "verified" || r.tactics !== "compiled" || !r.methods.every(m => m.gas > 0)) throw Error("Unexpected report");
 '
 hence prove mine/Rules.hence --package "sent package" | tee core-prove.log
 [[ $(grep -c ': proved$' core-prove.log) == 2 ]]
@@ -61,7 +61,8 @@ grep -q 'needs --engine alpha' error
 if hence explain examples/checked/Square.hence 2>error; then exit 1; fi
 grep -q 'needs --engine alpha' error
 
-# Outside of the release checks a build runs compiled tactics.
-env -u HENCE_CORE_TACTICS hence build "$feed" Fast --json > fast.json
-grep -q '"tactics": "compiled"' fast.json
-cmp Feed/creation.hex Fast/creation.hex
+# The search for the proof can run without machine code, and it finds the same.
+hence verify "$feed" Feed --tactics interpreted --json > slow.json
+hence verify "$feed" Feed --json > fast.json
+grep -q '"tactics": "interpreted"' slow.json
+cmp <(sed 's/"tactics": "[a-z]*"//' slow.json) <(sed 's/"tactics": "[a-z]*"//' fast.json)
