@@ -140,7 +140,7 @@ private structure Session where
   idle : List Server := []
   /-- Starting the solver has failed: it is not installed. -/
   absent : Bool := false
-  known : Std.HashMap String Answer := {}
+  known : Ordered.Map String Answer := {}
   /-- Statements that the solver has proved in this run, by the name of their axiom. -/
   proved : NameMap Expr := {}
   deriving Inhabited
@@ -187,8 +187,10 @@ private def send (text : String) : BaseIO Answer := do
   | .ok (some a) =>
     session.modify fun s => {s with idle := server :: s.idle, known := s.known.insert text a}
     return a
-  -- this solver has ended: it goes, and the next question starts another
-  | _ => return .unknown
+  -- This solver has ended: it goes, and the next question starts another. The same question would end that one too.
+  | _ =>
+    session.modify fun s => {s with known := s.known.insert text .unknown}
+    return .unknown
 
 /-- Whether a solver has proved the statement of this axiom in the present run. -/
 def justified (name : Name) : CoreM Bool := do

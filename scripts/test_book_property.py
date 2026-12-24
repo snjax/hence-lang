@@ -118,7 +118,7 @@ example : PairScope.check (fun k => LP.limit k.1 k.2) keys = true := by native_d
 def test(folder, name, text, *, rejection=None):
     path, out = folder / (name + ".hence"), folder / (name + ".lean")
     path.write_text(text)
-    proc = subprocess.run([sys.executable, "-B", "scripts/hence.py", "prove", path,
+    proc = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "prove", path,
                            "--conserves-supply", "--out", out], cwd=ROOT, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if rejection:
@@ -201,7 +201,7 @@ def check_delivery(folder, package, model, requests):
     import hashlib
     import pair_requests
     path, out = folder / "Update.hence", folder / "Delivered.lean"
-    args = [sys.executable, "-B", "scripts/hence.py", "prove", path, "--conserves-supply",
+    args = [sys.executable, "-B", "scripts/hence_alpha.py", "prove", path, "--conserves-supply",
             "--package", package, "--trust", "native", "--out", out]
     if requests is not None:
         args.extend(["--requests", requests])

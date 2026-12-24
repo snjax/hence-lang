@@ -1,0 +1,10 @@
+// VERIFIED
+// At the end of all block times the sum does not fit uint256, so the report has to list this reason. With --clock 64
+// it cannot happen.
+contract Later {
+  const day = 86400
+
+  constructor() {}
+
+  external view deadline() = now + 3 * day
+}

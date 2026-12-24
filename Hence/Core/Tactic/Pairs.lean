@@ -47,8 +47,8 @@ private partial def findWords (e : Expr) (good : Array FVarId → Bool) : Option
 partial def joinWords (g : MVarId) (fuel : Nat := 40) : MetaM MVarId := g.withContext do
   if fuel = 0 then return g
   let mut hyps := #[]
-  let mut small : Std.HashMap FVarId Expr := {}
-  let mut defined : Std.HashSet FVarId := {}
+  let mut small : VarMap Expr := {}
+  let mut defined : VarSet := {}
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     unless ← isFact d.type do continue

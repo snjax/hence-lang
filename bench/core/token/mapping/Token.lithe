@@ -1,0 +1,49 @@
+import "std/evm";
+import "std/uint";
+
+event Transfer of record { indexed from : address; indexed to : address; value : uint; }
+event Approval of record { indexed owner : address; indexed spender : address; value : uint; }
+
+storage is record { supply : uint; balances : map(address, uint); limits : map(address, map(address, uint)); }
+
+deploy(const initial : uint) is {
+  storage.supply := initial;
+  storage.balances[Evm.sender()] := initial;
+}
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const err : bytes := 0x; forward err; }
+}
+
+external view function totalSupply() : uint is storage.supply
+external view function balanceOf(const owner : address) : uint is storage.balances[owner]
+external view function allowance(const owner : address; const spender : address) : uint is
+  storage.limits[owner][spender]
+
+external function approve(const spender : address; const value : uint) : bool is {
+  const owner : address := Evm.sender();
+  storage.limits[owner][spender] := value;
+  emit Approval { owner = owner; spender = spender; value = value; };
+} with true
+
+function move(const owner : address; const dst : address; const value : uint) raises forwarded is {
+  const funds : uint := storage.balances[owner];
+  check(funds >= value);
+  storage.balances[owner] := Uint.wrappingSub(funds, value);
+  storage.balances[dst] := Uint.wrappingAdd(storage.balances[dst], value);
+  emit Transfer { from = owner; to = dst; value = value; };
+}
+
+external function transfer(const dst : address; const value : uint) : bool raises forwarded is {
+  move(Evm.sender(), dst, value);
+} with true
+
+external function transferFrom(const owner : address; const dst : address; const value : uint) : bool raises forwarded is {
+  const spender : address := Evm.sender();
+  const permitted : uint := storage.limits[owner][spender];
+  check(permitted >= value);
+  if permitted <> Uint.max then {
+    storage.limits[owner][spender] := Uint.wrappingSub(permitted, value);
+  }
+  move(owner, dst, value);
+} with true

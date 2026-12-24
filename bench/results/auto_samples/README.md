@@ -31,7 +31,7 @@ checks the selected layout in each profile and requires Lean to reject
 a shortened calldata threshold. It also increases the frequency of one
 method sixteenfold and checks that keeping the original order costs less.
 The benchmark runs
-`scripts/hence.py build SOURCE DIRECTORY --engine auto` for each contract
+`scripts/hence_alpha.py build SOURCE DIRECTORY --engine auto` for each contract
 with default trust. Use `--packages DIR` to run the independent
 `hence.py verify` on previously built `DIR/<contract>` packages instead.
 Use `--write` in place of `--check` to refresh all three result files.
@@ -165,9 +165,9 @@ calls = [dict(name=name, input=tx["input"], value=tx["value"], sender=i%2,
 Path(".work/parcel.json").write_text(json.dumps(dict(
     version=1, calls=calls, source_sha256=data["source_sha256"]["hence"])))
 PYTHON
-python3 scripts/hence.py build bench/auto_samples/ParcelIndex.hence .work/parcel \
+python3 scripts/hence_alpha.py build bench/auto_samples/ParcelIndex.hence .work/parcel \
     --engine auto --workload .work/parcel.json
-python3 scripts/hence.py verify bench/auto_samples/ParcelIndex.hence .work/parcel \
+python3 scripts/hence_alpha.py verify bench/auto_samples/ParcelIndex.hence .work/parcel \
     --engine auto --workload .work/parcel.json
 ```
 

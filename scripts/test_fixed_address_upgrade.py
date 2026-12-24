@@ -64,7 +64,7 @@ def run(folder):
         items.append((source.read_text(), source.stem, files))
 
     out = folder / "Upgrade.lean"
-    subprocess.run([sys.executable, "-B", "scripts/hence.py", "upgrade", old, folder / "first",
+    subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", "upgrade", old, folder / "first",
                     VAULT, folder / "second", "--engine", "fixed", "--trust", "native",
                     "--keep-behavior", "--out", out], cwd=ROOT, check=True)
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())

@@ -1,0 +1,16 @@
+// VERIFIED
+// A holder takes assets for shares, and the price of a share never falls. Without the last invariant it verifies.
+contract BurnAtPrice {
+  entity Holder(owner: address) { shares: UInt }
+  state assets, supply: UInt
+  invariant sum(Holder.shares) = supply
+  invariant assets <= 2^128 && supply <= 2^128
+  invariant nondecreasing((assets + 1) / (supply + 1))
+  external redeem(n: UInt) {
+    let due = n * (assets + 1) / (supply + 1)
+    Holder(caller).shares -= n
+    supply = ?
+    assets -= due
+    return due
+  }
+}

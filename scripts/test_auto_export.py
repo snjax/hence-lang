@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import auto
-import hence
+import hence_alpha as hence
 import verify_auto
 import verify_fixed
 

@@ -8,7 +8,7 @@ LEAN_NUM_THREADS=1 python3 bench/deposits.py --check
 ```
 
 The check rebuilds [Deposits](../../../examples/fixed/Deposits.lean) through
-`scripts/hence.py build --engine fixed --trust native`, compiles both references
+`scripts/hence_alpha.py build --engine fixed --trust native`, compiles both references
 and repeats the transactions on a private Anvil. Add `--package .work/Deposits`
 to verify an existing native build. Use `--write` to replace the measurements.
 

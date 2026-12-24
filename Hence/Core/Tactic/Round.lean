@@ -111,7 +111,7 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
       | some (v,_) => !(v.isFVar && opaque_.contains v)
       | none => true
     let all := (own ++ more).map fun (p,h) => (sub p,h)
-    let mut defs : Std.HashMap FVarId (Nat × Array FVarId) := {}
+    let mut defs : VarMap (Nat × Array FVarId) := {}
     let mut facts := #[]
     for ((p,_),i) in all.zipIdx do
       match eq? p with
@@ -120,9 +120,9 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
         if defs.contains v || vs.contains v then facts := facts.push i else defs := defs.insert v (i,vs)
       | _ => facts := facts.push i
     -- The variables behind some others, with the numbers of their definitions.
-    let behind (from_ : Array FVarId) : Std.HashSet FVarId × Std.HashSet Nat := Id.run do
-      let mut seen : Std.HashSet FVarId := {}
-      let mut used : Std.HashSet Nat := {}
+    let behind (from_ : Array FVarId) : VarSet × Ordered.Set Nat := Id.run do
+      let mut seen : VarSet := {}
+      let mut used : Ordered.Set Nat := {}
       let mut todo := from_
       while !todo.isEmpty do
         let v := todo.back!
@@ -156,7 +156,7 @@ private def focus (hyps : Array (Expr × Expr)) (opaque_ : Array Expr) (more : A
       let ys' := ys.filter fun y => vars.fvarSet.contains y.fvarId!
       -- the other variables, with those in their types
       let mut todo := vars.fvarIds.filter fun v => !ys.contains (.fvar v)
-      let mut old : Std.HashSet FVarId := {}
+      let mut old : VarSet := {}
       while !todo.isEmpty do
         let v := todo.back!
         todo := todo.pop

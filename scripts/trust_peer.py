@@ -71,7 +71,7 @@ def certified(work, mode):
     work = work.absolute()
     peer, client = inputs(work, mode)
     server, out = work / "approved", work / "linked"
-    tool = [sys.executable, "-B", ROOT / "scripts/hence.py"]
+    tool = [sys.executable, "-B", ROOT / "scripts/hence_alpha.py"]
     subprocess.run([*tool, "build", peer, server, "--trust", mode], cwd=work, check=True)
     args = [client, out, "--at", FIRST, "--peer", peer, "--peer-package", server, "--trust", mode]
     for action in ("build", "verify"):

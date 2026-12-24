@@ -8,7 +8,7 @@ LEAN_NUM_THREADS=1 python3 bench/collection.py --check
 ```
 
 The check rebuilds [Collection](../../../examples/fixed/Collection.lean) from
-trusted sources with `scripts/hence.py build --engine fixed --trust native`, compiles
+trusted sources with `scripts/hence_alpha.py build --engine fixed --trust native`, compiles
 both references and repeats the transactions on a private Anvil. To verify an
 existing native build, add `--package .work/Collection`. Replace `--check` with
 `--write` to regenerate the data.

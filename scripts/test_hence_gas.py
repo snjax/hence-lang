@@ -15,7 +15,7 @@ LINKED = ("--engine", "three-pool-linked", "--trust", "native")
 
 
 def hence(work, *args, reject=None):
-    p = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", *args],
+    p = subprocess.run([sys.executable, "-B", ROOT / "scripts/hence_alpha.py", *args],
                        cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if reject is not None:
         assert p.returncode and reject in p.stdout and '"gas":' not in p.stdout, p.stdout

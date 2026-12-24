@@ -18,7 +18,7 @@ from backend import lift_kernel
 
 
 def command(action, folder):
-    return [sys.executable, "-B", "scripts/hence.py", action,
+    return [sys.executable, "-B", "scripts/hence_alpha.py", action,
             ROOT / "examples/fixed/Schedule.lean", folder, "--engine", "fixed", "--gas"]
 
 

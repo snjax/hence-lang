@@ -19,7 +19,7 @@ Expect `hence 0.1.0-alpha.3`. The website rebuilds the CLI when documentation ch
 ## What to try in alpha.3
 
 1. [Prove a property before compilation](no-arbitrage.md). For Stable, the property rules out a net gain across all committed swaps when the history closes in the other assets. It does not bound a single trader's profit in a market with other participants.
-2. [Reuse a token proof](cli.md#check-an-indexed-token). Prove that `supply` stays constant, compile the token with indexed allowances and check the same proof against the deployment. Each new spender with a positive allowance consumes a permanent ID.
+2. [Reuse a token proof](../scripts/hence.md). Prove that `supply` stays constant, compile the token with indexed allowances and check the same proof against the deployment. Each new spender with a positive allowance consumes a permanent ID.
 3. [Check gas and reachability](verification.md#gas-and-reachability). On supported Auto contracts, `--qualify` asks for a sufficient frame budget and a successful example for every method. An example demonstrates that a method is usable. The specification still determines which requests may revert.
 
 See [coverage by profile](status.md) for linked contracts, upgrades and the specialized Market and ThreePool examples. Read the [engineering notes](../ALPHA.3.md) for the tests behind this release and the remaining beta checks.

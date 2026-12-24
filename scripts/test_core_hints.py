@@ -56,19 +56,17 @@ class Hints(unittest.TestCase):
                 bare = core.endless(SimpleNamespace(runtime=out.runtime, hints={}))
                 self.assertEqual(bare is None, not out.hints.get("loops"))
 
-    def test_a_solver_states_the_sizes_of_the_words_that_it_gets(self):
-        """A shared solver knows nothing about its arguments but what its invariant says. The size of a coefficient that
-        the code computes from other numbers follows from theirs, so the loops of Exchange that get products say nothing."""
-        def words(e):
-            return e[0] in ("stack", "memory") or e[0] == "+" and words(e[1]) and e[2][0] == "*" and e[2][2] == 1 << 256
-        found = set()
-        for loop in json.loads(json.dumps(compiled(core.ROOT / "examples/core/Exchange.hence").hints))["loops"]:
-            for c in sum(loop.get("constraint", {}).values(), []):
-                if isinstance(c, list):
-                    limited = any(e[0] == "<" and e[1] == c for e in loop.get("invariant", []))
-                    self.assertEqual(limited, words(c), c)
-                    found.add(limited)
-        self.assertEqual(found, {True, False})
+    def test_a_shared_solver_states_the_sizes_of_what_it_gets(self):
+        """A shared solver knows nothing about its arguments but what its invariant says. A loop in the method itself
+        still knows the way to it, and repeated facts only delay its proof."""
+        hints = json.loads(json.dumps(compiled(core.ROOT / "tests/core/small/LateRoot.hence").hints))
+        shared, owner = {f["name"] for f in hints["functions"]}, {c["id"]: c["method"] for c in hints["cuts"]}
+        loops = [(owner[x["cut"]] in shared, x) for x in hints["loops"] if "constraint" in x]
+        self.assertEqual({inside for inside, _ in loops}, {True, False})
+        for inside, loop in loops:
+            sizes = [c for k in ("below", "above") for c in loop["constraint"][k] if isinstance(c, list)
+                     if any(e[0] == "<" and e[1] == c for e in loop.get("invariant", []))]
+            self.assertEqual(bool(sizes), inside, loop)
 
     def test_a_child_with_a_loop_is_data(self):
         """Read as code, the bytes of the exchange inside of its factory look like a loop."""
@@ -77,6 +75,14 @@ class Hints(unittest.TestCase):
         maker = compiled(folder / "Factory.hence", {"Exchange": child})
         self.assertIn(child.creation, maker.runtime)
         self.assertIsNone(core.endless(maker))
+
+    def test_a_number_that_is_a_place_in_a_child_is_no_return_address(self):
+        """The code pushes 4 and stops. A loop begins at 4. Only what the hints call a child is data, and only
+        as long as no jump goes there."""
+        loop, child = bytes.fromhex("5b600456"), {"library": {"Child": {"offset": 4, "size": 4}}}
+        for code, hints, found in (("60045000", child, None), ("60045000", {}, 4), ("60045600", child, 4), ("60045600", {}, 4)):
+            with self.subTest(code=code, hints=hints):
+                self.assertEqual(core.endless(SimpleNamespace(runtime=bytes.fromhex(code) + loop, hints=hints)), found)
 
     def test_what_every_way_has_checked_holds_where_they_meet(self):
         """The compiler copies the balance before the payment and its test into both arms. The statement of the join has

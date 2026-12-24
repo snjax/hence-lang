@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import hence
+import hence_alpha as hence
 import fixed_roles
 import fixed_rules
 from fixed_property import fixed
@@ -233,7 +233,7 @@ class Rules(unittest.TestCase):
             self.assertIn(f'"{name}" from "{expr}"', spec)
 
     def cli(self, *args):
-        return subprocess.run([sys.executable, "-B", "scripts/hence.py", *args, "--rules", self.doc],
+        return subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", *args, "--rules", self.doc],
                               cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def test_ambiguous(self):
