@@ -56,8 +56,13 @@ structure State where
   truths : ExprMap (Bool × Expr) := {}
   /-- Terms whose bounds are being computed, with their depth. -/
   active : ExprMap Nat := {}
-  /-- The outermost active term that the present computation came back to. -/
-  back : Nat := 1000000000
+  /-- The active terms that the present computation came back to, as a set of bits by their depth. -/
+  hits : Nat := 0
+  /-- Bounds that are not final, with the active terms that they came back to. While these are active another
+  computation would come back to them as well and find nothing more. -/
+  open_ : ExprMap (Option (Nat × Expr) × Nat) := {}
+  /-- The terms in `open_`, by the innermost active term that they came back to. -/
+  waiting : Array (Array Expr) := #[]
   /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
   keep : Bool := false
   /-- Variables of the goal: at first only the facts about them are used. -/
@@ -97,19 +102,39 @@ private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkCon
 private def L (n : Nat) : Expr := mkNatLit n
 private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
 
+/-- What is known of a term without a computation: a bound that is not final, or nothing if the term is active. -/
+private def met (tag : Expr) : M (Option (Option (Nat × Expr))) := do
+  let s ← get
+  if let some d := s.active[tag]? then
+    set {s with hits := s.hits ||| 2^d}
+    return some none
+  let some (best,on) := s.open_[tag]? | return none
+  set {s with hits := s.hits ||| on}
+  return some best
+
 /-- Starts the computation for a term. -/
 private def enter (tag : Expr) : M (Nat × Nat) := do
   let s ← get
   let d := s.active.size
-  set {s with active := s.active.insert tag d, back := 1000000000}
-  return (d,s.back)
+  set {s with active := s.active.insert tag d, hits := 0}
+  return (d,s.hits)
 
-/-- Ends it. The result is final unless it depends on a term further out that is not done. -/
-private def leave (tag : Expr) (d outer : Nat) : M Bool := do
+/-- Ends it. The result is final unless it depends on a term further out that is not done. Then it is kept until the
+first of these terms is done: in facts that lead back to each other nearly every bound is of this kind, and to
+compute each again wherever it occurs takes a time that doubles with every fact. -/
+private def leave (tag : Expr) (d outer : Nat) (best : Option (Nat × Expr)) : M Bool := do
   let s ← get
-  let done := d ≤ s.back
-  set {s with active := s.active.erase tag, back := if done then outer else min outer s.back}
-  return done
+  let on := s.hits % 2^d
+  let gone := s.waiting.getD d #[]
+  let mut open_ := gone.foldl (·.erase ·) s.open_
+  let mut waiting := if gone.isEmpty then s.waiting else s.waiting.set! d #[]
+  if on ≠ 0 then
+    open_ := open_.insert tag (best,on)
+    let k := on.log2
+    if waiting.size ≤ k then waiting := waiting ++ Array.replicate (k+1-waiting.size) #[]
+    waiting := waiting.modify k (·.push tag)
+  set {s with active := s.active.erase tag, hits := outer ||| on, open_, waiting}
+  return on = 0
 
 /-- Whether a part of a term is a share `x*y/z` with an unknown `z`. How large it is depends on `x ≤ z`. -/
 private def hasShare (e : Expr) : Bool :=
@@ -143,9 +168,10 @@ private def under (p : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × 
       hi := s.hi.filter fun e _ => free e
       lo := s.lo.filter fun e _ => free e
       above := new.foldl (fun m (x,y,pf) => push m x y pf) s.above
-      below := new.foldl (fun m (x,y,pf) => push m y x pf) s.below}
+      below := new.foldl (fun m (x,y,pf) => push m y x pf) s.below
+      open_ := {}, waiting := #[]}
     let r ← k
-    modify ({· with hi := s.hi, lo := s.lo, above := s.above, below := s.below})
+    modify ({· with hi := s.hi, lo := s.lo, above := s.above, below := s.below, open_ := s.open_, waiting := s.waiting})
     r.mapM fun (n,pf) => return (n,← mkLambdaFVars #[h] pf)
 
 /-- `a ≤ b` by the table of comparisons alone, over a few of them. It asks for no bounds, so it can be asked for every
@@ -166,15 +192,13 @@ partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
   if let some n := lit? e then return some (n,C ``hi_lit #[e,L n,yes])
   if let some r := (← get).hi[e]? then return r
   let tag := mkApp (mkConst `hi) e
-  if let some d := (← get).active[tag]? then
-    modify fun s => {s with back := min s.back d}
-    return none
+  if let some best ← met tag then return best
   let (d,outer) ← enter tag
   let mut best ← hiShape e
   for (t,pf) in (← get).above.getD e #[] do
     if let some (n,p) ← hi t then
       if best.all (n < ·.1) then best := some (n,C ``hi_trans #[e,t,L n,pf,p])
-  if ← leave tag d outer then modify fun s => {s with hi := s.hi.insert e best}
+  if ← leave tag d outer best then modify fun s => {s with hi := s.hi.insert e best}
   return best
 
 /-- What a share `x*y/z` of an amount is at most: the amount. -/
@@ -311,15 +335,13 @@ partial def lo (e : Expr) : M (Nat × Expr) := do
   if let some r := (← get).lo[e]? then return r
   let zero := (0,C ``lo_zero #[e])
   let tag := mkApp (mkConst `lo) e
-  if let some d := (← get).active[tag]? then
-    modify fun s => {s with back := min s.back d}
-    return zero
+  if let some best ← met tag then return best.getD zero
   let (d,outer) ← enter tag
   let mut best ← loShape e zero
   for (t,pf) in (← get).below.getD e #[] do
     let (n,p) ← lo t
     if best.1 < n then best := (n,C ``Nat.le_trans #[L n,t,e,p,pf])
-  if ← leave tag d outer then modify fun s => {s with lo := s.lo.insert e best}
+  if ← leave tag d outer (some best) then modify fun s => {s with lo := s.lo.insert e best}
   return best
 
 /-- A number `K` with `e ≤ K*z`, from the terms and factors of `e` that are at most `z`. -/
