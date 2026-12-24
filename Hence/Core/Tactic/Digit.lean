@@ -63,14 +63,17 @@ def digit? (x d : Expr) : M (Option Simp.Result) := do
       return some {expr := r, proof? := ← mkAppM ``next_digit' #[hx,hs,hK,hX]}
   return none
 
-theorem quotient_part {T K K' m : Nat} (h : K' = K*m) : T/K' = T/K/m := by rw [h,Nat.div_div_eq_div_mul]
+theorem quotient_part {T T' K K' m : Nat} (hT : T' = T) (h : K' = K*m) : T'/K' = T/K/m := by
+  rw [hT,h,Nat.div_div_eq_div_mul]
 
-/-- The proof of `q = A/m` for the quotient `A = T/K` by an unknown number, whose parts have the form `T/(K*m)`. -/
+/-- The proof of `q = A/m` for the quotient `A = T/K`, whose parts have the form `T/(K*m)`. One of `K` and `m` is
+unknown, and the dividend may be written in another way. -/
 def quotientPart? (q A m : Expr) : M (Option Expr) := do
   let (some (T,K),some (T',K')) := (bin? A ``HDiv.hDiv,bin? q ``HDiv.hDiv) | return none
-  unless T == T' && (lit? K).isNone do return none
+  if (lit? K').isSome || (lit? K).isSome && (lit? m).isSome then return none
   let some h ← productIs K' K m | return none
-  return some (← mkAppOptM ``quotient_part #[T,K,K',m,h])
+  let some hT ← if T' == T then some <$> mkEqRefl T else Mono.equal? T' T | return none
+  return some (← mkAppOptM ``quotient_part #[T,T',K,K',m,hT,h])
 
 theorem quotient_part_lt {T K K' c m n : Nat} (h : K' = K*c) (hc : 0 < c) (e : Nat.beq (c*m) n = true)
     (lt : T/K < n) : T/K' < m := by
