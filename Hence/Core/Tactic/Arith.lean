@@ -30,9 +30,8 @@ structure State where
   optima : Array (Bool × Expr × Expr × Expr) := #[]
   /-- Atoms of all polynomials seen so far. Their order fixes the order of monomials. -/
   atoms : Array Expr := #[]
-  /-- The canonical forms of the products in the facts, and the way in which a fact wrote each form first. -/
-  forms : ExprMap Expr := {}
-  shapes : ExprMap Expr := {}
+  /-- The canonical forms of the products in the facts, with proofs. -/
+  forms : ExprMap (Expr × Expr) := {}
   /-- Loop invariants as they were stated, with proofs. -/
   raw : Array (Expr × Expr) := #[]
   /-- Values of terms as they are written, before any normalization. -/

@@ -388,7 +388,6 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     modify fun s => {s with normal := {}, optima := s.optima.push (false,P,x,pf)}
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | _ =>
-    (p,pf) ← unified p pf
     if let some (f,whole,h) ← wholeNumbers? p pf then
       modify fun s => {s with facts := s.facts.filter (· != f)}
       return ← learn g whole h
@@ -590,8 +589,13 @@ structure Open where
 
 /-- Closes a goal without case distinctions on its shape. The goal is a fact by contradiction. -/
 def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
-  let facts ← useful
+  let mut facts ← useful
   let some p ← omega? facts.toList (mkConst ``False) | do
+    if let some same ← alike facts then
+      if let some p ← omega? same.toList (mkConst ``False) then
+        g.assign (← mkFalseElim (← g.getType) p)
+        return true
+      facts := same
     if level = 0 then return false
     for l in [1:level+1] do
       let more ← consequences l

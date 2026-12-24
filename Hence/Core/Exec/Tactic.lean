@@ -883,11 +883,22 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
     if near.size == before then break
   -- one more unknown may come in, such as the other part of a bounded sum, with its own bounds
   let outside (xs : Array Expr) := xs.filter fun x => !near.contains x
-  let more := all.flatMap fun (_,xs,_) => let out := outside xs; if out.size = 1 && 1 < xs.size then out else #[]
+  -- A solver has nothing to do with one that a product contains, such as the rate of a fee that is taken from
+  -- the number it has found.
+  let goal ← instantiateMVars (← g.getType)
+  let optimum := goal.isAppOf ``Math.IsMin || goal.isAppOf ``Math.IsMax
+  let mut deep : Array FVarId := #[]
+  if optimum then
+    for (h,xs,_) in all do
+      if let #[x] := outside xs then
+        if 1 < xs.size && !(Core.Tactic.linearAtoms (← instantiateMVars (← h.getType))).contains x then deep := deep.push h
+  let more := all.flatMap fun (h,xs,_) => let out := outside xs
+    if out.size = 1 && 1 < xs.size && !deep.contains h then out else #[]
   let far := all.filterMap fun (h,xs,equation) =>
     let out := outside xs
     let other := !forward && equation.any fun (x,_) => !near.contains x
-    if out.size < xs.size && out.size ≤ 1 && !other || xs.size = 1 && xs.all more.contains then none else some h
+    if deep.contains h then some h
+    else if out.size < xs.size && out.size ≤ 1 && !other || xs.size = 1 && xs.all more.contains then none else some h
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 

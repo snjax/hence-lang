@@ -278,31 +278,36 @@ where
     | _ => return e
 end
 
-/-- A fact whose products are written as in the facts before it. A product is one unknown for the linear
-solver, and in two spellings it would be two. -/
-def unified (p pf : Expr) : M (Expr × Expr) := do
-  unless numeric p do return (p,pf)
-  let mut p := p
-  let mut pf := pf
-  for x in (linearAtoms p).toArray do
-    if x.hasLooseBVars || (heads (fun e => (bin? e ``HMul.hMul).isSome) x).isEmpty then continue
-    let form ← match (← get).forms.get? x with
-      | some form => pure form
-      | none =>
-        let (form,as) ← (canonicalForm x).run (← get).atoms
-        modify fun s => {s with atoms := as, forms := s.forms.insert x form}
-        pure form
-    let some y := (← get).shapes.get? form | modify fun s => {s with shapes := s.shapes.insert form x}
-    if y == x then continue
-    let (r,r') := (← canonical x,← canonical y)
-    unless r.expr == r'.expr do continue
-    let h ← mkEqTrans (← r.getProof) (← mkEqSymm (← r'.getProof))
-    let put (z : Expr) : Expr := p.replace fun e => if e == x then some z else none
-    let F ← withLocalDeclD `n (mkConst ``Nat) fun n => mkLambdaFVars #[n] (put n)
-    let q := put y
-    pf ← mkEqMP (← mkExpectedTypeHint (← mkCongrArg F h) (← mkEq p q)) pf
-    p := q
-  return (p,pf)
+/-- The same facts with every product written as it occurs first. A product is one unknown for the linear
+solver, and in two spellings it would be two. The result is `none` if nothing changes. -/
+def alike (facts : Array Expr) : M (Option (Array Expr)) := do
+  let mut first : ExprMap (Expr × Expr) := {}
+  let mut out := #[]
+  let mut changed := false
+  for f in facts do
+    let mut p ← instantiateMVars (← inferType f)
+    let mut pf := f
+    if numeric p then
+      for x in (linearAtoms p).toArray do
+        if x.hasLooseBVars || (heads (fun e => (bin? e ``HMul.hMul).isSome) x).isEmpty then continue
+        let (form,h) ← match (← get).forms.get? x with
+          | some r => pure r
+          | none =>
+            let r ← canonical x
+            let r := (r.expr,← r.getProof)
+            modify fun s => {s with forms := s.forms.insert x r}
+            pure r
+        let some (y,h') := first.get? form | first := first.insert form (x,h)
+        if y == x then continue
+        let put (z : Expr) : Expr := p.replace fun e => if e == x then some z else none
+        let F ← withLocalDeclD `n (mkConst ``Nat) fun n => mkLambdaFVars #[n] (put n)
+        let q := put y
+        let same ← mkCongrArg F (← mkEqTrans h (← mkEqSymm h'))
+        pf := mkExpectedPropHint (← mkEqMP (← mkExpectedTypeHint same (← mkEq p q)) pf) q
+        p := q
+        changed := true
+    out := out.push pf
+  return if changed then some out else none
 
 /-- The goal with a difference written as in the facts: `k*(a-b)` there may be `k*a - k*b` here. What
 is known about a term is found by its form. -/

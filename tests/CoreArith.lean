@@ -759,6 +759,13 @@ example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/mo
 example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
     (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
 
+-- A fact that has a shorter form by now does not stay in its first one.
+example (lo up x g : Nat) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x) (h : (up*g + lo) % 1000 ≤ 7) :
+    x % 1000 ≤ 7 := by
+  condensed
+  fail_if_success (have : (up*g + lo) % 1000 ≤ 7 := by assumption)
+  assumption
+
 -- The remainder of a product whose factors stand in another order.
 example (a b k : Nat) (_ : b ≤ 2^100) (_ : a ≤ 2^100) (_ : k ≤ 5) (h : flag (a*b < b*a % 10000000000) = k) : k = 0 := by
   condensed; assumption
