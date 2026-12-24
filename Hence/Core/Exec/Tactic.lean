@@ -1970,10 +1970,13 @@ private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array E
     | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
     | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
     | _ => pure ()
-  -- A number that an earlier choice has taken stands in the goal, or behind the names in it. A later solver has
-  -- found the number of this choice, and the wrong one costs a long search.
-  let named := (namesOf (← factsOf)).foldl (init := ({} : Core.Tactic.VarMap Expr)) fun m (a,t,_) =>
-    match a with | .fvar v => m.insert v t | _ => m
+  -- A number that an earlier choice has taken stands in the goal, or behind the names that the specification gave
+  -- to values in it. A later solver has found the number of this choice, and the wrong one costs a long search. The
+  -- code's own equations do not count: they lead from one result to the next.
+  let mut named : Core.Tactic.VarMap Expr := {}
+  for d in ← getLCtx do
+    if d.userName.eraseMacroScopes == `is then
+      if let some (_,.fvar v,t) := (← instantiateMVars d.type).eq? then named := named.insert v t
   let mut taken : Core.Tactic.VarSet := {}
   let mut todo := (collectFVars {} f).fvarIds
   while !todo.isEmpty do
