@@ -85,15 +85,24 @@ def push(data):
     return bytes([0x5f + len(data)]) + data
 
 
-def partner(answer, back, replies=()):
+def partner(answer, back, replies=(), later=None):
     """The code of a called contract. `back` is the input of its call back and the ether that it adds, or None.
-    `replies` are selectors with an answer of their own."""
+    `replies` are selectors with an answer of their own. `later` are two selectors and what the second one answers after the
+    first one was called."""
+    differs = lambda selector: b"\x5f\x35\x60\xe0\x1c" + push(selector) + b"\x18"
+
     def reply(start):
         code = push(words([answer]))
         for selector, word in replies:
             # Compares the selector. If it is this one, its word takes the place of the other one.
             there = push((start + len(code) + 49).to_bytes(2, "big"))
-            code += b"\x5f\x35\x60\xe0\x1c" + push(selector) + b"\x18" + there + b"\x57\x50" + push(words([word])) + b"\x5b"
+            code += differs(selector) + there + b"\x57\x50" + push(words([word])) + b"\x5b"
+        if later:
+            first, selector, word = later
+            there = push((start + len(code) + 20).to_bytes(2, "big"))
+            code += differs(first) + there + b"\x57\x60\x01\x60\x01\x5d\x5b"
+            there = push((start + len(code) + 54).to_bytes(2, "big"))
+            code += differs(selector) + b"\x60\x01\x5c\x15\x17" + there + b"\x57\x50" + push(words([word])) + b"\x5b"
         # The word goes to memory four times: DUP1, PUSH offset, MSTORE.
         return code + b"\x80\x5f\x52\x80\x60\x20\x52\x80\x60\x40\x52\x60\x60\x52\x60\x80\x5f\xf3"
     if back is None:
@@ -309,12 +318,14 @@ def replay(node, report, first, second=None, parts=()):
                     back, answer = call["others"]["callsBack"], call["others"]["answer"]
                     mine = lambda n: me if n == PLACE else n
                     replies = [(keccak(r["method"].encode())[:4], mine(r["answer"])) for r in call["others"]["replies"]]
+                    later = (r := call["others"]["later"]) and (*(keccak(r[k].encode())[:4] for k in ("after", "method")), r["answer"])
                     others = call["others"]["at"]
                     more = back and back["pays"]
                     asked = back and version.inputs(back, back["method"], me)
-                    install(others, partner(mine(answer), back and (asked[0], more), replies))
+                    install(others, partner(mine(answer), back and (asked[0], more), replies, later))
                     partners = {a: Partner(mine(answer), back and (name_of(back["method"]), asked[1], more),
-                                           [(int.from_bytes(k, "big"), n) for k, n in replies]) for a in others}
+                                           [(int.from_bytes(k, "big"), n) for k, n in replies],
+                                           later and (*(int.from_bytes(k, "big") for k in later[:2]), later[2])) for a in others}
                 bound = 21000 + calldata(data) + (upgrade["gas"] if moves else version.methods[name]["gas"])
                 receipt, fault = client.exact(call["sender"], me, data, call["value"], call["time"], bound)
                 if fault:

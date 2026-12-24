@@ -9,7 +9,7 @@ from collections import namedtuple
 import random
 
 import core_mutants
-from core_mutants import CODE, ME, Play, encoded, execute, keccak
+from core_mutants import CODE, ME, Play, answers, execute
 from core_suite import STOP, Failure, patch, swap
 
 # What is wrong, the new creation code and the new runtime code of the altered version, and a method whose example shows it.
@@ -59,8 +59,8 @@ class Altered:
             if others := call["others"]:
                 back = others["callsBack"]
                 play = Play("insists" if back else "word", others["answer"],
-                            *((version.inputs(back, back["method"], ME)[0], back["pays"]) if back else (b"", None)),
-                            tuple((keccak(r["method"].encode())[:4], r["answer"]) for r in others["replies"]))
+                            *((version.inputs(back, back["method"], ME)[0], back["pays"]) if back else (b"", None)))
+                play = play._replace(**answers(others))
             moves = upgrade and version is self.first and name == upgrade["method"]
             yield version.inputs(call, name, ME)[0], call["sender"], call["value"], call["time"], play, call["arguments"][0] if moves else None
             if moves:

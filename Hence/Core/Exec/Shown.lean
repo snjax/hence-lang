@@ -16,6 +16,9 @@ structure Partner where
   word : Nat
   /-- The methods that answer with another word. -/
   replies : List (String × Nat) := []
+  /-- After a call of the first method in the same transaction, the second one answers this word. A contract that compares its
+  balance before and after a transfer needs two answers. -/
+  later : Option (String × String × Nat) := none
   /-- The method and its arguments. With `some n` it pays the ether that has just arrived and `n` wei more. -/
   back : Option (String × List Nat × Option Nat) := none
   /-- The addresses that were called. All of them do the same. -/
@@ -58,11 +61,17 @@ def calldata (m : Option Spec.Method) (args : List Nat) : Bytes :=
 
 /-- The code of a partner. When it is called for the first time in a transaction, it calls back, and it reverts if this
 fails. Then it returns its word four times. For each method with a word of its own it compares the selector and puts this
-word in the place of the other one. -/
+word in the place of the other one. Slot 1 of its transient storage says that the first method of `later` was called. -/
 private def Partner.code (x : Partner) (method : String → Option Spec.Method) : Bytes :=
+  let differs (m : String) := [0x5f,0x35,0x60,0xe0,0x1c,0x63] ++ EVM.write 4 (EVM.methodID m) ++ [0x18]
   let answer (start : Nat) := [0x7f] ++ EVM.write 32 x.word ++ (x.replies.zipIdx.flatMap fun ((m,w),i) =>
-    [0x5f,0x35,0x60,0xe0,0x1c,0x63] ++ EVM.write 4 (EVM.methodID m) ++ [0x18,0x61] ++ EVM.write 2 (start+33+50*i+49) ++ [0x57,0x50,0x7f] ++
-      EVM.write 32 w ++ [0x5b]) ++ [0x80,0x5f,0x52,0x80,0x60,0x20,0x52,0x80,0x60,0x40,0x52,0x60,0x60,0x52,0x60,0x80,0x5f,0xf3]
+    differs m ++ [0x61] ++ EVM.write 2 (start+33+50*i+49) ++ [0x57,0x50,0x7f] ++ EVM.write 32 w ++ [0x5b]) ++
+    (match x.later with
+      | none => []
+      | some (first,m,w) =>
+        let at_ := start+33+50*x.replies.length
+        differs first ++ [0x61] ++ EVM.write 2 (at_+20) ++ [0x57,0x60,0x01,0x60,0x01,0x5d,0x5b] ++
+          differs m ++ [0x60,0x01,0x5c,0x15,0x17,0x61] ++ EVM.write 2 (at_+75) ++ [0x57,0x50,0x7f] ++ EVM.write 32 w ++ [0x5b]) ++ [0x80,0x5f,0x52,0x80,0x60,0x20,0x52,0x80,0x60,0x40,0x52,0x60,0x60,0x52,0x60,0x80,0x5f,0xf3]
   match x.back with
   | none => answer 0
   | some (name,args,pays) =>
@@ -125,7 +134,7 @@ def Attempt.sane (a : Attempt) (P : Package) (now : Nat) : Bool :=
   P.takes a.method a.args && now ≤ a.time && a.time < 2^64 && P.clock.all (a.time < 2^·) && a.value ≤ ether &&
   a.sender < 2^160 && a.sender ≠ Sample.place.val &&
   a.others.all fun o =>
-    o.word < modulus && o.replies.all (·.2 < modulus) && !o.places.isEmpty && o.places.all (fun x => 2^16 ≤ x && x < 2^160) &&
+    o.word < modulus && o.replies.all (·.2 < modulus) && o.later.all (·.2.2 < modulus) && !o.places.isEmpty && o.places.all (fun x => 2^16 ≤ x && x < 2^160) &&
     o.back.all (fun (m,args,pays) => P.takes m args && pays.all (· < 2^8)) &&
     (o.code fun name => P.spec.methods.find? (·.canonical == name)).length ≤ 24576
 
@@ -200,6 +209,7 @@ private def optional {α : Type} (f : α → Json) : Option α → Json
 
 private def Partner.json (o : Partner) : Json :=
   .mkObj [("answer",o.word),("replies",.arr (o.replies.map fun (m,w) => .mkObj [("method",.str m),("answer",w)]).toArray),
+    ("later",optional (fun (first,m,w) => .mkObj [("after",.str first),("method",.str m),("answer",w)]) o.later),
     ("at",.arr (o.places.map Lean.toJson).toArray),
     ("callsBack",optional (fun (m,args,pays) => .mkObj [("method",.str m),("arguments",.arr (args.map Lean.toJson).toArray),("pays",optional Lean.toJson pays)]) o.back)]
 
@@ -225,6 +235,8 @@ private def Partner.read (j : Json) : Except String Partner := do
   return {
     word := ← (← j.getObjVal? "answer").getNat?
     replies := ← list (fun r => do return (← (← r.getObjVal? "method").getStr?,← (← r.getObjVal? "answer").getNat?)) (← j.getObjVal? "replies")
+    later := ← option (fun r => do
+      return (← (← r.getObjVal? "after").getStr?,← (← r.getObjVal? "method").getStr?,← (← r.getObjVal? "answer").getNat?)) (← j.getObjVal? "later")
     places := ← list Json.getNat? (← j.getObjVal? "at")
     back := ← option (fun b => do
       return (← (← b.getObjVal? "method").getStr?,← list Json.getNat? (← b.getObjVal? "arguments"),← option Json.getNat? (← b.getObjVal? "pays"))) (← j.getObjVal? "callsBack")}

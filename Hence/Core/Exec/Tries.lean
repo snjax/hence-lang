@@ -64,7 +64,8 @@ private def vary (a b : Attempt) (draw : Nat → Nat) : Attempt :=
           word := other 5 p.word q.word
           back := other 6 p.back q.back
           replies := if p.replies.length = q.replies.length then (p.replies.zip q.replies).zipIdx.map fun ((x,y),i) => other (i+40) x y
-            else other 7 p.replies q.replies}
+            else other 7 p.replies q.replies
+          later := other 9 p.later q.later}
       | p,q => other 8 p q}
 
 end Attempt
@@ -163,10 +164,20 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
           if slot.any (·.wire == .address) then [sender,Sample.place.val,1,people[mixed s (410+i) % people.size]!][mixed s (430+i) % 4]!
           else if slot.all (·.ty.bound == some 2) then (if mixed s (410+i) % 16 = 0 then 0 else 1)
           else if mixed s (430+i) % 3 = 0 then 0 else number (450+i))
+      -- a balance after a transfer is another one than before, often by just the amount
+      let reads := questions.filter fun q => q.view && ((Spec.flat q.outputs).head?.any fun slot => slot.wire != .address && slot.ty.bound != some 2)
+      let moves := questions.filter (!·.view)
+      let later := if mixed s 500 % 2 = 0 then none else do
+        let q ← reads[mixed s 501 % reads.length]?
+        let first ← moves[mixed s 502 % moves.length]?
+        let old := ((replies.find? (·.1 == q.canonical)).map (·.2)).getD word
+        _root_.guard (old ≠ Sample.place.val)
+        let step := if mixed s 503 % 2 = 0 then args[mixed s 504 % args.length]?.getD 1 else number 505
+        return (first.canonical,q.canonical,(old + step) % 2^256)
       let call : Attempt := {
         method := title m bare, args, time, sender
         value := if m.payable && k % 4 ≠ 3 then number 4 % (ether+1) else 0
-        others := if asks then some {word, replies, back} else none}
+        others := if asks then some {word, replies, later, back} else none}
       let call := match again,hold with
         | some (_,best),_ => {best with time := max best.time now}
         | none,some (_,_,best) => best.vary call fun i => mixed s (610+i)
