@@ -1512,9 +1512,11 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   let (hs,g) ← g.introN 4
   let #[cover,other,sol,out] := hs | throwError "alone"
   let some g ← simplify g cover | return
-  -- what the updates fix, also where only an invariant looks
-  let more : List (Expr × List Expr) := (k.spec.tables.filter fun t => t.keys.isEmpty && k.spec.invariants.any (·.rule.reads t.name) &&
-    !xs.contains (toExpr t.name,[])).map fun t => (toExpr t.name,[])
+  -- What the updates fix. A computed table shows it only through the tables that its invariant reads. Elsewhere these
+  -- facts would make every goal about a choice larger, and a hard one can fail because of that.
+  let more : List (Expr × List Expr) := if k.computed.isEmpty then [] else
+    (k.spec.tables.filter fun t => t.keys.isEmpty && k.spec.invariants.any (·.rule.reads t.name) &&
+      !xs.contains (toExpr t.name,[])).map fun t => (toExpr t.name,[])
   let proof ← g.withContext do
     mkAppM ``Spec.solution_facts #[.fvar sol,← placeList (xs ++ more)]
   let (h,g) ← note g proof `reach
