@@ -98,10 +98,19 @@
  "causes/ShareLessTaken.hence": {
   "result": "verified"
  },
+ "causes/ShareOfSum.hence": {
+  "result": "open"
+ },
  "causes/ThreeRecords.hence": {
   "result": "verified"
  },
  "causes/TotalAndEnd.hence": {
   "result": "verified"
+ },
+ "causes/WideShare.hence": {
+  "result": "open",
+  "methods": [
+   "due(uint256,uint8,uint8,uint256)"
+  ]
  }
 }
