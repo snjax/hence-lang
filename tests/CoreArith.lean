@@ -816,6 +816,15 @@ example (a y r : Nat) (_ : a < modulus) (_ : y < modulus)
 example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
     (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
 
+-- A rule of the contract stands before the test that decides its condition, since the word that the test reads comes later.
+example (debt : Nat → Nat) (b c w : Nat) (_ : ¬debt b = 0 → 1000 ≤ c) (_ : w = debt b) (_ : ¬w = 0) : 1000 ≤ c := by
+  condensed; assumption
+-- The borrow of a price of two words less one needs what the rule says.
+example (debt : Nat → Nat) (b c p w x hi : Nat) (_ : ¬debt b = 0 → ¬c = 0) (_ : w = debt b) (_ : ¬w = 0) (_ : ¬p = 0)
+    (_ : c < modulus) (_ : p < modulus)
+    (_ : hi = (c*p/modulus + modulus - if c*p % modulus = 0 then 1 else 0) % modulus) (_ : x < hi) :
+    x < (c*p-1)/modulus := by condensed; assumption
+
 -- Two searches for the same number: without a fee the second level is the first one.
 example (a b x y fee : Nat) (_ : fee = 0)
     (_ : Math.Top (⟨[0,27*b,0,0,1],0,a*b⟩ : Math.Convex).Below x) (_ : x*(27*b + x*(x*x)) ≤ a*b)
