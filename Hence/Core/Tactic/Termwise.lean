@@ -102,6 +102,8 @@ private def quotePairs (w : Pairs) : Expr :=
 
 end Mono
 
+theorem termwise_by {a b u v : Nat} (h : u ≤ v) (t : a+v ≤ b+u) : a ≤ b := by omega
+
 /-- `a ≤ b` for polynomials, term by term. -/
 def termwise? (a b : Expr) : M (Option Expr) := do
   if (lit? b).isSome then return none
@@ -130,5 +132,18 @@ def termwise? (a b : Expr) : M (Option Expr) := do
   let (_,have_) := (ones.zip proofs).foldr (fun (i,h) (t,r) =>
     (mkApp2 (mkConst ``And) (positive i) t,mkApp4 (mkConst ``And.intro) (positive i) t h r)) (mkConst ``True,mkConst ``True.intro)
   return some (mkApp (← Mono.overAtoms as type pf) have_)
+
+/-- `a ≤ b` for polynomials from one fact `u ≤ v`, if `a+v ≤ b+u` holds term by term. -/
+def termwiseBy? (a b : Expr) : M (Option Expr) := do
+  let own ← Mono.atomsOf (mkNatAdd a b)
+  for f in (← get).facts do
+    let p ← instantiateMVars (← inferType f)
+    let some (u,v) := rel? p ``LE.le | continue
+    -- the linear solver uses a fact without products by itself
+    unless [u,v].any fun e => (e.find? fun t => (bin? t ``HMul.hMul).any fun (x,y) => (lit? x).isNone && (lit? y).isNone).isSome do continue
+    unless (← Mono.atomsOf (mkNatAdd u v)).any own.contains do continue
+    if let some h ← termwise? (mkNatAdd a v) (mkNatAdd b u) then
+      return some (mkAppN (mkConst ``termwise_by) #[a,b,u,v,f,h])
+  return none
 
 end Hence.Core.Tactic

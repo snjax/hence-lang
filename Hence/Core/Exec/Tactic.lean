@@ -481,7 +481,8 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     (congrTheorems := ← getSimpCongrTheorems)
   let mut own ← ({} : Simprocs).add ``Spec.named_brief true
   own ← own.add ``Spec.piece_known true
-  for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks] do own ← own.add d false
+  for d in [``Spec.text_known,``Spec.line_choice,``Spec.line_picks,``Spec.avoids_first,``Spec.spread_first] do
+    own ← own.add d false
   return (ctx,#[← Simp.getSimprocs,own])
 
 /-- Simplifies the goal. `none` when it is closed. -/
@@ -2119,7 +2120,8 @@ private def Known.funds (k : Known) : MetaM Bool := do
   return c.value?.any (·.getUsedConstants.contains ``Spec.Ambient.balance)
 
 /-- Gives the arguments and the environment names of their own, with bounds. -/
-def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) (texts := false) : MetaM MVarId := do
+def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) (texts := false)
+    (shared := false) : MetaM MVarId := do
   let mut g ← if texts then offsets (← joined g) else pure g
   let found ← g.withContext do
     let hits ← IO.mkRef (#[] : Array Expr)
@@ -2127,7 +2129,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       if !e.hasLooseBVars && e.containsFVar σ then
         if e.isAppOfArity ``EVM.read 2 || (e.isAppOfArity ``Exec.Val.var 2 && e.getArg! 0 == .fvar σ) ||
             e.isAppOf ``Fin.val || e.isAppOf ``World.Frame.value || e.isAppOf ``List.length ||
-            e.isAppOfArity ``Exec.Val.balance 2 || stored e then
+            e.isAppOfArity ``Exec.Val.balance 2 || shared && stored e then
           unless (← hits.get).contains e do hits.modify (·.push e)
     visit (← instantiateMVars (← g.getType))
     for d in ← getLCtx do
@@ -2916,7 +2918,7 @@ def always (k : Known) (g : MVarId) : TacticM Unit := do
   let #[_,σ,wf,path] := xs | throwError "the condition has no path"
   let some (g,reads) ← prepareWords k g path | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
-  owing (← nameAtoms [] 0 g wf σ)
+  owing (← nameAtoms [] 0 g wf σ (shared := true))
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do
@@ -3179,7 +3181,7 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
       g := g'
     Verify.stage "reason" (arith g)
 where
-  reasons : List Name := [``Spec.Cause.Holds,``Spec.Expr.True,``Spec.Truth,``Spec.Lacks,``Spec.Track.blame,
+  reasons : List Name := [``Spec.Means,``Spec.Cause.Holds,``Spec.Expr.True,``Spec.Truth,``Spec.Lacks,``Spec.Track.blame,
     ``Spec.Track.bind,``Spec.Here.point,``Spec.Frame.eval,``Spec.Frame.evalAll,``Spec.Expr.eval,
     ``Spec.evalAll,``Spec.Op.apply,``Spec.Ctx.get]
 
