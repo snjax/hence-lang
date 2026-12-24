@@ -775,6 +775,22 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
+-- The fee on the difference of two numbers. The code computes the difference as two words, the fee with a wide product,
+-- and divides by a constant with its inverse. The difference has an equation for both words, whose operations (`e`) may
+-- stand behind their uses. It comes first all the same, its high word is 0, and the fee is a quotient.
+example (F x q y f lo hi p1 p2 p3 t1 t2 m1 m2 c r a e : Nat) (_ : F ≤ 5000000000) (_ : x ≤ 1000000000000000000000000000000)
+    (bq : q ≤ 10000000000000000000000000000000) (by' : y ≤ 10000000000000000000000000000000) (blo : lo < modulus) (bhi : hi < modulus) (bf : f < modulus) (_ : f = 3*F % modulus)
+    (whole : lo + hi*modulus = if q < e then e - q else q - e)
+    (_ : p1 < modulus) (_ : p1 = f>>>3 * hi % modulus) (_ : p2 < modulus) (_ : p2 = f>>>3 * lo % (modulus-1)) (_ : p3 < modulus) (_ : p3 = f>>>3 * lo % modulus)
+    (_ : t1 < modulus) (_ : t1 = (((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus / 10000000000)
+    (_ : 0 = t1)
+    (_ : t2 < modulus) (_ : t2 = t1 * 10000000000 % modulus) (_ : m1 < modulus) (_ : m1 = p3 % 10000000000)
+    (_ : m2 < modulus) (_ : m2 = ((((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus + modulus - t2) % modulus * 3129639936 % 10000000000)
+    (_ : c < modulus) (_ : c = (10000000000 * if ((modulus+10000000000) - m2) % modulus ≤ m1 then 1 else 0) % modulus)
+    (_ : r < modulus) (_ : r = 81863965147246757098411786939990848674991852293977863475845059238470645849929 * (((p3 + modulus - ((m1 + m2) % modulus + modulus - c) % modulus) % modulus) >>> 10 ||| ((((((p2 + modulus - p3) % modulus + modulus - if p2 < p3 then 1 else 0) % modulus + p1) % modulus + modulus - t2) % modulus + modulus - if p3 < ((m1 + m2) % modulus + modulus - c) % modulus then 1 else 0) % modulus) <<< 246 % modulus) % modulus)
+    (_ : ¬(x < r ∧ t1 = 0)) (_ : a < modulus) (_ : e < modulus) (_ : e = (y + a) % modulus) (_ : a = q*0) :
+    3*F/8*(if q < y then y - q else q - y)/10000000000 ≤ x := by condensed; assumption
+
 -- The high word of a number that fits into one word.
 example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
     (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
@@ -795,36 +811,6 @@ example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r
         (27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*(if ¬2 = i then r2*10^12 else n)))) y)
     (_ : ¬n = 0) : False := by core_arith
 
--- A fact that has a shorter form by now does not stay in its first one.
-example (lo up x g : Nat) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x) (h : (up*g + lo) % 1000 ≤ 7) :
-    x % 1000 ≤ 7 := by
-  condensed
-  fail_if_success (have : (up*g + lo) % 1000 ≤ 7 := by assumption)
-  assumption
-
--- The remainder of a product whose factors stand in another order.
-example (a b k : Nat) (_ : b ≤ 2^100) (_ : a ≤ 2^100) (_ : k ≤ 5) (h : flag (a*b < b*a % 10000000000) = k) : k = 0 := by
-  condensed; assumption
-
--- The fee of a pool. The code computes the difference in two words and divides by the inverse of 5^10, and the
--- specification states the same fee with other factors first.
-set_option maxHeartbeats 60000 in
-example (f r q d w i up lo : Nat) (_ : f ≤ 5000000000) (_ : r ≤ 10^18) (_ : q ≤ d) (_ : w ≤ 2^200)
-    (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 =
-      if (1000000000000*r + 1000000000000*(r*q))/(1+d) < if i = 1 then w+1 else r*1000000000000 then
-        (if i = 1 then w+1 else r*1000000000000) - (1000000000000*r + 1000000000000*(r*q))/(1+d)
-      else (1000000000000*r + 1000000000000*(r*q))/(1+d) - if i = 1 then w+1 else r*1000000000000)
-    (_ : r*1000000000000 < 81863965147246757098411786939990848674991852293977863475845059238470645849929 *
-      (113078212145816597093331040047546785012958969400039613319782796882727665664 *
-          (up*(3*f/8) + lo*(3*f/8)/modulus - flag (lo*(3*f/8) % modulus <
-            (3129639936*((up*(3*f/8) + lo*(3*f/8)/modulus) % modulus) + lo*(3*f/8) % modulus) % 10000000000)) +
-        (lo*(3*f/8) % modulus + modulus -
-          (3129639936*((up*(3*f/8) + lo*(3*f/8)/modulus) % modulus) + lo*(3*f/8) % modulus) % 10000000000) % modulus / 1024) %
-      modulus)
-    (_ : (if (1000000000000*r + 1000000000000*(r*q))/(1+d) < if i = 1 then w+1 else r*1000000000000 then
-        (if i = 1 then w+1 else r*1000000000000) - (1000000000000*r + 1000000000000*(r*q))/(1+d)
-      else (1000000000000*r + 1000000000000*(r*q))/(1+d) - if i = 1 then w+1 else r*1000000000000) *
-        (f*3/8) / 10000000000 ≤ r*1000000000000) : False := by core_arith
 -- The same with a bound that says so: the least number is above a positive one.
 example (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
     (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
@@ -866,6 +852,31 @@ example (x y d a1 a2 a3 a4 a5 lo1 hi1 b1 b2 b3 b4 b5 lo2 hi2 c1 c2 c3 c4 c5 z : 
     (_ : c1 = d*d % modulus) (_ : c2 = c1*x % modulus) (_ : c3 = c2+1) (_ : c4 = c3*y % modulus) (_ : c5 = c4/3)
     (guess : ¬c5*c5 ≤ x)
     (_ : Math.Top (fun n => n*n ≤ y) z) : True := by leaves_out guess; trivial
+
+-- Between two solvers the code tests that a fee is at most the reserve `r`. It computes the fee for the test in another
+-- way than for the subtraction, so the test shares no number with what follows. But without it nothing says that the
+-- subtraction does not wrap.
+example (x y r d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 c z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7)
+    (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (fee : b5 ≤ r) (_ : c = (r + modulus - y*d/7) % modulus)
+    (_ : Math.Top (fun n => n*n ≤ c) z) : c = c := by leaves_out; rfl
+
+-- Two solvers with the same condition find the same number, here the value of a pool before and after a fee of zero.
+example (x y fee a b : Nat) (_ : fee = 0) (_ : y = x - fee) (_ : Math.Top (fun n => n*n ≤ x) a) (_ : a*a ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) b) (_ : b*b ≤ y) : b = a := by condensed; assumption
+
+-- The code compares the result of the last solver with a number from before it. This is no test of a guess for this
+-- solver, since it names the result: here it says that nothing is paid. The same test of a guess is left out.
+example (x y d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 z : Nat)
+    (_ : Math.Top (fun n => n*n ≤ x) d)
+    (_ : a1 = x*d % modulus) (_ : a2 = a1/(1+d)) (_ : a3 = a2+1) (_ : a4 = a3*y % modulus) (_ : a5 = a4/7) (_ : a5*a5 ≤ y)
+    (_ : b1 = y*d % modulus) (_ : b2 = b1/(1+d)) (_ : b3 = b2+1) (_ : b4 = b3*x % modulus) (_ : b5 = b4/7)
+    (guess : ¬b5*b5 ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) z)
+    (nothing : ¬(z ≤ (z+1)%modulus ∧ (z+1)%modulus < b5)) : True := by leaves_out guess; trivial
 
 /-! A finished part of a proof becomes a theorem of its own. -/
 
@@ -941,6 +952,30 @@ example (s : Nat) (_ : 5184000 < s + 86400) : 5097600 < s := by core_arith
 /-- error: core_arith: the condition is false for t = -/
 #guard_msgs (error, substring := true) in
 example (t : Nat) (_ : t < 2^256) : t + 5184000 < 2^256 := by core_arith
+
+/-! A new condition joins groups of unknowns. The groups are those that a problem finds again from all its conditions. -/
+open Lean in
+#eval show MetaM Unit from do
+  let mut seed : Nat := 1
+  let mut joined : Nat := 0
+  for n in [1:12] do
+    for _ in [0:20] do
+      -- places and unknowns have different numbers, and unknown `n` has no place
+      let mut p : Refute.Problem := {
+        atoms := Array.replicate (n+1) (mkConst ``True), sources := Array.replicate (n+1) .free
+        order := (Array.range n).reverse, tests := Array.replicate n #[], slopes := #[], limits := #[]
+        goal := {run := fun _ => true}, pools := #[], sampled := false, loose := false}
+      p := {p with slopes := Array.replicate n #[]}.regroup
+      for _ in [0:6] do
+        let mut uses := #[]
+        for _ in [0:3] do
+          seed := (seed*48271) % 2147483647
+          uses := uses.push (seed % (n+1))
+        let old := p.groups.size
+        p := p.add {uses, run := fun _ => true}
+        if p.groups.size < old then joined := joined+1
+        unless p.groups == p.regroup.groups do throwError "{p.groups} instead of {p.regroup.groups}"
+  if joined < 100 then throwError "only {joined} conditions joined groups"
 
 /-! ### Problems that `omega` does not finish -/
 
@@ -2009,6 +2044,27 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
 
+/-! ### A quotient by an unknown in an equation. The facts that fix it are products with its divisor. -/
+example (u c a b r : Nat) (_ : 0 < u) (_ : (u+c)*r ≤ b+a) (_ : b+a < (r+1)*(u+c)) : r = (a+b)/(c+u) := by core_arith
+example (x y a z : Nat) (_ : 0 < x) (_ : 0 < y) (_ : x*y ≤ (x+a)*z) (_ : (x+a)*z < x*y + (x+a)) :
+    z = (x*y-1)/(a+x)+1 := by core_arith
+-- The band is one wider than the divisor.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x q b : Nat) (_ : 0 < x) (_ : x*q ≤ b) (_ : b ≤ (q+1)*x) : q = b/x := by core_arith
+-- Rounded up it is one more, but not if the division is exact.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (x y t : Nat) (_ : 0 < x) (_ : t ≤ x*y) (_ : x*y < t+x) : y = t/x + 1 := by core_arith
+
+/-! ### A difference of words with an offset on both sides. The kernel must not count to the modulus. -/
+example (A u : Nat) (_ : A < 2^113) (_ : u < 2^113) (_ : u < (A+1) % modulus) :
+    ((A+1)%modulus + modulus - (u+1)%modulus) % modulus = A-u := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (A u : Nat) (_ : A < 2^113) (_ : u < 2^113) (_ : u < (A+1) % modulus) :
+    ((A+2)%modulus + modulus - (u+1)%modulus) % modulus = A-u := by core_arith
+
 -- After a check for an underflow, a difference that is not zero says that the greater number is not zero.
 example (_ : ¬x = a) (_ : a ≤ x) (_ : ¬y = b) (_ : b ≤ y) (_ : ¬z = c) (_ : c ≤ z) (_ : 1 ≤ w) : 40 < 27*(x*(y*(z*(w*3-1)))) := by
   core_arith
@@ -2039,6 +2095,40 @@ example (_ : ¬ h*p ≤ l) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l 
 /-- error: core_arith -/
 #guard_msgs (error, substring := true) in
 example (_ : l ≤ h*p) : 1 + (modulus-1 + p*h - l)%modulus/p = 1 + (p*h - l - 1)/p := by core_arith
+end
+
+/-! A choice between two words without a jump, with the flag as the second factor. A product that is zero has a
+factor that is zero, and the choice has none if neither of its numbers is. -/
+
+example (p : Prop) [Decidable p] (x y : Nat) : x ^^^ (x ^^^ y) * flag p = if p then y else x := by core_arith
+example (p : Prop) [Decidable p] (x y : Nat) : (x ^^^ y) * flag p ^^^ y = if p then x else y := by core_arith
+section
+variable (i a x y : Nat) (_ : i < 3) (_ : a ≤ 1000000) (_ : x ≤ 2^100) (_ : y ≤ 2^100) (_ : 0 < a) (_ : ¬x = 0)
+  (_ : a * (x ^^^ (x ^^^ y) * flag (i = 1)) % modulus = 0)
+include i a x y
+
+example (_ : ¬y = 0) : False := by core_arith
+example : i = 1 := by core_arith
+-- With `i = 1` the choice is `y`, and this is zero.
+example : True := by
+  refuted ¬i = 1 ∨ ¬y = 0
+  trivial
+end
+
+/-! A goal after a `have`: Lean puts a note around it, and the rules have to see its form nevertheless. -/
+
+section
+variable (x y s b : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < s)
+include x y s
+
+example : Math.IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) (997*s*y/(1000*x+997*s)) := by
+  have : 0 < x + s := by core_arith
+  core_arith
+/-- error: core_arith: the condition is false -/
+#guard_msgs (error, substring := true) in
+example : Math.IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) (997*s*y/(1000*x+996*s)) := by
+  have : 0 < x + s := by core_arith
+  core_arith
 end
 
 end Hence.Core.Tactic.Tests

@@ -350,6 +350,10 @@
  "tests/core/small/AddQuotient.hence": [
   "5 proved"
  ],
+ "tests/core/small/Band.hence": [
+  "6 proved",
+  "7 refuted"
+ ],
  "tests/core/small/BookedFee.hence": [
   "8 open"
  ],
@@ -416,6 +420,10 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/FiveGuests.hence": [
+  "6 proved",
+  "7 proved"
+ ],
  "tests/core/small/Float.hence": [
   "10 proved",
   "11 proved"
@@ -467,6 +475,10 @@
  ],
  "tests/core/small/Payout.hence": [
   "6 proved"
+ ],
+ "tests/core/small/PerUnit.hence": [
+  "6 proved",
+  "7 refuted"
  ],
  "tests/core/small/PoolExit.hence": [
   "7 refuted",
@@ -586,6 +598,10 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/TooManyGuests.hence": [
+  "8 open",
+  "9 open"
+ ],
  "tests/core/small/TotalAbove.hence": [
   "7 refuted",
   "8 refuted"
@@ -602,11 +618,6 @@
  "tests/core/small/Trio.hence": [
   "7 proved",
   "8 proved"
- ],
- "tests/core/small/Uneven.hence": [
-  "10 refuted",
-  "11 proved",
-  "11 proved"
  ],
  "tests/core/small/Vat.hence": [
   "6 proved",

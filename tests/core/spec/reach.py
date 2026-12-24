@@ -141,6 +141,11 @@ class Entry(Run):
             self.updates[i] = table, keys, "set", n
         try:
             super().commit(first)
+        except Revert as e:
+            # What the invariants leave for the unknown can be too large for its type. Then no value is right.
+            if any(str(e) == f"{table} leaves its type" for table, _, how, _ in self.updates if how == "solve"):
+                raise Revert("no value satisfies the invariants")
+            raise
         except Stuck as e:
             if unknown and "two updates" not in str(e):
                 raise Revert("no value satisfies the invariants")
@@ -370,42 +375,76 @@ def start(spec, method, call, reply=None, guest=None):
         end = "done", {k: n for k, n in contract.state.items() if n}, values, run.w.logs
     except Revert as e:
         end = "fail", kind(e), e.why
+        # The changes could not be booked. Then no single statement has failed.
+        run.booking = str(e).startswith(("uncovered", "no value")) or str(e).endswith("leaves its type")
     except Stuck as e:
         end = "stuck", str(e)
     del call["answers"][len(run.asked):]
     return end, run
 
 
-def inside(steps):
-    """All statements of a block, also those in its branches and in the transitions that it uses."""
-    for s in steps:
-        yield s
-        for part in ("yes", "no", "body"):
-            yield from inside(s.get(part, ()))
+def parts(node):
+    """An expression or a statement with everything in it, but without the statements of its blocks."""
+    yield node
+    for x in (v for k, v in node.items() if k not in ("yes", "no", "body")) if isinstance(node, dict) else node if isinstance(node, list) else ():
+        yield from parts(x)
 
 
-def blamed(method, rows, end, run):
-    """The positions in ROWS, the listed reasons of METHOD, that explain how this call has ended. Their lines are those of
-    the specification. If one line has several reasons of a kind, the statements tell them apart. Where they cannot, the
-    call shows none of them."""
+def holds(run, place, booking, cause):
+    """Is this reason true where the run has failed? PLACE is a statement with its line, its variables and the branches
+    on the way, BOOKING says that its update could not be booked. This is `Revert.Holds` in Explained.lean, but the
+    reason has to belong to this statement and not only to its line."""
+    s, _, env, path = place
+    kind, *xs = cause["cause"]
+    ev = lambda e: run.eval(e, env)
+    written = lambda: s["op"] == "write" and [s["table"], s["keys"]] == xs[:2]
+    try:
+        if s is None:
+            return kind == "ether" and run.ctx["value"] > 0 or kind == "arguments"
+        rest = cause["path"][len(path):]
+        if cause["path"][:len(path)] != list(path) or any(bool(ev(test)) != taken for test, taken in rest):
+            return False
+        if kind == "require":
+            return s["op"] == "require" and s["test"] == xs[0] and not ev(xs[0])
+        if kind == "undefined":
+            # Several operations of one expression can be undefined for the same call. Then each of them is a reason, but
+            # only if both operands have values, as `Lacks` in Explained.lean says.
+            op, x, y = xs[0]
+            a, b = ev(x), ev(y)
+            return not booking and any(e == xs[0] for e in parts(s)) and (a < b if op == "sub" else b == 0)
+        if kind == "unsolvable":
+            return s["op"] == "choose" and [s["choice"], s["test"]] == xs
+        if kind == "large":
+            return not booking and any(e == xs[1] for e in parts(s)) and ev(xs[1]) >= xs[0]
+        if kind in ("call", "send", "create"):
+            name = [s["method"]["signature"], s["target"]] if kind == s["op"] == "call" else [s.get("target" if kind == "send" else "contract")]
+            return s["op"] == kind and name == xs
+        if booking and kind in ("uncovered", "outside", "unbalanced") and written():
+            keys, start = tuple(map(ev, xs[1])), run.state
+            mine = [(how, x) for table, ks, how, x in run.updates if (table, ks) == (xs[0], keys)]
+            total = {h: sum(x for how, x in mine if how == h) for h in ("add", "sub")}
+            if kind == "uncovered":
+                return s["change"] == ["sub", xs[2]] and total["sub"] > start.get((xs[0], keys), 0)
+            if kind == "unbalanced":
+                return s["change"][0] == "solve"
+            after = next((x for how, x in mine if how == "set"), start.get((xs[0], keys), 0) - total["sub"] + total["add"])
+            return s["change"][0] in ("set", "add") and xs[2] is not None and after >= xs[2]
+    except (Revert, IndexError):
+        # An operand is undefined itself, or it needs a variable that does not exist yet.
+        pass
+    return False
+
+
+def blamed(rows, end, run):
+    """The positions in ROWS, the listed reasons of the method with their causes, that explain how this call has ended."""
     if end[0] != "fail":
         return []
-    places = [(run.at, run.line)]
-    if end[1] == "debit":
-        total = {}
-        for table, keys, how, x in run.updates:
-            total[table, keys] = total.get((table, keys), 0) + (x if how == "sub" else 0)
-        last = run.wrote[len(run.wrote) - len(run.updates):]
-        places = [w for w, (table, keys, how, _) in zip(last, run.updates) if how == "sub" and total[table, keys] > run.state.get((table, keys), 0)]
-    found = []
-    for s, line in places:
-        here = [i for i, r in enumerate(rows) if (r["kind"], r["line"]) == (end[1], line)]
-        if len(here) > 1:
-            debit = lambda x: x["op"] != "write" or x["change"][0] == "sub"
-            twins = [x for x in inside(method["body"]) if (x["op"], x.get("line")) == (s["op"], line) and debit(x)]
-            here = [i for i, x in zip(here, twins) if x is s] if len(here) == len(twins) else []
-        found += here
-    return sorted(set(found))
+    last = run.wrote[len(run.wrote) - len(run.updates):]
+    places = last if run.booking else [(run.at, run.line, run.env, run.path)]
+    # The next version refuses after the last statement.
+    refused = not run.booking and any(table == "$version" for table, *_ in run.updates) and end[1] == "external-call"
+    return [i for i, r in enumerate(rows) if r["kind"] == end[1] and any(refused if cause["cause"] == ["handover"] else
+        r["line"] in (None, place[1]) and holds(run, place, run.booking, cause) for place in places for cause in r["causes"])]
 
 
 def converted(old, new, call):

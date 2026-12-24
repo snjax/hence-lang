@@ -91,11 +91,11 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `archive` | The npm archive and an offline installation. The [test](npm/test.sh) then builds, verifies and proves through the `hence` command alone, also after a change to the economics of a contract |
 | `round` | The same archive builds and verifies the two [rehearsal projects](tests/core/round), and Anvil replays their expected results. One wrong expected result is noticed |
 
-Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job. On GitHub one job compiles the engine from an empty Lake cache, and the others start with its result. Run `archive` before `round`, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
+Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job. On GitHub one job compiles the engine, and the others start with its result. For a push or a pull request this engine may come from an earlier run with the same sources, toolchain and manifest. For a release candidate and in the nightly run it is compiled from nothing, and `archive` always compiles its own. Run `archive` before `round`, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
 
 `python3 -B scripts/core_native.py` compiles the engine and a library of its tactics, which every suite uses. `untrusted/core_suite.py --milestone ID --part K/N` runs every N-th check of a milestone, so that several machines can share it. A release accepts the parts of a milestone only together, from one commit and from the same list of checks. All of them need the solvers in [requirements-solvers.txt](requirements-solvers.txt). They stop without them, and name the [command](scripts/core_solvers.py) that installs them.
 
-A [workflow run](.github/workflows/beta.yml) on a push covers `core-first` with its three parts, `core-library`, `core-small`, `core-faults`, `core-backend`, `core-chain`, `core-corpus`, `spec-properties`, `spec-upgrades`, `archive` and the ready Core milestones, of a divided one only the first part. Starting the workflow by hand runs every suite and then reconciles the reports.
+A [workflow run](.github/workflows/beta.yml) on a push covers `core-first` with its three parts, `core-library`, `core-small`, `core-faults`, `core-backend`, `core-chain`, `core-corpus`, `spec-properties`, `spec-upgrades`, `archive` and the ready Core milestones, of a divided one only the first part. A nightly run covers every suite but those of the milestones that are not ready. Starting the workflow by hand runs every suite and then reconciles the reports.
 
 ```sh
 python3 -B untrusted/beta_ci.py summary

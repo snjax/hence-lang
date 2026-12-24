@@ -31,8 +31,6 @@ structure State where
   optima : Array (Bool × Expr × Expr × Expr) := #[]
   /-- Atoms of all polynomials seen so far. Their order fixes the order of monomials. -/
   atoms : Array Expr := #[]
-  /-- The canonical forms of the products in the facts, with proofs. -/
-  forms : ExprMap (Expr × Expr) := {}
   /-- Loop invariants as they were stated, with proofs. -/
   raw : Array (Expr × Expr) := #[]
   /-- Values of terms as they are written, before any normalization. -/
@@ -77,9 +75,6 @@ structure State where
   decisions : Nat := 16
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
-  /-- The canonical forms of the comparisons on which the last and longest step was spent, with these comparisons.
-  The answer stands in `asked`, and nobody knows it any more once a new fact has taken it out there. -/
-  spent : ExprMap Expr := {}
   /-- Comparisons that this attempt passes over, since the path could not decide them. -/
   undecided : ExprSet := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
@@ -87,6 +82,10 @@ structure State where
   /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
   without this every fact would work through them again. -/
   normal : ExprSet := {}
+  /-- Terms with a new bound or value since `normal` was last looked through: `true` for a bound from above. -/
+  touched : Array (Bool × Expr) := #[]
+  /-- The facts are being gathered: `settle` is going to read all of them again. -/
+  gathering : Bool := false
   /-- The assumptions under which a part of a term is read now. -/
   assumed : List Expr := []
   /-- The number of each such assumption, in the order of their first arrival. -/
@@ -103,7 +102,43 @@ def State.reading (s : State) (p q : Expr) : Expr :=
 abbrev M := StateRefT State MetaM
 
 /-- Something new is known that may change any term. -/
-def renewed : M Unit := modify ({· with normal := {}, fruitless := {}})
+def renewed : M Unit := modify ({· with normal := {}, fruitless := {}, touched := #[]})
+
+/-- Whether one of the terms occurs in `e`. Equal parts are looked through once. -/
+private partial def meets (keys : ExprSet) (e : Expr) : StateM (ExprMap Bool) Bool := do
+  if keys.contains e then return true
+  if let some r := (← get)[e]? then return r
+  let r ← match e with
+    | .app f a => if ← meets keys a then pure true else meets keys f
+    | .lam _ a b _ | .forallE _ a b _ => if ← meets keys a then pure true else meets keys b
+    | .mdata _ a => meets keys a
+    | _ => return false
+  modify (·.insert e r)
+  return r
+
+/-- A new fact changes the terms that it gives a bound or a value, and those that are bounded by them. Normal
+forms and questions without any of these stay while the facts are gathered. A fact gives a new bound to few terms,
+although it shares unknowns with most. It can also say something about a sum in another arrangement, so everything is
+read again once all facts are there, and after every fact that comes later. -/
+def reread : M Unit := do
+  let s ← get
+  unless s.gathering do return ← renewed
+  if s.touched.isEmpty then return
+  if s.normal.isEmpty && s.fruitless.isEmpty then set {s with touched := #[]}; return
+  let mut keys : ExprSet := {}
+  let mut seen : ExprMap Unit × ExprMap Unit := ({},{})
+  let mut todo := s.touched
+  while !todo.isEmpty do
+    let (up,e) := todo.back!
+    todo := todo.pop
+    if (lit? e).isSome || (if up then seen.1 else seen.2).contains e then continue
+    seen := if up then (seen.1.insert e (),seen.2) else (seen.1,seen.2.insert e ())
+    keys := keys.insert e
+    for (u,_) in ((if up then s.below else s.above).get? e).getD #[] do todo := todo.push (up,u)
+  let keep (es : ExprSet) : StateM (ExprMap Bool) ExprSet :=
+    es.toArray.foldlM (init := {}) fun out e => return if ← meets keys e then out else out.insert e
+  let (normal,fruitless) := ((return (← keep s.normal,← keep s.fruitless) : StateM _ _).run' {}).run
+  set {s with touched := #[], normal, fruitless}
 
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
@@ -464,9 +499,6 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
           return some (C ``Nat.le_trans #[a,u,b,C ``mul_div_le_left #[u,v,y,q],p])
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.div_le_self #[x,y],p])
-  if let some (x,y) := bin? a ``HMod.hMod then
-    if let some p ← quickLe x b (depth-1) then
-      return some (C ``Nat.le_trans #[a,x,b,C ``Nat.mod_le #[x,y],p])
   if let some (x,y) := bin? a ``HSub.hSub then
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.sub_le #[x,y],p])
@@ -479,9 +511,6 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
       if let some p ← quickLe x u (depth-1) then
         if let some q ← quickLe y v (depth-1) then
           return some (C ``mul_both #[x,u,y,v,p,q])
-      if let some p ← quickLe x v (depth-1) then
-        if let some q ← quickLe y u (depth-1) then
-          return some (C ``mul_cross #[x,v,y,u,p,q])
   if let some (x,y) := bin? b ``HAdd.hAdd then
     if let some p ← quickLe a x (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,p,C ``Nat.le_add_right #[x,y]])
@@ -530,13 +559,21 @@ def saturate (goal : Expr) : M (Array Expr) := do
         out := out.push (C ``mul_pos' #[a,b,C ``pos_of_lo #[a,L A,p,yes],C ``pos_of_lo #[b,L B,q,yes]])
   return out
 
-/-- Runs `k` with its own limit of heartbeats, in thousands. Exceeding it is an ordinary failure. -/
+/-- The heartbeats that are left here, if there is a limit. -/
+def left? : MetaM (Option Nat) := do
+  let c ← readThe Core.Context
+  if c.maxHeartbeats = 0 then return none
+  return some (c.maxHeartbeats - ((← IO.getNumHeartbeats) - c.initHeartbeats))
+
+/-- Runs `k` with its own limit of heartbeats, in thousands, and with no more than what is left. Exceeding it is an
+ordinary failure. -/
 def limited {α : Type} (limit : Nat) (k : MetaM α) : MetaM (Option α) := do
+  -- An attempt often consists of nothing but such parts, and nothing else would notice that its own effort is used up.
+  Core.checkSystem "limited"
+  let most := match ← left? with | some n => Nat.max 1 (min n (limit*1000)) | none => limit*1000
   let saved ← saveState
   tryCatchRuntimeEx
-    (withCurrHeartbeats <| withTheReader Core.Context (fun c =>
-      {c with maxHeartbeats := if c.maxHeartbeats = 0 then limit*1000 else min c.maxHeartbeats (limit*1000)})
-      (some <$> k))
+    (withCurrHeartbeats <| withTheReader Core.Context ({· with maxHeartbeats := most}) (some <$> k))
     (fun e => do if e.isInterrupt then throw e else saved.restore; return none)
 
 /-- Terms that a linear solver treats as unknowns. With `whole` these include quotients and
@@ -589,10 +626,13 @@ private partial def decision (p d : Expr) : Expr :=
     | _ => d
   | _, _ => d
 
-private def decisions (e : Expr) : MetaM Expr := Core.transform e (post := fun e => return .done <| match e with
-  | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
-  | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
-  | e => e)
+private def decisions (e : Expr) : MetaM Expr := do
+  -- Most facts have no decision, and a walk that rebuilds them costs more than the question they are part of.
+  unless (e.find? fun e => e.isConstOf ``EVM.flag || e.isConstOf ``ite).isSome do return e
+  Core.transform e (post := fun e => return .done <| match e with
+    | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
+    | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
+    | e => e)
 
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or
@@ -695,8 +735,7 @@ private def abstractly (name : Name) (facts : List Expr) (target : Expr) (solve 
   let store ← Undecided.store
   if (← store.get).refused.contains question then return none
   -- What ends for lack of work can be proved with more of it, unless it had all that a question gets.
-  let limit := (← readThe Core.Context).maxHeartbeats
-  let finished ← IO.mkRef (limit = 0 || 20000*1000 ≤ limit : Bool)
+  let finished ← IO.mkRef ((← left?).all (20000*1000 ≤ ·))
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
     let (_,m) ← g.mvarId!.introNP (terms.size + facts.size)
@@ -1047,26 +1086,10 @@ def prune (facts : Array Expr) : MetaM (Array Expr) := do
 /-- Whether a solver finds values that satisfy all of these statements. Then they have no contradiction, and
 nothing has to be proved about them. -/
 def satisfied (types : Array Expr) : MetaM Bool := do
-  -- the newest fact of a branch may still stand for its statement, and must not be passed over
-  let types := (← types.mapM fun t => instantiateMVars t).toList.filter numeric
+  let types := types.toList.filter numeric
   let more ← quotientFacts types
   let (statement,_) ← generalized ((types ++ more.toList.map (·.2)).foldr (fun p t => .forallE `h p t .default) (mkConst ``False))
   return (← Solver.answer statement) == .refuted
-
-/-- The facts around the newest ones: these share a number with one of them, or with a fact that does. A branch
-that had no contradiction before gets one here or not at all, up to longer chains. -/
-def recent (facts : Array Expr) (newest : Nat := 4) : MetaM (Array Expr) := do
-  let mut all : Array (Expr × ExprSet) := #[]
-  for f in facts do all := all.push (f,linearAtoms (← instantiateMVars (← inferType f)))
-  let mut near : ExprSet := {}
-  for (_,us) in all.extract (all.size - newest) all.size do
-    for u in us do near := near.insert u
-  let first := near
-  for (_,us) in all do
-    if us.any first.contains then
-      for u in us do near := near.insert u
-  -- a fact between fixed numbers, such as `1 = 0`, is false or tells nothing
-  return (all.filter fun (_,us) => us.isEmpty || us.any near.contains).map (·.1)
 
 /-- The facts that share linearAtoms with the goal, directly or through other facts. -/
 def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do
@@ -1152,7 +1175,7 @@ def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
   let new := match eq? p with
     | some (.fvar v,t) => if seen v || t.containsFVar v then none else some v
     | _ => none
-  {s with normal := {}, fruitless := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
+  {s with asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
 
 /-- Answers for a part of a term under an assumption: open questions about other linearAtoms stay. -/
 def State.afterAssumption (s : State) (p : Expr) : State :=
