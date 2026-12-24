@@ -1,0 +1,16 @@
+// VERIFIED
+// One value is asked for, and another new value can be too large for its type. Then the call reverts.
+contract Extend {
+  entity Bidder(owner: address) { refund: UInt }
+  state refunds: UInt
+  state end: uint256
+  invariant sum(Bidder.refund) = refunds
+  invariant refunds <= 2^128
+
+  external bid(n: UInt) {
+    require n + refunds <= 2^128
+    Bidder(caller).refund += n
+    refunds = ?
+    end = now + 600
+  }
+}

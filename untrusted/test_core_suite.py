@@ -552,6 +552,12 @@ class Gate(unittest.TestCase):
             with self.assertRaisesRegex(core_suite.Failure, "circular or absolute"):
                 core_suite.joined(self.root / name)
 
+    def test_what_two_runs_may_differ_in(self):
+        said = {"theorem": "t", "axioms": ["propext"], "native": ["ax_1"], "solvers": ["q_1"], "tactics": "compiled"}
+        self.assertTrue(core_suite.same(said, said | {"native": ["ax_2"], "solvers": ["q_2", "q_3"], "tactics": "interpreted"}))
+        for key, value in (("theorem", "u"), ("axioms", ["propext", "other"])):
+            self.assertFalse(core_suite.same(said, said | {key: value}))
+
     def test_expected_reverts(self):
         listed = {"constructor": {"abi"}, "spend(uint256)": {"abi", "debit", "undefined"}, "give(uint256)": {"debit"}}
         reason = [dict(kind="undefined", because="total > 0"), dict(kind="debit", methods=["give"], because="nothing is taken")]
