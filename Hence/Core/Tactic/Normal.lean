@@ -1090,7 +1090,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
   -- A number less a part of it. The two may be the same products in another order.
   if let some (a,b) := bin? e ``HSub.hSub then
     if (lit? a).isSome || (lit? b).isSome then return none
-    if let some r ← lessHigh? e a b then return some r
+    if let some r ← lessHigh? proveLe e a b then return some r
     if (← get).shares then if let some r ← highDifference? a b then return some r
     if let some r ← restDifference? under quotientOf e a b then return some r
     let some r ← Mono.minus? a b | return none

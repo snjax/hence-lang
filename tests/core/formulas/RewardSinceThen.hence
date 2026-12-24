@@ -1,0 +1,8 @@
+// VERIFIED
+// A reward that grows with the time. The sum for one token can need three words, since staked can be 1.
+contract RewardSinceThen {
+  entity Staker(owner: address) { amount: uint256 seen: uint256 }
+  state staked, rate, per, updated: uint256
+  constructor(all: UInt, r: UInt) { staked = all rate = r updated = now }
+  external view earned(s: Staker) = s.amount * (per + rate * (now - updated) * 10^18 / staked - s.seen) / 10^18
+}

@@ -73,6 +73,45 @@ theorem less_part (hm : 0 < m) (hk : 0 < k) (hx : 0 < x) : (x/k%m + m - flag (x%
 theorem less_low (hk : Nat.ble k m = true) (h : m-k ≤ x) : (x%m + k)%m = (x - (m-k))%m := by
   rw [Nat.mod_add_mod]; exact low_sub_lit m x k (Nat.le_of_ble_eq_true hk) h
 
+/-- The same for a number less `b`, if `b` is at most one part. For `x < b` both sides are zero. -/
+theorem less_high_by (hb : b ≤ k) : x/k - flag (x%k < b) = (x-b)/k := by
+  by_cases hk : 0 < k
+  · have e := Nat.div_add_mod x k
+    have r := Nat.mod_lt x hk
+    unfold flag
+    split
+    · next z =>
+      by_cases q : x/k = 0
+      · rw [q,Nat.mul_zero,Nat.zero_add] at e
+        rw [q,show x-b = 0 by omega,Nat.zero_div]
+      · have pos : 0 < x/k := Nat.pos_of_ne_zero q
+        have := Nat.mul_pos hk pos
+        have low : k ≤ k*(x/k) := Nat.le_mul_of_pos_right k pos
+        refine (Nat.div_eq_of_lt_le ?_ ?_).symm
+        · rw [Nat.sub_mul,Nat.mul_comm]; omega
+        · rw [Nat.sub_add_cancel pos,Nat.mul_comm]; omega
+    · next z =>
+      refine (Nat.div_eq_of_lt_le ?_ ?_).symm
+      · rw [Nat.sub_zero,Nat.mul_comm]; omega
+      · rw [Nat.sub_zero,Nat.add_mul,Nat.mul_comm]; omega
+  · simp [Nat.eq_zero_of_not_pos hk]
+
+/-- `x%(m*n) < b`, where the code asks the two parts of the remainder. -/
+theorem small_parts (h : Nat.beq (m*n) K = true) (hb : b ≤ m) : (x/m%n = 0 ∧ x%m < b) = (x%K < b) := by
+  have h := Nat.eq_of_beq_eq_true h
+  have e : x%K = x%m + m*(x/m%n) := by rw [← h,Nat.mod_mul]
+  apply propext
+  constructor
+  · rintro ⟨z,l⟩; rw [e,z,Nat.mul_zero,Nat.add_zero]; exact l
+  · intro l
+    have z : x/m%n = 0 := by
+      apply Nat.eq_zero_of_not_pos
+      intro pos
+      have := Nat.le_mul_of_pos_right m pos
+      omega
+    rw [e,z,Nat.mul_zero,Nat.add_zero] at l
+    exact ⟨z,l⟩
+
 /-- All parts are zero. -/
 theorem zero_parts (h : Nat.beq (m*n) K = true) : (x/m%n = 0 ∧ x%m = 0) = (x%K = 0) := by
   have e := middle_eq (U := x) (V := 0) h
@@ -109,9 +148,31 @@ theorem less_top' (ha : a = x/k) (hm : 0 < m) (hk : 0 < k) (hx : 0 < x) :
 theorem less_part' (ha : a = x/k) (hm : 0 < m) (hk : 0 < k) (hx : 0 < x) :
     (a%m + m - flag (x%k = 0))%m = (x-1)/k%m := ha ▸ less_part hm hk hx
 
-/-- `x/k - flag (x%k = 0)` is `(x-1)/k`. -/
-def lessHigh? (e a b : Expr) : MetaM (Option Simp.Result) := do
-  let some (x,k) := borrow? b | return none
+theorem less_high_by' (ha : a = x/K) (h : Nat.beq (m*n) K = true) (hb : b ≤ m) (hK : m ≤ K) :
+    a - flag (x/m%n = 0 ∧ x%m < b) = (x-b)/K := by
+  subst ha
+  rw [← less_high_by (Nat.le_trans hb hK)]
+  exact congrArg (x/K - ·) (by simp only [small_parts h hb])
+
+/-- `a - flag (x/m%n = 0 ∧ x%m < b)` is `(x-b)/(m*n)`: the borrow of a number of one part, two parts further up. -/
+private def lessHighBy? (le : Expr → Expr → M (Option Expr)) (e a f : Expr) : M (Option Simp.Result) := do
+  let .app (.app (.const ``EVM.flag _) p) _ := f | return none
+  let .app (.app (.const ``And _) z) l := p | return none
+  let (some (u,o),some (v,b)) := (eq? z,rel? l ``LT.lt) | return none
+  unless lit? o == some 0 do return none
+  let (some (q,n),some (x,m)) := (bin? u ``HMod.hMod,bin? v ``HMod.hMod) | return none
+  let (some N,some W) := (lit? n,lit? m) | return none
+  unless 0 < N && 0 < W && q == mkNatDiv x m do return none
+  let K := L (W*N)
+  let some ha ← isPart? a x K | return none
+  let some hb ← le b m | return none
+  let r := mkNatDiv (mkNatSub x b) K
+  let hK := C ``Nat.le_of_ble_eq_true #[m,K,yes]
+  return some {expr := r, proof? := ← mkExpectedTypeHint (C ``less_high_by' #[m,n,K,x,a,b,ha,yes,hb,hK]) (mkNatEq e r)}
+
+/-- `x/k - flag (x%k = 0)` is `(x-1)/k`, and the same for more than one. -/
+def lessHigh? (le : Expr → Expr → M (Option Expr)) (e a b : Expr) : M (Option Simp.Result) := do
+  let some (x,k) := borrow? b | lessHighBy? le e a b
   let some ha ← isPart? a x k | return none
   let r := mkNatDiv (mkNatSub x (L 1)) k
   return some {expr := r, proof? := ← mkExpectedTypeHint (C ``less_high' #[k,x,a,ha,positive k]) (mkNatEq e r)}
