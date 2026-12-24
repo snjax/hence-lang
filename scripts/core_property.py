@@ -24,7 +24,7 @@ CARRY = "Hence.Core.Spec.Carry"
 
 
 def read(path):
-    """The joined source and a function that finds a line of it in its file."""
+    """The joined source, a function that finds a line of it in its file, and by the line how a claim is read."""
     out, err, code = core.lean("--run", core.ROOT / "scripts/core_spec.lean", "--properties", path)
     if code:
         raise core.Rejected("source", err.strip() or out.strip())
@@ -36,12 +36,15 @@ def read(path):
                 return name, line
             line -= count
         return found["files"][-1][0], line
-    return found["source"], place
+    *imported, (main, _) = found["files"]
+    before = sum(count for _, count in imported)
+    return found["source"], place, {before + r["line"]: r["reading"].split(": ", 1)[1] for r in found["readings"]
+                                    if r["file"] == Path(main).name and r["reading"].startswith("property ")}
 
 
 def prove(path, package=None, limit=None):
     """One report for each property."""
-    source, place = read(path)
+    source, place, readings = read(path)
     text = f"def claimed : String := {core.quote(source)}\ncore_properties proved := claimed\n"
     if package is None:
         text = f"import {ENGINE}\n{text}"
@@ -82,8 +85,10 @@ def prove(path, package=None, limit=None):
             raise RuntimeError("the theorem is about a different package")
         for r in reports:
             r["package"] = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime)}
+    lines = [c["line"] for r in reports for c in r["claims"]]
     for r in reports:
         for c in r["claims"]:
+            c["reading"] = readings.get(c["line"]) if lines.count(c["line"]) == 1 else None
             c["file"], c["line"] = place(c["line"])
         for o in r["open"]:
             o["claim"], (o["file"], o["line"]) = place(o["claim"])[1], place(o["line"])
@@ -98,6 +103,8 @@ def show(report):
     yield f"{report['name']} of {report['contract']}: {report['status']}"
     for c in report["claims"]:
         yield f"  {c['text']}"
+        if c["reading"]:
+            yield f"    with all parentheses: {c['reading']}"
         if report["status"] != "proved" and all(o["claim"] != c["line"] for o in report["open"]):
             yield "    is not proved, because another claim is open"
         for o in report["open"]:

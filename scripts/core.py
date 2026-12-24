@@ -197,6 +197,7 @@ class Part:
     peers: list = field(default_factory=list)
     version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
     replaces: str = ""          # the name of the version before
+    readings: list = field(default_factory=list)  # the conditions that are read with more parentheses than written
     library: "Part" = None      # its shared mathematics in a contract of its own, see backend/core/placement.py
 
     def said(self):
@@ -607,7 +608,8 @@ def member(source, package):
     if number and len(runtime) < upgrade.BEGIN:
         raise Rejected("bytes", "the code is shorter than its prologue")
     replaces = version["upgrade"]["from"] if version["upgrade"] else ""
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, asked(package, spec["name"], hints))
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces, version["readings"],
+                asked(package, spec["name"], hints))
 
 
 def asked(package, name, hints):
@@ -712,6 +714,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None):
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 

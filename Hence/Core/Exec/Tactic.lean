@@ -893,6 +893,41 @@ private partial def search (g : MVarId) : TacticM Unit := do
   | .refuted _ r => throwError r
   | .stuck r => throwError r
 
+/-- What a name stands for says what its length and its words are. For a choice between texts this is a choice between
+numbers, and for a known text a number. The names in it come next, so a choice can contain names of other choices.
+`found` are the lengths and words in question. -/
+private def parted (g : MVarId) (found : Array Expr) : MetaM (MVarId × Array Expr) := do
+  let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (congrTheorems := ← getSimpCongrTheorems)
+    (simpTheorems := #[← ({} : SimpTheorems).addConst ``Spec.piece_ite])
+  let known ← ({} : Simprocs).add ``Spec.piece_known true
+  let mut g := g
+  let mut all := found.toList
+  let mut found := found
+  let mut used : Array (Expr × FVarId) := #[]
+  while true do
+    let e :: rest := all | break
+    all := rest
+    let (part,x) := (e.getArg! 0,e.getArg! 1)
+    unless x.isFVar do continue
+    for (h,t) in ← g.withContext factsOf do
+      let some (_,a,b) := t.eq? | continue
+      let v := if a == x then b else a
+      unless (a == x || b == x) && v != x && !used.contains (part,h) do continue
+      unless v.isAppOfArity ``ite 5 || v.isFVar || v.nat?.isSome || v.isRawNatLit do continue
+      used := used.push (part,h)
+      let (proof,all') ← g.withContext do
+        let is ← mkCongrArg (e.appFn!) (← if a == x then pure (.fvar h) else mkEqSymm (.fvar h))
+        let (r,_) ← Lean.Meta.simp (mkApp2 (.const ``Piece.of []) part v) ctx (simprocs := #[known])
+        let more ← IO.mkRef (#[] : Array Expr)
+        r.expr.forEach fun p => do
+          if p.isAppOfArity ``Piece.of 2 && !p.hasLooseBVars && !found.contains p then
+            unless (← more.get).contains p do more.modify (·.push p)
+        return (← mkExpectedTypeHint (← mkEqTrans is (← r.getProof)) (← mkEq e r.expr),(← more.get))
+      g := (← note g proof `part).2
+      all := all ++ all'.toList
+      found := found ++ all'
+  return (g,found)
+
 /-- The lengths and the words of strings become plain numbers. -/
 private def pieced (g : MVarId) : MetaM MVarId := do
   let found ← g.withContext do
@@ -903,10 +938,11 @@ private def pieced (g : MVarId) : MetaM MVarId := do
     visit (← instantiateMVars (← g.getType))
     for (_,t) in ← factsOf do visit t
     hits.get
+  let (g,found) ← parted g found
   let mut g := g
   for e in found do
     let word := (e.getArg! 0).isAppOf ``Piece.word
-    if word then g := (← note g (← mkAppM ``Piece.word_lt #[(e.getArg! 0).appArg!,e.getArg! 1]) `bound).2
+    if word then g := (← note g (← g.withContext <| mkAppM ``Piece.word_lt #[(e.getArg! 0).appArg!,e.getArg! 1]) `bound).2
     let hyps ← g.withContext do
       return (← factsOf).filterMap fun (h,t) => if e.occurs t then some h else none
     let (_,_,g') ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := if word then `bytes else `length}] hyps
@@ -1688,6 +1724,27 @@ private def rewriting (g : MVarId) (proofs : Array Expr) (more : List Name := []
   let hyps := (← factsOf).filterMap fun (h,_) => if proofs.contains (.fvar h) then none else some h
   return (← Lean.Meta.simpGoal g ctx (simprocs := #[← Simp.getSimprocs]) (fvarIdsToSimp := hyps)).1.map (·.2)
 
+theorem choice_le {c : Prop} [Decidable c] {a b n : Nat} (ha : a ≤ n) (hb : b ≤ n) : (if c then a else b) ≤ n := by
+  split <;> assumption
+
+/-- A bound on a length, also if the string is a choice, or a name for one. Then both texts need the bound. -/
+private partial def bounded (g : MVarId) (depth : Nat := 8) : MetaM Bool := do
+  if ← linear g then return true
+  let depth+1 := depth | return false
+  let g ← pieced g
+  g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  unless t.isAppOfArity ``LE.le 4 do return false
+  let a := t.getArg! 2
+  if a.isAppOfArity ``ite 5 then return ← (← g.applyConst ``choice_le).allM (bounded · depth)
+  for (h,t) in ← factsOf do
+    let some (_,x,v) := t.eq? | continue
+    if x == a && v.isAppOfArity ``ite 5 then
+      let m ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LE.le #[v,(← g.getType').getArg! 3])
+      g.assign (← mkAppM ``Nat.le_trans #[← mkAppM ``Nat.le_of_eq #[.fvar h],m])
+      return ← bounded m.mvarId! depth
+  return ← linear g
+
 /-- An equation between strings becomes one between their lengths and words. The words that the code computes
 from the input get the form that the string has. `none` if the goal has no such equation. -/
 private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Option MVarId)) := g.withContext do
@@ -1712,7 +1769,7 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
     for n in [1:most+1] do
       let bound := fun (e : Expr) => do
         let m ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LE.le #[mkApp2 (.const ``Piece.of []) (.const ``Piece.length []) e,mkNatLit (32*n)])
-        if let some g ← Hence.Core.Verify.simpGoal m.mvarId! false [] then unless ← linear g do return none
+        if let some g ← Hence.Core.Verify.simpGoal m.mvarId! false [] then unless ← bounded g do return none
         return some (← instantiateMVars m)
       let some x ← bound a | continue
       let some y ← bound b | continue

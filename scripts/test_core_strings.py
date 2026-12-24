@@ -28,7 +28,8 @@ END = stock.Stock, "decode", 'p.guard(p.op("ge", size, p.op("add", p.op("add", h
 WORD = stock.Stock, "decode", 'p.op("shl", bits, p.op("shr", bits, raw))'
 STORE = stock.Stock, "store", "p.out.append("
 EQUAL = texts.Scope, "expr", "zip(*level(self.words(xs[0]), self.words(xs[1])))"
-READERS = {PUT, SAME, ECHO}
+# Everything that decodes a string. The constructor does it as well: any bytes may follow the creation code.
+READERS = {CREATE, PUT, SAME, ECHO}
 # What stands there instead, and the methods that are wrong then.
 CASES = {
     "correct": (None, None, set()),
@@ -41,11 +42,10 @@ CASES = {
     "end": (END, "pass", READERS),
     "end without the length word": (END, 'p.guard(p.op("ge", size, p.op("add", head, length)))', READERS),
     # A caller must not lose a string that is as long as the calldata allows.
-    "end too early": (END, 'p.guard(p.op("gt", size, p.op("add", p.op("add", head, 32), length)))', {CREATE, *READERS}),
+    "end too early": (END, 'p.guard(p.op("gt", size, p.op("add", p.op("add", head, 32), length)))', READERS),
     # Bytes behind the end of the string come into the storage, equal strings differ, and answers have other bytes.
-    # Whoever creates the contract encodes the arguments without such bytes, but the proof does not use this.
-    "padding": (WORD, "raw", {CREATE, *READERS}),
-    "one byte of padding": (WORD, 'p.op("shl", p.op("sub", bits, 8), p.op("shr", p.op("sub", bits, 8), raw))', {CREATE, *READERS}),
+    "padding": (WORD, "raw", READERS),
+    "one byte of padding": (WORD, 'p.op("shl", p.op("sub", bits, 8), p.op("shr", p.op("sub", bits, 8), raw))', READERS),
     # Shorter strings leave the last word of a longer one. The words behind the end are not zero then.
     "old bytes": (STORE, 'table.endswith(".1") or p.out.append(', {CREATE, PUT}),
     # "a" and "a\0" have the same words and different lengths.
