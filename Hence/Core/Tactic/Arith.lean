@@ -803,16 +803,13 @@ def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
 /-- Drops facts that cannot take part in a contradiction. There every unknown has to cancel: one on
 the greater side of a fact needs another fact with it on the smaller side, while one on the smaller
 side also cancels with `0 ≤ t`, which leaves the fact without it. -/
-def prune (facts : Array Expr) : MetaM (Array Expr) := do
-  let mut rows ← facts.mapM fun f => do return (f,Row.of (← instantiateMVars (← inferType f)))
+def pruned (types : Array Expr) : Array Nat := Id.run do
+  let mut rows := #[]
   let mut seen : ExprSet := {}
-  let mut kept := #[]
-  for (f,r) in rows do
-    let p ← instantiateMVars (← inferType f)
-    unless seen.contains p do
-      seen := seen.insert p
-      kept := kept.push (f,r)
-  rows := kept
+  for h : i in [0:types.size] do
+    unless seen.contains types[i] do
+      seen := seen.insert types[i]
+      rows := rows.push (i,Row.of types[i])
   for _ in [0:20] do
     -- How many facts have an unknown on the smaller side, and how many on the greater one.
     let mut low : ExprMap Nat := {}
@@ -841,6 +838,17 @@ def prune (facts : Array Expr) : MetaM (Array Expr) := do
     if next.size = rows.size then break
     rows := next
   return rows.map (·.1)
+
+def prune (facts : Array Expr) : MetaM (Array Expr) := do
+  return (pruned (← facts.mapM fun f => do instantiateMVars (← inferType f))).map (facts[·]!)
+
+/-- Whether a solver finds values that satisfy all of these statements. Then they have no contradiction, and
+nothing has to be proved about them. -/
+def satisfied (types : Array Expr) : MetaM Bool := do
+  let types := types.toList.filter numeric
+  let more ← quotientFacts types
+  let (statement,_) ← generalized ((types ++ more.toList.map (·.2)).foldr (fun p t => .forallE `h p t .default) (mkConst ``False))
+  return (← Solver.answer statement) == .refuted
 
 /-- The facts that share linearAtoms with the goal, directly or through other facts. -/
 def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do

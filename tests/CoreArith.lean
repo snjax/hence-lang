@@ -1186,6 +1186,42 @@ example (r : List Nat → Nat) (a b c d e f g h : Nat) (_ : a = r [0]*10^12) (_ 
     (_ : 10^18 ≤ h) (_ : a < 10^19) (_ : b < 10^19) (_ : c < 10^19) (_ : d < 10^19) (_ : e < 10^19) (_ : f < 10^19) :
     True := by has_values
 
+
+
+/-! ### The solver sees expanded facts before anything is proved about them -/
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- Every fact gets the same form with and without a proof. -/
+elab "same_forms" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← isProp d.type) then return out.push d.type else return out
+  for apart in [false,true] do
+    let mut as := #[]
+    for h in facts do
+      let (e,as') ← (canonicalForm h apart).run as
+      let ref ← IO.mkRef {atoms := as : State}
+      let r ← (canonical h apart : M Simp.Result) ref
+      unless r.expr == e do throwError "{e}\nis not\n{r.expr}"
+      unless as' == (← ref.get).atoms do throwError "other unknowns for {h}"
+      as := as'
+  (← getMainGoal).assign (mkConst ``True.intro)
+
+open Lean Meta Elab Tactic Hence.Core.Tactic in
+/-- Values exist that satisfy all facts, so that no contradiction has to be looked for. -/
+elab "can_hold" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← isProp d.type) then return out.push d.type else return out
+  unless ← satisfied facts do throwError "no values"
+  (← getMainGoal).assign (mkConst ``True.intro)
+
+example (a b c d : Nat) (_ : (a+b)*(c+2)*(a+1) ≤ 7) (_ : (a+b)^3 = c*(b+a)) (_ : a*(b*(d+c))%(b*a) < (c+1)*(1+c)/(a*b+b*a))
+    (_ : ¬(a*(b-c)*d = 3 ∧ 2*(c*(d-1)) ≤ a)) (_ : 5 ≤ a^20+a*3+3*a) (_ : (if a*(b+1) = c then (a+1)*b else b*b*2) ≤ d)
+    (_ : a+1 ≤ b → (b+1)*c ≤ c*b+c) : True := by same_forms
+example (a b : Nat) (_ : 2 ≤ a) (_ : a ≤ b) (_ : b/3 = 4) : True := by can_hold
+/-- error: no values -/
+#guard_msgs in
+example (a b : Nat) (_ : 15 ≤ a) (_ : a ≤ b) (_ : b/3 = 4) : True := by can_hold
+
 /-! ### Terms in normal form are remembered until a fact can change them -/
 
 open Lean Meta Elab Tactic in
@@ -1274,6 +1310,36 @@ example (q r u w g : Nat) (_ : q = x*y%modulus) (_ : q < modulus) (_ : p = q/((1
 #guard_msgs (error, substring := true) in
 example : y ≤ D := by core_arith
 end
+
+/-! ### Upper words of differences
+
+The outer remainder takes away the inner ones, so the upper word of `a-b` stands in products and sums without its own. -/
+
+example (a b x y k : Nat) (le : b ≤ a) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
+    k*(modulus + x - y - flag (a%modulus < b%modulus))%modulus = k*((a-b)/modulus)%modulus := by core_arith
+-- On a path that knows the borrow it is the number one.
+example (a b x y k : Nat) (le : b ≤ a) (borrow : a%modulus < b%modulus) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
+    k*(modulus + x - y - 1)%modulus = k*((a-b)/modulus)%modulus := by core_arith
+example (a b x y k n : Nat) (le : b ≤ a) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
+    (n + k*(modulus + x - y - flag (a%modulus < b%modulus)))%modulus = (n + k*((a-b)/modulus))%modulus := by core_arith
+-- The third word of a difference.
+example (a b x y k : Nat) (le : b ≤ a) (hx : x = a/(modulus*modulus)%modulus) (hy : y = b/(modulus*modulus)%modulus) :
+    k*(modulus + x - y - flag (a%(modulus*modulus) < b%(modulus*modulus)))%modulus = k*((a-b)/(modulus*modulus))%modulus := by core_arith
+-- A number of three words that is moved by 93 or 27 bits. Each new word comes from two of the old ones.
+example (d k : Nat) : (modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modulus*2^163*(d/(modulus*modulus))))/k = d/2^93/k := by
+  core_arith
+example (d k : Nat) : k*(modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modulus*2^163*(d/(modulus*modulus)))) = k*(d/2^93) := by
+  core_arith
+example (d k : Nat) : k*(d/modulus%modulus/2^27 + 2^229*(d/(modulus*modulus))%modulus) = k*(d/(modulus*2^27)%modulus) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (d k : Nat) : (modulus*(d/modulus%modulus/2^93) + (d/2^93%modulus + modulus*2^162*(d/(modulus*modulus))))/k = d/2^93/k := by
+  core_arith
+-- A negative difference has other upper words.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b x y k : Nat) (hx : x = a/modulus%modulus) (hy : y = b/modulus%modulus) :
+    k*(modulus + x - y - flag (a%modulus < b%modulus))%modulus = k*((a-b)/modulus)%modulus := by core_arith
 
 /-! ### A share of a pool, taken out
 
