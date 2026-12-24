@@ -60,8 +60,10 @@ partial def num (j : Json) : M Num := do
     if ["stack","memory","split","arg","callvalue","caller","self","timestamp"].contains h then return ← arg (← site j)
     if h == "ite" then
       let [c,a,b] := rest | throw "ite"
-      let (.rel r x y) ← law c | throw "a choice needs one comparison"
-      return .test r x y (← num a) (← num b)
+      match ← law c with
+      | .rel r x y => return .test r x y (← num a) (← num b)
+      | .not (.rel r x y) => return .test r x y (← num b) (← num a)
+      | _ => throw "a choice needs one comparison"
     if h == "shl" then
       let [k,x] := rest | throw "shl"
       return .op .mod (.op .mul (← num x) (.op .pow (.lit 2) (← num k))) (.lit (2^256))

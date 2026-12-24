@@ -1,0 +1,33 @@
+// VERIFIED
+// The rate holds while the contract is open and only after the start. The hint of the compiler names the value after both
+// branches as a choice between "not closed" and closed, and the engine has to read such a "not" as well as a comparison.
+contract SwitchedRate {
+  state stake, high, start, until: UInt
+  state open: bool
+  invariant stake <= 10^30 && high <= 10^6 && until <= 10^12
+
+  constructor(first: UInt, top: UInt, end: UInt) {
+    require first <= 10^30 && top <= 10^6 && end <= 10^12
+    stake = first
+    high = top
+    start = now
+    until = end
+    open = true
+  }
+
+  external close() { open = false }
+
+  external view worth(amount: UInt) {
+    require amount <= 10^30
+    let rate = if open && start <= now then high * amount / (until + 1) else high
+    require amount < stake
+    return stake * rate
+  }
+
+  external view rest(amount: UInt) {
+    require amount <= 10^30
+    let rate = if !open && start <= now then high * amount / (until + 1) else high
+    require amount < stake
+    return stake * rate
+  }
+}

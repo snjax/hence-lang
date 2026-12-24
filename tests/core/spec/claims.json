@@ -728,6 +728,9 @@
  "tests/core/small/Stuck.hence": [
   "6 proved"
  ],
+ "tests/core/small/SwitchedRate.hence": [
+  "7 proved"
+ ],
  "tests/core/small/Term.hence": [
   "0 proved"
  ],
