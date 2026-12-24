@@ -181,7 +181,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Four more: two of four on the first run, all four after repairs | The same page | 88ba5a00 and 5e17d070 |
 | The third set: two of eight on the first run, six after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and adf62cac |
 | Rules of the examples, tried as properties: 486 in 451 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 115e90086 |
-| Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice`. It passes on 115e90086 too, but the stored log of that run does not show the number | Number from 8fb2c0cd |
+| Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` in four parts in the clean container, 42 of 42 checks, packages fd095eeebaa85702 | 115e90086 |
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages 456804aea63c95de | 115e90086 |
 | 3pool as a whole: 37 methods, 943 paths, 42 minutes on 28 threads | `untrusted/core_suite.py --milestone three-pool` in eight parts, packages 4eb0f8cbc72746c9 | 115e90086 |
 | The trial pair: 23 and 22 histories with 440 calls, three refused deployments | `untrusted/core_round.py run` on the unchanged submission ed6bb19f1736cf84, with the archive 652f4f847f8f4978. First run, with the market refused: 5276be175 | 115e90086 |
