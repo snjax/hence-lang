@@ -740,5 +740,38 @@
  ],
  "tests/core/unseen/second/Timelock.hence": [
   "17 proved"
+ ],
+ "tests/core/unseen/third/AveragePrice.hence": [
+  "23 proved",
+  "23 proved"
+ ],
+ "tests/core/unseen/third/BasketSwap.hence": [
+  "26 proved"
+ ],
+ "tests/core/unseen/third/Council.hence": [
+  "49 proved"
+ ],
+ "tests/core/unseen/third/Governor.hence": [
+  "36 proved",
+  "37 proved",
+  "38 proved",
+  "39 proved"
+ ],
+ "tests/core/unseen/third/OrderBook.hence": [
+  "24 proved",
+  "25 proved",
+  "26 proved",
+  "28 proved",
+  "29 proved",
+  "30 proved"
+ ],
+ "tests/core/unseen/third/Safes.hence": [
+  "46 proved",
+  "47 proved"
+ ],
+ "tests/core/unseen/third/SealedBids.hence": [
+  "19 proved",
+  "20 proved",
+  "21 proved"
  ]
 }
