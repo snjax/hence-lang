@@ -759,6 +759,22 @@ example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/mo
 example (lo up x f : Nat) (_ : f ≤ 5000000000) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x)
     (_ : lo*(3*f/8) ≤ 7) : up = 0 := by condensed; assumption
 
+-- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
+example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)
+    (_ : ¬n = 0) : False := by core_arith
+
+-- The same if the case follows only from what is learned later: by then `r1` and `r2` are positive.
+example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r0 + (10^12*r1 + 10^12*r2) = 0)
+    (_ : Math.IsMin (fun n => (3*A*(r0 + r1*10^12 + r2*10^12) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤
+      n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n)
+    (_ : d = if n*w = 0 then 0 else 1 + (n*w-1)/s) (_ : i < 3)
+    (_ : Math.IsMin (fun n => d^4 + 3*A*d*(27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*
+        (if ¬2 = i then r2*10^12 else n))) ≤
+      (3*A*((if ¬0 = i then r0 else n) + (if ¬1 = i then r1*10^12 else n) + (if ¬2 = i then r2*10^12 else n)) + d)*
+        (27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*(if ¬2 = i then r2*10^12 else n)))) y)
+    (_ : ¬n = 0) : False := by core_arith
+
 -- A fact that has a shorter form by now does not stay in its first one.
 example (lo up x g : Nat) (_ : x ≤ 2^224) (_ : lo + up*115792089237316195423570985008687907853269984665640564039457584007913129639936 = x) (h : (up*g + lo) % 1000 ≤ 7) :
     x % 1000 ≤ 7 := by
