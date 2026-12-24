@@ -170,6 +170,15 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
     ⟨$(mkIdent (spec.getId ++ `parsed)),$(mkIdent (part.getId ++ `holds))⟩))
   discard <| exemplify name (name.getId ++ `example) pkg init P code need own P.spec.name
 
+/-- `name.onTime` says which reasons need a block time before a moment that the contract remembers. `reasons` is the
+theorem about those that cannot occur at all. Without the first theorem there are none. -/
+private def timely (name : Ident) (full reasons : Name) (pkg : TSyntax `term) : CommandElabM Unit := do
+  let some known := (← getEnv).find? (reasons ++ `onTime) | return
+  let some late := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
+  let late ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) late)
+  elabCommand (← `(theorem $(mkIdent (name.getId ++ `onTime)) : Package.OnTime $pkg $(quote late) := $(mkIdent (`_root_ ++ reasons ++ `onTime))))
+  liftTermElabM (audit (full ++ `onTime))
+
 /-- `core_verified c : source spec package init` proves the statement about a
 package, `spec` being the result of `core_spec` for `source`. `with a b` names the other contracts
 of its family, each proved by `core_member`. `using h` names what `core_helps` proves about its libraries. -/
@@ -207,6 +216,7 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
       $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   liftTermElabM (audit full)
+  timely name full reasons pkg
   if family.any (!·.package.libraries.isEmpty) then
     let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).holds,$rest⟩)
     elabCommand (← `(theorem $(mkIdent (name.getId ++ `elsewhere)) :
@@ -242,6 +252,7 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
   elabCommand (← `(theorem $name : VerifiedReplaceable $source $version $record $init $(quote need) $(quote skip) :=
     ⟨$(mkIdent (version.getId ++ `parsed)),by native_decide,by native_decide,by native_decide,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
+  timely name full reasons pkg
   discard <| exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_succession c : source version package creation move mover from source' version' package' code' creation'`
@@ -423,24 +434,36 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
   -- The examples and the place of the libraries have theorems of their own, and the report speaks about them too.
   -- This evaluates again what any of them rests on.
-  let sides := [root ++ `elsewhere,root ++ `example,root ++ `example ++ `asked,root ++ `renewed]
+  let sides := [root ++ `onTime,root ++ `elsewhere,root ++ `example,root ++ `example ++ `asked,root ++ `renewed]
   let (logic,native,solved) ← Tactic.Trust.shared (root :: (← sides.filterM fun n => return (← getEnv).contains n)) (again := true)
   let gate := base.map (·.gate)
   -- the method that upgrades calls the next code, which can refuse
   let gives := fun (title : String) => gate.any (·.signature == title)
-  let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows : List Spec.Revert) =>
+  let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows late : List Spec.Revert) =>
+    let text := fun (r : Spec.Revert) => (r.cause.inner,r.cause.kind,r.condition P.spec,r.line)
+    let left := late.map text
     Json.mkObj [("signature",title),("gas",gas),("calls",toJson (body.asking + if gives title then 1 else 0)),("reverts",
-      .arr ((((rows.map fun r => (r.cause.inner,r.cause.kind,r.condition P.spec,r.line)) ++
+      .arr (((rows.map text ++
           (if gives title then P.spec.methods.flatMap (·.refused) else []).map fun r => (false,r)).eraseDups).map
-        fun (inner,kind,condition,line) =>
+        fun r@(inner,kind,condition,line) =>
         -- a row stays in the list if there is no proof that it cannot occur, which does not show that it can
         Json.mkObj [("kind",kind),("condition",condition),("undecided",inner),
+          -- it needs a block time before a moment that the contract remembers
+          ("backwards",inner && !left.contains r),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
   -- the theorem has the limits of every package, so the report states the lowest clock and the largest block
   let packages := P :: others.map (·.2.package) ++ (pair.map (·.mover)).toList
   let clock := packages.filterMap (·.clock) |>.min?
   let block := packages.foldl (fun n Q => max n Q.block) 0
   let build :: rows := P.remaining skip | throwError "no entries"
+  let late ← match (← getEnv).find? (root ++ `onTime) with
+    | some info => match info.type.getAppFnArgs with
+      | (``Package.OnTime,#[p,e]) => do
+        unless p == pkgE do throwError "{root ++ `onTime} is about another package"
+        P.remaining <$> evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) e
+      | _ => throwError "{info.type}"
+    | none => pure (build :: rows)
+  let build' :: rows' := late | throwError "no entries"
   let q := "(hashes + gas/30)"
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
@@ -478,13 +501,13 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
   let found : List (String × Json) := [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
-    ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map fun x => (x.json).mergeObj (.mkObj asks)).getD .null),("idle",P.idle),
+    ("constructor",entry "constructor" need P.spec.creation.body build build'),("example",(example_.map fun x => (x.json).mergeObj (.mkObj asks)).getD .null),("idle",P.idle),
     ("idleAfterUpgrade",if pair.isSome then toJson P.passedIdle else .null),
-    ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
+    ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip (rows.zip rows')).zipIdx.map fun (((m,bare),(rs,late)),i) => tried i <|
       -- after an upgrade the call goes through the first version
       let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row
-      if bare then later P.passedBare (entry "receive()" P.bare m.body rs)
-      else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs)).toArray),
+      if bare then later P.passedBare (entry "receive()" P.bare m.body rs late)
+      else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs late)).toArray),
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
     ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
@@ -492,6 +515,8 @@ elab "core_report " name:ident libs:(librariesFrom)? calls:(callsFrom)? : comman
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),
     ("clock",clock.map toJson |>.getD .null),
+    -- the fields that remember a moment, if some reason needs a block time before such a moment
+    ("moments",toJson (if (← getEnv).contains (root ++ `onTime) then P.spec.stamps else [])),
     ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number),
       ("trust",s!"{B.gate.who.print P.spec [] 0} is trusted with the whole contract: it can install any code, and nothing is claimed about the contract after that")]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),

@@ -4062,6 +4062,8 @@ private structure Seen where
   valid : FVarId
   stored : Option FVarId
   limits : Option FVarId := none
+  /-- That no remembered moment of it is later than the block, if this is assumed. -/
+  past : Option FVarId := none
 
 /-- The places that the changes in `e` and the questions about them name, `none` if `e` does not speak of changes. -/
 private def changed? (e : Expr) : MetaM (Option (Array (Expr × List Expr))) := do
@@ -4086,6 +4088,25 @@ private def tracing (k : Known) (row : Option Name) : List Name :=
     ``Spec.Frame.bind,``Spec.Expr.eval,``Spec.evalAll,``Spec.Op.apply,``Spec.Change.eval,
     ``Spec.Reason.eval,``Spec.Ctx.get,``Spec.accepts,``Spec.flat,``Spec.Slot.accepts,``Spec.Ty.has,
     ``Spec.Ty.bound,``Spec.Wire.carries,``Abi.Wire.words]
+
+/-- The remembered moments of the state `s` that the goal or the context names are not later than the block. -/
+private def moments (k : Known) (g : MVarId) (past s : FVarId) : TacticM (Option MVarId) := do
+  let ts := k.spec.stamps
+  let mut g := g
+  for (t,ks) in ← mentioned g s do
+    let .lit (.strVal T) := t | continue
+    unless ts.contains T do continue
+    let known ← g.withContext do
+      let mem ← mkDecideProof (← mkAppM ``Membership.mem #[toExpr ts,t])
+      let list ← mkListLit (.const ``Nat []) ks
+      -- `Past` is a plain statement about all entries of the tables
+      mkExpectedTypeHint (mkApp3 (.fvar past) t mem list) (← mkAppM ``LE.le #[mkApp2 (.fvar s) t list,← now past])
+    let (h,g') ← note g known `moment
+    let some g' ← simplify g' h | return none
+    g := g'
+  return some g
+where
+  now (past : FVarId) : MetaM Expr := return (← instantiateMVars (← past.getType)).getArg! 1
 
 /-- Closes every case of a run in which one reason was reduced to arithmetic. `seen` are the
 states of this case, the last one first. -/
@@ -4131,7 +4152,7 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
     unless ← dead? yes.mvarId do
       let some (σ,y) ← identified yes.mvarId yes.fvarId | throwError "cannot identify the keys {a} and {b}"
       let name := fun (h : FVarId) => (σ.get h).fvarId!
-      exclude k row y (seen.map fun x => {state := name x.state, valid := name x.valid, stored := x.stored.map name, limits := x.limits.map name})
+      exclude k row y (seen.map fun x => {state := name x.state, valid := name x.valid, stored := x.stored.map name, limits := x.limits.map name, past := x.past.map name})
   else if t.isForall then
     let (h,g) ← g.intro1
     let fact ← g.withContext <| do isProp (← h.getType)
@@ -4156,6 +4177,8 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
       let some g' := g? | return
       let g? ← match x.stored with | some h => words k g' (.fvar h) (some x.state) | none => pure (some g')
       let some g' := g? | return
+      let g? ← match x.past with | some h => moments k g' h x.state | none => pure (some g')
+      let some g' := g? | return
       g := g'
     Verify.stage "reason" (arith g)
 where
@@ -4174,17 +4197,19 @@ def casesOf (k : Known) : MetaM (Expr × Expr) := do
     let proof ← withLocalDeclD `h short fun h => do mkLambdaFVars (xs.push h) (← mkEqMPR same h)
     return (X,proof)
 
-/-- No failure of the method satisfies this row of the list. `cases` names a proof of `Package.Cases`. -/
-def never (k : Known) (row : Name) (cases : Option Name) (g : MVarId) : TacticM Unit := do
+/-- No failure of the method satisfies this row of the list. `cases` names a proof of `Package.Cases`. With `onTime`
+no remembered moment is later than the block when the call begins. -/
+def never (k : Known) (row : Name) (cases : Option Name) (onTime : Bool) (g : MVarId) : TacticM Unit := do
   let gs ← match cases with
-    | none => applyWith g ``Package.never_intro [(`n,mkNatLit (Spec.flat k.inputs).length)]
-    | some h => do g.apply (← mkAppOptM ``Package.Cases.never (Array.replicate 5 none |>.push (mkConst h)))
+    | none => applyWith g (if onTime then ``Package.onTime_intro else ``Package.never_intro) [(`n,mkNatLit (Spec.flat k.inputs).length)]
+    | some h => do g.apply (← mkAppOptM (if onTime then ``Package.Cases.onTime else ``Package.Cases.never) (Array.replicate 5 none |>.push (mkConst h)))
   let [len,line,all] := gs | throwError "never"
   len.refl
   line.assign (← mkDecideProof (← line.getType))
   let (xs,g) ← all.introN 5 [`s,`c,`start,`real,`ticks]
   let #[s,_,start,real,ticks] := xs | throwError "never"
-  let g ← if cases.isNone then pure g else g.withContext do
+  let (past,g) ← if onTime then do let (h,g) ← g.intro `past; pure (some h,g) else pure (none,g)
+  let g ← g.withContext do
     let t ← instantiateMVars (← g.getType)
     let some t' ← unfoldDefinition? t | throwError "the cases of a method"
     g.change t'.headBeta
@@ -4220,7 +4245,7 @@ def never (k : Known) (row : Name) (cases : Option Name) (g : MVarId) : TacticM 
       let some g ← simplify g h | return
       pure g
     else pure g
-  exclude k row g [⟨s,valid,stored,limits⟩]
+  exclude k row g [{state := s, valid, stored, limits, past}]
 
 end Hence.Core.Verify
 

@@ -646,11 +646,11 @@ class Gate(unittest.TestCase):
             changed["reasons"][total]["call"]["args"] = args
             self.assertEqual(core_reasons.replay(source, changed), [f"{source}: the call does not show '{total}'"])
 
-        def report(*labels):
+        def report(*labels, late=(), moments=()):
             rows = [dict(line=int(x.split("line ")[1].split(",")[0]), kind=x.split(", ")[2].split(":")[0], condition=x.split(": ", 1)[1],
-                         undecided=True) for x in labels]
-            rows.append(dict(line=None, kind="abi", condition="ether is sent", undecided=False))
-            return dict(constructor=dict(reverts=[]), methods=[dict(signature="take(uint256)", reverts=rows)])
+                         undecided=True, backwards=x in late) for x in labels]
+            rows.append(dict(line=None, kind="abi", condition="ether is sent", undecided=False, backwards=False))
+            return dict(constructor=dict(reverts=[]), methods=[dict(signature="take(uint256)", reverts=rows)], moments=list(moments))
 
         self.assertIsNone(core_reasons.compare(source, report(debit, total)))
         self.assertIn("leaves out what can occur", core_reasons.compare(source, report(debit)))
@@ -662,6 +662,11 @@ class Gate(unittest.TestCase):
             self.assertIsNone(core_reasons.compare(source, report(debit, total, width)))
             self.assertIsNone(core_reasons.compare(source, report(debit, total)))
             self.assertIn("leaves out what can occur", core_reasons.compare(source, report(debit, width)))
+        # The stored call has a field above the block time only if the report names this field.
+        table, _, n = calls["reasons"][debit]["call"]["state"][0]
+        self.assertGreater(n, calls["reasons"][debit]["call"]["ctx"]["time"])
+        self.assertIsNone(core_reasons.compare(source, report(debit, total, late=[debit], moments=[table])))
+        self.assertIn("block times never decrease", core_reasons.compare(source, report(debit, total, late=[debit])))
 
     def test_which_part_of_a_line_has_failed(self):
         """The reasons that are true where a call fails, and no others of this line."""

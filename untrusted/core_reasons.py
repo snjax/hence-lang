@@ -9,6 +9,7 @@ reason has a call that starts in an allowed state and fails at this place while 
 has several undefined parts for the same call, the call shows all of them. core_suite.py and core_small.py compare the
 report of these sources with this file. A new reason without a call means that a proof got lost. A reason with a call
 that the report leaves out would be a mistake in the engine, since the report must never leave out what can occur.
+A reason that the report calls "backwards" needs a field from "moments" to be later than the block, and so does its call.
 Under "unknown" the file has the reasons that nobody has excluded or shown yet, and why.
 
 REPORT is the output of `core.py build` for a source in this repository, in a file. A source is possible as well, with
@@ -52,6 +53,14 @@ def undecided(report):
     return {key(m["signature"], r) for m in rows for r in m["reverts"] if r["undecided"]}
 
 
+def ordered(report, calls):
+    """The reasons for which the report wants a remembered moment after the block, although the stored call has none."""
+    rows = [dict(report["constructor"], signature="constructor"), *report["methods"]]
+    late = {key(m["signature"], r) for m in rows for r in m["reverts"] if r["backwards"]}
+    return sorted(label for label, row in calls["reasons"].items() if label in late
+                  and not any(name in report["moments"] and n > row["call"]["ctx"]["time"] for name, _, n in row["call"]["state"]))
+
+
 def compare(source, report):
     """What is wrong with the reasons in the report of SOURCE, None if it lists exactly those that have a call. Nothing
     is said about a source without stored calls."""
@@ -60,6 +69,8 @@ def compare(source, report):
         return None
     said = undecided(report)
     lost, new = sorted(calls["reasons"].keys() - said), sorted(said - calls["reasons"].keys() - calls.get("unknown", {}).keys())
+    if wrong := ordered(report, calls):
+        return f"these reasons occur although block times never decrease: {wrong}"
     return f"the report leaves out what can occur: {lost}" if lost else (
         f"no call is known for these reasons, so a proof may have got lost: {new}" if new else None)
 
@@ -83,12 +94,14 @@ def unproved(source, clock=None):
         said, err, code = core.lean("--json", file)
     texts = [m["data"] for m in map(json.loads, said.splitlines()) if m["data"].startswith("reasons ")]
     need(code == 0 and len(texts) == 1, f"{source}: the reasons cannot be decided: {err or said[-2000:]}")
-    methods = [dict(signature=name, reverts=[dict(kind=kind, condition=condition, line=line or None, undecided=True) for kind, condition, line in rows])
-               for name, rows in json.loads(texts[0].partition(" ")[2])]
+    moments, rows = json.loads(texts[0].partition(" ")[2])
+    methods = [dict(signature=name, reverts=[dict(kind=kind, condition=condition, line=line or None, undecided=True, backwards=backwards)
+                                                 for kind, condition, line, backwards in listed])
+               for name, listed in rows]
     files = json.loads(core.specification(path, "--version"))["files"]
     for m in methods:
         core.placed(m["reverts"], files)
-    return dict(status="unproved", sourceSha256=sha256(joined(path).encode()).hexdigest(), clock=clock,
+    return dict(status="unproved", sourceSha256=sha256(joined(path).encode()).hexdigest(), clock=clock, moments=moments,
                 constructor=dict(reverts=methods[0]["reverts"]), methods=methods[1:])
 
 
