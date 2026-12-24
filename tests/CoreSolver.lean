@@ -64,6 +64,9 @@ solver_skips (letI : HAdd Nat Nat Nat := ⟨fun _ _ => 0⟩; ∀ x : Nat, x + 1 
 solver_skips ∀ x : Nat, @HAdd.hAdd Nat Nat Nat (@instHAdd Nat odd) x 1 = 0
 @[instance_reducible] private def oddMul : Mul Nat := ⟨fun _ _ => 0⟩
 solver_skips products ∀ x y : Nat, @HMul.hMul Nat Nat Nat (@instHMul Nat oddMul) x y = 0
+@[instance_reducible] private def oddThree : OfNat Nat (nat_lit 3) := ⟨5⟩
+solver_skips products ∀ x : Nat, x ^ (@OfNat.ofNat Nat (nat_lit 3) oddThree) = x * x * x
+solver_skips ∀ x : Nat, x * (@OfNat.ofNat Nat (nat_lit 3) oddThree) = x + x + x
 
 -- The name of an axiom is no proof: the solver must have answered in this run.
 axiom Hence.Core._z3.q1_1 : False

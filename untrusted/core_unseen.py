@@ -6,7 +6,8 @@
 package or gives no answer in time, or "refused" with the reason if the compiler or the reader does not
 take it. The run fails if a source does something else, better or worse, or has no entry. Then look at it
 and store the new result with --write. "methods" lists what is open or has no successful call in the report.
-A change there is only printed, because it depends on the time that a run has.
+A change there is only printed, because it depends on the time that a run has. "options" are options of `hence build`
+that a user would give for this contract, such as a limit for block times.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -25,11 +26,11 @@ STORE = FOLDER / "results.json"
 PROOF = "condition", "layout"  # In such a case the code may be right, but there is no proof.
 
 
-def result(source, seconds):
+def result(source, seconds, options=()):
     """The entry of one source and a line about the first open condition."""
     with TemporaryDirectory(dir=ROOT / ".work", prefix="unseen-") as tmp:
         try:
-            _, data = build(source, Path(tmp), seconds)
+            _, data = build(source, Path(tmp), seconds, options)
         except subprocess.TimeoutExpired as exc:
             return {"result": "open"}, late(exc)
         except Failure as exc:
@@ -65,7 +66,9 @@ def main():
 
     def one(name):
         start = time.monotonic()
-        entry, text = result(every[name], args.seconds)
+        options = known.get(name, {}).get("options", [])
+        entry, text = result(every[name], args.seconds, options)
+        entry |= {"options": options} if options else {}
         return name, entry, text, time.monotonic() - start
 
     with ThreadPoolExecutor(args.jobs) as pool:
