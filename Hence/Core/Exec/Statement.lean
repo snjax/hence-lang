@@ -7,10 +7,29 @@ import Hence.World.Series
 namespace Hence.Core
 open EVM World World.Execution
 
-/-- Where one table lives: a storage family and a field of its records. -/
+/-- What one storage word says about a value. A number is its own word. A string has one
+word for its length in bytes and one for every 32 bytes, with zeros behind its end. -/
+inductive Piece where
+  | whole
+  | length
+  | word (i : Nat)
+  deriving DecidableEq, Repr
+
+def Piece.of : Piece → Nat → Nat
+  | .whole, v => v
+  | .length, v => (Abi.unpack v).length
+  | .word i, v => read 32 ((Abi.unpack v).drop (32*i))
+
+/-- The words that a value of this type needs. All of them together determine it, see `Package.housed_same`. -/
+def Spec.Ty.pieces : Spec.Ty → List Piece
+  | .text most => .length :: (List.range ((most+31)/32)).map .word
+  | _ => [.whole]
+
+/-- Where one part of a table lives: a storage family and a field of its records. -/
 structure Place where
   entry : Nat
   field : Nat := 0
+  part : Piece := .whole
   deriving DecidableEq, Repr
 
 /-- Mathematics of this contract that stands in a contract of its own. `calls` are the places of the
@@ -73,7 +92,7 @@ def Ticks (now : Nat) : Prop := ∀ n, P.clock = some n → now < 2^n
 /-- The word a logical state prescribes for a storage cell. -/
 def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
   match P.places.find? (fun p => p.2.entry = c.entry ∧ p.2.field = c.field) with
-  | some (t,_) => s t c.keys
+  | some (t,p) => p.part.of (s t c.keys)
   | none => 0
 
 /-- `asked` lists every preimage hashed in the whole history. -/

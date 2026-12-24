@@ -201,6 +201,16 @@ def value (cut : Json) : Except String Cut := do
   return split cut {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank := .num (.lit 0),
                     bound := 0, price := 0}
 
+/-- The functions of a hint file with the loops and joins inside of them. -/
+def routines (text : String) : Except String (List Routine) := do
+  let j ← Json.parse text
+  (list j "functions").mapM fun f => do
+    let name ← f.getObjValAs? String "name"
+    let own := (list j "cuts").filter fun c => (c.getObjValAs? String "method").toOption == some name
+    -- the return address lies above the arguments
+    return {name, entry := ← f.getObjValAs? Nat "entry", arity := (list f "stack").length-1
+            cuts := own.filterMap fun c => (c.getObjValAs? Nat "pc").toOption}
+
 /-- All loops of a hint file. -/
 def cuts (text : String) : Except String (List Cut) := do
   let j ← Json.parse text
@@ -213,17 +223,11 @@ def cuts (text : String) : Except String (List Cut) := do
     match head c l with
     | .ok c => return c
     | .error e => throw s!"{id}: {e}"
-  return loops ++ values
-
-/-- The functions of a hint file with the loops and joins inside of them. -/
-def routines (text : String) : Except String (List Routine) := do
-  let j ← Json.parse text
-  (list j "functions").mapM fun f => do
-    let name ← f.getObjValAs? String "name"
-    let own := (list j "cuts").filter fun c => (c.getObjValAs? String "method").toOption == some name
-    -- the return address lies above the arguments
-    return {name, entry := ← f.getObjValAs? Nat "entry", arity := (list f "stack").length-1
-            cuts := own.filterMap fun c => (c.getObjValAs? Nat "pc").toOption}
+  -- terms inside of a function look the same for all callers if its arguments have names
+  let entries := ((← routines text).filter fun r => !r.cuts.isEmpty && r.arity > 0).map fun r =>
+    ({pc := r.entry, vars := [], args := [], law := .yes, rank := .num (.lit 0), bound := 0, price := 0
+      names := (List.range r.arity).map (· + 1)} : Cut)
+  return loops ++ values ++ entries
 
 /-- What the methods of a library may expect of their arguments. Here `arg i` is the argument `i`. -/
 def needs (text : String) : Except String (List (String × Law)) := do

@@ -38,10 +38,13 @@ The last line of stdout is a JSON object. A verified package reports
    "blockGasLimit": N, "clock": N or null,
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
-               "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
-               "trust": TEXT, "example": as below, with "sender": A} or null,
-   "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N, "asks": CALL or null} or null,
-   "methods": [ENTRY, ...],
+               "except": [S, ...], "removed": [S, ...], "narrowed": [TEXT, ...],
+               "dropped": [FIELD, ...],
+               "trust": TEXT, "example": as below, with "creator": N and "sender": A} or null,
+   "constructor": ENTRY, "creations": TEXT,
+   "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N, "asks": ASKED or null},
+   "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
+   "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
@@ -49,13 +52,18 @@ The last line of stdout is a JSON object. A verified package reports
                   "runtimeSha256": H, "calls": N, "methods": [{"signature": S, "gas": N, "bounds": [TEXT, ...]}, ...],
                   "bounds": TEXT, "depth": TEXT}, ...],
    "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
-   "premises": [{"assumption": NAME, "method": S, "condition": TEXT}, ...],
+   "premises": [{"assumption": NAME, "method": S, "condition": TEXT, "line": N}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
 "condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
-receive(). "reverts" omits a condition that the proof shows to be impossible. A
+receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
+enough for a call of the upgraded contract, which hands the call over to the second version. There
+"gas" is only enough for a contract that was created with the code of the second version.
+With "idle" a call that no method answers ends in an empty revert. "idleAfterUpgrade" is enough
+for that in the upgraded contract, if the call sends only a selector.
+"reverts" omits a condition that the proof shows to be impossible. A
 condition is possible if some call fails because of it before any other. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
@@ -67,7 +75,8 @@ Bound and price together must fit N.
 about the version that the contract replaces. Its package is passed with --callee
 too, and the theorem then covers both, from the creation of the first one on.
 "gas" bounds the whole upgrade. "except" lists the views whose answer changes,
-"removed" the methods that the new version does not have, and "dropped" the old
+"removed" the methods that the new version does not have, with receive(), "narrowed" the
+methods that no longer take ether or no longer are views, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
 "example" is a creation of the first version and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
@@ -77,24 +86,39 @@ that this code is not limited to instructions which the model of the EVM knows.
 
 "example" is one creation that succeeds, run on the model of the EVM as a part of the
 verification. Without it the theorem can be empty: if no creation succeeds, no history
-contains the contract. null says that none was found. Every case needs an example.
-"asks" is a call after it in which a library answers, as {"signature": S, "arguments": [N, ...]}.
+contains the contract. So the reason "example" rejects a package for which none is found.
+"creations" says which creations the theorem covers.
+"asks" is there if the contract has a library. ASKED is a call after the creation in which the library
+answers, {"signature": S, "arguments": [N, ...]}.
 
-"callees" lists every contract passed with --callee. The theorem is about chains
-where a certified address holds exactly these bytes. "libraries" lists the shared
-mathematics in contracts of its own. It is a part of "contract": its gas counts in
-the bounds, and asking it does not count as a call. The theorem covers chains where
-its address holds exactly these bytes or no code. "deployment" says what this needs.
-The library was proved only for arguments within "bounds", and "depth" says when it
-cannot be called at all. "premises" lists the stated behavior of
-contracts that nobody verified, as "assumptions" of the exported specification
-shows it. A callee known only by its interface adds no premise. A rejection
-reports
+CALL is one successful call of the method, run in the same way. It is {"arguments": [N, ...],
+"value": N, "time": N, "sender": N, "others": OTHERS, "inside": BOOL, "creation": like "example",
+or null if it is the one of the report, "after": [CALL with "method", ...]}. "after" are the calls
+before it. OTHERS is what every contract does that is called, {"answer": N, "at": [A, ...], "callsBack":
+{"method": S, "arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. "at" has
+their addresses as numbers. The contract itself is at 0xc0de00000000000000000001. A string is one number
+too: it begins with 0, and each byte b makes 256*n + b + 1 of the number n so far. With "inside" the call is the one that a called contract makes during the last one of "after". If the search finds no
+call, the example is null. This is no error: the method may be hard to call, or it always fails.
+
+"callees" lists every contract passed with --callee. The theorem relies on such a
+contract only at an address that was created from its package, with this creation
+code. It asks for this of each account by itself: an account with another contract
+at that address loses its own guarantee, and the others keep theirs. "deployment"
+says what the reader has to check for this when deploying. Its "condition" is a
+sentence, one for each CONTRACT and the CALLEE that it relies on. The list is empty
+without certified callees, libraries and upgrades. "libraries" lists the shared mathematics
+in contracts of its own. It is a part of "contract": its gas counts in the bounds, and asking
+it does not count as a call. The theorem covers chains where its address holds exactly these
+bytes or no code, and "deployment" says what this needs. The library was proved only for
+arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
+"assumptions" of the exported specification shows it. "line" is the line of the
+package's source that declares the assumption, and may be missing. A callee known
+only by its interface adds no premise. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
 
-A "warning" in a rejection says that a solver was missing, and then the suite fails.
+The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
 KINDS and REASONS below list the values of K and R. "method" is null when the
 failing path ends before it selects a method. Any fault of a contract passed
 with --callee, or a missing one, has the reason "callee".
@@ -144,6 +168,9 @@ import sys
 import threading
 from tempfile import TemporaryDirectory
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import core_solvers
+
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests/core/milestones.json"
 # The driver must not outlive this program.
@@ -157,9 +184,10 @@ STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-ma
            "core-upgrade", "core-create", "core-reentry", "core-paths", "core-audit", "core-gas"}
 # Every entry can reject a malformed request or run out of gas.
 COMMON = {"abi", "gas"}
-REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported"}
+REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported",
+           "example"}
 # The checker must reach the altered part. A parser error proves nothing about it.
-FOUND = REASONS - {"source", "unsupported", "callee"}
+FOUND = REASONS - {"source", "unsupported", "callee", "example"}
 # The checker followed the altered behavior and names what it could not prove.
 BEHAVIOR = {"condition", "gas"}
 AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
@@ -211,7 +239,7 @@ def load(path=MANIFEST):
             for row in case.get("impossible", ()):
                 need(row.keys() - {"methods"} == {"kind", "because"} and row["kind"] in KINDS - COMMON and row["because"],
                      f"{case['source']}: state why a kind of revert is impossible")
-            need(type(case.get("clock", 1)) is int and case.get("clock", 1) > 0, f"{case['source']}: invalid clock")
+            need(type(case.get("clock", 64)) is int and case.get("clock", 64) >= 32, f"{case['source']}: invalid clock")
             limits = case.get("gasBelow", {})
             need(limits.keys() - {"comment"} <= case["methods"].keys(), f"{case['source']}: gas target for an unknown method")
             others = callees(data, case)
@@ -307,7 +335,7 @@ def outcome(action, code, output):
         raise Failure(f"{action} printed no valid result") from exc
     need(valid, f"{action} printed a result that contradicts its exit code")
     # A rejection that a missing tool may have caused is no evidence, neither against a package nor for a control.
-    need("warning" not in data, f"{action} rejected without all of its tools: {data.get('warning')}")
+    need(not any("Z3 was needed and did not start" in (row.get("goal") or "") for row in data.get("open", ())), f"{action} rejected without Z3")
     return data
 
 
@@ -585,6 +613,18 @@ def image_digests(package):
     return {f"{k}Sha256": sha256(read_hex(package / f"{k}.hex")).hexdigest() for k in ("creation", "runtime")}
 
 
+def check_premises(rows, expected, sources):
+    """The theorem has exactly the expected premises. A line that a row names declares its assumption."""
+    order, plain = partial(json.dumps, sort_keys=True), [{k: v for k, v in row.items() if k != "line"} for row in rows]
+    need(sorted(plain, key=order) == sorted(expected, key=order), f"theorem has the premises {plain}, expected {expected}")
+    for row in rows:
+        if "line" in row:
+            texts = [text.splitlines() for text in sources]
+            need(type(row["line"]) is int and any(0 < row["line"] <= len(text) and re.search(
+                rf"\bassumption {re.escape(row['assumption'])}\b", text[row["line"] - 1]) for text in texts),
+                 f"line {row['line']} does not declare the assumption {row['assumption']}")
+
+
 def check_package(report, package, source, limit, premises=(), others=()):
     """Check what every verified package must state. Return its entries by signature."""
     names = {p.name for p in package.iterdir()}
@@ -595,10 +635,10 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report["schema"] == "hence.core.report.v1" and report["theorem"], "report names no theorem")
     need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
+    need(report.get("creations"), "report does not say which creations the theorem covers")
     need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
     order = partial(json.dumps, sort_keys=True)
-    actual, expected = sorted(report["premises"], key=order), sorted(premises, key=order)
-    need(actual == expected, f"theorem has the premises {actual}, expected {expected}")
+    check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
     need(sorted(report["callees"], key=order) == bound, "report binds different callees")
     folder = package / "library"
@@ -630,7 +670,19 @@ def check_package(report, package, source, limit, premises=(), others=()):
         need(type(row["calls"]) is int and row["calls"] >= ("external-call" in kinds), f"{name} does not count its calls")
         need(kinds <= KINDS, f"{name} has an unknown kind of revert")
         need(all(r["condition"] for r in row["reverts"]), f"{name} has a revert without a condition")
+        need(name == "constructor" or not report.get("upgrade") or row.get("gasAfterUpgrade", 0) > row["gas"],
+             f"the report does not say how much gas {name} needs after the upgrade")
+        need(name == "constructor" or "example" in row, f"the report does not say whether a call of {name} is known to succeed")
+    need(not report.get("upgrade") or (report.get("idleAfterUpgrade") or 0) > report.get("idle", 0),
+         "the report does not say how much gas a call without a method needs after the upgrade")
+    need(bool(report.get("uncalled")) == bool(uncalled(report)), "the report does not explain why the example of a call is missing")
     return found
+
+
+def uncalled(report):
+    """The methods without an example. A method that upgrades needs code that the search does not have."""
+    upgrades = {(report.get(key) or {}).get("method") for key in ("upgradeable", "upgrade")}
+    return [m["signature"] for m in report["methods"] if not m["example"] and m["signature"] not in upgrades]
 
 
 def check_versions(report, case):
@@ -1005,6 +1057,7 @@ def main():
     try:
         data = load()
         if not args.check:
+            core_solvers.find()
             run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part)
     except (Failure, OSError, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"core suite: {type(exc).__name__}: {exc}") from exc

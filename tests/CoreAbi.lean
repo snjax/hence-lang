@@ -34,8 +34,41 @@ example : one 31 ≠ words [0x20,32,
 example : one 31 ≠ words [0x20,31,
     0x6162636465666768696a6b6c6d6e6f707172737475767778797a616263646501] := by native_decide
 
-/-- What a contract reads has static types. An array of texts would have positions of its own. -/
-example : Slot.static (named 3) = false ∧ Slot.sent (named 3) = true ∧
-    Slot.sent {named 3 with count := some 2} = false := by decide
+/-! ### Texts among the arguments
+
+The limits are those of `abi.decode` in solc. A position counts from the first byte behind the selector. -/
+
+/-- What the arguments of these types mean, or nothing where the specification rejects them. -/
+def taken (slots : List Slot) (args : Bytes) : Option (List Nat) :=
+  let ws := head (List.replicate 4 0 ++ args) (Abi.words slots)
+  if args.length < 32*Abi.words slots ∨ lies slots args ws = false then none else some (received slots args ws)
+def abc : Nat := 0x6162630000000000000000000000000000000000000000000000000000000000
+
+example : taken [named 3] (words [0x20,3,abc]) = some [pack (letters 3)] := by native_decide
+example : taken [named 0] (words [0x20,0]) = some [0] := by native_decide
+/-- The padding means nothing, and it may be missing. -/
+example : taken [named 3] (words [0x20,3,abc+0xff]) = some [pack (letters 3)] := by native_decide
+example : taken [named 3] (words [0x20,3] ++ [0x61,0x62,0x63]) = some [pack (letters 3)] := by native_decide
+/-- A length that reaches behind the end by one byte, and one that wraps around. -/
+example : taken [named 3] (words [0x20,3] ++ [0x61,0x62]) = none := by native_decide
+example : taken [named 3] (words [0x20,2^256-32,abc]) = none := by native_decide
+/-- The length has to be there, and a position from 2^64 on is refused. -/
+example : taken [named 3] (words [0x20]) = none := by native_decide
+example : taken [named 3] (words [0x20] ++ List.replicate 31 0) = none := by native_decide
+example : taken [named 3] (words [2^64,3,abc]) = none := by native_decide
+example : taken [named 3] (words [2^256-32,3,abc]) = none := by native_decide
+/-- Gaps, another order and shared bytes are fine. A position may even point to the head. -/
+example : taken [named 3] (words [0x40,7,3,abc]) = some [pack (letters 3)] := by native_decide
+example : taken [named 3,named 1] (words [0x80,0x40,1,abc,3,abc]) = some [pack (letters 3),pack (letters 1)] := by
+  native_decide
+example : taken [named 3,named 3] (words [0x40,0x40,3,abc]) = some [pack (letters 3),pack (letters 3)] := by native_decide
+example : taken [named 32] (words [0]) = some [0] := by native_decide
+/-- A text that is too long is read as it is. It lies outside of its type, for which the specification reverts. -/
+example : taken [named 2] (words [0x20,3,abc]) = some [pack (letters 3)] ∧ Spec.accepts [named 2] [pack (letters 3)] = false ∧
+    Spec.accepts [named 3] [pack (letters 3)] = true := by native_decide
+
+/-- An array of texts would have positions of its own. -/
+example : Slot.static (named 3) = false ∧ Slot.taken (named 3) = true ∧ Slot.sent (named 3) = true ∧
+    Slot.taken {named 3 with count := some 2} = false ∧ Slot.sent {named 3 with count := some 2} = false := by decide
 
 end Hence.Core.Abi.Tests

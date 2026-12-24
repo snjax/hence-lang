@@ -463,6 +463,34 @@ theorem play_past (moves : Nat) : ∀ (n : Nat) (m : A.Memory) (w : Chain), Past
 
 end Adversary
 
+theorem Path.more [H : Hash] {asked asked' : List Bytes} {p q : Process} {vs : List Talk} (path : Path asked p vs q)
+    (sub : ∀ b ∈ asked, b ∈ asked') : Path asked' p vs q := by
+  induction path with
+  | here p => exact .here p
+  | next act asks _ ih => exact .next act (fun b m => sub b (asks b m)) ih
+  | call act _ ih => exact .call act ih
+
+/-- Every frame comes to an end if every call that it makes does, because each instruction costs gas. So a run of
+    our code that goes on for ever is not missing in the histories: there is none. In the game of `likely`, `own_ran`
+    says the same: one step more than the gas is enough. `Frames.known` excludes an end outside of the machine. -/
+theorem Path.ends [H : Hash] (answer : Call → Outcome) (less : ∀ t, (answer t).gasLeft ≤ t.child.gas) :
+    ∀ (n : Nat) (p : Process), p.env.gas < n → ∃ asked vs q, Path asked p vs q ∧
+      ((∃ e left, LocalCreate.step q = .halt e left) ∨ LocalCreate.step q = .unsupported)
+  | 0, _, low => absurd low (Nat.not_lt_zero _)
+  | n+1, p, low => by
+    cases act : LocalCreate.step p with
+    | unsupported => exact ⟨[],[],p,.here p,.inr act⟩
+    | halt e left => exact ⟨[],[],p,.here p,.inl ⟨e,left,act⟩⟩
+    | next q =>
+      have smaller := top_less act
+      obtain ⟨asked,vs,r,path,stop⟩ := Path.ends answer less n q (by omega)
+      exact ⟨(moveCreate p).asked H ++ asked,note p q ++ vs,r,.next act (fun _ m => List.mem_append_left _ m)
+        (path.more fun _ m => List.mem_append_right _ m),stop⟩
+    | enter t =>
+      have paid := (enter_gas (top_enter act) (b := answer t) (less t)).2
+      obtain ⟨asked,vs,r,path,stop⟩ := Path.ends answer less n (resume t (answer t)) (by omega)
+      exact ⟨asked,⟨p,.called t (answer t)⟩ :: vs,r,.call act path,stop⟩
+
 /-- What a certificate means, for one family. -/
 theorem Certificate.guarantee {cs : List Child} (cert : Certificate cs) : Guarantee cs where
   affordable := cert.affordable

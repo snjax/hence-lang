@@ -22,7 +22,7 @@ theorem digits_meet {T D D' m w e r : Nat} (hD : D' = D*m) (hw : w = T/D'*m) (he
   rw [he,hw,hD,← Nat.div_div_eq_div_mul,Nat.mul_comm _ m,Nat.mod_add_div]
 
 /-- `K = a*b` for polynomials. -/
-private def product (K a b : Expr) : M (Option Expr) := do
+def productIs (K a b : Expr) : M (Option Expr) := do
   let t := mkNatMul a b
   if let (some n,some i,some j) := (lit? K,lit? a,lit? b) then
     if n = i*j then return some (← mkExpectedTypeHint (← mkEqRefl K) (mkNatEq K t)) else return none
@@ -46,7 +46,7 @@ def digit? (x d : Expr) : M (Option Simp.Result) := do
       if q == p then return some (← mkEqRefl q)
       let (some (T,k),some (T',K)) := (bin? X ``HDiv.hDiv,bin? p ``HDiv.hDiv) | return none
       unless T == T' do return none
-      let some h ← product K k m | return none
+      let some h ← productIs K k m | return none
       return some (← mkEqTrans (mkAppN (mkConst ``Nat.div_div_eq_div_mul) #[T,k,m]) (← mkEqSymm (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatDiv T (.bvar 0)) .default) h)))
     let r := mkNatMod (mkNatDiv X d) m
     if let some (p,D) := bin? w ``HMod.hMod then
@@ -58,10 +58,19 @@ def digit? (x d : Expr) : M (Option Simp.Result) := do
     let some hX ← high p | continue
     for q in (heads (fun e => (bin? e ``HDiv.hDiv).any (·.1 == T)) s).toArray do
       let some (_,K') := bin? q ``HDiv.hDiv | continue
-      let some hK ← product K' K d | continue
+      let some hK ← productIs K' K d | continue
       let some hs ← Mono.equal? s (mkNatMul q d) | continue
       return some {expr := r, proof? := ← mkAppM ``next_digit' #[hx,hs,hK,hX]}
   return none
+
+theorem quotient_part {T K K' m : Nat} (h : K' = K*m) : T/K' = T/K/m := by rw [h,Nat.div_div_eq_div_mul]
+
+/-- The proof of `q = A/m` for the quotient `A = T/K` by an unknown number, whose parts have the form `T/(K*m)`. -/
+def quotientPart? (q A m : Expr) : M (Option Expr) := do
+  let (some (T,K),some (T',K')) := (bin? A ``HDiv.hDiv,bin? q ``HDiv.hDiv) | return none
+  unless T == T' && (lit? K).isNone do return none
+  let some h ← productIs K' K m | return none
+  return some (← mkAppOptM ``quotient_part #[T,K,K',m,h])
 
 private partial def summands (e : Expr) : Array Expr :=
   match bin? e ``HAdd.hAdd with
@@ -80,7 +89,7 @@ def digits? (e : Expr) : M (Option Simp.Result) := do
       let some q := if a == m then some b else if b == m then some a else none | continue
       let some (T',D') := bin? q ``HDiv.hDiv | continue
       unless T == T' do continue
-      let some hD ← product D' D m | continue
+      let some hD ← productIs D' D m | continue
       let some hw ← Mono.equal? S[j]! (mkNatMul q m) | continue
       let rest := (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1)
       let r := rest.foldl mkNatAdd (mkNatLit 0)
@@ -96,7 +105,7 @@ def lastDigit? (x m : Expr) : M (Option Simp.Result) := do
   let some (T,D) := bin? x ``HDiv.hDiv | return none
   unless (lit? D).isNone do return none
   for (K,h) in (← get).above.getD (mkNatAdd T (mkNatLit 1)) #[] do
-    let some hK ← product K D m | continue
+    let some hK ← productIs K D m | continue
     return some {expr := x, proof? := ← mkAppM ``digit_whole #[h,hK]}
   return none
 

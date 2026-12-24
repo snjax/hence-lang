@@ -165,17 +165,24 @@ where
 
 /-- Proves the conditions of a match and records its value. -/
 def accept (f : Found) : M Bool := do
+  let types ← f.sides.toArray.mapM fun g => do instantiateMVars (← g.getType)
+  let used := (types.push f.value).foldl collectFVars {}
+  renew fun v => v.isFVar && used.visitedExpr.contains v
   let s ← get
   let ok ← quickly do
+    let mut before : Array (Expr × Expr) := #[]
     for g in f.sides do
       set s
       unless ← g.isAssigned do
-        -- The facts learned since the match are only in the present context.
-        let m ← mkFreshExprSyntheticOpaqueMVar (← instantiateMVars (← g.getType))
+        -- The facts learned since the match are only in the present context. A condition may use the
+        -- ones before it: that a quotient is a word needs a divisor that is not zero.
+        let t ← instantiateMVars (← g.getType)
+        let m ← mkFreshExprSyntheticOpaqueMVar (before.foldr (fun (p,_) t => .forallE `h p t .default) t)
         if (← solve m.mvarId! 0).isSome then
-          trace[core.arith] "open condition of a sequence: {← g.getType}"
+          trace[core.arith] "open condition of a sequence: {t}"
           return false
-        g.assign (← instantiateMVars m)
+        g.assign (mkAppN (← instantiateMVars m) (before.map (·.2)))
+        unless (eq? t).isSome do before := before.push (t,mkMVar g)
     return true
   trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
   if ok then
@@ -196,12 +203,9 @@ the tests without a product need comes before everything else: they bound the in
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
   let mut defs : FVarIdMap (Array FVarId × (Expr × Expr)) := {}
-  -- `v = 0` can be a test of `v`, which says nothing about how the code computes it
-  let isTest (p : Expr) := (eq? p).any fun (_,t) => (lit? t).isSome
-  let (tests,operations) := hyps.partition fun (p,_) => isTest p
-  for (p,h) in operations ++ tests do
-    if let some (.fvar v,t) := eq? p then
-      unless defs.contains v do defs := defs.insert v ((collectFVars {} t).fvarIds,(p,h))
+  let chosen := definitions (hyps.map (·.1))
+  for (v,i) in chosen do
+    if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v ((collectFVars {} t).fvarIds,hyps[i]!)
   let rec visit (v : FVarId) (acc : FVarIdSet × Array (Expr × Expr)) : FVarIdSet × Array (Expr × Expr) := Id.run do
     if acc.1.contains v then return acc
     let some (uses,d) := defs.get? v | return acc
@@ -209,8 +213,10 @@ partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.ru
     for u in uses do acc := visit u acc
     return (acc.1,acc.2.push d)
   let mut acc := ({},#[])
-  for (p,_) in hyps do
-    if (eq? p).any (·.1.isFVar) || (rel? p ``LT.lt).any (·.1.isFVar) || product p then continue
+  for (p,_) in hyps, i in [0:hyps.size] do
+    -- the number that a computed word has to be is a test as well
+    let defines := match eq? p with | some (.fvar v,_) => (chosen.get? v).all (· == i) | _ => false
+    if defines || (rel? p ``LT.lt).any (·.1.isFVar) || product p then continue
     let mut behind := ({},#[])
     for v in (collectFVars {} p).fvarIds do behind := visit v behind
     unless behind.2.any fun (d,_) => product d do

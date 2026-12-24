@@ -79,6 +79,7 @@ theorem symStep_byte (h : ∀ why, symStep c s ≠ .stuck why) : ∃ b, c.bytes[
   · exact absurd rfl (h _)
   · next b e => exact ⟨b,e⟩
 
+set_option maxHeartbeats 800000 in
 /-- A call instruction is never executed as anything else. -/
 theorem symStep_remote {b : UInt8} (at_ : c.bytes[s.pc]? = some b)
     (op : b.toNat = 0xf1 ∨ b.toNat = 0xf4 ∨ b.toNat = 0xfa) :
@@ -137,14 +138,20 @@ theorem symStep_sha3 {b : UInt8} (at_ : c.bytes[s.pc]? = some b) (op : b.toNat =
   | off :: n :: r =>
     rw [show symSpecial c s 0x20 (off :: n :: r) = match off.num?, n.num? with
       | some o, some k =>
+        if dearest < 30+6*words k+grow s o k then .stuck tooDear else
+        if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
         match Mem.toArgs (k/32) (s.mem.slice o k) with
         | some args =>
           .go (30+6*words k+grow s o k) 0
             {s.step (.hash args :: r) with mem := s.mem.extend o k, asks := args :: s.asks}
-        | none => .stuck "hash of partial words"
+        | none => .stuck "hash of partial words or of too many"
       | _, _ => .stuck "symbolic hash range" from rfl]
     split
     · next o k ho hk =>
+      split
+      · exact .inl ⟨_,rfl⟩
+      split
+      · exact .inl ⟨_,rfl⟩
       split
       · next args _ => exact .inr ⟨off,n,r,o,k,args,_,rfl,ho,hk,rfl,rfl⟩
       · exact .inl ⟨_,rfl⟩
@@ -165,6 +172,18 @@ theorem tidy_same : Same s s.tidy ∧ s.tidy.fuel = s.fuel := by
     · split <;> exact ⟨⟨rfl,rfl,rfl,⟨[],rfl⟩,rfl⟩,rfl⟩
     · exact ⟨⟨rfl,rfl,rfl,⟨[],rfl⟩,rfl⟩,rfl⟩
   exact ⟨a.1.trans (b _).1,(b _).2.trans a.2⟩
+
+theorem named_same (is : List Nat) : Same s (s.named is) ∧ (s.named is).fuel = s.fuel := by
+  have one (s : Sym) (i : Nat) : Same s (s.nameAt i) ∧ (s.nameAt i).fuel = s.fuel := by
+    unfold Sym.nameAt
+    split
+    · exact ⟨.refl _,rfl⟩
+    · exact ⟨.refl _,rfl⟩
+    · exact ⟨.refl _,rfl⟩
+    · split <;> exact ⟨⟨rfl,rfl,rfl,⟨[],rfl⟩,rfl⟩,rfl⟩
+  induction is generalizing s with
+  | nil => exact ⟨.refl _,rfl⟩
+  | cons i is ih => exact ⟨(one s i).1.trans (ih (s := s.nameAt i)).1,(ih (s := s.nameAt i)).2.trans (one s i).2⟩
 
 /-! ### Phases -/
 
@@ -637,7 +656,24 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
       omega
   · contradiction
   split at run
-  · exact ⟨_,ρ,s,true,hs,.refl h.pos ρ,h.told,.refl _,rfl,{h with run := ⟨n,ls,run,sub⟩}⟩
+  · obtain ⟨σ,ag,wf',path',pos',mono,cost,need,at_,kept⟩ := named_step k.names h.wf h.path h.pos
+    have ⟨same,fuel⟩ := named_same (s := s) k.names
+    generalize s.named k.names = u at run path' pos' mono cost need at_ kept same fuel
+    have ⟨loops,equal⟩ := h.loops.agree ag
+    refine ⟨_,σ,u,true,hs,ag,h.told,same,rfl,⟨n,ls,run,sub⟩,wf',path',pos',at_ p h.at_,?_,?_,?_,?_,?_,
+      kept h.kept,?_,?_,?_,h.bound,loops.more mono,fun x m => Sent.within_more (h.sents x (same.sent ▸ m)) mono,
+      h.pays.agree ag,h.excused.agree ag (fun i m => (h.excused i m).1) same.aids mono (Nat.le_refl _)⟩
+    · rw [ag.frame,equal,cost]; exact h.gas
+    · rw [ag.frame]; exact h.most
+    · rw [cost,need]; exact h.need
+    · intro i e
+      rw [fuel] at e
+      have ⟨lt,le⟩ := h.fuel i e
+      exact ⟨Nat.lt_of_lt_of_le lt mono,by rw [ag.var i lt]; exact le⟩
+    · rw [same.outer]; exact Nat.lt_of_lt_of_le h.outer mono
+    · rw [same.outer,ag.world _ h.outer]; exact h.sized
+    · rw [same.outer,ag.world _ h.outer]; exact h.ether
+    · rw [same.outer,ag.world _ h.outer,ag.base]; exact h.time
   split at run
   · contradiction
   next g l made =>
@@ -1445,7 +1481,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       · have width : cpu.stack.length ≤ 1024 := by
           have e := congrArg List.length at'.stack
           rw [List.length_map] at e
-          exact e ▸ wide
+          exact e ▸ wide.1
         rw [advance,ite_eq_right (by omega)] at go
         have go : step p = .next (next p paid cpu k) := go
         have at' : At ρ (s.charge cost guard t) (next p paid cpu k) :=
@@ -1521,6 +1557,7 @@ theorem Stage.hashes (img : c.For (image p)) {b : EVM.Bytes} (q : Storage.questi
       have ⟨loops,equal⟩ := h.loops.agree ag
       have cap := equal ▸ reach run sub wf' path' pos' h.bound (loops.more mono) (h.pays.agree ag)
       have need_ : (s.charge (30+6*words w+grow s o w) 0 t).tidy.need = max s.need (s.cost+max _ 0) := need_
+      have wide := wide.1
       rw [top,List.length_cons] at wide
       simp only [List.length_cons,List.length_map] at low
       omega

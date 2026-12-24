@@ -13,7 +13,7 @@ def W.weight : W → Nat
   | .un _ a | .hash a => a.weight+1
   | .bin _ a b | .cons a b => a.weight+b.weight+1
   | .mulmod a b c | .ite a b c => a.weight+b.weight+c.weight+1
-  | .sel _ k | .tsel _ k => k.weight+1
+  | .sel _ k | .tsel _ k | .fetch _ k => k.weight+1
   | _ => 0
 
 /-- Results that later code tends to use several times get a name. This keeps
@@ -44,6 +44,18 @@ def Sym.label (s : Sym) : Sym :=
   | [] => s
 
 def Sym.tidy (s : Sym) : Sym := s.settle.label
+
+/-- A computed word of the stack gets a name. -/
+def Sym.nameAt (s : Sym) (i : Nat) : Sym :=
+  match s.stack[i]? with
+  | none | some (.lit _) | some (.var _) => s
+  | some t =>
+    if s.within s.vars then
+      {s with stack := s.stack.set i (.var s.vars), path := .name s.vars t :: s.path, vars := s.vars+1}
+    else s
+
+/-- The arguments of a function get names where it begins. So its terms look the same for all callers. -/
+def Sym.named (s : Sym) (is : List Nat) : Sym := is.foldl Sym.nameAt s
 
 def Sym.charge (s : Sym) (cost guard : Nat) (t : Sym) : Sym :=
   {t with
@@ -83,7 +95,7 @@ def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option S
     match if hot then none else c.cutAt s.pc with
     | some k =>
       if (returns s hs).isSome then none else
-      if k.passed then seek c pc n true hs s else
+      if k.passed then seek c pc n true hs (s.named k.names) else
       match s.arrive k with
       | .ok (h,_) => seek c pc n true (h :: hs) h.head
       | .error _ => none
@@ -117,7 +129,7 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
       | some (.ok l) => .ok [l]
       | some (.error e) => .error e
       | none =>
-        if k.passed then walk c n true hs s else
+        if k.passed then walk c n true hs (s.named k.names) else
         match s.arrive k with
         | .error e => .error e
         | .ok (h,l) =>
@@ -159,8 +171,8 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
         | .ok ls => .ok (s.begs law args :: ls)
       else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
-      if t.stack.length ≤ 1024 then walk c n false hs (s.charge cost guard t).tidy
-      else .error s!"pc {s.pc}: stack limit"
+      if t.stack.length ≤ 1024 ∧ cost ≤ dearest then walk c n false hs (s.charge cost guard t).tidy
+      else .error s!"pc {s.pc}: {if dearest < cost then tooDear else "stack limit"}"
 
 def exec (c : Code) (n : Nat) (s : Sym) : Except String (List Leaf) := walk c n false [] s
 
@@ -277,6 +289,61 @@ theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
   obtain ⟨σ,ag,wf',hold,pos',le,cost,need,at_,kept⟩ := this
   exact ⟨σ,ag,wf',hold,pos',le,cost,need,fun p h => at_ p (h.settle wf path),
     fun k => kept (k.grow (by unfold Sym.settle; split <;> rfl) ⟨[],by unfold Sym.settle; split <;> rfl⟩)⟩
+
+theorem nameAt_step (i : Nat) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ (s.nameAt i).holds σ ∧ 0 < (s.nameAt i).vars ∧
+      s.vars ≤ (s.nameAt i).vars ∧ (s.nameAt i).cost = s.cost ∧ (s.nameAt i).need = s.need ∧
+      (∀ p, At ρ s p → At σ (s.nameAt i) p) ∧ (Kept ρ s → Kept σ (s.nameAt i)) := by
+  have stay : ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.holds σ ∧ 0 < s.vars ∧ s.vars ≤ s.vars ∧ s.cost = s.cost ∧
+      s.need = s.need ∧ (∀ p, At ρ s p → At σ s p) ∧ (Kept ρ s → Kept σ s) :=
+    ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h,id⟩
+  unfold Sym.nameAt
+  split
+  · exact stay
+  · exact stay
+  · exact stay
+  next t _ _ st =>
+  split
+  · next scope =>
+    have agree := ρ.with_agree pos (t.den ρ)
+    have all := scope
+    simp only [Sym.within,Bool.and_eq_true] at all
+    have inside : t.within s.vars = true := List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1.1.2 t (List.mem_of_getElem? st)
+    have var : (ρ.with s.vars (t.den ρ)).var s.vars = t.den ρ := ite_eq_left rfl
+    refine ⟨ρ.with s.vars (t.den ρ),agree,wf.with (W.den_lt wf t),?_,Nat.succ_pos _,
+      Nat.le_succ _,rfl,rfl,fun p h => ?_,fun k => (agree.kept (s := s) scope k :)⟩
+    · intro f mem
+      rcases List.mem_cons.mp mem with rfl | m
+      · exact var.trans (agree.den inside).symm
+      · exact agree.holds scope path f m
+    · have h := agree.at_ scope h
+      refine ⟨h.env,h.pc,?_,h.mem,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+      rw [h.stack]
+      change _ = (s.stack.set i (.var s.vars)).map _
+      apply List.ext_getElem?
+      intro j
+      rw [List.getElem?_map,List.getElem?_map,List.getElem?_set]
+      split
+      · next e =>
+        subst e
+        rw [st]
+        have lt : i < s.stack.length := (List.getElem?_eq_some_iff.mp st).1
+        rw [ite_eq_left lt]
+        exact congrArg some ((agree.den inside).trans var.symm)
+      · rfl
+  · exact stay
+
+theorem named_step (is : List Nat) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ (s.named is).holds σ ∧ 0 < (s.named is).vars ∧
+      s.vars ≤ (s.named is).vars ∧ (s.named is).cost = s.cost ∧ (s.named is).need = s.need ∧
+      (∀ p, At ρ s p → At σ (s.named is) p) ∧ (Kept ρ s → Kept σ (s.named is)) := by
+  induction is generalizing s ρ with
+  | nil => exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h,id⟩
+  | cons i is ih =>
+    obtain ⟨σ,ag,wf',path',pos',le,cost,need,at_,kept⟩ := nameAt_step i wf path pos
+    obtain ⟨τ,ag',wf'',path'',pos'',le',cost',need',at',kept'⟩ := ih wf' path' pos'
+    exact ⟨τ,ag.trans ag' le,wf'',path'',pos'',Nat.le_trans le le',cost'.trans cost,need'.trans need,
+      fun p h => at' p (at_ p h),fun k => kept' (kept k)⟩
 
 theorem At.keep (h : At ρ s p) (pc : t.pc = s.pc) (stack : t.stack = s.stack)
     (mem : t.mem = s.mem) (ret : t.ret = s.ret) (a : t.writes = s.writes)
@@ -404,6 +471,7 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
     rw [walk] at run
     split at run
     · -- the head of a loop
+      rename_i k _
       split at run
       · next l back =>
         cases run
@@ -414,7 +482,10 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
           exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,.inl ok.need⟩
       · contradiction
       split at run
-      · exact ih run wf path pos
+      · obtain ⟨σ,ag,wf',path',pos',le,_,need,_⟩ := named_step k.names wf path pos
+        obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' pos'
+        rw [need] at le'
+        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,le'⟩
       split at run
       · contradiction
       next h l made =>
@@ -620,7 +691,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
       · have width : cpu.stack.length ≤ 1024 := by
           have e := congrArg List.length at'.stack
           rw [List.length_map] at e
-          exact e ▸ wide
+          exact e ▸ wide.1
         rw [advance,ite_eq_right (by omega)] at act
         have act : step p = .next (next p paid cpu k) := act
         have at' : At ρ (s.charge cost guard t) (next p paid cpu k) :=

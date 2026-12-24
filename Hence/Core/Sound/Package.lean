@@ -1,5 +1,6 @@
 import Hence.Core.Sound.Calls
 import Hence.Core.Sound.Birth
+import Hence.Core.Exec.Text
 import Hence.Core.Exec.Package
 import Hence.Core.Storage.Gas
 
@@ -120,17 +121,20 @@ structure Constructor (need : Nat) : Prop where
     ∃ b, birth o (P.initcode init o) = some b ∧ P.Begins init asked need o b
 
 /-- The most a creation transaction without access list pays before the
-    initcode runs. No byte costs more than 16. -/
+    initcode runs. No byte costs more than 16. Strings are as long as they can be. -/
 def creationPrice : Nat :=
-  let n := init.length + 32 * Abi.words P.spec.creation.inputs
+  let n := init.length + Abi.size P.spec.creation.inputs
   21000 + 32000 + 2 * EVM.words n + 16 * n
 
-/-- The same for a call of a method with exactly its arguments. -/
-def callPrice (m : Spec.Method) : Nat := 21000 + 16 * (4 + 32 * Abi.words m.inputs)
+/-- The same for a call of a method with exactly its arguments, in the form that `Abi.encode` gives them. -/
+def callPrice (m : Spec.Method) : Nat := 21000 + 16 * (4 + Abi.size m.inputs)
 
 /-- No chain has larger blocks. This keeps `Package.block` from being set to
     a number that makes every bound pass. -/
 def ceiling : Nat := 2^32
+
+/-- So code that the executor refuses as too expensive could not run in any block. -/
+example : ceiling = Exec.dearest := rfl
 
 /-- Every operation fits a block. Without this a contract could be certified
     that nobody can ever use. -/
@@ -419,27 +423,19 @@ theorem Package.Affordable.claim {init : Bytes} {need : Nat} (h : P.Affordable i
     · exact h.bare
     · exact h.idle
 
-private theorem encoded (ss : List Spec.Slot) (vs : List Nat) (same : ss.length = vs.length) :
-    ((ss.zip vs).flatMap fun (s,v) => EVM.write (32 * Abi.Wire.words s.wire) v).length =
-      32 * (ss.map fun s => Abi.Wire.words s.wire).sum := by
-  induction ss generalizing vs with
-  | nil => rfl
-  | cons s ss ih =>
-    cases vs with
-    | nil => cases same
-    | cons v vs =>
-      simp only [List.zip_cons_cons,List.flatMap_cons,List.length_append,EVM.write_length,
-        List.map_cons,List.sum_cons,ih vs (Nat.succ.inj same)]
-      omega
-
 theorem Package.initcode_length {init : Bytes} {o : Order}
-    (wire : P.spec.creation.inputs.all Abi.Slot.static = true)
     (args : Spec.accepts P.spec.creation.inputs o.args = true) :
-    (P.initcode init o).length = init.length + 32 * Abi.words P.spec.creation.inputs := by
+    (P.initcode init o).length = init.length + Abi.extent P.spec.creation.inputs o.args := by
   unfold Spec.accepts at args
   rw [Bool.and_eq_true,beq_iff_eq] at args
-  rw [Package.initcode,List.length_append,Abi.encode_static wire,encoded _ _ args.1]
-  rfl
+  rw [Package.initcode,List.length_append,Abi.encode_length args.1]
+
+theorem Package.initcode_le {init : Bytes} {o : Order}
+    (wire : P.spec.creation.inputs.all Abi.Slot.taken = true)
+    (args : Spec.accepts P.spec.creation.inputs o.args = true) :
+    (P.initcode init o).length ≤ init.length + Abi.size P.spec.creation.inputs := by
+  rw [Package.initcode_length args]
+  exact Nat.add_le_add_left (Abi.extent_le wire args) _
 
 theorem base_le (c : Bytes) :
     EVM.Deployment.base c ≤ 21000 + 32000 + 2 * EVM.words c.length + 16 * c.length := by
@@ -459,17 +455,19 @@ theorem base_le (c : Bytes) :
 
 /-- The gas of a block always pays for the creation. -/
 theorem Package.Affordable.enough {init : Bytes} {need : Nat} (h : P.Affordable init need)
-    {o : Order} (wire : P.spec.creation.inputs.all Abi.Slot.static = true)
+    {o : Order} (wire : P.spec.creation.inputs.all Abi.Slot.taken = true)
     (args : Spec.accepts P.spec.creation.inputs o.args = true) (plain : o.access = [])
     (gas : P.block ≤ o.gas) : o.intrinsic (P.initcode init o) + need ≤ o.gas := by
   have price := base_le (P.initcode init o)
   have fits := h.creation
-  rw [Package.initcode_length wire args] at price
+  have long := Package.initcode_le (init := init) wire args
   unfold Order.intrinsic
   rw [plain]
   change EVM.Deployment.base _ + 0 + need ≤ _
   unfold Package.creationPrice at fits
   dsimp only at fits
+  have : EVM.words (P.initcode init o).length ≤ EVM.words (init.length + Abi.size P.spec.creation.inputs) := by
+    unfold EVM.words; omega
   omega
 
 /-! ### The adversary -/

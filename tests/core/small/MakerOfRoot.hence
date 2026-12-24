@@ -1,0 +1,13 @@
+// VERIFIED
+// The bytes of the created contract contain a loop. In the code of its creator they are only data.
+import "RootOf.hence"
+
+contract MakerOfRoot {
+  state last: address
+  external make(area: UInt) {
+    let root = create RootOf(area)
+    last = root
+    return root
+  }
+  abi { view latest = last }
+}

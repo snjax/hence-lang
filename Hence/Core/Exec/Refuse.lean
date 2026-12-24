@@ -374,17 +374,18 @@ theorem Package.Stands.stored {P : Package} [Hash] {asked : List EVM.Bytes} {a :
 
 /-- One entry fits its word if its keys have the declared widths. -/
 theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (t : String) (e f : Nat)
-    (E : Storage.Entry) (ks : List Nat) (place : Exec.tableAt P ⟨e,[],f⟩ = some t)
+    (E : Storage.Entry) (ks : List Nat) (place : Exec.tableAt P ⟨e,[],f⟩ = some (t,.whole))
     (at_ : P.layout.entries[e]? = some E) : E.Admits ks f → s t ks < modulus := by
   intro ok
   have := h ⟨e,ks,f⟩ ⟨E,at_,ok⟩
   unfold Exec.tableAt at place
-  simp only [Option.map_eq_some_iff] at place
-  obtain ⟨q,find,rfl⟩ := place
+  simp only [Option.map_eq_some_iff,Prod.mk.injEq] at place
+  obtain ⟨q,find,rfl,whole⟩ := place
   unfold Package.cells at this
   dsimp only at this
   rw [find] at this
-  exact this
+  dsimp only at this
+  rwa [whole] at this
 
 /-- What is known before an entry: empty tables, or a valid state. It is within the limits if the method runs
 only while the contract rests. Nothing is said about the limits if a call can leave the method open. -/

@@ -1,0 +1,33 @@
+// VERIFIED
+// The specification picks a number before a test that fails with a message, and the code tests first.
+// So the number has to exist although nobody has searched for it. The root of zero needs no search either.
+contract LateRoot {
+  interface Feed { view price(): UInt }
+  endpoint Oracle using Feed
+
+  state feed: Oracle
+  state first, second: UInt
+
+  constructor(source: Oracle) { feed = source }
+
+  external floors(units: UInt) {
+    require units <= 2^64
+    let p = call feed.price()
+    require p <= 2^100
+    let s = max ? { s^2 <= units * p }
+    let q = call feed.price()
+    require q <= 2^100 else "The price is too high"
+    let t = max ? { t^2 <= units * q }
+    first = s
+    second = t
+  }
+
+  external ceiling(amount: UInt, limit: UInt) {
+    require amount <= 2^128
+    let s = min ? { s^2 >= amount }
+    require limit <= 100 else "The limit is too high"
+    first = s + limit
+  }
+
+  abi { view floor = first, other = second }
+}

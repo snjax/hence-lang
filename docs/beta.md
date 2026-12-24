@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. In development five of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, a share ledger with properties that are proved from its source, shops that ask other contracts for a price, and a flash loan that is repaid while the call to the borrower still runs. Each run also rejected every faulty package, at least 19 for each contract. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. In development six of the eleven milestones of its [engine](../design/Core.md) pass: a set of limits, a token, a share ledger with properties that are proved from its source, shops that ask other contracts for a price, a contract that is upgraded to a second version, and a flash loan that is repaid while the call to the borrower still runs. Each run also rejected every faulty package, at least 19 for each contract. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What you can do now
 
@@ -18,7 +18,7 @@ The beta is not released. In development five of the eleven milestones of its [e
 | Specifications | Proved | Not proved |
 | --- | --- | --- |
 | The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
-| Older examples [converted](../examples/core/migrated) to the new language | 20 of 25 | Two are refused for the same reason, and three have one or two open conditions |
+| Older examples [converted](../examples/core/migrated) to the new language | 23 of 25 | Two are refused for the same reason |
 
 The time limit was 60 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
@@ -32,6 +32,7 @@ The [Core language](core-language.md) page describes the source format of the be
 | Approvals in `Token.hence` | Indexed build: a new spender can be refused when all IDs are taken. Account book: histories assume separated keys | Neither the refusal nor the assumption. A proved bound on hash collisions |
 | Gas | `--qualify` or `--gas` on request | Every build proves a bound within the transaction gas limit |
 | Reverts | For Auto, `explain` lists guards and implicit arithmetic conditions. Other profiles print less | `explain` lists every condition of every method in one format, with source lines |
+| Can a method succeed? | `--cover` or `--qualify` on request | Every report shows a creation that succeeds and a successful call of each method, or `null` if the search found none |
 | Iterative formulas | `solver`, `prepared` and `pipeline` sources with a limit and a tolerance | An equation in the source. The compiler proves that its own search finds the solution |
 | Unrepresentable values | The build fails, sometimes with an example | The build fails and shows a reachable state |
 | Trust | Kernel by default, `--trust` for more | A certificate may rest on native evaluation and on answers of Z3. The report of each package names them under `native` and `solvers`. See the [trust assumptions](trust.md#core-engine) |

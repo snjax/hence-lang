@@ -29,7 +29,7 @@ def stocked (j : State) : State :=
       transient := fun a k => if (at_ a).isSome then 0 else j.ledger.state.transient a k}}}
 
 /-- A call with exactly the gas that the certificate asks for. -/
-def question (data : Bytes) : Frame := ⟨Sample.place,Sample.place,Sample.deployer,0,data,P.claim data,false⟩
+def question (x : Sample) (data : Bytes) : Frame := ⟨Sample.place,Sample.place,x.deployer,0,data,P.claim data,false⟩
 
 /-- Computed: a call of a library that stands where the code expects it. -/
 def helpful [Hash] (v : Talk) : Bool :=
@@ -49,9 +49,9 @@ structure Asked (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Prop w
   asked : letI := Hash.keccak
     ∃ j a, birth (x.order P init need) (P.initcode init (x.order P init need)) = some (.created j) ∧
       (j.ledger.code Sample.place).length < modulus ∧
-      LocalCreate.run (P.stocked j) (P.question data) = some a ∧ a.exit.success = true ∧
-      talks (P.claim data+1) (start (P.stocked j) (P.question data)) ≠ [] ∧
-      ∀ v ∈ talks (P.claim data+1) (start (P.stocked j) (P.question data)), P.helpful v = true
+      LocalCreate.run (P.stocked j) (P.question x data) = some a ∧ a.exit.success = true ∧
+      talks (P.claim data+1) (start (P.stocked j) (P.question x data)) ≠ [] ∧
+      ∀ v ∈ talks (P.claim data+1) (start (P.stocked j) (P.question x data)), P.helpful v = true
 
 /-- Computed: all of this. -/
 def asks (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Bool :=
@@ -63,9 +63,9 @@ def asks (init : Bytes) (need : Nat) (x : Sample) (data : Bytes) : Bool :=
   | some (.created j) =>
     let w := P.stocked j
     decide ((j.ledger.code Sample.place).length < modulus) &&
-    match LocalCreate.run w (P.question data) with
+    match LocalCreate.run w (P.question x data) with
     | some a =>
-      let vs := talks (P.claim data+1) (start w (P.question data))
+      let vs := talks (P.claim data+1) (start w (P.question x data))
       a.exit.success && !vs.isEmpty && vs.all P.helpful
     | none => false
   | _ => false
@@ -228,13 +228,13 @@ theorem Package.Asked.history {C : Child} {cs : List Child} {x : Sample} {data :
     (h : C.package.Asked C.init C.need x data) (ticks : ∀ D ∈ cs, D.package.Ticks (blockTime x.world)) :
     letI := Hash.keccak
     ∃ asked l w, Open.History cs asked ⟨x.world,[]⟩ l w ∧ Open.Closed asked l (fun a D => a = Sample.place ∧ D = C) ∧
-      ∃ v, .visit v ∈ l ∧ v.contract = C ∧ v.frame = C.package.question data ∧ v.result.exit.success = true ∧
+      ∃ v, .visit v ∈ l ∧ v.contract = C ∧ v.frame = C.package.question x data ∧ v.result.exit.success = true ∧
         ∃ u ∈ v.talks, (C.package.library u).isSome = true := by
   letI := Hash.keccak
   obtain ⟨j,a,made,len,ran,success,some_,good⟩ := h.asked
   let o := x.order C.package C.init C.need
   let k := C.package.stocked j
-  let f := C.package.question data
+  let f := C.package.question x data
   let asked := (birthGame o (C.package.initcode C.init o)).asked Hash.keccak ++ (factoryGame k f).asked Hash.keccak
   obtain ⟨time,ether⟩ := birth_after h.founded.lawful made
   have none_ : C.package.libraries.find? (fun (L : LibraryAt) => L.place = Sample.place) = none :=

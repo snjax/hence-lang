@@ -961,7 +961,8 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
       (honest_of_bound cert.names (cert.peers C solid.known) cert.wire (fun a D m => (good.solid a D m).known)
         (fun v m => spoken v (Package.foreign_mem m)) ((bound g).1 φ at_)) stop
   have visit (g : K.In f.owner C) : (Deed.visit ⟨C,j,r,f,vs,true,close j q e left⟩).Fits K asked :=
-    ⟨⟨rfl,⟨φ,(start_ g).1,fun s e => K.reached ((start_ g).2 s e)⟩,acts g⟩,⟨φ,start_ g⟩⟩
+    ⟨⟨rfl,⟨φ,(start_ g).1,fun s e => K.reached ((start_ g).2 s e)⟩,acts g,
+      (cert.runtime C solid.known).feeds (entry g φ (start_ g).1) (fin.path g) (fin.fair g) (fin.served g)⟩,⟨φ,start_ g⟩⟩
   have told : Told K asked Nobody r j [] (l ++ [.visit ⟨C,j,r,f,vs,true,close j q e left⟩]) := by
     refine ⟨fun d m => (List.mem_append.mp m).elim (met.fits d) fun m g => ?_,fun u m g => ?_⟩
     · cases List.mem_singleton.mp m; exact visit g

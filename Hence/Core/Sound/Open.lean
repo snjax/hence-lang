@@ -248,6 +248,9 @@ structure Visit.Meets [Hash] (asked : List Bytes) (v : Visit) : Prop where
   acts : ∀ φ, v.contract.package.At asked (account v.frame.owner v.world) φ →
     ∃ ψ, v.contract.package.Acts asked v.world v.frame φ v.talks v.result ψ ∧
       v.contract.package.At asked (account v.frame.owner v.result.pending) ψ
+  /-- Nobody whom it called was short of gas because of it. Otherwise a contract could make each call fail
+      and then give that as its reason. `acts` says the same about its libraries. -/
+  fed : Fed v.frame.gas (v.contract.package.claim v.frame.data) (v.contract.package.foreign v.talks)
 
 def Deed.Meets [Hash] (asked : List Bytes) : Deed → Prop
   | .visit v => v.Meets asked

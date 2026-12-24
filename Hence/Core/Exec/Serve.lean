@@ -52,6 +52,10 @@ theorem words_plain {slots : List Spec.Slot} (h : slots.all Spec.Slot.plain = tr
     rw [List.map_cons,List.sum_cons,ih h.2,(Spec.Slot.plain_eq h.1).2.1,List.length_cons]
     simp [Wire.words,Nat.add_comm]
 
+theorem static_plain {slots : List Spec.Slot} (h : slots.all Spec.Slot.plain = true) : slots.all Slot.static = true :=
+  List.all_eq_true.mpr fun s m => by
+    unfold Slot.static; rw [(Spec.Slot.plain_eq (List.all_eq_true.mp h s m)).2.1]; rfl
+
 theorem values_plain {slots : List Spec.Slot} (h : slots.all Spec.Slot.plain = true) {ws : List Nat}
     (len : ws.length = slots.length) : values (Spec.flat slots) ws = ws := by
   rw [Spec.flat_plain h]
@@ -221,7 +225,9 @@ theorem Library.right {source : String} {Q : Package} {N : Needs} (lib : Library
     unfold Abi.input
     rw [ite_eq_right (fun e => by rw [e] at len; simp at len; omega),target]
     dsimp only
-    rw [Abi.words_plain inputs,ite_eq_right (by omega),Abi.values_plain inputs args]
+    have static := Abi.static_plain inputs
+    rw [Abi.lies_static static,Abi.words_plain inputs,ite_eq_right (fun h => h.elim (by omega) nofun),Abi.received_static static,
+      Abi.values_plain inputs args]
   have needs : N.Hold Q.spec f.data := by
     intro m' l t e
     rw [target] at t; cases t

@@ -14,6 +14,15 @@ open Lean Meta
 /-- Proofs with fewer objects stay where they are. -/
 private def small : Nat := 2000
 
+/-- A hash of the numbers in `e`. The hash of an expression sees only their low 64 bits, which are zero
+in every selector and every short text at the start of a word. -/
+private def numbers (e : Expr) : MetaM UInt64 := do
+  let seen ← IO.mkRef (7 : UInt64)
+  e.forEach fun
+    | .lit (.natVal n) => unless n < 2^64 do seen.modify (mixHash · (hash (toString n)))
+    | _ => pure ()
+  seen.get
+
 /-- The proof `e` of `type` as an application of a new theorem. It stays as it is if it is small or
 open, or has a definition among its variables. A `sorry` is never put under another name. -/
 def sealed (e type : Expr) : MetaM Expr := do
@@ -28,7 +37,7 @@ def sealed (e type : Expr) : MetaM Expr := do
   let value := ShareCommon.shareCommon' (← mkLambdaFVars xs e)
   if statement.hasFVar || value.hasFVar then return e
   -- two paths may contain the same part, and inside a theorem Lean accepts only names under its own
-  let name := (← getEnv).asyncPrefix?.getD `Hence.Core ++ `_part ++ .mkSimple s!"p{hash statement}_{hash value}"
+  let name := (← getEnv).asyncPrefix?.getD `Hence.Core ++ `_part ++ .mkSimple s!"p{hash statement}_{← numbers statement}_{hash value}"
   match (← getEnv).find? name with
   | some info => unless info.type == statement do return e
   | none =>

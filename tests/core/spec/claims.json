@@ -386,11 +386,29 @@
  "tests/core/small/OwnLock.hence": [
   "10 proved"
  ],
+ "tests/core/small/PaidShares.hence": [
+  "6 proved"
+ ],
  "tests/core/small/Portions.hence": [
   "6 proved"
  ],
+ "tests/core/small/Purse.hence": [
+  "8 proved",
+  "0 proved"
+ ],
+ "tests/core/small/PurseV2.hence": [
+  "40 proved",
+  "0 proved"
+ ],
+ "tests/core/small/PurseV3.hence": [
+  "44 proved",
+  "0 proved"
+ ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/Raised.hence": [
   "7 proved"
  ],
  "tests/core/small/Ramp.hence": [
@@ -405,11 +423,20 @@
  "tests/core/small/RootAfter.hence": [
   "10 proved"
  ],
+ "tests/core/small/RootOf.hence": [
+  "9 proved"
+ ],
  "tests/core/small/RootOfSums.hence": [
   "6 proved"
  ],
  "tests/core/small/RootStored.hence": [
   "6 proved"
+ ],
+ "tests/core/small/Scale.hence": [
+  "7 proved"
+ ],
+ "tests/core/small/Season.hence": [
+  "8 proved"
  ],
  "tests/core/small/Shapes.hence": [
   "17 proved"
@@ -419,9 +446,31 @@
   "6 proved",
   "6 proved"
  ],
+ "tests/core/small/Sign.hence": [
+  "8 proved",
+  "0 proved"
+ ],
+ "tests/core/small/SignV2.hence": [
+  "23 proved",
+  "0 proved"
+ ],
+ "tests/core/small/Stages.hence": [
+  "5 proved",
+  "5 proved",
+  "5 proved"
+ ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
   "6 proved"
+ ],
+ "tests/core/small/Stuck.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/Term.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/TermV2.hence": [
+  "0 proved"
  ],
  "tests/core/small/Tips.hence": [
   "6 proved",

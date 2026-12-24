@@ -71,8 +71,10 @@ Put each field of an `entity` on its own line if there are several. A file can h
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
 * If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts.
-* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed.
+* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
+* The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. If such a sum has to fit a storage word, give `scripts/core.py` the option `--clock N` for `build` and `verify`. The certificate then assumes block times below 2^N seconds. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
+* A `String[n]` can be an argument or a result of a method, an argument of the constructor, and a field in the storage. The build still refuses strings in calls to other contracts and in their answers, in `create`, in events and errors, and in a contract that is [upgraded](#upgrades). There is no notation for an array of strings.
 * `const`, `function` and `enum` give names to values and formulas. The value of a function is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
 
 ### Order of operators
@@ -100,6 +102,18 @@ Line breaks and spaces have no meaning, also for the order.
 * `state a, b: UInt` declares fields. All state is zero before the constructor runs.
 * `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(caller)` names one. An address `a` is not a record, so write `Buyer(a).deposit`. A record can be used as an address without conversion.
 * `relation limit(Buyer, Buyer): UInt` stores a value for each pair. More keys are allowed, and `{ ... }` declares several fields.
+
+A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
+
+```sh
+python3 scripts/core.py build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
+```
+
+Arguments are numbers in the order of the signature, with arrays written out.
+
+A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null`, and `uncalled` in the report says what this means. The script prints the same as a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
+
+The certificate covers creations with exactly the creation code of the package, followed by the standard ABI encoding of the arguments. It says nothing about any other creation, for example with arguments that are too short, too long or outside of their types. The report repeats this under `creations`.
 
 An `invariant` holds after the constructor and after every successful call:
 
@@ -244,6 +258,7 @@ contract Market {
 * `view name = value` lets everybody read a value. If the value is a whole table, its keys become parameters: here `balances(uint256)` and `points(address)`. `view x` is short for `view x = x`.
 * A signature lists all types of one method, `constructor` or `event`. The number of values tells methods of the same name apart. `Interface.method(...)` does the same for a method of another contract.
 * The types only change how a value travels. A `UInt` or a member of an `enum` can use any `uintN` or `intN`. If a value does not fit, the call reverts. A `UInt` can also use `(uint256, uint256)`, two words with the high one first. `string` can become `bytes32` in the result of a method that returns a written text. After `Interface.method(...)`, the result `bool?` accepts an empty answer as `true`.
+* A call may encode its strings in any way that `abi.decode` of Solidity accepts: gaps, another order and shared bytes are fine, and the bytes after the last one of a string have no meaning. The call reverts if a position is 2^64 or more, if a string reaches behind the end of the calldata, or if it is longer than its type allows. Arguments cannot be arrays of strings.
 * Without a signature, the first three addresses of an event are indexed. With one, exactly the values marked `indexed` are.
 
 ## Properties
@@ -333,7 +348,7 @@ The certificate of the second version covers every history that starts with the 
 
 - the first version follows its source until the upgrade, and the second one follows its source afterwards;
 - only the manager can upgrade, and only once;
-- the gas bound in the report is enough for the whole upgrade.
+- the gas bound under `upgrade` in the report is enough for the whole upgrade, and `gasAfterUpgrade` of each method and of `receive()` is enough for a call after it. Such a call goes through the first version, so it needs more than `gas`, which is the bound for a contract that was created with the second package.
 
 As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`.
 
@@ -358,6 +373,7 @@ A version without `upgradeable by` is the last one. It still has the method, bec
 The following is refused for now:
 
 - a second version that can be replaced again, so there are at most two versions;
+- a string in the storage of either version;
 - a new field whose first key is longer than an address, such as `uint256`, if the first version stores its hashed fields under addresses or shorter keys;
 - a version that calls other contracts or needs a loop, in either place;
 - a record that keeps some of its fields for each account and drops others;

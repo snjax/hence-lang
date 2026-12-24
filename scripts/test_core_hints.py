@@ -5,6 +5,8 @@ A wrong hint never makes a wrong package pass, because the theorem is about the 
 about the answer that a user gets. The engine has to be compiled before (see scripts/core.py)."""
 import copy
 import json
+import pathlib
+import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -14,8 +16,8 @@ from backend.core import codegen, stock
 SOURCE = core.ROOT / "tests/core/Powers.hence"
 
 
-def compiled(path):
-    return codegen.compile(stock.lower(json.loads(core.specification(path)))[0], codegen.Options(packing=False))
+def compiled(path, library=None):
+    return codegen.compile(stock.lower(json.loads(core.specification(path)))[0], codegen.Options(packing=False), library=library or {})
 
 
 def heads(hints):
@@ -53,6 +55,33 @@ class Hints(unittest.TestCase):
                 self.assertIsNone(core.endless(out))
                 bare = core.endless(SimpleNamespace(runtime=out.runtime, hints={}))
                 self.assertEqual(bare is None, not out.hints.get("loops"))
+
+    def test_a_child_with_a_loop_is_data(self):
+        """Read as code, the bytes of the exchange inside of its factory look like a loop."""
+        folder = core.ROOT / "examples/core/uniswap"
+        child = compiled(folder / "Exchange.hence")
+        maker = compiled(folder / "Factory.hence", {"Exchange": child})
+        self.assertIn(child.creation, maker.runtime)
+        self.assertIsNone(core.endless(maker))
+
+    def test_what_every_way_has_checked_holds_where_they_meet(self):
+        """The compiler copies the balance before the payment and its test into both arms. The statement of the join has
+        to say both, or nothing is known about the balance after it. What one arm alone has tested stays a condition."""
+        def law(path):
+            return [e for c in json.loads(json.dumps(compiled(path).hints))["cuts"] if c["kind"] == "join" for e in c["law"]]
+        enter = core.ROOT / "tests/core/small/Enter.hence"
+        values = [e[2] for e in law(enter) if e[0] == "=" and isinstance(e[1], str)]
+        self.assertEqual(len(values), 1)
+        self.assertIn(["not", ["=", values[0], 0]], law(enter))
+        choice = "if reserve > 5 then paid * reserve / eth else paid * reserve / limit"
+        text, old = enter.read_text(), "min ? { tokens * eth >= paid * reserve }"
+        self.assertEqual(text.count(old), 1)
+        with tempfile.TemporaryDirectory() as folder:
+            apart = pathlib.Path(folder, "Enter.hence")
+            apart.write_text(text.replace(old, choice))
+            said = law(apart)
+        self.assertTrue(said)
+        self.assertFalse([e for e in said if e[0] == "not"])
 
 
 if __name__ == "__main__":

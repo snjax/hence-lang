@@ -92,6 +92,16 @@ def nullary (s : Sym) : Nat → Option (W × Nat)
 def grow (s : Sym) (off n : Nat) : Nat :=
   if n = 0 then 0 else memCost (off+n) - memCost s.mem.size
 
+/-- No chain has larger blocks. An instruction that costs more than this by itself can only fail. -/
+def dearest : Nat := 2^32
+
+/-- What is wrong with such code. This is a fault of the code and not something that the engine cannot follow.
+A literal length can have 256 bits, so this is tested before anything goes through the words behind it. -/
+def tooDear : String := "an instruction that costs more gas than a transaction can have"
+
+/-- The most words that a hash or the answer of a call may list. -/
+def longest : Nat := 256
+
 def Sym.step (s : Sym) (stack : List W) : Sym := {s with pc := s.pc+1, stack}
 
 /-- Copy from a read-only buffer. -/
@@ -100,6 +110,10 @@ def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
   | some d, some o, some k =>
     .go (3+3*words k+grow s d k) 0
       {s.step rest with mem := s.mem.put d (Mem.slice [⟨.buf b,o,k⟩] 0 k)}
+  | some d, none, some k =>
+    -- one word from a place that the input names
+    if k = 32 then .go (3+3*words 32+grow s d 32) 0 {s.step rest with mem := s.mem.put d [⟨.word (.fetch b src),0,32⟩]}
+    else .stuck "symbolic copy range"
   | _, _, _ => .stuck "symbolic copy range"
 
 def symLog (s : Sym) (count : Nat) (off n : W) (rest : List W) : Move :=
@@ -124,7 +138,7 @@ def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
 
 def symHalt (s : Sym) (k : Kind) (off n : W) : Move :=
   match off.num?, n.num? with
-  | some o, some m => .stop (grow s o m) k (s.mem.slice o m)
+  | some o, some m => if dearest < grow s o m then .stuck tooDear else .stop (grow s o m) k (s.mem.slice o m)
   | _, _ => .stuck "symbolic return range"
 
 def symJump (c : Code) (s : Sym) (cost : Nat) (d : W) (rest : List W) : Move :=
@@ -191,6 +205,7 @@ def symAid (o : Outside) (h : Help) (s : Sym) (static : Bool) (gas target i n ou
   match i.num?, n.num?, out.num?, m.num? with
   | some i, some n, some out, some m =>
     if n ≠ 4+32*h.inputs ∨ m ≠ 32*h.outputs then .stuck strangeLength else
+    if dearest < memCost (32 * words (max s.mem.size (max (endOf i n) (endOf out m)))) - memCost s.mem.size then .stuck tooDear else
     let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
     let mem := s.mem.slice 0 size
     let id := s.vars
@@ -216,6 +231,8 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
   match i.num?, n.num?, out.num?, m.num? with
   | some i, some n, some out, some m =>
     if m % 32 ≠ 0 then .stuck "part of a word as the output of a call" else
+    if dearest < memCost (32 * words (max s.mem.size (max (endOf i n) (endOf out m)))) - memCost s.mem.size then .stuck tooDear else
+    if longest < m/32 then .stuck "a call with an output of more than 8192 bytes" else
     let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
     let mem := s.mem.slice 0 size
     let id := s.vars
@@ -275,16 +292,18 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x20, off :: n :: r =>
     match off.num?, n.num? with
     | some o, some k =>
+      if dearest < 30+6*words k+grow s o k then .stuck tooDear else
+      if longest < k/32 then .stuck "a hash of more than 8192 bytes" else
       match Mem.toArgs (k/32) (s.mem.slice o k) with
       | some args =>
         .go (30+6*words k+grow s o k) 0
           {s.step (.hash args :: r) with mem := s.mem.extend o k, asks := args :: s.asks}
-      | none => .stuck "hash of partial words"
+      | none => .stuck "hash of partial words or of too many"
     | _, _ => .stuck "symbolic hash range"
   | 0x35, off :: r =>
     match off.num? with
     | some o => .go 3 0 (s.step (.word .data o :: r))
-    | none => .stuck "symbolic calldata offset"
+    | none => .go 3 0 (s.step (.fetch .data off :: r))
   | 0x37, dst :: src :: n :: r => symCopy s .data dst src n r
   | 0x39, dst :: src :: n :: r => symCopy s .code dst src n r
   | 0x3b, a :: r =>

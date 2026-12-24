@@ -207,7 +207,9 @@ theorem input_encode {p : Core.Spec} {m : Spec.Method} {args : List Nat} (mem : 
   unfold target
   rw [ite_eq_right (by rw [List.length_append,four]; omega),sel,found]
   dsimp only
-  rw [ite_eq_right (by rw [List.length_append,four,size]; omega)]
+  have static : m.inputs.all Slot.static = true := by
+    unfold plain at ok; rw [Bool.and_eq_true] at ok; exact ok.1
+  rw [lies_static static,received_static static,ite_eq_right (by rw [List.length_append,four,size]; rintro (h | h); omega; cases h)]
   refine congrArg (Spec.Input.method m.canonical) (Eq.trans (congrArg (values _) ?_) back)
   unfold head split
   refine List.map_congr_left fun i _ => ?_

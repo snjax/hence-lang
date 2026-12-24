@@ -166,6 +166,10 @@ theorem Operands.placed {o : Operands} (h : o.run s = .call cost t) :
     split at h
     · contradiction
     next whole =>
+    split at h
+    · contradiction
+    split at h
+    · contradiction
     obtain ⟨k,rfl⟩ : ∃ k, m = 32*k := ⟨m/32,by omega⟩
     rw [Nat.mul_div_cancel_left k (by decide)] at h
     simp only [Move.call.injEq] at h
@@ -245,6 +249,8 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     next long =>
     have ⟨len,room⟩ : n = 4+32*a.inputs ∧ m = 32*a.outputs := by omega
     subst len room
+    split at h
+    · contradiction
     dsimp only at h
     split at h
     · contradiction

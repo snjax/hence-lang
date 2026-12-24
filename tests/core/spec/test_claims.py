@@ -27,7 +27,8 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path[:0] = str(Path(__file__).parent), str(Path(__file__).resolve().parents[3] / "scripts")
+import core_solvers
 from simulate import ROOT, Contract, Revert, Run, Stuck, World
 
 HERE = Path(__file__).parent
@@ -216,6 +217,8 @@ def main():
         ap.error("--part needs 1 <= K <= N")
     if args.write and (n > 1 or args.stored):
         ap.error("one part cannot store the results, see --read" if n > 1 else "--write and --stored exclude each other")
+    if not (args.stored or args.read):
+        core_solvers.find()
     stored = json.loads(args.store.read_text()) if args.store.exists() else {}
     if not stored and not args.write:
         sys.exit(f"{args.store} is missing or empty, so there is nothing to compare with. --write stores the results")
