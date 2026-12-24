@@ -1,0 +1,9 @@
+// OPEN
+// Compound interest, three terms of the series. The compiler does not end
+contract CompoundSeries {
+  const WAD = 10^18
+  external view growth(rate: UInt, time: UInt) {
+    let x = rate * time
+    return WAD + x + x * x / (2 * WAD) + x * x * x / (6 * WAD * WAD)
+  }
+}

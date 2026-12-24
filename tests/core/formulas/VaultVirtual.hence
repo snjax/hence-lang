@@ -1,0 +1,22 @@
+// VERIFIED
+// A vault with a virtual share, written with a division
+contract VaultVirtual {
+  const LIMIT = 10^30
+  state assets, supply: UInt
+  invariant assets <= LIMIT && supply <= LIMIT
+  invariant nondecreasing((assets + 1) / (supply + 1))
+  external deposit(amount: UInt) {
+    let minted = amount * (supply + 1) / (assets + 1)
+    require assets + amount <= LIMIT && supply + minted <= LIMIT else "full"
+    assets += amount
+    supply += minted
+    return minted
+  }
+  external redeem(shares: UInt) {
+    require shares <= supply else "too many"
+    let amount = shares * (assets + 1) / (supply + 1)
+    assets -= amount
+    supply -= shares
+    return amount
+  }
+}

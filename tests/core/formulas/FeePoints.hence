@@ -1,0 +1,15 @@
+// VERIFIED
+// A fee in basis points, taken from the amount
+contract FeePoints {
+  const FULL = 10000
+  state fee: UInt
+  invariant fee <= 1000
+  state income: uint256
+  entity Seller(owner: address) { due: uint256 }
+  external setFee(x: UInt) { require x <= 1000 else "too high" fee = x }
+  external sell(to: Seller, price: UInt) {
+    let cut = price * fee / FULL
+    income += cut
+    to.due += price - cut
+  }
+}

@@ -1,0 +1,20 @@
+// VERIFIED
+// A payment shared by weight
+contract PaidByWeight {
+  entity Payee(owner: address) { weight: uint256 paid_: uint256 }
+  state weights, income: uint256
+  invariant sum(Payee.weight) = weights
+  external join(weight: UInt) {
+    require Payee(caller).weight == 0 && weight > 0
+    Payee(caller).weight = weight
+    weights += weight
+  }
+  external earn(amount: UInt) { income += amount }
+  external claim() {
+    let me = Payee(caller)
+    let all = income * me.weight / weights
+    require all > me.paid_ else "nothing"
+    me.paid_ = all
+    return all - me.paid_
+  }
+}

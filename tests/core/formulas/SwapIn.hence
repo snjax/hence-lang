@@ -1,0 +1,13 @@
+// VERIFIED
+// The price of a wanted amount with a constant product
+contract SwapIn {
+  state x, y: uint256
+  external add(a: UInt, b: UInt) { x += a y += b }
+  external buy(out: UInt) {
+    require out < y else "too much"
+    let cost = x * out * 1000 / ((y - out) * 997) + 1
+    x += cost
+    y -= out
+    return cost
+  }
+}

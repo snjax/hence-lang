@@ -1,0 +1,13 @@
+// VERIFIED
+// The smaller and the greater of two numbers
+contract MinMax {
+  state low, high, seen: uint256
+  function min(a: UInt, b: UInt) = if a < b then a else b
+  function max(a: UInt, b: UInt) = if a > b then a else b
+  external note(x: UInt) {
+    low = if seen == 0 then x else min(low, x)
+    high = max(high, x)
+    seen += 1
+  }
+  external view spread() = max(low, high) - min(low, high)
+}

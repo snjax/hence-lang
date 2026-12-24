@@ -1,0 +1,20 @@
+// VERIFIED
+// Linear vesting for many accounts, with chosen times
+contract VestingMany {
+  entity Grant(owner: address) { total: uint256 start: uint256 length: uint256 taken: uint256 }
+  invariant each g: Grant, g.taken <= g.total
+  external give(to: Grant, amount: UInt, length: UInt) {
+    require to.total == 0 && length > 0 else "taken"
+    to.total = amount
+    to.start = now
+    to.length = length
+  }
+  external take() {
+    let me = Grant(caller)
+    let past = now - me.start
+    let open = if past >= me.length then me.total else me.total * past / me.length
+    require open >= me.taken
+    me.taken = open
+    return open - me.taken
+  }
+}

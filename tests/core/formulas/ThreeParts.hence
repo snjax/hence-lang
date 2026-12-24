@@ -1,0 +1,12 @@
+// VERIFIED
+// Three parts of a payment, the last one takes the rest
+contract ThreeParts {
+  state team, holders, burned: uint256
+  external split(amount: UInt) {
+    let a = amount * 30 / 100
+    let b = amount * 20 / 100
+    team += a
+    holders += b
+    burned += amount - a - b
+  }
+}

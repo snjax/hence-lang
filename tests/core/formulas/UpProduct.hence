@@ -1,0 +1,8 @@
+// VERIFIED
+// Rounding up a product, as mulDivUp
+contract UpProduct {
+  const WAD = 10^18
+  state debt: uint256
+  external borrow(x: UInt, index: UInt) { debt += (x * index + WAD - 1) / WAD }
+  external view cost(x: UInt, y: UInt, d: UInt) = (x * y + d - 1) / d
+}

@@ -1,0 +1,12 @@
+// VERIFIED
+// Interest for whole days
+contract DailyInterest {
+  const DAY = 86400
+  state debt, last: uint256
+  constructor(x: UInt) { debt = x last = now }
+  external accrue() {
+    let days = (now - last) / DAY
+    debt += debt * 5 * days / 10000
+    last += days * DAY
+  }
+}

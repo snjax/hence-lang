@@ -1,0 +1,20 @@
+// OPEN
+// Rewards for every staked token, as a running sum
+contract RewardPerToken {
+  const WAD = 10^18
+  entity Staker(owner: address) { stake: uint256 paidSum: uint256 earned: uint256 }
+  state supply, sumPer, rate, last: uint256
+  invariant sum(Staker.stake) = supply
+  constructor(r: UInt) { rate = r last = now }
+  function current() = if supply == 0 then sumPer else sumPer + (now - last) * rate * WAD / supply
+  external stake(amount: UInt) {
+    let me = Staker(caller)
+    let next = current()
+    me.earned += me.stake * (next - me.paidSum) / WAD
+    me.paidSum = next
+    me.stake += amount
+    supply += amount
+    sumPer = next
+    last = now
+  }
+}

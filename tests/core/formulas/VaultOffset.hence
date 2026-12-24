@@ -1,0 +1,23 @@
+// VERIFIED
+// A vault with a decimals offset of three
+contract VaultOffset {
+  const LIMIT = 10^30
+  const OFFSET = 10^3
+  state assets, supply: UInt
+  invariant assets <= LIMIT && supply <= LIMIT * OFFSET
+  invariant nondecreasing((assets + 1) / (supply + OFFSET))
+  external deposit(amount: UInt) {
+    let minted = amount * (supply + OFFSET) / (assets + 1)
+    require assets + amount <= LIMIT && supply + minted <= LIMIT * OFFSET else "full"
+    assets += amount
+    supply += minted
+    return minted
+  }
+  external mint(shares: UInt) {
+    let cost = (shares * (assets + 1) + supply + OFFSET - 1) / (supply + OFFSET)
+    require assets + cost <= LIMIT && supply + shares <= LIMIT * OFFSET else "full"
+    assets += cost
+    supply += shares
+    return cost
+  }
+}

@@ -1,0 +1,17 @@
+// VERIFIED
+// A limit that fills up again with time
+contract RateLimit {
+  const CAP = 10^24
+  const PER_SECOND = 10^19
+  state left: UInt
+  invariant left <= CAP
+  state last: uint256
+  constructor() { left = CAP last = now }
+  external take(amount: UInt) {
+    let filled = left + (now - last) * PER_SECOND
+    let free = if filled > CAP then CAP else filled
+    require amount <= free else "limit"
+    left = free - amount
+    last = now
+  }
+}

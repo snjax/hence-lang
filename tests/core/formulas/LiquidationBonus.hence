@@ -1,0 +1,19 @@
+// VERIFIED
+// A liquidation with a bonus of five percent
+contract LiquidationBonus {
+  const BONUS = 10500
+  entity User(owner: address) { collateral: uint256 debt: uint256 }
+  external open(collateral: UInt, debt: UInt) {
+    let me = User(caller)
+    me.collateral += collateral
+    me.debt += debt
+  }
+  external liquidate(user: User, repay: UInt, price: UInt) {
+    require repay <= user.debt / 2 else "too much"
+    let seized = repay * 10^18 * BONUS / (price * 10000)
+    let taken = if seized > user.collateral then user.collateral else seized
+    user.debt -= repay
+    user.collateral -= taken
+    return taken
+  }
+}

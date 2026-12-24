@@ -1,0 +1,15 @@
+// VERIFIED
+// A number kept between two limits
+contract Clamp {
+  const LOW = 10^16
+  const HIGH = 10^18
+  state rate: UInt
+  invariant LOW <= rate && rate <= HIGH
+  constructor() { rate = LOW }
+  external set(x: UInt) { rate = if x < LOW then LOW else if x > HIGH then HIGH else x }
+  external raise(x: UInt) {
+    let next = rate + x
+    rate = if next > HIGH then HIGH else next
+  }
+  external lower(x: UInt) { rate = if rate < LOW + x then LOW else rate - x }
+}

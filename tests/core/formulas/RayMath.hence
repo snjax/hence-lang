@@ -1,0 +1,7 @@
+// VERIFIED
+// Products and quotients of fractions, rounded to the nearest
+contract RayMath {
+  const RAY = 10^27
+  external view rayMul(a: UInt, b: UInt) = (a * b + RAY / 2) / RAY
+  external view rayDiv(a: UInt, b: UInt) = (a * RAY + b / 2) / b
+}

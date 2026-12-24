@@ -1,0 +1,10 @@
+// OPEN
+// The value of a collateral with a price of eight decimals
+contract PriceDecimals {
+  enum Coin { eth, usdc, wbtc }
+  const unit[Coin] = [10^18, 10^6, 10^8]
+  state price: uint256[Coin]
+  external setPrice(i: Coin, x: UInt) { price[i] = x }
+  external view value(i: Coin, amount: UInt) = amount * price[i] * 10^18 / (unit[i] * 10^8)
+  external view convert(i: Coin, j: Coin, amount: UInt) = amount * price[i] * unit[j] / (price[j] * unit[i])
+}

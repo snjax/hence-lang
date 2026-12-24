@@ -1,0 +1,17 @@
+// VERIFIED
+// An action that waits two days and has a grace period
+contract Timelock {
+  const DELAY = 2 * 86400
+  const GRACE = 14 * 86400
+  entity Action(id: UInt) { ready: uint256 }
+  external queue(a: Action) {
+    require a.ready == 0 else "queued"
+    a.ready = now + DELAY
+  }
+  external execute(a: Action) {
+    require a.ready > 0 else "unknown"
+    require now >= a.ready else "early"
+    require now <= a.ready + GRACE else "late"
+    a.ready = 0
+  }
+}

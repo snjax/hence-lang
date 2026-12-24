@@ -1,0 +1,8 @@
+// VERIFIED
+// Rounding up, second form: one less, divide, add one
+contract UpLessOne {
+  const PART = 1000
+  state owed: uint256
+  external charge(x: UInt) { owed += if x == 0 then 0 else (x - 1) / PART + 1 }
+  external view up(x: UInt, d: UInt) = if x == 0 then 0 else (x - 1) / d + 1
+}

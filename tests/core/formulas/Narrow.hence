@@ -1,0 +1,15 @@
+// VERIFIED
+// Numbers of 128 bits in the state and in the arguments
+contract Narrow {
+  entity Account(owner: address) { units: uint128 index: uint128 }
+  state total: uint128
+  external add(amount: uint128, index: uint128) {
+    let me = Account(caller)
+    require index > 0
+    let units = amount * 10^18 / index
+    me.units += units
+    me.index = index
+    total += units
+  }
+  external view worth(a: Account) = a.units * a.index / 10^18
+}

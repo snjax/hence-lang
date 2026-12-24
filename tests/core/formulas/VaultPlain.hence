@@ -1,0 +1,26 @@
+// VERIFIED
+// A vault without a virtual share
+contract VaultPlain {
+  const LIMIT = 10^30
+  entity Holder(owner: address) { shares: UInt }
+  state assets, supply: UInt
+  invariant sum(Holder.shares) = supply
+  invariant assets <= LIMIT && supply <= LIMIT
+  external deposit(amount: UInt) {
+    let minted = if supply == 0 then amount else amount * supply / assets
+    require assets + amount <= LIMIT && supply + minted <= LIMIT else "full"
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+  external redeem(shares: UInt) {
+    let me = Holder(caller)
+    require shares <= me.shares else "too many"
+    let amount = shares * assets / supply
+    assets -= amount
+    supply -= shares
+    me.shares -= shares
+    return amount
+  }
+}

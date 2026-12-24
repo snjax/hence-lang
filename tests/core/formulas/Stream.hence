@@ -1,0 +1,17 @@
+// VERIFIED
+// A stream of a payment by the second
+contract Stream {
+  state deposit, rate, start, stop, taken: uint256
+  constructor(r: UInt, length: UInt) {
+    require length > 0 && length <= 10 * 365 * 86400
+    rate = r
+    start = now
+    stop = now + length
+    deposit = r * length
+  }
+  external take(amount: UInt) {
+    let until = if now < stop then now else stop
+    require taken + amount <= rate * (until - start) else "too much"
+    taken += amount
+  }
+}

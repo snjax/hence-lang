@@ -1,0 +1,14 @@
+// VERIFIED
+// A swap with a constant product and a fee of 0.3 percent
+contract SwapOut {
+  state x, y: uint256
+  external add(a: UInt, b: UInt) { x += a y += b }
+  external swap(amount: UInt) {
+    let taxed = amount * 997
+    let out = taxed * y / (x * 1000 + taxed)
+    require out > 0
+    x += amount
+    y -= out
+    return out
+  }
+}
