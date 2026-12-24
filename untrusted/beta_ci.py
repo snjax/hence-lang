@@ -71,6 +71,7 @@ SUITES = {
         (*PY, "tests/core/order/test_order.py"),
         (*PY, "scripts/test_core_command.py"),
         (*PY, "scripts/test_core_trust.py"),
+        (*PY, "scripts/test_core_computed.py"),
         (*PY, "scripts/test_core_hidden.py"),
         (*PY, "scripts/test_core_clock.py"),
         (*PY, "scripts/test_core_lengths.py"),

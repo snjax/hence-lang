@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Goal
+import Hence.Core.Exec.Housed
 import Hence.Core.Spec.History
 import Hence.Core.Spec.Tally
 import Hence.Core.Sound.Open
@@ -105,17 +105,34 @@ theorem Storage.Entry.houses_admits {E : Storage.Entry} {f : Nat} {ts : List Spe
   · simp only [Bool.and_eq_true,decide_eq_true_eq] at h
     exact ⟨houses_fits h.1 fit,h.2⟩
 
-/-- Every value that the limit speaks about has a place in the storage. -/
+/-- Every value that the limit speaks about has a place in the storage, or it is a single value that the invariants
+determine. -/
 def Package.houses (P : Package) (l : Spec.Limit) : Bool :=
-  P.places.any fun (t,p) => decide (Exec.tableAt P ⟨p.entry,[],p.field⟩ = some (l.table,.whole)) && t == l.table &&
-    (P.layout.entries[p.entry]?).any (·.houses p.field l.keys)
+  (P.places.any fun (t,p) => decide (Exec.tableAt P ⟨p.entry,[],p.field⟩ = some (l.table,.whole)) && t == l.table &&
+    (P.layout.entries[p.entry]?).any (·.houses p.field l.keys)) ||
+  P.housed && l.keys.isEmpty && P.spec.tables.any fun t => t.name == l.table && t.keys.isEmpty
 
-/-- Two states of one storage have the same values there. -/
+/-- Two valid states of one storage have the same values there. -/
 theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store : Nat → Nat} {s t : Spec.State}
     {l : Spec.Limit} (home : P.houses l = true) (a : Storage.Represents P.layout asked store (P.cells s))
-    (b : Storage.Represents P.layout asked store (P.cells t)) {ks : List Nat} (fit : Spec.keysFit l.keys ks) :
-    s l.table ks = t l.table ks := by
+    (b : Storage.Represents P.layout asked store (P.cells t)) (hs : Spec.Valid P.spec s) (ht : Spec.Valid P.spec t)
+    {ks : List Nat} (fit : Spec.keysFit l.keys ks) : s l.table ks = t l.table ks := by
+  have same (c : Storage.Cell) (valid : P.layout.Valid c) : P.cells s c = P.cells t c := by
+    by_cases known : P.layout.Asked asked c
+    · exact (a.read valid known).symm.trans (b.read valid known)
+    · exact (a.fresh valid known).trans (b.fresh valid known).symm
   unfold houses at home
+  rcases (Bool.or_eq_true _ _).mp home with home | home
+  rotate_left
+  · simp only [Bool.and_eq_true,List.isEmpty_iff] at home
+    obtain ⟨⟨housed,none_⟩,home⟩ := home
+    obtain ⟨T,mem,h⟩ := List.any_eq_true.mp home
+    simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
+    obtain ⟨name,flat⟩ := h
+    rw [none_] at fit
+    cases ks with
+    | cons => exact absurd fit id
+    | nil => rw [← name]; exact P.housed_same housed mem same hs ht (by rw [flat]; rfl) (by simp)
   obtain ⟨⟨_,p⟩,_,h⟩ := List.any_eq_true.mp home
   simp only [Bool.and_eq_true,decide_eq_true_eq,Option.any_eq_true] at h
   obtain ⟨⟨at_,_⟩,E,entry,keys⟩ := h
@@ -130,10 +147,7 @@ theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store
     dsimp only
     rw [whole]
     rfl
-  rw [← cell s,← cell t]
-  by_cases known : P.layout.Asked asked ⟨p.entry,ks,p.field⟩
-  · exact (a.read valid known).symm.trans (b.read valid known)
-  · exact (a.fresh valid known).trans (b.fresh valid known).symm
+  rw [← cell s,← cell t]; exact same _ valid
 
 /-- A contract that rests is within its limits. -/
 theorem Open.Past.limits {P : Package} [Hash] {asked : List EVM.Bytes} {me : World.Address}
@@ -142,7 +156,7 @@ theorem Open.Past.limits {P : Package} [Hash] {asked : List EVM.Bytes} {me : Wor
     (here : P.At asked (account me j) (.idle s)) : ∀ l ∈ P.limits, l.Holds s := by
   intro l mem ks fit
   obtain ⟨t,reached,there⟩ := past s here
-  rw [Package.houses_same (housed l mem) here.phase.2.1 there.phase.2.1 fit]
+  rw [Package.houses_same (housed l mem) here.phase.2.1 there.phase.2.1 here.phase.2.2 there.phase.2.2 fit]
   exact reached.limits limited l mem ks fit
 
 end Hence.Core

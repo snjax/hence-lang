@@ -143,6 +143,8 @@ An `invariant` holds after the constructor and after every successful call:
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
+An equation between single fields, such as `free + reserved + fees == 10000`, determines each of them from the others. The compiler may then leave out the storage slot of one field and compute its value wherever the contract reads it, if that lowers the estimated gas. The meaning of the contract does not change. Programs that read its storage directly do not find the field there, so the report lists it under `computed`, with the line of the invariant.
+
 ## Methods
 
 All changes in a method happen at the same time, at the end. **Every expression reads the state from before the call**, even after an assignment. The only exception is a call with `during`, described [below](#calls-to-other-contracts). A failure undoes everything.

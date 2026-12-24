@@ -123,6 +123,7 @@ class Program:
     logical: bool = False       # fields carry the full names of specification tables
     library: dict = field(default_factory=dict)     # contract -> (creation code, its distance from the end of this one)
     windows: dict = field(default_factory=dict)     # value of the lock -> methods that are open then
+    others: tuple = field(default=(), compare=False, repr=False)    # each call lowers this contract with one more field computed
 
 
 def flatten(type, name):

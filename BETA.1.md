@@ -67,13 +67,13 @@ Measured with all packages verified, against the cheapest result of solc, Solar 
 
 | History | Core | Best reference | Difference |
 | --- | ---: | ---: | ---: |
-| Allocation, calls | 490,788 | 451,526 | **+39,262** |
-| Allocation, deployment | 95,158 | 93,442 | **+1,716** |
+| Allocation, calls | 451,434 | 451,526 | −92 |
+| Allocation, deployment | 93,862 | 93,442 | **+420** |
 | Token, calls of the [strict history](bench/core_packages.py) | 1,449,044 | 1,415,066 | **+33,978** |
 | Token, usual calls | 1,472,404 | 1,472,584 | −180 |
 | Token, deployment | 197,685 | 192,005 | **+5,680** |
 
-Core loses the calls of Allocation because it stores a field that the invariant determines. Most of its loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
+Allocation has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state). Most of Core's loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
 
 The market of Uniswap V1, its factory and 3pool are not in this table, because they are not verified. The packages of the market and of 3pool cost clearly more than the references so far. The factory has no reference, so its row will show only its own price and bound.
 
