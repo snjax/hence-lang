@@ -365,9 +365,8 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
   audit root (again := true)
   let x ← evalAs Sample (.const ``Sample []) x
   let who ← evalAs World.Address (.const ``World.Address []) who
-  let digits := String.ofList (Nat.toDigits 16 who.val)
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
-    ("sender","0x" ++ String.ofList (List.replicate (40 - digits.length) '0') ++ digits)]
+    ("sender",who.val)]
 
 syntax librariesFrom := " using " ident+
 
@@ -434,9 +433,11 @@ elab "core_report " name:ident libs:(librariesFrom)? : command =>
   let gives := fun (title : String) => gate.any (·.signature == title)
   let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows : List Spec.Revert) =>
     Json.mkObj [("signature",title),("gas",gas),("calls",toJson (body.asking + if gives title then 1 else 0)),("reverts",
-      .arr ((((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)) ++
-          (if gives title then P.spec.methods.flatMap (·.refused) else [])).eraseDups).map fun (kind,condition,line) =>
-        Json.mkObj [("kind",kind),("condition",condition),
+      .arr ((((rows.map fun r => (r.cause.inner,r.cause.kind,r.condition P.spec,r.line)) ++
+          (if gives title then P.spec.methods.flatMap (·.refused) else []).map fun r => (false,r)).eraseDups).map
+        fun (inner,kind,condition,line) =>
+        -- a row stays in the list if there is no proof that it cannot occur, which does not show that it can
+        Json.mkObj [("kind",kind),("condition",condition),("undecided",inner),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
   -- the theorem has the limits of every package, so the report states the lowest clock and the largest block
   let packages := P :: others.map (·.2.package) ++ (pair.map (·.mover)).toList

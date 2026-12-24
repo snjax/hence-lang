@@ -82,20 +82,12 @@
     {
       "id": "slice",
       "title": "One 3pool exchange with two certified tokens and rollback",
-      "ready": false,
+      "ready": true,
       "shows": [
         "The curve is an equation in the source, and every admitted exchange succeeds with the exact payout",
         "Both tokens are bound to verified packages",
         "If the second transfer fails, the first one and all storage changes are undone"
       ],
-      "missing": {
-        "core-checker": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Left in exchange(int128,int128,uint256,uint256) are \"no-solution\" for D and y, \"undefined\" for gross - charge, \"debit\" of the reserve and \"result-width\" of paid in three places"
-        ],
-        "core-paths": [
-          "Make the proof faster. Exchange takes 563 seconds on four threads, and the controls after this check verify the package dozens of times"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/Exchange.hence",
@@ -719,9 +711,7 @@
       ],
       "missing": {
         "core-gas": [
-          "Keep a field that only the constructor writes in the code. The market reads token and factory from storage, 2,100 gas for each cold read",
-          "Derive the width of a field from the invariants, so that fields share a slot. Packing changes no byte of 3pool or the market today",
-          "Find what still makes the code of the market long. It has 6,426 bytes, and its deployment costs 733,308 gas more than Solar's shortest"
+          "Measure the market and the factory on their final packages, and publish the losses next to the gains. The deployment of the market costs 733,308 gas more than Solar's shortest"
         ],
         "core-paths": [
           "Verify the market and 3pool. Their packages are measured without a proof so far"
