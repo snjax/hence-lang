@@ -860,6 +860,36 @@ example (j amount minimum r0 r1 r2 a1 fee w7 w8 w9 w11 w12 w13 w16 w18 w19 w22 w
     (e0 : v0 = (v2 - v1) / if ¬j = 0 then 10^12 else 1) (ok : ¬ v0 < minimum) : ¬ w24 < minimum := by
   core_arith
 
+/-! ### Greatest and least numbers -/
+
+-- a number with the property is at most the greatest one
+example (x y a b n m : Nat) (_ : IsMax (fun n => n^2 ≤ x*y) n) (_ : IsMax (fun n => n^2 ≤ (x+a)*(y+b)) m) : n ≤ m := by
+  core_arith
+example (x y n m : Nat) (_ : x ≤ y) (_ : IsMin (fun n => x ≤ n^2) n) (_ : IsMin (fun n => y ≤ n^2) m) (_ : m < n) :
+    False := by core_arith
+-- also if a fact says that it has the property
+example (x y a b n m t k : Nat) (_ : IsMax (fun n => n^2 ≤ x*y) n) (_ : IsMax (fun n => n^2 ≤ (x+a)*(y+b)) m)
+    (_ : n ≤ m) (_ : k = m-n) (_ : t^2 ≤ x*y) : (t+k)^2 ≤ (x+a)*(y+b) := by core_arith
+-- one exists if the property holds somewhere and has a bound
+example (x y : Nat) : ∃ n, IsMax (fun n => n^2 ≤ x*y) n := by core_arith
+example (x y : Nat) (_ : 0 < x) : ∃ n, IsMax (fun n => n*x ≤ y) n := by core_arith
+example (p s x : Nat) (_ : 1 < p) : ∃ n, IsMax (fun n => p*n + n^3 ≤ p*s + x + n) n := by core_arith
+example (x y : Nat) : ∃ n, IsMin (fun n => x*y ≤ n^2) n := by core_arith
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) : ∃ n, IsMax (fun n => n*x ≤ y) n := by core_arith
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) : ∃ n, IsMin (fun n => y ≤ n*x) n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y n m : Nat) (_ : IsMax (fun n => n^2 ≤ x) n) (_ : IsMax (fun n => n^2 ≤ y) m) : n ≤ m := by core_arith
+
+-- The search for a counterexample has to end: no number satisfies the fact about all numbers.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (a v : Nat) (_ : v = 0) (_ : a ≤ 10^30) (_ : ∀ x, ¬ (x^2 ≤ a ∧ ∀ y, y^2 ≤ a → y ≤ x)) : False := by core_arith
+
 /-! A product less one in two words, divided and rounded up. The code tests for a product of zero, and that the
 quotient still has room for the one. Without that test the result can be 2^256 (p = r = 2^128, e = 1). -/
 example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < modulus) (e0 : e ≠ 0) (hw : w = p*r % modulus)
@@ -1047,6 +1077,56 @@ example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w ≤ 2^112) : 1 + (w
 #guard_msgs (error, substring := true) in
 example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w < modulus) :
     (1 + ((w+1)*d - 1)/a) % modulus = ((w+1)*d - 1)/a + 1 := by core_arith
+-- The unknown stands for one coin of several, and a choice says for which.
+example (A D a b j : Nat) (_ : ¬a = 0) (_ : ¬b = 0) (_ : j < 2) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*((if j = 0 then n else a)*(if j = 1 then n else b))) ≤
+      (3*A*((if j = 0 then n else a)+(if j = 1 then n else b))+D)*(27*((if j = 0 then n else a)*(if j = 1 then n else b)))) n := by
+  core_arith
+-- With another balance of zero no balance keeps the level.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (A D a b : Nat) (_ : 0 < D) (_ : ¬a = 0) :
+    ∃ n, IsMin (fun n => D^4 + 3*A*D*(27*(a*b*n)) ≤ (3*A*(a+b+n)+D)*(27*(a*b*n))) n := by core_arith
+-- One term on the right does not cover two on the left.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < a) : a*x^2 + a*x*y ≤ a*x^2*y := by core_arith
+
+/-! ### Roots of powers in normal form -/
+
+example (r a b : Nat) (_ : r*(r*r) ≤ a) (_ : a < modulus) (_ : b < 10) (_ : r < modulus) : r + b < modulus := by core_arith
+example (r a b : Nat) (_ : r*(r*(r*(r*r))) ≤ a) (_ : a < modulus) (_ : b < 10) (_ : r < modulus) : r + b < modulus := by core_arith
+example (z y a : Nat) (_ : z^3 ≤ a) (_ : a < (y+1)^3) : z ≤ y := by core_arith
+example (r a b : Nat) (_ : 5*r^3 + a ≤ b) (_ : b < 1000) : r ≤ 5 := by core_arith
+/-- error: core_arith: the condition is false for r = 5 -/
+#guard_msgs (error, substring := true) in
+example (r a b : Nat) (_ : 5*r^3 + a ≤ b) (_ : b < 1000) : r ≤ 4 := by core_arith
+
+/-! ### The start of a search with coefficients from joined paths
+
+The amplification and both balances are what paths have left where they meet. The search only needs the
+sizes of these numbers. With their cases, every product of the coefficients is taken apart again. -/
+
+section
+variable (a b t e i j k x y z D A u v w r p q m c : Nat)
+  (_ : 1 ≤ a) (_ : a < 10^6) (_ : 1 ≤ b) (_ : b < 10^6) (_ : 1 ≤ x) (_ : x ≤ 10^15) (_ : 1 ≤ y) (_ : y ≤ 10^15)
+  (_ : 1 ≤ z) (_ : z ≤ 10^15) (_ : 1 ≤ D) (_ : D ≤ 2^56)
+  (_ : A = if t < e then if a < b then a + (b-a)*(t/2)/(t+1) else a - (a-b)*(t/2)/(t+1) else b)
+  (_ : u = if j = 0 then if i = 1 then x + k else x else if i = 0 then z + k else z)
+  (_ : v = if j = 0 then if i = 2 then y + k else y else if j = 1 then if i = 2 then y + k else y else if i = 1 then x + k else x)
+  (_ : w = u*v % modulus) (_ : w < modulus) (_ : r = A*w % modulus) (_ : r < modulus)
+  (_ : p = 27*((3*A % modulus*((u+v) % modulus) % modulus + D) % modulus) % modulus*w % modulus) (_ : p < modulus)
+  (_ : q = 81*r % modulus) (_ : q < modulus) (_ : m = q*D % modulus) (_ : m < modulus)
+  (_ : c = D*D % modulus*(D*D % modulus) % modulus) (_ : c < modulus)
+include a b t e i j k x y z D A u v w r p q m c
+
+set_option maxHeartbeats 80000 in
+example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 225 0 225 := by core_arith
+-- The end of the search is too near.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 1 0 1 := by core_arith
+end
 
 /-! ### Sample values for the facts of a goal -/
 

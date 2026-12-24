@@ -44,6 +44,13 @@ def bin? (e : Expr) (f : Name) : Option (Expr × Expr) :=
     if g == f && t.isConstOf ``Nat then some (a,b) else none
   | _ => none
 
+/-- `(x,k)` for `x*(x*..)` with `k ≥ 1` further factors, the form of a power in a normalized polynomial. -/
+partial def chain? (e : Expr) : Option (Expr × Nat) := do
+  let (x,y) ← bin? e ``HMul.hMul
+  if x == y then return (x,1)
+  let (z,k) ← chain? y
+  if z == x then return (x,k+1) else none
+
 def rel? (e : Expr) (f : Name) : Option (Expr × Expr) :=
   match e with
   | .app (.app (.app (.app (.const g _) t) _) a) b =>

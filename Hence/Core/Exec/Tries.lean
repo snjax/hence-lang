@@ -127,7 +127,8 @@ private def world (a : Attempt) (j : State) (others : List Nat) (code : Bytes) :
     warm := fun _ => false
     warmSlot := fun _ _ => false}
 
-/-- The state after the call and all calls that were made during it, or the gas that it used before it failed. -/
+/-- The state after the call and all calls that were made during it. If it fails, how far the contract came: the gas of its
+own code and of its libraries, without that of the partners that it called. An exception takes all gas and so says nothing. -/
 def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : State) (others : List Nat) : Except Nat (State × List Observation) :=
   letI := EVM.Hash.keccak
   let k := a.world j others ((a.others.map (·.code method)).getD [])
@@ -136,17 +137,30 @@ def run (a : Attempt) (method : String → Option Spec.Method) (gas : Nat) (j : 
       -- the code of others was only there for this call
       .ok ({o.pending with ledger := {o.pending.ledger with
         code := fun x => if x ≠ Sample.place && others.contains x.val then j.ledger.code x else o.pending.ledger.code x}},o.observed)
-    else .error (gas - o.gasLeft)
+    else match o.exit with
+      | .reverted _ => .error (gas - o.gasLeft - ((o.observed.filter fun c =>
+          c.frame.sender = Sample.place && j.ledger.code c.frame.owner == []).map fun c => c.frame.gas - c.gasLeft).sum)
+      | _ => .error 0
   | none => .error 0
 
-/-- `a` with some parts of `b`. -/
-private def mix (a b : Attempt) (choice : Nat → Bool) : Attempt := {
-  method := a.method
-  args := (a.args.zip b.args).zipIdx.map fun ((x,y),i) => if choice (i+4) then y else x
-  sender := if choice 0 then b.sender else a.sender
-  value := if choice 1 then b.value else a.value
-  time := if choice 2 then b.time else a.time
-  others := if choice 3 then b.others else a.others}
+/-- `a` with one argument changed, by a small step or to that of `b`, and seldom with other parts of `b`. `draw` gives random
+numbers. -/
+private def vary (a b : Attempt) (draw : Nat → Nat) : Attempt :=
+  let seldom (i : Nat) := draw i % 6 = 0
+  let other {α : Type} (i : Nat) (x y : α) := if seldom i then y else x
+  { method := a.method
+    args := (a.args.zip b.args).zipIdx.map fun ((x,y),i) =>
+      if draw 0 % (a.args.length+1) = i then [y,1,x/2,2*x,x+1,x-1,y][draw 1 % 7]! else other (i+20) x y
+    sender := other 2 a.sender b.sender
+    value := other 3 a.value b.value
+    time := other 4 a.time b.time
+    others := match a.others,b.others with
+      | some p,some q => some {
+          word := other 5 p.word q.word
+          back := other 6 p.back q.back
+          replies := if p.replies.length = q.replies.length then (p.replies.zip q.replies).zipIdx.map fun ((x,y),i) => other (i+40) x y
+            else other 7 p.replies q.replies}
+      | p,q => other 8 p q}
 
 end Attempt
 
@@ -154,27 +168,34 @@ end Attempt
 def Sample.origin (x : Sample) (P : Package) (init : Bytes) (need : Nat) (known : Bool) : Option Stop :=
   let order := x.order P init need
   match birth (H := EVM.Hash.keccak) order (P.initcode init order) with
-  | some (.created j) => some {creation := if known then none else some x, state := j, time := x.time}
+  | some (.created j) =>
+    -- the contract asks its libraries, and somebody has put them at their addresses
+    let code := fun a => match P.libraries.find? (·.place = a) with | some L => L.runtime | none => j.ledger.code a
+    some {creation := if known then none else some x, state := {j with ledger := {j.ledger with code}}, time := x.time}
   | _ => none
 
 /-- The contract of the example `x`, and some that other arguments create. -/
 def Package.starts (P : Package) (init : Bytes) (need : Nat) (x : Sample) : IO (List Stop) := do
-  let more ← if P.spec.creation.inputs.isEmpty then pure [] else P.samples init need 12 (tries := 200) (seconds := 60)
+  let more ← if P.spec.creation.inputs.isEmpty then pure [] else P.samples init need 12 (tries := 200)
   return (x.origin P init need true :: (more.filter (· != x)).map (·.origin P init need false)).reduceOption
 
-/-- For each method, and at last for plain ether, a call that succeeds, and all states that the search has come to. Every
-history begins with one of `starts`. After `idle` rounds that have found nothing new the methods that work are called more often, since the others may
-need a state that nobody has reached so far. The search ends after as many further rounds. More states from the beginning would hide the few in which
-a rare call succeeds. In these rounds the search also changes parts of the failed call that used the most gas, since this one has
-passed the most conditions. The result is the same on every machine, unless one needs all the `seconds`. -/
-def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idle : Nat := 200) (seconds : Nat := 300) :
-    IO (List (Option Shown) × List Stop) := do
+/-- For each method, and at last for plain ether, a call that succeeds, all states that the search has come to, and the number
+of calls that it has tried. Every history begins with one of `starts`. Half of the calls of a method are new. The others change
+a little the failed one that came furthest, since this one has passed the most conditions. A method that works is called a few
+times more, to reach other states. After `idle` rounds that have found nothing new it is called more often, since the others may
+need a state that nobody has reached so far. More states from the beginning would hide the few in which a rare call succeeds.
+The search ends after as many further rounds, or after `most` calls. It counts calls and no time, so the result is the same on
+every machine. -/
+def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idle : Nat := 200) (most : Nat := 30000) :
+    IO (List (Option Shown) × List Stop × Nat) := do
   let methods := (P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).toArray
   let find (name : String) := P.spec.methods.find? (·.canonical == name)
   let title (m : Spec.Method) (bare : Bool) := if bare then "receive()" else m.canonical
   let mut found : Array (Option Shown) := methods.map fun _ => none
   let constants := pushed ⟨P.runtime.toArray⟩
   let clock := P.runtime.contains 0x42
+  -- a library is a part of the contract and not one of the others
+  let own := Sample.place.val :: P.libraries.map (·.place.val)
   let numbers := ([1,2,3,10,100,1000,10^6,10^12,10^18,10^24] ++ constants.flatMap fun n => [n,n+1,n-1]).eraseDups.toArray
   let users := [0xa11ce001,0xa11ce002]
   let known (x : Stop) : Stop × List Nat × List Nat :=
@@ -185,16 +206,16 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
   let mut states := (starts.map known).toArray
   let mut counts := methods.map fun _ => 0
   let mut far : Array (Option (Nat × (Stop × List Nat × List Nat) × Attempt)) := methods.map fun _ => none
-  let stop := (← IO.monoMsNow) + 1000 * seconds
+  let mut runs := 0
   let mut news := 0
   for k in [0:tries] do
-    if found.all (·.isSome) || k > news + 2*idle || (← IO.monoMsNow) > stop then break
+    if found.all (·.isSome) || k > news + 2*idle || runs > most then break
     for i in [0:methods.size] do
       let some (m,bare) := methods[i]? | continue
       -- a method that works already is only there to reach more states
       if found[i]!.isSome && (m.view || counts[i]! ≥ 4 + (k-news-idle)/10) then continue
       let s := k * methods.size + i
-      let hold := if k > news + idle && found[i]!.isNone && mixed s 600 % 2 = 0 then far[i]! else none
+      let hold := if found[i]!.isNone && mixed s 600 % 2 = 0 then far[i]! else none
       let some (state@(⟨creation,j,now,before⟩,near,amounts)) := (hold.map (·.2.1)).orElse fun _ =>
         states[if k % 3 = 0 then states.size - 1 else mixed s 1 % states.size]? | continue
       let given := (creation.map (·.args)).getD []
@@ -238,16 +259,17 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
         value := if m.payable && k % 4 ≠ 3 then number 4 else 0
         others := if asks then some {word, replies, back} else none}
       let call := match hold with
-        | some (_,_,best) => best.mix call fun i => mixed s (610+i) % 4 = 0
+        | some (_,_,best) => best.vary call fun i => mixed s (610+i)
         | none => call
       unless Spec.accepts m.inputs call.args do continue
       let others := (near ++ (given ++ call.args ++ constants).filter fun a => 2^16 ≤ a ∧ a < 2^160).eraseDups
+      runs := runs + 1
       let (after,seen) ← match call.run find P.block j others with
         | .ok x => pure x
         | .error used =>
           if found[i]!.isNone && (far[i]!.all (·.1 ≤ used)) then far := far.set! i (some (used,state,call))
           continue
-      let asked := (seen.map (·.frame.owner.val)).filter (· ≠ Sample.place.val) |>.eraseDups
+      let asked := (seen.map (·.frame.owner.val)).filter (!own.contains ·) |>.eraseDups
       let call := {call with others := if asked.isEmpty then none else call.others.map ({· with places := asked})}
       if found[i]!.isNone then
         found := found.set! i (some {creation, call, before})
@@ -263,12 +285,12 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 2000) (idl
           let inner := {method := name, args, sender := o.frame.sender.val, value := o.frame.value, time := call.time, others := none}
           found := found.set! n (some {creation, call := inner, before := before ++ [call], inside := true})
           news := k
-  return (found.toList,states.toList.map (·.1))
+  return (found.toList,states.toList.map (·.1),runs)
 
 /-- The contract after an upgrade by `who`, from the example `x` on. The first version may have done something before. -/
 def Succession.starts (C : Succession) (init : Bytes) (need : Nat) (x : Sample) (who : World.Address) : IO (List Stop) := do
   let some start := x.origin C.base.whole init need true | return []
-  let (_,old) ← C.old.trials [start]
+  let (_,old,_) ← C.old.trials [start]
   return (start :: old.reverse.take 12).filterMap fun s => do
     let i := C.request s.state who
     let o ← World.Execution.run (H := EVM.Hash.keccak) i.world i.frame

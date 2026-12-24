@@ -361,6 +361,9 @@
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
  ],
+ "tests/core/small/Fund.hence": [
+  "16 proved"
+ ],
  "tests/core/small/GuestList.hence": [
   "10 proved"
  ],
@@ -385,6 +388,9 @@
  ],
  "tests/core/small/Opening.hence": [
   "12 proved"
+ ],
+ "tests/core/small/Overdraft.hence": [
+  "5 proved"
  ],
  "tests/core/small/OwnLock.hence": [
   "10 proved"
@@ -432,6 +438,9 @@
  "tests/core/small/RootOf.hence": [
   "9 proved"
  ],
+ "tests/core/small/RootOfArgument.hence": [
+  "6 proved"
+ ],
  "tests/core/small/RootOfSums.hence": [
   "6 proved"
  ],
@@ -446,6 +455,9 @@
  ],
  "tests/core/small/Shapes.hence": [
   "17 proved"
+ ],
+ "tests/core/small/SharedRoot.hence": [
+  "12 proved"
  ],
  "tests/core/small/Shares.hence": [
   "6 proved",

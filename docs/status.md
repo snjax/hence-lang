@@ -47,7 +47,7 @@ The beta replaces these profiles with [one engine](../design/Core.md). It is in 
 | Gas bound for every method | Optional, `--qualify` on Auto | In every package, checked against the transaction gas limit |
 | List of every revert condition | Auto lists guards and implicit arithmetic conditions. Indexed Auto and the other profiles print less | In every report, for every method and with source lines. The list can contain a condition that never occurs |
 | Flash loans and other permitted reentry | Fixed contracts in Lean | Passes, `reentrancy` |
-| Separate libraries | Separate profiles and commands | Pending, `libraries` |
+| Separate libraries | Separate profiles and commands | Passes, `libraries` |
 | Upgrades | Separate profiles and commands | Passes, `upgrade`. At most two versions |
 | Properties of the model, applied to a package | `hence prove` for the [documented properties](cli.md#prove-a-property) | Passes, `property` |
 
