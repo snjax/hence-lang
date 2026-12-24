@@ -1,6 +1,6 @@
-// OPEN
-// If a = b, both credits go to one place, and the code has to refuse a sum that is too large. This one path is open: the
-// proof does not decide whether the two pairs are the same. With `a != b` in the condition everything is proved.
+// VERIFIED
+// If a = b, both credits go to one place, and the code has to refuse a sum that is too large. The second one reads what
+// the first one wrote exactly if the two pairs are the same, which the code sees only as a comparison of two hashes.
 contract Swapped {
   relation pair(address, address): uint64
 

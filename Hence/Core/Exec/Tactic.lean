@@ -3063,6 +3063,9 @@ private def prepareWords (k : Known) (g : MVarId) (path : FVarId) (more : Array 
       -- slots of different entries differ, which decides a read after a write
       if let some (_,a,b) := d.type.not?.bind (·.eq?) then
         if [a,b].any fun e => (e.find? (·.isAppOfArity ``Exec.W.den 3)).isSome then out := out.push d.toExpr
+      -- nobody knows whether these slots differ, but then the same holds for their keys
+      if let some (a,_) := d.type.iff? then
+        if (a.find? (·.isAppOfArity ``Exec.W.den 3)).isSome then out := out.push d.toExpr
     return out
   let some (path,g) ← simpFact g path false
     ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_ ++ laws_) reads | return none
@@ -3081,6 +3084,14 @@ private def prepareWords (k : Known) (g : MVarId) (path : FVarId) (more : Array 
   let some g ← alternatives g | return none
   return some (g,reads)
 
+/-- Two entries with several keys have one slot if all their keys agree. `Lowered.same` says it with numbers. -/
+private theorem both_flags (p q : Prop) [Decidable p] [Decidable q] :
+    ((if p then 1 else 0) &&& (if q then 1 else 0)) = if p ∧ q then 1 else 0 := by
+  by_cases p <;> by_cases q <;> simp [*]
+private theorem same_flags (p q : Prop) [Decidable p] [Decidable q] :
+    ((if p then 1 else 0) = if q then 1 else 0) ↔ (p ↔ q) := by
+  by_cases p <;> by_cases q <;> simp [*]
+
 /-- Splits what is known at the end of a path into facts about tables and
 words. The second result rewrites storage reads into table entries. -/
 private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array Expr := #[]) :
@@ -3089,7 +3100,7 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
   let mut goal := g
   for part in [``Exec.Lowered.Holds.reads,``Exec.Lowered.Holds.same] do
     let (h,g') ← note goal (← goal.withContext <| mkAppM part #[.fvar eqs]) `read
-    let some (h,g') ← simpFact g' h false base | return none
+    let some (h,g') ← simpFact g' h false (``both_flags :: ``same_flags :: base) | return none
     let some g' ← scatter g' h | return none
     goal := g'
   -- single words that the invariants mention
