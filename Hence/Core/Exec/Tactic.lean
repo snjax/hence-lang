@@ -1793,6 +1793,22 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
     let (h,g') ← note goal proof `moved
     let some g' ← simplify g' h [] #[.fvar out] | return
     goal := g'
+  -- a fraction that may not fall excludes some of the values
+  unless k.first do
+    for i in k.spec.invariants do
+      let .grows x y := i.rule | continue
+      let some proof ← observing? (do
+          let (_,n) ← evalIn goal (toExpr x) s
+          let (_,d) ← evalIn goal (toExpr y) s
+          let (_,n') ← evalIn goal (toExpr x) (.fvar other)
+          let (_,d') ← evalIn goal (toExpr y) (.fvar other)
+          goal.withContext do
+            let mem ← member k i
+            mkAppM ``Spec.solution_grows #[.fvar sol,← mkEqRefl (toExpr false),toExpr i,mem,← mkEqRefl (toExpr i.rule),n,d,n',d'])
+        | continue
+      let (h,g') ← note goal proof `ratio
+      let some g' ← simplify g' h [] #[.fvar out] | return
+      goal := g'
   for g in ← compute goal [] #[.fvar out] do for g in ← pieces g do arith g
 
 /-- The side conditions of `Spec.commit_reaches` and `Spec.solution_is`. -/

@@ -183,6 +183,18 @@ private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
     return (a,← lit? k)
   let far (e : Expr) := (offset? e).any (·.2 > 1)
   let some (a,b) := rel? e ``LE.le <|> rel? e ``LT.lt | return none
+  -- `x+k+l` is `x+(k+l)` by a theorem. The simplifier leaves it to the kernel, which counts to a large `l`.
+  let joined? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+    let some (y,l) := bin? e ``HAdd.hAdd | return none
+    let some (x,k) := bin? y ``HAdd.hAdd | return none
+    let (some n,some m) := (lit? k,lit? l) | return none
+    let e' := mkNatAdd x (mkNatLit (n+m))
+    return some (e',← mkExpectedTypeHint (mkApp3 (.const ``Nat.add_assoc []) x k l) (mkNatEq e e'))
+  let two := e.appFn!.appFn!
+  if let some (a',h) ← joined? a then
+    return some {expr := mkApp2 two a' b, proof? := ← mkCongrFun (← mkCongrArg two h) b}
+  if let some (b',h) ← joined? b then
+    return some {expr := mkApp2 two a b', proof? := ← mkCongrArg (mkApp two a) h}
   unless far a && ((offset? b).isSome || (lit? b).isSome) || far b && ((offset? a).isSome || (lit? a).isSome) do return none
   let mut r : Simp.Result := {expr := e}
   if e.isAppOf ``LT.lt then
@@ -558,13 +570,19 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
         g := g'
   if changed then settle g (fuel-1) else return some g
 
-/-- Normalizes the facts that contain a condition or a choice, after a case distinction. -/
+/-- Normalizes the facts that contain a condition or a choice, after a case distinction, and those about an unknown
+that has one value left in this case. -/
 def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   rebuild
   let mut g := g
+  let fixed := (← get).defs.fold (init := ({} : FVarIdSet)) fun m x (t,_) =>
+    match x with | .fvar v => if (lit? t).isSome then m.insert v else m | _ => m
+  -- not the bounds that fix it
+  let about (p : Expr) := !fixed.isEmpty && (p.find? fun e =>
+    e.isApp && e.getAppNumArgs == 6 && e.getAppArgs.any fun a => a.isFVar && fixed.contains a.fvarId!).isSome
   for f in (← get).facts do
     let p ← inferType f
-    if (condition? p).isSome || p.isAppOfArity ``Or 2 then
+    if (condition? p).isSome || p.isAppOfArity ``Or 2 || about p then
       let r ← g.withContext <| withoutFact f <| normalize p
       if r.expr != p then
         modify fun s => {s with facts := s.facts.filter (· != f)}

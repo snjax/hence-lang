@@ -1,0 +1,5 @@
+// VERIFIED
+// One step of Newton's method for a pool. The divisor is a sum of two words less a word.
+contract NextY {
+  external view nextY(b: UInt, c: UInt, d: UInt, y: UInt) = (y * y + c) / (2 * y + b - d)
+}
