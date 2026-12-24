@@ -628,7 +628,7 @@ divisions and remainders would only slow the search down. -/
 private def facts (g : MVarId) : MetaM (List Expr) := g.withContext do
   let all ← factsOf
   let names := namesOf all
-  let mut weights : Std.HashMap FVarId Nat := {}
+  let mut weights : Core.Tactic.VarMap Nat := {}
   for d in ← getLCtx do
     if let some (_,t,_) := names.find? (·.1 == d.toExpr) then
       weights := weights.insert d.fvarId (leaves (weights.getD · 1) t)
@@ -730,8 +730,8 @@ result is the number of facts left out. -/
 private def light (g : MVarId) (limit : Nat) : MetaM (MVarId × Nat) := g.withContext do
   let facts ← factsOf
   let names := namesOf facts
-  let mut weights : Std.HashMap FVarId Nat := {}
-  let mut behind : Std.HashMap FVarId (Array Expr) := {}
+  let mut weights : Core.Tactic.VarMap Nat := {}
+  let mut behind : Core.Tactic.VarMap (Array Expr) := {}
   -- a name speaks about earlier ones
   for d in ← getLCtx do
     if let some (_,t,_) := names.find? (·.1 == d.toExpr) then
@@ -972,7 +972,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
         return false
       let beats := ((← IO.getNumHeartbeats) - spent) / 1000
       -- The large early attempt must not take away what the later ones need.
-      if !done && selection = 1 && part = 2 then IO.setNumHeartbeats spent
+      if !done && selection = 1 && part = 2 then setBack spent
       if hence.core.steps.get (← getOptions) then
         let stopped ← out.get
         let how := if done then "found" else if stopped then "stopped" else "ended"
@@ -2592,7 +2592,7 @@ private partial def evaluated (g : MVarId) (keep : FVarSubst) : MetaM (Option (M
 /-- One of a few cases, with an effort of its own that the others do not pay for. -/
 private def separately (x : TacticM Unit) : TacticM Unit := do
   let spent ← IO.getNumHeartbeats
-  try withCurrHeartbeats x finally IO.setNumHeartbeats spent
+  try withCurrHeartbeats x finally setBack spent
 
 /-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
 once `i` is one of these numbers. So a key is replaced by the numbers that the
@@ -2900,7 +2900,7 @@ private def coefficients (e : Expr) : Array Expr := Id.run do
       | _ => pure ()
   return if inside then out else #[]
 
-private def variablesOf (es : Array Expr) : FVarIdSet :=
+private def variablesOf (es : Array Expr) : Core.Tactic.VarSet :=
   es.foldl (fun out e => (collectFVars {} e).fvarIds.foldl (·.insert ·) out) {}
 
 /-- Splits `(own ∧ main) ∧ rank` into `(main ∧ rank) ∧ own'` and the parts of `own` that speak only
