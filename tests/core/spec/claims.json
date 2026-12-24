@@ -519,6 +519,10 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/FeeFirst.hence": [
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/small/FeeOnExit.hence": [
   "9 proved",
   "10 proved",
