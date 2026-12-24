@@ -9,6 +9,8 @@ little time, so the combinations are measured as whole contracts.
 The target is the sum of all claims and the cost of the code, spread over the
 expected calls. The result for fewer calls is always a candidate, and no other
 one may have a worse claim for any method. So more calls never raise a claim.
+
+The same target decides which fields get no slot, see computed.py.
 """
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
@@ -21,6 +23,41 @@ from .ir import IRError
 BYTE = 216              # gas for the creation of one byte of code, with its calldata
 PRICES = 54, 200, 1000, 4320            # expected calls that set the price of a byte for the scheduler
 RUNGS = 50, 200, 1000, 5000, 20000, 100000, 1000000
+COLD = 2000             # a claim that grows by this much may stand for one more cold slot
+
+
+def claims(out):
+    """The gas claim of every method."""
+    rows = {r["signature"]: r["gas"]["max"] for r in out.hints["methods"]}
+    return rows | ({"receive": out.hints["receive"]["gas"]["max"]} if "receive" in out.hints else {})
+
+
+def target(out, claims, options, runs):
+    return sum(options.weights.get(m, 1)*c for m, c in claims.items() if c is not None) + BYTE*len(out.runtime)/runs
+
+
+def reduce(program, build, options):
+    """The contract with as many computed fields as pay for themselves, one after another.
+
+    No method may read one more cold slot than with the field in a slot. A form that the compiler refuses is no
+    candidate.
+    """
+    best = build(program)
+    while best.program.others:
+        before, found = claims(best), []
+        for other in best.program.others if None not in before.values() else ():
+            try:
+                out = build(other()[0])
+            except IRError:
+                continue
+            after = claims(out)
+            if None not in after.values() and all(after[m] < before[m]+COLD for m in before):
+                found.append(out)
+        out = min(found, key=lambda x: target(x, claims(x), options, options.runs), default=best)
+        if target(out, claims(out), options, options.runs) >= target(best, before, options, options.runs):
+            break
+        best = out
+    return best
 
 
 def size(routine):
@@ -57,11 +94,8 @@ def ladder(build):
         if key not in linked:
             out = build.link({m: rs[pick["method", m]] for m, rs in methods.items()},
                              {f: rs[pick["share", f]] for f, rs in shares.items()}, replace(build.options, runs=runs).weight)
-            claims = {r["signature"]: r["gas"]["max"] for r in out.hints["methods"]}
-            if "receive" in out.hints:
-                claims["receive"] = out.hints["receive"]["gas"]["max"]
             build.shortest = min(build.shortest, len(out.runtime))
-            linked[key] = out, claims
+            linked[key] = out, claims(out)
         return linked[key]
 
     whole = [link(dict.fromkeys(parts, k), PRICES[k]) for k in forms]
@@ -75,9 +109,6 @@ def ladder(build):
                 for k in forms] for p in parts}
     best = None
     for runs in [n for n in RUNGS if n <= max(build.options.runs, RUNGS[0])]:
-        def target(x):
-            out, claims = x
-            return sum(weight(m)*c for m, c in claims.items() if c is not None) + BYTE*len(out.runtime)/runs
         found = [best] if best else []
 
         def consider(xs):
@@ -95,7 +126,7 @@ def ladder(build):
                 break
             price *= 1.2
         if found:
-            best = min(found, key=target)
+            best = min(found, key=lambda x: target(*x, build.options, runs))
         yield runs, best
 
 

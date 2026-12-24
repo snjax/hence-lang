@@ -8,8 +8,10 @@ becomes the statement that every path owes and that the rest may use, see `hints
 and that has not changed since before the branch. The first `gives` arguments are the words that the note
 defines. The others it only uses.
 """
+from functools import reduce
+
 from .ir import Node
-from .nat import ONE, ZERO, boolean, value
+from .nat import ONE, ZERO, add, boolean, sub, value
 
 SIGNS = {"add": "+", "sub": "-", "mul": "*", "div": "/", "mod": "%", "pow": "^"}
 RELATIONS = {"le": "<=", "lt": "<", "eq": "="}
@@ -68,6 +70,9 @@ class Speech:
             return f"$e_{AMBIENT[t.args[0]]}"
         if t.op == "read":
             table, keys, version = t.args
+            if table in self.p.gen.gone:
+                plus, minus = self.p.gen.sums(self.p, table, version)
+                return self.number(sub(reduce(add, plus, ZERO), reduce(add, minus, ZERO)), depth)
             keys = tuple(map(value, keys))
             if None not in keys and self.p.versions.get(table, version) == version:
                 word = {**self.p.gen.place(table), "keys": keys}
