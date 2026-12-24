@@ -51,7 +51,7 @@ class Evidence(unittest.TestCase):
             for i, cmd in enumerate(commands):
                 log = out / f"{suite}-{i}.log"
                 # As core_suite.py says it, for a list of 100 checks.
-                k, n = map(int, cmd[cmd.index("--part") + 1].split("/")) if "--part" in cmd else (0, 1)
+                k, n = map(int, cmd[cmd.index("--part") + 1].split("/")) if "--milestone" in cmd and "--part" in cmd else (0, 1)
                 log.write_text(f"Part {k}/{n} of {cmd[cmd.index('--milestone') + 1]}: {len(range(k, 101, n))} of 100 checks succeeded, "
                                f"list {'0a' * 8}. Only all" if k else "ok")
                 data["stages"].append(dict(command=cmd, status="passed", exit=0, log=log.name,
