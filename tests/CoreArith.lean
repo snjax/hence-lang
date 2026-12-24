@@ -2437,4 +2437,31 @@ example (_ : 0 < a) (_ : 0 < s) : x ≤ x*s/a*a/s := by core_arith
 example (_ : 0 < a) (_ : 0 < s) : (x*s+a-1)/a*a/s ≤ x := by core_arith
 end
 
+/-! ### The high word of a product, tested by an equation
+
+`mulmod(u,q,2^256-1) - u*q` is compared with the borrow of this difference: they are equal if the product is a word. -/
+
+example (u q a b : Nat) (_ : u < modulus) (_ : q < modulus) (_ : a = u*q%modulus) (_ : b = u*q%(modulus-1))
+    (_ : ¬(b+modulus-a)%modulus = if b < a then 1 else 0) : modulus ≤ u*q := by core_arith
+example (u q a b : Nat) (_ : u < modulus) (_ : q < modulus) (_ : a = u*q%modulus) (_ : b = u*q%(modulus-1))
+    (_ : (if b < a then 1 else 0) = (b+modulus-a)%modulus) : a = u*q := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (u q a b : Nat) (_ : u < modulus) (_ : q < modulus) (_ : a = u*q%modulus) (_ : b = u*q%(modulus-1))
+    (_ : ¬(b+modulus-a)%modulus = if b < a then 1 else 0) : modulus < u*q := by core_arith
+
+/-! ### A product with a quotient as its factor is not zero
+
+The code tests a number of two words for zero. A factor `u*q/i` that is not zero reads `i ≤ u*q` in normal form. -/
+
+example (r u q i : Nat) (_ : r < modulus) (_ : u < modulus) (_ : q < modulus) (_ : 0 < i)
+    (_ : ¬(r*(u*q/i)/modulus = 0 ∧ r*(u*q/i)%modulus = 0)) : i ≤ u*q ∧ 0 < r := by core_arith
+example (r x d : Nat) (_ : 0 < r) (_ : 0 < d) (_ : d ≤ x) : (modulus-1 + r*(x/d))%modulus = (r*(x/d)-1)%modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (r x d : Nat) (_ : 0 < r) (_ : 0 < d) (_ : d ≤ x+1) : 0 < r*(x/d) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (r x d : Nat) (_ : 0 < r) (_ : d ≤ x) : 0 < r*(x/d) := by core_arith
+
 end Hence.Core.Tactic.Tests

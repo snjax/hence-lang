@@ -459,9 +459,13 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
     return zero
   if let some (a,b) := bin? e ``HDiv.hDiv then
     let (A,p) ← lo a; let (l,pos) ← lo b
-    if A = 0 || l = 0 then return zero
-    let some (B,q) ← hi b | return zero
-    return (A/B,C ``lo_div #[a,b,L A,L B,L (A/B),p,q,C ``pos_of_lo #[b,L l,pos,yes],yes])
+    if l = 0 then return zero
+    if let some (B,q) ← hi b then
+      if B ≤ A then return (A/B,C ``lo_div #[a,b,L A,L B,L (A/B),p,q,C ``pos_of_lo #[b,L l,pos,yes],yes])
+    -- The divisor is at most the dividend, and only a fact says so.
+    if let some le := listed (← get).above b a then
+      return (1,C ``lo_whole #[a,b,le,C ``lo_weaken #[b,L l,L 1,pos,yes]])
+    return zero
   if let some (a,n) := bin? e ``HPow.hPow then
     let (A,p) ← lo a
     let some k := lit? n | do

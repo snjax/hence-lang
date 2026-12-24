@@ -1,0 +1,35 @@
+// REFUSED condition
+// The books show one unit more of tolls than stayed behind.
+contract TollOnShareTwice {
+  entity Member(who: address) { units: uint256 }
+  state pool, issued, rate, pot, balance: uint256
+  invariant sum(Member.units) = issued
+  invariant rate <= 500
+  invariant balance == pool + pot
+
+  constructor(r: UInt) {
+    require r <= 500
+    rate = r
+  }
+
+  external join(amount: UInt) {
+    require amount > 0 && issued == 0
+    pool += amount
+    balance += amount
+    issued += amount
+    Member(caller).units += amount
+  }
+
+  external leave(units: UInt) {
+    let me = Member(caller)
+    require units > 0 && units <= me.units
+    let part = max ? { part * issued <= units * pool }
+    let toll = min ? { toll * 10000 >= part * rate }
+    me.units -= units
+    issued -= units
+    pool -= part
+    pot += toll + 1
+    balance -= part - toll
+    return part - toll
+  }
+}
