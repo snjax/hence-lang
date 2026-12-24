@@ -158,14 +158,7 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   route.set s!"{← route.get}, more {r.isSome}"
   let r ← if r.isNone then do
       if (← falsified goal true) || (← get).inside then pure none
-      else
-        -- The same comparison with its factors in another order has the same answer.
-        let {atoms,spent,asked,..} ← get
-        let (form,atoms) ← (canonicalForm goal).run atoms
-        modify ({· with atoms})
-        if (spent[form]?.bind (asked[·]?)) == some none then route.set s!"{← route.get}, asked before"; return ← note goal none
-        modify fun s => {s with spent := s.spent.insert form goal}
-        Verify.stage "multiplied" <| someProducts a b
+      else Verify.stage "multiplied" <| someProducts a b
     else pure r
   route.set s!"{← route.get}, end {r.isSome}"
   note goal r
