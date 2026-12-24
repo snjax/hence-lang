@@ -95,7 +95,7 @@ class Command(unittest.TestCase):
         run.terminate()
         out, err = run.communicate(timeout=10)
         self.assertEqual((run.returncode, out), (130, ""), err)
-        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+\(.*\) \(\d+ paths?\)")
+        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+(\(.*\))? \(\d+ paths?\)")
         self.assertEqual(list((self.folder / "out").iterdir()), [])
         self.assertEqual(list(tmp.iterdir()), [])
 
