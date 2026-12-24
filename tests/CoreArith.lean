@@ -869,6 +869,36 @@ example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < 
     (hh : h = (p*r/modulus + modulus - flag (w = 0))%modulus) (hv : v = (h%e*modulus + l)/e) (test : h/e = 0)
     (hu : u = if p*r = 0 then 0 else 1 + (p*r-1)/e) : u < modulus := by core_arith
 
+/-! ### Greatest and least numbers -/
+
+-- a number with the property is at most the greatest one
+example (x y a b n m : Nat) (_ : IsMax (fun n => n^2 ≤ x*y) n) (_ : IsMax (fun n => n^2 ≤ (x+a)*(y+b)) m) : n ≤ m := by
+  core_arith
+example (x y n m : Nat) (_ : x ≤ y) (_ : IsMin (fun n => x ≤ n^2) n) (_ : IsMin (fun n => y ≤ n^2) m) (_ : m < n) :
+    False := by core_arith
+-- also if a fact says that it has the property
+example (x y a b n m t k : Nat) (_ : IsMax (fun n => n^2 ≤ x*y) n) (_ : IsMax (fun n => n^2 ≤ (x+a)*(y+b)) m)
+    (_ : n ≤ m) (_ : k = m-n) (_ : t^2 ≤ x*y) : (t+k)^2 ≤ (x+a)*(y+b) := by core_arith
+-- one exists if the property holds somewhere and has a bound
+example (x y : Nat) : ∃ n, IsMax (fun n => n^2 ≤ x*y) n := by core_arith
+example (x y : Nat) (_ : 0 < x) : ∃ n, IsMax (fun n => n*x ≤ y) n := by core_arith
+example (p s x : Nat) (_ : 1 < p) : ∃ n, IsMax (fun n => p*n + n^3 ≤ p*s + x + n) n := by core_arith
+example (x y : Nat) : ∃ n, IsMin (fun n => x*y ≤ n^2) n := by core_arith
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) : ∃ n, IsMax (fun n => n*x ≤ y) n := by core_arith
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) : ∃ n, IsMin (fun n => y ≤ n*x) n := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y n m : Nat) (_ : IsMax (fun n => n^2 ≤ x) n) (_ : IsMax (fun n => n^2 ≤ y) m) : n ≤ m := by core_arith
+
+-- The search for a counterexample has to end: no number satisfies the fact about all numbers.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (a v : Nat) (_ : v = 0) (_ : a ≤ 10^30) (_ : ∀ x, ¬ (x^2 ≤ a ∧ ∀ y, y^2 ≤ a → y ≤ x)) : False := by core_arith
+
 end Hence.Core.Tactic.Tests
 
 /-! ### Several reasons to refuse, collected in one word -/
