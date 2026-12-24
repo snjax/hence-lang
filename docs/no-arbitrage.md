@@ -9,7 +9,7 @@ Start with 10 A. Swap it for B, trade B for C and convert C back to A. Can you f
 With the installed CLI, copy the examples once with `hence examples`, then run
 
 ```sh
-hence prove examples/pools/projects/FullStable.hence --no-round-trip --out .work/Flow.lean
+hence prove examples/pools/projects/FullStable.hence --no-round-trip --out .work/Flow.lean --engine alpha
 ```
 
 In a separate copy of the source, change `fee * 2500` to `fee * 2000` and rerun with a new output path. Keep the original file and `.work/Flow.lean` together for the package check below.
@@ -26,8 +26,8 @@ to bytecode are separate claims checked by `hence verify`. See the
 
 ```sh
 pool=examples/pools/projects/FullStable.hence
-hence build "$pool" .work/Stable
-hence prove "$pool" --no-round-trip --out .work/Flow.lean --check --package .work/Stable
+hence build "$pool" .work/Stable --engine alpha
+hence prove "$pool" --no-round-trip --out .work/Flow.lean --check --package .work/Stable --engine alpha
 ```
 
 The second command compares the saved proof with the one reconstructed
@@ -126,7 +126,7 @@ This result covers the swap phase of one pool after its initial deposit. If you 
 
 Write the protocol as a **machine-readable whitepaper**. Specify the state, ABI, allowed transitions and assumptions about other contracts. An AI agent can generate and optimize the implementation and run the verifier. Reviewers can test the rules and challenge the assumptions directly.
 
-1. **Does the design work?** Add a Certora-style rule as a separate theorem. Prove it for every behavior the specification permits. The no-arbitrage proof above only uses the model. For simpler properties, [`hence prove`](cli.md#prove-a-property) can generate a proof automatically.
+1. **Does the design work?** Add a Certora-style rule as a separate theorem. Prove it for every behavior the specification permits. The no-arbitrage proof above only uses the model. For simpler properties, [`hence prove`](../scripts/hence.md) can generate a proof automatically.
 2. **Does the code implement that design?** Prove that every supported execution of the actual bytes matches a permitted history, including the observations the theorem uses. For Stable, [checkedLifetime](../Hence/Stable/CycleVolume.lean) connects the result to the pool’s exchange logs and token transfers under the checked deployment, call, storage and gas assumptions.
 
 To check the two stages independently from a [source checkout](..), run the first two commands for the model and the last one for the linked implementation.

@@ -37,12 +37,12 @@ The ABI exposes `transfer(address,uint256)`. The sender comes from this call's e
 | Alice | Alice | 7 | Alice 40, Bob 5, one event |
 | Alice | Alice | 41 | `InsufficientBalance(41)`, no event |
 
-Each row starts from the same balances. Removing the explicit guard loses the typed error. The debit still requires sufficient funds. This sample implements transfers and a balance getter. For allowances, see [Token.lean](../examples/fixed/Token.lean).
+Each row starts from the same balances. Removing the explicit guard loses the typed error. The debit still requires sufficient funds. This sample implements transfers and a balance getter.
 
 ```sh
 src=examples/auto/FixedUnits.hence
-hence build "$src" .work/Units --engine auto
-hence verify "$src" .work/Units --engine auto
+hence build "$src" .work/Units
+hence verify "$src" .work/Units
 ```
 
 ## Split a payment
@@ -71,20 +71,18 @@ If Bob is also the referrer, he receives 9. If Alice is the referrer, she gets 2
 
 ```sh
 src=examples/auto/SplitPay.hence
-hence build "$src" .work/SplitPay --engine auto
-hence verify "$src" .work/SplitPay --engine auto
+hence build "$src" .work/SplitPay
+hence verify "$src" .work/SplitPay
 ```
 
-## Spending an allowance in Fixed
+## Spend an allowance
 
-In the [Fixed profile](fixed.md), [Token.lean](../examples/fixed/Token.lean) stores balances in `UInt[address]` and allowances in `UInt[address, address]`. The constructor allocates the initial supply to the deployer with `singleBalance msg.sender initial`. All other balances and allowances start at zero. The invariant `sumsTo s.balances s.supply` equates the sum of balances with the supply.
+[Token.hence](../examples/fixed/Token.hence) adds allowances. Each belongs to an owner and a spender, and any number of spenders can have one:
 
-```lean
-  external transferFrom(owner : address, dst : address, n : uint256) : bool =>
-    update s { balances[owner] -= n, balances[dst] += n, limits[owner, msg.sender] -= n unless max }
-    emit Transfer(owner, dst, n)
+```hence
+relation limit(Account, Account): UInt
 ```
 
-`msg.sender` identifies the immediate caller of this frame. Each nested call has its own sender. In `transfer` the sender owns the debited account. In `transferFrom` the sender spends the owner's allowance. When `owner = dst`, the owner must still have sufficient funds and the balance stays unchanged. Finite allowances decrease. The `unless max` clause preserves an allowance of `2^256 - 1`. The `: bool` form returns `true` on success. The declaration `event Transfer(indexed address, indexed address, uint256)` specifies the topics and data for `emit`.
+`transferFrom` debits both the allowance of the caller and the balance of the owner. If one of them is too small, nothing changes. When the owner sends to itself, it still needs the funds, and its balance stays the same. An allowance of `2^256 - 1` never decreases.
 
-Check `LP.Separate` for the pairs used in the allowance table. Distinct pairs must occupy distinct slots. A separation check for the keys used in a particular history covers only those keys.
+Two entries of such a table could share a storage slot only if two hashes collide. The report of `hence build` states a [bound for the probability](trust.md#the-hash-function).

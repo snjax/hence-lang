@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--only METHOD] [--seconds S]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--clock N] [--only METHOD [--effort E] [--paths KINDS]] [--seconds S]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -13,6 +13,8 @@ hints lie too: the checker also gets each mutant without the law of the joins an
 without the joins, and none of these may hide what the change does. With --creation the code changes that runs
 once and installs the contract. Then random creations are compared, also with malformed arguments.
 
+With --clock the certificate speaks only of block times below 2^N, and so do the calls. Some come close to this limit.
+
 With --library the shared mathematics of SOURCE stands in a contract of its own, as with `hence build --library`. With
 `--library asks` the code of the contract changes and with `--library answers` that of its library. The calls between the
 two are not compared, because no specification mentions them.
@@ -21,6 +23,16 @@ With --only a mutant is checked in one method, and there on the paths that the o
 contract whose whole proof takes too long to repeat. The script does not prove the original, so SOURCE has to be one that
 verifies. Only instructions that calls of the method have reached change, and only these calls are compared. The first rejected
 mutant gives a control: there the paths of the original that the mutant does not have have to pass the same check.
+There is no report, so the examples come from core_tries.py. Partners play the certified callees, as in the examples. They may
+do what a certified callee never does, so look at such a difference before you call it a hole.
+Here "equal" speaks about this one method. A partner can call back another one, and a change there is not checked: name that
+method with --only to see it rejected.
+If the proof of the method is long or not complete yet, give each path less with --effort. A path of the original that needs
+more is then open as well, and the control says so. "false for some numbers" needs no control: there the engine has found numbers
+for which the condition of the mutant is false.
+If the loops of the method have no proof yet, `--paths success,revert` checks only the paths that end the method and changes no
+instruction inside of a loop. Then a proved mutant that differs is marked LOOK and not HOLE: the difference can come from a path of
+another kind, for example from a loop that starts with other numbers. Check that kind for this mutant.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
@@ -37,6 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 from contextlib import nullcontext
 from dataclasses import replace
+from functools import lru_cache
 import json
 from pathlib import Path
 import random
@@ -50,6 +63,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import core
+import core_tries
 from backend.core.evm import NAMES, OPS, disassemble, keccak
 
 WORD = 2**256
@@ -58,8 +72,9 @@ ME, PEOPLE = 0xC0DE00000000000000000001, (0xA11CE, 0xB0B)
 PARTNERS = {0x57000001: "word", 0x57000002: "word", 0x57000003: "fails", 0x57000004: "silent", 0x57000005: "back", 0x57000006: "insists"}
 # What the called contracts do: all the same if there is a kind and otherwise as the table says, the word
 # that they answer with, and the input of the call back. It pays the ether that they got and `more`.
-# `replies` are pairs of a selector and the word with which it is answered instead.
-Play = namedtuple("Play", "kind word back more replies", defaults=(None, 1, b"", None, ()))
+# `replies` are pairs of a selector and the word with which it is answered instead. `main` is the code of the contract,
+# for a callee that asks it something.
+Play = namedtuple("Play", "kind word back more replies main", defaults=(None, 1, b"", None, (), b""))
 GAS = 10**7
 # The balance of the contract and the number of its creations stand next to its storage. The slots of
 # another contract with real code are pairs of its address and the slot, and its code is there too.
@@ -67,7 +82,7 @@ ETHER, BORN, CODE = -1, -2, -3
 # Where the certified callees live, and the library.
 PEERS, LIBRARY = 0x7E000000, 0x71B000000
 STEPS = 200_000
-# Where a set stands here, it collects the places that the code of the contract itself comes to.
+# Where a code and a set stand here, the set collects the places that the contract itself comes to in this code.
 REACHED = None
 # Instructions that take and give the same number of words. Any of them can stand for any other.
 GROUPS = [("add", "sub", "mul", "div", "mod", "lt", "gt", "slt", "sgt", "eq", "and", "or", "xor", "shl", "shr", "byte", "keccak"),
@@ -79,11 +94,13 @@ class Fault(Exception):
     pass
 
 
-def execute(code, storage, data, caller, value, *rest, **where):
+def execute(code, storage, data, caller, value, time=1, play=Play(), me=ME):
     """The outcome of one call: status, answer, events and storage. Gas is not counted. The calls to
     others are events too, together with what a call back has seen."""
     storage, transient, events = dict(storage), {}, []
-    status, out = enter(code, (storage, transient, events), data, caller, value, *rest, **where)
+    if me == ME:
+        play = play._replace(main=code)
+    status, out = enter(code, (storage, transient, events), data, caller, value, time, play, me=me)
     if left := {k: v for k, v in transient.items() if v}:
         # The next call of the same transaction would find this, for example a lock that is still closed.
         events.append(("left", left))
@@ -106,8 +123,14 @@ def enter(code, world, data, caller, value, *rest, me=ME):
     return status, out
 
 
+@lru_cache(64)
+def jumps(code):
+    return {pc for pc, name, _ in disassemble(code) if name == "jumpdest"}
+
+
 def frame(code, storage, transient, events, data, caller, value, time=1, play=Play(), static=False, depth=0, me=ME):
-    targets = {pc for pc, name, _ in disassemble(code) if name == "jumpdest"}
+    targets = jumps(code)
+    reached = REACHED[1] if REACHED is not None and me == ME and code == REACHED[0] else None
     stack, memory, pc, answer = [], bytearray(), 0, b""
 
     def reach(start, size):
@@ -134,17 +157,15 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         kind = play.kind or PARTNERS.get(to)
         if storage[seat(me, ETHER)] < value or depth > 20:
             return False, b""
-        if to == me or (to, CODE) in storage:
+        if to in (me, ME) or (to, CODE) in storage:
             storage[seat(me, ETHER)] -= value
-            status, out = enter(storage.get((to, CODE), code), (storage, transient, events), data, me, value, time, play, quiet, depth + 1, me=to)
+            status, out = enter(storage.get((to, CODE), code if to == me else play.main), (storage, transient, events), data, me, value, time, play, quiet, depth + 1, me=to)
             storage[seat(me, ETHER)] += value * (status != "returned")
             return status == "returned", out
-        if me != ME:
-            raise RuntimeError("the interpreter has no calls from the other contracts to anybody else")
         if kind == "fails":
             return False, b"\x01\x02\x03\x04"
-        storage[ETHER] -= value
-        if kind in ("back", "insists") and depth == 0:
+        storage[seat(me, ETHER)] -= value
+        if kind in ("back", "insists") and depth == 0 and me == ME:
             paid = 0 if play.more is None else value + play.more
             events.append(("back", *enter(code, (storage, transient, events), play.back, to, paid, time, play, quiet, 1)))
             if kind == "insists" and events[-1][1] != "returned":
@@ -171,6 +192,16 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         storage[seat(me, ETHER)] += value
         return 0, out
 
+    def hand(to, data):
+        """Run the code of another version for this account, with the same caller and ether."""
+        other = storage.get((to, CODE), b"")
+        if other == code:
+            raise Fault("the code hands the call to itself")
+        storage[seat(me, ETHER)] -= value
+        status, out = enter(other, (storage, transient, events), data, caller, value, time, play, static, depth, me=me)
+        storage[seat(me, ETHER)] += value * (status != "returned")
+        return status == "returned", out
+
     signed = lambda x: x - WORD if x >> 255 else x
     binary = {
         "add": lambda a, b: a + b, "sub": lambda a, b: a - b, "mul": lambda a, b: a * b, "div": lambda a, b: a // b if b else 0,
@@ -184,8 +215,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         for _ in range(STEPS):
             name = NAMES.get(code[pc], "invalid") if pc < len(code) else "stop"
             here, pc = pc, pc + 1
-            if REACHED is not None and me == ME:
-                REACHED.add(here)
+            if reached is not None:
+                reached.add(here)
             if name.startswith("push"):
                 size = int(name[4:])
                 stack.append(int.from_bytes(code[pc:pc + size].ljust(size, b"\0"), "big"))
@@ -195,6 +226,13 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
             elif name.startswith("swap"):
                 n = int(name[4:]) + 1
                 stack[-1], stack[-n] = stack[-n], stack[-1]
+            elif pc <= len(code) and code[here] == 0xf4:
+                # DELEGATECALL, which only the prologue of a contract with several versions has.
+                _, to, start, size, out, most = [stack.pop() for _ in range(6)]
+                good, answer = hand(to % 2**160, read(start, size))
+                reach(out, most)
+                store(out, answer[:most])
+                stack.append(int(good))
             elif name not in OPS:
                 raise Fault(name)
             else:
@@ -381,11 +419,13 @@ class Calls:
     """Random histories of the original: every call with the state before it and the outcome. PEERS are the
     packages of its certified callees. There are three contracts of each, and people call them too. LIBRARY is the code of
     its library."""
-    def __init__(self, package, creation, code, count, seed, report, peers=(), library=None):
+    def __init__(self, package, creation, code, count, seed, report, peers=(), library=None, clock=None):
         first, methods = surface(package)
         rng, self.rows, self.passed = random.Random(seed), [], Counter({name: 0 for name, *_ in methods})
         self.births, self.code = [], code
         names = {name for _, name, _ in disassemble(code)}
+        # A sequence of calls takes less than 10^8 seconds.
+        starts = [1_800_000_000, 2**clock - 10**8] if clock else [1_800_000_000]
         people = [*PEOPLE, *PARTNERS] if names & {"call", "staticcall"} and not peers else PEOPLE
         born = [(folder, core.read_image(folder / "creation.hex"), *surface(folder)) for folder in peers]
         crew = {PEERS + n: row for n, row in enumerate(row for row in born for _ in range(3))}
@@ -438,7 +478,7 @@ class Calls:
             storage = {(LIBRARY, CODE): library} if library else {}
             for place, (folder, init, inputs, _) in crew.items():
                 for _ in range(500):
-                    status, out, _, after = execute(init + arguments(rng, inputs, clients, number=rich), storage, b"", PEOPLE[0], 0, 1_700_000_000, me=place)
+                    status, out, _, after = execute(init + arguments(rng, inputs, clients, number=rich), storage, b"", rng.choice(clients), 0, 1_700_000_000, me=place)
                     if status == "returned":
                         break
                 else:
@@ -450,7 +490,7 @@ class Calls:
             """The storage after somebody has called a certified callee, for example to approve a payment."""
             place = rng.choice(list(crew))
             _, data, inputs = rng.choice(crew[place][3])
-            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients, number=rich), rng.choice(PEOPLE), 0, time, me=place)[3]
+            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients, number=rich), rng.choice(PEOPLE), 0, time, Play(main=code), me=place)[3]
             return storage if after is None else after
 
         def install(x, args):
@@ -478,7 +518,7 @@ class Calls:
                 data += rng.randbytes(rng.choice([1, 32, 45]))
             elif change == 2:
                 data = dirty(rng, data)
-            call = data, sender, value, rng.choice([1_800_000_000, 2**32, example["time"] if example else 1])
+            call = data, sender, value, rng.choice([*starts, min(2**32, 2**(clock or 256) - 1), example["time"] if example else 1])
             result = execute(creation + data, around, b"", *call[1:])
             made[result[0]] += 1
             self.births.append((around, call, result))
@@ -491,7 +531,10 @@ class Calls:
         while len(self.rows) < count:
             made, steps = rng.choice(told) if told and rng.random() < 0.5 else (None, [])
             for _ in range(500):
-                time = steps[-1][4] if steps else 1_800_000_000
+                time = steps[-1][4] if steps else rng.choice(starts)
+                if made and clock and rng.random() < 0.3:
+                    # Later than in the example, where the calls that need no more than time still succeed.
+                    time = starts[1]
                 state = (install(made, encoded(first, made["arguments"])) if made else
                          install(dict(sender=PEOPLE[0], value=0, time=time), arguments(rng, first, people)))
                 if state[0] == "returned":
@@ -527,11 +570,11 @@ class Calls:
         """Forget the calls of all other methods. Returns the places in CODE that this one comes to."""
         global REACHED
         self.rows = [row for row in self.rows if row[0] == method]
-        REACHED = set()
+        REACHED = self.code, set()
         try:
             for _, storage, call, _ in self.rows:
                 execute(self.code, storage, *call)
-            return REACHED
+            return REACHED[1]
         finally:
             REACHED = None
 
@@ -640,24 +683,25 @@ def hurried(seconds):
     core.lean, core.BOUND = lean, [*bound, "timeout", "--signal=KILL", str(seconds), *bound]
 
 
-def restricted(method):
+def restricted(method, effort=None, paths=(), clock=None):
     """A check like `core.check` of the paths of one method that the code BEFORE does not have. Such a run never ends with a
-    theorem. If no path is open, all that it reports are the paths left out."""
+    theorem. If no path is open, all that it reports are the paths left out. EFFORT limits each path, in thousands of heartbeats, and PATHS names the kinds to check."""
     whole, extra = core.certificate, local()
 
     def certificate(*args, **kwargs):
         head = "set_option hence.core.first"
         # The names of the paths are `2.40 exchange(...), return at pc 7`.
-        rows = f"set_option hence.core.only {core.quote(' ' + method)}\nset_option hence.core.since {core.quote(extra.before.hex())}\n"
-        if extra.idle:
-            rows += "set_option hence.core.effort 1\n"
+        labels = "|".join(f" {method}, {kind}" for kind in paths) or f" {method}"
+        rows = f"set_option hence.core.only {core.quote(labels)}\nset_option hence.core.since {core.quote(extra.before.hex())}\n"
+        if extra.idle or effort:
+            rows += f"set_option hence.core.effort {1 if extra.idle else effort}\n"
         return whole(*args, **kwargs).replace(head, rows + head, 1)
 
     def check(main, others, before, idle=False):
         """If it is IDLE it has no time for a proof, so it only succeeds where nothing is left to prove."""
         extra.before, extra.idle = before, idle
         try:
-            core.check(main, others, core.BLOCK, True, alone=True)
+            core.check(main, others, core.BLOCK, True, clock, alone=True)
         except RuntimeError as exc:
             if not re.fullmatch(r"the certificate failed for no stated reason(\n[1-9]\d* open conditions)+", str(exc)):
                 raise
@@ -665,6 +709,13 @@ def restricted(method):
             raise RuntimeError(f"the options for {method} leave nothing out")
     core.certificate = certificate
     return check
+
+
+def told(exc):
+    """The first open condition of a rejection."""
+    first = exc.open[0]
+    false = any(x.startswith("the condition is false for ") for x in first.get("assumptions", ()))
+    return f"{exc.reason}{', false for some numbers' if false else ''}, {first['method']}, {first.get('path')}"
 
 
 def main():
@@ -686,6 +737,10 @@ def run():
     ap.add_argument("--calls", type=int, default=4000, help="calls that compare a proved mutant with the original")
     ap.add_argument("--seconds", type=int, default=1800, help="how long the check of one mutant may take")
     ap.add_argument("--only", metavar="METHOD", help="check the paths of this method only, for example 'pay(address,uint256)'")
+    ap.add_argument("--clock", type=int, metavar="N", help="as for hence build: the certificate assumes block times below 2^N, N at least 32")
+    ap.add_argument("--effort", type=int, help="with --only: what one path may take, in thousands of heartbeats")
+    ap.add_argument("--paths", type=lambda text: tuple(text.split(",")), default=(), metavar="KINDS",
+                    help="with --only: check only these kinds of paths, for example success,revert, and change nothing inside of loops")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
@@ -693,6 +748,12 @@ def run():
     args = ap.parse_args()
     if args.only and args.creation:
         ap.error("--only is about the runtime")
+    if args.clock is not None and args.clock < 32:
+        ap.error("--clock is at least 32")
+    if (args.effort or args.paths) and not args.only:
+        ap.error("--effort and --paths need --only")
+    if args.paths and args.loops:
+        ap.error("--paths changes nothing inside of loops")
     inner = args.library == "answers"
     if inner and (args.only or args.creation or args.joins):
         ap.error("--library answers changes any place in the runtime of the library, or with --loops those in its loops")
@@ -705,17 +766,20 @@ def run():
         linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
         nothing = dict(example=None, methods=[])
         # With --only there is no proof of the whole, and so no example in a report.
-        with patch.object(core, "verify", lambda *_: nothing) if args.only else nullcontext():
+        with patch.object(core, "verify", lambda *_, **__: nothing) if args.only else nullcontext():
             for path, folder in linked:
                 core.build(path, folder, core.BLOCK)
-            report = core.build(args.source.resolve(), package, core.BLOCK, linked, address=LIBRARY if args.library else None)
+            report = core.build(args.source.resolve(), package, core.BLOCK, linked, clock=args.clock, address=LIBRARY if args.library else None)
         whole, others = core.member(args.source.resolve(), package), [core.member(*row) for row in linked]
+        if args.only:
+            found, *_, example = core_tries.search([whole, *others]) or ({}, None)
+            report = dict(example=example, methods=[dict(signature=name, example=x) for name, x in found.items()])
         creation, runtime, hints = whole.creation, whole.runtime, whole.hints
         if args.library and not whole.library:
             raise SystemExit(f"{args.source.name} has no mathematics that a library could compute")
         calls = Calls(package, creation, runtime, args.calls, args.seed, report,
-                      [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers],
-                      whole.library and whole.library.runtime)
+                      [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers and not args.only],
+                      whole.library and whole.library.runtime, args.clock)
         print(json.dumps({"calls": len(calls.rows), "successful": calls.passed, "creations": calls.made}), flush=True)
         # A record that changes later could hide a difference or invent one. The original shows both.
         if calls.differ(runtime) or calls.born(creation):
@@ -724,7 +788,7 @@ def run():
         if args.only:
             if args.only not in calls.passed:
                 raise SystemExit(f"{args.source.name} has no method {args.only}, only {', '.join(calls.passed)}")
-            check, reached = restricted(args.only), calls.keep(args.only)
+            check, reached = restricted(args.only, args.effort, args.paths, args.clock), calls.keep(args.only)
             # The original has no path that it does not have.
             try:
                 check(whole, others, runtime, idle=True)
@@ -738,6 +802,8 @@ def run():
                   {pc for pc, *_ in disassemble(code)})
         if reached is not None:
             places &= reached
+        if args.paths:
+            places -= set(inside(runtime, hints))
         if not places:
             raise SystemExit(f"{args.source.name} has no such instructions")
 
@@ -748,18 +814,18 @@ def run():
                 image = runtime[:pc] + new + runtime[pc + len(new):]
                 init = creation[:offset] + image + creation[offset + len(runtime):]
             answers = []
-            for told in stories(hints, args.joins and not args.only):
+            for tale in stories(hints, args.joins and not args.only):
                 try:
-                    altered = replace(whole.library if inner else whole, creation=init, runtime=image, hints=told)
+                    altered = replace(whole.library if inner else whole, creation=init, runtime=image, hints=tale)
                     if inner:
                         altered = replace(whole, library=altered)
                     if check:
                         check(altered, others, runtime)
                     else:
-                        core.check(altered, others, core.BLOCK, True)
+                        core.check(altered, others, core.BLOCK, True, args.clock)
                     return init if args.creation else image, "proved", ""
                 except core.Rejected as exc:
-                    answers.append(("rejected", f"{exc.reason}, {exc.open[0]['method']}, {exc.open[0].get('path')}"))
+                    answers.append(("rejected", told(exc)))
                 except RuntimeError as exc:
                     answers.append(("crashed", str(exc)[-200:].replace("\n", " ")))
                 except TimeoutError as exc:
@@ -770,19 +836,25 @@ def run():
         with ThreadPoolExecutor(args.jobs) as pool:
             for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
                 found = calls.born(image) if args.creation else calls.differ(whole.runtime, image) if inner else calls.differ(image)
-                result = verdict if verdict != "proved" else "equal" if found is None else "HOLE"
+                result = verdict if verdict != "proved" else "equal" if found is None else "LOOK" if args.paths else "HOLE"
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"
                 counts[result] += 1
-                holes += result == "HOLE"
+                holes += result in ("HOLE", "LOOK")
                 print(f"{pc:5} {old:>14} -> {new:14} {result:26} {why[:110]}", flush=True)
-                if result == "HOLE":
+                if result in ("HOLE", "LOOK"):
                     print(json.dumps(found), flush=True)
                 if check and why.startswith("condition") and not controlled:
-                    controlled = True
                     start = monotonic()
-                    check(whole, others, image)
-                    print(f"      the same paths of the original pass after {monotonic() - start:.0f} s", flush=True)
+                    try:
+                        check(whole, others, image)
+                        said, controlled = "pass", True
+                    except (core.Rejected, TimeoutError) as exc:
+                        # Without --effort SOURCE has to verify, so this would be a fault of the control.
+                        if not args.effort:
+                            raise
+                        said = "do not pass either: " + (told(exc) if isinstance(exc, core.Rejected) else str(exc))
+                    print(f"      the same paths of the original {said}, after {monotonic() - start:.0f} s", flush=True)
     print(json.dumps({"source": args.source.name, "mutants": len(chosen), **counts}))
     return 1 if holes or counts["crashed"] else 0
 

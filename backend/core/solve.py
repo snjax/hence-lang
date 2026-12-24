@@ -468,6 +468,10 @@ def extent(p, t):
 
 def shared(gen, p, P, M, E, ceiling, guess, monotone):
     """Call a function for this shape. It depends on the sizes of the operands, not on what they mean."""
+    if gen.first and any(value(t) is None for t in (*P, *M)):
+        # The engine follows creation code round by round, and only constants tell it which round is the last one.
+        raise IRError(f"line {p.line}: a constructor does not support a search for a root yet, except for that of a constant. "
+                      "Take the root as an argument and require that it is the right one")
     E = min((E+7)//8*8, max(E, 255)) if E < 256 else (E+7)//8*8
     start = ceiling if ceiling is not None else guess
     operands = [*P, *M, *([start] if start is not None else [])]
@@ -928,6 +932,25 @@ def direction_of(cs, n):
     return ds.pop()
 
 
+def least_of(gen, p, down):
+    """The greatest number that satisfies all of these constraints L(n) <= R(n).
+
+    One of them always limits it. Another one with a factor that can be zero limits it only if the factor is not."""
+    sure = lambda l, r: len(l) == 2 and len(r) <= 2 and p.lo(l[1]) > p.hi(at(r, 1))
+    open_ = [x for x in down if len(x[0]) == 2 and len(x[1]) <= 2 and not sure(*x)]
+    if len(open_) == len(down):
+        open_ = open_[1:]
+    out = minimum(p, [upper(gen, p, l, r) for l, r in down if not any(x[0] is l and x[1] is r for x in open_)])
+    for l, r in open_:
+        if len(r) == 2 and not p.leq(l[0], r[0]):
+            raise Shape("zero may violate the constraint")
+        gen.oblige(p, [("need", compare("le", l[0], at(r, 0)))])
+        cap = out
+        out = either(gen, p, compare("lt", at(r, 1), l[1]),
+                     lambda q: minimum(q, [div(sub(at(r, 0), l[0]), sub(l[1], at(r, 1))), cap]), lambda q: cap)
+    return out
+
+
 def exactly(gen, p, choice, cs, n, ceiling=None):
     pairs = polynomials(gen, p, cs, n)
     up, down, both = [], [], []
@@ -943,7 +966,7 @@ def exactly(gen, p, choice, cs, n, ceiling=None):
     if choice == "greatest":
         if not down:
             raise Shape("no greatest solution")
-        out = minimum(p, [upper(gen, p, l, r) for l, r in down])
+        out = least_of(gen, p, down)
         rest = up
     else:
         limit = None

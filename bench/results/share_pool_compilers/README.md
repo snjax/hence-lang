@@ -65,7 +65,7 @@ python3 -B bench/liquidity_compilers.py --share-pool --call-only --check
 To check the key area and reuse the base package in both series, run the following commands with a free output directory.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/SharePool.lean .work/Scope57 \
+python3 -B scripts/hence_alpha.py certify examples/fixed/SharePool.lean .work/Scope57 \
   --engine fixed --trust native --allow-constructor-suffix --optimize --expected-calls 100 \
   --pair-scope bench/results/share_pool_compilers/strict/requests.json
 python3 -B bench/liquidity_compilers.py --share-pool --package .work/Scope57/package --check

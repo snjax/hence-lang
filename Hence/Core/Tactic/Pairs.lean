@@ -43,6 +43,45 @@ private partial def findWords (e : Expr) (good : Array FVarId → Bool) : Option
   | some t => wordsOf t
   | none => none
 
+theorem upper_turned {m a b k : Nat} (h : a+b*m ≤ k) : a+m*b ≤ k := Nat.mul_comm b m ▸ h
+theorem upper_two {m a b k : Nat} (h : a+m*b ≤ k) (small : k < m*2) : b = 0 ∨ b = 1 := by
+  have : ¬ 2 ≤ b := fun two => by
+    have := Nat.mul_le_mul_left m two
+    omega
+  omega
+
+/-- A number of two words that is hardly above one word: its upper word is zero or one. The two cases have little in
+common, and one name for the number would hide them. -/
+def upperWord? (g : MVarId) : MetaM (Option (List MVarId)) := g.withContext do
+  let mut defined : VarSet := {}
+  let mut found := none
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    let t ← instantiateMVars d.type
+    if let some (.fvar v,_) := eq? t then defined := defined.insert v
+    if found.isSome then continue
+    let some (s,k) := rel? t ``LE.le | continue
+    let some #[a,b] := wordsOf s | continue
+    let top := if place k = some 1 then some EVM.modulus else lit? k
+    if top.any (· < EVM.modulus*2) then found := some (d.toExpr,a,b,k)
+  let some (h,a,b,k) := found | return none
+  if defined.contains b || defined.contains a then return none
+  let m := mkConst ``EVM.modulus
+  let sum := mkNatLE (mkNatAdd (.fvar a) (mkNatMul m (.fvar b))) k
+  let h ← if ← isDefEq (← inferType h) sum then mkExpectedTypeHint h sum
+    else mkExpectedTypeHint (mkAppN (mkConst ``upper_turned) #[m,.fvar a,.fvar b,k,h]) sum
+  let small ← mkDecideProof (mkNatLT k (mkNatMul m (mkNatLit 2)))
+  let or ← mkAppM ``upper_two #[h,small]
+  let (x,g) ← g.note `upper or
+  let out ← g.cases x
+  let mut gs := []
+  for c in out do
+    let some e := c.fields[0]? | return none
+    let (_,g) ← substCore c.mvarId e.fvarId! (symm := false) (clearH := true)
+    gs := gs ++ [g]
+  return some gs
+
 /-- States the goal for whole numbers instead of their words. -/
 partial def joinWords (g : MVarId) (fuel : Nat := 40) : MetaM MVarId := g.withContext do
   if fuel = 0 then return g
@@ -51,7 +90,7 @@ partial def joinWords (g : MVarId) (fuel : Nat := 40) : MetaM MVarId := g.withCo
   let mut defined : VarSet := {}
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
-    unless ← isProp d.type do continue
+    unless ← isFact d.type do continue
     let t ← instantiateMVars d.type
     hyps := hyps.push (d.fvarId,t)
     if let some (.fvar v,m) := rel? t ``LT.lt then

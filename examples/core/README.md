@@ -1,34 +1,30 @@
-# Core specifications
+# Example contracts
 
-| File | Contents |
-|---|---|
-| `Exchange.hence` | One trade of a three-asset pool (milestone 3) |
-| `ThreePool.hence`, `CurveLP.hence` | The whole pool and its share token (milestone 4) |
-| `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory imports the exchange |
-| `external/` | One ticket shop three times: it asks any contract for the price, one with a stated assumption, or the verified `PriceFeed.hence` |
-| `Pot.hence` | Two assets shared by their geometric mean, for the placement of shared mathematics |
-| `upgrade/` | A savings programme and its second version with other fields. The migration cannot be written yet |
-| `Lender.hence` | A flash loan of ether. While it is open, only `repay` and `owed` answer |
-| `tokens/` | The interface of ERC-20, its events and errors, and a token with a fixed supply, to be extended |
-| `migrated/` | Sources of the older engines, written by `scripts/core_migrate.py` |
+| File | Contents | State |
+|---|---|---|
+| [Limits](../auto/Limits.hence), [Token](../fixed/Token.hence) | A table of allowances, and a token with them | Verified |
+| [ShareLedger](../auto/ShareLedger.hence) with its [properties](properties/ShareLedger.hence) | A ledger of shares, and rules that hold over any history | Verified |
+| [ExactOut](ExactOut.hence) | A price that is rounded up, from the [page about Balancer](../../docs/amm.md) | Verified |
+| [Pot](Pot.hence) | Two assets shared by their geometric mean. The mathematics can go to a library | Verified |
+| [Exchange](Exchange.hence) | One trade of a pool with three assets | Verified |
+| [external/](external) | One ticket shop three times: it asks any contract for the price, one with a stated assumption, or the verified `PriceFeed.hence` | Verified |
+| [upgrade/](upgrade) | A savings programme and its second version with other fields | Verified |
+| [Lender](Lender.hence) | A flash loan of ether. While it is open, only `repay` and `owed` answer | Verified |
+| [uniswap/](uniswap) | The market of Uniswap V1 and the factory, which imports it | Verified, the test with faulty variants is not complete |
+| [CurveLP](CurveLP.hence), [ThreePool](ThreePool.hence) | The share token of 3pool, and the whole pool | Only the token is verified |
+| [tokens/](tokens) | The interface of ERC-20, its events and errors, and a token with a fixed supply, to be extended | Parts of other files |
 
-These files parse and pass the tests below. The exchanges, the pool and the factory also compile, and
-`scripts/test_core_pool.py` compares their bytecode with the interpreter. None of these is proved yet.
-`tests/core/milestones.json` says what a certificate of each has to state and what is still missing for it.
-`ERC20.hence` holds only an interface for other files, and `FixedToken.hence` is valid only together
-with the constants that a token declares.
+"Verified" means that `hence build` gives a package. The [milestones](../../BETA.md#milestones) say what a certificate has to state, and which contracts have passed together with their faulty variants. The folder [auto](../auto) has more small contracts.
 
 ```
-lake build Hence.Core.Spec.Export Hence.Core.Spec.Remaining
-lake env lean --run scripts/core_spec.lean --reverts examples/core/Exchange.hence
+hence explain examples/core/Exchange.hence  # every reason to revert
 python3 tests/core/spec/compare_stable.py   # exact curve against the old integer arithmetic
-python3 tests/core/spec/test_pools.py       # random scenarios of all four contracts
-python3 tests/core/spec/test_migrate.py     # converted sources of the older engines
+python3 tests/core/spec/test_pools.py       # random scenarios of the pool, its token and Uniswap
 python3 tests/core/spec/test_replay.py      # the runs of these scenarios against the Lean semantics
 python3 untrusted/core_cases.py             # recorded calls for every expected revert and every changed source
 ```
 
-`--reverts` lists every reason a call can fail. It leaves out reasons that a state with valid
+`hence explain` lists every reason a call can fail. It leaves out reasons that a state with valid
 invariants excludes, if every number of the state fits into one word: a certified contract has only
 such states. The list is proved complete in `Hence/Core/Spec/Remaining.lean`. It is not minimal, so a
 condition in it may still be impossible.
@@ -81,7 +77,7 @@ Other differences:
   then paid for a few units, all other reserves belonged to nobody and the next depositor got them.
   The last holder uses `remove_liquidity`, which pays out everything.
 * The pool holds at most 10^12 dollars of each asset, uncollected admin fees included. This limit is
-  part of the protocol, and `--reverts` lists it with its line. The old contract had no explicit limit
+  part of the protocol, and `hence explain` lists it with its line. The old contract had no explicit limit
   and failed when an intermediate product overflowed. The admin fees therefore need no limit of their
   own, and `donate_admin_fees` cannot fail. When the pool is full, uncollected fees take up room until
   the admin withdraws or donates them. A quote for a deposit above the limit fails like the deposit.
@@ -110,7 +106,7 @@ stays small enough to be stored:
 | Rates, amplification | Conditions of the protocol |
 | Times | Set by an argument, or at most 60 days after the current time |
 | Shares of `CurveLP` and Uniswap | Stated rule: ERC-20 reports a supply below 2^256. Nothing else limits them. The issuer of `CurveLP` can mint any number. In a Uniswap market with a token that lies about its balances, 226 rounds with 1 wei each bring the shares to 2^255 |
-| Number of markets in the factory | There are fewer than 2^160 tokens, and each has one market. The engine does not derive this yet, so the factory cannot be certified for now |
+| Number of markets in the factory | There are fewer than 2^160 tokens, and each has one market. |
 
 ## External signatures
 
@@ -125,17 +121,3 @@ set travel as `uint256`, and the first three addresses of an event are indexed.
   the tokens taken by `addLiquidity`. In the random scenarios all prices were equal.
 * Large products do not make a method fail. The old contract failed on overflow.
 * The factory creates an exchange with a constructor. The old one deployed a proxy and called `setup`.
-
-## Sources of the older engines
-
-Of the 172 sources outside `core`, 85 are valid in Core as they are. `scripts/core_migrate.py` converts
-25 more. In most of them only names change, for example `external pure` to `external view` and `formula`
-to `function`, or an ABI type moves to the `abi` section. In `CreditLines.hence` a field for a list of
-addresses becomes a relation, and `require` says that only these addresses can lend. The script refuses
-the other 62 and says why:
-
-* `checked` methods fail when an intermediate result exceeds 256 bits. Core computes with exact
-  numbers, so the same formula would accept more inputs.
-* `storage` parameters, `via` and `deploy` have another form in Core, which an author has to choose.
-* Deployments, fragments and the historical sources with old library contracts are not contracts of
-  their own. Curve and Uniswap are written for Core in this folder.

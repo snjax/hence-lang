@@ -224,18 +224,8 @@ def intrinsic(case):
 
 
 def floor(case):
-    """The least price of a transaction from Prague on. Cancun has none."""
+    """The least price of a transaction from Prague on. Cancun has none, but see `charges_floor` in backend/core/chain.py."""
     return 21000 + 10 * sum(4 if b else 1 for b in bytes.fromhex(case["data"]))
-
-
-def charges_floor(node):
-    """Some versions of Anvil charge it also with `--hardfork cancun`. The pinned one does not."""
-    case = dict(data="ff" * 32)
-    tx = {"from": chain.address(SENDER), "to": chain.address(PERSON), "data": "0x" + case["data"], "gas": hex(100_000), "gasPrice": "0x0"}
-    used = int(node.receipt(node.rpc("eth_sendTransaction", tx))["gasUsed"], 16)
-    if used not in (intrinsic(case), floor(case)):
-        raise RuntimeError(f"Anvil charges {used} gas for a transaction without code")
-    return used == floor(case)
 
 
 def texts(x):
@@ -310,7 +300,7 @@ def main():
     with chain.anvil() as node:
         node.many([x for a in others for x in (("anvil_setBalance", chain.address(a["address"]), hex(a["balance"])),
                                                ("anvil_impersonateAccount", chain.address(a["address"])))])
-        floored = charges_floor(node)
+        floored = node.charges_floor
         for case, answer in zip(cases, answers):
             tally[answer["exit"]] += 1
             if answer["exit"] == "unsupported":

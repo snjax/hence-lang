@@ -14,7 +14,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import auto_trust
-from hence import method_weights
+from hence_alpha import method_weights
 import fixed_certify
 import fixed_rules
 import fixed_views

@@ -34,12 +34,12 @@ optimizer.
 
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
-hence explain examples/static/Weighted.hence
-hence build examples/static/Supply.hence .work/Supply --at "$at"
-hence build examples/static/Estimated.hence .work/Estimated --at "$at"
-hence build examples/static/Weighted.hence .work/Weighted --at "$at" \
+hence explain examples/static/Weighted.hence --engine alpha
+hence build examples/static/Supply.hence .work/Supply --at "$at" --engine alpha
+hence build examples/static/Estimated.hence .work/Estimated --at "$at" --engine alpha
+hence build examples/static/Weighted.hence .work/Weighted --at "$at" --engine alpha \
     --peer examples/checked/Ratio.hence
-hence verify examples/static/Weighted.hence .work/Weighted --at "$at" \
+hence verify examples/static/Weighted.hence .work/Weighted --at "$at" --engine alpha \
     --peer examples/checked/Ratio.hence
 
 # Optional negative controls against the same delivery
@@ -70,10 +70,10 @@ both options when verifying the linked package.
 
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
-hence build examples/checked/Ratio.hence .work/Ratio
-hence build examples/static/Weighted.hence .work/Pinned --at "$at" \
+hence build examples/checked/Ratio.hence .work/Ratio --engine alpha
+hence build examples/static/Weighted.hence .work/Pinned --at "$at" --engine alpha \
     --peer examples/checked/Ratio.hence --peer-package .work/Ratio
-hence verify examples/static/Weighted.hence .work/Pinned --at "$at" \
+hence verify examples/static/Weighted.hence .work/Pinned --at "$at" --engine alpha \
     --peer examples/checked/Ratio.hence --peer-package .work/Ratio
 ```
 
@@ -109,9 +109,9 @@ contract Quotes {
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
 client=examples/static/Quotes.hence
-hence explain "$client"
-hence build "$client" .work/Quotes --at "$at"
-hence verify "$client" .work/Quotes --at "$at"
+hence explain "$client" --engine alpha
+hence build "$client" .work/Quotes --at "$at" --engine alpha
+hence verify "$client" .work/Quotes --at "$at" --engine alpha
 cat .work/Quotes/assumptions.json
 ```
 
@@ -165,10 +165,10 @@ contract LimitsView {
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
 peer=examples/static/Limits.hence
 client=examples/static/LimitsView.hence
-hence build "$peer" .work/Limits
-hence build "$client" .work/LimitsView --at "$at" \
+hence build "$peer" .work/Limits --engine alpha
+hence build "$client" .work/LimitsView --at "$at" --engine alpha \
     --peer "$peer" --peer-package .work/Limits
-hence verify "$client" .work/LimitsView --at "$at" \
+hence verify "$client" .work/LimitsView --at "$at" --engine alpha \
     --peer "$peer" --peer-package .work/Limits
 cat .work/LimitsView/assumptions.json
 ```
@@ -222,15 +222,15 @@ python3 scripts/test_view_trust.py --trust z3 --controls
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
 peer=examples/auto/Initial.hence
-hence build "$peer" .work/Initial
+hence build "$peer" .work/Initial --engine alpha
 cat > .work/Reader.hence <<'EOF'
 contract Reader {
   external view heldNow() via Initial certified
 }
 EOF
-hence build .work/Reader.hence .work/Reader --at "$at" \
+hence build .work/Reader.hence .work/Reader --at "$at" --engine alpha \
     --peer "$peer" --peer-package .work/Initial
-hence verify .work/Reader.hence .work/Reader --at "$at" \
+hence verify .work/Reader.hence .work/Reader --at "$at" --engine alpha \
     --peer "$peer" --peer-package .work/Initial
 ```
 
@@ -270,10 +270,10 @@ at=0x5fbdb2315678afecb367f032d93f642f64180aa3
 peer=examples/libraries/PoolMath.hence
 client=examples/static/SelectedMath.hence
 python3 scripts/library.py "$peer" --output .work/MathLibrary
-hence explain "$client"
-hence build "$client" .work/Selected --at "$at" \
+hence explain "$client" --engine alpha
+hence build "$client" .work/Selected --at "$at" --engine alpha \
     --peer "$peer" --peer-package .work/MathLibrary
-hence verify "$client" .work/Selected --at "$at" \
+hence verify "$client" .work/Selected --at "$at" --engine alpha \
     --peer "$peer" --peer-package .work/MathLibrary
 ```
 

@@ -39,12 +39,18 @@ private def forms (g : MVarId) : MetaM Unit := do
     let _ := z
     g.assign (← mkAppM ``Iff.refl #[a])
 
-/-- Powers of two by which the slope is divided inside the divisor of the step. -/
-private def scales (e : Expr) : Array Nat := Id.run do
+/-- Powers of two by which the slope is divided inside the divisor of the step. Of a slope that is a number, only the
+value `slope/2^s+1` is left there. -/
+private def scales (e : Expr) (slope : Option Nat := none) : Array Nat := Id.run do
   let quotients (e : Expr) := (heads (fun e => (bin? e ``HDiv.hDiv).isSome) e).toArray.filterMap (bin? · ``HDiv.hDiv)
   let mut out := #[]
   for (_,d) in quotients e do
-    if (lit? d).isSome then continue
+    if let some n := lit? d then
+      if let some m := slope then
+        if n != m then
+          if let some s := (List.range 512).find? fun s => 0 < s && m/2^s + 1 = n then
+            if !out.contains s then out := out.push s
+      continue
     for (_,k) in quotients d do
       if let some n := lit? k then
         if n = 2^n.log2 && n > 1 && !out.contains n.log2 then out := out.push n.log2
@@ -94,7 +100,8 @@ def roundFacts (g : MVarId) (P x' l : Expr) (splits : Nat) : M (Except Open (MVa
   if let some o ← solveAll [out.mvarId!] splits then return .error o
   let out ← mkExpectedTypeHint (← instantiateMVars out) (mkNot (mkApp P x))
   let nf := (← normalize x').expr
-  let r : Round := ⟨← instantiateMVars form,← instantiateMVars sh,top,out,(scales nf)[0]?⟩
+  let slope := lit? (← normalize (mkApp2 (mkConst ``Convex.slope) f x)).expr
+  let r : Round := ⟨← instantiateMVars form,← instantiateMVars sh,top,out,(scales nf slope)[0]?⟩
   let known := #[r.form,← mkAppM ``Newton.Shape.zero #[r.shape],out]
   let small ← match r.scale with
     | none => mkAppM ``Newton.step_le known
@@ -417,7 +424,7 @@ private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarI
   let mut known := #[]
   for d in ← getLCtx do
     unless d.isImplementationDetail do
-      if ← isProp d.type then known := known.push (← instantiateMVars d.type)
+      if ← isFact d.type then known := known.push (← instantiateMVars d.type)
   let mut found := #[]
   for (p,h) in (← get).raw do
     let r ← normalize p
@@ -438,7 +445,7 @@ private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarI
     let mut own := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
-        if ← isProp d.type then
+        if ← isFact d.type then
           if es.any (mentions · (← instantiateMVars d.type)) then own := own.push d.fvarId
     let (_,_,g) ← g.generalizeHyp (es.map fun e => {expr := e, xName? := `choice}) own
     g.withContext do
@@ -446,9 +453,9 @@ private def choices (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarI
       let mut old := hyps.filterMap (·.2.fvarId?)
       for d in ← getLCtx do
         unless d.isImplementationDetail do
-          if ← isProp d.type then
+          if ← isFact d.type then
             if !(factors (← instantiateMVars d.type)).isEmpty then old := old.push d.fvarId
-      return some (← g.tryClearMany' old).1
+      return some (← clearAll g old)
 
 /-- Proves the goal from the local context, or returns what stays open. Unless `again`, it does not ask
 what the path could not decide. -/
@@ -457,12 +464,17 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
   let {goals,atoms,..} ← Undecided.known
   let undecided := if again then {} else goals
   if let some r ← Verify.stage "divisionRound" <| divisionRound g (prove · splits again ·) then return r
+  if join then
+    if let some gs ← upperWord? g then
+      for g in gs do
+        if let some o ← prove g splits again join then return some o
+      return none
   let g ← if join then Verify.stage "joinWords" <| joinWords g else pure g
   g.withContext do
     let mut hyps := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
-        if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+        if ← isFact d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
       Verify.stage "models" <| sampled (hyps.map (·.1)) p
@@ -495,7 +507,7 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
             let mut hyps := #[]
             for d in ← getLCtx do
               unless d.isImplementationDetail do
-                if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
+                if ← isFact d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
             (run g hyps splits).run' {undecided,atoms}).run' {undecided,atoms}) then return none
     if aboutLoop goal then
       if ← part 2 (do

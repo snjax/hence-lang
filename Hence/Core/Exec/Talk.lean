@@ -542,31 +542,33 @@ has to be shown again. What it tested on the way becomes a fact. -/
 
 /-- `Q` holds of what remains of the flow after these answers. Where the flow ends
 before them, nothing is claimed. -/
-noncomputable def passed (Q : Flow → Prop) : List Heard → Flow → Prop
+noncomputable def passed (p : Core.Spec) (Q : Flow → Prop) : List Heard → Flow → Prop
   | [], f => Q f
-  | x :: xs, .call q _ k => passed Q xs (k x.state (x.reply q))
+  | x :: xs, .call q none k => passed p Q xs (k x.state (x.reply q))
+  | x :: xs, .call q (some u) k => p.Stills u.methods u.state x.state → passed p Q xs (k x.state (x.reply q))
   | _ :: _, _ => True
 
-theorem passed_sound {Q : Flow → Prop} {f : Flow} (h : passed Q xs f) : Passed xs Q f := by
-  intro g to
+theorem passed_sound {p : Core.Spec} {Q : Flow → Prop} {f : Flow} (h : passed p Q xs f) : Passed p xs Q f := by
+  intro g to stays
   induction to with
   | nil => exact h
-  | call _ _ _ ih | window _ _ _ _ ih => exact ih h
+  | call _ _ _ ih => exact ih h stays.2
+  | window _ _ _ _ ih => exact ih (h (stays.1 _ rfl)) stays.2
 
 section
-variable {Q : Flow → Prop}
+variable {p : Core.Spec} {Q : Flow → Prop}
 
-theorem passed_nil {f : Flow} : passed Q [] f = Q f := rfl
-theorem passed_fail {why : Failure} : passed Q (x :: xs) (.fail why) = True := rfl
-theorem passed_settle {vs : List Nat} {ls : List Log} {c : Commit} : passed Q (x :: xs) (settle vs ls c) = True := by
+theorem passed_nil {f : Flow} : passed p Q [] f = Q f := rfl
+theorem passed_fail {why : Failure} : passed p Q (x :: xs) (.fail why) = True := rfl
+theorem passed_settle {vs : List Nat} {ls : List Log} {c : Commit} : passed p Q (x :: xs) (settle vs ls c) = True := by
   cases c <;> rfl
-theorem passed_ite {q : Prop} [Decidable q] {a b : Flow} : passed Q (x :: xs) (if q then a else b) =
-    ((q → passed Q (x :: xs) a) ∧ (¬ q → passed Q (x :: xs) b)) := by
+theorem passed_ite {q : Prop} [Decidable q] {a b : Flow} : passed p Q (x :: xs) (if q then a else b) =
+    ((q → passed p Q (x :: xs) a) ∧ (¬ q → passed p Q (x :: xs) b)) := by
   split <;> simp_all
 theorem passed_named {v : Nat} {k : Nat → Flow} :
-    passed Q (x :: xs) (Spec.named v k) = Spec.named v fun v => passed Q (x :: xs) (k v) := rfl
+    passed p Q (x :: xs) (Spec.named v k) = Spec.named v fun v => passed p Q (x :: xs) (k v) := rfl
 theorem passed_choice {c : Choice} {R : Nat → Prop} {k : Nat → Flow} :
-    passed Q (x :: xs) (choice c R k) = ∀ n, c.Picks R n → passed Q (x :: xs) (k n) := by
+    passed p Q (x :: xs) (choice c R k) = ∀ n, c.Picks R n → passed p Q (x :: xs) (k n) := by
   by_cases h : ∃ n, c.Picks R n
   · obtain ⟨n,h⟩ := h
     rw [choice_eq h]
@@ -576,54 +578,52 @@ theorem passed_choice {c : Choice} {R : Nat → Prop} {k : Nat → Flow} :
     refine propext ⟨fun _ n g => absurd ⟨n,g⟩ h,fun _ => ?_⟩
     split <;> trivial
 
-theorem passed_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {w : Option Window}
-    {k : State → Reply → Flow} :
-    passed Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.send t v) w k) =
-      passed Q xs (if ok = 0 then k st .failed else k st (.returned [])) := by
-  change passed Q xs (k st (Heard.reply _ _)) = _
+theorem passed_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
+    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.send t v) none k) =
+      passed p Q xs (if ok = 0 then k st .failed else k st (.returned [])) := by
+  change passed p Q xs (k st (Heard.reply _ _)) = _
   unfold Heard.reply; dsimp only
   split <;> rfl
 
 theorem passed_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String}
-    {ins outs : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {w : Option Window}
-    {k : State → Reply → Flow} (strict : outs.map (·.wire) ≠ [.ack]) :
-    passed Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay⟩ args trust) w
-      fun s r => if r.Ok outs then k s r else .fail .empty) = passed Q xs (
+    {ins outs : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {k : State → Reply → Flow} (strict : outs.map (·.wire) ≠ [.ack]) :
+    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay⟩ args trust) none
+      fun s r => if r.Ok outs then k s r else .fail .empty) = passed p Q xs (
         if ok = 0 then .fail .empty else
         if code = 0 ∧ (data.length = 0 ∨ outs = []) then .fail .empty else
         if data.length < 32 * Abi.words outs then .fail .empty else
         if accepts outs (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i)))) then
           k st (.returned (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i)))))
         else .fail .empty) :=
-  congrArg (passed Q xs) (reply_call (k := k st) strict rfl)
+  congrArg (passed p Q xs) (reply_call (k := k st) strict rfl)
 
 theorem passed_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name out : String}
-    {ty : Ty} {ins : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {w : Option Window}
-    {k : State → Reply → Flow} :
-    passed Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust) w
-      fun s r => if r.Ok [⟨out,ty,.ack,none⟩] then k s r else .fail .empty) = passed Q xs (
+    {ty : Ty} {ins : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {k : State → Reply → Flow} :
+    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust) none
+      fun s r => if r.Ok [⟨out,ty,.ack,none⟩] then k s r else .fail .empty) = passed p Q xs (
         if ok = 0 then .fail .empty else
         if code = 0 ∧ data.length = 0 then .fail .empty else
         if data.length ≠ 0 ∧ data.length < 32 then .fail .empty else
         if accepts [⟨out,ty,.ack,none⟩] [if data.length = 0 then 1 else read 32 data] then
           k st (.returned [if data.length = 0 then 1 else read 32 data])
         else .fail .empty) :=
-  congrArg (passed Q xs) (reply_ack (k := k st) rfl)
+  congrArg (passed p Q xs) (reply_ack (k := k st) rfl)
 
 theorem passed_create {v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String} {ins : List Slot}
-    {args : List Nat} {w : Option Window} {k : State → Reply → Flow} :
-    passed Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.create name ins args v) w k) =
-      passed Q xs (if ok = 0 then k st .failed else k st (.returned [ok])) := by
-  change passed Q xs (k st (Heard.reply _ _)) = _
+    {args : List Nat} {k : State → Reply → Flow} :
+    passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call (.create name ins args v) none k) =
+      passed p Q xs (if ok = 0 then k st .failed else k st (.returned [ok])) := by
+  change passed p Q xs (k st (Heard.reply _ _)) = _
   unfold Heard.reply; dsimp only
   split <;> rfl
 
-/-- The commit before the call is over, and what it gave does not matter any more. -/
-theorem passed_opened {ms : List String} {q : Request} {k : State → Reply → Flow} {c : Commit} :
-    passed Q (x :: xs) (opened ms q k c) = ((∃ t, c = .ok t) → passed Q (x :: xs) (.call q none k)) := by
+/-- The commit before the call is over. What the open methods cannot write is still as it left it. -/
+theorem passed_opened {ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {ms : List String} {q : Request}
+    {k : State → Reply → Flow} {c : Commit} : passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (opened ms q k c) =
+      (∀ t, c = .ok t → p.Stills ms t st → passed p Q (⟨a,ok,code,data,ds,st,mk⟩ :: xs) (.call q none k)) := by
   cases c with
-  | ok t => exact propext ⟨fun h _ => h,fun h => h ⟨t,rfl⟩⟩
-  | fail | stuck => exact propext ⟨fun _ ⟨_,h⟩ => (nomatch h),fun _ => trivial⟩
+  | ok t => exact propext ⟨fun h _ e s => by cases e; exact h s,fun h s => h t rfl s⟩
+  | fail | stuck => exact propext ⟨fun _ _ e => (nomatch e),fun _ => trivial⟩
 
 theorem named_intro {v : Nat} {k : Nat → Prop} (h : ∀ x, x = v → k x) : Spec.named v k := h v rfl
 end

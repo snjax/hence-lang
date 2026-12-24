@@ -8,7 +8,7 @@ LEAN_NUM_THREADS=2 python3 -B bench/treasury_compare.py --check
 ```
 
 The check builds [Treasury](../../../examples/fixed/Treasury.lean) twice through
-`scripts/hence.py build --engine fixed --trust native`. To verify an existing
+`scripts/hence_alpha.py build --engine fixed --trust native`. To verify an existing
 default package instead of rebuilding that variant, add `--package .work/Treasury`.
 Use `--write` to regenerate this directory. The [original Fixed-only
 series](../treasury) and [100-call forecast](../dispatch_volume) retain

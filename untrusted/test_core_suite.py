@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import beta_ci
 import core_cases
+import core_reasons
 import core_small
 import core_suite
 
@@ -208,7 +209,7 @@ if FAULT == "moved" and args.action == "verify":
     rows[1]["gas"] += 1
 if FAULT == "cheap":
     rows[1]["gas"] = 100
-premises = [dict(zip(("assumption", "method", "condition"), x.split(": ")), line=1 + source.splitlines().index("assumption " + x)) for x in values(source, "assumption")]
+premises = [dict(zip(("assumption", "method", "condition"), x.split(": ")), contract=source.split("contract ")[-1].split()[0], line=1 + source.splitlines().index("assumption " + x)) for x in values(source, "assumption")]
 if FAULT == "unplaced-premise":
     premises = [{{k: v for k, v in x.items() if k != "line"}} for x in premises]
 if FAULT == "premise":
@@ -461,6 +462,23 @@ class Gate(unittest.TestCase):
                 core_suite.main()
             self.assertIn("--part takes K/N", said.getvalue())
 
+    def test_first(self):
+        """The unaltered sources of the ready milestones, and nothing that has to be rejected."""
+        self.add_shop()
+        self.run_suite(first=True)
+        said = self.log.getvalue()
+        self.assertEqual(self.rejected(), [])
+        self.assertNotIn("Passed", said)
+        self.assertEqual(re.findall(r"^Verified (\w+)  ", said, re.M), ["sample", "shop", "shop"])
+        self.assertIn("the unaltered sources, 3 in all", said)
+        # A pending milestone is left out. A ready one that is not accepted any more stops the check.
+        self.data["milestones"][0]["ready"] = False
+        self.run_suite(first=True, jobs=4)
+        self.assertIn("the unaltered sources, 2 in all", self.log.getvalue())
+        self.data["milestones"][0]["ready"] = True
+        with self.assertRaises(core_suite.Failure):
+            self.run_suite("extra-revert", first=True)
+
     def test_variants(self):
         self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]
         methods = "constructor", "spend(uint256)", "give(uint256)"
@@ -586,6 +604,42 @@ class Gate(unittest.TestCase):
             with self.subTest(change), self.assertRaises(core_suite.Failure):
                 core_cases.compare(case | change, listed)
 
+    def test_a_reason_that_is_called_impossible(self):
+        """A random call finds it if it can happen after all, also one that only a late block time makes possible."""
+        spec = json.loads((Path(__file__).resolve().parents[1] / "tests/core/spec/Token.json").read_text())
+        honest = {"transfer(address,uint256)": ["debit"], "balanceOf(address)": []}
+        self.assertIsNone(core_cases.doubt((spec, honest, None, 1, 0)))
+        self.assertRegex(core_cases.doubt((spec, honest | {"transfer(address,uint256)": []}, None, 20, 0)),
+                         r"^transfer\(address,uint256\) fails for debit, which the case calls impossible, after ")
+        late = dict(name="late", signature="late()", view=True, payable=False, inputs=[], outputs=[{"abi": "uint256", "type": "uint"}],
+                    body=[{"op": "return", "line": 1, "values": [["add", ["ctx", "time"], 2**64]]}])
+        spec["methods"].append(late)
+        self.assertIsNone(core_cases.doubt((spec, {"late()": []}, 64, 1, 0)))
+        self.assertIn("late() fails for result-width", core_cases.doubt((spec, {"late()": []}, None, 20, 0)))
+
+    def test_reasons_with_a_call(self):
+        source = "tests/core/small/Halved.hence"
+        calls = core_reasons.stored()[source]
+        debit, total = sorted(calls["reasons"])
+        self.assertEqual(core_reasons.replay(source, calls), [])
+        # One unit too many for the holder is not too many for the total, and nobody shows a reason without a failure.
+        for args in calls["reasons"][debit]["call"]["args"], [0]:
+            changed = copy.deepcopy(calls)
+            changed["reasons"][total]["call"]["args"] = args
+            self.assertEqual(core_reasons.replay(source, changed), [f"{source}: the call does not show '{total}'"])
+
+        def report(*labels):
+            rows = [dict(line=int(x.split("line ")[1].split(",")[0]), kind=x.split(", ")[2].split(":")[0], condition=x.split(": ", 1)[1],
+                         undecided=True) for x in labels]
+            rows.append(dict(line=None, kind="abi", condition="ether is sent", undecided=False))
+            return dict(constructor=dict(reverts=[]), methods=[dict(signature="take(uint256)", reverts=rows)])
+
+        self.assertIsNone(core_reasons.compare(source, report(debit, total)))
+        self.assertIn("leaves out what can occur", core_reasons.compare(source, report(debit)))
+        width = "take(uint256), line 17, result-width: 2 * n does not fit uint256 in result"
+        self.assertIn("no call is known", core_reasons.compare(source, report(debit, total, width)))
+        self.assertIsNone(core_reasons.compare("examples/core/Pot.hence", report(width)))
+
     def test_missing_engine(self):
         with self.assertRaisesRegex(core_suite.Failure, "ended with an error"):
             core_suite.run(self.data, driver=(sys.executable, "-B", str(self.root / "absent.py")))
@@ -614,16 +668,35 @@ class Gate(unittest.TestCase):
             self.assertEqual([x.split()[0] for x in said.getvalue().splitlines()], ["B", "A", "C"])
 
     def test_lines_of_premises(self):
-        text = "contract Shop {\n  assumption Positive of Feed { price() > 0 }\n}\n"
-        row = dict(assumption="Positive", method="price()", condition="0 < price()")
-        core_suite.check_premises([dict(row, line=2)], [row], [text])
-        with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
-            core_suite.check_premises([row], [row], [text])
-        for line in 0, 1, 3, 4, "2", True, None:
-            with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
-                core_suite.check_premises([dict(row, line=line)], [row], [text])
-        with self.assertRaisesRegex(core_suite.Failure, "has the premises"):
-            core_suite.check_premises([dict(row, line=2, condition="0 <= price()")], [row], [text])
+        with TemporaryDirectory() as tmp:
+            source, base = Path(tmp, "Shop.hence"), Path(tmp, "Base.hence")
+            source.write_text("contract Shop {\n  assumption Positive of Feed { price() > 0 }\n}\n")
+            base.write_text("contract Base {\n\n  assumption Positive of Feed { price() > 0 }\n}\n")
+            row = dict(assumption="Positive", method="price()", condition="0 < price()")
+            check = lambda **more: core_suite.check_premises([row | dict(contract="Shop") | more], [row], {"Shop": source})
+            check(line=2)
+            check(line=3, file=str(base))
+            for more in {}, dict(line=3), dict(line=2, contract="Other"), dict(line=2, file=str(base)), dict(line=2, file="none"), *(
+                    dict(line=x) for x in (0, 1, 4, "2", True, None)):
+                with self.subTest(more), self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
+                    check(**more)
+            with self.assertRaisesRegex(core_suite.Failure, "has the premises"):
+                check(line=2, condition="0 <= price()")
+
+    def test_fields_without_a_slot(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp, "Till.hence")
+            source.write_text("contract Till {\n  state a, b, sum: UInt\n  invariant a + b == sum\n}\n")
+            row = dict(contract="Till", table="b", line=3, condition="a + b == sum")
+            check = lambda **more: core_suite.check_computed([row | more], {"Till": source}, {"Till": {"a": {}, "sum": {}}})
+            check()
+            for line in 0, 1, 2, 4, 5, "3", True, None:
+                with self.assertRaisesRegex(core_suite.Failure, "is no invariant about b"):
+                    check(line=line)
+            for more, message in (dict(contract="Shop"), "is no invariant about b"), (dict(table="c"), "is no invariant about c"), (
+                    dict(condition=""), "does not say what determines b"), (dict(table="a"), "a computed, but it has a slot"):
+                with self.assertRaisesRegex(core_suite.Failure, message):
+                    check(**more)
 
     def test_missing_solver(self):
         said = {"status": "rejected", "reason": "condition", "open": [{"method": None, "goal": "x < y"}]}

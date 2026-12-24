@@ -296,8 +296,10 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
     else for (t,j) in S.zipIdx do
       let some (a,b) := bin? t ``HMul.hMul | continue
       let some (W,k) := bin? (if a == m then b else a) ``HDiv.hDiv | continue
-      unless k == m && (a == m || b == m) do continue
-      let some h ← Mono.equal? W V | continue
+      unless a == m || b == m do continue
+      let some h ← (if k == m then Mono.equal? W V else match bin? V ``HDiv.hDiv, bin? q ``HDiv.hDiv with
+        | some (U,_), some (_,d) => if k == d then Mono.equal? W U else pure none
+        | _, _ => pure none) | continue
       let r := without j
       if let some p ← omega? [h] (mkNatEq e r) then return ← done r p
   for i in [0:S.size] do
@@ -342,7 +344,46 @@ def recompose (e : Expr) : M (Option Simp.Result) := do
       p ← mkEqTrans q p
       if let some h := start then p ← mkEqTrans h p
       return ← done new p
-  return none
+  joinBoth S
+where
+  /-- `A%m*(B%m)/m + B*(A/m) + A*(B/m)`: two numbers with an upper part are multiplied. -/
+  joinBoth (S : Array Expr) : M (Option Simp.Result) := do
+    for i in [0:S.size] do
+      let some (T,m) := bin? S[i]! ``HDiv.hDiv | continue
+      let some M := lit? m | continue
+      if M = 0 then continue
+      let ts := summands T
+      for k in [0:ts.size] do
+        let lows := (← Mono.atomsOf ts[k]!).filter fun P => (bin? P ``HMod.hMod).any (·.2 == m)
+        let #[P,Q] := lows | continue
+        let (some (A,_),some (B,_)) := (bin? P ``HMod.hMod,bin? Q ``HMod.hMod) | continue
+        let some c := factor ts[k]! P Q | continue
+        let (A',B') := (quotientOf A m,quotientOf B m)
+        if A'.2.isSome || B'.2.isSome then continue
+        let mut high := #[]
+        let mut others := #[]
+        for t in S.eraseIdxIfInBounds i do
+          let as ← Mono.atomsOf t
+          if as.contains A'.1 || as.contains B'.1 then high := high.push t else others := others.push t
+        if high.size < 2 then continue
+        let t := total (ts.eraseIdxIfInBounds k)
+        let r := total high
+        let some h ← Mono.equal? T (mkNatAdd (mkNatMul c (mkNatMul P Q)) t) | continue
+        let some k ← Mono.equal? r (mkNatMul c (mkNatAdd (mkNatMul B A'.1) (mkNatMul A B'.1))) | continue
+        let front := mkNatAdd S[i]! r
+        let new := mkNatAdd (mkNatDiv (mkNatAdd (mkNatMul c (mkNatMul A B)) t) m) (mkNatMul c (mkNatMul m (mkNatMul A'.1 B'.1)))
+        let p ← mkExpectedTypeHint (C ``join_both #[m,A,B,c,t,T,r,C ``lit_lt #[L 0,m,yes],h,k]) (mkNatEq front new)
+        let o := total others
+        let some q ← Mono.equal? e (mkNatAdd front o) | continue
+        let add := .lam `n (mkConst ``Nat) (mkNatAdd (.bvar 0) o) .default
+        return ← done (mkNatAdd new o) (← mkEqTrans q (← mkCongrArg add p))
+    return none
+  /-- The literal factor next to `P*Q`. -/
+  factor (t P Q : Expr) : Option Expr :=
+    if t == mkNatMul P Q || t == mkNatMul Q P then some (L 1) else do
+      let (a,b) ← bin? t ``HMul.hMul
+      guard ((lit? a).isSome && (b == mkNatMul P Q || b == mkNatMul Q P))
+      return a
 
 /-- The same for parts with a common factor: `w*(T/m) + w*(A/m)*u` where `T` has the part `A%m*u`.
 The dividend `A` may be written in another way there, such as a product or its expansion. -/
@@ -494,6 +535,50 @@ def upperParts (X B m : Expr) : M (Option (Expr × Expr)) := do
   let R := total (if lit? A == some 0 then rest else rest.push A)
   let some r ← Mono.equal? next (mkNatAdd (mkNatMul m B) R) | return none
   return some (R,← mkEqTrans p (← mkEqTrans q r))
+
+/-- `W = e` for a sum `e` of partial products that is the upper part `W = P/m` of one product. -/
+private def upperOf? (W e : Expr) : M (Option Expr) := do
+  if let some h ← Mono.equal? W e then return some h
+  let some (P,m) := bin? W ``HDiv.hDiv | return none
+  let mut now := e
+  let mut proof ← mkEqRefl e
+  for _ in [0:3] do
+    let some r ← recompose now | return none
+    proof ← mkEqTrans proof (← r.getProof)
+    now := r.expr
+    if let some (P',m') := bin? now ``HDiv.hDiv then
+      if m' == m then
+        if let some h ← Mono.equal? P P' then
+          let F := .lam `n (mkConst ``Nat) (mkNatDiv (.bvar 0) m) .default
+          return some (← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F h) (mkNatEq W now)) (← mkEqSymm proof))
+  return none
+
+/-- `flag (W%m < Y) + X/m` is `W/m` for the sum `W = X+Y`: the middle words of a product have been joined already, and
+their carry is still a test. -/
+def joinedCarry (e : Expr) : M (Option Simp.Result) := do
+  let atoms ← Mono.atomsOf e
+  for f in atoms do
+    let some (p,_) := flag? f | continue
+    let some (u,Y) := rel? p ``LT.lt | continue
+    let some (W,m) := bin? u ``HMod.hMod | continue
+    if (lit? m).all (· = 0) || (lit? Y).isSome || (bin? W ``HDiv.hDiv).isNone then continue
+    for Z in atoms do
+      let some (X,k) := bin? Z ``HDiv.hDiv | continue
+      unless k == m && X != W do continue
+      let front := mkNatAdd f Z
+      for w in ← Mono.cofactors e f do
+        let times (x : Expr) := if lit? w == some 1 then x else mkNatMul w x
+        let some o ← Mono.minus? e (times front) | continue
+        let some h ← upperOf? W (mkNatAdd X Y) | break
+        let some small ← under Y m | break
+        let new := mkNatDiv W m
+        let p ← mkExpectedTypeHint (C ``carry_joined #[m,W,X,Y,small,h]) (mkNatEq front new)
+        let rest (x : Expr) := if lit? o == some 0 then x else mkNatAdd x o
+        let some q ← Mono.equal? e (rest (times front)) | break
+        let G := .lam `n (mkConst ``Nat) (rest (times (.bvar 0))) .default
+        let r := rest (times new)
+        return ← done r (← mkEqTrans q (← mkExpectedTypeHint (← mkCongrArg G p) (mkNatEq (rest (times front)) r)))
+  return none
 
 /-- `flag (X/m%m < B%m) + B/m` is `X/m²`: a carry and the part above it, also with a common factor. -/
 def rejoinCarry (e : Expr) : M (Option Simp.Result) := do
@@ -723,6 +808,8 @@ def wordDifference (e a b m : Expr) : M (Option Simp.Result) := do
 
 theorem part_sub {a b r : Nat} (h : a = r+b) : a-b = r := by rw [h,Nat.add_sub_cancel]
 
+theorem lt_sub_lit (k x c : Nat) : (k < x-c) = (k+c < x) := propext Nat.lt_sub_iff_add_lt
+
 /-- One rewriting step at the root of a term whose parts are already normal. -/
 def step (e : Expr) : M (Option Simp.Result) := do
   if e.hasLooseBVars then return none
@@ -744,7 +831,8 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some r ← rejoin e then return r
     if let some r ← digits? e then return r
     if let some r ← cut? e then return r
-    return ← rejoinCarry e
+    if let some r ← rejoinCarry e then return r
+    return ← joinedCarry e
   if let some (p,_) := flag? e then
     if let some (k,x) := rel? p ``LE.le then
       if let some K := lit? k then
@@ -818,6 +906,14 @@ def step (e : Expr) : M (Option Simp.Result) := do
           let F := .lam `n (mkConst ``Nat) (mkNatMod (mkNatSub (.bvar 0) b) m) .default
           let p ← mkExpectedTypeHint (← mkCongrArg F (C ``Nat.add_comm #[a,w])) (mkNatEq e e')
           return ← done r.expr (← mkEqTrans p (← r.getProof))
+        for (k,u,rule) in [(a,w,``wrap_both),(w,a,``wrap_both')] do
+          let some K := lit? k | continue
+          unless N/2 < K && K < N && (lit? u).isNone do continue
+          let all := mkNatAdd b (L (N-K))
+          if let some le ← proveLe all u then
+            let r := mkNatMod (mkNatSub u all) m
+            return ← done r (← mkExpectedTypeHint (C rule #[m,u,b,k,C ``Nat.le_of_ble_eq_true #[k,m,yes],
+              ← mkExpectedTypeHint le (mkNatLE (mkNatAdd b (mkNatSub m k)) u)]) (mkNatEq e r))
     if let some (x',pf) ← excess? x m N then return ← done (mkNatMod x' m) pf
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
@@ -941,6 +1037,12 @@ def step (e : Expr) : M (Option Simp.Result) := do
             return ← done b (mkAppN (mkConst ``ite_eq_right [1]) #[c,d,C ``Nat.ne_of_gt #[x,L 0,pos],t,a,b])
     return none
   if let some (a,b) := rel? e ``LT.lt then
+    -- `k < x-c` is a bound of `x`, which the table reads and the difference does not show.
+    if let (some k,some (x,c)) := (lit? a,bin? b ``HSub.hSub) then
+      if let some n := lit? c then
+        if (lit? x).isNone then
+          let r ← mkAppM ``LT.lt #[L (k+n),x]
+          return ← done r (← mkExpectedTypeHint (C ``lt_sub_lit #[a,x,c]) (← mkEq e r))
     if let some (p,d) := flag? b then
       return ← done (mkAnd (mkNatEq a (L 0)) p) (← mkExpectedTypeHint (mkAppN (mkConst ``lt_flag) #[a,p,d])
         (← mkEq e (mkAnd (mkNatEq a (L 0)) p)))

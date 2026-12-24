@@ -98,7 +98,7 @@ def run(folder):
     # No hand-written postcondition or outgoing list. Both payments use the
     # same token, so the proof must thread the first token state into the next.
     auto = folder / "inferred"
-    subprocess.run([sys.executable, "-B", base.parents[1] / "scripts/hence.py", "certify",
+    subprocess.run([sys.executable, "-B", base.parents[1] / "scripts/hence_alpha.py", "certify",
                     base / "BatchPay.lean", auto, "--engine", "fixed", "--link-token", "--funded",
                     "--trust", "native"], check=True, cwd=base.parents[1])
     inferred = (auto / "TokenLink.lean").read_text()

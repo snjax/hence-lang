@@ -105,7 +105,7 @@ def check():
     for route, page in pages.items():
         meta = page.meta
         releases = [(urljoin(page.canonical, href), label.strip()) for href, label in page.releases]
-        if releases != [(base + "docs/alpha/", version)]:
+        if releases != [(base + "docs/beta/", version)]:
             raise ValueError(f"Incorrect release link or version at /{route}")
         if page.lang != "en" or meta.get("og:locale") != "en_US":
             raise ValueError(f"Incorrect language at {route}")

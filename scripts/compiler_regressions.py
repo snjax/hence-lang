@@ -118,7 +118,7 @@ def initial_balance_controls():
     run(sys.executable, "-B", "scripts/test_fixed_points.py")
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
         package = Path(tmp) / "Token"
-        run(sys.executable, "-B", "scripts/hence.py", "build", "examples/fixed/Token.lean",
+        run(sys.executable, "-B", "scripts/hence_alpha.py", "build", "examples/fixed/Token.lean",
             package, "--engine", "fixed", "--trust", "native",
             "--expected-calls", "100", "--zero-transfer-percent", "20")
         run(sys.executable, "-B", "scripts/test_fixed_credit_replay.py", package)

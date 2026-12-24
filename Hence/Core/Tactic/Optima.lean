@@ -45,7 +45,13 @@ def compare (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.
   let s ← get
   for (max,P,y,h) in s.optima do
     let use (x : Expr) (rule : Name) (facts : Array Expr) : M Bool := do
-      let some p ← prove? attempt (P.beta #[x]) | return false
+      -- Whether a number has the property can again end in the search for a contradiction. It must not come back here
+      -- with the same optimum.
+      let all := (← get).optima
+      modify fun s => {s with optima := all.filter fun (_,_,z,_) => z != y}
+      let p? ← prove? attempt (P.beta #[x])
+      modify fun s => {s with optima := all}
+      let some p := p? | return false
       g.assign (mkAppN (mkConst rule) (#[P,x,y,h] ++ facts ++ #[p]))
       return true
     if let some (a,b) := rel? t ``LE.le then
@@ -56,6 +62,8 @@ def compare (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.
         let some (a,b,lt) := less? (← instantiateMVars (← inferType f)) f | continue
         if max && a == y then if ← use b ``max_past #[lt] then return true
         if !max && b == y then if ← use a ``min_past #[lt] then return true
+      -- a least number that the bounds keep above zero
+      if !max then if let some lt ← quickLe (mkNatLit 1) y then if ← use (mkNatLit 0) ``min_past #[lt] then return true
   return false
 
 /-- What the facts say about other numbers with the property of a known optimum: `a ≤ b` with a proof. -/

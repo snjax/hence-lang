@@ -43,7 +43,7 @@ def check_single(tmp):
     path = tmp / "Clock.lean"
     source = EXAMPLE.read_text().split("  external schedule(")[0] + "}\n"
     path.write_text(source.replace("contract Schedule", "contract Clock"))
-    cli = [sys.executable, "-B", "scripts/hence.py"]
+    cli = [sys.executable, "-B", "scripts/hence_alpha.py"]
     args = [path, tmp / "clock", "--engine", "fixed", "--gas"]
     built = subprocess.check_output([*cli, "build", *args], cwd=ROOT)
     checked = subprocess.check_output([*cli, "verify", *args], cwd=ROOT)
@@ -55,7 +55,7 @@ def check_single(tmp):
 def check_mixed(tmp):
     path = tmp / EXAMPLE.name
     path.write_text(mixed(EXAMPLE.read_text()))
-    cli = [sys.executable, "-B", "scripts/hence.py"]
+    cli = [sys.executable, "-B", "scripts/hence_alpha.py"]
 
     def package(name, exits, *forecast):
         out = tmp / name

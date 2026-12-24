@@ -270,7 +270,7 @@ def child_only(folder, oracle):
 
 
 def command(action, source, out, failure=None):
-    proc = subprocess.run([sys.executable, "-B", "scripts/hence.py", action, source, out,
+    proc = subprocess.run([sys.executable, "-B", "scripts/hence_alpha.py", action, source, out,
                            "--trust", "native", "--engine", "project"], cwd=ROOT, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if failure:

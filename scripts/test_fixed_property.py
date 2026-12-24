@@ -14,7 +14,7 @@ BASE = ROOT / "examples/fixed"
 
 
 def prove(path, expression, *, trust=None, order="constant", method=None, out=None, package=None, reject=None):
-    cmd = [sys.executable, "-B", "scripts/hence.py", "prove", path, "--engine", "fixed",
+    cmd = [sys.executable, "-B", "scripts/hence_alpha.py", "prove", path, "--engine", "fixed",
            *(["--post", method] if method else ["--" + order]), expression]
     for opt, arg in [("--package", package), ("--out", out), ("--trust", trust)]:
         if arg is not None:

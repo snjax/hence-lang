@@ -10,9 +10,9 @@ Choose a fresh directory for each build. Keep the previous package for compariso
 
 ```sh
 export LEAN_NUM_THREADS=3
-hence explain examples/checked/Square.hence
-hence build examples/checked/Square.hence .work/Square
-hence verify examples/checked/Square.hence .work/Square
+hence explain examples/checked/Square.hence --engine alpha
+hence build examples/checked/Square.hence .work/Square --engine alpha
+hence verify examples/checked/Square.hence .work/Square --engine alpha
 ```
 
 `explain` reports the profile and methods recognized by the parser. The `build` command creates a package with a checked certificate. For independent verification, run `verify` with the approved source from your branch and the same flags. Avoid executing Lean files from an incoming package directly.

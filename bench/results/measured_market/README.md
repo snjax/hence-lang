@@ -63,7 +63,7 @@ mkdir -p .work
 git worktree add --detach .work/mm-before 98addc8aa4837aa487fb1ce6b09d0e6fa3f9e4fb
 git worktree add --detach .work/mm-after d5c2fb13a55c81730a0b1955940204e800fd7695
 for build in mm-before mm-after; do
-  (cd ".work/$build" && python3 scripts/hence.py build examples/fixed/MeasuredMarket.lean \
+  (cd ".work/$build" && python3 scripts/hence_alpha.py build examples/fixed/MeasuredMarket.lean \
     .work/market --engine fixed --trust native) || exit 1
 done
 python3 bench/measured_market.py --check .work/mm-before/.work/market .work/mm-after/.work/market

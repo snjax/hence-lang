@@ -28,7 +28,7 @@ def package(name, path, verify, engine, *, expected_calls=None, call_weights=Non
         options.append("--optimize")
     for method, count in (call_weights or {}).items():
         options.extend(["--call-weight", f"{method}={count}"])
-    subprocess.run([sys.executable, ROOT / "scripts/hence.py", "verify" if verify else "build",
+    subprocess.run([sys.executable, ROOT / "scripts/hence_alpha.py", "verify" if verify else "build",
                     src, path, "--engine", engine, "--trust", "native", *options], check=True, cwd=ROOT)
     if engine == "auto":
         assert (path / "source.hence").read_bytes() == src.read_bytes()

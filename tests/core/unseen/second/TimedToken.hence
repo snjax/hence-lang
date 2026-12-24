@@ -1,0 +1,89 @@
+// A token whose allowances can end by themselves. An allowance with an end names a counter of its owner, so the same
+// request cannot be used twice.
+contract TimedToken {
+  const cap = 10^27
+  const forever = 2^256 - 1
+
+  entity Holder(owner: address) {
+    balance: UInt
+    nonce: uint256
+  }
+  relation allowed(Holder, Holder) {
+    amount: UInt
+    until: uint256
+  }
+  state supply: UInt
+  state minter: address
+  invariant sum(Holder.balance) = supply
+  invariant supply <= cap
+
+  event Transfer(indexed address, indexed address, UInt)
+  event Approval(indexed address, indexed address, UInt)
+  error Expired(UInt)
+
+  constructor(owner: address, initial: UInt) {
+    require owner != zero && initial <= cap
+    minter = owner
+    Holder(owner).balance = initial
+    supply = initial
+    emit Transfer(zero, owner, initial)
+  }
+
+  external transfer(to: Holder, amount: UInt) {
+    require to != zero
+    Holder(caller).balance -= amount
+    to.balance += amount
+    emit Transfer(caller, to, amount)
+    return true
+  }
+
+  external approve(spender: Holder, amount: UInt) {
+    allowed(Holder(caller), spender).amount = amount
+    allowed(Holder(caller), spender).until = forever
+    emit Approval(caller, spender, amount)
+    return true
+  }
+
+  external approveUntil(spender: Holder, amount: UInt, end: UInt, nonce: UInt) {
+    let me = Holder(caller)
+    require nonce == me.nonce else "this request was used"
+    require now <= end else Expired(end)
+    me.nonce += 1
+    allowed(me, spender).amount = amount
+    allowed(me, spender).until = end
+    emit Approval(caller, spender, amount)
+  }
+
+  external transferFrom(from: Holder, to: Holder, amount: UInt) {
+    let me = Holder(caller)
+    require to != zero
+    require now <= allowed(from, me).until else Expired(allowed(from, me).until)
+    if allowed(from, me).amount != forever { allowed(from, me).amount -= amount }
+    from.balance -= amount
+    to.balance += amount
+    emit Transfer(from, to, amount)
+    return true
+  }
+
+  external mint(to: Holder, amount: UInt) {
+    require caller == minter else "not the minter"
+    require supply + amount <= cap else "above the cap"
+    to.balance += amount
+    supply += amount
+    emit Transfer(zero, to, amount)
+  }
+
+  external burn(amount: UInt) {
+    Holder(caller).balance -= amount
+    supply -= amount
+    emit Transfer(caller, zero, amount)
+  }
+
+  external view allowance(owner: Holder, spender: Holder) =
+    if now <= allowed(owner, spender).until then allowed(owner, spender).amount else 0
+
+  abi {
+    view balanceOf = Holder.balance, nonces = Holder.nonce, totalSupply = supply, minter
+    view name = "Timed", symbol = "TIME", decimals = 18
+  }
+}
