@@ -200,6 +200,10 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
       if let some (v,pf) := (← ref.get).known[e]? then
         return if (← ref.get).normal.contains v then .done {expr := v, proof? := pf} else .visit {expr := v, proof? := pf}
       if (← ref.get).normal.contains e then return .done {expr := e}
+      -- As a flag before its comparison is rewritten: afterwards nobody sees that it is the carry of a sum.
+      if let .app (.app (.app (.app (.app (.const ``ite _) t) p) d) x) y := e then
+        if t.isConstOf ``Nat && lit? x == some 1 && lit? y == some 0 && !e.hasLooseBVars then
+          return .visit {expr := mkApp2 (mkConst ``EVM.flag) p d, proof? := mkApp2 (mkConst ``ite_one_zero) p d}
       if let some r ← highHalf e ref then return .visit r
       if let some r ← carry e ref then return .visit r
       base.pre e
