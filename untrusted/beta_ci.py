@@ -75,6 +75,7 @@ SUITES = {
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_balance.py"),
         (*PY, "scripts/test_core_division.py"),
+        (*PY, "scripts/test_core_mutants.py"),
         (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
         (*PY, "untrusted/core_mutants.py", "tests/core/small/Season.hence", "--joins"),
         (*PY, "untrusted/core_mutants.py", "tests/core/callees/Desk.hence", "--callee", "tests/core/callees/Rates.hence"),
