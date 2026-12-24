@@ -106,8 +106,12 @@ where
     | n+1 => (t.find? (· == v)).isSome ||
       defs.fold (fun acc u (body,_) => acc || ((t.find? (· == u)).isSome && reaches defs v body n)) false
 
-/-- Records a normalized fact. -/
+/-- Records a normalized fact. The bounds stay valid while it is taken apart: to forget them after each of its parts
+costs more than a new table of all facts. -/
 def record (p pf : Expr) : M Unit := do
+  let kept := (← get).keep
+  let forget (keep : Bool) : M Unit := unless kept do modify ({· with hi := {}, lo := {}, keep})
+  forget true
   match p.not? with
   | some q => modify fun s => {s with truths := s.truths.insert q (false,pf)}
   | none => modify fun s => {s with truths := s.truths.insert p (true,pf)}
@@ -131,6 +135,7 @@ def record (p pf : Expr) : M Unit := do
     if let some (a,b) := eq? q then
       if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
+  forget false
   -- a bound or an excluded value can leave an unknown with one value
   let sides := (rel? p ``LE.le) <|> (rel? p ``LT.lt) <|> (p.not?.bind eq?)
   if let some (a,b) := sides then
