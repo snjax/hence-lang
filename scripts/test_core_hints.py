@@ -6,6 +6,7 @@ about the answer that a user gets. The engine has to be compiled before (see scr
 import copy
 import json
 import pathlib
+import signal
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -147,6 +148,21 @@ class Hints(unittest.TestCase):
             compiled(path)
         self.assertTrue(seen, "no branch of this source tests a word in memory any more")
         self.assertTrue(all(seen))
+
+    def test_a_long_product_compiles_at_once(self):
+        """It uses each of its words several times, so to follow every use would double the work with each step."""
+        def late(*_):
+            raise TimeoutError("the compiler was not done after a minute")
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "Power.hence")
+            path.write_text("contract Power { external view f(a: UInt, b: UInt) { let x = a * b return x * x * x / 10^18 } }")
+            before = signal.signal(signal.SIGALRM, late)
+            signal.alarm(60)
+            try:
+                compiled(path)
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, before)
 
 
 if __name__ == "__main__":

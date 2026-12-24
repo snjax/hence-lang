@@ -677,7 +677,8 @@ def constraint(p, P, M):
             (low, bits), x = extent(p, t), worded(p, p.simplify(t))
             limits += [f"{low} <= {x}"] if low else []
             limits += [f"{x} < {1 << bits}"] if bits % 256 else []
-    return {"below": "; ".join(spelled(p, t) for t in P), "above": "; ".join(spelled(p, t) for t in M),
+    # A side without coefficients is the number 0, as in `s * s <= 0`.
+    return {"below": "; ".join(spelled(p, t) for t in P) or "0", "above": "; ".join(spelled(p, t) for t in M) or "0",
             **({"limits": "; ".join(dict.fromkeys(limits))} if limits else {})}
 
 
