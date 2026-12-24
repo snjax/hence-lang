@@ -85,7 +85,7 @@ private partial def unify (p e : Expr) : MetaM Bool := do
   return true
 
 /-- Equations of the context: variable, operation, proof. -/
-abbrev Code := FVarIdMap (Expr × Expr)
+abbrev Code := VarMap (Expr × Expr)
 
 structure Found where
   term : Expr
@@ -202,11 +202,11 @@ def product (e : Expr) : Bool :=
 the tests without a product need comes before everything else: they bound the inputs, and an operation
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
-  let mut defs : FVarIdMap (Array FVarId × (Expr × Expr)) := {}
+  let mut defs : VarMap (Array FVarId × (Expr × Expr)) := {}
   let chosen := definitions (hyps.map (·.1))
   for (v,i) in chosen do
     if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v ((collectFVars {} t).fvarIds,hyps[i]!)
-  let rec visit (v : FVarId) (acc : FVarIdSet × Array (Expr × Expr)) : FVarIdSet × Array (Expr × Expr) := Id.run do
+  let rec visit (v : FVarId) (acc : VarSet × Array (Expr × Expr)) : VarSet × Array (Expr × Expr) := Id.run do
     if acc.1.contains v then return acc
     let some (uses,d) := defs.get? v | return acc
     let mut acc := (acc.1.insert v,acc.2)
@@ -227,7 +227,7 @@ partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.ru
   return acc.2 ++ hyps.filter fun (_,h) => !own.contains h
 
 /-- A term whose shape shows that it is below `2^256`. -/
-partial def isWord (words : FVarIdSet) (e : Expr) : Bool := Id.run do
+partial def isWord (words : VarSet) (e : Expr) : Bool := Id.run do
   if let .fvar v := e then return words.contains v
   if let some n := lit? e then return n < EVM.modulus
   if e.isAppOfArity ``EVM.flag 2 then return true
@@ -248,7 +248,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
     | some (.fvar _,e) => (lit? e).isNone && !e.isFVar
     | _ => false
   let hyps := sorted hyps
-  let mut place : FVarIdMap Nat := {}
+  let mut place : VarMap Nat := {}
   let mut slots : Array (Array (Expr × Expr)) := #[#[]]
   for (p,h) in hyps do
     if operation p then
@@ -281,9 +281,9 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
     guard (h == h')
     return v
   let inside := (found.flatten ++ last).toList.flatMap (·.used)
-  let mut kept : FVarIdSet := {}
+  let mut kept : VarSet := {}
   -- The size of a word is no reason to keep its definition, unless it says something about it.
-  let words : FVarIdSet := hyps.foldl (init := {}) fun m (p,_) => match rel? p ``LT.lt with
+  let words : VarSet := hyps.foldl (init := {}) fun m (p,_) => match rel? p ``LT.lt with
     | some (.fvar v,b) => if (lit? b).any (· ≤ EVM.modulus) then m.insert v else m
     | _ => m
   let sized (p : Expr) : Option FVarId := do

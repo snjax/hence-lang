@@ -16,7 +16,7 @@ open Lean Meta
 namespace Refute
 
 /-- The kept values that satisfy the facts of this problem. An unknown that had no value yet gets one. -/
-def Problem.recall (p : Problem) (known : Array (Std.HashMap Expr Nat)) : Array Env := Id.run do
+def Problem.recall (p : Problem) (known : Array (ExprMap Nat)) : Array Env := Id.run do
   let mut out := #[]
   for values in known do
     let mut ρ : Env := Array.replicate (frame+4) 0
@@ -29,7 +29,7 @@ def Problem.recall (p : Problem) (known : Array (Std.HashMap Expr Nat)) : Array 
     unless out.contains ρ' do out := out.push ρ'
   return out
 
-def Problem.values (p : Problem) (ρ : Env) : Std.HashMap Expr Nat :=
+def Problem.values (p : Problem) (ρ : Env) : ExprMap Nat :=
   (Array.range p.atoms.size).foldl (fun m i => m.insert p.atoms[i]! ρ[i]!) {}
 
 /-- Values that satisfy the facts, those of earlier goals first, and the problem that they solve. The results of

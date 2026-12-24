@@ -41,9 +41,9 @@ structure State where
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
-  code : FVarIdMap (Expr × Expr) := {}
+  code : VarMap (Expr × Expr) := {}
   /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
-  pending : FVarIdSet := {}
+  pending : VarSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -55,7 +55,7 @@ structure State where
   /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
   keep : Bool := false
   /-- Variables of the goal: at first only the facts about them are used. -/
-  focus : Option FVarIdSet := none
+  focus : Option VarSet := none
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
   /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
@@ -63,12 +63,12 @@ structure State where
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
   /-- Comparisons that this attempt passes over, since the path could not decide them. -/
-  undecided : Std.HashSet Expr := {}
+  undecided : ExprSet := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
-  failed : Std.HashSet Expr := {}
+  failed : ExprSet := {}
   /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
   without this every fact would work through them again. -/
-  normal : Std.HashSet Expr := {}
+  normal : ExprSet := {}
 
 abbrev M := StateRefT State MetaM
 

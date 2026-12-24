@@ -1,4 +1,4 @@
-import Lean
+import Hence.Core.Tactic.Ordered
 import Hence.Core.Math.Cut
 import Hence.Core.Math.Power
 import Hence.Core.Math.Division
@@ -65,9 +65,9 @@ def eq? (e : Expr) : Option (Expr × Expr) :=
 /-- The facts `v = t` that define a variable, by their places. A word that the code compares with a number
 has two equations, in any order: its operation is the definition, and the number says something about
 the word. Only a variable without an operation is defined by a number or by another variable. -/
-def definitions (facts : Array Expr) : Std.HashMap FVarId Nat := Id.run do
-  let mut out : Std.HashMap FVarId Nat := {}
-  let mut given : Std.HashSet FVarId := {}
+def definitions (facts : Array Expr) : VarMap Nat := Id.run do
+  let mut out : VarMap Nat := {}
+  let mut given : VarSet := {}
   for h : i in [0:facts.size] do
     let some (.fvar v,t) := eq? facts[i] | continue
     if t.containsFVar v then continue
@@ -555,7 +555,7 @@ def literals (e : Expr) : Array Nat :=
 /-- Whether a number occurs in a fact. One such as `frame.readOnly = false` leaves all values as they are. -/
 def speaksOfNumbers (e : Expr) : MetaM Bool := do
   if (e.find? fun e => e.isLambda || e.isForall || e.isLet).isSome then return true
-  let seen ← IO.mkRef ({} : Std.HashSet Expr)
+  let seen ← IO.mkRef ({} : ExprSet)
   let found ← IO.mkRef false
   e.forEach' fun t => do
     if (← found.get) || (← seen.get).contains t then return false

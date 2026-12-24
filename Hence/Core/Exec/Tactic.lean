@@ -628,7 +628,7 @@ divisions and remainders would only slow the search down. -/
 private def facts (g : MVarId) : MetaM (List Expr) := g.withContext do
   let all ← factsOf
   let names := namesOf all
-  let mut weights : Std.HashMap FVarId Nat := {}
+  let mut weights : Core.Tactic.VarMap Nat := {}
   for d in ← getLCtx do
     if let some (_,t,_) := names.find? (·.1 == d.toExpr) then
       weights := weights.insert d.fvarId (leaves (weights.getD · 1) t)
@@ -730,8 +730,8 @@ result is the number of facts left out. -/
 private def light (g : MVarId) (limit : Nat) : MetaM (MVarId × Nat) := g.withContext do
   let facts ← factsOf
   let names := namesOf facts
-  let mut weights : Std.HashMap FVarId Nat := {}
-  let mut behind : Std.HashMap FVarId (Array Expr) := {}
+  let mut weights : Core.Tactic.VarMap Nat := {}
+  let mut behind : Core.Tactic.VarMap (Array Expr) := {}
   -- a name speaks about earlier ones
   for d in ← getLCtx do
     if let some (_,t,_) := names.find? (·.1 == d.toExpr) then
@@ -2883,7 +2883,7 @@ private def coefficients (e : Expr) : Array Expr := Id.run do
       | _ => pure ()
   return if inside then out else #[]
 
-private def variablesOf (es : Array Expr) : FVarIdSet :=
+private def variablesOf (es : Array Expr) : Core.Tactic.VarSet :=
   es.foldl (fun out e => (collectFVars {} e).fvarIds.foldl (·.insert ·) out) {}
 
 /-- Splits `(own ∧ main) ∧ rank` into `(main ∧ rank) ∧ own'` and the parts of `own` that speak only
