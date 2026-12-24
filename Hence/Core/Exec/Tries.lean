@@ -132,9 +132,10 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
       if found[i]!.isSome && (m.view || counts[i]! ≥ 4 + (k-news-idle)/10) then continue
       let s := seed * 2^30 + k * methods.size + i
       -- a step of somebody else may be all that the failed call needed, so it comes again after each one
-      let again := if found[i]!.isNone then do return (← fresher[i]!,(← far[i]!).2.2) else none
-      fresher := fresher.set! i none
-      let hold := if found[i]!.isNone && mixed s 600 % 2 = 0 then far[i]! else none
+      -- the simple calls of the first rounds come in any case
+      let again := if found[i]!.isNone && k ≥ 5 then do return (← fresher[i]!,(← far[i]!).2.2) else none
+      if k ≥ 5 then fresher := fresher.set! i none
+      let hold := if found[i]!.isNone && k ≥ 5 && mixed s 600 % 2 = 0 then far[i]! else none
       -- and such steps begin where a failed call of another method came furthest
       let goals := far.toList.zipIdx.filterMap fun (x,n) => if found[n]!.isNone then x.map (·.2.1) else none
       let goal := if found[i]!.isSome && goals.length > 0 && mixed s 601 % 2 = 0 then goals[mixed s 602 % goals.length]? else none
@@ -158,16 +159,22 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
         senders[if k < senders.size then k else mixed s 3 % senders.size]!
       -- the first calls name other people than the caller, so that a reader sees who is who
       let strangers := senders.filter (· ≠ sender)
+      -- a sum of many numbers is as large as it has to be only if they are small or equal
+      let same := mixed s 760 % 4 = 0
       let guess (m : Spec.Method) (t : Nat) := (Spec.flat m.inputs).mapIdx fun i slot =>
         let n := if slot.wire == .address then
             if k < 3 && strangers.size > 0 then strangers[i % strangers.size]!
             else if acted.size > 0 && mixed s (t+i+710) % 3 = 0 then acted[mixed s (t+i+800) % acted.size]!
             else people[mixed s (t+i) % people.size]! else
           match slot.ty.bound with
-          | some n => if n ≤ 256 then mixed s (t+i) % n else number (t+i)
-          | none => number (t+i)
+          | some n => if n ≤ 256 then mixed s (t+i) % n else number (if same then t else t+i)
+          | none => number (if same then t else t+i)
         if slot.accepts n then n else if slot.accepts (n % 2) then n % 2 else 0
       let args := guess m 10
+      -- often the payment has to be one of the arguments or their sum
+      let figures := ((Spec.flat m.inputs).zip args).filterMap fun (slot,n) => if slot.wire == .address || slot.ty.bound == some 2 then none else some n
+      let paid := if figures.isEmpty || mixed s 750 % 3 ≠ 0 then number 4 else if mixed s 751 % 2 = 0 then figures.sum else
+        figures[mixed s 752 % figures.length]?.getD 1
       -- a time that the contract has stored is one at which something begins or ends
       let moments := stored.filter fun w => now ≤ w && w < now + 10^9
       let later := if k ≥ 3 && moments.length > 0 && mixed s 720 % 2 = 0 then moments[mixed s 721 % moments.length]! + mixed s 722 % 2 else
@@ -184,7 +191,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
       -- an address is often compared with the caller or with the contract itself
       let word := if questions.any fun q => (Spec.flat q.outputs).any (·.wire == .address) then [sender,Sample.place.val,1,people[mixed s 9 % people.size]!][k / 2 % 4]! else [1,10^18,0,10^6][mixed s 5 % 4]!
       -- or with a number that is stored, such as the hash of a secret
-      let word := if words.length > 0 && mixed s 740 % 4 = 0 then words[mixed s 741 % words.length]! else word
+      let word := if stored.length > 0 && mixed s 740 % 4 = 0 then stored[mixed s 741 % stored.length]! else word
       -- a method that asks for a number and for a success needs two words
       let replies := if questions.length < 2 || mixed s 400 % 4 = 0 then [] else questions.zipIdx.map fun (q,i) =>
         let slot := (Spec.flat q.outputs).head?
@@ -204,7 +211,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
         return (first.canonical,q.canonical,(old + step) % 2^256)
       let call : Attempt := {
         method := title m bare, args, time, sender
-        value := if m.payable && k % 4 ≠ 3 then number 4 % (ether+1) else 0
+        value := if m.payable && k % 4 ≠ 3 then paid % (ether+1) else 0
         others := if asks then some {word, replies, later, back} else none}
       let call := match again,hold with
         | some (_,best),_ => {best with time := max best.time now}
