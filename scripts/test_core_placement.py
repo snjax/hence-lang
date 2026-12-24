@@ -184,6 +184,15 @@ example (v : Talk) (value target : Nat) (input : EVM.Bytes) (h : v.asks = some (
         cubes = split(cube)
     assert cubes.hints["requires"][0]["signature"] == whole.library.hints["requires"][0]["signature"]
     changed = lambda **changes: core.Part(**{**vars(whole), **changes})
+
+    def bytes_at(pc, old, new):
+        """The code of the contract differs in one place, and all hints stay."""
+        assert whole.runtime[pc:pc+len(old)] == old and len(old) == len(new) and whole.creation.count(whole.runtime) == 1
+        runtime = whole.runtime[:pc] + new + whole.runtime[pc+len(new):]
+        return changed(runtime=runtime, creation=whole.creation.replace(whole.runtime, runtime))
+    asked = next(c["pc"] for c in whole.hints["calls"] if c.get("library"))
+    there = lambda address: address.to_bytes(3, "big")
+    named = whole.runtime.rindex(there(ADDRESS), 0, asked)
     good["a contract with a library that also calls another contract"] = dict(part=whole, more=apart)
     bad |= {
         # An account without code answers a call with success and no data.
@@ -192,6 +201,14 @@ example (v : Talk) (value target : Nat) (input : EVM.Bytes) (h : v.asks = some (
         "the library computes another number, and proves it": (changed(library=cubes, hints=priced(5000)), "condition"),
         "the library is proved for fewer arguments than it gets": (changed(library=narrow(whole.library, 10**29)), "condition"),
         "the bound leaves out the gas of the library": (changed(hints=priced(-1500)), "gas"),
+        # The same code would run on the storage of the contract. The arguments on the stack are the same.
+        "the contract lends its storage to the library": (bytes_at(asked, b"\xfa", b"\xf4"), "callee"),
+        "the contract asks another address than the package says": (bytes_at(named, there(ADDRESS), there(ADDRESS-1)), "condition"),
+        "the package names another address than the contract asks": (changed(hints=whole.hints | {
+            "placement": whole.hints["placement"] | {"address": ADDRESS-1}}), "condition"),
+        "the call of another contract is named as one of the library": (changed(hints=whole.hints | {
+            "calls": [c if c.get("library") else c | {"library": True, "signature": whole.library.hints["requires"][0]["signature"]}
+                      for c in whole.hints["calls"]]}), "callee"),
         "the library is asked at a place without a name": (changed(hints=whole.hints | {
             "calls": [c | {"pc": c["pc"]+1} if c.get("library") else c for c in whole.hints["calls"]]}), None),
     }
