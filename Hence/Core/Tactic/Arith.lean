@@ -900,7 +900,7 @@ def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
     modify fun s => {s with problem := some (p.extend x)}
 
-/-- Keeps the models of an assumption, or changes some of them until they satisfy it. Facts that follow from what is known
+/-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
 need no such step. -/
 def restrict (e : Expr) : M Unit := do
   let s ← get
@@ -908,13 +908,9 @@ def restrict (e : Expr) : M Unit := do
   match ← p.compile e with
   | none => modify fun s => {s with problem := none, models := #[]}
   | some c =>
-    let slope ← match eq? e with | some (a,b) => p.compile (mkNatLE a b) | none => pure none
-    let p := p.add c slope
+    let p := p.add c
     let left := p.keep c s.models
-    -- One of them is enough to start from: what cannot be changed there can hardly be changed elsewhere.
-    let left ← if !left.isEmpty then pure left else do
-      let changed ← p.mendFrom c (s.models.extract 0 1)
-      pure changed.toArray
+    let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
     let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
     modify fun s => {s with problem := some p, models := left, before}
 
