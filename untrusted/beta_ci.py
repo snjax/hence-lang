@@ -25,7 +25,7 @@ CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part",
         for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
 # Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
-PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-examples", "core-corpus", "spec-properties",
+PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-chain", "core-corpus", "spec-properties",
         "spec-upgrades", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
@@ -99,7 +99,7 @@ SUITES = {
         (*PY, "bench/test_core_packages.py"),
     ],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
-    "core-examples": [ENGINE, ANVIL, (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
+    "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
     # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
     "core-corpus": [
         ENGINE,
