@@ -1955,7 +1955,8 @@ private def unanswered (g : MVarId) : MetaM MVarId := do
   return g
 
 /-- The numbers that the loops of a path have found. A flow asks for them in the
-order in which the code computes them. -/
+order in which the code computes them. One that the flow has picked before comes last. It may stand behind
+a name of the specification, and to prove that it is the next number as well uses up the effort of the path. -/
 private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array Expr) := g.withContext do
   let mut out := #[]
   for d in ← getLCtx do
@@ -1964,7 +1965,18 @@ private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array E
     | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
     | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
     | _ => pure ()
-  let (old,new) := out.partition (·.occurs f)
+  let facts ← factsOf
+  let mut spoken := #[f]
+  let mut names := (collectFVars {} f).fvarIds
+  let mut i := 0
+  while i < names.size do
+    for (_,p) in facts do
+      if let some (_,.fvar v,t) := p.eq? then
+        if v == names[i]! then
+          spoken := spoken.push t
+          for w in (collectFVars {} t).fvarIds do unless names.contains w do names := names.push w
+    i := i+1
+  let (old,new) := out.partition fun x => spoken.any x.occurs
   return new ++ old
 
 /-- The number that a choice without unknowns asks for, if its condition holds up to it or from it on. The search is
