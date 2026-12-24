@@ -24,3 +24,8 @@ example (word size paid : Nat) (test : ¬(word ≤ 1 ∧ 32 ≤ size)) (_ : ¬pa
 example (word answer paid : Nat) (_ : word = answer % 256) (test : ¬(word ≤ 1 ∧ 0 < paid)) (_ : 0 < paid) : answer < 2 := by asks no
 example (word answer paid : Nat) (_ : word = answer % 256) (test : ¬(word ≤ 1 ∧ 0 < paid)) (_ : 0 < paid) (_ : answer < 2) :
     answer = 0 := by asks yes
+-- The test follows from the other facts, so it names no number. A solver has found `root`, and the specification still
+-- has to choose it.
+example (root n paid : Nat) (next : Nat → Spec.Flow) (_ : Math.Top (fun y => y*y ≤ n) root) (test : True) :
+    paid < 7 ∨ Spec.choice .greatest (fun y => y*y ≤ n) next = next 0 := by asks no
+example (root n paid : Nat) (_ : Math.Top (fun y => y*y ≤ n) root) (test : True) (_ : paid < 7) : root < paid := by asks yes

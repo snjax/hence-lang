@@ -2152,7 +2152,9 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
 /-- Whether the specification has spoken about everything that the newest test of
 the code depends on and that it is going to speak about. Before that the test
 cannot contradict it. A number that a solver has found is such a thing while the
-specification still has a choice to make and does not name it. -/
+specification still has a choice to make and does not name it. A test that follows
+from the other facts names no number. The path then contradicts itself somewhere
+among these, which may be about any choice that is to come. -/
 def heard (g : MVarId) : MetaM Bool := g.withContext do
   let coming ← numbers (← instantiateMVars (← g.getType))
   let mut tests := #[]
@@ -2175,6 +2177,7 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
   let goal ← instantiateMVars (← g.getType)
   let ahead ← if (goal.find? (·.isConstOf ``Spec.choice)).isNone then pure #[] else
     (·.filter fun x => !x.occurs goal) <$> solutions g goal true
+  if tests.isEmpty then return ahead.isEmpty
   let mut todo := tests.toList
   let mut done := #[]
   repeat
