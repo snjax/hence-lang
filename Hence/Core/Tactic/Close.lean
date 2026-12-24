@@ -26,11 +26,21 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   if lit? a == some 0 then return
   let old := (← get).above.getD a #[]
   if old.any (·.1 == b) then return
+  -- A number that is no better than the bound so far changes nothing. While the table is built again, the bounds
+  -- are kept, and one that is asked for too early would stay.
+  let asks := (← get).gathering && !(← get).keep
+  let upper : Bool ← match lit? b with
+    | some B => if asks then pure !(← hi a).any (·.1 ≤ B) else pure true
+    | none => pure true
+  let lower : Bool ← match lit? a with
+    | some A => if asks then pure ((← lo b).1 < A) else pure true
+    | none => pure true
   modify fun s => {s with
     above := s.above.insert a (old.push (b,pf))
     below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
     hi := if s.keep then s.hi else {}
-    lo := if s.keep then s.lo else {}}
+    lo := if s.keep then s.lo else {}
+    touched := s.touched ++ (if upper then #[(true,a)] else #[]) ++ (if lower then #[(false,b)] else #[])}
   orderParts a b pf depth
 
 /-- What `a ≤ b` says about the parts of both sides, with the bounds known so far. -/
@@ -97,7 +107,7 @@ def define (a b pf : Expr) : M Unit := do
     if opaque? v && !(← get).defs.contains v then
       unless reaches (← get).defs v t 40 do
         let pf ← if flip then mkEqSymm pf else pure pf
-        modify fun s => {s with defs := s.defs.insert v (t,pf)}
+        modify fun s => {s with defs := s.defs.insert v (t,pf), touched := (s.touched.push (true,v)).push (false,v)}
         return
 where
   reaches (defs : ExprMap (Expr × Expr)) (v t : Expr) : Nat → Bool
@@ -125,8 +135,10 @@ def record (p pf : Expr) : M Unit := do
   let forget (keep : Bool) : M Unit := unless kept do modify ({· with hi := {}, lo := {}, keep})
   forget true
   match p.not? with
-  | some q => modify fun s => {s with truths := s.truths.insert q (false,pf)}
-  | none => modify fun s => {s with truths := s.truths.insert p (true,pf)}
+  | some q =>
+    let sides := match eq? q with | some (a,b) => #[q,a,b] | none => #[q]
+    modify fun s => {s with truths := s.truths.insert q (false,pf), touched := s.touched ++ sides.map ((true,·)) ++ sides.map ((false,·))}
+  | none => modify fun s => {s with truths := s.truths.insert p (true,pf), touched := s.touched.push (true,p)}
   if let some (a,b) := rel? p ``LE.le then order a b pf
   if let some (a,b) := rel? p ``LT.lt then
     if let some n := lit? b then
@@ -200,6 +212,27 @@ def falsifiedReason : String := "false for some values"
 
 private theorem lt_offset {a b c : Nat} (h : a+1 = c) : (a < b) = (c ≤ b) := h ▸ rfl
 
+private theorem less_more {a c k l m : Nat} (h : Nat.beq (l+m) k = true) : a+k-(c+l) = a+m-c := by
+  have := Nat.eq_of_beq_eq_true h; omega
+private theorem less_fewer {a c k l m : Nat} (h : Nat.beq (k+m) l = true) : a+k-(c+l) = a-(c+m) := by
+  have := Nat.eq_of_beq_eq_true h; omega
+private theorem less_same (a c k : Nat) : a+k-(c+k) = a-c := Nat.add_sub_add_right a k c
+
+/-- Takes the same constant from both sides of a difference. The simplifier has the same rule, but leaves the
+difference of the constants to the kernel, which counts to them. -/
+private def offsets (e : Expr) : Option Simp.Result := do
+  let (x,y) ← bin? e ``HSub.hSub
+  let (a,k') ← bin? x ``HAdd.hAdd
+  let (c,l') ← bin? y ``HAdd.hAdd
+  let (k,l) := (← lit? k',← lit? l')
+  let yes := mkApp2 (.const ``Eq.refl [1]) (.const ``Bool []) (.const ``Bool.true [])
+  if k = l then return {expr := mkNatSub a c, proof? := mkApp3 (.const ``less_same []) a c k'}
+  if l < k then
+    let m := mkNatLit (k-l)
+    return {expr := mkNatSub (mkNatAdd a m) c, proof? := mkAppN (.const ``less_more []) #[a,c,k',l',m,yes]}
+  let m := mkNatLit (l-k)
+  return {expr := mkNatSub a (mkNatAdd c m), proof? := mkAppN (.const ``less_fewer []) #[a,c,k',l',m,yes]}
+
 /-- Takes the same constant from both sides of an inequality. The rules for `n+1` would take it away
 one by one, and for an offset such as the seconds of a day they do not come to an end. -/
 private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
@@ -252,6 +285,7 @@ private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) :
       base.pre e
     post := fun e => do
       if let some r ← cancelled e then return .visit r
+      if let some r := offsets e then return .visit r
       if let some r ← step e ref then return .visit r
       if let some r ← exactQuotient e ref then return .visit r
       match ← base.post e with
@@ -477,6 +511,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       let old := seen
       modify fun s => {s.afterFact p (fun _ => old) with facts := s.facts.push (.fvar h)}
       record p (.fvar h)
+      reread
       return some g
 
 /-- Runs `k` without one fact. A fact must not be used to simplify itself to `True`. -/
@@ -1035,6 +1070,19 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if (← quickLe a b).isNone then
       modify fun s => {s with normal := {}, fruitless := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
       order a b p
+  -- The facts that fix a quotient are products with its divisor. Only an inequality can be multiplied by it, and the
+  -- negation of an equation is none.
+  if let some (a,b) := eq? t then
+    if (t.find? fun e => (bin? e ``HDiv.hDiv).any (lit? ·.2 |>.isNone)).isSome then
+      let ok ← Verify.stage "two inequalities" <| quickly do
+        let below ← mkFreshExprSyntheticOpaqueMVar (mkNatLE a b)
+        let above ← mkFreshExprSyntheticOpaqueMVar (mkNatLE b a)
+        g.assign (mkAppN (mkConst ``Nat.le_antisymm) #[a,b,below,above])
+        let s ← get
+        unless (← solve below.mvarId! 0).isNone do return false
+        set s
+        return (← solve above.mvarId! 0).isNone
+      if ok then return none
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
     if ← Verify.stageOf (pure m!"products {level}, {focus}") <| quickly (contradictionOf g level focus) then return none

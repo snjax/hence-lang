@@ -167,8 +167,10 @@ where
 def accept (f : Found) : M Bool := do
   let types ← f.sides.toArray.mapM fun g => do instantiateMVars (← g.getType)
   let used := (types.push f.value).foldl collectFVars {}
+  -- the definitions and the conditions need everything that the facts say
+  renewed
   renew fun v => v.isFVar && used.visitedExpr.contains v
-  let s ← get
+  let s := {← get with gathering := false}
   let divisor ← IO.mkRef none
   let ok ← quickly do
     let mut before : Array (Expr × Expr) := #[]
@@ -189,7 +191,8 @@ def accept (f : Found) : M Bool := do
   trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
   if ok then
     let pf ← instantiateMVars f.proof
-    modify fun s => {s with normal := {}, fruitless := {}, known := s.known.insert f.term (f.value,pf)}
+    modify fun s => {s with known := s.known.insert f.term (f.value,pf), touched := (s.touched.push (true,f.term)).push (false,f.term)}
+    reread
   else if let some d ← divisor.get then modify fun s => {s with divisors := s.divisors.insert d}
   return ok
 
@@ -201,18 +204,23 @@ def product (e : Expr) : Bool :=
     | some (a,b) => a.hasFVar && b.hasFVar && !chosen a && !chosen b
     | none => false).isSome
 
-/-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. What
+/-- Definitions `v = t` with those of the variables in `t` first, otherwise in the given order. An equation for the
+two words of a number (`wholes`) stands before the operations that use them. What
 the tests without a product need comes before everything else: they bound the inputs, and an operation
 that is learned before its bounds keeps its wrap in all that uses it. -/
 partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.run do
-  let mut defs : VarMap (Array FVarId × (Expr × Expr)) := {}
+  -- the variables behind a definition, those that it defines, and the fact
+  let mut defs : VarMap (Array FVarId × Array FVarId × (Expr × Expr)) := {}
   let chosen := definitions (hyps.map (·.1))
   for (v,i) in chosen do
-    if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v ((collectFVars {} t).fvarIds,hyps[i]!)
+    if let some (_,t) := eq? hyps[i]!.1 then defs := defs.insert v ((collectFVars {} t).fvarIds,#[v],hyps[i]!)
+  for (i,words) in wholes (hyps.map (·.1)) do
+    if let some (_,t) := eq? hyps[i]!.1 then
+      for v in words do defs := defs.insert v ((collectFVars {} t).fvarIds,words,hyps[i]!)
   let rec visit (v : FVarId) (acc : VarSet × Array (Expr × Expr)) : VarSet × Array (Expr × Expr) := Id.run do
     if acc.1.contains v then return acc
-    let some (uses,d) := defs.get? v | return acc
-    let mut acc := (acc.1.insert v,acc.2)
+    let some (uses,own,d) := defs.get? v | return acc
+    let mut acc := (own.foldl (·.insert ·) acc.1,acc.2)
     for u in uses do acc := visit u acc
     return (acc.1,acc.2.push d)
   let mut acc := ({},#[])
@@ -315,6 +323,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
         if let some (e,h) := code.get? v then
           todo := todo.push (short found.flatten e)
           for f in (uses.get? h).getD #[] do todo := (todo.push f.value).push (← mkSides f)
+  modify ({· with gathering := true})
   let mut g := g
   let mut waiting := #[]
   for (p,h) in hyps, fs in found do
@@ -331,6 +340,9 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
       if single then g'.withContext (arrives p)
       g := g'
     else waiting := waiting.push (p,h,fs)
+  -- now with everything that the other facts say
+  modify ({· with gathering := false})
+  renewed
   for (p,h,fs) in waiting do
     arrives p
     for f in fs do

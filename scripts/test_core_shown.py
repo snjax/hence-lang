@@ -38,7 +38,7 @@ def damaged(x):
     def but(**fields):
         return x | fields
 
-    partner = {"answer": 1, "replies": [], "at": [NOBODY], "callsBack": None}
+    partner = {"answer": 1, "replies": [], "later": None, "at": [NOBODY], "callsBack": None}
     yield "a time before the creation", but(time=1)
     yield "a time that no block has", but(time=2**64)
     yield "the contract calls itself", but(sender=SELF)
@@ -70,6 +70,11 @@ def damaged(x):
         yield "somebody else is named as partner", but(others=o | {"at": o["at"] + [NOBODY]})
         yield "nobody is named as partner", but(others=o | {"at": []})
         yield "an answer that is no word", but(others=o | {"answer": o["answer"] + 2**256})
+        yield "a later answer that is no word", but(others=o | {"later": {"after": "a()", "method": "b()", "answer": 2**256}})
+        yield "nothing about a later answer", but(others={k: v for k, v in o.items() if k != "later"})
+        if later := o["later"]:
+            yield "the same answer before and after", but(others=o | {"later": None})
+            yield "a later answer after another call", but(others=o | {"later": later | {"after": "nobody()"}})
         yield "the partner calls an unknown method", but(others=o | {"callsBack": {"method": "nobody()", "arguments": [], "pays": None}})
         if len(o["at"]) > 1:
             yield "the partners in another order", but(others=o | {"at": o["at"][::-1]})
@@ -125,7 +130,7 @@ def through(source, package, *callees):
 
 
 def main():
-    wrong = sum(alone(name) for name in ("Fund", "NestedOffer", "Season"))
+    wrong = sum(alone(name) for name in ("Fund", "NestedOffer", "Season", "Arrived"))
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="shown-") as tmp:
         tmp = Path(tmp)

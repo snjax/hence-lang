@@ -44,7 +44,7 @@ private def solvable (k : Nat) (g : MVarId) : Tactic.TacticM Unit := do
 known at every place of `p` that asks it. `l` is the certificate of a library, and `text` a hint file with the places
 in the code. Nothing here is a premise. -/
 elab "core_helps " name:ident " for " pkg:ident " from " lib:ident " at " text:ident : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
   let root := (← getCurrNamespace) ++ name.getId
   let E := Expr.const (← realizeGlobalConstNoOverloadWithInfo pkg) []
   let P ← evalAs Package (.const ``Package []) E

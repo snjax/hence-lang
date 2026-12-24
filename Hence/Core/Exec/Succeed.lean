@@ -55,7 +55,7 @@ def upgrades (root : Name) (u : Spec.Upgrade) (new : Core.Spec) (U N : Expr) : T
 
 /-- `core_upgrade proved := version` proves what the specifications of an upgrade have to satisfy, without any code. -/
 elab "core_upgrade " name:ident " := " version:ident : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
     let root := (← getCurrNamespace) ++ name.getId
     let v ← evalAs Spec.Version (.const ``Spec.Version []) (.const (← realizeGlobalConstNoOverloadWithInfo version) [])
     let some u := v.upgrade | throwErrorAt version "{v.spec.name} upgrades nothing"
@@ -70,7 +70,7 @@ elab "core_upgrade " name:ident " := " version:ident : command =>
 says that the second version runs as specified, and `sound` that the specifications fit together. `init` creates the
 first version. -/
 elab "core_succession " name:ident " for " rec_:ident " from " init:ident " within " need:num " after " next:ident sound:ident : command =>
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  liftTermElabM <| unhurried do
     let root := (← getCurrNamespace) ++ name.getId
     let B ← realizeGlobalConstNoOverloadWithInfo rec_
     let init ← realizeGlobalConstNoOverloadWithInfo init

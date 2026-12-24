@@ -1,0 +1,12 @@
+// The constructor creates another contract.
+contract Box {
+  state content: UInt
+  constructor(first: UInt) { content = first }
+  abi { view content }
+}
+
+contract CreatedAtOnce {
+  state box: address
+  constructor(first: UInt) { box = create Box(first) }
+  abi { view box }
+}

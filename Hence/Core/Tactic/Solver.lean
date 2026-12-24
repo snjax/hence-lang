@@ -205,6 +205,14 @@ private def send (text : String) : BaseIO Answer := do
     session.modify fun s => {s with known := s.known.insert text .unknown}
     return .unknown
 
+/-- Fails unless a solver answers. Without one the goals that need it stay open, and whoever only counts the open
+paths does not learn why. The program is looked for from the directory in which Lean was started. -/
+def required : CoreM Unit := do
+  if (← send "(assert true)") == .refuted then return
+  throwError "the engine needs Z3 and cvc5, but `{← python} scripts/solver_server.py` does not answer in \
+    {← IO.currentDir}. Start Lean in the root of the repository. HENCE_SOLVER_PYTHON names the Python that has the \
+    solvers (requirements-solvers.txt)."
+
 /-- Whether a solver has proved the statement of this axiom in the present run. -/
 def justified (name : Name) : CoreM Bool := do
   let some type := (← session.get).proved.find? name | return false

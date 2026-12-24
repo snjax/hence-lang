@@ -103,9 +103,6 @@ private theorem Blank.same {k : State} (h : Blank P j) (same : ∀ L ∈ P.libra
     (account L.place k).transient = (account L.place j).transient) : Blank P k := fun L m x =>
   ⟨(congrFun (same L m).1 x).trans (h L m x).1,(congrFun (same L m).2 x).trans (h L m x).2⟩
 
-omit H in
-private theorem library_mem {v : Talk} {L : LibraryAt} (h : P.library v = some L) : L ∈ P.libraries := List.mem_of_find?_eq_some h
-
 /-- A run whose only calls ask libraries is a run in an open world, and the libraries served it. -/
 private theorem follow {me : Address} (apart : ∀ L ∈ P.libraries, L.place ≠ me) (n : Nat) : ∀ {p : Process},
     LocalCreate.drive entry n p = some a → (∀ v ∈ talks n p, P.helpful v = true) → p.env.owner = me → Blank P p.journal →
@@ -168,7 +165,7 @@ private theorem follow {me : Address} (apart : ∀ L ∈ P.libraries, L.place �
           cases same
           simp only [Bool.and_eq_true,decide_eq_true_eq] at here
           obtain ⟨⟨ro,at_⟩,code⟩ := here
-          have mem := library_mem found
+          have mem := Package.library_mem found
           have sub : ∀ x ∈ hashed t.entry (start t.entry t.child), x ∈ asked := fun x m =>
             known x (List.mem_append_right _ (List.mem_append_left _ (by
               unfold runGame; rw [ite_eq_right (by rw [run_native ran]; nofun)]; exact m)))

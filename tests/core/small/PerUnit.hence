@@ -1,0 +1,14 @@
+// VERIFIED
+// The price of a unit, rounded down. The code compares the two sums and subtracts them with an offset on both sides.
+contract PerUnit {
+  state budget, units, rate: UInt
+  constructor() { units = 1 }
+  invariant 0 < units && units <= 2^100 && budget <= 2^100
+  invariant units * rate <= budget && budget < (rate + 1) * units
+  external add(amount: UInt, count: UInt) {
+    require amount <= 2^100 - budget && count <= 2^100 - units
+    budget += amount
+    units += count
+    rate = ?
+  }
+}

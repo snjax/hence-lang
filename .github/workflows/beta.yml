@@ -47,8 +47,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/beta-setup
-      # A push can start with the engine of an earlier run, if nothing that it is made from has changed. The key has to name
-      # all of that, and no similar key will do. A release candidate and the nightly run compile the engine from nothing.
+      # A push and a pull request can start with the engine of an earlier run, if nothing that it is made from has changed.
+      # The key has to name all of that, and no similar key will do. A candidate and the nightly run compile it from nothing.
       - if: github.event_name == 'push' || github.event_name == 'pull_request'
         uses: actions/cache@v6
         with:
