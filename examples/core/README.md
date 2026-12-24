@@ -11,7 +11,7 @@
 | [external/](external) | One ticket shop three times: it asks any contract for the price, one with a stated assumption, or the verified `PriceFeed.hence` | Verified |
 | [upgrade/](upgrade) | A savings programme and its second version with other fields | Verified |
 | [Lender](Lender.hence) | A flash loan of ether. While it is open, only `repay` and `owed` answer | Verified |
-| [uniswap/](uniswap) | The market of Uniswap V1 and the factory, which imports it | Verified, the test with faulty variants is not complete |
+| [uniswap/](uniswap) | The market of Uniswap V1 and the factory, which imports it | Verified |
 | [CurveLP](CurveLP.hence), [ThreePool](ThreePool.hence) | The share token of 3pool, and the whole pool | Only the token is verified |
 | [tokens/](tokens) | The interface of ERC-20, its events and errors, and a token with a fixed supply, to be extended | Parts of other files |
 

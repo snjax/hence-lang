@@ -10,9 +10,10 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * a flash loan during which the contract allows chosen methods and no others,
 * a contract with its mathematics in a library,
 * a contract that is upgraded to a second version,
-* a share ledger with properties that are proved from its source.
+* a share ledger with properties that are proved from its source,
+* the market of Uniswap V1 with all its methods, and the factory that creates it.
 
-The market of Uniswap V1 with all its methods and the factory that creates it verify too. Their complete test is not finished, and that of 3pool as a whole is not either. The LP token of 3pool verifies.
+The complete test of 3pool as a whole is not finished. The LP token of 3pool verifies.
 
 ## How general the engine is
 

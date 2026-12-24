@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Eight of eleven Core milestones pass in development, `limits`, `token`, `slice`, `external`, `libraries`, `upgrade`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. All 34 methods of the Uniswap V1 [market](examples/core/uniswap/Exchange.hence) verify as well, and all 242 altered versions of the market and its factory were rejected. The complete run of that milestone is still missing. The LP token of 3pool, [CurveLP](examples/core/CurveLP.hence), verifies. Its milestone needs the pool as well.
+**Status.** Nine of eleven Core milestones pass, `limits`, `token`, `slice`, `uniswap-v1`, `external`, `libraries`, `upgrade`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of the milestone `gas`, also passes with its controls. In `uniswap-v1` the [market](examples/core/uniswap/Exchange.hence) and its factory verify as a pair, and all 219 altered versions of the two were rejected. The LP token of 3pool, [CurveLP](examples/core/CurveLP.hence), verifies. Its milestone needs the pool as well.
 
 ## Acceptance test
 
@@ -33,7 +33,7 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `token` | [Token.hence](examples/fixed/Token.hence), unchanged | Hashed allowances without a separation premise, no extra revert and lower gas than the indexed build | Passes |
 | `slice` | [Exchange.hence](examples/core/Exchange.hence), one 3pool `exchange` with two verified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Passes |
 | `three-pool` | [ThreePool.hence](examples/core/ThreePool.hence) and its LP token [CurveLP.hence](examples/core/CurveLP.hence) | All methods, entirely in `.hence` | Pending |
-| `uniswap-v1` | Uniswap V1 [exchange](examples/core/uniswap/Exchange.hence) and [factory](examples/core/uniswap/Factory.hence) | All methods, entirely in `.hence` | Pending |
+| `uniswap-v1` | Uniswap V1 [exchange](examples/core/uniswap/Exchange.hence) and [factory](examples/core/uniswap/Factory.hence) | All methods, entirely in `.hence` | Passes |
 | `external` | One [shop](examples/core/external/Shop.hence), three kinds of callee: known [by its ABI](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) and [verified](examples/core/external/BoundShop.hence) | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Passes |
 | `libraries` | [Pot.hence](examples/core/Pot.hence), one source with two placements | Shared mathematics inline and in a separate contract, under the same theorem | Passes |
 | `upgrade` | [Savings.hence](examples/core/upgrade/Savings.hence), its [second version](examples/core/upgrade/SavingsV2.hence) and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Passes |
