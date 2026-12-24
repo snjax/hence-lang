@@ -358,22 +358,38 @@ def powerExit? (p pf : Expr) : M (Option Expr) := do
     | none => mkEqRefl (mkNatLit 0)
   return some (← mkAppM rule #[pf,← mkExpectedTypeHint zero (mkNatEq l (mkNatLit 0))])
 
-/-- `a ≤ b` from this fact about the low parts and a known one about the high parts, which is returned as well. -/
+/-- `¬a/m = b/m ∨ a%m ≤ b%m`, in either order and with either side of the equation first: the parts, the rule that
+joins it with `a/m ≤ b/m`, and the proof as the rule wants it. -/
+private def lowParts? (p pf : Expr) : Option (Expr × Expr × Expr × Name × Expr) := do
+  let .app (.app (.const ``Or _) l) r := p | none
+  let (e,low,pf) ← match l,r with
+    | .app (.const ``Not _) e,_ => some (e,r,pf)
+    | _,.app (.const ``Not _) e => some (e,l,mkApp3 (mkConst ``Or.symm) l r pf)
+    | _,_ => none
+  let (x,y) ← eq? e
+  let (r,s) ← rel? low ``LE.le
+  let (a,m) ← bin? r ``HMod.hMod
+  let (b,m') ← bin? s ``HMod.hMod
+  guard (m == m' && (lit? m).any (0 < ·))
+  let up := mkNatDiv a m
+  let vp := mkNatDiv b m
+  let rule ← if x == up && y == vp then some ``lex_join else if x == vp && y == up then some ``lex_join' else none
+  return (a,b,m,rule,pf)
+
+/-- `a ≤ b` from two facts, one about the low parts and one about the high parts. This is one of them, and the other
+one is known: it is returned as well. -/
 def wholeNumbers? (p pf : Expr) : M (Option (Expr × Expr × Expr)) := do
-  let .app (.app (.const ``Or _) (.app (.const ``Not _) e)) low := p | return none
-  let some (x,y) := eq? e | return none
-  let some (r,s) := rel? low ``LE.le | return none
-  let some (a,m) := bin? r ``HMod.hMod | return none
-  let some (b,m') := bin? s ``HMod.hMod | return none
-  let some k := lit? m | return none
-  unless m == m' && 0 < k do return none
-  let up := mkNatDiv a m; let vp := mkNatDiv b m
-  let rule ← if x == up && y == vp then pure ``lex_join else if x == vp && y == up then pure ``lex_join' else return none
-  let high := mkNatLE up vp
+  let whole (a b m : Expr) (rule : Name) (high low : Expr) :=
+    (mkNatLE a b,mkAppN (mkConst rule) #[m,a,b,mkApp3 (mkConst ``lit_lt) (mkNatLit 0) m yes,high,low])
+  if let some (a,b,m,rule,low) := lowParts? p pf then
+    let high := mkNatLE (mkNatDiv a m) (mkNatDiv b m)
+    for f in (← get).facts do if (← inferType f) == high then return some (f,whole a b m rule f low)
+  let some (u,v) := rel? p ``LE.le | return none
+  let (some (a,m),some (b,m')) := (bin? u ``HDiv.hDiv,bin? v ``HDiv.hDiv) | return none
+  unless m == m' do return none
   for f in (← get).facts do
-    if (← inferType f) == high then
-      let pos := mkApp3 (mkConst ``lit_lt) (mkNatLit 0) m yes
-      return some (f,mkNatLE a b,mkAppN (mkConst rule) #[m,a,b,pos,f,pf])
+    let some (a',b',m',rule,low) := lowParts? (← inferType f) f | continue
+    if a' == a && b' == b && m' == m then return some (f,whole a b m rule pf low)
   return none
 
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
