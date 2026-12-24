@@ -1,0 +1,12 @@
+// OPEN
+// If a = b, both credits go to one place, and the code has to refuse a sum that is too large. This one path is open: the
+// proof does not decide whether the two pairs are the same. With `a != b` in the condition everything is proved.
+contract Swapped {
+  relation pair(address, address): uint64
+
+  external cross(a: address, b: address, n: UInt) {
+    require pair(a, b) + n < 2^64 && pair(b, a) + n < 2^64
+    pair(a, b) += n
+    pair(b, a) += n
+  }
+}

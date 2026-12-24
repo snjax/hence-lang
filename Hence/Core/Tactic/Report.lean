@@ -14,6 +14,12 @@ register_option hence.core.steps : Bool := {
   descr := "for debugging: the kernel checks every arithmetic step on its own, and slow ones go to the progress file"
 }
 
+/-- Off in runs that study where the effort goes: there a path without a proof would only cost three times as much. -/
+register_option hence.core.patient : Bool := {
+  defValue := true
+  descr := "a path or a round that ran out of its effort gets three times as much in a last attempt"
+}
+
 /-- What was set back, by thread. -/
 initialize forgotten : IO.Ref (List (UInt64 × Nat)) ← IO.mkRef []
 
