@@ -992,4 +992,18 @@ example (n d : Nat) (hd : 0 < d) (low : 1 + n/d ≤ modulus*modulus-1)
 #guard_msgs (error, substring := true) in
 example (n d : Nat) (hd : 0 < d) (low : n/d < modulus*modulus*2) : n/(modulus*d) % modulus = n/d/modulus := by core_arith
 
+/-! ### A remainder that leaves the number as it is -/
+
+-- A share of `w`, rounded up. Its bound needs the products behind it, not only the sizes of the numbers.
+example (a b w : Nat) (_ : a < modulus) (_ : b < a) (_ : w ≤ 2^112) :
+    (1 + (w*(a-b) + (a-b) - 1)/a) % modulus = (w*(a-b) + (a-b) - 1)/a + 1 := by core_arith
+example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w ≤ 2^112) :
+    ((w+1)*d - 1)/a + 1 = (1 + ((w+1)*d - 1)/a) % modulus := by core_arith
+-- It does not matter on which side of the sum the number stands.
+example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w ≤ 2^112) : 1 + (w*d + d - 1)/a ≤ 2^113 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w < modulus) :
+    (1 + ((w+1)*d - 1)/a) % modulus = ((w+1)*d - 1)/a + 1 := by core_arith
+
 end Hence.Core.Tactic.Tests
