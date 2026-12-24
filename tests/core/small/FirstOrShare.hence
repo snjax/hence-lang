@@ -1,0 +1,12 @@
+// VERIFIED
+// The property of a number is a choice between two, and the condition does not depend on the number.
+contract FirstOrShare {
+  state assets, supply: uint256
+  invariant supply <= assets
+  external join(amount: UInt) {
+    let minted = max ? { if supply == 0 then minted <= amount else minted * assets <= amount * supply }
+    assets += amount
+    supply += minted
+    return minted
+  }
+}

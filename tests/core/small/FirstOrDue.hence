@@ -1,0 +1,10 @@
+// VERIFIED
+// The least number whose property is a choice between two.
+contract FirstOrDue {
+  state assets, supply, dues: uint256
+  external due(part: UInt) {
+    let paid = min ? { if supply == 0 then paid >= part else paid * supply >= part * assets }
+    dues += paid
+    return paid
+  }
+}

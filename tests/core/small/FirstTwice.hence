@@ -1,0 +1,12 @@
+// REFUSED condition
+// FirstOrShare whose first deposit gives twice the amount: the supply passes the assets.
+contract FirstTwice {
+  state assets, supply: uint256
+  invariant supply <= assets
+  external join(amount: UInt) {
+    let minted = max ? { if supply == 0 then minted <= 2 * amount else minted * assets <= amount * supply }
+    assets += amount
+    supply += minted
+    return minted
+  }
+}
