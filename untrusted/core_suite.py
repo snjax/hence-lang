@@ -868,6 +868,14 @@ def revision():
     return kind + head.stdout.decode().strip() + (f" with changes {sha256(changes).hexdigest()[:16]}" if changes else "")
 
 
+def states():
+    """Every name that `revision` gives to the files of this checkout. A snapshot of a commit has only its tree."""
+    here = revision()
+    if " " in here:
+        return {here}
+    return {here, "tree " + subprocess.run(["git", "rev-parse", "HEAD^{tree}"], cwd=ROOT, capture_output=True, check=True, text=True).stdout.strip()}
+
+
 class Packages:
     """The packages of the unaltered sources in FOLDER. Each is built and verified once, by the first case that needs it.
     A case gets a copy, because its controls alter files. With STORED an earlier call has built all of them. Then
@@ -881,7 +889,7 @@ class Packages:
         if stored:
             need(self.list.is_file(), f"{folder} holds no packages. --build --packages makes them")
             listed = json.loads(self.list.read_text())
-            need(listed["commit"] == revision(), f"the stored packages were verified at {listed['commit']}, this is {revision()}")
+            need(listed["commit"] in states(), f"the stored packages were verified at {listed['commit']}, this is {revision()}")
             need(listed["blockGasLimit"] == data["blockGasLimit"], "the stored packages have another block gas limit")
             for key, row in listed["packages"].items():
                 package = folder / row["folder"]

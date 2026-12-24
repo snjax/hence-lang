@@ -86,21 +86,37 @@ There was no independent audit.
 
 ## Gas
 
-Measured with all packages verified, against the cheapest result of solc, Solar and Lithe. That is Solar in every row.
+Hence does not win everywhere, and with large contracts it loses clearly. The table compares it with the cheapest builds of solc, Solar and Lithe. The lowest number of each row is in bold.
 
-| History | Core | Best reference | Difference |
-| --- | ---: | ---: | ---: |
-| Allocation, calls | 451,434 | 451,526 | −92 |
-| Allocation, deployment | 93,862 | 93,442 | **+420** |
-| Token, calls of the [strict history](bench/core_packages.py) | 1,449,044 | 1,415,066 | **+33,978** |
-| Token, usual calls | 1,472,404 | 1,472,584 | −180 |
-| Token, deployment | 197,685 | 192,005 | **+5,680** |
+<!-- gas-table -->
 
-Allocation has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state). Most of Core's loss in the strict history of the token comes from transfers of zero: the reference skips the storage for them, and Core does not.
+| History | Hence | solc | Solar | Lithe | Hence minus best |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Token, deployment | 197,685 | 250,536 | **192,005** | 197,144 | +5,680 (+3.0 %) |
+| Token, 47 calls | 1,449,044 | 1,424,089 | **1,415,066** | 1,417,661 | +33,978 (+2.4 %) |
+| Token, 47 calls, none of zero | **1,472,404** | 1,481,746 | 1,472,584 | 1,475,840 | −180 (−0.01 %) |
+| Allocation, deployment | 93,862 | 102,228 | **93,442** | 96,581 | +420 (+0.4 %) |
+| Allocation, 18 calls | **451,434** | 452,331 | 451,526 | 451,562 | −92 (−0.02 %) |
+| Uniswap V1 market, deployment | open | open | open | open | open |
+| Uniswap V1 market, calls | open | open | open | open | open |
+| Uniswap V1 factory, deployment | open | – | – | – | – |
+| Uniswap V1 factory, calls | open | – | – | – | – |
+| 3pool, deployment | open | open | open | open | open |
+| 3pool, calls | open | open | open | open | open |
 
-The market of Uniswap V1, its factory and 3pool are not in this table, because they are not verified. The packages of the market and of 3pool cost clearly more than the references so far. The factory has no reference, so its row will show only its own price and bound.
+The token and Allocation were measured at `7c5e8acde`, each verified first. An open row waits for its verified package.
 
-First task after the beta: write large functions into the code once. The code of 3pool has 16,925 bytes, and the shortest reference has 6,459. Two causes make up 6,849 of the 10,466 additional bytes: the solver for the balance of a coin is there three times, and `amplification()` is written out at each of its ten uses. Sharing both could save about 1.1 million gas at deployment, for a slightly higher price of each call. The sizes come from packages that were not verified, and the saving is an estimate. Sharing changes the hardest paths of the proof, so 3pool has to verify first.
+<!-- /gas-table -->
+
+[The guide](docs/gas.md) says how this is measured. The differences have these reasons:
+
+* **Token.** Most of the loss in the first history comes from transfers of zero: the reference skips the storage for them, and Hence does not.
+* **Allocation** has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state).
+* **The market** reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. This makes the deployment cheaper and each call a little dearer, so it pays for a market with up to about 1,300 calls.
+* **3pool** gives every field a slot of its own, and the references keep several small values in one. Most of the additional gas of an exchange is storage. The rest is arithmetic, since each round of a search for a root needs more instructions.
+* **The references of the market and of 3pool accept less** than the specification: the market refuses amounts from 2^122 on, and 3pool the times from 2^56 on. An equal contract would cost more. We did not measure how much.
+
+First task after the beta: write large functions into the code once. The code of 3pool has 16,332 bytes, and the shortest reference has 6,459. Two causes make up 6,822 of the 9,873 additional bytes: the solver for the balance of a coin is there three times, and `amplification()` is written out at each of its ten uses. Sharing both could save about 1.1 million gas at deployment, for a slightly higher price of each call. The sizes, the 1,300 calls above and the shares of storage and arithmetic come from packages that were not verified, and the saving is an estimate. Sharing changes the hardest paths of the proof, so 3pool has to verify first.
 
 Packages, options and older sources of alpha.3 are not supported.
 
@@ -138,4 +154,4 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Faulty variants of the exchange of 3pool, 41 rejected | `untrusted/core_suite.py --milestone slice` | 8fb2c0cd |
 | The Uniswap market and its factory | **Open**, the run has no name yet. The complete test is missing | |
 | 3pool as a whole | **Open**, no proof yet | |
-| Gas of the market and of 3pool | **Open**, no final packages yet | |
+| Gas of all five contracts | **Open**. `bench/core_packages.py --build --packages DIR --packages DIR --write` replaces the table here and in the guide. The folders hold the packages of `uniswap-v1` and `three-pool` from `untrusted/core_suite.py --build --packages` | The frozen state |

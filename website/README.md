@@ -55,4 +55,4 @@ The builder checks the full method against the incidents guide and extracts the 
 
 The card about the price of a share follows [ShareLedger.hence](../examples/auto/ShareLedger.hence): mint 1, redeem 2, withdraw 3. Its [property](../examples/core/properties/ShareLedger.hence) is a milestone of the engine.
 
-The gas table of the landing page is taken from the rows of the token in the [guide](../docs/gas.md) at every build. The guide itself is written by hand from the output of `bench/core_packages.py --table`.
+The gas table of the landing page is taken from the rows of the token in the [guide](../docs/gas.md) at every build. `bench/core_packages.py --build --write` writes the table of the guide.
