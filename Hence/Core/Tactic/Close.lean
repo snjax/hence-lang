@@ -469,23 +469,6 @@ partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) 
 def circular (v value : Expr) : M Bool :=
   return ((← normalize value).expr.find? (· == v)).isSome
 
-/-- Finds an unknown in the linear equation `h`, the terms and the number of which add up to zero, that is
-too large a part of its side unless it is zero. The outer result says whether there is one. -/
-def absent (g : MVarId) (h : Expr) (terms : Array (Expr × Int)) (c : Int) :
-    M (Option (Option MVarId)) := g.withContext do
-  for (v,k) in terms do
-    unless k.natAbs > 2^64 && opaque? v do continue
-    if (← get).defs.contains v then continue
-    -- the other side, without what is subtracted there
-    let mut other := L (if decide (0 < k) == decide (0 < c) then 0 else c.natAbs)
-    for (e,n) in terms do
-      if e != v && decide (0 < k) != decide (0 < n) then
-        other := mkNatAdd other (if n.natAbs = 1 then e else mkNatMul (L n.natAbs) e)
-    let some small ← quickLe other (L (k.natAbs-1)) | continue
-    let some h ← omega? [h,small] (mkNatEq v (L 0)) | continue
-    return some (← learn g (mkNatEq v (L 0)) h)
-  return none
-
 /-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
 a product or a quotient. Linear uses need no such help. -/
 def express (g : MVarId) : M (Option MVarId) := g.withContext do
@@ -503,18 +486,12 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       if (← whnfR (← inferType e)).isConstOf ``Nat then products := products.push e
   let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
   let mut g := g
-  for (h,p) in facts.zip props do
+  for p in props do
     let some (a,b) := eq? p | continue
     if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
       (bin? b ``HSub.hSub).isNone then continue
     let (terms,c) := combination b (-1) (combination a 1 (#[],0))
     let terms := terms.filter (·.2 != 0)
-    -- An unknown that counts for more than the other side of the equation can be is zero: the high word of a
-    -- number that fits into one.
-    if let some g' ← absent g h terms c then
-      let some g' := g' | return none
-      g := g'
-      continue
     let free := terms.filter fun (v,k) => k.natAbs = 1 && opaque? v &&
       products.any (fun e => e != v && (e.find? (· == v)).isSome) && !terms.any fun (e,_) => e != v && (e.find? (· == v)).isSome
     let free := free.filter fun (v,_) => age v > 0
@@ -610,7 +587,7 @@ def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   for f in (← get).facts do
     let p ← inferType f
     if (condition? p).isSome || p.isAppOfArity ``Or 2 || about p then
-      let r ← g.withContext <| Verify.stageOf (return m!"refresh {← Verify.brief p}") <| withoutFact f <| normalize p
+      let r ← g.withContext <| withoutFact f <| normalize p
       if r.expr != p then
         modify fun s => {s with facts := s.facts.filter (· != f)}
         let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
@@ -626,13 +603,8 @@ structure Open where
 
 /-- Closes a goal without case distinctions on its shape. The goal is a fact by contradiction. -/
 def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
-  let mut facts ← useful
+  let facts ← useful
   let some p ← omega? facts.toList (mkConst ``False) | do
-    if let some same ← alike facts then
-      if let some p ← omega? same.toList (mkConst ``False) then
-        g.assign (← mkFalseElim (← g.getType) p)
-        return true
-      facts := same
     if level = 0 then return false
     for l in [1:level+1] do
       let more ← consequences l
@@ -948,10 +920,9 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
   if splits > 0 || 0 < (← get).decisions then
-    if let some p ← Verify.stage "nearest" (match condition? t with | some p => pure (some p) | none => nearest t) then
-      if Verify.hence.core.steps.get (← getOptions) then Verify.say m!"  cases of {← Verify.brief p}"
+    if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
       if 0 < (← get).decisions then
-        if let some (q,h) ← Verify.stage "decided" <| decided? p then
+        if let some (q,h) ← decided? p then
           modify fun s => {s with decisions := s.decisions-1}
           let some g ← learn g q h | return none
           let some g ← refresh g | return none
