@@ -616,7 +616,7 @@ elab "recalled" n:num : tactic => withMainContext do
       if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
     Refute.setup facts (mkConst ``False)
   let p ← setup
-  let found := (p.recall (← Undecided.known).samples).size
+  let found := (p.recall (← Undecided.found).samples).size
   unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
   discard <| Refute.samples p
 
@@ -628,6 +628,30 @@ example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
     recalled 1; trivial
   · intro other
     recalled 0; trivial
+
+open Lean Elab Tactic in
+/-- The values of an attempt that was undone serve the next one, and a search that is out of time says what it had. -/
+elab "kept_values" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+  let p ← Refute.setup facts (mkConst ``False)
+  Undecided.fresh
+  let saved ← saveState
+  discard <| Refute.samples p
+  saved.restore
+  let found := p.recall (← Undecided.found).samples
+  if found.isEmpty then throwError "the values are lost"
+  Undecided.fresh
+  unless (← Undecided.found).samples.isEmpty do throwError "a new path has values of another one"
+  let zero := p.derive (Array.replicate (Refute.frame+4) 0)
+  let (_,early) ← p.climb zero (pure true)
+  let (_,done) ← p.climb zero (pure false)
+  unless early.size = (p.broken zero).size && done.size < early.size do
+    throwError "{early.size} and {done.size} facts are left"
+
+example (x y : Nat) (_ : x < y) (_ : y < 2^20) (_ : 1000 < x) : True := by
+  kept_values
+  trivial
 
 -- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :

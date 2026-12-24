@@ -36,7 +36,7 @@ def Problem.values (p : Problem) (ρ : Env) : ExprMap Nat :=
 solvers are the solutions if such values are found soon, and otherwise numbers above them. -/
 def samples (p : Problem) : MetaM (Problem × Array Env) := do
   if p.loose || p.atoms.size ≥ frame || p.order.size < p.atoms.size then return (p,#[])
-  let known ← Undecided.known
+  let known ← Undecided.found
   let above := p.released
   let old := p.recall known.samples
   if old.size ≥ 6 then return (p,old)
@@ -48,7 +48,7 @@ def samples (p : Problem) : MetaM (Problem × Array Env) := do
   for (q,old,start,count) in runs do
     let new := (q.raised (q.models 6 count start)).filter (!old.contains ·)
     unless old.isEmpty && new.isEmpty do
-      Undecided.replace {known with samples := (new.map q.values ++ known.samples).extract 0 48}
+      Undecided.keep fun k => {k with samples := (new.map q.values ++ k.samples).extract 0 48}
       return (q,old ++ new)
   return (p,#[])
 

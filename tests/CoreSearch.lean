@@ -4,7 +4,9 @@ import Hence.Core.Exec.Tactic
 the facts about their own numbers, while such a number is the result of a loop with all its facts behind it. -/
 open Hence Hence.EVM Hence.Core Hence.Core.Math
 open Lean Elab Tactic in
-elab "search_arith" : tactic => do Hence.Core.Verify.arith (← getMainGoal); replaceMainGoal []
+elab "search_arith" : tactic => do
+  Hence.Core.Tactic.Undecided.fresh
+  Hence.Core.Verify.arith (← getMainGoal); replaceMainGoal []
 set_option linter.unusedVariables false
 set_option maxRecDepth 10000
 section
