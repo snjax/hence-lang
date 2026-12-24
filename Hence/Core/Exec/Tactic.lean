@@ -2088,7 +2088,8 @@ against comes last: a long search for its proof would be in vain, but facts abou
 them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it.
 Each has a short attempt before the first long one: the right number mostly has a short proof, and the search for the
 proof of a wrong one would use up everything. With `once` no attempt is really long, and a doubtful
-number has only the short one. Returns the number too. -/
+number has only the short one. One that hardly fits (`solutions`) has only the short one too, and none with `once`.
+Returns the number too. -/
 private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr) (once := false) :
     TacticM (MVarId × Expr) := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
@@ -2118,12 +2119,15 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
     let claims := if greatest then #[at_ 0,mkNot (at_ 1)] else #[at_ 0]
     let facts := (← factsOf).filterMap fun (_,p) => if foreign p then none else some p
     return (← stage "nothing" <| Core.Tactic.limited 20000 (Core.Tactic.always facts claims)).getD false
-  let found := (if nothing then #[mkNatLit 0] else #[]) ++ (← solutions g P greatest picked once) ++ (← computed P greatest).toArray
+  let (new,known) ← solutions g P greatest picked
+  let found := (if nothing then #[mkNatLit 0] else #[]) ++ new ++ (← computed P greatest).toArray
   let mut good := #[]
   for x in found.toList.eraseDups do if (← doubtful x).isSome then late := late.push x else good := good.push x
-  if hence.core.steps.get (← getOptions) then g.withContext <| say m!"candidates {good}, doubtful {late}, picked before {picked}"
+  let mut hardly := #[]
+  unless once do for x in known do unless found.contains x || (← doubtful x).isSome do hardly := hardly.push x
+  if hence.core.steps.get (← getOptions) then g.withContext <| say m!"candidates {good}, doubtful {late}, hardly {hardly}"
   for short in [true,false] do
-    for x in if short then good ++ late else good do
+    for x in if short then good ++ late ++ hardly else good do
       let saved ← saveState
       try return ← use x short
       catch e =>
@@ -2132,7 +2136,7 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
         saved.restore
   if closed then
     for x in #[mkNatLit 0,mkNatLit 1] ++ Exec.sides P do
-      if found.contains x || (← doubtful x).isSome then continue
+      if (found ++ known).contains x || (← doubtful x).isSome then continue
       if let some r ← attempt (use x false) (share := 2) then return r
   for x in if once then #[] else late do
     let saved ← saveState
@@ -2209,7 +2213,7 @@ def heard (g : MVarId) : MetaM Bool := g.withContext do
     if !tests.isEmpty && (cases || xs.size > 1) then later := later ++ xs
   let goal ← instantiateMVars (← g.getType)
   let ahead ← if (goal.find? (·.isConstOf ``Spec.choice)).isNone then pure #[] else
-    (·.filter fun x => !x.occurs goal) <$> solutions g goal true
+    (fun (new,known) => (new ++ known).filter fun x => !x.occurs goal) <$> solutions g goal true
   let mut todo := tests.toList
   let mut done := #[]
   repeat
