@@ -1538,4 +1538,15 @@ example (_ : Math.IsMin (fun n => (4*a*(x+z)+n)*(4*(x*z)) ≤ n^3 + 4*a*n*(4*(x*
 example (_ : Math.IsMax (fun n => n ≤ x+y*1000000000000) D) : D*1000000000000000000000000000000000000000000000000 < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by core_arith
 end
 
+/-! ### A quotient by a choice of numbers
+
+The unit of a coin depends on which coin it is, and a quotient by it is the choice of two quotients. -/
+
+example (i x y : Nat) (_ : x ≤ 1000) (_ : y = x/(if i = 0 then 10 else 1)) : y ≤ 1000 := by core_arith
+example (i x y : Nat) (_ : x ≤ 1000) (_ : ¬i = 0) (_ : y = x/(if ¬i = 0 then if ¬i = 1 then 10 else 5 else 1)) : y ≤ 200 := by core_arith
+example (i x y : Nat) (_ : x ≤ 1000) (_ : y = (if i = 0 then 10 else 1)*x) : y ≤ 10000 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (i x y : Nat) (_ : x ≤ 1000) (_ : y = x/(if i = 0 then 10 else 1)) : y ≤ 100 := by core_arith
+
 end Hence.Core.Tactic.Tests
