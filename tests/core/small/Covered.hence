@@ -1,0 +1,19 @@
+// VERIFIED
+// Whether something covers a debt with interest. Both the share and the index with its interest can be longer than a
+// word, so the code multiplies two numbers of two words each and compares three words.
+contract Covered {
+  state index, rate, updated: UInt
+  invariant 10^18 <= index
+  invariant rate <= 10^18
+  invariant index <= 2^128
+  constructor(yearly: UInt) {
+    require yearly <= 10^18
+    index = 10^18
+    rate = yearly
+    updated = now
+  }
+  external check(amount: UInt, price: UInt, share: UInt, more: UInt) {
+    require (share + more) * (index + index * rate * (now - updated) / (10^18 * 31536000)) * 4 <= amount * price * 3 else "not covered"
+    updated = now
+  }
+}

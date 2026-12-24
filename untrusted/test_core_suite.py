@@ -587,6 +587,19 @@ class Gate(unittest.TestCase):
             with self.subTest(change), self.assertRaises(core_suite.Failure):
                 core_cases.compare(case | change, listed)
 
+    def test_a_reason_that_is_called_impossible(self):
+        """A random call finds it if it can happen after all, also one that only a late block time makes possible."""
+        spec = json.loads((Path(__file__).resolve().parents[1] / "tests/core/spec/Token.json").read_text())
+        honest = {"transfer(address,uint256)": ["debit"], "balanceOf(address)": []}
+        self.assertIsNone(core_cases.doubt((spec, honest, None, 1, 0)))
+        self.assertRegex(core_cases.doubt((spec, honest | {"transfer(address,uint256)": []}, None, 20, 0)),
+                         r"^transfer\(address,uint256\) fails for debit, which the case calls impossible, after ")
+        late = dict(name="late", signature="late()", view=True, payable=False, inputs=[], outputs=[{"abi": "uint256", "type": "uint"}],
+                    body=[{"op": "return", "line": 1, "values": [["add", ["ctx", "time"], 2**64]]}])
+        spec["methods"].append(late)
+        self.assertIsNone(core_cases.doubt((spec, {"late()": []}, 64, 1, 0)))
+        self.assertIn("late() fails for result-width", core_cases.doubt((spec, {"late()": []}, None, 20, 0)))
+
     def test_reasons_with_a_call(self):
         source = "tests/core/small/Halved.hence"
         calls = core_reasons.stored()[source]

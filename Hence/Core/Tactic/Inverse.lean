@@ -36,7 +36,7 @@ private def whole (v d : Expr) : M (Option (Expr × Expr × Expr × Option Expr)
 
 /-- `a % p = v/m % p`: the code took the right high word, as far as its bits are used. It may be the high word of the
 number, or what `d` leaves of it. -/
-private def upper (a v d m p : Expr) (rest : Option Expr) : M (Option Expr) := do
+private partial def upper (a v d m p : Expr) (rest : Option Expr) : M (Option Expr) := do
   let goal (h : Expr) := mkNatEq (mkNatMod a p) (mkNatMod h p)
   let extra (x : Expr) : M (Array Expr) := return (← under x m).toArray
   let mod (e : Expr) : MetaM Expr := mkCongrArg (.lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) p) .default) e
@@ -46,6 +46,24 @@ private def upper (a v d m p : Expr) (rest : Option Expr) : M (Option Expr) := d
     let parted ← same 0 (mkNatMod d p)
     let equal (x : Expr) : M (Option Expr) := do
       if a == x then some <$> mkEqRefl (mkNatMod a p) else return ← (← linear (mkNatEq a x)).mapM (mod ·)
+    -- The code writes the product `a*b` of the dividend, the normal form may write `b*a`.
+    let turned := (bin? n ``HMul.hMul).map fun (x,y) => (mkNatMul y x,mkApp2 (mkConst ``Nat.mul_comm) y x)
+    if let (some (x,borrow),some (n',same)) := (bin? a ``HSub.hSub,turned) then
+      if borrow.isAppOfArity ``EVM.flag 2 && borrow.getArg! 0 == mkNatLT (mkNatMod n' m) r then
+        let c := mkNatLT (mkNatMod n m) r
+        let inst := mkApp2 (mkConst ``Nat.decLt) (mkNatMod n m) r
+        let borrow' := mkApp2 (mkConst ``EVM.flag) c inst
+        let h := mkAppN (mkConst ``Inverse.borrow_form) #[n',n,m,r,same,borrow.getArg! 1,inst]
+        let some rest ← upper (mkNatSub x borrow') v d m p rest | return none
+        let F := .lam `n (mkConst ``Nat) (mkNatMod (mkNatSub x (.bvar 0)) p) .default
+        return some (← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F h)
+          (mkNatEq (mkNatMod a p) (mkNatMod (mkNatSub x borrow') p))) rest)
+    let low (holds : Expr → M (Option Expr)) (P : Expr → Expr) : M (Option Expr) := do
+      if let some h ← holds (mkNatMod n m) then return some h
+      let some (n',same) := turned | return none
+      let some h ← holds (mkNatMod n' m) | return none
+      let F := .lam `n (mkConst ``Nat) (P (mkNatMod (.bvar 0) m)) .default
+      return some (← mkExpectedTypeHint (← mkEqMP (← mkCongrArg F same) h) (P (mkNatMod n m)))
     if let some (x,borrow) := bin? a ``HSub.hSub then
       if borrow.isAppOfArity ``EVM.flag 2 && borrow.getArg! 0 == mkNatLT (mkNatMod n m) r then
         let inst := borrow.getArg! 1
@@ -58,11 +76,11 @@ private def upper (a v d m p : Expr) (rest : Option Expr) : M (Option Expr) := d
           let F := .lam `n (mkConst ``Nat) (mkNatMod (mkNatSub (.bvar 0) borrow) p) .default
           return some (← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F same)
             (mkNatEq (mkNatMod a p) (mkNatMod (mkNatSub y borrow) p))) pf)
-    if let some le ← proveLe r (mkNatMod n m) then
+    if let some le ← low (proveLe r ·) (mkNatLE r ·) then
       if let some g ← equal reduced then return some (← mkEqTrans g (C ``Inverse.high_reduced #[m,p,d,n,r,h,parted,le]))
       let some g ← (if a == top then some <$> mkEqRefl (mkNatMod a p) else do linear (goal top) (← extra top)) | return none
       return some (← mkEqTrans g (← mkEqSymm (← mod (C ``Inverse.high #[m,n,r,le]))))
-    if let some lt ← proveLt (mkNatMod n m) r then
+    if let some lt ← low (proveLt · r) (mkNatLT · r) then
       let le ← mkExpectedTypeHint (← mkEqMPR (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatLE (.bvar 0) n) .default) h)
         (C ``Nat.mod_le #[n,d])) (mkNatLE r n)
       let some small ← proveLe r m | return none
