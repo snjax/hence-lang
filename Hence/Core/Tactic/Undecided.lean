@@ -17,16 +17,41 @@ Both belong to the environment, so paths that are proved at the same time do not
 namespace Hence.Core.Tactic.Undecided
 open Lean
 
+/-- What searches for values have found on a path. Failed attempts are taken back, and this stays: the same search
+would only run again, with the same result. -/
+structure Found where
+  /-- Values that satisfied the facts of some goal on the path. A goal uses them only after a test. -/
+  samples : Array (ExprMap Nat) := #[]
+  /-- Finished searches: the unknowns and the facts, whether the results of solvers were numbers above the
+  solutions, and the values for the unknowns, if there are any. -/
+  searches : Array (Array Expr × Array Expr × Bool × Array (Array Nat)) := #[]
+  deriving Inhabited
+
 structure Known where
   goals : ExprSet := {}
   atoms : Array Expr := #[]
-  /-- Values that satisfied the facts of some goal on the path. A goal uses them only after a test. -/
-  samples : Array (ExprMap Nat) := #[]
+  /-- `none` outside of a path. -/
+  found : Option (IO.Ref Found) := none
   deriving Inhabited
 
 initialize extension : EnvExtension Known ← registerEnvExtension (pure {}) (asyncMode := .local)
 
 def known : CoreM Known := return extension.getState (← getEnv)
 def replace (k : Known) : CoreM Unit := modifyEnv (extension.setState · k)
+
+/-- Gives a path its own store. Attempts take back what they add to the environment, so the store must be there before
+the first of them. -/
+def enter : CoreM Unit := do replace {found := some (← IO.mkRef {})}
+
+/-- Forgets the comparisons and the order of the unknowns. The values stay: they are tested before each use. -/
+def restart : CoreM Unit := do replace {found := (← known).found}
+
+/-- The store of the path. Without a path there is a new one, which lasts as long as the present attempt. -/
+def store : CoreM (IO.Ref Found) := do
+  let k ← known
+  if let some r := k.found then return r
+  let r ← IO.mkRef {}
+  replace {k with found := some r}
+  return r
 
 end Hence.Core.Tactic.Undecided

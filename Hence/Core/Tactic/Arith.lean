@@ -873,7 +873,8 @@ def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do
   omega? (← connected ((← get).facts ++ extra) goal).toList goal
 
 /-- Some values satisfy all facts and not this condition, so it has no proof. -/
-def falsified (e : Expr) (look := false) : M Bool := do
+def falsified (e : Expr) (look := false) : M Bool :=
+  (if look then Verify.stage "values against a condition" else id) do
   let s ← get
   let some p := s.problem | return false
   let some c ← p.compile e | return false
@@ -902,7 +903,7 @@ def extend (x : Expr) : M Unit := do
 
 /-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
 need no such step. -/
-def restrict (e : Expr) : M Unit := do
+def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   let s ← get
   let some p := s.problem | return
   match ← p.compile e with

@@ -145,6 +145,7 @@ def audit (root : Name) (again : Bool := false) : MetaM Unit := do
 /-- Proves a statement by one run of the prover. -/
 def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
   let goal ← mkFreshExprSyntheticOpaqueMVar type
+  Core.Tactic.Undecided.enter
   let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
