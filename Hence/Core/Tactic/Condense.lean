@@ -80,8 +80,8 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
     let products := product facts[i] || own.any fun v => facts.any fun p =>
       match eq? p with | some (.fvar w,t) => w == v && product t | _ => false
     if own.size > 4 && products then long := long.push (i,behind.foldl (fun m v => max m (order v)) 0,own)
-  -- the numbers from which the rest of the path subtracts
-  let candidates := long.map (·.1)
+  -- the numbers from which the rest of the path subtracts, with the tests behind the last solver, which always stay
+  let candidates := (long.filter fun (_,last,_) => results.any (last < ·)).map (·.1)
   let rest := (Array.range facts.size).filter fun i => !candidates.contains i && !defines.contains i
   let needed := cone (variables goal ++ rest.flatMap fun i => variables facts[i]!)
   let lessened := (rest ++ defines.filter fun i => (eq? facts[i]!).any fun (whole,_) => (variables whole).any needed.contains).foldl
