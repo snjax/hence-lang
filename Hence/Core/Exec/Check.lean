@@ -73,8 +73,8 @@ theorem Leaf.barred {P : Package} {doors : List Nat} {l : Leaf} (sane : P.sane =
       (l.glimpse P).Holds σ s → P.Free doors σ s → False) : l.Proved P doors := by
   unfold Leaf.Proved
   split
-  · intro H σ s h free _ _; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced) free).elim
-  · intro H σ s h free; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced) free).elim
+  · intro H σ s h free _ _; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced (.of_typed h.valid.1)) free).elim
+  · intro H σ s h free; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced (.of_typed h.valid.1)) free).elim
 
 theorem way_method {p : Core.Spec} {m : Spec.Method} (mem : Way.method m ∈ ways p) : m ∈ p.methods := by
   simp only [ways,List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false,

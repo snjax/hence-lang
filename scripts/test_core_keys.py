@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Records whose key is read from the storage: two packages that verify, and altered code that must not.
+
+    python3 -B scripts/test_core_keys.py
+
+The sources are tests/core/small/Queue.hence and Leader.hence. The type of a stored key bounds it, and
+this makes its record a place of the layout. A word from a table without such a bound must not pass for a
+key, and neither may the number of another record.
+"""
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "untrusted"))
+from core_suite import BEHAVIOR, DRIVER, FAST, accept, need, parallel, read_hex, reject, write_image
+
+# What the code does, the source, its method, the old bytes, the new ones and the reasons.
+FAULTS = [
+    # PUSH1 1 PUSH1 160 SHL SLOAD reads the leader. DUP2 takes the best bid, which can have more than 160 bits.
+    ("a key without a bound", "Leader", "bid(uint256)", "6001 60a0 1b 54 80 54 80 19 84", "81 5b5b5b5b5b 80 54 80 19 84", {"layout"}, "outside the layout"),
+    # The record of the caller and not of the leader: CALLER, and the rest does nothing.
+    ("the record of another owner", "Leader", "bid(uint256)", "6001 60a0 1b 54 80 54 80 19 84", "33 5b5b5b5b5b 80 54 80 19 84", BEHAVIOR, ""),
+    # The first SLOAD of link() reads the slot of `count` and not of `last`.
+    ("a key from another counter", "Queue", "link()", "6001 54 6020 52", "6000 54 6020 52", BEHAVIOR, ""),
+    # PUSH0 SLOAD DUP1 NOT DUP2 PUSH1 32 MSTORE: the key is the complement of the counter.
+    ("a key that is computed wrongly", "Queue", "push(uint256)", "5f 54 80 19 81 6020 52", "5f 54 80 19 80 6020 52", BEHAVIOR, ""),
+]
+
+
+def main():
+    (ROOT / ".work").mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=ROOT / ".work", prefix="keys-") as tmp:
+        sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader")}
+        good = {name: Path(tmp) / name for name in sources}
+        parallel([lambda name=name: accept(DRIVER, "build", sources[name], good[name], *FAST) for name in sources], 2)
+        tasks = []
+        for i, (what, name, method, old, new, reasons, goal) in enumerate(FAULTS):
+            old, new = bytes.fromhex(old), bytes.fromhex(new)
+            code, creation = (read_hex(good[name] / f"{k}.hex") for k in ("runtime", "creation"))
+            need(len(old) == len(new) and code.count(old) == 1, f"'{what}' has no place in the code")
+            need(creation.count(code) == 1, "the creation code does not hold the runtime code once")
+            altered = code.replace(old, new)
+            bad = Path(shutil.copytree(good[name], Path(tmp) / f"bad{i}"))
+            write_image(bad, runtime=altered, creation=creation.replace(code, altered))
+            tasks.append(lambda what=what, name=name, bad=bad, method=method, reasons=reasons, goal=goal: reject(
+                DRIVER, what, "verify", sources[name], bad, *FAST, reasons=reasons, methods=[method], goal=goal))
+        parallel(tasks, 2)
+    print(f"keys: two packages verified, {len(FAULTS)} altered ones rejected")
+
+
+if __name__ == "__main__":
+    main()
