@@ -789,48 +789,177 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
-/-- Only the facts whose numbers all stand in the goal, without what is known about other optima. With
-`through` also what the numbers of the goal are computed from. -/
-private def strictly (g : MVarId) (through : Bool) : MetaM MVarId := g.withContext do
+/-- Facts `a = b` and `a ≠ b` between keys, in both directions. -/
+private def keyFacts (g : MVarId) (except_ : Option FVarId := none) : MetaM (Array Expr) := g.withContext do
+  let mut out := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail || except_ == some d.fvarId do
+      let t := d.type
+      if t.isAppOfArity ``Not 1 && t.appArg!.isAppOfArity ``Eq 3 then
+        out := out ++ #[d.toExpr,← mkAppM ``Ne.symm #[d.toExpr]]
+      else if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isConstOf ``Nat then
+        -- a number is a normal form and never rewritten
+        let (a,b) := ((t.getArg! 1).nat?.isSome,(t.getArg! 2).nat?.isSome)
+        if a && !b then out := out.push (← mkAppM ``Eq.symm #[d.toExpr])
+        else if !a && (b || !(t.getArg! 1).isFVar) then out := out.push d.toExpr
+      else if t.isAppOfArity ``Spec.State.Blank 1 then
+        out := out.push <| ← withLocalDeclD `t (.const ``String []) fun x => do
+          withLocalDeclD `ks (← mkAppM ``List #[.const ``Nat []]) fun ks =>
+            mkLambdaFVars #[x,ks] (mkApp2 d.toExpr x ks)
+  return out
+
+/-- The fact that a number is positive. -/
+private def positive? (facts : Array (FVarId × Expr)) (x : Expr) : Option FVarId :=
+  (facts.find? fun (_,p) => p == mkNatLT (mkNatLit 0) x || p == mkNatLE (mkNatLit 1) x).map (·.1)
+
+/-- Only the facts whose numbers all stand in the goal, without what is known about optima. With `through`
+also what the numbers of the goal are computed from, and with `aside` what is computed from these. What is
+behind a number that is known to be positive stays out: its definition would only hide it in the products. -/
+private def strictly (g : MVarId) (through : Bool := false) (aside : Bool := false) : MetaM MVarId := g.withContext do
   let mut own ← numbers (← instantiateMVars (← g.getType))
   let facts ← factsOf
   if through then
     for _ in facts do
       let before := own.size
       for (_,p) in facts do
-        if let some (_,x,e) := p.eq? then if own.contains x then own ← numbers e own
+        if let some (_,x,e) := p.eq? then
+          if own.contains x && (positive? facts x).isNone then own ← numbers e own
       if own.size = before then break
+  if aside then
+    let inner := own
+    for (_,p) in facts do
+      if let some (_,x,e) := p.eq? then
+        if x.isFVar && (← numbers e).any inner.contains then own ← numbers p own
   let mut far := #[]
   for (h,p) in facts do
     let xs ← numbers p
-    unless xs.all own.contains && !(p.getAppFn.constName?.any (`Hence.Core.Math).isPrefixOf) do far := far.push h
+    let optimum := (p.find? fun e => e.isConstOf ``Math.IsMin || e.isConstOf ``Math.IsMax).isSome
+    unless xs.all own.contains && !optimum do far := far.push h
   g.tryClearMany far
+
+/-- A proof from few facts with a small part of the effort. -/
+private def briefly (g : MVarId) (p : Expr) (aside : Bool := false) : TacticM (Option Expr) := do
+  let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar p
+  let saved ← saveState
+  let run := withTheReader Core.Context (fun c => {c with maxHeartbeats := c.maxHeartbeats/16}) <| withCurrHeartbeats do
+    Core.Tactic.closes (← strictly m.mvarId! true aside)
+  unless ← tryCatchRuntimeEx run fun e => if e.isInterrupt then throw e else return false do saved.restore; return none
+  return some (← instantiateMVars m)
+
+/-- The known least numbers with their conditions, the last one first. -/
+private def leasts (g : MVarId) : MetaM (Array (FVarId × Expr × Expr)) := g.withContext do
+  return (← factsOf).reverse.filterMap fun (h,p) => match p with
+    | .app (.app (.const ``Math.IsMin _) P) y => if y.isFVar then some (h,P,y) else none
+    | _ => none
+
+/-- What makes the numbers in the question positive. A least number is zero, or zero is not enough for it, and then
+the numbers in its condition are positive as well, one after the other. The first goal is the one that is left, the
+others are about a least number that is zero. -/
+private def raised (g : MVarId) : TacticM (MVarId × List MVarId) := do
+  let t ← instantiateMVars (← g.getType)
+  let zero := mkNatLit 0
+  let positive (g : MVarId) (x : Expr) : MetaM (Option FVarId) := g.withContext do return positive? (← factsOf) x
+  let mut g := g
+  let mut zeros := []
+  let mut asked ← g.withContext <| numbers t
+  for (h,P,y) in ← leasts g do
+    unless asked.contains y do continue
+    let none_ := P.beta #[zero]
+    let none_ := mkNot none_
+    let no ← match ← positive g y with
+      | some f => g.withContext <| mkAppM ``Core.Tactic.Optima.min_starts #[.fvar h,.fvar f]
+      | none =>
+        if let some q ← briefly g none_ (aside := true) then
+          g := (← note g (← g.withContext <| mkAppM ``Core.Tactic.Optima.min_pos #[.fvar h,q]) `positive).2
+          pure q
+        else
+          let (yes,rest) ← g.byCases (← g.withContext <| mkEq y zero) `zero
+          zeros := yes.mvarId :: zeros
+          let (f,g') ← note rest.mvarId (← rest.mvarId.withContext <| mkAppM ``Nat.pos_of_ne_zero #[.fvar rest.fvarId]) `positive
+          g := g'
+          g'.withContext <| mkAppM ``Core.Tactic.Optima.min_starts #[.fvar h,.fvar f]
+    for x in ← g.withContext <| numbers none_ do
+      if x == y then continue
+      if (← positive g x).isNone then
+        let some q ← briefly g (← mkArrow none_ (mkNatLE (mkNatLit 1) x)) | continue
+        g := (← note g (.app q no) `positive).2
+      -- another least number may satisfy the condition of this one
+      unless (← leasts g).any (·.2.2 == x) do continue
+      asked := asked.push x
+      if let some q ← briefly g (P.beta #[x]) then
+        g := (← note g (← g.withContext <| mkAppM ``Core.Tactic.Optima.min_le #[.fvar h,q]) `least).2
+  return (g,zeros)
 
 /-- For the question whether an optimum exists: a number in it whose definition contains a choice, such as a fee
 or an amplification that moves in time, is any number, and a positive one if this can be proved. With the
 definition its conditions and those of the question meet in every polynomial. A path on which the optimum does
 not exist says so among the facts, and that says no more than the question. -/
-private def detached (g : MVarId) : TacticM (Option MVarId) := do
+private def detached (g : MVarId) : TacticM MVarId := do
   let t ← instantiateMVars (← g.getType)
-  let some (_,P) := Core.Tactic.Optima.exists? t | return none
+  let some (_,P) := Core.Tactic.Optima.exists? t | return g
   let mut g := g
-  let mut any_ := false
   for (h,p) in ← g.withContext factsOf do
     if let .forallE _ _ (.app (.const ``Not _) (.app (.app _ Q) (.bvar 0))) _ := p then
-      if Q == P then any_ := true; g ← g.tryClear h; continue
+      if Q == P then g ← g.tryClear h; continue
     let some (_,x,e) := p.eq? | continue
     unless x.isFVar && x.occurs t && (e.find? (·.isAppOfArity ``ite 5)).isSome do continue
-    any_ := true
-    let one ← g.withContext <| mkFreshExprSyntheticOpaqueMVar (mkNatLE (mkNatLit 1) x)
-    let saved ← saveState
-    let run := withTheReader Core.Context (fun c => {c with maxHeartbeats := c.maxHeartbeats/16}) <| withCurrHeartbeats do
-      Core.Tactic.closes (← strictly one.mvarId! true)
-    let positive ← tryCatchRuntimeEx run fun e => if e.isInterrupt then throw e else return false
-    unless positive do saved.restore
-    if hence.core.steps.get (← getOptions) then say m!"    {x} in the question: {if positive then "positive" else "any number"}"
+    let positive ← briefly g (mkNatLE (mkNatLit 1) x)
     g ← g.tryClear h
-    if positive then g := (← note g (← instantiateMVars one) `positive).2
-  return if any_ then some g else none
+    if let some q := positive then g := (← note g q `positive).2
+  return g
+
+/-- A condition in the question that does not depend on the unknown. -/
+private def settledBy? (P : Expr) : Option Expr :=
+  (P.find? fun e => e.isAppOfArity ``ite 5 && !(e.getArg! 1).hasLooseBVars).map (·.getArg! 1)
+
+/-- The cases of the conditions in the question that do not depend on its unknown. -/
+private partial def separated (g : MVarId) (fuel : Nat := 4) : TacticM (List MVarId) := do
+  let t ← instantiateMVars (← g.getType)
+  let some (_,P) := Core.Tactic.Optima.exists? t | return [g]
+  let (some c,fuel+1) := (settledBy? P,fuel) | return [g]
+  let c := match c.not? with | some c => c | none => c
+  -- after all but one key only the last one is left
+  let mut cases := []
+  if let some h ← briefly g c then cases := [(← note g h `case).2]
+  else
+    let (yes,no) ← g.byCases c `case
+    cases := [yes.mvarId,no.mvarId]
+  let mut out := []
+  for g in cases do
+    if ← dead? g then continue
+    if let some g ← simpGoal g true [] (← keyFacts g) then out := out ++ (← separated g fuel)
+  return out
+
+/-- Proves that an optimum exists from the facts about the numbers in the question. -/
+private def existing (g : MVarId) : TacticM Bool := do
+  let brief := fun (g : MVarId) => do
+    let g ← strictly g
+    let shown ← ppGoal g
+    let run := withTheReader Core.Context (fun c => {c with maxHeartbeats := c.maxHeartbeats/16}) <|
+      withCurrHeartbeats do Core.Tactic.closes g
+    let ok ← tryCatchRuntimeEx run fun e => if e.isInterrupt then throw e else return false
+    if !ok && hence.core.steps.get (← getOptions) then say m!"    open:{indentD shown}"
+    return ok
+  let steps := hence.core.steps.get (← getOptions)
+  let attempt := fun (run : TacticM Bool) => do
+    let saved ← saveState
+    let ok ← tryCatchRuntimeEx run fun e => do
+      if e.isInterrupt then throw e
+      if steps then say m!"    given up: {e.toMessageData}"
+      return false
+    unless ok do saved.restore
+    return ok
+  let start ← IO.getNumHeartbeats
+  let ok ← attempt do brief (← detached g)
+  if steps then say m!"    the optimum by itself: {ok}, {((← IO.getNumHeartbeats)-start)/1000} beats"
+  if ok then return true
+  let ok ← attempt do
+    let (g,zeros) ← raised g
+    for g in zeros do unless ← brief (← detached g) do return false
+    for g in ← separated g do unless ← brief (← detached g) do return false
+    return true
+  if steps then say m!"    the optimum behind others: {ok}, {((← IO.getNumHeartbeats)-start)/1000} beats"
+  return ok
 
 private partial def search (g : MVarId) : TacticM Unit := do
   let g ← tidy g
@@ -846,18 +975,15 @@ private partial def search (g : MVarId) : TacticM Unit := do
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
-  -- the facts behind the goal (2), those around it (0), the light ones, then all of them (1), and for the
-  -- question about an optimum those that are left without the choices in it (3), and of these the ones about its own numbers (4); every
+  -- the facts behind the goal (2), those around it (0), the light ones, then all of them (1); every
   -- selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut ended : Array Nat := #[]
   -- the result of a solver needs the whole description of that solver, which a small part only begins
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
-  let free ← detached g
+  if (Core.Tactic.Optima.exists? t).isSome then if ← existing g then return
   let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
-    -- an optimum exists for a reason that most of the facts have nothing to do with
-    else if free.isSome then [(16,false,[4]),(10,false,[3]),(4,false,[3]),(4,true,[2,40,200,0])]
     -- A round needs almost everything that is known, so all facts come early and with a large part. A start
     -- often needs only the light ones. A round has its law and its rank in one goal and more effort (`owing`).
     else if Core.Tactic.aboutLoop t then
@@ -872,13 +998,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
       if ended.contains selection then continue
       let saved ← saveState
       let mut small := g
-      if selection = 4 then
-        let some g' := free | continue
-        small := ← strictly g' false
-      else if selection = 3 then
-        let some g' := free | continue
-        small := (← nearby g' true).getD g'
-      else if selection = 0 || selection = 2 then
+      if selection = 0 || selection = 2 then
         let some g' ← nearby g (selection = 0) | ended := ended.push selection; continue
         small := g'
       else if selection > 1 then
@@ -1032,25 +1152,6 @@ private def near (g : MVarId) (x : Expr) : MetaM MVarId := g.withContext do
     let far := (own.filter (!known.contains ·)).size
     unless far = 0 || far = 1 && 1 < own.size do g ← g.tryClear h
   return g
-
-/-- Facts `a = b` and `a ≠ b` between keys, in both directions. -/
-private def keyFacts (g : MVarId) (except_ : Option FVarId := none) : MetaM (Array Expr) := g.withContext do
-  let mut out := #[]
-  for d in ← getLCtx do
-    unless d.isImplementationDetail || except_ == some d.fvarId do
-      let t := d.type
-      if t.isAppOfArity ``Not 1 && t.appArg!.isAppOfArity ``Eq 3 then
-        out := out ++ #[d.toExpr,← mkAppM ``Ne.symm #[d.toExpr]]
-      else if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isConstOf ``Nat then
-        -- a number is a normal form and never rewritten
-        let (a,b) := ((t.getArg! 1).nat?.isSome,(t.getArg! 2).nat?.isSome)
-        if a && !b then out := out.push (← mkAppM ``Eq.symm #[d.toExpr])
-        else if !a && (b || !(t.getArg! 1).isFVar) then out := out.push d.toExpr
-      else if t.isAppOfArity ``Spec.State.Blank 1 then
-        out := out.push <| ← withLocalDeclD `t (.const ``String []) fun x => do
-          withLocalDeclD `ks (← mkAppM ``List #[.const ``Nat []]) fun ks =>
-            mkLambdaFVars #[x,ks] (mkApp2 d.toExpr x ks)
-  return out
 
 /-- Computes finite lists of updates and leaves arithmetic. -/
 def compute (g : MVarId) (more : List Name := []) (proofs : Array Expr := #[]) :
