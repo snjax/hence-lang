@@ -47,14 +47,14 @@ theorem offers_open {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes}
     {os cs : List Heard} (sent : l.state.sent = x :: xs) (is : x.asks σ = a) (open_ : x.during = ms)
     (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : ∀ t, W t → Wrote P σ rows u t) (long : ¬ lacks m low σ)
-    (agree : passed (fun f => Offered P a ms W (play nothing .stuck cs f)) os
+    (agree : passed P.spec (fun f => Offered P a ms W (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Offers P m low rows σ s := by
   subst is open_ old hs tables
   unfold Leaf.Offers
   rw [sent]
-  refine ⟨long,fun g to => ?_⟩
-  obtain ⟨q,t,k,follows,sends,valid,state⟩ := passed_sound agree g to
+  refine ⟨long,fun g to stays => ?_⟩
+  obtain ⟨q,t,k,follows,sends,valid,state⟩ := passed_sound agree g to stays
   exact ⟨q,t,k,play_asks follows,sends,valid,rs t state⟩
 end
 

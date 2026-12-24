@@ -104,6 +104,14 @@ def multiplied (a b : Expr) : M (Option Expr) := do
   set {s with atoms := as}
   return r
 
+/-- The same with an effort of its own. Most comparisons have no such proof, and with long sums the products are so
+many that one question would use up what the whole path has. An error in it says nothing about the path either. -/
+def someProducts (a b : Expr) : M (Option Expr) := do
+  let s ← get
+  let r ← fun ref => limited 12000 (multiplied a b ref)
+  if r.isNone then set s
+  return r.join
+
 /-- `a ≤ b`, by the cheap rules first. -/
 partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
@@ -150,7 +158,7 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   route.set s!"{← route.get}, more {r.isSome}"
   let r ← if r.isNone then do
       if (← Verify.stage "falsified" <| falsified goal true) || (← get).inside then pure none
-      else Verify.stage "multiplied" <| multiplied a b
+      else Verify.stage "multiplied" <| someProducts a b
     else pure r
   route.set s!"{← route.get}, end {r.isSome}"
   note goal r

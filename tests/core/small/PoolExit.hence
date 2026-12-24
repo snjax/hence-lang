@@ -1,0 +1,17 @@
+// VERIFIED
+// The product of the reserves for each square of the shares may not fall. Where no share amount keeps this rule,
+// the call has to fail, and the rule itself is the reason.
+contract PoolExit {
+  state left, right, shares: UInt
+  entity Provider(owner: address) { units: UInt }
+  invariant sum(Provider.units) = shares
+  invariant shares <= 2^60 && left <= 2^60 && right <= 2^60
+  invariant nondecreasing(left * right / (shares * shares))
+  external seed(a: UInt, b: UInt) {
+    require shares == 0 && a > 0 && b > 0 && a <= 2^60 && b <= 2^60
+    left = a
+    right = b
+    Provider(caller).units += a
+    shares = ?
+  }
+}

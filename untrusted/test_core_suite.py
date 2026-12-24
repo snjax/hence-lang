@@ -45,8 +45,9 @@ parser.add_argument("--runs", type=int)
 parser.add_argument("--library", type=lambda x: int(x, 16))
 parser.add_argument("--since", type=Path)
 parser.add_argument("--only")
+parser.add_argument("--part")
 args = parser.parse_args()
-short = args.since or args.only
+short = args.since or args.only or args.part
 if short and FAULT == "whole-only":
     raise SystemExit("the options for the short way were used")
 if args.only and args.only not in METHODS[args.source.read_text().splitlines()[0].removeprefix("contract ")]:
@@ -456,28 +457,45 @@ class Gate(unittest.TestCase):
                     self.assertIn(f"Part {k}/{total} of sample: {n} of {count} checks succeeded", said)
                     found, ran = found + some, ran + n
                 self.assertEqual((sorted(found), ran), (sorted(names), count))
-        for options in ["--part", "1/2"], ["--ready", "--part", "1/2"], *(["--milestone", "token", "--part", x] for x in ("0/2", "3/2", "2", "1/0")):
+        for options in (["--part", "1/2"], ["--ready", "--part", "1/2"], *(["--milestone", "token", "--part", x] for x in ("0/2", "3/2", "2", "1/0")),
+                        *(["--first", "--part", x] for x in ("1/1", "1/11", "4/3"))):
             with (self.subTest(options), patch.object(sys, "argv", ["core_suite", *options]), contextlib.redirect_stderr(io.StringIO()) as said,
                   self.assertRaises(SystemExit)):
                 core_suite.main()
             self.assertIn("--part takes K/N", said.getvalue())
 
     def test_first(self):
-        """The unaltered sources of the ready milestones, and nothing that has to be rejected."""
+        """The unaltered sources of the ready milestones, and nothing that has to be rejected. A long contract goes in parts."""
         self.add_shop()
-        self.run_suite(first=True)
-        said = self.log.getvalue()
-        self.assertEqual(self.rejected(), [])
-        self.assertNotIn("Passed", said)
-        self.assertEqual(re.findall(r"^Verified (\w+)  ", said, re.M), ["sample", "shop", "shop"])
-        self.assertIn("the unaltered sources, 3 in all", said)
-        # A pending milestone is left out. A ready one that is not accepted any more stops the check.
-        self.data["milestones"][0]["ready"] = False
-        self.run_suite(first=True, jobs=4)
-        self.assertIn("the unaltered sources, 2 in all", self.log.getvalue())
-        self.data["milestones"][0]["ready"] = True
+
+        def said(fault=None, **kwargs):
+            self.log.seek(0)
+            self.log.truncate()
+            self.run_suite(fault, first=True, **kwargs)
+            text = self.log.getvalue()
+            self.assertEqual(self.rejected(), [])
+            self.assertNotIn("Passed", text)
+            return re.findall(r"^(Verified|Nothing is open in part \S+ of the paths of) \S+, milestone (\w+)", text, re.M), text
+
+        found, text = said()
+        self.assertEqual(found, [("Verified", x) for x in ("sample", "shop", "shop")])
+        self.assertIn("3 sources, without the controls", text)
+        with self.assertRaisesRegex(core_suite.Failure, "no ready milestone has a long contract"):
+            said(part=(1, 3))
         with self.assertRaises(core_suite.Failure):
-            self.run_suite("extra-revert", first=True)
+            said("extra-revert")
+        self.case["long"] = True
+        found, text = said(jobs=4)
+        self.assertEqual(found, [("Verified", "shop")] * 2)
+        self.assertRegex(text, r"Left out: \S+, a long contract")
+        found, text = said(part=(2, 3))
+        self.assertEqual(found, [("Nothing is open in part 2/3 of the paths of", "sample")])
+        self.assertNotIn("Left out", text)
+        with self.assertRaisesRegex(core_suite.Failure, "still speaks of a theorem"):
+            said("theorem", part=(1, 3))
+        self.data["milestones"][0]["ready"] = False
+        found, text = said()
+        self.assertEqual(found, [("Verified", "shop")] * 2)
 
     def test_variants(self):
         self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]

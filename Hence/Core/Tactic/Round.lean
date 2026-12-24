@@ -317,7 +317,7 @@ def divisionRound (g : MVarId) (prove : MVarId → Bool → MetaM (Option Open))
   let (bt,be) ← if found.isNone then pure (#[],#[]) else shifted b bs
   -- A shift by a literal needs no recognition.
   let fixed := found.isNone
-  if !fixed && (rt.isEmpty || bt.isEmpty) then return ← stop "the shifted words are not recognized"
+  if !fixed && (rt.isEmpty || bt.isEmpty) then return ← stop s!"the shifted words of the {if bt.isEmpty then "divisor" else "remainder"} are not recognized"
   let (R,B) := (mkNatDiv r power,mkNatDiv b power)
   let high ← plain (mkNatLE (mkNatMul x base) b)
   let top ← plain (mkNatLT b (mkNatMul (mkNatAdd x (L 1)) base))
