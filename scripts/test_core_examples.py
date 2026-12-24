@@ -52,7 +52,7 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther")}
 # Methods without an example in sources that cannot say so in their first line.
 UNCALLED = {"tests/core/unseen/Loan.hence": {"liquidate(address,uint256)"},
-            "tests/core/unseen/earlier/Flash.hence": {"loan(address,uint256)"},
+            "examples/pools/Flash.hence": {"loan(address,uint256)"},
             "tests/core/unseen/second/JudgedEscrow.hence": {"rule(uint256,uint256)"},
             "tests/core/unseen/second/Timelock.hence": {"execute(uint256)", "setDelay(uint256)"}}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.

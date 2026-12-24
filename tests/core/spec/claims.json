@@ -261,6 +261,19 @@
  "examples/ledgers/Split.hence": [
   "5 proved"
  ],
+ "examples/pools/Flash.hence": [
+  "19 open"
+ ],
+ "examples/pools/Pool.hence": [
+  "20 refuted unchecked",
+  "21 proved",
+  "22 proved",
+  "22 proved",
+  "23 refuted unchecked"
+ ],
+ "examples/rates/Clock.hence": [
+  "3 proved"
+ ],
  "examples/rates/Policy.hence": [
   "3 proved"
  ],
@@ -716,19 +729,6 @@
  "tests/core/unseen/causes/TotalAndEnd.hence": [
   "6 refuted",
   "7 proved"
- ],
- "tests/core/unseen/earlier/Clock.hence": [
-  "3 proved"
- ],
- "tests/core/unseen/earlier/Flash.hence": [
-  "19 open"
- ],
- "tests/core/unseen/earlier/Pool.hence": [
-  "20 refuted unchecked",
-  "21 proved",
-  "22 proved",
-  "22 proved",
-  "23 refuted unchecked"
  ],
  "tests/core/unseen/second/BondingCurve.hence": [
   "8 proved",

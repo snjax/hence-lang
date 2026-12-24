@@ -1,4 +1,4 @@
-import "../../../../examples/core/tokens/ERC20.hence"
+import "../core/tokens/ERC20.hence"
 contract Flash {
   interface Client { onFlash(amount: UInt, fee: UInt): bool }
   endpoint Asset using ERC20

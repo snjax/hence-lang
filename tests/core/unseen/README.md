@@ -6,7 +6,7 @@ Specifications of common kinds of contracts. They were written on 24 December 20
 - `adapted/` has a copy of the four that the reader refused. Only two kinds of lines differ: those that it refused, and fields that got the type `uint256` because the build asked for a limit.
 - `second/` has eight more contracts, written when the engine already proved most of the first twelve. See [below](#second-set).
 - `causes/` has a contract of a few lines for each cause of a failure. Its first line says what it shows. `StockPlusOne` and `ShareLessFee` come from the [vault of the rehearsal round](../round/Cellar/Cellar.hence). When a cause is repaired, copy the file to `tests/core/small`.
-- `earlier/` has five examples of alpha.3, rewritten in the present notation, that the engine does not verify yet. `Checks`, `Clock`, `Flash` and `Pool` leave conditions open. `NextD` divides by a value of five words, and the compiler refuses it. These five were known when the engine was built. When one verifies, move it to `examples/`.
+- `earlier/` has `NextD`, an example of alpha.3 in the present notation. It divides by a value of five words, and the compiler refuses it. Four others verify by now and are in `examples/`.
 
 Build one with `hence build tests/core/unseen/Vesting.hence out`.
 

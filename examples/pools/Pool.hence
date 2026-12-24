@@ -1,4 +1,4 @@
-import "../../../../examples/core/tokens/ERC20.hence"
+import "../core/tokens/ERC20.hence"
 contract Pool {
   enum Coin { a, b }
   endpoint Asset using ERC20
