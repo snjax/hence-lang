@@ -1,0 +1,31 @@
+// VERIFIED
+// A payment ends a part of the debt or all of it. Where it is all, the code compares the debt with itself, and the path
+// has the fact `word = word`. That does not say what the word is: the division of two words by one still needs it.
+contract WholeDebt {
+  entity Loan(owner: address) {
+    debt: uint256
+    paidUntil: uint256
+  }
+  state cash: uint256
+
+  transition closing(l: Loan, most: UInt, price: UInt) {
+    if most < l.debt {
+      return (most, 0)
+    } else {
+      let part = max ? { part * price * 1000 <= l.debt * 1050 * 10^18 }
+      return (l.debt, part)
+    }
+  }
+
+  external settle(borrower: address, most: UInt, price: UInt) {
+    let l = Loan(borrower)
+    require price > 0
+    let (ended, part) = closing(l, most, price)
+    cash += ended
+    l.debt -= ended
+    if ended == l.debt {
+      l.paidUntil = 0
+    }
+    return part
+  }
+}

@@ -183,7 +183,10 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       new := new.push (`test,r.expr,← r.mkCast h)
     -- a definition is written out everywhere but in the goal
     let mut known : VarMap (Expr × Expr) := {}
-    for (p,h,_) in facts do if let some (.fvar v,t) := eq? p then unless known.contains v do known := known.insert v (h,t)
+    for (p,h,_) in facts do
+      if let some (.fvar v,t) := eq? p then
+        -- code that compares a word with itself leaves `v = v`, which defines nothing
+        unless known.contains v || t.containsFVar v do known := known.insert v (h,t)
     -- A division of two words by one is the division only if its result is a word. The specification may say
     -- so later. The sequence, with everything that it is computed from, then has to be there as the code
     -- states it.
