@@ -15,7 +15,7 @@ def hence(action, name, directory, engine=None, peers=None, reject=None, flags=(
     source = ROOT / ("tests" if name in FIXTURES else "examples/fixed") / f"{name}.lean"
     if name in FIXTURES:
         engine = engine or "fixed"
-    args = [sys.executable, "scripts/hence.py", action, source,
+    args = [sys.executable, "scripts/hence_alpha.py", action, source,
             directory, "--trust", "native", *flags]
     if engine:
         args.extend(("--engine", engine))
@@ -36,7 +36,7 @@ def policy_flags(root):
     user_source = root / "Settlement.lean"
     user_source.write_bytes((ROOT / "examples/fixed/Settlement.lean").read_bytes())
     for flags in ([], ["--engine", "auto"]):
-        command = [sys.executable, "scripts/hence.py", "explain", user_source, *flags]
+        command = [sys.executable, "scripts/hence_alpha.py", "explain", user_source, *flags]
         result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
         assert result.returncode and "use --engine fixed" in result.stderr
     dest = root / "invalid-options"

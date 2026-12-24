@@ -9,8 +9,8 @@ For [Token.hence](../examples/fixed/Token.hence), omit `--engine` to select the 
 [Token.hence](../examples/fixed/Token.hence) declares the six ERC-20 methods, the two events and a constructor that issues the initial supply to its caller. The compiler recognizes the shape of each transition after resolving the bindings. Names and source order determine the ABI. The checks follow the declared effects.
 
 ```sh
-hence build examples/fixed/Token.hence .work/token --trust native
-hence verify examples/fixed/Token.hence .work/token --trust native
+hence build examples/fixed/Token.hence .work/token --trust native --engine alpha
+hence verify examples/fixed/Token.hence .work/token --trust native --engine alpha
 ```
 
 ```hence
@@ -37,10 +37,10 @@ To optimize deployment alone, pass `--expected-calls 0`. For a direct local book
 The second build below reads [the Strict benchmark requests](../bench/results/token_compilers/strict/requests.json) from a source checkout. If you used `hence examples`, download the JSON file separately and pass its local path to `--call-history`.
 
 ```sh
-hence build examples/fixed/Token.hence .work/compact --trust native --expected-calls 0
-hence build examples/fixed/Token.hence .work/priced --trust native \
+hence build examples/fixed/Token.hence .work/compact --trust native --expected-calls 0 --engine alpha
+hence build examples/fixed/Token.hence .work/priced --trust native --engine alpha \
   --call-history bench/results/token_compilers/strict/requests.json
-hence verify examples/fixed/Token.hence .work/priced --trust native
+hence verify examples/fixed/Token.hence .work/priced --trust native --engine alpha
 ```
 
 The file is a nonempty JSON array. Each request has a 20-byte `from` address, hex `data` and optionally a `value` in wei. For example, this request calls `totalSupply()`.
@@ -100,7 +100,7 @@ A [differential test](../tests/SourceBook.lean) also compares interpreter plans,
 ### Proving conservation before choosing an implementation
 
 ```sh
-hence prove examples/fixed/Token.hence --conserves-supply --out Supply.lean
+hence prove examples/fixed/Token.hence --conserves-supply --out Supply.lean --engine alpha
 ```
 
 For each valid constructor amount `n`, the proof establishes successful initialization. After any finite history of calls, both the supply and the sum of the balances still equal `n`. This excludes a method that quietly mints matching amounts of supply and balance while preserving the equality between them. The sum covers **all** addresses, including those receiving their first transfer. A call that reverts leaves the previous state in the history.
@@ -113,10 +113,10 @@ Keep `Supply.lean` as the approved model proof. Check it directly, then apply it
 
 ```sh
 token=examples/fixed/Token.hence
-hence prove "$token" --conserves-supply --out Supply.lean --check
-hence build "$token" .work/guarded-token --guarded --trust native
+hence prove "$token" --conserves-supply --out Supply.lean --check --engine alpha
+hence build "$token" .work/guarded-token --guarded --trust native --engine alpha
 for pkg in .work/token .work/guarded-token; do
-  hence prove "$token" --conserves-supply --out Supply.lean --check \
+  hence prove "$token" --conserves-supply --out Supply.lean --check --engine alpha \
     --package "$pkg" --trust native
 done
 ```
@@ -128,7 +128,7 @@ For these commands, `--trust native` applies only to implementation verification
 ### Checking the deployed token
 
 ```sh
-hence prove examples/fixed/Token.hence --conserves-supply \
+hence prove examples/fixed/Token.hence --conserves-supply --engine alpha \
   --package .work/token --trust native --out Delivered.lean
 ```
 
@@ -152,7 +152,7 @@ The [general history rule](../Hence/IR/Auto/Batch/PairHistory.lean) still applie
 For a finite sequence of direct calls, Lean can discharge both allowance assumptions. Supply a JSON array of inputs in order. The [sample](../examples/fixed/Token.scope.json) includes approvals and delegated transfers.
 
 ```sh
-hence prove examples/fixed/Token.hence --conserves-supply \
+hence prove examples/fixed/Token.hence --conserves-supply --engine alpha \
   --package .work/token --trust native \
   --requests examples/fixed/Token.scope.json --out History.lean
 ```
@@ -169,7 +169,7 @@ To measure the key check from a checkout, generate an input file at a fresh path
 
 ```sh
 python3 scripts/test_book_property.py --measure-sparse .work/calls.json --sparse-calls 1000
-hence prove examples/fixed/Token.hence --conserves-supply \
+hence prove examples/fixed/Token.hence --conserves-supply --engine alpha \
   --package .work/token --trust native --requests .work/calls.json --out History1000.lean
 ```
 

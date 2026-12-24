@@ -126,7 +126,7 @@ src=examples/auto/curves/ProductBand.hence
 out=.work/ProductBand
 hence build "$src" "$out" --engine auto
 hence verify "$src" "$out" --engine auto
-hence prove "$src" --nondecreasing 'x * y' --package "$out"
+hence prove "$src" --nondecreasing 'x * y' --package "$out" --engine alpha
 ```
 
 The first two commands check the implementation against the contract. The last checks an additional property of the transition and connects it to that package. The model only updates reserves. Actual swaps also need token settlement, minimum output, caller authorization where applicable and [callback safety](reentrancy-guide.md).

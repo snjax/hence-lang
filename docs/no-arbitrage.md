@@ -9,7 +9,7 @@ Start with 10 A. Swap it for B, trade B for C and convert C back to A. Can you f
 With the installed CLI, copy the examples once with `hence examples`, then run
 
 ```sh
-hence prove examples/pools/projects/FullStable.hence --no-round-trip --out .work/Flow.lean
+hence prove examples/pools/projects/FullStable.hence --no-round-trip --out .work/Flow.lean --engine alpha
 ```
 
 In a separate copy of the source, change `fee * 2500` to `fee * 2000` and rerun with a new output path. Keep the original file and `.work/Flow.lean` together for the package check below.
@@ -26,8 +26,8 @@ to bytecode are separate claims checked by `hence verify`. See the
 
 ```sh
 pool=examples/pools/projects/FullStable.hence
-hence build "$pool" .work/Stable
-hence prove "$pool" --no-round-trip --out .work/Flow.lean --check --package .work/Stable
+hence build "$pool" .work/Stable --engine alpha
+hence prove "$pool" --no-round-trip --out .work/Flow.lean --check --package .work/Stable --engine alpha
 ```
 
 The second command compares the saved proof with the one reconstructed

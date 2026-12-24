@@ -8,8 +8,8 @@ After [installing Hence](index.md#install-hence) and copying the examples, run t
 
 ```sh
 src=examples/static/Limits.hence
-hence build "$src" .work/Limits --qualify
-hence verify "$src" .work/Limits --qualify
+hence build "$src" .work/Limits --qualify --engine alpha
+hence verify "$src" .work/Limits --qualify --engine alpha
 ```
 
 [Limits](../examples/static/Limits.hence) caps reservations at 10,000. The compiler must implement the cap, including rejection when a request exceeds the available balance. Read the [conformance record](conformance.md#reading-an-auto-conformance-record) for the creation and runtime hashes, gas conditions and evidence that each method can succeed. Supply the source you reviewed independently of the package.

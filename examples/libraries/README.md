@@ -61,8 +61,8 @@ What stops an implementation from rounding a price up? Even two implementations 
 
 ```sh
 src=examples/libraries/PoolMath.hence
-hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean
-hence prove "$src" --property between-inputs average
+hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean --engine alpha
+hence prove "$src" --property between-inputs average --engine alpha
 ```
 
 Each [law](../../Hence/DSL/Property/Binary.lean) covers all pairs of ABI words. A successful result `q` must fit in `uint256`. The source method leaves state unchanged and emits no events.
@@ -75,7 +75,7 @@ Each [law](../../Hence/DSL/Property/Binary.lean) covers all pairs of ABI words. 
 Now apply the saved rule to **both** clients in the package above.
 
 ```sh
-hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean \
+hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean --engine alpha \
   --check --package .work/Ratio --peer-package .work/PoolMath \
   --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
 ```

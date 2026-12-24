@@ -103,7 +103,7 @@
     "IR/Auto/Batch/Timed"
   ],
   "verification": [
-    "scripts/hence.py",
+    "scripts/hence_alpha.py",
     "scripts/verify.py",
     "scripts/verify_auto.py",
     "scripts/verify_fixed.py",

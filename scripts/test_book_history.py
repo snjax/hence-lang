@@ -40,7 +40,7 @@ class History(unittest.TestCase):
     def test_deployment_price_excludes_other_objectives(self):
         with TemporaryDirectory() as folder:
             package = Path(folder) / "book"
-            prefix = [sys.executable, "-B", "scripts/hence.py", "build", SOURCE, package,
+            prefix = [sys.executable, "-B", "scripts/hence_alpha.py", "build", SOURCE, package,
                       "--trust", "native", "--expected-calls"]
             for options in (["1"], ["0", "--call-history", HISTORY], ["0", "--guarded"]):
                 result = subprocess.run([*prefix, *options], cwd=ROOT, capture_output=True, text=True)
@@ -108,7 +108,7 @@ def integration():
         package = Path(folder) / "token"
         hint = Path(folder) / "requests.json"
         hint.write_bytes(HISTORY.read_bytes())
-        cmd = [sys.executable, "-B", "scripts/hence.py"]
+        cmd = [sys.executable, "-B", "scripts/hence_alpha.py"]
         args = [SOURCE, package, "--trust", "native"]
         subprocess.run([*cmd, "build", *args, "--call-history", hint], cwd=ROOT, check=True)
         hint.unlink()

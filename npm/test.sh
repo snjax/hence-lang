@@ -29,6 +29,8 @@ export ELAN_TOOLCHAIN=invalid LEAN_PATH=/missing LEAN_SRC_PATH=/missing
 [[ $(hence --version) == "hence $version" ]]
 hence --help > help.txt
 grep -q 'hence build' help.txt
+hence --engine alpha --help > help.txt
+grep -q 'three-pool-linked' help.txt
 hence examples
 hist=examples/historical
 for file in inputs.json gas.tsv history.jsonl v1/inputs.json v1/gas.tsv v1/history.jsonl registry.{creation,runtime}.hex; do
@@ -56,30 +58,30 @@ if hence examples 2>error; then exit 1; fi
 grep -q 'File exists' error
 cmp "$src" original.hence
 pool=examples/pools/projects/FullStable.hence
-hence explain "$pool" > stable.json
+hence explain "$pool" --engine alpha > stable.json
 grep -q '"pool_runtime_bytes": 1871' stable.json
-hence prove "$pool" --no-round-trip --out Flow.lean | tee flow.log
+hence prove "$pool" --engine alpha --no-round-trip --out Flow.lean | tee flow.log
 grep -q 'Hence.SourceClaim.noRoundTrip' flow.log
 grep -q 'TokenFlow.NoRoundTrip c' Flow.lean
 cp Flow.lean Flow.saved
-hence prove "$pool" --no-round-trip --out Flow.lean --check | tee flow-check.log
+hence prove "$pool" --engine alpha --no-round-trip --out Flow.lean --check | tee flow-check.log
 grep -q 'Verified existing property proof with strict replay' flow-check.log
 cmp Flow.saved Flow.lean
 sed 's/fee \* 2500/fee * 2000/g' "$pool" > changed-fee.hence
-if hence prove changed-fee.hence --no-round-trip --out Flow.lean --check 2>error; then exit 1; fi
+if hence prove changed-fee.hence --engine alpha --no-round-trip --out Flow.lean --check 2>error; then exit 1; fi
 grep -q 'proof differs' error
 cmp Flow.saved Flow.lean
-hence prove examples/fixed/Token.hence --conserves-supply --out Supply.lean | tee issuance.log
+hence prove examples/fixed/Token.hence --engine alpha --conserves-supply --out Supply.lean | tee issuance.log
 grep -q "Hence.SourceClaim.issuedSupply" issuance.log
 test -s Supply.lean
-hence explain examples/fixed/Token.hence > token.log
+hence explain examples/fixed/Token.hence --engine alpha > token.log
 grep -q 'transferFrom' token.log
 grep -Fq 'Direct entry, no external calls, no transient reads.' token.log
-hence explain examples/fixed/Token.hence --guarded > guarded.log
+hence explain examples/fixed/Token.hence --engine alpha --guarded > guarded.log
 grep -Fq 'transferFrom 0x23b872dd checked delegated transfer' guarded.log
 hence demo arbitrage | tee arbitrage.log
 grep -q 'A sent 10000000000000000000, A received 9988004194104307008' arbitrage.log
-if hence explain examples/fixed/Count.lean 2>error; then exit 1; fi
+if hence explain examples/fixed/Count.lean --engine alpha 2>error; then exit 1; fi
 grep -q 'use --engine fixed' error
 
 out="output directory/Allocation"
@@ -88,12 +90,12 @@ grep -Fq 'Derived   fees = 10000 - (free + reserved)' allocation.log
 grep -Fq 'May write free, reserved, fees' allocation.log
 hence build "$src" "$out" --engine auto
 hence verify "$src" "$out" --engine auto
-hence prove "$src" --nondecreasing fees --out Fees.lean
-hence prove "$src" --nondecreasing fees --out Fees.lean --check --package "$out" | tee fees.log
+hence prove "$src" --engine alpha --nondecreasing fees --out Fees.lean
+hence prove "$src" --engine alpha --nondecreasing fees --out Fees.lean --check --package "$out" | tee fees.log
 grep -q 'Verified existing property proof with strict replay' fees.log
 [[ ! -e "$out/trust.json" ]]
 sed 's/10000/9000/g' "$src" > changed.hence
-if hence prove changed.hence --nondecreasing fees --out Fees.lean --check 2>error; then exit 1; fi
+if hence prove changed.hence --engine alpha --nondecreasing fees --out Fees.lean --check 2>error; then exit 1; fi
 grep -q 'proof differs' error
 if hence verify changed.hence "$out" --engine auto 2>error; then exit 1; fi
 grep -q 'source mismatch' error
@@ -127,9 +129,9 @@ cmp z3/runtime.hex cvc5/runtime.hex
 # A recipient can verify the same files without overwriting any of them.
 limits=examples/static/Limits.hence
 view=examples/static/LimitsView.hence
-hence build "$limits" Limits --qualify | tee limits.log
+hence build "$limits" --engine alpha Limits --qualify | tee limits.log
 grep -q '^Conformance  .*"reachableEntries": {"status": "proved"' limits.log
-hence verify "$limits" Limits --qualify | tee limits-verify.log
+hence verify "$limits" --engine alpha Limits --qualify | tee limits-verify.log
 cmp <(grep '^Conformance  ' limits.log) <(grep '^Conformance  ' limits-verify.log)
 bounded=(upgrade "$limits" Limits "$limits" Limits --keep-behavior --migrate-layout
          --migration-code bounded.hex --migration-init bounded-init.hex
@@ -138,7 +140,7 @@ hence "${bounded[@]}" | tee bounded.log
 grep -q 'Bounded relay' bounded.log
 hence "${bounded[@]}" --check | tee bounded-check.log
 grep -q 'Verified existing upgrade proof with strict replay' bounded-check.log
-hence build "$view" Reader --at 0x0200263c30f3ce294566934bf86da4e4bb47b16f \
+hence build "$view" --engine alpha Reader --at 0x0200263c30f3ce294566934bf86da4e4bb47b16f \
     --peer "$limits" --peer-package Limits
 rollout=(upgrade "$limits" Limits "$limits" Limits --keep-behavior --funded --migrate-layout
          --migration-code proxy.hex --migration-init init.hex --migration-create 0x12345 0xabcde 128

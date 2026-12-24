@@ -24,7 +24,7 @@ contract Window (s, msg) {
 
 def check(folder, name, earlier, later, incompatible, trust, *options):
     def command(action, *args):
-        return [sys.executable, "-B", "scripts/hence.py", action, *args,
+        return [sys.executable, "-B", "scripts/hence_alpha.py", action, *args,
                 "--engine", "fixed", "--trust", trust]
 
     def build(version, program):

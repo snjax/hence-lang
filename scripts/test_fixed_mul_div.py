@@ -46,7 +46,7 @@ class CheckedUpdates(unittest.TestCase):
             src.write_text(SCALE)
             fixed._lake("build", "Hence.DSL.Fixed.CheckedMath")
             for action in ("build", "verify"):
-                subprocess.run([sys.executable, "scripts/hence.py", action, src, pkg,
+                subprocess.run([sys.executable, "scripts/hence_alpha.py", action, src, pkg,
                                 "--engine", "fixed"], cwd=ROOT, check=True)
             prelude = fixed_views.prelude(src)
             _, getters, updates, methods, *_ = fixed_views.propose(prelude, "Scale")

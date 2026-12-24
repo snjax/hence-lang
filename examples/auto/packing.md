@@ -6,7 +6,7 @@ In [Rate](curves/Rate.hence), the invariants determine `rate = budget / units` w
 
 ```sh
 hence build examples/auto/curves/Rate.hence .work/PackedRate --engine auto --pack
-hence verify examples/auto/curves/Rate.hence .work/PackedRate
+hence verify examples/auto/curves/Rate.hence .work/PackedRate --engine alpha
 ```
 
 `plan.json` specifies physical slots and a decoding scheme.
@@ -52,7 +52,7 @@ The table shows [test results](../../scripts/test_auto_select.py). Each cell con
 `--layout-from` fixes the numbers of occupied slots, pair composition, bit size and offset. Fields can be reordered. If the boundaries of the new version go beyond the available range, the build stops. Changing the boundary within the range still requires proof of state compatibility. For the new version, specify only `--layout-from .work/PackedRate`. It is impossible to search for pairs again with a compatible update.
 
 ```sh
-hence build RateV2.hence .work/PackedRateV2 --layout-from .work/PackedRate
+hence build RateV2.hence .work/PackedRateV2 --layout-from .work/PackedRate --engine alpha
 hence upgrade examples/auto/curves/Rate.hence .work/PackedRate RateV2.hence .work/PackedRateV2
 ```
 

@@ -31,7 +31,7 @@ Exit code 0 means verified, 3 means rejected and anything else is an error. The
 engine has to be compiled before: python3 -B scripts/core_native.py, or without
 the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
 
-`hence build` and `hence verify` with --engine core are this program too. They
+`hence build` and `hence verify` are this program too. They
 compile the engine themselves and print the report as text.
 """
 import argparse
@@ -60,13 +60,13 @@ MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
-# What `hence build --engine core --help` says instead of the text above.
-ABOUT = """The Core engine compiles any contract of its language and proves one theorem about the bytecode.
+# What `hence build --help` says instead of the text above.
+ABOUT = """Core, the default engine, compiles any contract of its language and proves one theorem about the bytecode.
 
-  hence explain SOURCE --engine core            the methods and what can make them revert
-  hence build SOURCE PACKAGE --engine core      compile SOURCE, verify the result and store it
-  hence verify SOURCE PACKAGE --engine core     verify the bytes in PACKAGE against SOURCE
-  hence prove PROPERTIES --engine core          prove properties, also for a package
+  hence explain SOURCE            the methods and what can make them revert
+  hence build SOURCE PACKAGE      compile SOURCE, verify the result and store it
+  hence verify SOURCE PACKAGE     verify the bytes in PACKAGE against SOURCE
+  hence prove PROPERTIES          prove properties, also for a package
 
 A package counts only for the source, the options and the packages of other contracts that you name.
 Exit code 0 means verified, 3 means rejected and anything else is an error.
@@ -873,10 +873,17 @@ def refusal(exc):
             "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]}
 
 
-def main(argv=None, command=None):
-    """`command` is the name of the installed command that runs this program for a user."""
+def foreign(exc):
+    """The source is not in the language of Core, or the package has none of its hints."""
+    row = exc.open[0]
+    return exc.reason == "source" and row.get("line") is not None or row["goal"].startswith("the package lacks") and "hints.json" in row["goal"]
+
+
+def main(argv=None, command=None, note=None):
+    """`command` is the name of the installed command that runs this program for a user. `note` is for a user
+    whose source, options or package belong to another engine."""
     name = command or "core"
-    parser = argparse.ArgumentParser(prog=command and f"{command} --engine core", description=__doc__ if command is None else ABOUT,
+    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else ABOUT,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("build", "verify"))
     parser.add_argument("source", type=Path)
@@ -912,6 +919,8 @@ def main(argv=None, command=None):
     since, only = getattr(args, "since", None), getattr(args, "only", None)
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
+    if args.source.is_dir():
+        parser.error(f"{args.source} is a folder, and the source is one file")
     core_solvers.find()
     make = command is not None
     built(name, *(core_native.ROOTS if make else MODULES), make=make)
@@ -925,6 +934,8 @@ def main(argv=None, command=None):
         return 4
     except Rejected as exc:
         print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc)))
+        if note and foreign(exc):
+            print(note, file=sys.stderr)
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)

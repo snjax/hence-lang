@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Core engine behind the `hence` command, called from a folder of the user."""
+"""The `hence` command, called from a folder of the user, and its choice of the engine."""
 import json
 import os
 from pathlib import Path
@@ -42,33 +42,55 @@ class Command(unittest.TestCase):
         (self.folder / NAME).write_text(COUNT)
 
     def test_a_contract_of_the_user(self):
-        text = self.hence("explain", NAME, "--engine", "core")
+        text = self.hence("explain", NAME)
         self.assertIn("add(uint256)\n  can revert if\n", text)
         self.assertIn("    line 6: 100 < count + n\n", text)
-        text = self.hence("build", "--engine=core", NAME, "out/Count")
+        text = self.hence("build", NAME, "out/Count")
         self.assertIn("Verified  out/Count\n", text)
         self.assertRegex(text, r"add\(uint256\)  at most [\d,]+ gas\n")
         # The program and the command are the same check.
-        report = json.loads(self.hence("verify", NAME, "out/Count", "--engine", "core", "--json"))
+        report = json.loads(self.hence("verify", "--engine=core", NAME, "out/Count", "--json"))
         run = subprocess.run([sys.executable, "-B", ROOT / "scripts/core.py", "verify", NAME, "out/Count"], cwd=self.folder, text=True, capture_output=True)
         self.assertEqual(report, json.loads(run.stdout))
-        self.assertIn("Pass --engine core", self.hence("verify", NAME, "out/Count", code=1))
+        self.assertIn("looks like a package of Core", self.hence("verify", NAME, "out/Count", "--engine", "alpha", code=1))
         (self.folder / NAME).write_text(COUNT.replace("100", "101"))
-        text = self.hence("verify", NAME, "out/Count", "--engine", "core", code=3)
+        text = self.hence("verify", NAME, "out/Count", code=3)
         self.assertEqual(text, "Rejected  source\n    the package was built from a different source\n")
 
     def test_properties_of_the_user(self):
         rules = self.folder / "Rules.hence"
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 100 }}\n')
-        self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence", "--engine", "core"))
+        self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence"))
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 99 }}\n')
-        self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", "--engine", "core", code=3))
+        self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", code=3))
+
+    def test_what_belongs_to_the_alpha(self):
+        """Core refuses it, and the message names the option. No other engine tries it."""
+        claim, folder = ROOT / "examples/auto/Claim.hence", ROOT / "tests/alpha.2/artifacts/Claim"
+        note = "needs --engine alpha"
+        for args, reason, code in (
+                (("explain", ROOT / "examples/checked/Square.hence"), "line 2: expected (", 3),
+                (("build", ROOT / "examples/fixed/Count.lean", "out"), "Rejected  source", 3),
+                (("build", ROOT / "examples/historical", "out"), "is a folder", 2),
+                (("build", claim, "out", "--qualify"), "unrecognized arguments: --qualify", 2),
+                (("prove", claim, "--constant", "x"), "unrecognized arguments: --constant x", 2),
+                (("prove", claim), "expected a property", 3),
+                (("verify", claim, folder), "the package lacks hints.json", 3)):
+            with self.subTest(args[0], reason=reason):
+                text = self.hence(*args, code=code)
+                self.assertIn(reason, text)
+                self.assertEqual(text.count(note), 1)
+                self.assertNotIn(note, self.hence(*args, "--engine", "core", code=code))
+        self.assertFalse((self.folder / "out").exists())
+        self.assertIn("Profile  checked", self.hence("explain", ROOT / "examples/checked/Square.hence", "--engine", "alpha"))
+        self.assertIn("three-pool-linked", self.hence("--help", "--engine", "alpha"))
+        self.assertNotIn("three-pool-linked", self.hence("--help"))
 
     def test_options_belong_to_the_engine(self):
-        self.assertIn("unrecognized arguments: --trust native", self.hence("build", NAME, "out", "--engine", "core", "--trust", "native", code=2))
+        self.assertIn("unrecognized arguments: --trust native", self.hence("build", NAME, "out", "--trust", "native", code=2))
         self.assertIn("belongs to explain, build, verify or prove", self.hence("upgrade", "--engine", "core", code=1))
-        self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--engine", "core", "--help"))
-        self.assertIn("unrecognized arguments: --clock 64", self.hence("build", NAME, "out", "--clock", "64", code=2))
+        self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
+        self.assertIn("unrecognized arguments: --clock 64", self.hence("build", NAME, "out", "--clock", "64", "--engine", "alpha", code=2))
 
 
 class Text(unittest.TestCase):

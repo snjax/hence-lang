@@ -108,18 +108,22 @@ def show(found):
     yield from ["", "Every method also reverts with less gas than its bound, which build proves and prints."]
 
 
-def main(argv=None, command=None):
-    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else __doc__.split("\n\n")[0],
+def main(argv=None, command=None, note=None):
+    parser = argparse.ArgumentParser(prog=command and f"{command} explain", description=__doc__ if command is None else __doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path)
     parser.add_argument("--json", action="store_true", help="print one line of JSON")
     args = parser.parse_args(argv)
+    if args.source.is_dir():
+        parser.error(f"{args.source} is a folder, and the source is one file")
     core.core_solvers.find()
     core.built(command or "core_explain", *core.MODULES, make=command is not None)
     try:
         found = explained(args.source)
     except core.Rejected as exc:
         print(json.dumps(core.refusal(exc), ensure_ascii=False) if args.json else "\n".join(rejection(exc)))
+        if note and core.foreign(exc):
+            print(note, file=sys.stderr)
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{command or 'core_explain'}: {exc}", file=sys.stderr)

@@ -9,7 +9,7 @@ LEAN_NUM_THREADS=1 python3 bench/product.py --check
 
 The source and bytecode generator match revision `5fe34993`. The check builds
 [Product](../../../examples/fixed/Product.lean) through
-`scripts/hence.py build --engine fixed --trust native`, compiles the references
+`scripts/hence_alpha.py build --engine fixed --trust native`, compiles the references
 and replays the history on a private Anvil node. Add `--package .work/Product`
 to verify an existing native package. Use `--write` to regenerate the data.
 
