@@ -888,17 +888,28 @@ private def direct (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
+/-- Whether a condition is a list of literal bounds for one number, such as `1 ≤ x ∧ x < 2^72`. The facts behind it are
+the same for all of them, and to read these costs more than a bound. -/
+private partial def oneNumber (t : Expr) : MetaM Bool := do
+  let parts := Core.Tactic.members t
+  let sets ← parts.mapM fun p => do
+    let some (a,b) := Core.Tactic.rel? p ``LE.le <|> Core.Tactic.rel? p ``LT.lt | return none
+    if (Core.Tactic.lit? a).isNone && (Core.Tactic.lit? b).isNone then return none
+    some <$> numbers p
+  let some (some first) := sets.head? | return false
+  return parts.length > 1 && !first.isEmpty && sets.all fun s => s.any fun s => s.size == first.size && s.all first.contains
+
 /-- `last?` is what proved the part before this one: the share of the effort, whether it asked all questions again,
 and the selection of facts. The parts of a law are alike. -/
-private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × Bool × Nat))) := none) (behind := false) :
-    TacticM Unit := do
+private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × Bool × Nat))) := none) (behind := false)
+    (sizes := false) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
-  if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t then
+  if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t && !(← g.withContext <| oneNumber t) then
     -- what proves one part comes first for the next one
     let last ← match last? with | some r => pure r | none => IO.mkRef none
-    for g in ← g.applyConst ``And.intro do search g last
+    for g in ← g.applyConst ``And.intro do search g last (sizes := sizes)
     return
   g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
@@ -929,6 +940,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       let round := t.isAppOfArity ``And 2
       [(24,true,[2]),(if round then 30 else 10,true,[200]),(2,true,[1]),(4,true,[2]),
         (10,true,if round then [0,40,200] else [0,40]),(4,true,[40,200,0])]
+    -- A size follows from the bounds that the path has checked, which are light facts, or from what its number is
+    -- computed from. There are many facts, and with a small part of the effort the search only begins to read them.
+    else if sizes then [(100,false,[5]),(10,false,[200,2,0,40,1]),(4,true,[2,40,200,0])]
     else [(100,false,[5]),(96,false,[2,0,40]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
@@ -1069,13 +1083,12 @@ private def pieced (g : MVarId) : MetaM MVarId := do
     g := g'
   return g
 
-/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `first` is the attempt to begin with,
-see `search`. -/
-def arith (goal : MVarId) (behind := false) (first : Option (Nat × Bool × Nat) := none) : TacticM Unit :=
+/-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind` and `sizes` choose the
+order of its attempts, see `search`. -/
+def arith (goal : MVarId) (behind := false) (sizes := false) : TacticM Unit :=
   Core.Tactic.Seal.part goal fun g => do
-  let last ← first.mapM fun e => IO.mkRef (some e)
   let g ← pieced g
-  unless hence.core.steps.get (← getOptions) do return ← search g last behind
+  unless hence.core.steps.get (← getOptions) do return ← search g none behind sizes
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
   let shown ← ppGoal g
@@ -1083,7 +1096,7 @@ def arith (goal : MVarId) (behind := false) (first : Option (Nat × Bool × Nat)
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
-    search g last behind
+    search g none behind sizes
     slow "found"
   tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
   g.withContext do
@@ -3018,27 +3031,36 @@ private def ends (g : MVarId) : MetaM MVarId := g.withContext do
         for rule in [order,within] do g := (← note g (← mkAppM rule #[d.toExpr]) `range).2
   return g
 
+private def conjunction (ps : List Expr) : Expr := ps.dropLast.foldr mkAnd (ps.getLastD (mkConst ``True))
+
+/-- The parts of a proposition with their proofs. -/
+private partial def projections (p proof : Expr) : List (Expr × Expr) :=
+  match p with
+  | .app (.app (.const ``And _) a) b =>
+    projections a (mkApp3 (mkConst ``And.left) a b proof) ++ projections b (mkApp3 (mkConst ``And.right) a b proof)
+  | _ => [(p,proof)]
+
 /-- When the loop of a solver starts, the bounds in its law come first, and what follows may use them. In a
 round the context has them already. -/
 private def boundsFirst (g : MVarId) (law rank : Expr) : TacticM MVarId := do
   let mut g := g
   let bounds := (Core.Tactic.members law).dropLast
   if rank.isAppOf ``LE.le && !bounds.isEmpty then
-    -- one search for all of them, because reading the facts of the path costs more than a bound
-    let all := bounds.dropLast.foldr mkAnd bounds.getLast!
+    -- the bounds of one number together, see `oneNumber`
+    let mut groups : List (List Expr) := []
+    for p in bounds.reverse do
+      if let (q :: more) :: rest := groups then
+        if ← g.withContext <| oneNumber (mkAnd p q) then
+          groups := (p :: q :: more) :: rest
+          continue
+      groups := [p] :: groups
+    let all := conjunction (groups.map conjunction)
     let m ← g.withContext <| mkFreshExprSyntheticOpaqueMVar all
-    -- A size follows from the bounds that the path has checked, which are light facts. There are many of them, and
-    -- with a small part of the effort the search only begins to read them.
-    arith m.mvarId! (first := some (10,false,200))
+    arith m.mvarId! (sizes := true)
     let (h,g') ← (← g.assert `bounds all (← instantiateMVars m)).intro1P
     g := g'
-    let mut rest := mkFVar h
-    for p in bounds.dropLast do
-      let (left,right) ← g.withContext do return (← mkAppM ``And.left #[rest],← mkAppM ``And.right #[rest])
-      g := (← (← g.assert `bound p left).intro1P).2
-      rest := right
     if bounds.length > 1 then
-      g := (← (← g.assert `bound bounds.getLast! rest).intro1P).2
+      for (p,proof) in projections all (mkFVar h) do g := (← (← g.assert `bound p proof).intro1P).2
       g ← g.tryClear h
   Core.Tactic.withoutKnown g
 
