@@ -8,6 +8,8 @@ estimate comes from the leading bits of both numbers, with the divisor's rounded
 Two more sources divide by a constant, which needs no loop. In GrownPart.hence the quotient has two words, and in
 SinceThen.hence the condition of the number holds a difference that must not be negative.
 
+OwedSum.hence divides nothing: it compares a product of three words, which the other sources only have inside.
+StockPlusOne.hence and ShareLessFee.hence divide by numbers of two words that come from storage or have a factor.
 In WideRoot.hence the root of a product of two words starts at a number that can be 2^256.
 In NextY.hence the divisor is a sum of two words less a word. PoolExit.hence needs no division: the code compares two
 fractions, and the call fails where the fraction of an invariant would fall.
@@ -37,6 +39,13 @@ FAULTS = [
     ("a time before the start", "SinceThen", "bought(uint256)", "4281420391 11", "4281420391 10"),
     # PUSH1 254 SHL: the last two bits of the high word, for a division by 100.
     ("two bits in the wrong place", "SeizedPart", "seized(uint256,uint256)", "60fe1b", "60fd1b"),
+    # DUP2 LT PUSH1 196: the carry of the sum, which is a word of its own in the product.
+    ("a lost carry in a product of three words", "OwedSum", "covered(uint256,uint256,uint256,uint256,uint256,uint256)",
+     "5f52811060c4", "5f52811160c4"),
+    # DUP7 LT: the second word of the divisor, a number from storage plus one.
+    ("a lost carry in a divisor from storage", "StockPlusOne", "share(uint256)", "60018601958610", "60018601958611"),
+    # SWAP7 PUSH1 100 MUL: what a round subtracts is the estimate times both factors of the divisor.
+    ("a wrong factor of the divisor in a round", "ShareLessFee", "paid(uint256,uint256,uint256)", "96606402808803", "96606302808803"),
     # SHL PUSH2 257 SWAP1 SWAP2 SUB: the upper word of the start value, which only products from 2^510 on have.
     ("a start above one word at the wrong bit", "WideRoot", "root(uint256,uint256)", "1b610101909103", "1b610100909103"),
     # ADD SWAP5 SUB SWAP1 DUP5 LT ADD: the carry of the sum in the divisor.

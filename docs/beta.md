@@ -7,11 +7,12 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * tables of allowances and a token, for any number of spenders,
 * one exchange of 3pool with two verified tokens, where the curve is an equation,
 * shops that ask other contracts for a price,
+* a flash loan during which the contract allows chosen methods and no others,
 * a contract with its mathematics in a library,
 * a contract that is upgraded to a second version,
 * a share ledger with properties that are proved from its source.
 
-The market of Uniswap V1 with all its methods and the factory that creates it verify too. Their complete test is not finished. Of 3pool, the LP token verifies and the pool does not yet. A flash loan that is repaid while the call to the borrower still runs verifies as well, but the search for its proof was not stable. This is repaired and has to be confirmed.
+The market of Uniswap V1 with all its methods and the factory that creates it verify too. Their complete test is not finished. Of 3pool, the LP token verifies and the pool does not yet.
 
 ## How general the engine is
 
@@ -24,7 +25,7 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 
 The time limit was 150 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
-Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now ten verify, four of them after a few lines were changed that the language refused. The loan and a payment splitter do not verify yet.
+Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify. Four of them do so after a few lines were changed that the language refused, and the loan only with a limit for block times (`--clock 64`).
 
 ## What to expect
 

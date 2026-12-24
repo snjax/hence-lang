@@ -90,7 +90,7 @@ partial def joinWords (g : MVarId) (fuel : Nat := 40) : MetaM MVarId := g.withCo
   let mut defined : VarSet := {}
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
-    unless ← isProp d.type do continue
+    unless ← isFact d.type do continue
     let t ← instantiateMVars d.type
     hyps := hyps.push (d.fvarId,t)
     if let some (.fvar v,m) := rel? t ``LT.lt then

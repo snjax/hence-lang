@@ -1,0 +1,7 @@
+// A product of two words, divided by 100 and then by any number. Without the factor 105 it verifies, and without the 100 too.
+contract DivideTwice {
+  external view seized(amount: UInt, price: UInt) {
+    let n = max ? { n * price * 100 <= amount * 105 }
+    return n
+  }
+}

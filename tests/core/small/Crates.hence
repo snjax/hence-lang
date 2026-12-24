@@ -1,0 +1,27 @@
+// VERIFIED
+// Twelve bottles make a crate. The sum of the stock with the delivery is computed modulo 2^256, and the equations with
+// the factors 12 and 5 must not keep a linear solver busy forever.
+contract Crates {
+  state bottles, crates, weight: UInt
+  invariant bottles <= 2^40
+  invariant crates * 12 == bottles
+  invariant weight == crates * 5
+
+  external deliver(count: UInt) {
+    require count <= 2^40 - bottles
+    require count % 12 == 0
+    bottles += count
+    crates = ?
+    weight = ?
+  }
+
+  external take(count: UInt) {
+    require count <= crates
+    crates -= count
+    bottles = ?
+    weight = ?
+  }
+
+  external view load() = weight
+  external view stock() = bottles
+}

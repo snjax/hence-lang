@@ -1,6 +1,7 @@
 """Anvil client and a differential runner comparing bytecode with the interpreter."""
 from contextlib import contextmanager
 import ctypes
+from functools import cached_property
 import http.client
 import json
 import os
@@ -27,6 +28,7 @@ class Node:
     def __init__(self, port):
         self.conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
         self.now = START+1000
+        self.floored = 0        # calls that got more gas than promised, see `charges_floor`
 
     def many(self, calls):
         """Batch of (method, *params). Reverts come back as Reverted objects."""
@@ -68,6 +70,19 @@ class Node:
             time.sleep(0.001)
         if self.rpc("evm_revert", snapshot) is not True:
             raise RuntimeError(f"no snapshot {snapshot}")
+
+    @cached_property
+    def charges_floor(self):
+        """Whether this node charges the least price of calldata from Prague although it runs Cancun. Some versions of Anvil do,
+        the pinned one does not."""
+        start, person = self.rpc("evm_snapshot"), address(0x5E4DE4)
+        self.rpc("anvil_impersonateAccount", person)
+        used = int(self.receipt(self.rpc("eth_sendTransaction", {
+            "from": person, "to": address(0xE0A0E0), "data": "0x" + "ff" * 32, "gas": hex(100_000), "gasPrice": "0x0"}))["gasUsed"], 16)
+        self.revert(start)
+        if used not in (21000 + 32 * 16, 21000 + 32 * 40):
+            raise RuntimeError(f"Anvil charges {used} gas for a transaction without code")
+        return used == 21000 + 32 * 40
 
 
 def attached():
