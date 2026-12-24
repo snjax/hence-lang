@@ -748,12 +748,17 @@ partial def pieces (g : MVarId) : MetaM (List MVarId) := do
     return (← gs.mapM pieces).flatten
   return [g]
 
-/-- Closes a goal whose assumptions contradict each other linearly. A test of
-several conditions at once has failed although each of them holds, or not. -/
-def dead? (g : MVarId) : MetaM Bool := do
+/-- Closes a goal whose assumptions contradict each other as they stand, without the cases of any of them. -/
+private def denied? (g : MVarId) : MetaM Bool := do
   let s ← saveState
   if ← omega (← g.exfalso) then return true
   s.restore
+  return false
+
+/-- Closes a goal if a test of several conditions at once has failed although each of them holds. This tries every such
+fact of the context, so on a long path it costs much more than `denied?`. -/
+private def refuted? (g : MVarId) : MetaM Bool := do
+  let s ← saveState
   for d in (← g.getDecl).lctx do
     if d.isImplementationDetail then continue
     let some p := (← g.withContext <| instantiateMVars d.type).not? | continue
@@ -768,6 +773,23 @@ def dead? (g : MVarId) : MetaM Bool := do
     if holds then return true
     s.restore
   return false
+
+/-- Closes a goal whose assumptions contradict each other linearly. -/
+def dead? (g : MVarId) : MetaM Bool := do
+  if ← denied? g then return true
+  refuted? g
+
+/-- The branches of a condition that the path does not contradict. `tested` says that the facts before the condition have
+passed this test. Then a branch that contradicts them leaves nothing to ask about the other one, which they imply.
+The path has decided most conditions of the specification, and the full test of the branch that lives costs more than
+all other work on them. -/
+private def alive (gs : Array MVarId) (tested : Bool) : MetaM (Array MVarId) := do
+  if tested then
+    if gs.size < 2 then return gs
+    for g in gs, i in [0:gs.size] do
+      if ← denied? g then return gs.eraseIdx! i
+    return ← gs.filterM fun g => return !(← refuted? g)
+  gs.filterM fun g => return !(← dead? g)
 
 /-- A fact that arithmetic cannot use. Terms of the machine must not become atoms:
 the kernel would unfold them to compare two sums. -/
@@ -2087,7 +2109,7 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
   return some (← rewriting g proofs [``Piece.alike])
 
 /-- Follows the flow of the specification along one path of the code. -/
-partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) :
+partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) (tested := false) :
     TacticM Unit := do
   -- the code went on in the cases `Ended` and `Offered`, and has failed in the others
   let (f,head) ← g.withContext do
@@ -2102,32 +2124,33 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     say m!"{(← IO.monoMsNow) % 1000000} ms, {beats} beats: follow {f.getAppFn}{if f.isAppOf ``ite then indentExpr (f.getArg! 1) else ""}"
   if let some g ← compared k g f then
     let some g := g | return
-    return ← follow k g valid s seen
+    return ← follow k g valid s seen tested
   if f.isAppOf ``ite && (f.getArg! 1).isAppOf ``Exec.Agreed then
     let [asks,rest] ← g.applyConst (head ++ `agreed)
       | throwError "agreed"
     for g in ← compute asks (k.method :: wire) do same g
-    follow k rest valid s seen
+    follow k rest valid s seen tested
   else if f.isAppOfArity ``Exec.heeding 3 then
     let [g] ← g.applyConst (if ended then ``Exec.Ended.heeding else ``Exec.Failed.heeding) | throwError "heeding"
     let (h,g) ← g.intro `told
     for g in ← k.learn g h do follow k g valid s seen
   else if f.isAppOf ``ite then
+    let mut branches := #[]
     for g in ← g.applyConst (head ++ `ite) do
       let (h,g) ← g.intro1
-      let some g ← scatter g h | continue
-      if ← stage "dead" <| dead? g then continue
+      if let some g ← scatter g h then branches := branches.push g
+    for g in ← stage "alive" <| alive branches tested do
       let (closed,seen) ← if ended then pure (false,seen) else stage "doomed" <| doomed? g seen
-      unless closed do follow k g valid s seen
+      unless closed do follow k g valid s seen (tested := true)
   else if f.isAppOfArity ``Spec.named 3 then
     let (v,rest) := (f.getArg! 1,f.getArg! 2)
     if Spec.brief v then
-      follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s seen
+      follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s seen tested
     else
       let [g] ← g.applyConst (head ++ `named)
         | throwError "named"
       let (_,g) ← g.introN 2 [`value,`is]
-      follow k g valid s seen
+      follow k g valid s seen tested
   else if ended && f.isAppOf (if offered then ``Spec.settle else ``Spec.opened) then
     -- one side makes the call and the other does not
     arith (← lastly (← g.exfalso) false)
