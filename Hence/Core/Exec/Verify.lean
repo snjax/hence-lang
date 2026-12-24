@@ -368,6 +368,7 @@ private def _root_.Hence.Core.Package.homes (P : Package) : List (String × Nat 
 
 def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) (needs : Exec.Needs := [])
     (aided : Option Name := none) : MetaM Session := do
+  Tactic.Solver.required
   let E := Expr.const package []
   let P ← evalAs Package (.const ``Package []) E
   let helps ← match aided with
