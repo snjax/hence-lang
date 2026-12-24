@@ -136,8 +136,10 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let part ← mkFreshExprSyntheticOpaqueMVar claim
   let run : M (Option (Array (Name × Expr))) := do
     let hyps := Whole.apart (Halves.join ((facts ++ after).map fun (p,h,_) => (p,h)))
-    let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-    sampled (hyps.map (·.1)) p
+    let p ← Verify.stage "condense: values" do
+      let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
+      sampled (hyps.map (·.1)) p
+      return p
     if (← get).models.isEmpty && !p.loose && Verify.hence.core.steps.get (← getOptions) then
       Verify.say m!"  no sample values: {← p.obstacle}"
     let contradiction : M (Option (Array (Name × Expr))) := do
@@ -158,7 +160,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
         new := new.push (`found,← instantiateMVars d.type,d.toExpr)
     let mut ends : Array (Expr × Expr × Expr) := #[]
     for (p,h) in s.raw do
-      let r ← normalize p
+      let r ← Verify.stageOf (return m!"condense: raw {← Verify.brief p}") <| normalize p
       let h ← r.mkCast h
       new := new.push (`found,r.expr,h)
       if r.expr.isAppOfArity ``Math.Top 2 then ends := ends.push (r.expr.getArg! 0,r.expr.getArg! 1,h)
@@ -169,12 +171,12 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       let some (_,y,hy) := (ends.extract 0 i).find? fun (Q,y,_) => Q == P && y != x | continue
       let fits (z : Expr) : M (Option Expr) := do
         let q ← mkFreshExprSyntheticOpaqueMVar (P.beta #[z])
-        if ← quickly (return (← solve q.mvarId! 0).isNone) then return some (← instantiateMVars q) else return none
+        if ← Verify.stage "condense: fits" <| quickly (return (← solve q.mvarId! 0).isNone) then return some (← instantiateMVars q) else return none
       let some p ← fits x | continue
       let some q ← fits y | continue
       new := new.push (`found,mkNatEq x y,← mkAppM ``Math.Top.same #[hx,hy,p,q])
     for (p,h,_) in tests do
-      let r ← normalize p
+      let r ← Verify.stageOf (return m!"condense: test {← Verify.brief p}") <| normalize p
       if r.expr.isConstOf ``False then
         g'.assign (← r.mkCast h)
         return ← contradiction

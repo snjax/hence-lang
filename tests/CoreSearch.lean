@@ -69,3 +69,23 @@ end
 /-- error: the branch is alive -/
 #guard_msgs in
 example (a b : Nat) (_ : b < 7) (_ : ¬0 = a) (_ : a = b) : False := by dead_branch
+
+/-! An attempt consists of parts with limits of their own. -/
+section
+open Lean Meta Hence.Core.Tactic
+
+/-- Works until its limit of heartbeats is reached. -/
+def busy : MetaM Unit := do
+  repeat
+    discard <| mkAppM ``Nat.add #[mkNatLit 1,mkNatLit 2]
+    Core.checkSystem "busy"
+
+-- The parts of an attempt together get no more than the attempt, however many there are.
+run_meta do
+  let start ← IO.getNumHeartbeats
+  let ended ← withTheReader Core.Context ({· with maxHeartbeats := 2000*1000}) <| withCurrHeartbeats <|
+    tryCatchRuntimeEx (do for _ in [0:10] do discard <| limited 1500 busy
+                          return false) fun e => return !e.isInterrupt
+  let spent := ((← IO.getNumHeartbeats) - start) / 1000
+  unless ended && spent < 2300 do throwError "ten parts of an attempt with 2000 took {spent}, noticed: {ended}"
+end
