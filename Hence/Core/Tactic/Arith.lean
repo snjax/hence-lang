@@ -56,6 +56,10 @@ structure State where
   divisors : ExprSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
+  /-- Values that the code chose, by the word that holds them. The word stands for the choice in every other fact. -/
+  named : ExprMap (Expr × Expr) := {}
+  /-- Whether such words keep their names: the option `hence.core.names`, read once at the start of a run. -/
+  names : Bool := false
   /-- Propositions known to hold or to fail. -/
   truths : ExprMap (Bool × Expr) := {}
   /-- Terms whose bounds are being computed, with their depth. -/

@@ -3533,18 +3533,26 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
       -- The normal form makes most long paths easier and a few harder. A path that ends at its budget gets
       -- half of it for the facts as they were, and then three times as much for the normal form. One that ends at the
       -- depth of its terms would end there again, whatever its budget is, so the same facts are not tried twice.
-      let rec tries (deep : Option MVarId) (last : Option Exception) : List (Tactic.SavedState × MVarId × Nat) → TacticM Unit
+      -- Before that comes an attempt in which words keep their names while their values are choices. It decides some
+      -- paths that nothing else does, and it loses others. It needs a normal form of its own: in the first one the
+      -- choices are written out.
+      let rec tries (deep : Option MVarId) (last : Option Exception) :
+          List (Tactic.SavedState × MVarId × Nat × Bool) → TacticM Unit
         | [] => do if let some e := last then throw e
-        | (state,g,effort) :: rest => do
+        | (state,g,effort,names) :: rest => do
           if deep == some g then return ← tries deep last rest
           state.restore
-          tryCatchRuntimeEx (withTheReader Core.Context ({· with maxHeartbeats := effort}) <|
-              withCurrHeartbeats <| if g == short then followShort k g valid s else follow k g valid s) fun e => do
+          let with_ (c : Core.Context) : Core.Context := {c with
+            maxHeartbeats := effort, options := if names then hence.core.names.set c.options true else c.options}
+          tryCatchRuntimeEx (withTheReader Core.Context with_ <|
+              withCurrHeartbeats <| if names then condensedBy g fun _ g short =>
+                  if short == g then follow k g valid s else followShort k short valid s
+                else if g == short then followShort k g valid s else follow k g valid s) fun e => do
             if e.isInterrupt || !e.isRuntime then throw e
             if hence.core.steps.get (← getOptions) then say m!"    an attempt ended: {e.toMessageData}"
             tries (if e.isMaxRecDepth then some g else deep) (some e) rest
-      let last := if hence.core.patient.get (← getOptions) then [(ready,short,3*effort)] else []
-      tries none none ([(ready,short,effort),(plain,g,effort/2)] ++ last)
+      let last := if hence.core.patient.get (← getOptions) then [(ready,short,3*effort,false)] else []
+      tries none none ([(ready,short,effort,false),(plain,g,effort/2,false),(plain,g,effort,true)] ++ last)
     if (← choosing g).isEmpty then return ← alone g valid s
     -- To find the normal form takes longer than all that comes after it, and it is the same for every number of such
     -- an unknown. So the numbers share one. Whatever is open then is tried with a form for each number of its own.
