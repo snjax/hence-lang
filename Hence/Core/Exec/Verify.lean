@@ -687,17 +687,17 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
               texts := s.texts m.inputs}
           | some _, _ => some <| arrival {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
+              flow := flow, kind := l.kind, words := s.P.words, computed := s.P.recipes, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch
               limits := if w.doors s.P = [0] then s.P.limits else []
               texts := s.texts m.inputs}
@@ -706,7 +706,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         (match w with
           | .method m | .receive m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, computed := s.P.recipes}
           | _ => none) common
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
@@ -760,7 +760,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
           throwError "the constructor does not return the runtime"
         founding {
           package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
-          flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
+          flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs} g
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part

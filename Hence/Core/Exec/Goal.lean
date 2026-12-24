@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Lower
+import Hence.Core.Spec.Computed
 import Hence.Core.Exec.Heard
 
 /-! The conditions left for the prover. They speak about calldata words, table
@@ -13,12 +14,25 @@ def _root_.Hence.Core.Storage.Entry.hosts (keys : List Spec.Ty) (field : Nat) : 
   | .hashed _ widths fields => keys.length == widths.length && field < fields &&
       (keys.zip widths).all fun (k,w) => k.bound.getD modulus ≤ 256^w
 
-/-- Every table has a cell of its own, and one that holds strings has a cell of its own for the length and for each
-word. Without one, `Stands` would say nothing about this part. Two parts never share a cell. -/
+/-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word. -/
+def Package.placed (P : Package) (t : Spec.Table) : Bool :=
+  t.value.pieces.all fun part => P.places.any fun (name,p) =>
+    name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+
+/-- An invariant determines the table from others that have cells. No table concerned has keys. -/
+def Package.computed (P : Package) (t : Spec.Table) : Bool :=
+  t.keys.isEmpty && P.spec.invariants.any fun i => i.rule.fixes t.name fun T =>
+    T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && P.placed u
+
+/-- Every table has cells or follows from others by an invariant. A table with neither would be missing in what
+`Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a cell. -/
 def Package.housed (P : Package) : Bool :=
   decide (P.places.map fun p => (p.1,p.2.part)).Nodup && decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup &&
-    P.spec.tables.all fun t => t.value.pieces.all fun part => P.places.any fun (name,p) =>
-      name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+    P.spec.tables.all fun t => P.placed t || P.computed t
+
+/-- The tables without cells, with the value that an invariant gives them. -/
+def Package.recipes (P : Package) : List (String × Spec.Expr) :=
+  (P.spec.tables.filter fun t => !P.placed t).filterMap fun t => (P.spec.invariants.findSome? (·.rule.solve t.name)).map (t.name,·)
 
 /-- Decidable sanity of the untrusted layout data. -/
 def Package.sane (P : Package) : Bool :=
