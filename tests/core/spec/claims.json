@@ -383,6 +383,9 @@
  "tests/core/small/OpenCounter.hence": [
   "9 proved"
  ],
+ "tests/core/small/Opening.hence": [
+  "12 proved"
+ ],
  "tests/core/small/OwnLock.hence": [
   "10 proved"
  ],

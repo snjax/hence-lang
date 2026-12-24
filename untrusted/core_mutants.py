@@ -43,7 +43,8 @@ ME, PEOPLE = 0xC0DE, (0xA11CE, 0xB0B)
 PARTNERS = {0x57000001: "word", 0x57000002: "word", 0x57000003: "fails", 0x57000004: "silent", 0x57000005: "back", 0x57000006: "insists"}
 # What the called contracts do: all the same if there is a kind and otherwise as the table says, the word
 # that they answer with, and the input of the call back. It pays the ether that they got and `more`.
-Play = namedtuple("Play", "kind word back more", defaults=(None, 1, b"", None))
+# `replies` are pairs of a selector and the word with which it is answered instead.
+Play = namedtuple("Play", "kind word back more replies", defaults=(None, 1, b"", None, ()))
 GAS = 10**7
 # The balance of the contract and the number of its creations stand next to its storage. The slots of
 # another contract with real code are pairs of its address and the slot, and its code is there too.
@@ -128,7 +129,7 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
             if kind == "insists" and events[-1][1] != "returned":
                 storage[ETHER] += value
                 return False, b""
-        return True, play.word.to_bytes(32, "big") * 4 if kind in ("word", "back", "insists") else b""
+        return True, dict(play.replies).get(data[:4], play.word).to_bytes(32, "big") * 4 if kind in ("word", "back", "insists") else b""
 
     def create(value, init):
         """The address of a new contract, or zero, and the answer."""
@@ -374,6 +375,7 @@ class Calls:
             play, back = Play(), (x["others"] or {}).get("callsBack")
             if x["others"]:
                 play = Play("insists" if back else "word", x["others"]["answer"], *((given(back["method"], back), back["pays"]) if back else ()))
+                play = play._replace(replies=tuple((keccak(r["method"].encode())[:4], r["answer"]) for r in x["others"]["replies"]))
             return name, given(name, x), x["sender"], x["value"], x["time"], play
 
         def similar(name, data, caller, value, _, play):
