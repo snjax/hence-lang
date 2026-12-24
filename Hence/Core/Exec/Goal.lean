@@ -122,6 +122,20 @@ def W.sources : W → List W
   | .mulmod a b m | .ite a b m => a.sources ++ b.sources ++ m.sources
   | _ => []
 
+/-- What is zero if a word is zero that joins several tests. A long test has a name, and the parts lie behind it. -/
+def W.zeros (path : List Fact) : Nat → W → List W
+  | 0, _ => []
+  | n+1, .bin .or a b => a :: b :: (W.zeros path n a ++ W.zeros path n b)
+  | n+1, .var i => match named path i with
+    | some v => v :: W.zeros path n v
+    | none => []
+  | _, _ => []
+
+/-- The single tests behind the joined ones that the path has passed. -/
+def disjoined (path : List Fact) : List Fact := path.flatMap fun
+  | .test w false => (w.zeros path 16).map fun v => .test v false
+  | _ => []
+
 /-- The bound that the type of a table gives for its entries, if a word can break it. -/
 def _root_.Hence.Core.Package.limit (P : Package) (t : String) : Option Nat :=
   ((P.spec.tables.find? (·.name = t)).bind (·.value.bound)).filter fun b => 0 < b ∧ b < modulus
@@ -146,11 +160,12 @@ def Leaf.sized (es : List Nat) : Nat → W → List Fact
       else []
     | _ => []
 
-/-- The cell of a slot. The types of the tables are only asked if the path does not say enough about the keys. -/
+/-- The cell of a slot. The names in the path and the types of the tables are only asked if the path does not say
+enough about the keys. -/
 def Leaf.cell (es : List Nat) (k : W) : Option Spot :=
   match spotOf P.layout l.state.path l.state.asks k with
   | some c => some c
-  | none => spotOf P.layout (l.sized P es 4 k ++ l.state.path) l.state.asks k
+  | none => spotOf P.layout (l.sized P es 4 k ++ (disjoined l.state.path ++ l.state.path)) l.state.asks k
 
 def Leaf.spot (es : List Nat) (k : W) : Option (Spot × String × Piece) := do
   let c ← l.cell P es k
@@ -296,6 +311,44 @@ def Grounded (P : Package) (σ : Val) (s : Spec.State) (es : List Nat) : Prop :=
 theorem holds_append {as bs : List Fact} (a : ∀ f ∈ as, f.holds σ) (b : ∀ f ∈ bs, f.holds σ) :
     ∀ f ∈ as ++ bs, f.holds σ := fun f m => (List.mem_append.mp m).elim (a f) (b f)
 
+theorem W.zeros_den {path : List Fact} (h : ∀ f ∈ path, f.holds σ) (n : Nat) :
+    ∀ w : W, w.den σ = 0 → ∀ v ∈ w.zeros path n, v.den σ = 0 := by
+  induction n with
+  | zero => intro w _ v m; cases m
+  | succ n ih =>
+    intro w z v m
+    unfold W.zeros at m
+    split at m
+    · cases m
+    · next a b e =>
+      cases e
+      simp only [W.den,Bin.eval,Nat.or_eq_zero_iff] at z
+      simp only [List.mem_cons,List.mem_append] at m
+      rcases m with rfl | rfl | m | m
+      · exact z.1
+      · exact z.2
+      · exact ih _ z.1 v m
+      · exact ih _ z.2 v m
+    · next i e =>
+      cases e
+      split at m
+      · next u at_ =>
+        have z : u.den σ = 0 := (named_den h at_).symm.trans z
+        rcases List.mem_cons.mp m with rfl | m
+        · exact z
+        · exact ih _ z v m
+      · cases m
+    · cases m
+
+theorem disjoined_holds {path : List Fact} (h : ∀ f ∈ path, f.holds σ) : ∀ f ∈ disjoined path, f.holds σ := by
+  intro f m
+  obtain ⟨g,mem,m⟩ := List.mem_flatMap.mp m
+  split at m
+  · next w =>
+    obtain ⟨v,inside,rfl⟩ := List.mem_map.mp m
+    exact W.zeros_den h 16 w (h _ mem) v inside
+  · cases m
+
 theorem Leaf.sized_holds (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) (n : Nat) :
     ∀ w, ∀ f ∈ l.sized P es n w, f.holds σ := by
   induction n with
@@ -343,7 +396,7 @@ theorem Leaf.spot_is (h : l.Placed P σ s) {es : List Nat} (known : Grounded P �
   unfold Leaf.cell at hd
   split at hd
   · next found => cases hd; exact spotOf_is h.wf h.path h.asks found
-  · exact spotOf_is h.wf (holds_append (l.sized_holds h known 4 k) h.path) h.asks hd
+  · exact spotOf_is h.wf (holds_append (l.sized_holds h known 4 k) (holds_append (disjoined_holds h.path) h.path)) h.asks hd
 
 theorem read_den (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es) {k : W} {c : Spot} {t : String × Piece} {n : Nat} (here : Stored P σ s n)
     (e : l.spot P es k = some (c,t)) : (W.sel n k).den σ = t.2.of (σ.tables s n t.1 (c.keys.map (W.den σ))) := by
