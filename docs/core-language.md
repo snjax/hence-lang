@@ -155,7 +155,7 @@ All changes in a method happen at the same time, at the end. **Every expression 
 | `let xs = each k in Side { ... return e }` | Compute one value for each member |
 | `emit Paid(a, n)`, `return v` | Log an event, return a value. `return (a, b)` returns several |
 
-`external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method. `transition name(...)` is a part shared by several methods. Declare it before the methods that use it.
+`external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method. `transition name(...)` is a part shared by several methods. Declare it before the methods that use it. It cannot be called `value`, `from`, `to` or `of`, because these words can continue the statement before it.
 
 ## Unknown values
 
