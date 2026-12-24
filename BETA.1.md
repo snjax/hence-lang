@@ -34,12 +34,12 @@ How far this carries beyond them: the engine proved the runtime code of 38 of 39
 | Part | Why |
 | --- | --- |
 | Your specification | A wrong formula gives a correct proof of the wrong thing |
-| Lean 4.35.0, with its native evaluation | Large finite checks run as compiled code. The report lists them under `native` |
+| Lean 4.35.0, with its native evaluation and the C compiler that comes with it | Large finite checks run as compiled code. The report lists them under `native` |
 | Z3 5.5.0, cvc5 1.5.0, our translation of conditions for them, and the program that puts their answers together | Lean believes an `unsat` of either one without checking it. The report lists these conditions under `solvers` |
 | The model of the EVM | It describes Cancun. It does not describe other forks or errors in a client |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
-The compiler and its hints are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. The search for a proof runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that machine code and takes several times longer.
+The compiler and its hints are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. The engine runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that compiler and takes several times longer.
 
 There was no independent audit.
 

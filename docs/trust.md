@@ -20,6 +20,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 | The Lean model of the EVM matches Cancun | The theorem is about the model's execution | Other forks, consensus rules and client bugs |
 | Keccak-256 behaves like a random function | Storage uses hashed slots for tables with several keys | See below |
 | Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
+| The C compiler that ships with Lean translates the engine correctly | The finite checks and the questions to the solvers run as this machine code | With `--tactics interpreted` no such code takes part. The report says under `tactics` which way it was |
 | Z3 and cvc5 are right when they answer `unsat` | Linear conditions about numbers are left to them, and the answer of one is enough | `unknown`, a limit or an error proves nothing |
 | Our translation gives the solvers the condition that Lean has to prove, and the answers about its cases are put together correctly | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
 | The compiled engine in `.lake/build` was made from the sources beside it | `core.py` asks Lake whether anything has to be compiled again, and Lake compares the sources with its own records | A compiled file that somebody replaced. Lake does not notice it. If others can write to that folder, delete it and build the engine again |
@@ -89,7 +90,7 @@ Some queries are too hard for one question. Then a [small program](../scripts/so
 
 `verify` asks the solvers again and accepts only answers from the same run. It also evaluates every fact under `native` once more before it prints the report. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limits count the work of the solvers. Only a solver that hangs is ended by the clock. Two runs can still find different proofs of the same theorem, so their lists can differ. The programs of the engine stop if they find no Python with the [pinned versions](../requirements-solvers.txt) of Z3 and cvc5, and print the command that installs them.
 
-**Machine code.** `hence build` runs the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. So does `verify`. The kernel of Lean still checks every step of the proof, and the native checks above rely on the same compiler already. `--tactics interpreted` runs the search without it, which takes several times longer.
+**Machine code.** `hence build` runs the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. So does `verify`. The kernel of Lean checks what the search finds, so a wrong translation of the search alone cannot prove anything. But the native checks above run as this machine code as well, and so does the part that asks the solvers and remembers their answers. For these you trust the compiler. `--tactics interpreted` does without it and takes several times longer.
 
 Replacing solver answers and native checks with kernel proofs is planned after the release.
 
