@@ -1,0 +1,113 @@
+// Loans against collateral with interest over time. All debts grow by the same factor, so the contract
+// keeps one index and each debt in units of it. A loan is healthy while three quarters of the value of its
+// collateral cover the debt. Anybody can repay an unhealthy one and gets collateral of 105% of that value.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+interface Feed {
+  // The price of one unit of collateral, times 10^18.
+  view price(): UInt
+}
+
+contract Loan {
+  endpoint Asset using ERC20
+  endpoint Source using Feed
+  const unit = 10^18
+  const year = 365 * 86400
+
+  entity Borrower(owner: address) {
+    collateral: uint256
+    // The debt divided by the index.
+    share: uint256
+  }
+  state cash, pledge: Asset
+  state feed: Source
+  // Interest per year, times 10^18.
+  state rate: UInt
+  state index, updated: UInt
+  state shares: uint256
+  invariant sum(Borrower.share) = shares
+  invariant unit <= index
+  invariant rate <= unit
+  // The index is limited, and the loans stop when it is reached.
+  invariant index <= 2^128
+
+  event Borrowed(address, UInt)
+  event Repaid(address, address, UInt)
+  event Seized(address, address, UInt)
+
+  constructor(money: Asset, security: Asset, source: Source, yearly: UInt) {
+    require yearly <= unit
+    cash = money
+    pledge = security
+    feed = source
+    rate = yearly
+    index = unit
+    updated = now
+  }
+
+  // The index at this moment.
+  function current() = index + index * rate * (now - updated) / (unit * year)
+
+  function healthy(collateral: UInt, share: UInt, price: UInt) =
+    share * current() * 4 <= collateral * price * 3
+
+  external deposit(amount: UInt) {
+    receive amount of pledge
+    Borrower(caller).collateral += amount
+  }
+
+  external withdraw(amount: UInt) {
+    let me = Borrower(caller)
+    let price = call feed.price()
+    require amount <= me.collateral
+    require healthy(me.collateral - amount, me.share, price) else "too much debt"
+    me.collateral -= amount
+    pay amount of pledge
+  }
+
+  external borrow(amount: UInt) {
+    let me = Borrower(caller)
+    let price = call feed.price()
+    // The debt is rounded up.
+    let share = min ? { share * current() >= amount * unit }
+    require healthy(me.collateral, me.share + share, price) else "too little collateral"
+    require current() <= 2^128
+    me.share += share
+    shares = ?
+    index = current()
+    updated = now
+    pay amount of cash
+    emit Borrowed(caller, amount)
+  }
+
+  external repay(who: Borrower, amount: UInt) {
+    let share = max ? { share * current() <= amount * unit }
+    require share <= who.share else "more than the debt"
+    receive amount of cash
+    who.share -= share
+    shares = ?
+    emit Repaid(caller, who, amount)
+  }
+
+  external liquidate(who: Borrower, amount: UInt) {
+    let price = call feed.price()
+    require !healthy(who.collateral, who.share, price) else "healthy"
+    let share = max ? { share * current() <= amount * unit }
+    require share <= who.share else "more than the debt"
+    let seized = max ? { seized * price * 100 <= amount * unit * 105 }
+    require seized <= who.collateral
+    receive amount of cash
+    who.share -= share
+    shares = ?
+    who.collateral -= seized
+    pay seized of pledge
+    emit Seized(caller, who, seized)
+  }
+
+  external view debtOf(who: Borrower) {
+    let debt = min ? { debt * unit >= who.share * current() }
+    return debt
+  }
+}

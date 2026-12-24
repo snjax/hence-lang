@@ -1,0 +1,59 @@
+// One lot of tokens for sale. The price falls with time from a high to a low one, and the first buyer
+// who pays the current price gets the lot.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract DutchAuction {
+  endpoint Asset using ERC20
+  enum Stage { waiting, open, sold }
+
+  state asset: Asset
+  state seller: address
+  state lot, high, low, length, begin: UInt
+  state stage: Stage
+  invariant low <= high
+  invariant 0 < length
+
+  event Opened(UInt)
+  event Sold(address, UInt)
+
+  constructor(token: Asset, amount: UInt, highest: UInt, lowest: UInt, duration: UInt) {
+    require lowest <= highest && duration > 0 && amount > 0
+    asset = token
+    seller = caller
+    lot = amount
+    high = highest
+    low = lowest
+    length = duration
+  }
+
+  function price() =
+    if now >= begin + length then low
+    else high - (high - low) * (now - begin) / length
+
+  external view currentPrice() {
+    require stage == open
+    return price()
+  }
+
+  external start() {
+    require caller == seller && stage == waiting
+    receive lot of asset
+    stage = open
+    begin = now
+    emit Opened(now)
+  }
+
+  external payable buy() {
+    let cost = price()
+    require stage == open else "not for sale"
+    require paid >= cost else "the price is higher"
+    stage = sold
+    pay lot of asset
+    send(seller, cost)
+    send(caller, paid - cost)
+    emit Sold(caller, cost)
+  }
+}

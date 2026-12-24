@@ -110,7 +110,7 @@ class Text(unittest.TestCase):
                                     deployment=[dict(contract="A", callee="B", condition="Look at B.")],
                                     callees=[dict(contract="B", sourceSha256="01", creationSha256="0b12", runtimeSha256="0b34")])
         text = "\n".join(core_explain.report(report, "out"))
-        for part in ("f()  at most 1,234 gas, and what the called contracts use", "line 7: a < b", "below 2^64 seconds",
+        for part in ("f()  at most 1,234 gas, and what the contracts use that it calls or creates", "line 7: a < b", "below 2^64 seconds",
                      "Fair, line 3: 0 < price()", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
             self.assertIn(part, text)
 

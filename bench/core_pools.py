@@ -65,6 +65,9 @@ def own_gas(steps, tree):
             if position == len(steps) or steps[position]["depth"] < depth:
                 break
         used = first - step["gas"] + step["gasCost"]
+        if node.get("type", "").startswith("CREATE") and "error" not in node:
+            # The frame of a creation also pays for its code, after its last instruction.
+            used += 200 * (len(node.get("output", "0x")) // 2 - 1)
         out[index] = node["to"].lower(), node["input"], used - inner
         return used
 
@@ -343,7 +346,37 @@ def pool(trial, code):
     t.act("exchange with the new fee", a, swap, 2, 1, 2500 * one[2], 1)
 
 
-HISTORIES = dict(exchange=(exchange, "Exchange"), pool=(pool, "ThreePool"))
+def factory(trial, code):
+    """Markets for two tokens and the usual refusals. No reference repeats this history, so it knows every result."""
+    t = trial
+    tokens = [t.create(code["Token"] + words(10**28))[0] for _ in range(2)]
+    f = t.deploy()
+    t.images = [f]
+    create, markets = "createExchange(address)", []
+
+    def views(count):
+        for i, (token, market) in enumerate(zip(tokens, markets), 1):
+            for signature, given, expected in (("getExchange(address)", token, market), ("getToken(address)", market, token),
+                                               ("getTokenWithId(uint256)", i, token)):
+                need(t.read(f, signature, given) == (True, "0x" + words(expected)), f"{signature} is wrong for market {i}")
+        need(t.read(f, "tokenCount()") == (True, "0x" + words(count)), f"tokenCount() is not {count}")
+
+    views(0)
+    for tag, token in zip(("createExchange", "createExchange again"), tokens):
+        market = "0x" + t.act(tag, f, create, token)[-40:]
+        for name, expected in ("tokenAddress()", token), ("factoryAddress()", f):
+            need(t.read(market, name) == (True, "0x" + words(expected)), f"{name} is wrong in the created market")
+        markets.append(market)
+        views(len(markets))
+    for name, given in (("getExchange(address)", tokens[0]), ("getToken(address)", markets[0]), ("getTokenWithId(uint256)", 1)):
+        t.act(name.split("(")[0], f, name, given)
+    t.act("tokenCount", f, "tokenCount()")
+    for tag, given, value in ("a second market", tokens[0], 0), ("no token", ZERO, 0), ("ether to the factory", tokens[1], 1):
+        t.act(tag, f, create, given, value=value, ok=False)
+    views(2)
+
+
+HISTORIES = dict(exchange=(exchange, "Exchange"), pool=(pool, "ThreePool"), factory=(factory, None))
 
 
 def replay(rpc, code, history, creation, runtime=None, bounds=None):
@@ -359,7 +392,7 @@ def compare(rpc, workload, creation, runtime, bounds):
     """Prices of the image and of every reference, after a check that all results agree."""
     history, name = HISTORIES[workload]
     code = world()
-    images, _ = references(name)
+    images = references(name)[0] if name else []
     ours = replay(rpc, code, history, creation, runtime, bounds)
     prices = []
     for init, labels in images:

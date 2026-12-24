@@ -17,6 +17,7 @@ Everything that [BETA.md](../BETA.md) demands for the release and that is not th
 | --- | --- | --- |
 | Decision to freeze the compiler and the verifier | After the last milestone. Any later fix starts a new candidate | Lead |
 | All 50 suites pass on one clean commit | Never done with Core in the tree. See the table below | core-release |
+| No ready milestone falls back | `reentrancy` failed between 7c5e8acd and 392595d5 and nobody noticed. Every merge that changes the engine needs at least the first check of every ready milestone | Lead decides, core-release can run it |
 | No job takes more than six hours | The long milestones are divided into jobs. How many they need is a guess until their time on four processors is known | core-create measures, core-release |
 | The workflow passes on GitHub | Not started there with this version, since that needs a push. The last run on `main`, at ea20d2d4, failed in `compiler` and `cancun`. Both causes are repaired | Owner allows the push, core-release |
 | `summary` accepts all reports | After the complete run | core-release |
@@ -55,8 +56,9 @@ A container with Ubuntu 24.04 and four processors runs the steps of the [workflo
 | `core-backend` | 2015fbbf | Passes |
 | `spec-properties` | 7c5e8acd | Passes |
 | `spec-upgrades` | 46049430 | Passes |
-| `core-library` | 0a67db2c | 27 of 38 steps pass. Then the comparison of the EVM model with Anvil failed. The fault was in the test and is repaired in cd030937. The last ten steps have not run |
-| `compiler` | 46049430 | Failed in its first check, which is repaired in d465e639. The repetition is running |
-| `engine`, `linked`, `cancun`, `cancun-market`, `cancun-programs`, `gas` | d465e639 | In the queue |
+| `core-library` | 0a67db2c | 27 of 38 steps pass. Then the comparison of the EVM model with Anvil failed. The fault was in the test and is repaired in cd030937. The repetition at 9c3d93c8 is running |
+| `compiler` | 46049430, d465e639 | Failed in two outdated tests, which are repaired in d465e639 and 9c5185be. The repetition at 9c3d93c8 is in the queue |
+| `engine` | d465e639 | Passes |
+| `linked`, `cancun`, `cancun-market`, `cancun-programs`, `gas` | d465e639 | Running or in the queue |
 | `spec-claims`, `core-corpus` | | Pass on the development machines, not run in a container |
 | The other milestones, the four Stable suites, `holdouts`, `holdouts-third` | | Not run on a clean machine |

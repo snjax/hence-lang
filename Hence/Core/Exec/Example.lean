@@ -41,6 +41,9 @@ private def Sample.guess (slots : List Spec.Slot) (paid : Bool) (time : Nat) (nu
   let sender := if k % 3 = 2 then pick (slots.length + 1) % 2^160 else 0
   {args, time, value := if paid ∧ k % 2 = 1 then pick slots.length else 0, sender := if sender < 2^16 then 0xde9107e5 else sender}
 
+/-- About as much wei as there is. A call that pays more would be an example that nobody can repeat. -/
+def ether : Nat := 10^26
+
 /-- Times that such a code may compare with. -/
 private def Package.times (time : Nat) : List Nat := [time,time+1,time+86400,time+10^8,time-1]
 
@@ -64,7 +67,7 @@ def Package.samples (P : Package) (init : Bytes) (need most : Nat) (tries : Nat 
   for k in [0:tries] do
     if found.length ≥ most then break
     let x := Sample.guess slots P.spec.creation.payable time numbers clock k
-    if !found.contains x && x.founds P init need then found := x :: found
+    if !found.contains x && x.value ≤ ether && x.founds P init need then found := x :: found
   return found.reverse
 
 /-- A creation that succeeds. -/
