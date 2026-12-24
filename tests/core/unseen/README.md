@@ -76,7 +76,7 @@ Eight kinds that need more: contracts that create or call each other, hidden bid
 
 **First run: two of eight verified.**
 
-The second run was on fb3b7e3d with the same unchanged sources. The first two columns stay as the first run left them. **Five of eight verify now.**
+The second run was on fb3b7e3d with the same unchanged sources. The first two columns stay as the first run left them. Five of eight verified in it. With the later rules for a table key that is a choice, Governor verifies too (adf62cac), so **six of eight verify now.**
 
 | Contract | First run | Reason | Second run, source unchanged |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ The second run was on fb3b7e3d with the same unchanged sources. The first two co
 | SealedBids | refused after 54 s | The search finds no creation that succeeds: two lengths have to lie between an hour and 30 days | verified, 35 s. Gas 149,965 and 483,998. The search finds one now |
 | BasketSwap | refused | `ListBesideValue`: a fault of the compiler | verified, 801 s alone and 487 s in a run of all sources. Gas 409,327 and 428,241 |
 | Council | refused | `CreatedAtOnce`: a constructor cannot create a contract | refused. This stays a limit of the beta, and the message names the line |
-| Governor | open, 69 s | `ChosenEntry` in `unlock` and `delegate`, `LaterEnd` in `vote`. The other methods verify | open, the same three methods |
+| Governor | open, 69 s | `ChosenEntry` in `unlock` and `delegate`, `LaterEnd` in `vote`. The other methods verify | open, the same three methods. Verified on adf62cac, 91 s. Gas 116,954 and 533,189 |
 | BatchPayments | no answer | Eight payments, each of which can be left out, give 256 paths in one method. The time doubles with each payment: 48 s for four and 99 s for five, with 8 threads | refused after 8 s, for two reasons: the eight receivers can coincide in 4,140 ways, and there are up to 256 ways through the branches. The engine takes at most 1,024 cases for one method. This stays a limit of the beta |
 
 `scripts/test_core_examples.py` plays the example calls of six of them on Anvil, all but Council and Safes, and they do what the sources say.

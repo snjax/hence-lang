@@ -73,10 +73,7 @@
   "result": "verified"
  },
  "causes/ChosenEntry.hence": {
-  "result": "open",
-  "methods": [
-   "take(uint256)"
-  ]
+  "result": "verified"
  },
  "causes/CreatedAtOnce.hence": {
   "result": "refused",
@@ -96,10 +93,7 @@
   "result": "verified"
  },
  "causes/LaterEnd.hence": {
-  "result": "open",
-  "methods": [
-   "vote(uint256,bool)"
-  ]
+  "result": "verified"
  },
  "causes/Leader.hence": {
   "result": "verified"
@@ -173,12 +167,7 @@
   "reason": "unsupported"
  },
  "third/Governor.hence": {
-  "result": "open",
-  "methods": [
-   "delegate(address)",
-   "unlock(uint256)",
-   "vote(uint256,bool)"
-  ]
+  "result": "verified"
  },
  "third/OrderBook.hence": {
   "result": "verified"
