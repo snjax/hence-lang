@@ -31,8 +31,6 @@ structure State where
   optima : Array (Bool × Expr × Expr × Expr) := #[]
   /-- Atoms of all polynomials seen so far. Their order fixes the order of monomials. -/
   atoms : Array Expr := #[]
-  /-- The canonical forms of the products in the facts, with proofs. -/
-  forms : ExprMap (Expr × Expr) := {}
   /-- Loop invariants as they were stated, with proofs. -/
   raw : Array (Expr × Expr) := #[]
   /-- Values of terms as they are written, before any normalization. -/
@@ -77,9 +75,6 @@ structure State where
   decisions : Nat := 16
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
-  /-- The canonical forms of the comparisons on which the last and longest step was spent, with these comparisons.
-  The answer stands in `asked`, and nobody knows it any more once a new fact has taken it out there. -/
-  spent : ExprMap Expr := {}
   /-- Comparisons that this attempt passes over, since the path could not decide them. -/
   undecided : ExprSet := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
@@ -464,9 +459,6 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
           return some (C ``Nat.le_trans #[a,u,b,C ``mul_div_le_left #[u,v,y,q],p])
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.div_le_self #[x,y],p])
-  if let some (x,y) := bin? a ``HMod.hMod then
-    if let some p ← quickLe x b (depth-1) then
-      return some (C ``Nat.le_trans #[a,x,b,C ``Nat.mod_le #[x,y],p])
   if let some (x,y) := bin? a ``HSub.hSub then
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.sub_le #[x,y],p])
@@ -479,9 +471,6 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
       if let some p ← quickLe x u (depth-1) then
         if let some q ← quickLe y v (depth-1) then
           return some (C ``mul_both #[x,u,y,v,p,q])
-      if let some p ← quickLe x v (depth-1) then
-        if let some q ← quickLe y u (depth-1) then
-          return some (C ``mul_cross #[x,v,y,u,p,q])
   if let some (x,y) := bin? b ``HAdd.hAdd then
     if let some p ← quickLe a x (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,p,C ``Nat.le_add_right #[x,y]])
@@ -589,10 +578,13 @@ private partial def decision (p d : Expr) : Expr :=
     | _ => d
   | _, _ => d
 
-private def decisions (e : Expr) : MetaM Expr := Core.transform e (post := fun e => return .done <| match e with
-  | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
-  | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
-  | e => e)
+private def decisions (e : Expr) : MetaM Expr := do
+  -- Most facts have no decision, and a walk that rebuilds them costs more than the question they are part of.
+  unless (e.find? fun e => e.isConstOf ``EVM.flag || e.isConstOf ``ite).isSome do return e
+  Core.transform e (post := fun e => return .done <| match e with
+    | .app (.app f@(.const ``EVM.flag _) p) d => mkApp2 f p (decision p d)
+    | .app (.app (.app (.app f@(.app (.const ``ite _) _) p) d) a) b => mkApp4 f p (decision p d) a b
+    | e => e)
 
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or
@@ -1047,26 +1039,10 @@ def prune (facts : Array Expr) : MetaM (Array Expr) := do
 /-- Whether a solver finds values that satisfy all of these statements. Then they have no contradiction, and
 nothing has to be proved about them. -/
 def satisfied (types : Array Expr) : MetaM Bool := do
-  -- the newest fact of a branch may still stand for its statement, and must not be passed over
-  let types := (← types.mapM fun t => instantiateMVars t).toList.filter numeric
+  let types := types.toList.filter numeric
   let more ← quotientFacts types
   let (statement,_) ← generalized ((types ++ more.toList.map (·.2)).foldr (fun p t => .forallE `h p t .default) (mkConst ``False))
   return (← Solver.answer statement) == .refuted
-
-/-- The facts around the newest ones: these share a number with one of them, or with a fact that does. A branch
-that had no contradiction before gets one here or not at all, up to longer chains. -/
-def recent (facts : Array Expr) (newest : Nat := 4) : MetaM (Array Expr) := do
-  let mut all : Array (Expr × ExprSet) := #[]
-  for f in facts do all := all.push (f,linearAtoms (← instantiateMVars (← inferType f)))
-  let mut near : ExprSet := {}
-  for (_,us) in all.extract (all.size - newest) all.size do
-    for u in us do near := near.insert u
-  let first := near
-  for (_,us) in all do
-    if us.any first.contains then
-      for u in us do near := near.insert u
-  -- a fact between fixed numbers, such as `1 = 0`, is false or tells nothing
-  return (all.filter fun (_,us) => us.isEmpty || us.any near.contains).map (·.1)
 
 /-- The facts that share linearAtoms with the goal, directly or through other facts. -/
 def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do

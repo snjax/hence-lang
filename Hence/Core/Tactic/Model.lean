@@ -413,6 +413,13 @@ def Problem.regroup (p : Problem) : Problem := Id.run do
     unless ks.isEmpty do groups := groups.push ks
   return {p with groups := groups.qsort fun a b => a.size > b.size || a.size = b.size && a[0]! < b[0]!}
 
+/-- The groups after a new condition on these unknowns, which can only join some of them. -/
+def Problem.joined (p : Problem) (uses : Array Nat) : Problem := Id.run do
+  let (old,rest) := p.groups.partition fun g => g.any fun k => uses.contains p.order[k]!
+  if old.size ≤ 1 then return p
+  let new := old.flatten.qsort (· < ·)
+  return {p with groups := (rest.push new).qsort fun a b => a.size > b.size || a.size = b.size && a[0]! < b[0]!}
+
 private def next (g : Nat) : Nat := (g*6364136223846793005+1442695040888963407) % 2^64
 
 private def choose (pool : Array Nat) (g : Nat) (attempt : Nat) : Nat :=
@@ -979,7 +986,7 @@ def Problem.add (p : Problem) (c : Code Bool) : Problem := Id.run do
   if p.order.isEmpty then return p
   let mut last := 0
   for k in [0:p.order.size] do if c.uses.contains p.order[k]! then last := k
-  return ({p with tests := p.tests.modify last (#[c] ++ ·), peaks := {}} : Problem).regroup
+  return ({p with tests := p.tests.modify last (#[c] ++ ·), peaks := {}} : Problem).joined c.uses
 
 /-- Other values for the last unknown of the condition, if a choice does not satisfy it. -/
 def Problem.repair (p : Problem) (c : Code Bool) (ρ : Env) (tries : Nat := 9) : Option Env := Id.run do
