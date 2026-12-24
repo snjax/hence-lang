@@ -16,7 +16,7 @@ Rejected  source
 | `Rejected  gas` | No bound was proved, or a method needs more gas than a transaction can have |
 | `Rejected  unrepresentable` | A number can outgrow the storage or the word that holds it. The report shows calls that lead there |
 | `Rejected  unsupported` | The engine cannot compile this yet. The message says what, and the [language page](core-language.md) has the reasons |
-| `Rejected  callee` | The package of another contract is missing or was refused. Pass `--callee SOURCE PACKAGE` |
+| `Rejected  callee` | The package of another contract is missing or was refused. Pass `--callee SOURCE PACKAGE`. If it was built from another contract of the same name, build it again from the one in your source |
 | `Rejected  bytes` or `hints` | The files in the package do not belong together. Do not deploy it |
 | `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
 | `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |

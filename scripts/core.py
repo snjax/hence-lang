@@ -770,6 +770,25 @@ def ending(text, name):
     return None
 
 
+def meaning(text):
+    """What the last contract of a text says, wherever its lines stand."""
+    def bare(x):
+        if isinstance(x, dict):
+            return {k: bare(v) for k, v in x.items() if k not in ("line", "files")}
+        return [bare(v) for v in x] if isinstance(x, list) else x
+    with TemporaryDirectory(prefix="hence-meaning-") as tmp:
+        path = Path(tmp) / "Text.hence"
+        path.write_text(text)
+        return bare(json.loads(specification(path, "--version")))
+
+
+def same(name, text, other, source):
+    """A contract that stands in the source `text` of NAME and has a package of its own has to be the same in both."""
+    part = ending(text, other)
+    if part not in (None, source) and meaning(part) != meaning(source):
+        raise Rejected("callee", f"the package given for {other} was built from another {other} than the one in the source of {name}")
+
+
 def member(source, package):
     """The package of one contract, as it belongs to this source."""
     text = joined(source)
@@ -870,6 +889,10 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             raise Rejected("callee", f"{part.name} replaces another version, and only the contract itself can do that")
     if main.replaces and main.replaces not in family:
         raise Rejected("callee", f"{main.name} replaces {main.replaces}, so its package is needed")
+    for part in family.values():
+        for other in family.values():
+            if other is not part:
+                same(part.name, part.source, other.name, other.source)
     others = list(family.values())[1:]
     if main.replaces and (len(others) != 1 or not others[0].version):
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
@@ -979,7 +1002,8 @@ def offspring(source, version, folder, callees, *options):
             known(folder / name / "source.hence", folder / name)
 
     for pair in callees:
-        known(*pair)
+        name = known(*pair)
+        same(version["host"]["name"], text, name, joined(pair[0]))
     add(created(version["host"]))
     return [*pairs.values()]
 

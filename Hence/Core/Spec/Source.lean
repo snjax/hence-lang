@@ -374,10 +374,11 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
   let view := h.view || role == .external && !h.payable && code.quiet
   return {name := h.name, inputs, outputs, view, payable := h.payable, body := code, line}
 
-/-- Constructors of the other contracts, for `create`. -/
+/-- Constructors of the contracts before this one, for `create`. The code of a contract contains the code of those that it
+    creates, so there can be no circle. -/
 private def creations (all : List Contract) (self : String) :
     M (List (String × List Slot × List Shape × Bool)) :=
-  (all.filter (·.name != self)).mapM fun c => do
+  (all.takeWhile (·.name != self)).mapM fun c => do
     let rows ← inherit all c
     let head := (rows.findSome? fun | (_,.creation h _) => some h | _ => none).getD {name := "constructor"}
     let g ← types rows

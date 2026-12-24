@@ -82,6 +82,8 @@ structure Scope where
   names : List (String × Val) := []
   /-- The number of values bound so far. -/
   depth : Nat := 0
+  /-- Names that ended with their block. They only serve a message. -/
+  ended : List String := []
 
 def fuel : Nat := 512
 
@@ -291,6 +293,8 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         | _ =>
           if let some (table,_) := g.tables.find? (·.1.startsWith s!"{x}.") then
             throw s!"{x} is a whole record and not a value. Name one of its fields, such as {table}"
+          if sc.ended.contains x then
+            throw s!"{x} was declared inside of a branch or a loop and ended with it. Declare it before, such as let {x} = if c then a else b"
           throw s!"unknown name {x}"
     | .field (.name set) x =>
       let some xs := g.enums.lookup set | throw s!"unknown field {x}"
@@ -522,6 +526,14 @@ def Body.yield (line : Nat) (name : String) : Body → M (Wrap)
     return fun rest => .branch l c a b (w rest)
   | .inline l x xs es a k => do let w ← Body.yield line name k; return fun rest => .inline l x xs es a (w rest)
 
+/-- The names that a statement declares, also in the blocks inside of it. -/
+def declared : Nat → Stmt → List String
+  | n+1, .branch _ _ yes no => (yes ++ no).flatMap (declared n)
+  | n+1, .each _ _ _ body => body.flatMap (declared n)
+  | _, .bind _ xs _ _ => xs
+  | _, .gather _ x .. => [x]
+  | _, _ => []
+
 mutual
 /-- Evaluate a right-hand side. The flag tells whether the results are already variables. -/
 def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names : List String := []) :
@@ -563,7 +575,8 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
       return (.step line (labels names vs) (.call (← target.one) p.sig es pay trust during),next,vs,true)
     | .create name args payment =>
       if m.view then throw "a view cannot create a contract"
-      let some (slots,shapes,payable) := g.creations.lookup name | throw s!"unknown contract {name}"
+      let some (slots,shapes,payable) := g.creations.lookup name | 
+        throw s!"unknown contract {name}. A contract can create only those that are declared before it or imported, so never itself, also not through others"
       if payment.isSome && !payable then throw s!"{name} does not accept ether"
       let es ← g.arguments sc name shapes args
       let pay ← match payment with
@@ -616,6 +629,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       let some kind := kinds.head? | throw s!"{set} is empty"
       return (wrap,← inner.bind g x ⟨⟨kind,some set⟩,es⟩,none)
     | .each _ i set body =>
+      let sc := {sc with ended := body.flatMap (declared n) ++ sc.ended}
       let m ← m.enter body
       let mut wrap : Wrap := id
       let mut depth := sc.depth
@@ -700,7 +714,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         | some s, some t => if s == t then pure x else throw "the branches return different types"
         | some _, none => pure x
         | none, _ => pure y
-      return (.branch line test a b,sc,out)
+      return (.branch line test a b,{sc with ended := (yes ++ no).flatMap (declared n) ++ sc.ended},out)
     | .want _ _ => return (id,sc,none)
     | .ret .. => throw "misplaced return"
 

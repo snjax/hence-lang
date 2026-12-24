@@ -35,6 +35,14 @@ PROTOCOLS = [
     ({"M.hence": 'import "A.hence"\ncontract M extends B { }', "A.hence": "contract A { }"},
      "no  M.hence: line 2: unknown contract B"),
     ({"M.hence": '\nimport "A.hence"\ncontract M { }'}, "no  M.hence: line 2: no file A.hence"),
+    # The code of a contract contains the code of those that it creates.
+    ({"M.hence": "contract M { external f() { let a = create M() } }"}, "no  M.hence: line 1: unknown contract M. A contract can create only those that are declared before it or imported, "
+     "so never itself, also not through others"),
+    ({"M.hence": "contract A { external f() { let m = create M() } }\ncontract M { external f() { let a = create A() } }"},
+     "no  M.hence: line 1: unknown contract M. A contract can create only those that are declared before it or imported, "
+     "so never itself, also not through others"),
+    ({"M.hence": "contract A { }\ncontract B { external f() { let a = create A() } }\ncontract M { external f() { let b = create B() } }"},
+     "ok  M.hence"),
     ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": '\nimport "M.hence"\ncontract A { }'},
      "no  A.hence: line 2: M.hence and this file import each other"),
     ({"M.hence": 'import "A.hence"\nimport "B.hence"\ncontract M { }', "A.hence": "contract X { }", "B.hence": "contract X { }"},
@@ -43,6 +51,14 @@ PROTOCOLS = [
 ]
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
+    # The search for a number is a statement of its own.
+    ("external f(a: UInt) { let b = 1 + max ? { b * b <= a } }", "Give it a name first, such as let x = max ? { … }"),
+    ("external f(a: UInt) { require (min ? { true }) > a }", "Give it a name first, such as let x = max ? { … }"),
+    ("external f(a: UInt) { let b = a * ? }", "Give it a name first, such as let x = max ? { … }"),
+    ("external f(a: UInt) { if a > 1 { let b = a } else { let c = a } return b }", "b was declared inside of a branch or a loop and ended with it"),
+    ("external f(a: UInt) { if a > 1 { if a > 2 { let b = a } } return b }", "b was declared inside of a branch or a loop and ended with it"),
+    ("enum E { x, y } external f(a: UInt) { each i in E { let b = a } return b }", "b was declared inside of a branch or a loop and ended with it"),
+    ("external f(a: UInt) { if a > 1 { let b = a } return c }", "unknown name c"),
     # These words can follow a complete statement, so `receive 5 of t from (x)` would have two readings.
     ("state n: UInt transition from(x: UInt) { n = x }", "from cannot name a transition"),
     ("state n: UInt transition to(x: UInt) { n = x }", "to cannot name a transition"),

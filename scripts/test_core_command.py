@@ -110,6 +110,23 @@ class Command(unittest.TestCase):
         self.assertIn("Box.hence, line 5: ", text)
         self.assertFalse((self.folder / "out/Shop2").exists())
 
+    def test_a_given_package_belongs_to_the_source(self):
+        """A given package is never replaced, and it has to be the contract that stands in the source."""
+        leaf = "contract Leaf {\n  state n: UInt\n  constructor(first: UInt) { n = first%s }\n  abi { view n }\n}\n"
+        tree = "contract Tree {\n  state last: address\n  external grow(n: UInt) { last = create Leaf(n) }\n  abi { view last }\n}\n"
+        (self.folder / "Tree.hence").write_text(leaf % "" + tree)
+        (self.folder / "Same.hence").write_text("// The same contract at other lines.\n\n" + leaf % "")
+        (self.folder / "Other.hence").write_text(leaf % " / 2")
+        for name in "Same", "Other":
+            self.hence("build", f"{name}.hence", f"out/{name}")
+        given = {x.name: x.read_bytes() for x in (self.folder / "out/Same").iterdir()}
+        self.hence("build", "Tree.hence", "out/Tree", "--callee", "Same.hence", "out/Same")
+        self.assertEqual({x.name: x.read_bytes() for x in (self.folder / "out/Same").iterdir()}, given)
+        self.assertFalse((self.folder / "out/Tree/created").exists())
+        for action, package in ("build", "out/Wrong"), ("verify", "out/Tree"):
+            text = self.hence(action, "Tree.hence", package, "--callee", "Other.hence", "out/Other", code=3)
+            self.assertIn("the package given for Leaf was built from another Leaf than the one in the source of Tree", text)
+
     def test_a_given_package_stays_as_it_is(self):
         """The build of a second version reads the package of the first one and writes only its own."""
         small, old = ROOT / "tests/core/small", self.folder / "out/Jar"

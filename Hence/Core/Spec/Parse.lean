@@ -281,6 +281,10 @@ def strength : String → Option Nat
   | "^" => some 6
   | _ => none
 
+/-- The search `max ? { … }` is a statement's right side and no operand. -/
+private def unnamed : String :=
+  "a number that is searched for with ? cannot stand inside of an expression. Give it a name first, such as let x = max ? { … }, and use the name here"
+
 mutual
 /-- An expression whose operators bind at least as strongly as `level`. -/
 def term (level : Nat) : Nat → P Term
@@ -332,6 +336,7 @@ def atom : Nat → P Term
         let some k := number x | error s!"bad number {x}"
         skip
         return if x.startsWith "0x" && x.length == 42 then .address k else .num k
+      if ["min","max"].contains x && (← sees "?" 1) then error unnamed
       let over ← sees "in" 2
       if ["each","sum","product"].contains x && over then
         skip
@@ -346,6 +351,7 @@ def atom : Nat → P Term
       let x ← ident
       if ← accept "(" then return .app x (← items ")" (term 1 n))
       return .name x
+    | some (.mark "?") => error unnamed
     | _ => error "expected an expression"
 
 def postfix' (x : Term) : Nat → P Term
