@@ -993,10 +993,10 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         was = None
         if version["upgrade"]:
             old = version["upgrade"]["from"]
-            folder = next((f for path, f in callees if json.loads(specification(path.resolve()))["name"] == old), None)
-            if folder is None:
+            before = next((f for path, f in callees if json.loads(specification(path.resolve()))["name"] == old), None)
+            if before is None:
                 raise Rejected("callee", f"{spec['name']} replaces {old}, so its package is needed")
-            was = json.loads((folder / "hints.json").read_text())
+            was = json.loads((before / "hints.json").read_text())
         program, places = upgrade.lower(version, was)
         options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.

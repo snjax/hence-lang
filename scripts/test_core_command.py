@@ -110,6 +110,15 @@ class Command(unittest.TestCase):
         self.assertIn("Box.hence, line 5: ", text)
         self.assertFalse((self.folder / "out/Shop2").exists())
 
+    def test_a_given_package_stays_as_it_is(self):
+        """The build of a second version reads the package of the first one and writes only its own."""
+        small, old = ROOT / "tests/core/small", self.folder / "out/Jar"
+        self.hence("build", small / "Jar.hence", old)
+        before = {x.name: x.read_bytes() for x in old.iterdir()}
+        self.hence("build", small / "JarV2.hence", "out/JarV2", "--callee", small / "Jar.hence", old)
+        self.assertEqual({x.name: x.read_bytes() for x in old.iterdir()}, before)
+        self.assertIn("source.hence", {x.name for x in (self.folder / "out/JarV2").iterdir()})
+
     def test_a_build_that_is_stopped(self):
         """It says which methods it was busy with, and leaves neither a package nor Lean behind."""
         # This contract has many paths, and the signal comes as soon as the search for the first one has begun.
