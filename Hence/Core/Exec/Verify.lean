@@ -15,9 +15,13 @@ private def most (f : Leaf → Nat) : Except String (List Leaf) → Nat
   | .ok ls => ls.foldl (fun n l => max n (f l)) 0
   | .error _ => 0
 
-/-- The gas that covers every path which selects no method. -/
+/-- The gas that covers every path which selects no method. A selector of less than four bytes ends in a zero byte. So
+short data cannot select a method whose selector ends in another one, and the way through that method does not count. -/
 def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat) : Nat :=
-  let gas (w : Way) := most (·.state.need) (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
+  let others := (p.methods.map fun m => EVM.methodID m.canonical).filter (· % 256 ≠ 0)
+  let void (l : Leaf) := others.any fun k => l.state.path.contains (.test (isSelector k) true)
+  let gas (w : Way) := most (fun l => if void l then 0 else l.state.need)
+    (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
   max (gas .brief) (gas .unknown)
 
 /-- The gas of a constructor with the deposit of the code. -/

@@ -417,6 +417,7 @@ def Revert.condition (p : Spec) (r : Revert) : String :=
       | [] => ""
       | [n] => s!", unless the latest such call is the one in line {n}"
       | ns => s!", unless the latest such call is one of those in lines {String.intercalate ", " (ns.map toString)}"
+    | .require (.lit 0) => "always"
     | .require t => e t.negation
     | .undefined .sub x y => s!"{e x} < {e y}, so the difference is undefined"
     | .undefined _ _ y => s!"{e y} == 0, so the quotient is undefined"
