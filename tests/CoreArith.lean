@@ -1006,4 +1006,30 @@ example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w ≤ 2^112) : 1 + (w
 example (a d w : Nat) (_ : a < modulus) (_ : d ≤ a) (_ : w < modulus) :
     (1 + ((w+1)*d - 1)/a) % modulus = ((w+1)*d - 1)/a + 1 := by core_arith
 
+/-! ### The start of a search with coefficients from joined paths
+
+The amplification and both balances are what paths have left where they meet. The search only needs the
+sizes of these numbers. With their cases, every product of the coefficients is taken apart again. -/
+
+section
+variable (a b t e i j k x y z D A u v w r p q m c : Nat)
+  (_ : 1 ≤ a) (_ : a < 10^6) (_ : 1 ≤ b) (_ : b < 10^6) (_ : 1 ≤ x) (_ : x ≤ 10^15) (_ : 1 ≤ y) (_ : y ≤ 10^15)
+  (_ : 1 ≤ z) (_ : z ≤ 10^15) (_ : 1 ≤ D) (_ : D ≤ 2^56)
+  (_ : A = if t < e then if a < b then a + (b-a)*(t/2)/(t+1) else a - (a-b)*(t/2)/(t+1) else b)
+  (_ : u = if j = 0 then if i = 1 then x + k else x else if i = 0 then z + k else z)
+  (_ : v = if j = 0 then if i = 2 then y + k else y else if j = 1 then if i = 2 then y + k else y else if i = 1 then x + k else x)
+  (_ : w = u*v % modulus) (_ : w < modulus) (_ : r = A*w % modulus) (_ : r < modulus)
+  (_ : p = 27*((3*A % modulus*((u+v) % modulus) % modulus + D) % modulus) % modulus*w % modulus) (_ : p < modulus)
+  (_ : q = 81*r % modulus) (_ : q < modulus) (_ : m = q*D % modulus) (_ : m < modulus)
+  (_ : c = D*D % modulus*(D*D % modulus) % modulus) (_ : c < modulus)
+include a b t e i j k x y z D A u v w r p q m c
+
+set_option maxHeartbeats 80000 in
+example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 225 0 225 := by core_arith
+-- The end of the search is too near.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 1 0 1 := by core_arith
+end
+
 end Hence.Core.Tactic.Tests
