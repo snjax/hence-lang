@@ -725,6 +725,8 @@ def wordDifference (e a b m : Expr) : M (Option Simp.Result) := do
 
 theorem part_sub {a b r : Nat} (h : a = r+b) : a-b = r := by rw [h,Nat.add_sub_cancel]
 
+theorem lt_sub_lit (k x c : Nat) : (k < x-c) = (k+c < x) := propext Nat.lt_sub_iff_add_lt
+
 /-- One rewriting step at the root of a term whose parts are already normal. -/
 def step (e : Expr) : M (Option Simp.Result) := do
   if e.hasLooseBVars then return none
@@ -943,6 +945,12 @@ def step (e : Expr) : M (Option Simp.Result) := do
             return ← done b (mkAppN (mkConst ``ite_eq_right [1]) #[c,d,C ``Nat.ne_of_gt #[x,L 0,pos],t,a,b])
     return none
   if let some (a,b) := rel? e ``LT.lt then
+    -- `k < x-c` is a bound of `x`, which the table reads and the difference does not show.
+    if let (some k,some (x,c)) := (lit? a,bin? b ``HSub.hSub) then
+      if let some n := lit? c then
+        if (lit? x).isNone then
+          let r ← mkAppM ``LT.lt #[L (k+n),x]
+          return ← done r (← mkExpectedTypeHint (C ``lt_sub_lit #[a,x,c]) (← mkEq e r))
     if let some (p,d) := flag? b then
       return ← done (mkAnd (mkNatEq a (L 0)) p) (← mkExpectedTypeHint (mkAppN (mkConst ``lt_flag) #[a,p,d])
         (← mkEq e (mkAnd (mkNatEq a (L 0)) p)))

@@ -8,6 +8,7 @@ estimate comes from the leading bits of both numbers, with the divisor's rounded
 Two more sources divide by a constant, which needs no loop. In GrownPart.hence the quotient has two words, and in
 SinceThen.hence the condition of the number holds a difference that must not be negative.
 
+In WideRoot.hence the root of a product of two words starts at a number that can be 2^256.
 SharePaid.hence divides a sum of 257 bits times a weight by an unknown number. The quotient can need two words.
 """
 from pathlib import Path
@@ -34,6 +35,8 @@ FAULTS = [
     ("a time before the start", "SinceThen", "bought(uint256)", "4281420391 11", "4281420391 10"),
     # PUSH1 254 SHL: the last two bits of the high word, for a division by 100.
     ("two bits in the wrong place", "SeizedPart", "seized(uint256,uint256)", "60fe1b", "60fd1b"),
+    # SHL PUSH2 257 SWAP1 SWAP2 SUB: the upper word of the start value, which only products from 2^510 on have.
+    ("a start above one word at the wrong bit", "WideRoot", "root(uint256,uint256)", "1b610101909103", "1b610100909103"),
     # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
     ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
     # The borrow of the last difference decides whether a quotient of two words is accepted.
