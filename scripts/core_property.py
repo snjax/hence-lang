@@ -14,12 +14,19 @@ refused or a claim stays open, and 1 for any other failure.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
 import core
 
+ABOUT = """Prove the properties in a file from the specification that it imports.
+
+With --package the package of that contract is verified too, and one theorem says that the
+properties hold for its bytecode. Give the same --clock and --block-gas-limit as for the package.
+Exit code 0 means proved, 3 means that something is refused or open, and anything else is an error.
+"""
 ENGINE = "Hence.Core.Spec.Prove"
 CARRY = "Hence.Core.Spec.Carry"
 ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package "
@@ -31,10 +38,16 @@ TIMED = "The claims hold as long as every block time is below 2^{0} seconds. Not
 
 def read(path):
     """The joined source, a function that finds a line of it in its file, and by the line how a claim is read."""
+    # Lean runs in the folder of the engine, where the same path can name another file.
+    away = Path.cwd() != core.ROOT
+    if away:
+        path = path.resolve()
     out, err, code = core.lean("--run", core.ROOT / "scripts/core_spec.lean", "--properties", path)
     if code:
         raise core.Rejected("source", err.strip() or out.strip())
     found = json.loads(out)
+    if away:
+        found["files"] = [(os.path.relpath(name), count) for name, count in found["files"]]
 
     def place(line):
         for name, count in found["files"][:-1]:
@@ -135,28 +148,31 @@ def show(report):
         yield f"  holds for the bytecode with the SHA-256 {report['package']['runtimeSha256']}"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(argv=None, command=None):
+    """`command` is the name of the installed command that runs this program for a user."""
+    name = command or "core_property"
+    parser = argparse.ArgumentParser(prog=command and f"{command} prove --engine core", description=__doc__ if command is None else ABOUT,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--package", type=Path, help="state the properties for this package of the contract")
     parser.add_argument("--block-gas-limit", type=int, default=core.BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, as the package was built")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="interpreted", help="default: %(default)s")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.clock is not None and (args.clock < 32 or not args.package):
         parser.error("--clock is a number of bits from 32 on and belongs to a --package")
-    engine = CARRY if args.package else ENGINE
     core.core_solvers.find()
-    core.built("core_property", engine)
-    core.tactics(args.tactics, "core_property")
+    make = command is not None
+    core.built(name, *(core.core_native.ROOTS if make else [CARRY if args.package else ENGINE]), make=make)
+    core.tactics(args.tactics, name, make)
     try:
         reports = prove(args.source, args.package, args.block_gas_limit, args.clock)
     except core.Rejected as exc:
         print("\n".join(x for x in dict.fromkeys([str(exc)] + [o.get("goal") for o in exc.open]) if x), file=sys.stderr)
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
-        print(f"core_property: {exc}", file=sys.stderr)
+        print(f"{name}: {exc}", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(reports, ensure_ascii=False, indent=1))

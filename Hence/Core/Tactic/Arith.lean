@@ -66,8 +66,14 @@ structure State where
   undecided : Std.HashSet Expr := {}
   /-- Comparisons without an answer so far, also those asked without one of the facts. -/
   failed : Std.HashSet Expr := {}
+  /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
+  without this every fact would work through them again. -/
+  normal : Std.HashSet Expr := {}
 
 abbrev M := StateRefT State MetaM
+
+/-- Something new is known that may change any term. -/
+def renewed : M Unit := modify ({· with normal := {}})
 
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
@@ -274,6 +280,18 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
         if x == b then
           let (K,q) ← lo k
           if 0 < K then return (K,C ``lo_gap #[a,b,k,L K,h,q])
+    -- A share of the way from `a` to another number does not go beyond that number.
+    if 0 < A then
+      if let some (n,w) := bin? b ``HDiv.hDiv then
+        if let some (u,v) := bin? n ``HMul.hMul then
+          for (way,part,rule) in [(u,v,``mul_div_le_left),(v,u,``mul_div_le_right)] do
+            if let some (x,y) := bin? way ``HSub.hSub then
+              if x == a then
+                let (Y,q) ← lo y
+                if 0 < Y then
+                  if let some le ← quickLe part w then
+                    let m := min A Y
+                    return (m,C ``lo_back #[a,y,L m,b,C rule #[u,v,w,le],C ``lo_weaken #[a,L A,L m,p,yes],C ``lo_weaken #[y,L Y,L m,q,yes]])
     return zero
   if let some (a,b) := bin? e ``HDiv.hDiv then
     let (A,p) ← lo a; let (l,pos) ← lo b
@@ -290,6 +308,13 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   match e with
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
     unless t.isConstOf ``Nat do return zero
+    if hasShare a || hasShare b then
+      let not := mkNot c
+      let some (A,p) ← under c (some <$> lo a) | return zero
+      let some (B,q) ← under not (some <$> lo b) | return zero
+      let m := min A B
+      let weaken (p x : Expr) (X : Nat) (h : Expr) := Expr.lam `h p (C ``lo_weaken #[x,L X,L m,.app h (.bvar 0),yes]) .default
+      return (m,C ``lo_cases #[a,b,L m,c,d,weaken c a A p,weaken not b B q])
     let (A,p) ← lo a; let (B,q) ← lo b
     let m := min A B
     return (m,C ``lo_ite #[a,b,L m,c,d,C ``lo_weaken #[a,L A,L m,p,yes],C ``lo_weaken #[b,L B,L m,q,yes]])
@@ -894,7 +919,7 @@ def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
   let new := match eq? p with
     | some (.fvar v,t) => if seen v || t.containsFVar v then none else some v
     | _ => none
-  {s with asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
+  {s with normal := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
 
 /-- Answers for a part of a term under an assumption: open questions about other linearAtoms stay. -/
 def State.afterAssumption (s : State) (p : Expr) : State :=

@@ -117,6 +117,8 @@ end Talk
 
 /-! ### Libraries -/
 
+def LibraryAt.place (L : LibraryAt) : Address := Fin.ofNat _ L.address
+
 /-- The library that this instruction asks. The place decides: a call of the same address from another
     place is a call like any other. -/
 def Package.library (P : Package) (v : Talk) : Option LibraryAt :=

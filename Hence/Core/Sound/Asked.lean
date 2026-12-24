@@ -13,8 +13,6 @@ open EVM (Bytes Hash modulus)
 open World hiding Bytes
 open World.Calls World.Execution Storage Sound
 
-def LibraryAt.place (L : LibraryAt) : Address := Fin.ofNat _ L.address
-
 namespace Package
 variable (P : Package)
 
