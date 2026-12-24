@@ -49,10 +49,15 @@ private def upper (a v d m p : Expr) (rest : Option Expr) : M (Option Expr) := d
     if let some (x,borrow) := bin? a ``HSub.hSub then
       if borrow.isAppOfArity ``EVM.flag 2 && borrow.getArg! 0 == mkNatLT (mkNatMod n m) r then
         let inst := borrow.getArg! 1
-        if x == top || x == reduced then
+        -- A quotient of a quotient has one divisor in normal form.
+        for y in [top,reduced] do
+          let some same ← (if x == y then some <$> mkEqRefl x else linear (mkNatEq x y)) | continue
           let some small ← proveLe r m | return none
-          return some (if x == top then mkAppN (mkConst ``Inverse.high_flag) #[m,p,d,n,r,inst,h,small]
-            else mkAppN (mkConst ``Inverse.high_reduced_flag) #[m,p,d,n,r,inst,h,parted,small])
+          let pf := if y == top then mkAppN (mkConst ``Inverse.high_flag) #[m,p,d,n,r,inst,h,small]
+            else mkAppN (mkConst ``Inverse.high_reduced_flag) #[m,p,d,n,r,inst,h,parted,small]
+          let F := .lam `n (mkConst ``Nat) (mkNatMod (mkNatSub (.bvar 0) borrow) p) .default
+          return some (← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F same)
+            (mkNatEq (mkNatMod a p) (mkNatMod (mkNatSub y borrow) p))) pf)
     if let some le ← proveLe r (mkNatMod n m) then
       if let some g ← equal reduced then return some (← mkEqTrans g (C ``Inverse.high_reduced #[m,p,d,n,r,h,parted,le]))
       let some g ← (if a == top then some <$> mkEqRefl (mkNatMod a p) else do linear (goal top) (← extra top)) | return none
