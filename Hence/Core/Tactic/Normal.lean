@@ -784,7 +784,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
       if let some lt ← belowDivisor x d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,lt])
     let p ← ordered x (lit? d).isSome
     let q ← orderedDivisor d
-    if p.isNone && q.isNone then return none
+    if p.isNone && q.isNone then
+      if (lit? d).isNone && !(← get).inside then recordShare x d
+      return none
     let (x',p) ← match p with | some r => pure r | none => pure (x,← mkEqRefl x)
     let (d',q) ← match q with | some r => pure r | none => pure (d,← mkEqRefl d)
     return ← done (mkNatDiv x' d') (C ``same_div #[x,d,x',d',p,q])

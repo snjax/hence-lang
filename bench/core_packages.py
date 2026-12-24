@@ -23,7 +23,8 @@ the trace shows what each frame uses itself.
 
 The report lists losses next to gains. "references" says where a reference is not an exact
 equivalent of the specification. --unverified skips the verifier and takes the gas claims
-from hints.json. Such numbers are for development only.
+from hints.json. Such numbers are for development only. --table prints the totals for reading,
+with the best image of each compiler for each number.
 """
 import argparse
 import csv
@@ -248,6 +249,21 @@ def measure(folders, verified, driver=core_suite.DRIVER, callees=None):
                 comparison=comparison(workloads), workloads=workloads)
 
 
+def table(report):
+    """The totals as Markdown. The last column compares Core with the lowest number of all references."""
+    lines = ["| Workload | Cost | Core | solc | Solar | Lithe | Core minus best |", "|---|---|---:|---:|---:|---:|---:|"]
+    for contract, series in report["workloads"].items():
+        for name, item in series.items():
+            for metric in "deployment", "calls", "total":
+                best = [item["competitors"][c][metric]["gas"] for c in ("solc", "solar", "lithe")]
+                lines.append(" | ".join([f"| {contract}/{name}", metric, *(f"**{x:,}**" if x == min(item[metric], *best) else f"{x:,}"
+                                         for x in (item[metric], *best)), f"{item[metric] - min(best):+,} |"]))
+    notes = [f"{contract}: {text}" for contract, text in report["references"].items()]
+    if not report["verified"]:
+        notes.insert(0, "The packages were not verified, so these numbers are for development only.")
+    return "\n\n".join(["\n".join(lines), *notes]) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in SOURCES:
@@ -258,6 +274,7 @@ def main():
                         help="build these packages with scripts/core.py, or all of them")
     parser.add_argument("--unverified", action="store_true", help="development only, skip the verifier")
     parser.add_argument("--out", type=Path, help="also write the report to a new file")
+    parser.add_argument("--table", action="store_true", help="print the totals as a Markdown table instead of the report")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
@@ -296,7 +313,7 @@ def main():
     if args.out:
         with args.out.open("x") as target:
             target.write(text)
-    print(text, end="")
+    print(table(report) if args.table else text, end="")
 
 
 if __name__ == "__main__":

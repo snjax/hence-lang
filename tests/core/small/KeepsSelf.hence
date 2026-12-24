@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // A constructor that stores its own address.
 contract KeepsSelf {
   state me: address
