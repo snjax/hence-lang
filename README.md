@@ -12,7 +12,7 @@ This research alpha targets Lean 4.35.0 and a subset of Cancun. It is intended f
 
 Alpha.3 can [prove that a token preserves supply](docs/cli.md#check-an-indexed-token) before compilation and reuse that proof on the issued bytecode. Use `--qualify` to check gas bounds and reachability for supported Auto contracts. See the [coverage guide](docs/status.md) and [engineering notes](ALPHA.3.md) for the assumptions behind each result.
 
-For a new contract, start with the [Auto compiler](examples/auto/README.md). The [CLI](scripts/hence.md) selects a profile based on the source. Other examples cover [arithmetic](examples/checked/README.md), [balances](examples/ledgers/Credits.hence) and [external reads](examples/static/README.md). The historical protocols use specialized generators with the same verification tools.
+For a new contract, start with the [guide](docs/index.md) and the [Core language](docs/core-language.md). The [profiles of the alpha](scripts/hence.md) have examples for the [Auto compiler](examples/auto/README.md), [arithmetic](examples/checked/README.md), [balances](examples/ledgers/Credits.hence) and [external reads](examples/static/README.md). The historical protocols use specialized generators with the same verification tools.
 
 To estimate audit scope, run `python3 scripts/count_evm.py --details`. It counts executable definitions in [EVM](Hence/EVM) and [World](Hence/World), including [local CREATE](Hence/World/LocalCreate.lean) and [transaction sequences](Hence/World/Series.lean). It reports input and storage validity predicates separately.
 
@@ -29,20 +29,22 @@ git clone --branch v0.1.0-alpha.3 https://github.com/snjax/hence-lang.git
 cd hence-lang
 npm install --global .
 hence --version
-hence explain examples/auto/Claim.hence --engine auto
-hence build examples/auto/Claim.hence .work/Claim --engine auto
-hence verify examples/auto/Claim.hence .work/Claim --engine auto
+hence explain examples/auto/Claim.hence
+hence build examples/auto/Claim.hence .work/Claim
+hence verify examples/auto/Claim.hence .work/Claim
 ```
 
 For the prebuilt package, [verify its checksum](docs/alpha.md#install-the-tagged-cli) and run `npm install --global --offline --ignore-scripts ./hence-lang-cli-0.1.0-alpha.3.tgz`. Run `hence examples` in a new directory before trying the same commands. The CLI needs no system Python, pip or virtual environment. Python commands elsewhere in this repository are for engine development, benchmarks and specialized tests.
 
 [Claim](examples/auto/Claim.hence) starts with 10,000 units. For a nonzero claim with `pay == true`, `redeem` debits the reserve and emits `Sent` or reverts with `Insufficient(amount)`.
 
-* `explain` shows the result of parsing. The `--engine auto` flag requires that the selected profile match the expected profile.
-* `build` generates and verifies the `AutoProof.lean` proof. `.work/Claim` contains creation and execution bytes, `abi.json`, compilation plan, source copy and manifest.
-* `verify` rechecks the package against the source you approved. Even a whitespace change requires a rebuild.
+* `explain` lists every method and what can make it revert.
+* `build` compiles the contract and proves one theorem about the exact bytes. `.work/Claim` contains creation and runtime bytes, `abi.json`, the source and the hints for the proof.
+* `verify` proves the theorem again from the source you approved and the bytes. Even a whitespace change requires a rebuild.
 
-By default Lean checks the proof in the kernel. The [trust flags](scripts/hence.md#solver-trust) permit native evaluation, Z3 or cvc5. With an explicit trust mode, inspect the recorded dependencies in `trust.json` or the adjacent trust report. Use `prove` for [model properties](scripts/hence.md#model-property) and add `--package` to connect supported properties to bytecode calls. The `upgrade` command checks [state compatibility](scripts/hence.md#upgrades-without-data-migration).
+This is Core, the one engine of the beta. Its [trust assumptions](docs/trust.md#core-engine) include native evaluation in Lean, Z3 and cvc5. The [commands](docs/cli.md) and the [language](docs/core-language.md) have pages of their own.
+
+The profiles of alpha.3 remain available with [`--engine alpha`](docs/cli.md#profiles-of-the-alpha) or by name. The examples and tools below belong to them. There, Lean checks the proof in the kernel by default. The [trust flags](scripts/hence.md#solver-trust) permit native evaluation, Z3 or cvc5. With an explicit trust mode, inspect the recorded dependencies in `trust.json` or the adjacent trust report. Use `prove` for [model properties](scripts/hence.md#model-property) and add `--package` to connect supported properties to bytecode calls. The `upgrade` command checks [state compatibility](scripts/hence.md#upgrades-without-data-migration).
 
 ## Examples and certificate scope
 

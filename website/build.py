@@ -84,7 +84,7 @@ def tracked():
 def check_examples(docs):
     # Complete contracts and indented excerpts both come from runnable sources.
     examples = {
-        "index": ["auto/Allocation.hence"],
+        "index": ["auto/Allocation.hence", "core/properties/Allocation.hence"],
         "language": ["auto/Guardian.hence", "auto/curves/ExactOut.hence", "auto/curves/Redemption.hence",
                      "pools/projects/FullStable.hence"],
         "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],

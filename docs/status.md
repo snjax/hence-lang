@@ -18,7 +18,7 @@ hence verify "$src" .work/Limits --qualify --engine alpha
 
 | Choose | Use it for | Check before relying on the result |
 |---|---|---|
-| [Auto](cli.md#inspect-and-build) | Local state, address balances, arithmetic, events and typed errors | `--qualify` adds gas bounds and one successful path per method. The history theorem covers direct calls after successful installation. |
+| [Auto](cli.md#inspect-and-build-with-auto) | Local state, address balances, arithmetic, events and typed errors | `--qualify` adds gas bounds and one successful path per method. The history theorem covers direct calls after successful installation. |
 | [Account book](fixed.md#building-the-token-from-a-specification) | The default build of `Token.hence` | Conservation of supply and correct use of allowances are separate claims. Full allowance histories require coverage and separation of the accessed keys. |
 | [Indexed Auto](cli.md#check-an-indexed-token) | The same token with a collision-free allowance layout | Each new spender receiving a positive grant takes a permanent ID. Exhaustion can reject a new grant. |
 | [Fixed](fixed.md#external-calls-and-trust) and [linked projects](network.md) | Lean contracts, external reads and payments | Check the installed peers, entry policy and state assumptions. A successful ABI response alone cannot establish payment. |
@@ -49,7 +49,7 @@ The beta replaces these profiles with [one engine](../design/Core.md). It is in 
 | Flash loans and other permitted reentry | Fixed contracts in Lean | Passes, `reentrancy` |
 | Separate libraries | Separate profiles and commands | Passes, `libraries` |
 | Upgrades | Separate profiles and commands | Passes, `upgrade`. At most two versions |
-| Properties of the model, applied to a package | `hence prove` for the [documented properties](cli.md#prove-a-property) | Passes, `property` |
+| Properties of the model, applied to a package | `hence prove` for the [documented properties](cli.md#prove-a-property-of-the-model) | Passes, `property` |
 
 See [Moving to the beta](beta.md) before you rely on an alpha package for longer than a trial.
 

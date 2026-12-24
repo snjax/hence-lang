@@ -21,7 +21,7 @@ WORKERS, LIMIT = 4, 600
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 LEDGER, CELLAR = "examples/auto/ShareLedger.hence", "tests/core/round/Cellar/Cellar.hence"
 LENDER, POT = "examples/core/Lender.hence", "examples/core/Pot.hence"
-FILES = ["examples/core/properties/ShareLedger.hence"]
+FILES = ["examples/core/properties/ShareLedger.hence", "examples/core/properties/Allocation.hence"]
 
 # A price that nobody has proved to be positive, and a fact that needs it.
 TICKETS = """interface Feed { view price(): UInt }

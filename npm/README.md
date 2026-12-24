@@ -18,28 +18,30 @@ In a new directory, run
 hence examples
 src=examples/auto/Allocation.hence
 out=.work/Allocation
-hence prove "$src" --nondecreasing fees --out Fees.lean
-hence build "$src" "$out" --engine auto
-hence verify "$src" "$out" --engine auto
-hence prove "$src" --nondecreasing fees --out Fees.lean --check --package "$out"
+hence explain "$src"
+hence build "$src" "$out"
+hence verify "$src" "$out"
+hence prove examples/core/properties/Allocation.hence --package "$out"
 ```
 
-The first proof covers the source model alone. The final command reconstructs that proof, compares it to `Fees.lean` and lifts the result to the verified package. Omit `--package "$out"` to replay only the model proof. Use the same source, claim and trust policy each time.
+The first command compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version. `hence examples` refuses to overwrite an existing `examples/` directory. The [guide](../docs/index.md) explains the contract and the output, and [the command page](../docs/cli.md) has all options.
 
-The first build compiles Lean modules and can take several minutes. `hence examples` refuses to overwrite an existing `examples/` directory. For a negative test, run `hence demo incidents --case ShareBurn`. Lean should accept the reference implementation and reject a change in rounding.
+## Profiles of the alpha
 
-Lean files can run code. Review them and their imports before passing `--engine fixed`. The default verification policy uses the Lean kernel. Pass the same `--trust z3` or `--trust cvc5` to both build and verify to admit solver results. Inspect `trust.json` for actual dependencies. The separate Anvil benchmarks and workload tools require a source checkout and the benchmark toolchain.
-
-## Try the Core engine
-
-The engine of the beta is selected by name. It is not released yet and changes from version to version.
+Sources and packages that were made for alpha.3 need `--engine alpha`, or the name of a profile. The rest of this page is about them.
 
 ```sh
-hence build examples/core/Lender.hence .work/Lender --engine core
-hence verify examples/core/Lender.hence .work/Lender --engine core
+hence prove "$src" --engine alpha --nondecreasing fees --out Fees.lean
+hence build "$src" .work/Auto --engine auto
+hence verify "$src" .work/Auto --engine auto
+hence prove "$src" --engine alpha --nondecreasing fees --out Fees.lean --check --package .work/Auto
 ```
 
-The first build compiles the engine and takes several minutes. `hence build --engine core --help` lists the options.
+The first proof covers the source model alone. The final command reconstructs that proof, compares it to `Fees.lean` and lifts the result to the verified package. Use the same source, claim and trust policy each time.
+
+For a negative test, run `hence demo incidents --case ShareBurn`. Lean should accept the reference implementation and reject a change in rounding.
+
+Lean files can run code. Review them and their imports before passing `--engine fixed`. The default verification policy of the profiles uses the Lean kernel. Pass the same `--trust z3` or `--trust cvc5` to both build and verify to admit solver results. Inspect `trust.json` for actual dependencies. The separate Anvil benchmarks and workload tools require a source checkout and the benchmark toolchain.
 
 ## Replay two deployed systems
 
@@ -82,7 +84,7 @@ npm test -- --packed
 
 The archive is written to `dist/`. The prepare script packs tracked engine inputs from your working tree. It checks the SHA-256 of the pinned python-build-standalone distribution and solver wheels and checks their versions against `requirements-solvers.txt`. It caches downloads under `.work/npm-cli/`. Hence's own code is under the MIT licence. The runtime license is in `python/lib/python3.12/LICENSE.txt`, solver notices are in its `site-packages` directory, and `npm/licenses` covers the libraries linked into them. The [list of third-party files](../design/third-party.md) names all components.
 
-`npm test` builds a new archive and tests it in a temporary npm prefix. The test blocks system Python, verifies a contract and a property, rejects a changed source, checks both solver policies and compares their bytecode. It also checks the ShareBurn example. Run `npm test -- --packed` to reuse an existing archive. The package is private to prevent accidental registry publication.
+`npm test` builds a new archive and tests the profiles of the alpha in a temporary npm prefix. `npm test -- --core` tests the default engine from an existing archive. The test blocks system Python, verifies a contract and a property, rejects a changed source, checks both solver policies and compares their bytecode. It also checks the ShareBurn example. Run `npm test -- --packed` to reuse an existing archive. The package is private to prevent accidental registry publication.
 
 ### Test the frozen Auto contracts
 

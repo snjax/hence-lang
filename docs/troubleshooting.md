@@ -1,6 +1,28 @@
 # Troubleshooting
 
-The messages below come from alpha.3 commands. Long lines are shortened. Start with the first error, since later ones often follow from it.
+The messages below come from the [profiles of the alpha](cli.md#profiles-of-the-alpha), except for the first section. Long lines are shortened. Start with the first error, since later ones often follow from it.
+
+## Core refuses something
+
+```text
+Rejected  source
+    line 2: expected (
+hence: this was done with Core, the default engine. What was made for alpha.3 needs --engine alpha.
+```
+
+The second line belongs to every source that Core cannot read. If you wrote the file for Core, correct the line that the first message names. If it was written for alpha.3, build it with `--engine alpha`, or [move it to the new language](beta.md).
+
+| Message | Meaning |
+| --- | --- |
+| `Rejected  source` | The source has an error, or the package was built from a different source. Even a space counts |
+| `Rejected  condition` | One condition of the proof is open. The report shows it with the method, the line and the facts that were known |
+| `Rejected  gas` | No bound was proved, or a method needs more gas than a transaction can have |
+| `Rejected  unrepresentable` | A number can outgrow the storage or the word that holds it. The report shows calls that lead there |
+| `Rejected  unsupported` | The engine cannot compile this yet. The message says what, and the [language page](core-language.md) has the reasons |
+| `Rejected  callee` | The package of another contract is missing or was refused. Pass `--callee SOURCE PACKAGE` |
+| `Rejected  bytes` or `hints` | The files in the package do not belong together. Do not deploy it |
+| `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
+| `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |
 
 ## The source does not parse
 
@@ -75,10 +97,6 @@ The property may be false or too hard for the search. The values printed below t
 | `hence: fixed requires trusted Namespace.lean source` | The Fixed profile needs a `.lean` file. Remove `--engine fixed` for a `.hence` source. |
 
 The first command after installation compiles Lean modules and can take several minutes.
-
-## Beta engine
-
-**Pending.** The [new engine](../design/Core.md) will report an open proof goal with its source line, path and assumptions. Its messages will be added here once a contract passes through it.
 
 ## Report a problem
 

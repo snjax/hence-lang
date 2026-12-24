@@ -102,12 +102,12 @@ python3 -B untrusted/beta_ci.py summary
 
 The summary requires a report from every suite, the same clean commit at the start and end of each run, the exact commands, successful exits, matching log digests and one archive digest. For reports from several checkouts, pass the JSON paths. Keep the logs next to them and the archive one directory above. The summary checks that the evidence is consistent. It does not authenticate the machine that produced it.
 
-The legacy profiles stay in the gates as regressions until Core replaces them. They get fixes but no new features.
+The legacy profiles stay in the gates as regressions until Core replaces them. They get fixes but no new features. Their command is [scripts/hence_alpha.py](scripts/hence_alpha.py), which users start with `--engine alpha`.
 
 ## Before publishing
 
 1. The Core milestones and the unseen projects pass on the candidate.
-2. It is decided whether `hence build` without `--engine` [chooses Core](design/CoreCLI.md#routing-without---engine). The command already builds, verifies, explains and proves with `--engine core`.
+2. `hence` without `--engine` [uses Core](design/CoreCLI.md#the-choice-of-the-engine), and the archive test covers this and the way back to the profiles.
 3. `summary` accepts all reports, and its output is published with the archive.
 4. The documentation describes the candidate. Its "pending" notes match what the candidate passes.
 5. Gas losses against other compilers are published next to the gains.

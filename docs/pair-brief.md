@@ -89,7 +89,7 @@ The operator checks the format when you send the files. You may correct mistakes
 ## How to work
 
 1. Write `README.md`, then the specification and the expected results.
-2. You may run `hence explain Name.hence --engine core` from the frozen archive. It reads the file and lists the revert conditions. Keep every output. After the first run, change only what is needed to correct the syntax. If the language cannot express a rule, keep the rule in `README.md` and explain the problem in `notes.md`.
+2. You may run `hence explain Name.hence` from the frozen archive. It reads the file and lists the revert conditions. Keep every output. After the first run, change only what is needed to correct the syntax. If the language cannot express a rule, keep the rule in `README.md` and explain the problem in `notes.md`.
 3. Do not run `build`, `verify` or `prove`, not even on a part of the project.
 4. Create the checksums and send them to the operator before you send the files:
 

@@ -122,7 +122,7 @@ A value is listed only if it multiplies a rounded quotient and leaves out parent
 A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
 
 ```sh
-hence build Contract.hence package --engine core --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
+hence build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
 ```
 
 Arguments are numbers in the order of the signature, with arrays written out.
@@ -232,7 +232,7 @@ The certificate lists every assumption it uses. For a method without arguments i
 For a certified endpoint, give the driver the package of the other contract:
 
 ```sh
-hence build BoundShop.hence package --engine core --callee PriceFeed.hence feed-package
+hence build BoundShop.hence package --callee PriceFeed.hence feed-package
 ```
 
 Repeat `--callee` for every certified contract, also for those that your callees rely on. All packages are proved together in one run. The certificate then holds under one condition, which the report lists under `deployment`: the contract behind the endpoint was created with the creation code of its package. The certificate cannot see this, so check the transaction that created that contract. The same runtime code is not enough, because other creation code can install it with a state that the specification never reaches. If somebody deploys your contract with a wrong address, only that deployment loses the guarantee.
@@ -293,7 +293,7 @@ property Backed of ShareLedger {
 }
 ```
 
-A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `hence prove FILE.hence --engine core` proves it from the specification alone, without any bytecode. The proof covers:
+A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `hence prove FILE.hence` proves it from the specification alone, without any bytecode. The proof covers:
 
 * the state right after the constructor;
 * the state after every change that a method stores, whoever calls it, whatever other contracts answer, and in every state that the invariants and the property allow;
@@ -356,8 +356,8 @@ The engine proves this from the two sources, without looking at the bytecode. If
 Build the versions one after the other. The second build needs the package of the first one:
 
 ```sh
-hence build Savings.hence out/v1 --engine core
-hence build SavingsV2.hence out/v2 --engine core --callee Savings.hence out/v1
+hence build Savings.hence out/v1
+hence build SavingsV2.hence out/v2 --callee Savings.hence out/v1
 ```
 
 To upgrade, deploy the second package like any other contract. The manager then calls `upgradeTo(address)` on the first contract with the address of the new one. The contract keeps its address, its ether and its storage. The call converts the storage in the same transaction, and it fails as a whole if anything goes wrong. The constructor of the second version runs only for its own deployment and has no part in the upgrade.

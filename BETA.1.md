@@ -54,7 +54,7 @@ There was no independent audit.
 * **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
 * **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
-* **Command.** Name the engine: `hence build SOURCE PACKAGE --engine core`. Without `--engine`, `hence` still chooses a profile of the alpha.
+* **Old sources.** Core reads 74 of the 150 older examples unchanged. For the others it names the option: `--engine alpha` starts the profiles of alpha.3, which are still installed.
 
 ## Gas
 
@@ -74,9 +74,11 @@ The market of Uniswap V1 and 3pool are not in this table, because they are not v
 
 ## Changes since alpha.3
 
+**The same command now runs another engine.** `hence build Token.hence out` used to choose a profile. Now it uses Core, and you get other bytecode, another storage layout, a gas bound for every method and a list of all reasons to revert. The code can be larger: Allocation has 185 bytes instead of 78. If you want the old behavior, add `--engine alpha`. If a source, an option or a package needs it, `hence` stops and says so. Scripts that name a profile work as before.
+
 | Topic | Alpha.3 | Beta |
 | --- | --- | --- |
-| Engine | About twenty profiles, chosen by the source or by `--engine` | One. The profiles stay in the repository as regressions |
+| Engine | About twenty profiles, chosen by the source or by `--engine` | One. The profiles remain with `--engine alpha` |
 | Token allowances | A limited number of spenders, or an assumption about storage keys | Any number, with a proved bound for collisions |
 | Code of others | Chosen callers and callees | Any code at any point |
 | Gas | On request | A proved bound in every package |
@@ -93,10 +95,10 @@ Install the archive as in the [guide](npm/README.md). Then, in an empty folder:
 
 ```sh
 hence examples
-hence explain examples/core/Lender.hence --engine core
-hence build examples/core/Lender.hence Lender --engine core
-hence verify examples/core/Lender.hence Lender --engine core
-hence prove examples/core/properties/ShareLedger.hence --engine core
+hence explain examples/core/Lender.hence
+hence build examples/core/Lender.hence Lender
+hence verify examples/core/Lender.hence Lender
+hence prove examples/core/properties/ShareLedger.hence
 ```
 
 The first build compiles the engine, which takes several minutes. `verify` is what the recipient of a package runs. The report names what you still have to check yourself.
