@@ -16,6 +16,10 @@ theorem covers both versions and the step from the first to the second.
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
+A contract that SOURCE creates needs a package too. build makes it and puts it
+into PACKAGE/created/NAME, unless --callee gives one. Its source is SOURCE up to
+the end of that contract. verify tests this and proves all of them together.
+
 build and verify run the tactics as machine code, which scripts/core_native.py
 makes. --tactics interpreted is several times slower and needs no C compiler.
 "tactics" in the report says which it was.
@@ -36,6 +40,7 @@ compile the engine themselves and print the report as text.
 """
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
@@ -47,6 +52,8 @@ import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import threading
+import time
 from types import SimpleNamespace
 
 import core_native
@@ -167,9 +174,27 @@ def tactics(wanted, program="core", make=False):
               "Make it with python3 -B scripts/core_native.py", file=sys.stderr, flush=True)
 
 
+jobs = None  # what --jobs says
+
+
+def at_once():
+    """How many paths of a method are proved at the same time. Each of them keeps a thread of Lean and mostly a solver busy.
+    The methods follow each other and end with their longest path, so more than 14 hardly help. Six are the least, also on a
+    small machine, and there are more only with 12 GB of free memory: 14 paths of ThreePool took 8.4 GB."""
+    if jobs:
+        return jobs
+    threads = os.environ.get("LEAN_NUM_THREADS", "")
+    threads = int(threads) if threads.isdecimal() and int(threads) else len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    try:
+        free = int(re.search(r"^MemAvailable: +(\d+) kB", Path("/proc/meminfo").read_text(), re.M)[1]) / 2**20
+    except (OSError, TypeError):
+        free = 0
+    return min(14, max(6, threads // 2)) if free >= 12 else 6
+
+
 def running():
     """The options with which Lean runs the tactics as chosen."""
-    return [f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"]
+    return [f"-Dweak.hence.core.jobs={at_once()}", *([f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"])]
 
 
 def lean(*args):
@@ -556,7 +581,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         path.write_text(text)
         progress = Path(tmp) / "progress"
         try:
-            out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
+            with alive(main.name, progress):
+                out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
         except KeyboardInterrupt:
             raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
     found, report, failures = [], None, []
@@ -570,7 +596,7 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         elif message["severity"] == "error":
             failures.append(data)
     if found:
-        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints)
+        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints, main.source)
     for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
         refusal = next((x for x in failures if x.startswith(start)), None)
         if refusal:
@@ -583,6 +609,53 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
+
+
+# What the lines of the progress are about: a path of a method, a part that several paths share, and a reason to revert.
+TASK = re.compile(r"(?:\d+\.\d+/\d+ )?(\S.*? at pc \d+(?:, for \d+ paths?)?|\S.*?, whether the .+ can fail)$")
+
+
+def pending(progress):
+    """What has begun and not ended, with how often, and how much has ended. A task has one line at its start and the same line
+    at its end, followed by the result. Several tasks can have the same line."""
+    lines, open_, ended = progress.splitlines(), Counter(), 0
+    for line, after in zip(lines, [*lines[1:], ""]):
+        if TASK.match(line):
+            done = re.match(r"  [a-z][a-z ]*,? after \d+ ms", after) is not None
+            open_[line] += -1 if done else 1
+            ended += done
+    return +open_, ended
+
+
+@contextmanager
+def alive(name, progress, every=60, look=5):
+    """Says once in EVERY seconds what the run for the contract NAME is doing, since one path can take many minutes. PROGRESS
+    does not say when a task has begun, so its age counts from the first look that found it. All of it goes to stderr."""
+    stop, start = threading.Event(), time.monotonic()
+
+    def watch():
+        told, since = start, {}
+        while not stop.wait(look):
+            now = time.monotonic()
+            tasks, ended = pending(progress.read_text(errors="replace") if progress.exists() else "")
+            since = {x: since.get(x, now) for x in tasks}
+            if now - told < every:
+                continue
+            told, said = now, f"{name}: {int(now - start) // 60} min: {ended} parts checked, "
+            if since:
+                oldest = min(since, key=since.get)
+                more = sum(tasks.values()) - 1
+                said += f"busy for {int(now - since[oldest])} s with {TASK.match(oldest)[1]}" + (f", and with {more} more" if more else "")
+            else:
+                said += "Lean reads the certificate" if not ended else "Lean checks the finished proofs once more"
+            print(said, file=sys.stderr, flush=True)
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
 
 
 def unfinished(progress):
@@ -603,12 +676,34 @@ def unfinished(progress):
     return "stopped without an answer" + "".join(f"\n  {x}" for x in said)
 
 
-def opened(found, hints):
+def meant(row):
+    """What a row of Lean says about the state after the call in the words of the source, see Hence/Core/Exec/Blame.lean."""
+    return {k: row[k] for k in ("invariants", "unknown", "example") if row.get(k) is not None}
+
+
+DECLARED = r"\b(invariant|state|entity|external|transition|constructor|event|error|const|abi)\b"
+
+
+def quoted(source, line):
+    """The invariant in this line as the author wrote it, or None if it cannot be told apart from what else stands there."""
+    text = ""
+    for x in source.splitlines()[line-1:line+9]:
+        text = f"{text} {x.partition('//')[0].strip()}".strip()
+        if sum(map(text.count, "({[")) <= sum(map(text.count, ")}]")) and not re.search(r"[-+*/<>=&|,]$", text):
+            break
+    found = re.fullmatch(r"invariant (.*)", text)
+    return found[1] if found and not re.search(DECLARED, found[1]) else None
+
+
+def opened(found, hints, source=""):
+    """The rejection for the rows of Lean. SOURCE is the text of the contract, for the invariants in its own words."""
     foreign = [r for r in found if r.get("contract")]
     if foreign:
         rejected = Rejected("callee", "")
         rejected.open = [dict(method=r["method"], pc=r["pc"], path=r["path"], reason=r["reason"], contract=r["contract"],
-                              **split(r["goal"])) for r in foreign]
+                              **meant(r), **split(r["goal"])) for r in foreign]
+        for r in rejected.open:     # a line would seem to belong to the source at hand
+            r.update({k: [{"condition": i["condition"]} for i in r[k]] for k in ("invariants",) if k in r})
         return rejected
     lines = sorted((pc, line) for pc, line in hints.get("lines", []))
     fail = hints.get("fail")
@@ -620,9 +715,12 @@ def opened(found, hints):
             return None
         return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
 
+    for i in (i for r in found for i in r.get("invariants", ())):
+        if text := quoted(source, i["line"]):
+            i["text"] = text
     rejected = Rejected(min((r["reason"] for r in found), key=ORDER.index), "")
     rejected.open = [dict(method=r["method"], line=line(r), pc=r["pc"], path=r["path"], reason=r["reason"],
-                          **split(r["goal"])) for r in found]
+                          **meant(r), **split(r["goal"])) for r in found]
     return rejected
 
 
@@ -647,6 +745,8 @@ def placed(rows, files, *keys):
             file, row["line"] = home(files, row["line"])
             if file:
                 row["file"] = file
+        if not keys:
+            placed(row.get("invariants", ()), files)
         for key in keys or ("goal",):
             if key in row:
                 row[key] = re.sub(r"^line (\d+): ", named, row[key], flags=re.M)
@@ -672,7 +772,8 @@ def settled(found, main, others):
 def unlimited(rows, notes, clock):
     """Adds a hint to each open condition about 2^256 in a method that lets a field without a limit grow."""
     for row in rows:
-        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")]
+        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")
+                 and "proved unique" not in n]      # the row says itself what is not unique
         if found and row["reason"] == "condition" and str(2**256) in row["goal"] and not row.get("contract"):
             row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
@@ -764,6 +865,39 @@ def relied(spec):
     return sorted({step["trust"][1] for step in steps(spec, "call") if step["trust"][0] == "certified"})
 
 
+def ending(text, name):
+    """The text up to the end of the contract NAME, which is its subject then, or None if there is none."""
+    depth, inside = 0, None
+    for m in re.finditer(r'//[^\n]*|"[^"\n]*"|[{}]|\bcontract\s+(\w+)', text):
+        if m[1] and not depth:
+            inside = m[1]
+        elif m[0] in "{}":
+            depth += 1 if m[0] == "{" else -1
+            if not depth and inside == name:
+                return text[:m.end()] + "\n"
+            inside = inside if depth else None
+    return None
+
+
+def meaning(text):
+    """What the last contract of a text says, wherever its lines stand."""
+    def bare(x):
+        if isinstance(x, dict):
+            return {k: bare(v) for k, v in x.items() if k not in ("line", "files")}
+        return [bare(v) for v in x] if isinstance(x, list) else x
+    with TemporaryDirectory(prefix="hence-meaning-") as tmp:
+        path = Path(tmp) / "Text.hence"
+        path.write_text(text)
+        return bare(json.loads(specification(path, "--version")))
+
+
+def same(name, text, other, source):
+    """A contract that stands in the source `text` of NAME and has a package of its own has to be the same in both."""
+    part = ending(text, other)
+    if part not in (None, source) and meaning(part) != meaning(source):
+        raise Rejected("callee", f"the package given for {other} was built from another {other} than the one in the source of {name}")
+
+
 def member(source, package):
     """The package of one contract, as it belongs to this source."""
     text = joined(source)
@@ -847,6 +981,14 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         if part.name in family:
             raise Rejected("callee", f"two packages are named {part.name}")
         family[part.name] = part
+    waiting = [name for part in family.values() for name in part.children]
+    while waiting:
+        folder = package / "created" / (name := waiting.pop())
+        if name not in family and folder.is_dir():
+            if (folder / "source.hence").read_bytes() != (ending(main.source, name) or "").encode():
+                raise Rejected("source", f"the package of {name} in created was built from a different source")
+            family[name] = member(folder / "source.hence", folder)
+            waiting += family[name].children
     for part in family.values():
         for names, what in (part.children, "creates"), (part.peers, "relies on"):
             for name in names:
@@ -856,6 +998,10 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             raise Rejected("callee", f"{part.name} replaces another version, and only the contract itself can do that")
     if main.replaces and main.replaces not in family:
         raise Rejected("callee", f"{main.name} replaces {main.replaces}, so its package is needed")
+    for part in family.values():
+        for other in family.values():
+            if other is not part:
+                same(part.name, part.source, other.name, other.source)
     others = list(family.values())[1:]
     if main.replaces and (len(others) != 1 or not others[0].version):
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
@@ -891,7 +1037,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
     missed = uncalled(found)
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
-            "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
+            "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
@@ -933,24 +1079,78 @@ def sample(text):
 
 
 def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None):
-    from backend.core import codegen, ir, placement
     if package.exists():
         raise FileExistsError(f"{package} exists")
+    package.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
+        folder = Path(tmp) / "package"
+        folder.mkdir()
+        try:
+            report = made(source, folder, limit, callees, first, clock, runs, address, example, scope)
+        except Partial:
+            folder.rename(package)
+            raise
+        folder.rename(package)
+    return report
+
+
+def offspring(source, version, folder, callees, *options):
+    """Builds the contracts that SOURCE creates and those that they create in turn, each in FOLDER under its name. The
+    result has pairs of a source and a package, and those of the callees that a contract needs come before it."""
+    text, pairs, needs = joined(source), {}, {}
+
+    def known(path, package):
+        spec = json.loads(specification(path.resolve()))
+        pairs[spec["name"]], needs[spec["name"]] = (path, package), {*created(spec), *relied(spec)}
+        return spec["name"]
+
+    def add(names, above=()):
+        for name in names:
+            part = ending(text, name)
+            if name in pairs or name in above or part is None:
+                continue  # verify says what is missing
+            place = folder.parent.with_name(f"{name}.hence")  # beside the package, and gone with it
+            place.write_text(part)
+            spec = json.loads(specification(place.resolve()))
+            add(created(spec), (*above, name))
+            wanted = [*created(spec), *relied(spec)]
+            for x in wanted:
+                wanted += sorted(needs.get(x, set()) - {*wanted})
+            try:
+                build(place, folder / name, *options[:1], [pairs[x] for x in wanted if x in pairs], *options[1:])
+            except Rejected as exc:
+                for row in exc.open:
+                    row["contract"] = row.get("contract") or name
+                placed(exc.open, version["files"])
+                placed(exc.open, version["files"], "hint")
+                raise
+            known(folder / name / "source.hence", folder / name)
+
+    for pair in callees:
+        name = known(*pair)
+        same(version["host"]["name"], text, name, joined(pair[0]))
+    add(created(version["host"]))
+    return [*pairs.values()]
+
+
+def made(source, folder, limit, callees, first, clock, runs, address, example, scope):
+    """Fills the empty FOLDER with the package of SOURCE and verifies it."""
+    from backend.core import codegen, ir, placement
     version = json.loads(specification(source.resolve(), "--version"))
     spec = version["host"]
     try:
         was = None
         if version["upgrade"]:
             old = version["upgrade"]["from"]
-            folder = next((f for path, f in callees if json.loads(specification(path.resolve()))["name"] == old), None)
-            if folder is None:
+            before = next((f for path, f in callees if json.loads(specification(path.resolve()))["name"] == old), None)
+            if before is None:
                 raise Rejected("callee", f"{spec['name']} replaces {old}, so its package is needed")
-            was = json.loads((folder / "hints.json").read_text())
+            was = json.loads((before / "hints.json").read_text())
         program, places = upgrade.lower(version, was)
         options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
-                   for path, folder in callees}
+                   for path, folder in offspring(source, version, folder / "created", callees, limit, first, clock)}
         for name in codegen.children(program):
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
@@ -964,40 +1164,32 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
         rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
         placed(rejected.open, version["files"])
         raise rejected from exc
-    package.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
-        folder = Path(tmp) / "package"
-        folder.mkdir()
-        (folder / "source.hence").write_bytes(joined(source).encode())
-        (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
-        (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
-        (folder / "abi.json").write_text(interface(source))
-        hints = out.hints | ({"example": example} if example else {})
-        (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
-        (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
-        if second:
-            (folder / "library").mkdir()
-            (folder / "library/source.hence").write_text(text)
-            (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
-            (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
-            (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
-        try:
-            report = verify(source, folder, limit, callees, first, clock, scope, search=True)
-        except Partial:
-            folder.rename(package)
-            raise
-        except Rejected as exc:
-            file, line = home(version["files"], spec["constructor"]["line"])
-            for row in exc.open:
-                if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
-                    row |= {"line": line} | ({"file": file} if file else {})
-            unlimited(exc.open, program.notes, clock)
-            placed(exc.open, version["files"], "hint")
-            raise
-        # With the examples in the package, the next check does not have to search.
-        calls = {m["signature"]: m["example"] for m in report["methods"] if m["example"]}
-        (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"], "examples": calls}, indent=1) + "\n")
-        folder.rename(package)
+    (folder / "source.hence").write_bytes(joined(source).encode())
+    (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
+    (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
+    (folder / "abi.json").write_text(interface(source))
+    hints = out.hints | ({"example": example} if example else {})
+    (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
+    (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
+    if second:
+        (folder / "library").mkdir()
+        (folder / "library/source.hence").write_text(text)
+        (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
+        (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
+        (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
+    try:
+        report = verify(source, folder, limit, callees, first, clock, scope, search=True)
+    except Rejected as exc:
+        file, line = home(version["files"], spec["constructor"]["line"])
+        for row in exc.open:
+            if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
+                row |= {"line": line} | ({"file": file} if file else {})
+        unlimited(exc.open, program.notes, clock)
+        placed(exc.open, version["files"], "hint")
+        raise
+    # With the examples in the package, the next check does not have to search.
+    calls = {m["signature"]: m["example"] for m in report["methods"] if m["example"]}
+    (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"], "examples": calls}, indent=1) + "\n")
     return report
 
 
@@ -1030,6 +1222,9 @@ def main(argv=None, command=None):
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, which the theorem then states")
     parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[], metavar=("SOURCE", "PACKAGE"))
     parser.add_argument("--first", action="store_true", help="stop at the first open condition")
+    parser.add_argument("--jobs", type=int, metavar="N",
+                        help="paths of a method to prove at the same time, for a long contract on a large machine (default: 6 to 14, "
+                             "by its threads and free memory)")
     parser.add_argument("--runs", type=int, metavar="N",
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
     parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
@@ -1052,6 +1247,8 @@ def main(argv=None, command=None):
         parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
+    if args.jobs is not None and not 1 <= args.jobs <= 64:
+        parser.error("--jobs is a number from 1 to 64")
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
@@ -1064,6 +1261,8 @@ def main(argv=None, command=None):
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None
+    global jobs
+    jobs = args.jobs
     try:
         built(name, *(core_native.ROOTS if make else MODULES), make=make)
         tactics(args.tactics or "compiled", name, make)

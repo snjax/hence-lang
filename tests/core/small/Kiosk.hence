@@ -1,0 +1,12 @@
+// VERIFIED
+// The first version of KioskV2.
+contract Kiosk {
+  upgradeable by keeper
+
+  entity Deal(id: UInt) { maker: address }
+  state keeper: address
+
+  constructor(owner: address) { keeper = owner }
+
+  external offer(d: Deal) { d.maker = caller }
+}

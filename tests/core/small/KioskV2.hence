@@ -1,0 +1,24 @@
+// VERIFIED
+// A record gets a list. The list has one key more than the value beside it, so it needs a place of its own, and
+// the new version names it first.
+import "Kiosk.hence"
+
+contract KioskV2 {
+  upgrade from Kiosk {
+    keeper = old.keeper
+    Deal.given = 0
+    Deal.maker = old.Deal.maker
+  }
+
+  enum Item { a, b }
+  entity Deal(id: UInt) {
+    given: UInt[Item]
+    maker: address
+  }
+  state keeper: address
+
+  external offer(d: Deal, given: UInt[Item]) {
+    d.given = given
+    d.maker = caller
+  }
+}

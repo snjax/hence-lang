@@ -45,7 +45,7 @@ The last line of stdout is a JSON object. A verified package reports
   {"schema": "hence.core.report.v1", "status": "verified", "theorem": NAME,
    "histories": "foreign code at any point",
    "sourceSha256": H, "creationSha256": H, "runtimeSha256": H,
-   "blockGasLimit": N, "clock": N or null,
+   "blockGasLimit": N, "clock": N or null, "moments": [FIELD, ...],
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
                "except": [S, ...], "removed": [S, ...], "narrowed": [TEXT, ...],
@@ -69,7 +69,7 @@ The last line of stdout is a JSON object. A verified package reports
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "undecided": B, "line": N or null, "file": PATH}, ...]}. A "line" is the line in the source
+"condition": TEXT, "undecided": B, "backwards": B, "line": N or null, "file": PATH}, ...]}. A "line" is the line in the source
 itself. If it stands in an imported file or in the source of another contract, then "file" names this file. A plain transfer has the signature
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
@@ -78,6 +78,9 @@ With "idle" a call that no method answers ends in an empty revert. "idleAfterUpg
 for that in the upgraded contract, if the call sends only a selector.
 "reverts" omits a condition that the proof shows to be impossible. An "undecided"
 condition stays in the list because no such proof was found, so it may be impossible too.
+"backwards" means that it is impossible in every history whose block times never decrease. The fields in "moments"
+never receive a value later than the time of the call, and the condition needs one of them to
+be later than the block. The theorem says nothing about this, a second one with the name NAME.onTime does.
 The others come from the call or from another contract. A
 condition is possible if some call fails because of it before any other. If a debit is not
 covered and a result does not fit, the debit counts. With a "clock" only calls at block times below

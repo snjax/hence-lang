@@ -83,7 +83,7 @@ REJECTED = [
     (first(), second({**LINES, "admin": "msg.sender"}), "an upgrade depends only on the fields of the contract, and caller is not one of them"),
     (first(), second({**LINES, "basisPoints": "now"}), "and now is not one of them"),
     (first(), second({**LINES, "supply": "old.total supply = 0"}), "line of the upgrade for supply is declared twice"),
-    (first(), second({**LINES, "supply": "?"}), "expected"),
+    (first(), second({**LINES, "supply": "?"}), "a search with ? cannot stand inside of an expression"),
     (first(), second({**LINES, "require old.total": "0"}), "expected"),
     (first(), second(head="upgrade from Savings except (rate)"), "rate is not a view of both versions"),
     (first(), second(head="upgrade from Savings except (grant)"), "grant is not a view of both versions"),
