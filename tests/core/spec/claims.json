@@ -417,8 +417,8 @@
   "8 proved"
  ],
  "tests/core/small/Float.hence": [
-  "9 proved",
-  "10 proved"
+  "10 proved",
+  "11 proved"
  ],
  "tests/core/small/Fund.hence": [
   "16 proved"
@@ -747,6 +747,9 @@
  ],
  "tests/core/unseen/third/BasketSwap.hence": [
   "26 proved"
+ ],
+ "tests/core/unseen/third/BatchPayments.hence": [
+  "13 open"
  ],
  "tests/core/unseen/third/Council.hence": [
   "49 proved"
