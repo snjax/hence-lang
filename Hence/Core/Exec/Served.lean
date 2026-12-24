@@ -62,7 +62,7 @@ elab "core_helps " name:ident " for " pkg:ident " from " lib:ident " at " text:i
     throwErrorAt name "the library does not serve this contract"
   let mut known : List (String × Name × Name) := []
   let mut helps : Array Exec.Help := #[]
-  let mut proofs : Array Term := #[]
+  let mut proofs : Array (Expr × Expr) := #[]
   for ((pc,sig),i) in asks.zipIdx do
     let some L := P.libraries.find? (·.calls.contains pc) | refuse pc "the package names every place that asks a library" m!"no library is named for the call at pc {pc}"
     unless L.runtime = Q.runtime do
@@ -102,11 +102,20 @@ elab "core_helps " name:ident " for " pkg:ident " from " lib:ident " at " text:i
     let served ← mkAppM ``Library.serves #[.const lib [],.const fact [],.const fits []]
     theorem_ part (← inferType served) served
     helps := helps.push h
-    proofs := proofs.push ⟨global part⟩
+    proofs := proofs.push (help,.const part [])
   let list ← define (root ++ `list) helpsType (toExpr helps.toList)
   try prove (root ++ `places) (← mkEq (mkApp2 (.const ``Package.helped []) E list) (.const ``Bool.true [])) (← `(by native_decide))
   catch _ => refuse 0 "every place that asks a library is known" m!"the package names a call of a library that its hints do not explain"
-  prove root (mkApp2 (.const ``Package.Aided []) E list) (← `(Package.Aided.of $(global (root ++ `places)) $(← each proofs)))
+  let one := Expr.const ``Exec.Help []
+  let holds ← withLocalDeclD `h one fun h => do
+    let of ← match proofs[0]? with
+      | some (help,proof) => pure ((← inferType proof).replace fun e => if e == help then some h else none)
+      | none => pure (.const ``True [])
+    mkLambdaFVars #[h] of
+  let (tree,all) := every one holds proofs
+  let right ← everyOf one holds list tree all
+  theorem_ (root ++ `all) (← inferType right) right
+  prove root (mkApp2 (.const ``Package.Aided []) E list) (← `(Package.Aided.of $(global (root ++ `places)) $(global (root ++ `all))))
   audit root
 
 def hexOf (bs : EVM.Bytes) : String :=

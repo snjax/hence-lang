@@ -1,0 +1,22 @@
+// A loan against shares: shares into assets, assets into a value, a value into the greatest debt.
+contract QuotientOfQuotient {
+  const UNIT = 10^18
+  state assets, supply, price, factor: uint256
+  invariant factor <= UNIT
+  invariant assets <= 10^30 && price <= 10^30
+  function worth(shares: UInt) = if supply == 0 then 0 else shares * assets / supply
+  external view power(shares: UInt) = worth(shares) * price / UNIT * factor / UNIT
+  external setFactor(f: UInt) {
+    require f <= UNIT
+    factor = f
+  }
+  external setPrice(p: UInt) {
+    require p <= 10^30
+    price = p
+  }
+  external mint(shares: UInt, amount: UInt) {
+    require assets + amount <= 10^30
+    supply += shares
+    assets += amount
+  }
+}

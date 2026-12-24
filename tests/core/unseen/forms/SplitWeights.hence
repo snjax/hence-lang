@@ -1,0 +1,17 @@
+// Income is split by weights from the storage, and the second one gets the rest.
+contract SplitWeights {
+  state wa, wb, a, b, total: uint256
+  invariant a + b == total
+  invariant wa + wb > 0
+  constructor(x: uint256, y: uint256) {
+    require x + y > 0
+    wa = x
+    wb = y
+  }
+  external split(amount: UInt) {
+    let first = amount * wa / (wa + wb)
+    a += first
+    b += amount - first
+    total += amount
+  }
+}

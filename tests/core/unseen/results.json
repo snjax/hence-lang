@@ -72,6 +72,12 @@
  "causes/BurnShare.hence": {
   "result": "verified"
  },
+ "causes/ChoiceInUnknown.hence": {
+  "result": "open",
+  "methods": [
+   "join(uint256)"
+  ]
+ },
  "causes/ChosenEntry.hence": {
   "result": "verified"
  },
@@ -88,6 +94,9 @@
  },
  "causes/DivideTwice.hence": {
   "result": "verified"
+ },
+ "causes/FeeOfShare.hence": {
+  "result": "open"
  },
  "causes/FixedPoint.hence": {
   "result": "verified"
@@ -119,6 +128,12 @@
  "causes/StockPlusOne.hence": {
   "result": "verified"
  },
+ "causes/ThereAndBack.hence": {
+  "result": "open",
+  "methods": [
+   "there(uint256)"
+  ]
+ },
  "causes/ThreeRecords.hence": {
   "result": "verified"
  },
@@ -131,6 +146,147 @@
  "earlier/NextD.hence": {
   "result": "refused",
   "reason": "unrepresentable"
+ },
+ "forms/AverageCost.hence": {
+  "result": "verified"
+ },
+ "forms/CeilIn.hence": {
+  "result": "verified"
+ },
+ "forms/CeilOut.hence": {
+  "result": "verified"
+ },
+ "forms/ClaimAll.hence": {
+  "result": "verified"
+ },
+ "forms/ClaimParts.hence": {
+  "result": "verified"
+ },
+ "forms/Classes.hence": {
+  "result": "verified"
+ },
+ "forms/Decimals.hence": {
+  "result": "verified"
+ },
+ "forms/DecimalsUp.hence": {
+  "result": "verified"
+ },
+ "forms/Donation.hence": {
+  "result": "verified"
+ },
+ "forms/ExactOut.hence": {
+  "result": "open",
+  "methods": [
+   "withdraw(uint256)"
+  ]
+ },
+ "forms/ExactOutRight.hence": {
+  "result": "verified"
+ },
+ "forms/Falling.hence": {
+  "result": "verified"
+ },
+ "forms/FeeBehind.hence": {
+  "result": "verified"
+ },
+ "forms/FeeBounds.hence": {
+  "result": "verified"
+ },
+ "forms/FeeFront.hence": {
+  "result": "verified"
+ },
+ "forms/FeeThenShare.hence": {
+  "result": "verified"
+ },
+ "forms/FeeUpThenPercent.hence": {
+  "result": "verified"
+ },
+ "forms/FloorOut.hence": {
+  "result": "verified"
+ },
+ "forms/GrossUp.hence": {
+  "result": "verified"
+ },
+ "forms/Interest.hence": {
+  "result": "verified"
+ },
+ "forms/Liquidate.hence": {
+  "result": "verified"
+ },
+ "forms/LoanLimit.hence": {
+  "result": "verified"
+ },
+ "forms/Loss.hence": {
+  "result": "verified"
+ },
+ "forms/MovedShares.hence": {
+  "result": "verified"
+ },
+ "forms/NoAssetsNoShares.hence": {
+  "result": "verified"
+ },
+ "forms/Percent.hence": {
+  "result": "verified"
+ },
+ "forms/PoolOut.hence": {
+  "result": "verified"
+ },
+ "forms/PriceKept.hence": {
+  "result": "verified"
+ },
+ "forms/ProfitFee.hence": {
+  "result": "verified"
+ },
+ "forms/QuotientOfQuotient.hence": {
+  "result": "verified"
+ },
+ "forms/Rate.hence": {
+  "result": "verified"
+ },
+ "forms/Referral.hence": {
+  "result": "verified"
+ },
+ "forms/Release.hence": {
+  "result": "verified"
+ },
+ "forms/ReleaseBetween.hence": {
+  "result": "verified"
+ },
+ "forms/RepayAll.hence": {
+  "result": "verified"
+ },
+ "forms/RewardPerShare.hence": {
+  "result": "verified"
+ },
+ "forms/ShareLimit.hence": {
+  "result": "verified"
+ },
+ "forms/ShareThenFee.hence": {
+  "result": "verified"
+ },
+ "forms/SplitRest.hence": {
+  "result": "verified"
+ },
+ "forms/SplitWeights.hence": {
+  "result": "verified"
+ },
+ "forms/Steps.hence": {
+  "result": "verified"
+ },
+ "forms/SwapWithFee.hence": {
+  "result": "verified"
+ },
+ "forms/TwoFees.hence": {
+  "result": "verified"
+ },
+ "forms/Utilisation.hence": {
+  "result": "verified"
+ },
+ "forms/Wad.hence": {
+  "result": "verified"
+ },
+ "forms/WadFeeShare.hence": {
+  "result": "verified"
  },
  "second/BondingCurve.hence": {
   "result": "verified"

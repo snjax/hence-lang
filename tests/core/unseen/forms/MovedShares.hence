@@ -1,0 +1,23 @@
+// Shares of one pool become shares of another one: two share formulas in a row.
+contract MovedShares {
+  state a, sa, b, sb: uint256
+  invariant sa > 0 || a == 0
+  invariant sb == 0 || b > 0
+  external seed(x: UInt, y: UInt) {
+    require sa == 0 && sb == 0 && x > 0 && y > 0
+    a = x
+    sa = x
+    b += y
+    sb = y
+  }
+  external move(shares: UInt) {
+    require shares > 0 && sb > 0
+    let out = shares * a / sa
+    let minted = out * sb / b
+    a -= out
+    sa -= shares
+    b += out
+    sb += minted
+    return minted
+  }
+}

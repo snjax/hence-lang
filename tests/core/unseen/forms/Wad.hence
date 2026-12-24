@@ -1,0 +1,24 @@
+// Interest with 18 decimals: an index that grows, and a debt that is rounded up.
+contract Wad {
+  const WAD = 10^18
+  entity Borrower(owner: address) { base: uint256 }
+  state index, total: uint256
+  invariant sum(Borrower.base) = total
+  invariant index >= WAD && index <= 10^30
+  constructor() {
+    index = WAD
+  }
+  external accrue(rate: UInt) {
+    require rate <= WAD / 10
+    let next = index + index * rate / WAD
+    require next <= 10^30
+    index = next
+  }
+  external borrow(amount: UInt) {
+    let base = (amount * WAD + index - 1) / index
+    Borrower(caller).base += base
+    total += base
+    return base
+  }
+  external view debt(who: address) = (Borrower(who).base * index + WAD - 1) / WAD
+}

@@ -1,0 +1,19 @@
+// A percentage is taken out, and both parts together are the whole.
+contract Percent {
+  const BPS = 10000
+  state rate: uint16
+  state sellers, owner, paidIn: uint256
+  invariant rate <= 1000
+  invariant sellers + owner == paidIn
+  external setRate(r: UInt) {
+    require r <= 1000
+    rate = r
+  }
+  external sell(price: UInt) {
+    let cut = price * rate / BPS
+    owner += cut
+    sellers += price - cut
+    paidIn += price
+    return cut
+  }
+}

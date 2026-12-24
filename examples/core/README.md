@@ -29,7 +29,11 @@ A theorem can depend on the contracts at the other end of a call.
 | `external/TrustingShop` | Any contract with a price | The price is never zero |
 | The market in `uniswap/`, `Vault`, `Lender`, `CurveLP`, `external/OpenShop` | Any contract | Nothing. It can answer anything, fail, and call back |
 
-The certificate cannot see how another contract was created. Its report lists the condition under `deployment`.
+The theorem says what happens then, and not that every token is usable. The interface [ERC20](tokens/ERC20.hence) expects an answer from `transfer`. If a token returns nothing, such as USDT, every payment with it reverts, also in the market of Uniswap. Such a token needs `bool?` in the `abi` section, as on the [language page](../../docs/core-language.md).
+
+`certified` is a choice. Without it the theorem has no condition on the other contract, and says which calls are made and what follows from each answer. `Exchange` verifies in this form too, also with `bool?`. For `ThreePool` this is planned after the beta, without a date.
+
+The certificate cannot see how another contract was created. Its report lists this condition under `deployment`, and an assumption like that of `TrustingShop` under `premises`.
 
 ## Commands
 
@@ -90,6 +94,12 @@ Other differences:
   zero input and some positive ones. Paying nothing never lowers the level, and `minimum` protects the
   trader. The old contract paid zero in about half of these cases and failed in the others. An
   unbalanced withdrawal of nothing burns at most a few units of shares instead of failing.
+* A deposit has to raise the level by at least one whole unit after rounding, otherwise it fails with
+  "The deposit is too small". The old contract accepted some of these deposits and gave no share or a few of
+  the smallest units for them. In our samples this concerned at most 14 units of 10^-18 dollars while the
+  largest balance was up to 100 times the smallest one, and 743,608 units at a ratio of 10^12. These are the
+  largest numbers seen, not proved bounds. A deposit just above can still give no share in both pools, and
+  `minimum` protects against that.
 * An unbalanced withdrawal cannot burn the last share. In the old contract it could: the last share
   then paid for a few units, all other reserves belonged to nobody and the next depositor got them.
   The last holder uses `remove_liquidity`, which pays out everything.
@@ -108,7 +118,10 @@ Other differences:
 * Admin fees are recorded in `accrued`. The old contract used the difference between its token balance
   and its reserves, so tokens sent to it by mistake became admin fees.
 * The received amount equals the requested amount. The old contract measured it for the third asset,
-  in case that token takes a fee. A certified token has no such fee.
+  in case that token takes a fee. A certified token has no such fee. With a token that keeps a part, the
+  books would exceed the balance, and the last holder could not withdraw everything.
+* A coin whose `transfer` and `transferFrom` return nothing, such as USDT, cannot be used: every payment with it
+  reverts, already that of the first deposit. The old contract accepts an empty answer.
 * No method can be entered during an outgoing call, views included.
 * The constructor checks the amplification and the fees.
 

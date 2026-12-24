@@ -1,0 +1,20 @@
+// A fifth of the fee goes to whoever brought the buyer. Seller, owner and friend get the whole price together.
+contract Referral {
+  const BPS = 10000
+  entity Account(owner: address) { balance: uint256 }
+  state owner: address
+  state total: uint256
+  invariant sum(Account.balance) = total
+  constructor(o: address) {
+    owner = o
+  }
+  external sale(seller: address, friend: address, price: UInt) {
+    let fee = price * 250 / BPS
+    let part = fee * 20 / 100
+    Account(seller).balance += price - fee
+    Account(friend).balance += part
+    Account(owner).balance += fee - part
+    total += price
+    return (fee, part)
+  }
+}

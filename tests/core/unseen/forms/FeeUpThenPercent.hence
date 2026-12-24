@@ -1,0 +1,14 @@
+// The fee is rounded up, and then the part of the treasury of it is rounded down.
+contract FeeUpThenPercent {
+  const BPS = 10000
+  state pool, treasury, fees: uint256
+  invariant treasury <= fees
+  external swap(amount: UInt) {
+    let fee = (amount * 30 + BPS - 1) / BPS
+    let cut = fee * 1 / 6
+    pool += amount - cut
+    treasury += cut
+    fees += fee
+    return (fee, cut)
+  }
+}

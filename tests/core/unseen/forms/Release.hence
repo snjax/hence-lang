@@ -1,0 +1,19 @@
+// A sum is released evenly between two times. No more goes out than there is.
+contract Release {
+  const LENGTH = 365 * 86400
+  state to: address
+  state start, total, released: uint256
+  invariant released <= total
+  constructor(who: address, amount: uint256) {
+    to = who
+    start = now
+    total = amount
+  }
+  function due() = if now >= start + LENGTH then total else if now < start then 0 else total * (now - start) / LENGTH
+  external release() {
+    require caller == to
+    let out = due() - released
+    released += out
+    return out
+  }
+}

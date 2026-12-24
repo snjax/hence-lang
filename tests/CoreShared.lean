@@ -43,17 +43,22 @@ owes mixed : compared (.sel 0 (.lit 0)) (.var 2)
 /-- error: open -/
 #guard_msgs in owes transient : compared (.sel 0 (.lit 0)) (.tsel 0 (.lit 1))
 
-/-! A method can have some hundred paths, and the memory after a few calls shares almost all of its parts. -/
+/-! A method can have thousands of paths, and the memory after a few calls shares almost all of its parts. -/
 
-/-- The proofs of 400 paths become one statement about their list. -/
-elab "many" : command => Command.liftTermElabM do
-  let list ← mkListLit (.const ``Nat []) ((List.range 400).map mkNatLit)
-  let type ← withLocalDeclD `x (.const ``Nat []) fun x => do
-    mkForallFVars #[x] (← mkArrow (← mkAppM ``Membership.mem #[list,x]) (← mkEq x x))
-  let proof ← `(rfl)
-  Verify.unhurried do Verify.prove `many type (← Verify.each (.replicate 400 proof))
+/-- The proofs about as many paths as the engine takes become one statement about their list, and the list can be computed.
+In one definition they are too deep for the compiler, even as a tree. -/
+elab "gather_many" : command => Command.liftTermElabM <| Verify.unhurried do
+  let pair ← mkAppM ``Prod #[.const ``Nat [],.const ``Nat []]
+  let less ← withLocalDeclD `x pair fun x => do
+    mkLambdaFVars #[x] (← mkAppM ``LT.lt #[← mkAppM ``Prod.fst #[x],← mkAppM ``Prod.snd #[x]])
+  let paths ← (Array.range Exec.crowd).mapM fun i => return (toExpr (i,i+1),← mkAppM ``Nat.lt_succ_self #[mkNatLit i])
+  discard <| Verify.gather `many pair less paths
 
-many
+gather_many
+
+example : ∀ x ∈ many, x.1 < x.2 := many.all
+-- none is lost, and they keep their order
+example : many = (List.range Exec.crowd).map fun i => (i,i+1) := by native_decide
 
 -- Every sum has the one before it twice, so a walk that forgets what it has seen takes `2^60` steps.
 run_meta withLocalDeclD `d (.const ``Hence.EVM.Bytes []) fun d => do

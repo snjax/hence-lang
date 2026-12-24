@@ -1,0 +1,19 @@
+// Somebody can give before the first deposit. The first one then gets shares for the amount and owns the gift.
+contract Donation {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply == 0 || assets > 0
+  external give(amount: UInt) {
+    assets += amount
+  }
+  external join(amount: UInt) {
+    require amount > 0
+    let minted = if supply == 0 then amount else amount * supply / assets
+    require minted > 0
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+}

@@ -1,0 +1,21 @@
+// The borrower repays a part or everything. The debt of a part is rounded up.
+contract RepayAll {
+  entity Borrower(owner: address) { units: uint256 }
+  state owed, units: uint256
+  invariant sum(Borrower.units) = units
+  invariant units > 0 || owed == 0
+  external borrow(amount: UInt) {
+    require amount > 0 && units == 0
+    owed += amount
+    units += amount
+    Borrower(caller).units += amount
+  }
+  external repay(part: UInt) {
+    require part > 0
+    let due = (part * owed + units - 1) / units
+    Borrower(caller).units -= part
+    units -= part
+    owed -= due
+    return due
+  }
+}

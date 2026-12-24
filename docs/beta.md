@@ -11,12 +11,12 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * a contract with its mathematics in a library,
 * a contract that is upgraded to a second version,
 * a share ledger with properties that are proved from its source,
-* the market of Uniswap V1 with all its methods, for any token, and the factory that creates it,
-* the mathematics and the interface of Curve's 3pool with all its methods, together with its LP token.
+* the market of Uniswap V1 with all its methods, for any token that answers, and the factory that creates it. With a token that returns nothing, such as USDT, every payment reverts,
+* the mathematics and the interface of Curve's 3pool with all its methods, together with its LP token. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](../examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 
-The results and numbers on this page are from the first candidate, `115e90086`. The second one changes one rule of the compiler. **They are not repeated on it yet.**
+The results and numbers on this page are from the second candidate, `e6b08aa1d`. The third one repairs the engine. **They are not repeated on it yet.**
 
-**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 42 minutes on 28 threads.
+**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 35 minutes on 24 threads.
 
 ## How general the engine is
 

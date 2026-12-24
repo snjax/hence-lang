@@ -1,0 +1,14 @@
+// A fee of 0.3 percent, but at least 5 and at most 1000.
+contract FeeBounds {
+  const BPS = 10000
+  state fees, sent: uint256
+  invariant fees <= 1000 * sent
+  external pay(amount: UInt) {
+    require amount > 5
+    let part = amount * 30 / BPS
+    let fee = if part < 5 then 5 else if part > 1000 then 1000 else part
+    fees += fee
+    sent += amount - fee
+    return fee
+  }
+}

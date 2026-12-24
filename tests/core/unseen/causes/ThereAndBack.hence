@@ -1,0 +1,15 @@
+// There and back at the same price gives no more than before: `t <= x` for two quotients in a row.
+contract ThereAndBack {
+  state a, b, given, got: uint256
+  invariant got <= given
+  constructor(x: uint256, y: uint256) {
+    a = x
+    b = y
+  }
+  external there(x: UInt) {
+    let s = x * b / a
+    let t = s * a / b
+    given += x
+    got += t
+  }
+}

@@ -1,0 +1,29 @@
+// A reward for each share. Without shares there is nobody to reward, and the amount waits.
+contract RewardPerShare {
+  const UNIT = 10^18
+  entity Holder(owner: address) { shares: uint256 paid: uint256 }
+  state supply, perShare, waiting: uint256
+  invariant sum(Holder.shares) = supply
+  invariant each h: Holder, h.paid <= perShare
+  external reward(amount: UInt) {
+    if supply == 0 {
+      waiting += amount
+    } else {
+      perShare += (amount + waiting) * UNIT / supply
+      waiting = 0
+    }
+  }
+  external join(amount: UInt) {
+    let me = Holder(caller)
+    require me.shares == 0
+    me.shares += amount
+    me.paid = perShare
+    supply += amount
+  }
+  external claim() {
+    let me = Holder(caller)
+    let due = me.shares * (perShare - me.paid) / UNIT
+    me.paid = perShare
+    return due
+  }
+}

@@ -1,0 +1,19 @@
+// A constant product with 0.3 percent in the pool, as the known pairs write it.
+contract SwapWithFee {
+  state x, y: uint256
+  invariant x <= 2^112 && y <= 2^112
+  invariant nondecreasing(x * y / 1)
+  external put(dx: UInt, dy: UInt) {
+    require x + dx <= 2^112 && y + dy <= 2^112
+    x += dx
+    y += dy
+  }
+  external swap(dx: UInt) {
+    require dx > 0 && x > 0 && x + dx <= 2^112
+    let with = dx * 997
+    let out = with * y / (x * 1000 + with)
+    x += dx
+    y -= out
+    return out
+  }
+}

@@ -20,6 +20,7 @@ import core_solvers
 WORKERS, LIMIT = 4, 600
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 LEDGER, CELLAR = "examples/auto/ShareLedger.hence", "tests/core/round/Cellar/Cellar.hence"
+FIELDS = "tests/core/spec/TwoFields.hence"
 LENDER, POT = "examples/core/Lender.hence", "examples/core/Pot.hence"
 FILES = ["examples/core/properties/ShareLedger.hence", "examples/core/properties/Allocation.hence"]
 
@@ -57,6 +58,19 @@ WINDOW = """contract Window {
   external leave() { n -= 1 m -= DOWN }
 }
 """
+
+# Both keys are fields. They can hold the same address unless RULE and TEST exclude it, and then one entry gets both parts.
+SPLIT = """contract Split {
+  entity Partner(who: address) { due: UInt }
+  state first, second: address
+  state most: UInt
+  RULE
+  constructor(a: address, b: address) { TEST first = a second = b }
+  external credit(n: UInt) { Partner(first).due += n Partner(second).due += n most += n }
+}
+"""
+APART = SPLIT.replace("RULE", "invariant first != second").replace("TEST", "require a != b")
+MAYBE = SPLIT.replace("RULE", "").replace("TEST", "")
 
 # Two rewrite rules once undid each other forever at every quotient, so nothing with one was proved.
 LEVY = """contract Levy {
@@ -117,6 +131,14 @@ CLAIMS = [
     (LEDGER, "ShareLedger", "sum(Member.units) = issued + 1", {"constructor"}),
     (LEDGER, "ShareLedger", "each m: Member, m.units <= issued issued <= 10^18", set()),
     (LEDGER, "ShareLedger", "each m: Member, m.units <= 5", {"mint(uint256,uint256)"}),
+    (FIELDS, "TwoFields", "each p: Partner, p.due <= dues", set()),
+    (FIELDS, "TwoFields", "each p: Partner, p.due <= 5", {"credit(uint256,uint256)", "move(uint256)"}),
+    # It fails only if both partners are the same.
+    (APART, "Split", "each p: Partner, p.due <= most", set()),
+    (MAYBE, "Split", "each p: Partner, p.due <= most", {"credit(uint256)"}),
+    # The key in the claim is a field as well.
+    (MAYBE, "Split", "Partner(first).due <= 2 * most", set()),
+    (MAYBE, "Split", "Partner(first).due <= most", {"credit(uint256)"}),
     (CELLAR, "Cellar", "nondecreasing((held + 1) / (issued + 1)) except (spoil)", set()),
     (CELLAR, "Cellar", "nondecreasing((held + 1) / (issued + 1))", {"spoil(uint256)"}),
     (CELLAR, "Cellar", "keeper != zero", set()),

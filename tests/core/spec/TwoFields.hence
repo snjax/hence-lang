@@ -1,0 +1,24 @@
+// Two entries of one table change, and both keys are fields. They can be equal.
+contract TwoFields {
+  entity Partner(who: address) { due: UInt }
+  state first, second: address
+  state dues: UInt
+  invariant sum(Partner.due) = dues
+
+  constructor(a: address, b: address) {
+    first = a
+    second = b
+  }
+
+  external credit(n: UInt, m: UInt) {
+    Partner(first).due += n
+    Partner(second).due += m
+    dues = ?
+  }
+
+  // The caller can be the first partner.
+  external move(n: UInt) {
+    Partner(first).due -= n
+    Partner(caller).due += n
+  }
+}
