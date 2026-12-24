@@ -775,6 +775,39 @@ example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w
 example (x y z : Nat) (_ : x*y/modulus ≤ z/modulus) (_ : ¬(z/modulus = x*y/modulus ∧ z%modulus < x*y%modulus)) :
     x*y ≤ z := by condensed; assumption
 
+-- A least number that is not zero does not allow zero. One factor is zero, and nothing says which.
+example (r0 r1 r2 A n : Nat) (_ : r0 = 0 ∨ r1 = 0 ∨ r2 = 0 ∨ r0 + r1 + r2 = 0)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*r1*r2)) ≤ n^4 + 3*A*n*(27*(r0*r1*r2))) n)
+    (_ : ¬n = 0) : False := by core_arith
+
+-- The same if the case follows only from what is learned later: by then `r1` and `r2` are positive.
+example (r0 r1 r2 A n d w s i y : Nat) (_ : (r0 = 0 ∨ r1 = 0 ∨ r2 = 0) ∨ r0 + (10^12*r1 + 10^12*r2) = 0)
+    (_ : Math.IsMin (fun n => (3*A*(r0 + r1*10^12 + r2*10^12) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤
+      n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n)
+    (_ : d = if n*w = 0 then 0 else 1 + (n*w-1)/s) (_ : i < 3)
+    (_ : Math.IsMin (fun n => d^4 + 3*A*d*(27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*
+        (if ¬2 = i then r2*10^12 else n))) ≤
+      (3*A*((if ¬0 = i then r0 else n) + (if ¬1 = i then r1*10^12 else n) + (if ¬2 = i then r2*10^12 else n)) + d)*
+        (27*((if ¬0 = i then r0 else n)*(if ¬1 = i then r1*10^12 else n)*(if ¬2 = i then r2*10^12 else n)))) y)
+    (_ : ¬n = 0) : False := by core_arith
+
+-- The same with a bound that says so: the least number is above a positive one.
+example (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    False := by core_arith
+-- Two messages are no numbers: the facts have to contradict each other.
+example (m k : List Nat) (r0 r1 r2 A n w : Nat) (_ : r2 = 0) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    m = k := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (m k : List Nat) (n w : Nat) (_ : 0 < w) (_ : w ≤ n) : m = k := by core_arith
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (r0 r1 r2 A n w : Nat) (_ : 0 < w) (_ : w ≤ n)
+    (_ : Math.IsMin (fun n => (3*A*(r0+r1+r2) + n)*(27*(r0*(r1*10^12)*(r2*10^12))) ≤ n^4 + 3*A*n*(27*(r0*(r1*10^12)*(r2*10^12)))) n) :
+    False := by core_arith
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in
@@ -1627,6 +1660,26 @@ example (a b c w : Nat) : (modulus*(c*(a+b)/modulus - (a*c+b*c)/(modulus*w)*w) +
   core_arith
 -- Two parts of a quotient by a number, with the factors of the dividend in another order.
 example (a p : Nat) : (modulus*(105*10^18*a/(modulus*100)) + a*(105*10^18)/100%modulus)/p = 105*10^18*a/(100*p) := by core_arith
+-- The middle word of a product of two numbers with two words each, with whole numbers in place of their low words.
+example (a b i t : Nat) : ((a+b)/modulus*(i*t) + ((a+b)*(i*t/modulus) + (a+b)%modulus*(i*t%modulus)/modulus))%modulus =
+    (a+b)*(i*t)/modulus%modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b : Nat) : (a/modulus*b + a%modulus*(b%modulus)/modulus)%modulus = a*b/modulus%modulus := by core_arith
+-- A bound of a difference is one of the number, which has one value left in one of the cases.
+example (hi x y : Nat) (r : hi ≤ 257) (one : 0 < hi) (low : (2^hi/2/2)*(2^hi/2/2) ≤ x*y) :
+    (if 255 < hi - 1 then 2^510 else 0) ≤ x*y := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (hi x y : Nat) (r : hi ≤ 257) (low : (2^hi/2/2)*(2^hi/2/2) ≤ x*y) :
+    (if 254 < hi - 1 then 2^510 else 0) ≤ x*y := by core_arith
+-- A number of two words that is at most 2^256: the upper word is zero, or the lower one is.
+example (P a b : Nat) (ha : a < modulus) (le : a + modulus*b ≤ modulus) (P_lt : P < modulus)
+    (t : ¬ b*b % modulus = 0 ∨ P < a*a) : P < (a + modulus*b)*(a + modulus*b) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (P a b : Nat) (ha : a < modulus) (le : a + modulus*b ≤ modulus + 1) (P_lt : P < modulus)
+    (t : ¬ b*b % modulus = 0) : P + modulus*modulus ≤ (a + modulus*b)*(a + modulus*b) := by core_arith
 -- The two words of a quotient that is too large, less a word.
 example (X w r : Nat) (hX : X < 10000*2^257) (hr : r < modulus) (hw : ¬10000 < w) (w0 : ¬w = 0) (z : ¬X/w/modulus = 0)
     (l : X/w - r < modulus) : X/w%modulus < r := by core_arith
@@ -1806,6 +1859,53 @@ example : (modulus*(a*1000/modulus - W*(1000*a/(modulus*W))) + 1000*a%modulus)%W
 #guard_msgs (error, substring := true) in
 example : (modulus*(a*1000/modulus%W) + 1001*a%modulus)%W = a*1000%W := by core_arith
 end
+
+/-! ### The words of a quotient whose dividend is written in two orders -/
+
+example (a p : Nat) (_ : 0 < p) : (modulus*(105000000000000000000*a/(modulus*100)) + a*105000000000000000000/100%modulus)/p = 105000000000000000000*a/(100*p) := by core_arith
+example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*7)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
+-- The high word belongs to another quotient.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*8)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
+
+/-! ### An exact quotient whose dividend stands in two orders
+
+The remainder and the borrow name `a*105`, the dividend is `105*a`. -/
+
+example (a : Nat) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100 - flag (a*105%modulus < a*5%100)))%modulus = 105*a/100%modulus := by core_arith
+example (a : Nat) (_ : a*5%100 ≤ a*105%modulus) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100))%modulus = 105*a/100%modulus := by core_arith
+-- Without the borrow the high word can be one too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a : Nat) : 41685152125433830352485554603127646827177194479630603054204730242848726670377*((105*a - a*5%100)%modulus/4 + 28948022309329048855892746252171976963317496166410141009864396001978282409984*(a*105/modulus%100))%modulus = 105*a/100%modulus := by core_arith
+
+/-! ### The product of two numbers that are longer than a word -/
+
+example (x y a : Nat) (_ : a < modulus) : ((x+y)%modulus*a/modulus + (x+y)/modulus*a)%modulus = (x+y)*a/modulus%modulus := by core_arith
+example (x y a b : Nat) : ((x+y)%modulus*((a+b)%modulus)/modulus + ((x+y)/modulus%modulus*((a+b)%modulus) + (a+b)/modulus%modulus*((x+y)%modulus))%modulus)%modulus = (x+y)*(a+b)/modulus%modulus := by core_arith
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) (_ : b < modulus) (_ : (a+b)/modulus < 2^100) : (4*((x+y)%modulus*((a+b)%modulus))/modulus + 4*((a+b)*((x+y)/modulus)) + 4*((x+y)*((a+b)/modulus)))%modulus = 4*((x+y)*(a+b))/modulus%modulus := by core_arith
+-- The third word of the product, with the carry of the middle ones as a test.
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) : (x*((a+b)/modulus) + y*((a+b)/modulus) + (a+b)%modulus*((x+y)%modulus)/modulus)/modulus + flag ((x+y)*(a+b)/modulus%modulus < (a+b)%modulus*((x+y)/modulus)) = (x+y)*(a+b)/modulus^2 := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a b : Nat) (_ : x < modulus) (_ : y < modulus) : (x*((a+b)/modulus) + y*((a+b)/modulus) + (a+b)%modulus*((x+y)%modulus)/modulus)/modulus = (x+y)*(a+b)/modulus^2 := by core_arith
+-- One of the two partial products is missing.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y a b : Nat) : ((x+y)%modulus*((a+b)%modulus)/modulus + (x+y)/modulus%modulus*((a+b)%modulus))%modulus = (x+y)*(a+b)/modulus%modulus := by core_arith
+
+/-! ### An exact quotient whose words are a sum
+
+The high word less its borrow comes before the low word, and `|||` has become `+`. Whether there is a borrow is not
+known, and the rule must not need it. The value of the word then stands in all later facts instead of its parts. -/
+
+example (X : Nat) : 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000 - flag (X%modulus < X%31536000000000000000000000)) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus = X/31536000000000000000000000%modulus := by core_arith
+example (X i s : Nat) : s*((i + 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000 - flag (X%modulus < X%31536000000000000000000000)) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus)%modulus)%modulus = s*(i + X/31536000000000000000000000)%modulus := by core_arith
+-- Without the borrow the high word is one too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (X : Nat) : 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus = X/31536000000000000000000000%modulus := by core_arith
 
 /-! ### Two numbers under one bound
 

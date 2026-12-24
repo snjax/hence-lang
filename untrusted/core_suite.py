@@ -2,7 +2,9 @@
 
 Without options every milestone must be ready and pass. --milestone ID does the
 same for one of them, and a release needs all. --ready runs the finished ones
-during development. --check validates the manifest without starting the engine.
+during development. --first does so without the controls: it builds and verifies
+their unaltered sources and proves their properties, at most --jobs cases at a
+time. This finds a fall back early and decides about no milestone. --check validates the manifest without starting the engine.
 The checks of a case run in parallel, at most --jobs at a time. --part K/N takes
 every N-th check of a milestone, so that N calls on several machines share the
 work. All of them have to print the same digest of the whole list. Such calls do
@@ -199,6 +201,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -839,9 +842,13 @@ def once(make):
     return get
 
 
-def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
+# What has to be accepted without any change to the source or the package.
+FIRST = "the package", "properties", "properties of the package"
+
+
+def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0, first=False):
     """Run every check of a case, or those that belong to PART of the list. START counts the checks
-    of earlier cases. Returns the names of all checks and how many of them ran."""
+    of earlier cases. With FIRST only the unaltered contract counts. Returns the names of all checks and how many of them ran."""
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
     clock = ("--clock", case["clock"]) if "clock" in case else ()
@@ -1115,19 +1122,30 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         if long:
             print(f"{case['source']} is a long contract: {len(short)} of {len(names)} checks prove only what they change. "
                   f"All others run in full: {', '.join(x for x in names if x not in short)}\n", end="", flush=True)
-        chosen = [x for i, (_, x) in enumerate(controls, start) if part is None or i % part[1] == part[0] - 1]
+        chosen = [x for i, (name, x) in enumerate(controls, start)
+                  if (name in FIRST if first else part is None or i % part[1] == part[0] - 1)]
         parallel(chosen, jobs)
         return names, len(chosen)
 
 
-def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None):
+def run(data, *, only=None, ready_only=False, driver=DRIVER, jobs=JOBS, part=None, first=False):
     rows = [row for row in data["milestones"] if only in (None, row["id"])]
     need(rows, f"unknown milestone {only}")
     pending = [row["id"] for row in rows if not row["ready"]]
     if pending:
         print("Pending milestones  " + ", ".join(pending), flush=True)
-        need(ready_only, "the Core gate stays closed while a milestone is pending")
+        need(ready_only or first, "the Core gate stays closed while a milestone is pending")
     (ROOT / ".work").mkdir(exist_ok=True)
+    if first:
+        def one(row, case):
+            start = time.monotonic()
+            _, count = run_case(case, data, driver, 1, first=True)
+            print(f"Verified {row['id']}  {case['source']}, {count} checks without controls, {time.monotonic() - start:.0f} s", flush=True)
+
+        cases = [(row, case) for row in rows if row["ready"] for case in row["cases"]]
+        parallel([partial(one, *x) for x in cases], jobs)
+        print(f"Verified the unaltered sources, {len(cases)} in all. Without the controls no milestone has passed.", flush=True)
+        return
     for row in rows:
         listed, ran = [], 0
         for case in row["cases"] if row["ready"] else ():
@@ -1147,6 +1165,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--ready", action="store_true", help="run ready milestones only, not a release check")
+    mode.add_argument("--first", action="store_true", help="only build and verify the unaltered sources of the ready milestones")
     mode.add_argument("--check", action="store_true", help="validate the manifest without running the engine")
     mode.add_argument("--milestone", metavar="ID", help="require one milestone to be ready and to pass")
     parser.add_argument("--jobs", type=int, default=JOBS, metavar="N",
@@ -1166,7 +1185,7 @@ def main():
         data = load()
         if not args.check:
             core_solvers.find()
-            run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part)
+            run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part, first=args.first)
     except (Failure, OSError, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"core suite: {type(exc).__name__}: {exc}") from exc
 

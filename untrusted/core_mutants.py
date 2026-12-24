@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--only METHOD] [--seconds S]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--only METHOD [--effort E] [--paths KINDS]] [--seconds S]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -25,6 +25,12 @@ There is no report, so the examples come from core_tries.py. Partners play the c
 do what a certified callee never does, so look at such a difference before you call it a hole.
 Here "equal" speaks about this one method. A partner can call back another one, and a change there is not checked: name that
 method with --only to see it rejected.
+If the proof of the method is long or not complete yet, give each path less with --effort. A path of the original that needs
+more is then open as well, and the control says so. "false for some numbers" needs no control: there the engine has found numbers
+for which the condition of the mutant is false.
+If the loops of the method have no proof yet, `--paths success,revert` checks only the paths that end the method and changes no
+instruction inside of a loop. Then a difference can also come from a loop that starts with other numbers, so check the starts of
+that mutant before you call it a hole.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
@@ -686,17 +692,18 @@ def hurried(seconds):
     core.lean, core.BOUND = lean, [*bound, "timeout", "--signal=KILL", str(seconds), *bound]
 
 
-def restricted(method):
+def restricted(method, effort=None, paths=()):
     """A check like `core.check` of the paths of one method that the code BEFORE does not have. Such a run never ends with a
-    theorem. If no path is open, all that it reports are the paths left out."""
+    theorem. If no path is open, all that it reports are the paths left out. EFFORT limits each path, in thousands of heartbeats, and PATHS names the kinds to check."""
     whole, extra = core.certificate, local()
 
     def certificate(*args, **kwargs):
         head = "set_option hence.core.first"
         # The names of the paths are `2.40 exchange(...), return at pc 7`.
-        rows = f"set_option hence.core.only {core.quote(' ' + method)}\nset_option hence.core.since {core.quote(extra.before.hex())}\n"
-        if extra.idle:
-            rows += "set_option hence.core.effort 1\n"
+        labels = "|".join(f" {method}, {kind}" for kind in paths) or f" {method}"
+        rows = f"set_option hence.core.only {core.quote(labels)}\nset_option hence.core.since {core.quote(extra.before.hex())}\n"
+        if extra.idle or effort:
+            rows += f"set_option hence.core.effort {1 if extra.idle else effort}\n"
         return whole(*args, **kwargs).replace(head, rows + head, 1)
 
     def check(main, others, before, idle=False):
@@ -711,6 +718,13 @@ def restricted(method):
             raise RuntimeError(f"the options for {method} leave nothing out")
     core.certificate = certificate
     return check
+
+
+def told(exc):
+    """The first open condition of a rejection."""
+    first = exc.open[0]
+    false = any(x.startswith("the condition is false for ") for x in first.get("assumptions", ()))
+    return f"{exc.reason}{', false for some numbers' if false else ''}, {first['method']}, {first.get('path')}"
 
 
 def main():
@@ -732,6 +746,9 @@ def run():
     ap.add_argument("--calls", type=int, default=4000, help="calls that compare a proved mutant with the original")
     ap.add_argument("--seconds", type=int, default=1800, help="how long the check of one mutant may take")
     ap.add_argument("--only", metavar="METHOD", help="check the paths of this method only, for example 'pay(address,uint256)'")
+    ap.add_argument("--effort", type=int, help="with --only: what one path may take, in thousands of heartbeats")
+    ap.add_argument("--paths", type=lambda text: tuple(text.split(",")), default=(), metavar="KINDS",
+                    help="with --only: check only these kinds of paths, for example success,revert, and change nothing inside of loops")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
@@ -739,6 +756,10 @@ def run():
     args = ap.parse_args()
     if args.only and args.creation:
         ap.error("--only is about the runtime")
+    if (args.effort or args.paths) and not args.only:
+        ap.error("--effort and --paths need --only")
+    if args.paths and args.loops:
+        ap.error("--paths changes nothing inside of loops")
     inner = args.library == "answers"
     if inner and (args.only or args.creation or args.joins):
         ap.error("--library answers changes any place in the runtime of the library, or with --loops those in its loops")
@@ -773,7 +794,7 @@ def run():
         if args.only:
             if args.only not in calls.passed:
                 raise SystemExit(f"{args.source.name} has no method {args.only}, only {', '.join(calls.passed)}")
-            check, reached = restricted(args.only), calls.keep(args.only)
+            check, reached = restricted(args.only, args.effort, args.paths), calls.keep(args.only)
             # The original has no path that it does not have.
             try:
                 check(whole, others, runtime, idle=True)
@@ -787,6 +808,8 @@ def run():
                   {pc for pc, *_ in disassemble(code)})
         if reached is not None:
             places &= reached
+        if args.paths:
+            places -= set(inside(runtime, hints))
         if not places:
             raise SystemExit(f"{args.source.name} has no such instructions")
 
@@ -797,9 +820,9 @@ def run():
                 image = runtime[:pc] + new + runtime[pc + len(new):]
                 init = creation[:offset] + image + creation[offset + len(runtime):]
             answers = []
-            for told in stories(hints, args.joins and not args.only):
+            for tale in stories(hints, args.joins and not args.only):
                 try:
-                    altered = replace(whole.library if inner else whole, creation=init, runtime=image, hints=told)
+                    altered = replace(whole.library if inner else whole, creation=init, runtime=image, hints=tale)
                     if inner:
                         altered = replace(whole, library=altered)
                     if check:
@@ -808,7 +831,7 @@ def run():
                         core.check(altered, others, core.BLOCK, True)
                     return init if args.creation else image, "proved", ""
                 except core.Rejected as exc:
-                    answers.append(("rejected", f"{exc.reason}, {exc.open[0]['method']}, {exc.open[0].get('path')}"))
+                    answers.append(("rejected", told(exc)))
                 except RuntimeError as exc:
                     answers.append(("crashed", str(exc)[-200:].replace("\n", " ")))
                 except TimeoutError as exc:
@@ -828,10 +851,16 @@ def run():
                 if result == "HOLE":
                     print(json.dumps(found), flush=True)
                 if check and why.startswith("condition") and not controlled:
-                    controlled = True
                     start = monotonic()
-                    check(whole, others, image)
-                    print(f"      the same paths of the original pass after {monotonic() - start:.0f} s", flush=True)
+                    try:
+                        check(whole, others, image)
+                        said, controlled = "pass", True
+                    except (core.Rejected, TimeoutError) as exc:
+                        # Without --effort SOURCE has to verify, so this would be a fault of the control.
+                        if not args.effort:
+                            raise
+                        said = "do not pass either: " + (told(exc) if isinstance(exc, core.Rejected) else str(exc))
+                    print(f"      the same paths of the original {said}, after {monotonic() - start:.0f} s", flush=True)
     print(json.dumps({"source": args.source.name, "mutants": len(chosen), **counts}))
     return 1 if holes or counts["crashed"] else 0
 

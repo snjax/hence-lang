@@ -1,0 +1,8 @@
+// VERIFIED
+// The root of a product of two words. For the largest products the loop starts at 2^256, which is no word.
+contract WideRoot {
+  external view root(x: UInt, y: UInt) {
+    let mean = max ? { mean * mean <= x * y }
+    return mean
+  }
+}
