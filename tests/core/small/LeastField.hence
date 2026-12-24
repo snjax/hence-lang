@@ -1,0 +1,14 @@
+// VERIFIED
+// Many values of `y` satisfy the invariants, and the smallest one is stored. The proof compares it with every other
+// solution instead of showing that there is none.
+contract LeastField {
+  state x, y: UInt
+  constructor() { x = 1 y = 1 }
+  invariant 0 < x && x <= 1000
+  invariant x <= y && y <= 5000
+  external put(more: UInt) {
+    require more <= 1000 - x
+    x += more
+    y = min ?
+  }
+}

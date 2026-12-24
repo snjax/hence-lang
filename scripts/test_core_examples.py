@@ -51,7 +51,7 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "examples/core/properties/ShareLedger", "examples/core/properties/Allocation", "examples/core/tokens/ERC20", "examples/core/tokens/FixedToken", "examples/core/tokens/TokenABI",
     "examples/core/migrated/auto/WideBid", "examples/core/migrated/auto/curves/ExactOut", "tests/core/unseen/DeadlineEscrow",
     "tests/core/unseen/MultiSig", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther",
-    "tests/core/unseen/third/BasketSwap", "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/third/SealedBids",
+    "tests/core/unseen/third/BasketSwap", "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes",
     "tests/core/unseen/causes/CreatedAtOnce", "tests/core/unseen/causes/ListBesideValue")}
 # Methods without an example in sources that cannot say so in their first line.
 UNCALLED = {}

@@ -37,3 +37,28 @@ example : (n = 0 ∨ 0 < (1+d) % modulus) ∧
     (n = 0 ∨ n ≤ d+1 ∨ d+1 < n) ∧
     (n = 0 ∨ (d+7) % modulus = 7+d) := by search_arith
 end
+
+/-! A branch that contradicts itself is left at once. Its condition may still stand behind a metavariable, as the
+rule that opened the branch has left it. -/
+open Lean Elab Tactic in
+/-- Closes the goal if its branch is dead. The statement of the last fact is known only through a metavariable. -/
+elab "dead_branch" : tactic => withMainContext do
+  let some last := (← getLCtx).lastDecl | throwError "no fact"
+  let stands ← Meta.mkFreshExprMVar (some (.sort 0))
+  stands.mvarId!.assign last.type
+  let g ← (← getMainGoal).assert `here stands last.toExpr
+  let (_,g) ← g.intro1
+  unless ← Hence.Core.Verify.dead? (← g.clear last.fvarId) do throwError "the branch is alive"
+  replaceMainGoal []
+
+example (a b : Nat) (_ : b < 7) (_ : ¬0 = a) (_ : a = 0) : False := by dead_branch
+example (a b c : Nat) (_ : ¬(a < 5 ∧ ¬b = 0)) (_ : b = c+1) (_ : a < 3) : False := by dead_branch
+-- Among many facts only those around the last one count, but `1 = 0` stands alone.
+section
+set_option hygiene false in
+macro "many_facts" : tactic => `(tactic| iterate 70 (have : f 0 ≤ f 0 + g := Nat.le_add_right _ _; generalize f 0 + g = g at this))
+example (f : Nat → Nat) (g : Nat) (last : 1 = 0) : False := by many_facts; have := last; dead_branch
+end
+/-- error: the branch is alive -/
+#guard_msgs in
+example (a b : Nat) (_ : b < 7) (_ : ¬0 = a) (_ : a = b) : False := by dead_branch
