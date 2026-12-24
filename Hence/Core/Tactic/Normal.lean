@@ -815,6 +815,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     return ← if true? then done (mkConst ``True) (mkApp2 (mkConst ``eq_true) e h)
       else done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e h)
   if let some (t,h) := (← get).defs[e]? then return ← done t h
+  if let some (v,h) := (← get).named[e]? then return ← done v h
   if e.isAppOfArity ``Or 2 || e.isAppOfArity ``And 2 then return ← byParts e
   -- A number less a part of it. The two may be the same products in another order.
   if let some (a,b) := bin? e ``HSub.hSub then
