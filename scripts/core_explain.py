@@ -39,6 +39,9 @@ def report(found, package):
         yield f"{m['signature']}  at most {gas}" + (", and what the called contracts use" if m["calls"] else "")
         yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
 
+    if any(r.get("undecided") for m in [found["constructor"], *found["methods"]] for r in m["reverts"]):
+        yield from ["", "No proof was found that excludes the reasons with a line. Some of them may still be impossible."]
+
     def item(title, *lines):
         yield from ["", title, *(f"  {x}" for x in lines)]
     if found["upgradeable"]:

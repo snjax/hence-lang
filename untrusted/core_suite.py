@@ -30,6 +30,7 @@ files it imports, as `core_spec.lean --source` prints it. All hashes of a source
 are those of this text.
 
 Exit code 0 means verified and 3 means rejected. Any other code is an error and never counts as a passed control.
+Code 4 belongs to the short way of a control, see "long" below.
 The last line of stdout is a JSON object. A verified package reports
 
   {"schema": "hence.core.report.v1", "status": "verified", "theorem": NAME,
@@ -58,13 +59,15 @@ The last line of stdout is a JSON object. A verified package reports
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
+"condition": TEXT, "undecided": B, "line": N or null}, ...]}. A plain transfer has the signature
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
 With "idle" a call that no method answers ends in an empty revert. "idleAfterUpgrade" is enough
 for that in the upgraded contract, if the call sends only a selector.
-"reverts" omits a condition that the proof shows to be impossible. A
+"reverts" omits a condition that the proof shows to be impossible. An "undecided"
+condition stays in the list because no such proof was found, so it may be impossible too.
+The others come from the call or from another contract. A
 condition is possible if some call fails because of it before any other. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
@@ -79,7 +82,7 @@ too, and the theorem then covers both, from the creation of the first one on.
 "removed" the methods that the new version does not have, with receive(), "narrowed" the
 methods that no longer take ether or no longer are views, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
-"example" is a creation of the first version and an upgrade by "sender" that succeeds.
+"example" is a creation of the first version by "creator" and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
 
 "histories" says that other code may run before, between and during the calls, and
@@ -114,7 +117,7 @@ bytes or no code, and "deployment" says what this needs. The library was proved 
 arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
 "assumptions" of the exported specification shows it. "line" is the line of the
 package's source that declares the assumption, or of the callee's source. A callee known
-only by its interface adds no premise. "readings" lists the conditions of the source that are read with more
+only by its interface adds no premise. "readings" lists the conditions of the source, and the values that multiply a rounded quotient, that are read with more
 parentheses than they were written with, as they are read. It is a help for the reader and nothing relies on it. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
@@ -144,6 +147,18 @@ source. It must meet the same expectations with other bytes.
 "upgradeable" and "upgrade" repeat what the report has to say there, without the
 gas and the text. An edit with the expectation "upgrade" leaves both versions correct and only
 spoils what one becomes in the other.
+
+"long": true marks a contract whose whole proof takes many minutes. Its first check is complete as for
+every other case, with interpreted tactics. A control then proves only what it changes, and the
+line about it in the output says so:
+- For altered code, verify --since PACKAGE leaves out the paths that the verified package has as well.
+- For an altered source with the old code, verify --only METHOD leaves out all methods but the one that the
+  edit names.
+- An edit that is "undeclared" is compiled. build --only METHOD proves this method of the changed contract, and
+  verify --only METHOD has to reject it for the original source.
+Such a run never says "verified". It is "rejected" only if a condition is open in a path that was checked, and
+with --only this has to be in METHOD. If nothing is open there, it is "partial" with exit code 4, and the
+control fails. What this leaves out: nobody proves that the other methods of an "undeclared" contract are correct.
 
 "properties" names a file of properties about the source. scripts/core_property.py
 has to prove them from the source alone, and with --package state them for each
@@ -269,8 +284,12 @@ def load(path=MANIFEST):
                  f"{case['source']}: state the least gas of some methods")
             for expect in ("stale", "undeclared"):
                 need(any(e["expect"] == expect for e in case["edits"]), f"{case['source']}: no {expect} control")
+            need(type(case.get("long", False)) is bool, f"{case['source']}: long must be true or false")
+            need(not case.get("long") or not case.keys() & {"upgradeable", "upgrade"}, f"{case['source']}: a contract with upgrades is always checked as a whole")
             for item in case["edits"]:
                 need(item["expect"] in ("stale", "undeclared", "refused", "upgrade"), f"{item['name']}: unknown expectation")
+                need(not case.get("long") or item["expect"] != "stale" or item.get("method") in case["methods"],
+                     f"{item['name']}: name the method that differs, only this one is checked")
                 need(item["expect"] != "upgrade" or others, f"{item['name']}: name the version that it replaces as a callee")
                 need(item["expect"] != "undeclared" or item["method"] in case["methods"],
                      f"{item['name']}: name the method that gets another revert")
@@ -333,12 +352,12 @@ def invoke(driver, *args):
 
 
 def outcome(action, code, output):
-    """Read the last line that the driver printed. Only the exit codes 0 and 3 have a meaning."""
-    status = {0: "verified", 3: "rejected"}.get(code)
+    """Read the last line that the driver printed. Only these exit codes have a meaning."""
+    status = {0: "verified", 3: "rejected", 4: "partial"}.get(code)
     need(status, f"{action} ended with an error, exit code {code}")
     try:
         data = json.loads(output.splitlines()[-1])
-        valid = data["status"] == status and (status == "verified" or data["reason"] in REASONS)
+        valid = data["status"] == status and (status != "rejected" or data["reason"] in REASONS)
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise Failure(f"{action} printed no valid result") from exc
     need(valid, f"{action} printed a result that contradicts its exit code")
@@ -351,6 +370,13 @@ def accept(driver, *args):
     data = invoke(driver, *args)
     need(data["status"] == "verified", f"{args[0]} rejected a valid input: {data.get('reason')}")
     return data
+
+
+def consent(driver, *args):
+    """Like `accept` for a check of one method. It can only say that nothing is open there."""
+    data = invoke(driver, *args)
+    need(data["status"] != "verified", f"{args[0]} left paths out and still speaks of a theorem")
+    need(data["status"] == "partial", f"{args[0]} rejected a valid method: {data.get('reason')}")
 
 
 def same(said, report):
@@ -367,10 +393,11 @@ def confirm(driver, said, source, package, *options, what="reports"):
     return report
 
 
-def reject(driver, name, *args, reasons=FOUND, methods=None, goal="", step=None, contract=None):
+def reject(driver, name, *args, reasons=FOUND, methods=None, goal="", step=None, contract=None, short=""):
     """Require a rejection. With METHODS, require an open condition in one of them, and GOAL in its
     text. With CONTRACT, these are methods of another contract, and all that is open has to be there.
-    With STEP, a rejection of an unsupported step must name this one."""
+    With STEP, a rejection of an unsupported step must name this one or one of these. SHORT says what a check
+    in the short way was limited to."""
     data = invoke(driver, *args)
     need(data["status"] == "rejected", f"negative control '{name}' was accepted")
     need(data["reason"] in reasons, f"'{name}' was rejected for {data['reason']} before its fault was checked")
@@ -380,9 +407,10 @@ def reject(driver, name, *args, reasons=FOUND, methods=None, goal="", step=None,
     where = {row.get("contract") for row in data["open"]}
     need(contract is None or where == {contract}, f"'{name}' was rejected for a fault in {where}, not in {contract}")
     if step is not None and data["reason"] == "unsupported":
-        need(any(step in (row["goal"] or "") for row in data["open"]),
-             f"'{name}' was rejected for another unsupported step than {step}")
-    print(f"Rejected '{name}' ({data['reason']})\n", end="", flush=True)
+        steps = (step,) if isinstance(step, str) else step
+        need(any(s in (row["goal"] or "") for s in steps for row in data["open"]),
+             f"'{name}' was rejected for another unsupported step than {' or '.join(steps)}")
+    print(f"Rejected '{name}' ({data['reason']}{short and ', short way: ' + short})\n", end="", flush=True)
 
 
 def parallel(tasks, jobs):
@@ -580,9 +608,11 @@ def upgrading(code, hints):
     return images
 
 
-def write_image(package, **images):
-    """Store altered code and keep the hints consistent with it."""
+def write_image(package, spare=0, **images):
+    """Store altered code and keep the hints consistent with it. Each method claims SPARE more gas."""
     hints = json.loads((package / "hints.json").read_text())
+    for row in hints["methods"] if spare else ():
+        row["gas"]["max"] += spare
     for name, code in images.items():
         write_hex(package / f"{name}.hex", code)
         hints[name] |= {"size": len(code), "sha256": sha256(code).hexdigest()}
@@ -804,8 +834,16 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         # same names in the same order, whatever its PART is. So the order may not come from a set.
         controls = [("the package", lambda: check_report(confirm(driver, said, source, package, *linked), package, case, limit, others))]
 
-        def rejects(name, *args, options=linked, **kwargs):
+        # The controls of a long contract that prove only what they change.
+        long, short = case.get("long", False), []
+
+        def rejects(name, *args, options=linked, since=False, only=None, **kwargs):
+            """With SINCE the source is the original and the code has the same length. ONLY is the method where they differ."""
             first = ("--first", *FAST) if args[0] == "verify" else ()
+            if long and (since or only):
+                short.append(name)
+                first += ("--since", package) if since else ("--only", only)
+                kwargs |= dict(short="changed paths") if since else dict(short=only, methods=(only,))
             controls.append((name, partial(reject, driver, name, *args, *options, *first, **kwargs)))
 
         creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
@@ -824,11 +862,12 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
 
         def undeclared(item, changed, folder):
             # A correct package with correct hints for a contract that reverts more often.
-            accept(driver, "build", changed, folder, *linked)
+            only = ("--only", item["method"]) if long else ()
+            (consent if long else accept)(driver, "build", changed, folder, *linked, *only)
             need(read_hex(folder / "runtime.hex") != runtime, f"'{item['name']}' did not change the code")
             (folder / "source.hence").write_text(joined(source))
-            reject(driver, item["name"], "verify", source, folder, *linked, "--first", *FAST,
-                   reasons={"condition"}, methods=[item["method"]])
+            reject(driver, item["name"], "verify", source, folder, *linked, "--first", *FAST, *only,
+                   reasons={"condition"}, methods=[item["method"]], short=item["method"] if long else "")
 
         def refused(item, changed, folder):
             reject(driver, item["name"], "build", changed, folder, *linked,
@@ -842,17 +881,21 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
                 # Replace the enclosed copy too, so only the bytes disagree with the source.
                 altered(folder)
                 shutil.copy(changed, folder / "source.hence")
-                rejects(item["name"], "verify", changed, folder, reasons=BEHAVIOR, methods=anywhere)
+                rejects(item["name"], "verify", changed, folder, reasons=BEHAVIOR, methods=anywhere, only=item.get("method"))
             else:
+                if long and item["expect"] == "undeclared":
+                    short.append(item["name"])
                 controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
-        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None):
-            """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
+        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None, spare=0):
+            """Install NEW instead of OLD, a part of the creation code, and expect a rejection. Each method
+            claims SPARE more gas, so that the price of the new code does not hide what else is wrong with it."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
-                        runtime=new if old is runtime else runtime)
-            rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step)
+                        runtime=new if old is runtime else runtime, spare=spare)
+            # The constructor comes first anyway, and --since leaves it out.
+            rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step, since=old is runtime)
 
         # The creation code of other contracts at the end is not code of this one.
         others_code = [read_hex(path / "creation.hex") for name, _, path in others if name in case.get("creates", {})]
@@ -864,12 +907,15 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         proved = case.get("creates", {}).keys() <= {row["contract"] for row in said["callees"]}
         calls = not proved or any(runtime[pc] in CALLS for pc in instructions(runtime[:own]))
         for name, code in unlocked(runtime, hints["lock"], calls).items() if "lock" in hints else ():
-            # The checker follows no external call while the lock is open, and says so.
-            image(name, code, reasons={"condition", "unsupported"}, step="a call while other methods are open")
+            # The checker follows no external call while the lock is open, and says so. The write to the lock
+            # also shows that the call is not static, and only then it follows a creation.
+            image(name, code, reasons={"condition", "unsupported"},
+                  step=("a call while other methods are open", *(["a creation in a static call"] if case.get("creates") else [])))
         for name, code in upgrading(runtime, hints).items():
             # These two use places that the running version does not have, and the checker has to say this.
             outside = name in ("the migration can run twice", "the migration writes a slot that no field has")
-            image(name, code, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout") if outside else {})
+            image(name, code, spare=10_000, **dict(reasons={"layout"}, methods=[hints["move"]["method"]], goal="outside the layout")
+                  if outside else dict(reasons={"condition"}))
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
             image(f"runtime only {word}", whole(runtime, body))
@@ -901,7 +947,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         for name in (x for x in case["gasFloor"] if x != "comment"):
             folder = altered(f"gas-{name}")
             lower_gas(folder, name, case["gasFloor"][name] - 1)
-            rejects(f"{name} claims too little gas", "verify", source, folder, reasons={"gas"}, methods=[name])
+            rejects(f"{name} claims too little gas", "verify", source, folder, reasons={"gas"}, methods=[name], since=True)
         rows = {"constructor": said["constructor"]["gas"], **{r["signature"]: r["gas"] for r in said["methods"]}}
         # A transaction pays 21,000 before the code runs, so a limit equal to the bound is still too low.
         most = max(rows.values())
@@ -1028,6 +1074,9 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
 
         names = [name for name, _ in controls]
         need(len(set(names)) == len(names), "two checks have the same name")
+        if long:
+            print(f"{case['source']} is a long contract: {len(short)} of {len(names)} checks prove only what they change. "
+                  f"All others run in full: {', '.join(x for x in names if x not in short)}\n", end="", flush=True)
         chosen = [x for i, (_, x) in enumerate(controls, start) if part is None or i % part[1] == part[0] - 1]
         parallel(chosen, jobs)
         return names, len(chosen)

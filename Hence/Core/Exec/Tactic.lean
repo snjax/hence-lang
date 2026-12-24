@@ -1654,7 +1654,7 @@ the code depends on and that it is going to speak about. Before that the test
 cannot contradict it. A number that a solver has found is such a thing while the
 specification still has a choice to make and does not name it. -/
 private def heard (g : MVarId) : MetaM Bool := g.withContext do
-  let rest ← numbers (← instantiateMVars (← g.getType))
+  let coming ← numbers (← instantiateMVars (← g.getType))
   let mut tests := #[]
   let mut defs : Array (Expr × Array Expr) := #[]
   let mut later := #[]
@@ -1684,7 +1684,7 @@ private def heard (g : MVarId) : MetaM Bool := g.withContext do
     done := done.push x
     match defs.find? (·.1 == x) with
     | some (_,ys) => todo := ys.toList ++ todo
-    | none => if rest.contains x && !later.contains x then return false
+    | none => if coming.contains x && !later.contains x then return false
   return true
 
 /-- The code has reverted at its newest test. Once the specification has passed what
@@ -2120,7 +2120,8 @@ private def Known.funds (k : Known) : MetaM Bool := do
   return c.value?.any (·.getUsedConstants.contains ``Spec.Ambient.balance)
 
 /-- Gives the arguments and the environment names of their own, with bounds. -/
-def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) (texts := false) : MetaM MVarId := do
+def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) (texts := false)
+    (shared := false) : MetaM MVarId := do
   let mut g ← if texts then offsets (← joined g) else pure g
   let found ← g.withContext do
     let hits ← IO.mkRef (#[] : Array Expr)
@@ -2128,7 +2129,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       if !e.hasLooseBVars && e.containsFVar σ then
         if e.isAppOfArity ``EVM.read 2 || (e.isAppOfArity ``Exec.Val.var 2 && e.getArg! 0 == .fvar σ) ||
             e.isAppOf ``Fin.val || e.isAppOf ``World.Frame.value || e.isAppOf ``List.length ||
-            e.isAppOfArity ``Exec.Val.balance 2 || stored e then
+            e.isAppOfArity ``Exec.Val.balance 2 || shared && stored e then
           unless (← hits.get).contains e do hits.modify (·.push e)
     visit (← instantiateMVars (← g.getType))
     for d in ← getLCtx do
@@ -2917,7 +2918,7 @@ def always (k : Known) (g : MVarId) : TacticM Unit := do
   let #[_,σ,wf,path] := xs | throwError "the condition has no path"
   let some (g,reads) ← prepareWords k g path | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
-  owing (← nameAtoms [] 0 g wf σ)
+  owing (← nameAtoms [] 0 g wf σ (shared := true))
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do

@@ -361,6 +361,9 @@
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
  ],
+ "tests/core/small/Fund.hence": [
+  "16 proved"
+ ],
  "tests/core/small/GuestList.hence": [
   "10 proved"
  ],
