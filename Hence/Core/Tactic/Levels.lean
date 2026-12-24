@@ -65,7 +65,7 @@ private partial def atoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
       | none => if acc.contains e then acc else acc.push e
 
 /-- Proves `goal` from `facts` as a statement about any numbers in the place of the given terms. -/
-private def anyNumbers (facts : Array Expr) (goal : Expr) (places : Array Expr) : MetaM (Option Expr) := do
+def anyNumbers (facts : Array Expr) (goal : Expr) (places : Array Expr) : MetaM (Option Expr) := do
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let all := types.foldr (fun p t => .forallE `h p t .default) goal
   -- the larger terms first, so that no smaller one is taken out of them

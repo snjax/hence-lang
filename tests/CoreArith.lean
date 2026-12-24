@@ -1510,4 +1510,32 @@ example (x z : Nat) (_ : x < modulus) (_ : z*2^238 ≤ 1) : x ||| z*2^238 = x :=
 example (x z : Nat) (_ : x < modulus) (_ : z*2^238 ≤ 1) : z*2^238 ||| x = x := by core_arith
 example (x : Nat) (_ : x < modulus) : (x*10^18/modulus + modulus)%modulus = x*10^18/modulus := by core_arith
 
+/-! ### How large an optimum is
+
+The code keeps a level in a word. Its property says nothing about words, but with a limit of the balances the level
+has one as well, whatever the amplification `a` is. -/
+
+section
+variable (a x y z D : Nat) (_ : x ≤ 1000000000000000000000000000000) (_ : y*1000000000000 ≤ 1000000000000000000000000000000)
+include a x y z D
+
+example (_ : z*1000000000000 ≤ 1000000000000000000000000000000) (_ : Math.IsMax (fun n => n^4 + 3*a*n*(27*(x*(y*1000000000000)*(z*1000000000000))) ≤
+    (3*a*(x+y*1000000000000+z*1000000000000)+n)*(27*(x*(y*1000000000000)*(z*1000000000000)))) D) :
+    D < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by core_arith
+-- the price of a share
+example (s : Nat) (_ : ¬s = 0) (_ : Math.IsMin (fun n => (4*a*(x+y)+n)*(4*(x*y)) ≤ n^3 + 4*a*n*(4*(x*y))) D) :
+    D*1000000000000000000/s < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by core_arith
+-- one optimum behind another
+example (s b E : Nat) (_ : ¬s = 0) (_ : b < s) (_ : Math.IsMin (fun n => (4*a*(x+y)+n)*(4*(x*y)) ≤ n^3 + 4*a*n*(4*(x*y))) D)
+    (_ : Math.IsMax (fun n => n*s ≤ D*b) E) : E*1000000000000000000 < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by core_arith
+-- `z` has no limit, and then the level has none.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (_ : Math.IsMin (fun n => (4*a*(x+z)+n)*(4*(x*z)) ≤ n^3 + 4*a*n*(4*(x*z))) D) : D < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by core_arith
+-- The level reaches the sum of the balances, so a limit below it is false.
+/-- error: core_arith -/
+#guard_msgs (error, substring := true) in
+example (_ : Math.IsMax (fun n => n ≤ x+y*1000000000000) D) : D*1000000000000000000000000000000000000000000000000 < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by core_arith
+end
+
 end Hence.Core.Tactic.Tests

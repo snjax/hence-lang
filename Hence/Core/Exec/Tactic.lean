@@ -962,6 +962,16 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
       return
   if ← linear g then return
   if ← Core.Verify.stage "optima" (Core.Tactic.Optima.direct g single) then return
+  -- a width: how large the optima are, and then nothing else of what is known about them
+  if Core.Tactic.Optima.width? t then
+    let saved ← saveState
+    let done ← Core.Verify.stage "sizes" do
+      let quick (g : MVarId) : MetaM Bool := return (← Core.Tactic.limited 10000 (Core.Tactic.Optima.plainly g)).getD false
+      if ← quick g then return true
+      let (sized,any_) ← Core.Tactic.Optima.sizes g quick
+      if any_ then quick sized <||> single sized else return false
+    if done then return
+    saved.restore
   -- The effort for a loop is large, and none is enough if some numbers satisfy the facts and not the condition.
   if Core.Tactic.aboutLoop t then
     if let some r ← Core.Tactic.refuted? g then throwError r
