@@ -1005,8 +1005,10 @@ def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
     modify fun s => {s with problem := some (p.extend x)}
 
-/-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
-need no such step. -/
+/-- Keeps the models of an assumption. If none is left, no others are looked for, although most of these
+assumptions have some: a path makes hundreds of them, new runs hardly ever succeed, and with values that were
+changed until they fit a path took longer than without any. `before` then has the last values, for `unlikely`.
+Facts that follow from what is known need no such step. -/
 def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   let s ← get
   let some p := s.problem | return
@@ -1015,7 +1017,6 @@ def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   | some c =>
     let p := p.add c
     let left := p.keep c s.models
-    let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
     let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
     modify fun s => {s with problem := some p, models := left, before}
 
