@@ -2,7 +2,7 @@
 
 The [beta plan](../BETA.md#unseen-projects) asks a separate author for a share vault and a collateralized lending market after the engine is frozen. Both must build and verify with the frozen command-line tool, unchanged. This page is for the operator. The author gets the [brief](pair-brief.md) and needs no other page of the repository.
 
-**Pending.** The round cannot start yet, because the engine is not finished. The [runner](../untrusted/core_round.py) exists. The suite `round` of the [release gates](../BETA.md#release-gates) runs it on a pair that we wrote ourselves.
+**Pending.** The round starts when every milestone has passed on the frozen engine. The [runner](../untrusted/core_round.py) exists. The suite `round` of the [release gates](../BETA.md#release-gates) runs it on a pair that we wrote ourselves.
 
 ## Before the round
 

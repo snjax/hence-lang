@@ -6,7 +6,7 @@ A certificate is a theorem in Lean about exact bytes. This page lists what has t
 
 ## What has to be right
 
-**Pending.** The engine is in development, and not all of its [milestones](../BETA.md#milestones) pass. This page describes what a reader of its certificates has to believe, so that the assumptions can be reviewed early.
+The beta is not released yet, and the [plan](../BETA.md#milestones) says which milestones pass. This page describes what a reader of a certificate has to believe.
 
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |

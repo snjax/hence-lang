@@ -18,21 +18,21 @@ The certificate of a package covers any number of transactions, with code of oth
 
 Eight of the eleven [milestones](BETA.md#milestones) of the beta pass. The market of Uniswap V1, 3pool as a whole and the gas comparison of these two are open.
 
-These contracts pass together with all their faulty variants, at least 20 for each:
+These contracts pass together with all their faulty variants, at least 20 for each. A faulty variant is a copy whose bytecode or source was changed so that it is wrong, and every one has to be rejected:
 
 | Contract | What it shows |
 | --- | --- |
 | [Limits](examples/auto/Limits.hence), [Token](examples/fixed/Token.hence) | Allowances for any number of spenders |
 | [PriceFeed](examples/core/external/PriceFeed.hence) and three shops | A called contract that is known [by its interface](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) or [by its certificate](examples/core/external/BoundShop.hence) |
 | [Pot](examples/core/Pot.hence) | Shared mathematics in the contract or in a library, with the same theorem |
-| [Exchange](examples/core/Exchange.hence) | One exchange of 3pool with two verified tokens. The curve is an equation in the source |
+| [Exchange](examples/core/Exchange.hence) | One exchange of 3pool, Curve's pool of three stablecoins, with two verified tokens. The curve is an equation in the source |
 | [Savings](examples/core/upgrade/Savings.hence) and [SavingsV2](examples/core/upgrade/SavingsV2.hence) | An upgrade that converts the storage, from the creation of the first version on |
 | [Lender](examples/core/Lender.hence) and [NestedOffer](tests/core/small/NestedOffer.hence) | Chosen methods may run during an external call, and only those |
 | [ShareLedger](examples/auto/ShareLedger.hence) | [Properties](examples/core/properties/ShareLedger.hence) that are proved from the source and hold for the bytecode |
 
 The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its methods and the [factory](examples/core/uniswap/Factory.hence) that creates it verify too, as a pair: one theorem covers the factory and every market that it creates. Their complete test with all faulty variants is still open.
 
-How far this carries beyond them: the engine proved the runtime code of 107 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of alpha.3, without running Hence](tests/auto), and all six are proved. The compiler refuses two of the other eight, because a number in them can outgrow a storage word.
+How far this carries beyond them: the engine proved the runtime code of 107 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) lists the other eight with the reasons.
 
 How far this carries to a contract that nobody tried before:
 
@@ -45,6 +45,8 @@ How far this carries to a contract that nobody tried before:
 
 All 32 were written [from the guide alone](tests/core/unseen/README.md), before the engine was run on them. After the first runs the failures were repaired in general, with small examples and not for these contracts. Four contracts of the first set also needed a few other lines, because the language refused the old ones. Two contracts of the last set are left. They meet a limit of the beta and are refused at once, with the line and the reason. In one a constructor creates a contract ([example](tests/core/unseen/causes/CreatedAtOnce.hence)). The other pays up to eight people in one method, which makes more than 1,024 cases ([example](tests/core/small/TooManyGuests.hence)).
 
+Before the freeze we rehearsed the [independent round](docs/pair-round.md). An AI model that had read only the guide and has not worked on the engine wrote a share vault and a lending market, and the results that it expected of 440 calls. The vault verified on the first run, and all of its calls gave these results. The market was refused. We repaired the causes in general, with small examples. The market as a whole has not verified yet. This does not replace the round itself, which needs a new author after the freeze.
+
 For your own contract the first runs are the better guide: 11 of 32. Their author also works on the engine, so you may meet more gaps than these runs did.
 
 ## What you have to trust
@@ -53,11 +55,11 @@ For your own contract the first runs are the better guide: 11 of 32. Their autho
 | --- | --- |
 | Your specification | A wrong formula gives a correct proof of the wrong thing |
 | Lean 4.35.0, with its native evaluation and the C compiler that ships with it | Large finite checks run as compiled code. The report lists them under `native` |
-| Z3 5.5.0, cvc5 1.5.0, our translation of conditions for them, and the program that puts their answers together | Lean believes an `unsat` of either one without checking it. The report lists these conditions under `solvers` |
+| Z3 5.5.0, cvc5 1.5.0, our translation of conditions for them, and the program that puts their answers together | Lean believes either one when it says that a condition has no counterexample, without checking it. The report lists these conditions under `solvers` |
 | The model of the EVM | It describes Cancun. It does not describe other forks or errors in a client |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
-The compiler and its hints are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. The engine runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that compiler and takes several times longer.
+The compiler and its hints are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. The engine runs as machine code, made by the C compiler that ships with Lean. `--tactics interpreted` checks a package without that compiler and takes longer.
 
 There was no independent audit.
 
@@ -66,27 +68,32 @@ There was no independent audit.
 * **Promises about the ether of a contract.** An `invariant` or a `property` cannot mention `self.balance`. So a contract that holds ether for others, such as a wrapped token, an escrow, an auction or a splitter, cannot promise that its ether covers what it owes. You can still state the total that it owes, such as `invariant sum(Holder.balance) = supply`, and the certificate proves that every call changes this total and sends ether as the source says. Check the last step yourself: every payment out has to lower the total by at least the same amount, and nothing but a payment in may raise it.
 * **What the language cannot say.** There is no hash function and no check of signatures, so a contract has to ask another one for them. A `permit` for a token cannot be written. A view returns values or single fields, not a whole record by its name. A list has a fixed length, such as `address[3]`. So callers cannot choose the length of a batch: it has a fixed number of lines, and unused ones are zero ([example](tests/core/unseen/third/BatchPayments.hence)). No method takes or passes on data of any length, such as the `bytes` of a multisignature wallet. If a call to another contract reverts, the reason that it gave is lost, and your contract [reverts without data](docs/core-language.md#the-data-of-a-revert).
 * **What a claim cannot say.** An `invariant` or a `property` speaks only about the fields of the contract. It cannot mention the balance of a token, the answer of a price source or the result of one call. `nondecreasing(...) except (settle)` leaves out every call of `settle`, not only some of them.
-* **Many choices in one method.** Each payment or branch that a call can leave out doubles the paths of the method, and about doubles the time for its proof. With four such payments the build took 48 seconds, with five 99. With more than 1,024 cases it is refused at once, as the point about many cases below says.
-* **Large protocols are not finished.** 3pool as a whole does not verify yet. Its LP token and one exchange of three coins do.
+* **Large protocols.** 3pool as a whole does not verify yet. Its LP token and one exchange of three coins do.
 * **Extra reasons to revert.** The report marks a reason as `undecided` if no proof excludes it. For a `require` that a call can fail this is what you expect. This does not show that each of them can really occur. Reasons about the curve of a pool can stay undecided although they may be impossible. A reason that needs a stored moment to be later than the block is marked as `backwards` and is not printed, if the engine proves that no call gives the field a value later than its own block time. Such a reason can only occur if block times run backwards, for example on a test chain whose clock you set back. The engine has no such proof for the state after a call with `during` and for a version with `upgrade from`. In 3pool the report still lists eight reasons that we believe impossible. They concern the fee and the payment when somebody withdraws in one coin. The list never leaves out a reason that can occur while block times do not decrease.
 * **Which reason a report names.** The size of the arguments and of the ether of a call is checked before the debits of the method. So the report can list that an amount does not fit such a call, although the debit would refuse the same transaction. A result of a method comes after the debits. If it does not fit, the report names the line of the statement before the `return`.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
 * **Created contracts.** A constructor cannot create another contract ([example](tests/core/unseen/causes/CreatedAtOnce.hence)). A method that works only once can. A contract that another one creates cannot read the block time or call others in its constructor ([example](tests/core/small/MakerOfClocked.hence)).
-* **Many cases in one method.** The engine proves each way through the branches of a method on its own, and each way in which entries that it changes can be the same. More than 1,024 cases are refused at once ([example](tests/core/small/TooManyGuests.hence)). Paying into the accounts of eight people makes 4,140, since any of them may be one person. Handle fewer people in one call, or let each of them claim. After the beta a rule for additions shall remove this limit: they raise the sum by the same amount whichever entries are the same, so eight additions need eight steps and not 4,140 cases.
+* **Many cases in one method.** The engine proves each way through the branches of a method on its own, and each way in which entries that it changes can be the same. More than 1,024 cases are refused at once ([example](tests/core/small/TooManyGuests.hence)).
+  * Each payment or branch that a call can leave out doubles the cases, and about doubles the time for the proof. With four such payments the build took 28 seconds on 8 threads, with five 61.
+  * Paying into the accounts of eight people makes 4,140 cases, since any of them may be one person. In a contract that credits several accounts in one call and logs each amount that is not zero, four people verify in under three minutes and five are refused. Without the condition around the log, five verify as well. Such a contract also logs amounts of zero. Eight payments in one call verify if none of them stands under a condition.
+  * Handle fewer people in one call, or let each of them claim.
+* **Time for a proof.** The limit for a path counts the work of Lean but hardly that of the solvers, and one question to a solver may take up to a minute of processor time. So a path with many hard questions can run far longer than its limit suggests. The build names it once a minute.
 * **Entries under swapped keys.** A method that changes both `pair(a, b)` and `pair(b, a)` does not verify yet if `a` and `b` can be equal ([example](tests/core/small/Swapped.hence)). With `require a != b` it does.
+* **Equations in both directions.** If a method knows the same equation between state variables in both directions, for example from `invariant x + y == z` and `require z == x + y`, Hence rejects the contract although it is correct. The open condition says "the search ran out of its budget" with "maximum recursion depth has been reached". Write the second equation in the same direction as the first, here `require x + y == z`, and the contract verifies.
 * **Roots after an open call.** After a call that leaves methods open with `during`, a method cannot search for a root with a loop or ask a library ([example](tests/core/small/RootAfter.hence)). Compute such a value before the call.
 * **Constructors that search.** A constructor cannot search for a root yet, except for that of a constant. So one that needs the root of its argument is refused ([example](tests/core/small/RootOfArgument.hence)). Take the root as an argument as well and require that it is the right one: `require r^2 <= a && a < (r + 1)^2`. Methods can search.
 * **Strings** have a greatest length. They work in arguments, results and storage. They are refused in calls to other contracts, in `create`, in events and errors, and in contracts that are upgraded ([example](tests/core/small/SignV2.hence)).
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
 * **Block times.** A contract that stores `now` plus a delay, or multiplies a time, can need `--clock N`. Its certificate then holds for block times below 2^N seconds. For a stored time a field of type `uint256` is enough.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none. If the search finds no creation that succeeds, the build is refused until you name one with `--example`.
+* **Older versions.** Packages, options and sources of 0.1.0-alpha.3 are not supported.
 * **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
 
 ## Gas
 
-Hence does not win everywhere, and with large contracts it loses clearly. The table compares it with the cheapest builds of solc, Solar and Lithe. The lowest number of each row is in bold.
+Hence does not win everywhere, and with large contracts it loses clearly. The table compares it with the cheapest builds of three other compilers, solc, Solar and Lithe. The lowest number of each row is in bold.
 
 <!-- gas-table -->
 
@@ -112,13 +119,11 @@ The token and Allocation were measured at `7c5e8acde`, each verified first. An o
 
 * **Token.** Most of the loss in the first history comes from transfers of zero: the reference skips the storage for them, and Hence does not.
 * **Allocation** has no slot for `fees`, since [an invariant determines it](docs/core-language.md#state).
-* **The market** reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. This makes the deployment cheaper and each call a little dearer, so it pays for a market with up to about 1,300 calls.
-* **3pool** gives every field a slot of its own, and the references keep several small values in one. Most of the additional gas of an exchange is storage. The rest is arithmetic, since each round of a search for a root needs more instructions.
+* **The market** cost 7 % more than the best reference in its calls and 78 % more in its deployment, in a measurement before its proof was complete. It reads the address of its token from the storage, and the references have it in the code. It contains its calls to other contracts once and not at every place. This makes the deployment cheaper and each call a little dearer, so it pays for a market with up to about 1,300 calls.
+* **3pool** loses most. In a measurement before its proof was complete, its calls cost 39 % more than the best reference and its deployment 153 % more. Hence gives every field a slot of its own, and the references keep several small values in one. This is most of the additional gas of an exchange. The rest is arithmetic, since each round of a search for a root needs more instructions. The deployment is dear because some large formulas stand in the code several times.
 * **The references of the market and of 3pool accept less** than the specification: the market refuses amounts from 2^122 on, and 3pool the times from 2^56 on. An equal contract would cost more. We did not measure how much.
 
-First task after the beta: write large functions into the code once. The code of 3pool has 16,332 bytes, and the shortest reference has 6,459. Two causes make up 6,822 of the 9,873 additional bytes: the solver for the balance of a coin is there three times, and `amplification()` is written out at each of its ten uses. Sharing both could save about 1.1 million gas at deployment, for a slightly higher price of each call. The sizes, the 1,300 calls above and the shares of storage and arithmetic come from packages that were not verified, and the saving is an estimate. Sharing changes the hardest paths of the proof, so 3pool has to verify first.
-
-Packages, options and older sources of alpha.3 are not supported.
+The 1,300 calls and the shares of storage and arithmetic come from the same early measurements as the percentages.
 
 ## Try it
 
@@ -145,9 +150,9 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, in two parts | db163ef9 |
 | 107 of 115 smaller specifications | `scripts/core_corpus.py --seconds 120` | e4dd4363 |
-| All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the vault stream | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
+| All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the unseen contracts | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
-| Four more: two of four on the first run, all four after repairs | The same page, by the vault stream | 88ba5a00 and 5e17d070 |
+| Four more: two of four on the first run, all four after repairs | The same page | 88ba5a00 and 5e17d070 |
 | The third set: two of eight on the first run, six after repairs | The [third set](tests/core/unseen/README.md#third-set) on the same page | af5b0583 and adf62cac |
 | Gas of the token and Allocation | `bench/core_packages.py --build token allocation --table`, the same with Anvil 1.4.4 and 1.8.1 | 7c5e8acd |
 | Rules of the examples, tried as properties: 259 in 316 sources, none worse than recorded | `tests/core/spec/test_claims.py` | 1c27c352 |
