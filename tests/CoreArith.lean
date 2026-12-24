@@ -1041,4 +1041,27 @@ example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below
 example (_ : u ≤ 10^15) (_ : v ≤ 10^15) : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 1 0 1 := by core_arith
 end
 
+/-! ### A share of a share that is rounded up
+
+`y` is the part of `1+D` that remains, rounded up, so it is at most `1+D`. The bound is a sum, it counts
+under the outer quotient, and no product of the words wraps because of it. -/
+
+section
+variable (x D s b y f p : Nat) (_ : x ≤ 10^30) (_ : D ≤ 2^112) (_ : b < s) (_ : s < modulus) (_ : f ≤ 5*10^9)
+  (_ : y = if (1+D)*(s-b) ≤ 0 then 0 else ((1+D)*(s-b)-1)/s+1)
+include x D s b y f p
+
+example (c : Nat) (_ : c ≤ s) (_ : 0 < s) : x*((D*c+c-1)/s) ≤ x*D := by core_arith
+example : x*y/(1+D) ≤ x := by core_arith
+example (q r u w g : Nat) (_ : q = x*y%modulus) (_ : q < modulus) (_ : p = q/((1+D)%modulus)) (_ : p < modulus)
+    (_ : g = 3*f%modulus) (_ : g < modulus)
+    (_ : r = (((p+modulus-x)%modulus ^^^ (x+modulus-p)%modulus) * if p < x then 1 else 0)%modulus) (_ : r < modulus)
+    (_ : u = g>>>3*((p+modulus-x)%modulus ^^^ r)%modulus) (_ : u < modulus) (_ : w = u/10^10) (_ : w < modulus) :
+    (x+modulus-w)%modulus = x - (if p < x then x-p else p-x)*g>>>3/10^10 := by core_arith
+-- Rounded up, the part can be all of `1+D`.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example : y ≤ D := by core_arith
+end
+
 end Hence.Core.Tactic.Tests

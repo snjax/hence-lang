@@ -195,8 +195,8 @@ def consequences (level : Nat) : M (Array Expr) := do
     if (lit? b).isNone then
       -- The same for any other factor of the whole dividend, however the product was written.
       let known ← out.mapM fun h => inferType h
-      for (c,h) in ← quotientFactors a b do
-        unless known.contains (mkNatLE q c) do out := out.push h
+      for ((u,c),h) in ← quotientFactors a b do
+        unless known.contains (mkNatLE u c) do out := out.push h
   out := out ++ (← quotientOrder quots.toArray)
   let mods := types.foldl (fun acc t => heads (fun e => (bin? e ``HMod.hMod).isSome) t acc) {}
   for r in mods.toArray do
