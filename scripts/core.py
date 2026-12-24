@@ -604,28 +604,47 @@ def opened(found, hints):
     return rejected
 
 
+def home(files, line):
+    """The imported file, or None for the source itself, and the line in it for a line of the joined text."""
+    for name, count in files[:-1]:
+        if line <= count:
+            return os.path.relpath(name), line
+        line -= count
+    return None, line
+
+
 def placed(rows, files, *keys):
     """Names lines as they stand in the files of a source, and not in the joined text: the fields `line`, with the imported
     file as `file`, and each "line 7: " at the start of a line of the goal. With `keys` only at such starts in these fields."""
-    def find(line):
-        for name, count in files[:-1]:
-            if line <= count:
-                return os.path.relpath(name), line
-            line -= count
-        return None, line
-
     def named(m):
-        file, line = find(int(m[1]))
+        file, line = home(files, int(m[1]))
         return f"{file}, line {line}: " if file else f"line {line}: "
 
     for row in rows:
         if row.get("line") and not keys:
-            file, row["line"] = find(row["line"])
+            file, row["line"] = home(files, row["line"])
             if file:
                 row["file"] = file
         for key in keys or ("goal",):
             if key in row:
                 row[key] = re.sub(r"^line (\d+): ", named, row[key], flags=re.M)
+
+
+def settled(found, main, others):
+    """The rows of a proof with the lines of the files. The source of another contract is named like an imported file."""
+    def named(m):
+        file, line = home(main.files, int(m[1]))
+        return f"{os.path.basename(file)}, line {line}" if file else f"line {line}"
+
+    for m in (found["constructor"], *found["methods"]):
+        placed(m["reverts"], main.files)
+        for row in m["reverts"]:
+            # It names the calls that leave the method open, see Revert.condition in Hence/Core/Spec/Reverts.lean.
+            if row["kind"] == "reentry":
+                row["condition"] = re.sub(r"\bline (\d+)", named, row["condition"])
+    for part in (main, *others):
+        files = main.files if part is main else [*part.files, None]
+        placed([row for key in ("premises", "computed") for row in found[key] if row["contract"] == part.name], files)
 
 
 def unlimited(rows, notes, clock):
@@ -832,6 +851,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
     if said != (*main.said(), limit, clock) or also != [part.said() for part in others] or served != [
             (part.name, *part.library.said()) for part in family.values() if part.library]:
         raise RuntimeError("the theorem is about a different package")
+    settled(found, main, others)
     bound = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
                   runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
     deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))

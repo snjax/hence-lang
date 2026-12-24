@@ -1,0 +1,20 @@
+// VERIFIED
+// A result is only too large if the debit is not covered either. Then the debit is the reason, and the report must not
+// list the size of the result. See Doubled.hence for the opposite.
+contract Halved {
+  entity Holder(who: address) { units: UInt }
+  state total: UInt
+  invariant sum(Holder.units) = total
+  invariant total <= 10^30
+
+  constructor() {
+    Holder(caller).units += 10^18
+    total = 10^18
+  }
+
+  external take(n: UInt) {
+    Holder(caller).units -= n
+    total -= n
+    return 2 * n
+  }
+}

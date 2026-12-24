@@ -21,6 +21,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 
+import core_reasons
 from core_suite import BOUND, DRIVER, ROOT, Failure, core_solvers, outcome, uncalled
 
 MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+))(?: with (--[a-z-]+ \w+))?(?: without a successful (.+))?"
@@ -80,6 +81,8 @@ def attempt(source, seconds):
         except Failure as exc:
             return False, None, str(exc)
     if data["status"] == "verified":
+        if fault := core_reasons.compare(source, data):
+            return False, None, fault
         shown = uncalled(data)
         expected = mark[4].split(", ") if mark and mark[4] else []
         return shown == expected, None, f"no successful call of {', '.join(shown) or 'any other method'}, expected of {', '.join(expected) or 'none'}"

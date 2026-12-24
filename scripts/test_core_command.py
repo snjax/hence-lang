@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -102,6 +103,43 @@ class Command(unittest.TestCase):
         self.assertIn("Small of Count: proved", self.hence("prove", "Rules.hence"))
         rules.write_text(f'import "{NAME}"\nproperty Small of Count {{ count <= 99 }}\n')
         self.assertIn(f"fails in add(uint256), {NAME}, line", self.hence("prove", "Rules.hence", code=3))
+
+    def test_lines_of_a_source_with_imports(self):
+        """The report of a build names the places that `hence explain` names, and they are right."""
+        (self.folder / "Base.hence").write_text("""// first line
+contract Base {
+  interface Feed { view price(): UInt }
+  assumption Low of Feed { price() <= 100 }
+  endpoint Source using Feed assumed Low
+  state feed: Source
+  state used, free: UInt
+  invariant used + free == 100
+  transition take(n: UInt) { require n <= free free -= n used += n }
+  external back(n: UInt) { require n <= used used -= n free += n }
+  external ask() {
+    let price = call feed.price() during (back)
+    require price != 5
+  }
+}
+""")
+        (self.folder / "Main.hence").write_text("""import "Base.hence"
+
+contract Main extends Base {
+  constructor(source: Source) { feed = source free = 100 }
+  external buy() {
+    let price = call feed.price() during (back)
+    require price != 7
+    take(1)
+  }
+}
+""")
+        built, listed = self.hence("build", "Main.hence", "out/Main"), self.hence("explain", "Main.hence")
+        rows = lambda text: {x.strip() for x in text.splitlines() if re.match(r"\s+(\S+, )?line \d+: |.*, unless the latest such call", x)}
+        self.assertLessEqual(rows(built.split("\nAssumptions")[0]), rows(listed))
+        for line in ("Base.hence, line 13: price == 5", "line 7: price == 7", "Base.hence, line 10: used < n", "Low, Base.hence, line 4: price() <= 100",
+                     "another contract calls it while a call of this contract is running, unless the latest such call is one of those in "
+                     "Base.hence, line 12 or in line 6", "free of Main, Base.hence, line 8: used + free == 100"):
+            self.assertRegex(built, rf"(?m)^ +{re.escape(line)}$")
 
     def test_what_it_cannot_read(self):
         """A message for the user and an exit code, but no package."""
