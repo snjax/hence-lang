@@ -4,6 +4,8 @@ Hence does not always win, and with large contracts it loses clearly. The calls 
 
 This page shows what verified packages cost next to the best builds of three other compilers.
 
+The numbers are from the first candidate of the beta, `115e90086`. **They are not repeated on the second one yet.**
+
 <!-- gas-table -->
 
 | History | Hence | solc | Solar | Lithe | Hence minus best |

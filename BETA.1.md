@@ -1,6 +1,6 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 24 December 2026. There is no beta release.** The owner decides whether and when this is published. The numbers come from the development branch and have to be measured again on the candidate.
+**Draft of 24 December 2026. There is no beta release.** The owner decides whether and when this is published. The results and numbers on this page are from the first candidate, `115e90086`. The second one changes one rule of the compiler. **They are not repeated on it yet.**
 
 You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
 
@@ -166,7 +166,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 ## Where the numbers come from
 
-**For the draft only, to be removed before publication.** Every number has to be measured again on the candidate.
+**For the draft only, to be removed before publication.** The commits below are those of the runs. No run is repeated on the second candidate yet.
 
 | Number | Run | Commit |
 | --- | --- | --- |
