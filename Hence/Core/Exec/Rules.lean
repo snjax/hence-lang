@@ -196,6 +196,13 @@ gives one. -/
       rintro ⟨n,p⟩
       cases k <;> exact h p.1.1
     rw [ite_eq_right h,dite_eq_right none_,ite_eq_right fun ⟨_,_,p⟩ => h p.1]
+/-- The same for a choice between two properties, as in
+`max ? { if supply == 0 then n <= amount else n * assets <= amount * supply }`. Each side is a property that a formula or
+a loop of the code can meet. -/
+@[core_flow] theorem choice_ite (k : Choice) (c : Prop) [Decidable c] (a b : Nat → Nat) (next : Nat → Flow) :
+    choice k (fun n => (if c then a n else b n) = 1) next =
+      if c then choice k (fun n => a n = 1) next else choice k (fun n => b n = 1) next := by
+  by_cases h : c <;> simp only [h,ite_true,ite_false]
 @[core_flow] theorem choice_and' (k : Choice) (c : Prop) [Decidable c] (P : Nat → Prop) (next : Nat → Flow) :
     choice k (fun n => P n ∧ c) next = if c then choice k P next else .fail .empty := by
   simp only [and_comm (b := c),choice_and]
