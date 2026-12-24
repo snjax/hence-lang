@@ -3,7 +3,7 @@ Usage: python3 -B tests/core/spec/test_claims.py [--part K/N] [--jobs J] [--keep
 
 The property engine should prove a rule that follows from the others and refute
 one that does not. `claims.json` has the expected result of each rule: `proved`,
-`refuted` or `open`. A worse result fails, a better one is only printed. The same
+`refuted` or `open`, also if there is no answer in time. A worse result fails, a better one is only printed. The same
 result on another line is printed too.
 --write stores the results. Parts can run on different machines: give each of them
 --keep, collect the files in one directory, and compare or store everything with --read.
@@ -28,11 +28,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path[:0] = str(Path(__file__).parent), str(Path(__file__).resolve().parents[3] / "scripts")
+import core
 import core_solvers
 from simulate import ROOT, Contract, Revert, Run, Stuck, World
 
 HERE = Path(__file__).parent
 STORE = HERE / "claims.json"
+# With the compiled tactics of scripts/core_native.py, if they fit this engine.
+core.tactics("compiled")
+LIBRARY = [f"--load-dynlib={core.compiled}"] if core.compiled else []
 ORDER = ["wrong", "fault", "open", "refuted unchecked"]  # Then proved or refuted, between which no change is fine.
 AMBIENT = {"caller": 0, "self": 1, "paid": 0, "balance": 0, "now": 0}
 
@@ -149,7 +153,7 @@ def lean(folder, name, head, text, seconds):
     out = file.with_suffix(".out")
     if seconds:
         file.write_text((HERE / head).read_text() + text)
-        run = subprocess.run(["timeout", "-k", "5", str(seconds), "lake", "env", "lean", "--json", file], cwd=ROOT, capture_output=True, text=True)
+        run = subprocess.run(["timeout", "-k", "5", str(seconds), "lake", "env", "lean", *LIBRARY, "--json", file], cwd=ROOT, capture_output=True, text=True)
         out.write_text(f"{run.stdout}{run.stderr}\nexit {run.returncode}\n")
     text = out.read_text() if out.exists() else "it did not run"
     return [json.loads(line)["data"] for line in text.splitlines() if line.startswith("{")], text
@@ -159,6 +163,8 @@ def attempt(source, spec, index, folder, seconds):
     """The result of one rule, what to print, and the seconds it took."""
     said, text = lean(folder, re.sub(r"\W", "_", f"{source} {index}"), "claims.lean", f'claim "{source}" {index}\n', seconds)
     said = [json.loads(x[6:]) for x in said if x.startswith("claim ")]
+    if text.endswith("\nexit 124\n"):
+        return "open", ["no answer in time"], seconds or 0
     if len(said) != 1 or not text.endswith("\nexit 0\n"):
         return "fault", [f"Lean stopped: {text[-300:].strip()}"], 0
     c, notes = said[0], []

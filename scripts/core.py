@@ -62,7 +62,7 @@ FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
 # What `hence build --help` says instead of the text above.
-ABOUT = """Core, the default engine, compiles any contract of its language and proves one theorem about the bytecode.
+ABOUT = """Compile a contract from its specification, and prove one theorem about the bytecode.
 
   hence explain SOURCE            the methods and what can make them revert
   hence build SOURCE PACKAGE      compile SOURCE, verify the result and store it
@@ -182,6 +182,15 @@ def lean(*args):
         os.killpg(run.pid, signal.SIGKILL)
         raise
     return out, err, run.returncode
+
+
+def present(parser, *sources):
+    """A wrong path is a mistake in the command and says nothing about a contract."""
+    for path in sources:
+        if path.is_dir():
+            parser.error(f"{path} is a folder, and the source is one file")
+        if not path.exists():
+            parser.error(f"no such file: {path}")
 
 
 def specification(path, *options):
@@ -796,8 +805,8 @@ SILENT = ("no call was found in which the library answers. If there is none, the
 
 # What the certificate says about a library and cannot see for itself. Lasts in Hence/Core/Sound/Ages.lean is the reason.
 STANDING = ("The code of {caller} asks this library at {address} and nowhere else. The theorem covers {caller} as long as that account has the "
-            "runtime code of the library or no code at all. While it has none, a method that asks the library can revert without effect, but "
-            "it never does anything wrong. Under this condition neither {caller} nor any other contract of this certificate stands at that "
+            "runtime code of the library or no code at all. While it has none, a method that asks the library can revert without effect, "
+            "so what {caller} holds may stay locked until the code is there, but it never does anything wrong. Under this condition neither {caller} nor any other contract of this certificate stands at that "
             "address, which is proved as well. Nothing is claimed once the account has other code. The code of the library cannot remove or "
             "replace itself. So under the rules of Cancun it stays, if the account was created with the creation code of this package or in "
             "an earlier transaction. Otherwise its creator may be able to delete it and put other code there. The certificate cannot see "
@@ -1032,8 +1041,7 @@ def main(argv=None, command=None):
         parser.error("--only and --part exclude each other")
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
-    if args.source.is_dir():
-        parser.error(f"{args.source} is a folder, and the source is one file")
+    present(parser, args.source, *(source for source, _ in args.callee))
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None

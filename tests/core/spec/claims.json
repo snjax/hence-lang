@@ -174,6 +174,11 @@
   "50 proved",
   "50 proved"
  ],
+ "examples/core/Vault.hence": [
+  "21 proved",
+  "22 proved",
+  "23 proved"
+ ],
  "examples/core/external/BoundShop.hence": [
   "12 proved",
   "13 proved",
@@ -350,6 +355,10 @@
  "tests/core/small/AddQuotient.hence": [
   "5 proved"
  ],
+ "tests/core/small/Band.hence": [
+  "6 proved",
+  "7 refuted"
+ ],
  "tests/core/small/BookedFee.hence": [
   "8 open"
  ],
@@ -366,6 +375,9 @@
  ],
  "tests/core/small/ClockedShare.hence": [
   "6 proved"
+ ],
+ "tests/core/small/Club.hence": [
+  "10 proved"
  ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
@@ -416,9 +428,13 @@
   "7 refuted",
   "8 proved"
  ],
+ "tests/core/small/FiveGuests.hence": [
+  "6 proved",
+  "7 proved"
+ ],
  "tests/core/small/Float.hence": [
-  "9 proved",
-  "10 proved"
+  "10 proved",
+  "11 proved"
  ],
  "tests/core/small/Fund.hence": [
   "16 proved"
@@ -467,6 +483,10 @@
  ],
  "tests/core/small/Payout.hence": [
   "6 proved"
+ ],
+ "tests/core/small/PerUnit.hence": [
+  "6 proved",
+  "7 refuted"
  ],
  "tests/core/small/PoolExit.hence": [
   "7 refuted",
@@ -566,6 +586,11 @@
   "5 proved",
   "5 proved"
  ],
+ "tests/core/small/Stand.hence": [
+  "11 proved",
+  "12 proved",
+  "13 proved"
+ ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
   "6 proved"
@@ -585,6 +610,10 @@
  "tests/core/small/Tips.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/TooManyGuests.hence": [
+  "8 open",
+  "9 open"
  ],
  "tests/core/small/TotalAbove.hence": [
   "7 refuted",
@@ -735,5 +764,41 @@
  ],
  "tests/core/unseen/second/Timelock.hence": [
   "17 proved"
+ ],
+ "tests/core/unseen/third/AveragePrice.hence": [
+  "23 proved",
+  "23 proved"
+ ],
+ "tests/core/unseen/third/BasketSwap.hence": [
+  "26 proved"
+ ],
+ "tests/core/unseen/third/BatchPayments.hence": [
+  "13 open"
+ ],
+ "tests/core/unseen/third/Council.hence": [
+  "49 proved"
+ ],
+ "tests/core/unseen/third/Governor.hence": [
+  "36 proved",
+  "37 proved",
+  "38 proved",
+  "39 proved"
+ ],
+ "tests/core/unseen/third/OrderBook.hence": [
+  "24 proved",
+  "25 proved",
+  "26 proved",
+  "28 proved",
+  "29 proved",
+  "30 proved"
+ ],
+ "tests/core/unseen/third/Safes.hence": [
+  "46 proved",
+  "47 proved"
+ ],
+ "tests/core/unseen/third/SealedBids.hence": [
+  "19 proved",
+  "20 proved",
+  "21 proved"
  ]
 }

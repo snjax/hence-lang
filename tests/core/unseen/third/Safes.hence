@@ -1,0 +1,90 @@
+// Opens a safe with ether for somebody else. Each safe is a contract of its own, and its owner can empty it after a day
+// that was chosen when it was opened.
+contract Safe {
+  state owner: address
+  state opens: uint256
+  state taken: uint256
+
+  event Filled(address, UInt)
+  event Taken(UInt)
+
+  constructor(who: address, day: uint256) {
+    require who != zero
+    owner = who
+    opens = day
+  }
+
+  receive() { emit Filled(caller, paid) }
+
+  external take(amount: UInt) {
+    require caller == owner else "not the owner"
+    require now >= opens else "still closed"
+    require amount <= self.balance
+    taken += amount
+    send(owner, amount)
+    emit Taken(amount)
+  }
+
+  external give(next: address) {
+    require caller == owner && next != zero
+    owner = next
+  }
+
+  abi { view owner, opens, taken }
+}
+
+contract Safes {
+  entity Entry(number: UInt) {
+    safe: address
+    giver: address
+    amount: UInt
+  }
+  entity Giver(account: address) { safes: UInt }
+  state count: uint256
+  state fee, collected: uint256
+  state operator: address
+  invariant sum(Giver.safes) = count
+  invariant fee <= 10^18
+
+  event Opened(UInt, address, address, UInt)
+
+  constructor(price: UInt) {
+    require price <= 10^18
+    operator = caller
+    fee = price
+  }
+
+  external payable open(owner: address, delay: UInt) {
+    require owner != zero
+    require delay <= 10 * 365 * 86400 else "ten years at most"
+    require paid > fee else "nothing to put into the safe"
+    let number = count + 1
+    let safe = create Safe(owner, now + delay)
+    count = number
+    collected += fee
+    Giver(caller).safes += 1
+    Entry(number).safe = safe
+    Entry(number).giver = caller
+    Entry(number).amount = paid - fee
+    send(safe, paid - fee)
+    emit Opened(number, safe, owner, paid - fee)
+    return safe
+  }
+
+  external setFee(price: UInt) {
+    require caller == operator else "not the operator"
+    require price <= 10^18
+    fee = price
+  }
+
+  external collect() {
+    require caller == operator else "not the operator"
+    collected = 0
+    send(operator, collected)
+  }
+
+  abi {
+    view operator, fee, collected, count
+    view safeAt = Entry.safe, giverOf = Entry.giver, amountOf = Entry.amount, safesOf = Giver.safes
+  }
+}

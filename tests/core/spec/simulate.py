@@ -177,9 +177,9 @@ class Run:
         self.choices, self.calls, self.values = [], [], []
         self.state = dict(contract.state)
         self.updates, self.logs = [], []
-        # The statement that runs and its line. A return has the line of the statement before it. `wrote` has both for
-        # each update, the last ones for those that are not booked yet.
-        self.at, self.line, self.wrote = None, 0, []
+        # The statement that runs, its line, its variables and the branches on the way. A return has the line of the
+        # statement before it, or of the method. `wrote` has all four for each update, the last ones for those that are not booked yet.
+        self.at, self.line, self.env, self.path, self.wrote = None, 0, [], (), []
         self.ctx = {"sender": sender, "self": me, "value": value, "balance": world.ether.get(me, 0), "time": world.time}
 
     def eval(self, e, env, state=None):
@@ -257,6 +257,7 @@ class Run:
         self.name, self.view = m["name"], m["view"]
         if not accepts(m["inputs"], args) or (self.ctx["value"] and not m["payable"]):
             raise Revert("bad call")
+        self.line = m.get("line", 0)
         done, values, _ = self.body(m["body"], args)
         values = values if done else []
         if not accepts(m["outputs"], values):
@@ -271,11 +272,11 @@ class Run:
         self.values = values
         return values[0] if len(values) == 1 else tuple(values)
 
-    def body(self, steps, env):
+    def body(self, steps, env, path=()):
         env, line = list(env), self.line
         for s in steps:
             op, ev = s["op"], lambda e: self.eval(e, env)
-            self.at, self.line = s, (line := s.get("line", line))
+            self.at, self.line, self.env, self.path = s, (line := s.get("line", line)), env, path
             if op == "bind":
                 env.append(ev(s["value"]))
             elif op == "choose":
@@ -286,7 +287,7 @@ class Run:
             elif op == "write":
                 how, x = s["change"]
                 self.updates.append((s["table"], tuple(map(ev, s["keys"])), how, x if how == "solve" else ev(x)))
-                self.wrote.append((s, line))
+                self.wrote.append((s, line, env, path))
             elif op == "emit":
                 values = list(map(ev, s["args"]))
                 decl = next(e for e in self.c.spec["events"] if e["name"] == s["event"])
@@ -296,11 +297,12 @@ class Run:
             elif op == "return":
                 return True, list(map(ev, s["values"])), env
             elif op == "branch":
-                done, values, _ = self.body(s["yes"] if ev(s["test"]) else s["no"], env)
+                yes = bool(ev(s["test"]))
+                done, values, _ = self.body(s["yes" if yes else "no"], env, (*path, [s["test"], yes]))
                 if done:
                     return done, values, env
             elif op == "inline":
-                _, values, _ = self.body(s["body"], list(map(ev, s["args"])))
+                _, values, _ = self.body(s["body"], list(map(ev, s["args"])), path)
                 env += values
             else:
                 env += self.outside(s, ev)

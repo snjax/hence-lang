@@ -1,6 +1,7 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Seal
 import Hence.Core.Tactic.Halves
+import Hence.Core.Tactic.Whole
 
 /-!
 The facts of a path in normal form, once for all of its goals.
@@ -18,13 +19,23 @@ partial def asksForZero (p : Expr) : Bool := match p with
   | .app (.const ``Not _) a => asksForZero a
   | _ => (eq? p).any fun (a,b) => lit? a == some 0 || lit? b == some 0
 
+/-- The variables from which a term subtracts. A subtraction of words is `(a + 2^256 - b) % 2^256`. -/
+partial def minuends (e : Expr) (out : VarSet) : VarSet :=
+  let out := e.getAppArgs.foldl (fun out a => minuends a out) out
+  if !e.isAppOfArity ``HSub.hSub 6 then out else
+  let a := e.getArg! 4
+  let a := if a.isAppOfArity ``HAdd.hAdd 6 && (lit? (a.getArg! 5)).isSome then a.getArg! 4 else a
+  match a with | .fvar v => out.insert v | _ => out
+
 /-- Tests of guesses that were not taken, by their places. Before a solver starts, the code may test a
 guess for its result with a long computation. Afterwards that test says nothing new: the result has a
 description of its own, which is the invariant of the loop together with the first test behind it.
 A test without a product, such as the limit of an amount, bounds the inputs and is never one of them.
 Nor is a test for zero: a guess is compared with another number, and with a zero the code leaves a solver out.
-Nor is an equation `a + b * 2^256 = t` for the two words of a number that the code computes as a whole. Neither word
-has an operation of its own, so this equation is all that is known about them.
+Nor is the equation for the two words of a number (`wholes`): it is all that is known about them.
+Nor is a comparison with a number from which the code subtracts in a definition that is needed. It says that the
+subtraction does not wrap, also if the code has computed the other side in another way, such as a fee once in two words
+for the test and once in one.
 `order` is the order in which the code computes the variables. -/
 def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array Nat := Id.run do
   let variables (e : Expr) := (collectFVars {} e).fvarIds
@@ -34,13 +45,10 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
     if let some (_,t) := eq? facts[i]! then
       defs := defs.insert v (variables t)
       defines := defines.push i
-  for h : i in [0:facts.size] do
-    let some (whole,t) := eq? facts[i] | continue
-    let words := variables whole
-    if whole.isFVar || words.isEmpty || words.any defs.contains then continue
-    if (variables t).any fun v => words.any (order · ≤ order v) then continue
-    for v in words do defs := defs.insert v (variables t)
-    defines := defines.push i
+  for (i,words) in wholes facts do
+    if let some (_,t) := eq? facts[i]! then
+      for v in words do defs := defs.insert v (variables t)
+      defines := defines.push i
   let cone (from_ : Array FVarId) : VarSet := Id.run do
     let mut seen := {}
     let mut todo := from_
@@ -52,6 +60,13 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
       todo := todo ++ defs.getD v #[]
     return seen
   let used := cone (variables goal)
+  let mut lessened : VarSet := {}
+  for i in defines do
+    let some (whole,t) := eq? facts[i]! | continue
+    unless (variables whole).any used.contains do continue
+    lessened := minuends t lessened
+  let guards (p : Expr) := (p.find? fun e => (e.isAppOfArity ``LT.lt 4 || e.isAppOfArity ``LE.le 4) &&
+    [e.getArg! 2,e.getArg! 3].any fun x => x.isFVar && lessened.contains x.fvarId!).isSome
   let results := facts.filterMap fun p => if p.isAppOfArity ``Math.Top 2 then
       match p.getArg! 1 with | .fvar v => some (order v) | _ => none
     else none
@@ -59,7 +74,8 @@ def rejected (facts : Array Expr) (goal : Expr) (order : FVarId → Nat) : Array
   -- long conditions with what only they use, in the order of the code
   let mut long : Array (Nat × Nat × Array FVarId) := #[]
   for h : i in [0:facts.size] do
-    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] || asksForZero facts[i] then continue
+    if defines.contains i || facts[i].isAppOf ``Math.Top || isLoopLaw facts[i] || asksForZero facts[i] ||
+      guards facts[i] then continue
     let behind := (cone (variables facts[i])).toArray
     let own := behind.filter fun v => defs.contains v && !used.contains v
     let products := product facts[i] || own.any fun v => facts.any fun p =>
@@ -114,7 +130,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
   let part ← mkFreshExprSyntheticOpaqueMVar claim
   let run : M (Option (Array (Name × Expr))) := do
-    let hyps := Halves.join ((facts ++ after).map fun (p,h,_) => (p,h))
+    let hyps := Whole.apart (Halves.join ((facts ++ after).map fun (p,h,_) => (p,h)))
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
     sampled (hyps.map (·.1)) p
     if (← get).models.isEmpty && !p.loose && Verify.hence.core.steps.get (← getOptions) then
@@ -133,9 +149,23 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
       if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
+    let mut ends : Array (Expr × Expr × Expr) := #[]
     for (p,h) in s.raw do
       let r ← normalize p
-      new := new.push (`found,r.expr,← r.mkCast h)
+      let h ← r.mkCast h
+      new := new.push (`found,r.expr,h)
+      if r.expr.isAppOfArity ``Math.Top 2 then ends := ends.push (r.expr.getArg! 0,r.expr.getArg! 1,h)
+    -- Two solvers with the same condition have found the same number, such as the value of a pool with and without
+    -- a fee that is zero. The specification may name either of them.
+    for h : i in [0:ends.size] do
+      let (P,x,hx) := ends[i]
+      let some (_,y,hy) := (ends.extract 0 i).find? fun (Q,y,_) => Q == P && y != x | continue
+      let fits (z : Expr) : M (Option Expr) := do
+        let q ← mkFreshExprSyntheticOpaqueMVar (P.beta #[z])
+        if ← quickly (return (← solve q.mvarId! 0).isNone) then return some (← instantiateMVars q) else return none
+      let some p ← fits x | continue
+      let some q ← fits y | continue
+      new := new.push (`found,mkNatEq x y,← mkAppM ``Math.Top.same #[hx,hy,p,q])
     for (p,h,_) in tests do
       let r ← normalize p
       if r.expr.isConstOf ``False then
