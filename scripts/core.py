@@ -532,8 +532,11 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
     for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns."""
     alone = alone or scope is not None
-    if first and others and not main.replaces and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
-        # The family is proved together, the others first, and that can take much longer than `main`.
+    own = len(main.runtime) - sum(len(p.creation) for p in others if p.name in main.children)
+    if (first and others and not main.replaces and not alone and own < sum(len(p.runtime) for p in others)
+            and all(p.creation in main.runtime for p in others if p.name in main.children)):
+        # The family is proved together, the others first, and that can take much longer than `main`. If `main` is the longest,
+        # a fault of another one shows sooner without this.
         # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
         check(main, others, limit, first, clock, alone=True)
     try:

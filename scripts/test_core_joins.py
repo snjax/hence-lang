@@ -11,9 +11,11 @@ from pathlib import Path
 import shutil
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "untrusted"))
+sys.path[:0] = [str(ROOT / "untrusted"), str(ROOT)]
+from backend.core import cfg, codegen, hints
 from core_suite import BEHAVIOR, DRIVER, accept, need, parallel, read_hex, reject, write_image
 
 SOURCE = ROOT / "tests/core/small/Distances.hence"
@@ -48,11 +50,25 @@ CONTROLS = {
 }
 
 
+def remembered():
+    """The checker writes the value of a tested word in each arm. So the hints have to name the word where the paths
+    meet, also if it lives in memory. MarginCallMarket had a second copy of such a word on the stack."""
+    count = iter(range(100))
+    blocks = {"entry": cfg.Block("entry", insts=[cfg.Inst("lt", "less", ("a", "b")), cfg.Inst("iszero", "more", ("less",))],
+                                 term=("branch", "more", "left", "right"))}
+    source = SimpleNamespace(blocks=blocks, leaves={"a": ("arg", 0), "b": ("arg", 1)}, top=128, names=lambda x: f"{x}~{next(count)}")
+    spilled = {"more": 128}
+    routine = SimpleNamespace(source=source, spilled=spilled, g=codegen.spill(source, spilled))
+    found = hints.decided(routine.g, hints.Terms(routine, 0), "entry", set())
+    need(found == {"less", "more"}, f"a tested word in memory is forgotten: {found}")
+
+
 def first(hints):
     return next(c for c in hints["cuts"] if c.get("law") and "split" in c)
 
 
 def main():
+    remembered()
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="joins-") as tmp:
         good = Path(tmp) / "good"

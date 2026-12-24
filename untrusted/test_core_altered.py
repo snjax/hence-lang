@@ -14,6 +14,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "untrusted")]
 import core
+import core_altered
+import core_mutants
 import test_core_examples as examples
 from backend.core import chain
 
@@ -33,9 +35,32 @@ class Controls(unittest.TestCase):
             def differences(chain, receipt, said):
                 return [x for x in right(chain, receipt, said) if not x.startswith(f"{kind} ")]
             with self.subTest(kind), chain.anvil() as node, patch.object(examples.Chain, "differences", differences):
-                altered, blind, _ = examples.noticed(node, report, parts[0], None, parts)
+                altered, blind, *_ = examples.noticed(node, report, parts[0], None, parts)
                 self.assertGreater(altered, 0)
                 self.assertEqual(bool(blind), kind is not None, blind)
+
+    def test_endless(self):
+        """Code that does not end may be only slower, so nobody says that it alters nothing."""
+        core.tactics("compiled")
+        report, parts = examples.searched(ROOT / "examples/fixed/Token.hence", [])
+        first = parts[0]
+        altered = core_altered.Altered(report, first)
+        loop = bytes.fromhex("5b5f56").ljust(len(first.runtime), b"\0")      # JUMPDEST PUSH0 JUMP
+        goal = next(g for g in altered.stories if g != "constructor")
+        self.assertIsNone(altered.alters(goal, first.creation.replace(first.runtime, loop), loop))
+        self.assertEqual(altered.alters(goal, first.creation, first.runtime), set())
+        with patch.object(altered, "alters", lambda *_: None):
+            found, unseen, endless = altered.changes(6)
+        self.assertEqual((found, unseen), ([], 0))
+        self.assertGreater(endless, 0)
+
+    def test_long_hash(self):
+        """The limit of the interpreter counts work. A hash of 64 KB in each round of a loop would take hours otherwise, and a
+        hash of more memory than a call can pay for fails."""
+        run = lambda code: core_mutants.execute(bytes.fromhex(code), {}, b"", 1, 0)[0]
+        self.assertEqual(run("5b620100005f20505f56"), "unfinished")     # JUMPDEST, KECCAK256(0, 2^16), POP, JUMP to the start
+        self.assertEqual(run("7f" + "ff" * 32 + "5f2000"), "failed")
+        self.assertEqual(run("60405f2000"), "returned")
 
     def test_dead_worker(self):
         self.assertEqual(sorted(examples.spread(3, range(1, 8), work, None)), [(n, -n) for n in range(1, 8)])

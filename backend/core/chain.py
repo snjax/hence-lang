@@ -184,7 +184,9 @@ class Pair:
         self.world.timestamp = self.clock()
         tx = {"from": address(sender), "to": address(to), "data": "0x"+data.hex(),
               "value": hex(value), "gas": hex(self.limit(to, data)), "gasPrice": "0x0"}
-        out, h = self.node.many([("eth_call", tx, "pending"), ("eth_sendTransaction", tx)])
+        # Anvil works on the parts of a batch at the same time, so the question has to be answered first.
+        [out] = self.node.many([("eth_call", tx, "pending")])
+        h = self.node.rpc("eth_sendTransaction", tx)
         r = self.node.receipt(h)
         self.world.logs.clear()
         ok, reply = self.world.transact(sender, to, data, value)

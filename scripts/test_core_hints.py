@@ -9,11 +9,13 @@ import pathlib
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import core
-from backend.core import codegen, stock
+from backend.core import cfg, codegen, hints, stock
 
 SOURCE = core.ROOT / "tests/core/Powers.hence"
+EXCHANGE = core.ROOT / "examples/core/uniswap/Exchange.hence"
 
 
 def compiled(path, library=None):
@@ -34,6 +36,22 @@ DAMAGE = {
     "a gas bound that is a text": lambda h: h["methods"][0]["gas"].update(max="much"),
     "a layout without entries": lambda h: h["layout"].pop("entries"),
 }
+
+# The first condition is needed again at the end, behind a long division and eight stored numbers.
+SOLD = """contract Sold {
+  state paid, other, part0, part1, part2, part3, part4, part5, part6, part7: uint256
+  external pay(debt: UInt, worth: UInt, price: UInt, interest: UInt, most: UInt) {
+    require price > 0
+    let payment = min ? { 10000 * debt * 10^18 <= 6000 * worth * price + 3700 * payment * 10^18 }
+    require payment <= part0 + part1 + part2 + part3 + part4 + part5 + part6 + part7
+    let served = max ? { served * price <= payment * interest }
+    require served <= most
+    if interest > most { other = served }
+    if 10000 * debt * 10^18 <= 6000 * worth * price { paid = payment }
+    return (payment, served, part0, part1, part2, part3, part4, part5, part6, part7)
+  }
+}
+"""
 
 
 class Hints(unittest.TestCase):
@@ -85,23 +103,50 @@ class Hints(unittest.TestCase):
                 self.assertEqual(core.endless(SimpleNamespace(runtime=bytes.fromhex(code) + loop, hints=hints)), found)
 
     def test_what_every_way_has_checked_holds_where_they_meet(self):
-        """The compiler copies the balance before the payment and its test into both arms. The statement of the join has
-        to say both, or nothing is known about the balance after it. What one arm alone has tested stays a condition."""
-        def law(path):
-            return [e for c in json.loads(json.dumps(compiled(path).hints))["cuts"] if c["kind"] == "join" for e in c["law"]]
-        enter = core.ROOT / "tests/core/small/Enter.hence"
-        values = [e[2] for e in law(enter) if e[0] == "=" and isinstance(e[1], str)]
-        self.assertEqual(len(values), 1)
-        self.assertIn(["not", ["=", values[0], 0]], law(enter))
-        choice = "if reserve > 5 then paid * reserve / eth else paid * reserve / limit"
-        text, old = enter.read_text(), "min ? { tokens * eth >= paid * reserve }"
-        self.assertEqual(text.count(old), 1)
-        with tempfile.TemporaryDirectory() as folder:
-            apart = pathlib.Path(folder, "Enter.hence")
-            apart.write_text(text.replace(old, choice))
-            said = law(apart)
-        self.assertTrue(said)
-        self.assertFalse([e for e in said if e[0] == "not"])
+        """Two arms compute the balance before the payment, each under its own name. The statement of the join has to say that
+        value, and that it is not zero if both have tested it. What one arm alone has tested stays unsaid."""
+        def law(*checks, other="paid"):
+            blocks = {"entry": cfg.Block("entry", insts=[cfg.Inst("lt", "less", ("a", "b"))], term=("branch", "less", "left", "right")),
+                      "meet": cfg.Block("meet", params=("rest",), term=("exit",))}
+            for arm, taken in ("left", "paid"), ("right", other):
+                insts = [cfg.Inst("sub", f"rest in {arm}", ("total", taken)), cfg.Inst("iszero", f"none in {arm}", (f"rest in {arm}",))]
+                if arm in checks:
+                    insts.append(cfg.Inst("guard", None, (f"none in {arm}",), attrs={"to": cfg.FAIL}))
+                blocks[arm] = cfg.Block(arm, insts=insts, term=("jump", "meet", (f"rest in {arm}",)))
+            graph = object.__new__(cfg.Graph)
+            graph.blocks, graph.entry = blocks, "entry"
+            graph.leaves = {"a": ("arg", 0), "b": ("arg", 1), "total": ("arg", 2), "paid": ("callvalue",)}
+            routine = SimpleNamespace(g=graph, source=graph, spilled={}, layouts={("end", "entry"): ()})
+            return hints.statement(routine, "meet", "entry", hints.Terms(routine, 0), {"rest"}, set(), None)
+        value = ["%", ["-", ["+", ["arg", 2], 1 << 256], ["callvalue"]], 1 << 256]
+        self.assertEqual(law("left", "right"), [["=", "rest", value], ["not", ["=", value, 0]]])
+        for checks in ("left",), ("right",), ():
+            self.assertEqual(law(*checks), [["=", "rest", value]])
+        self.assertEqual(law("left", "right", other="a"), [])
+
+    def test_a_contract_relies_on_what_every_way_has_checked(self):
+        """The case that the rule was made for: both ways to the amount of tokens divide by the ether before the payment."""
+        joins = [c for c in json.loads(json.dumps(compiled(EXCHANGE).hints))["cuts"] if c["kind"] == "join" and "addLiquidity" in c["method"]]
+        laws = [c.get("law", []) for c in joins]
+        self.assertTrue([e for law in laws for e in law if e[0] == "=" and isinstance(e[1], str) and ["not", ["=", e[2], 0]] in law],
+                        f"no join of addLiquidity says that a value which both ways compute is not zero. The joins say {laws}")
+
+    def test_a_join_names_a_condition_that_lives_in_memory(self):
+        """Each arm knows the condition of its branch, and the checker writes its value then. So the join has to name this
+        word, also if the stack was too short and the code keeps it in memory. Else the arms differ where they meet."""
+        real, seen = hints.decided, []
+
+        def decided(g, terms, branch, between):
+            out = real(g, terms, branch, between)
+            if (condition := g.blocks[branch].term[1]) in g.spilled:
+                seen.append(condition in out)
+            return out
+        with tempfile.TemporaryDirectory() as folder, patch.object(hints, "decided", decided):
+            path = pathlib.Path(folder, "Sold.hence")
+            path.write_text(SOLD)
+            compiled(path)
+        self.assertTrue(seen, "no branch of this source tests a word in memory any more")
+        self.assertTrue(all(seen))
 
 
 if __name__ == "__main__":

@@ -494,6 +494,9 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/InterestDue.hence": [
+  "11 proved"
+ ],
  "tests/core/small/Jar.hence": [
   "0 proved"
  ],

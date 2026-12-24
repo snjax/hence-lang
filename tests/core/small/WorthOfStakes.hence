@@ -1,0 +1,9 @@
+// VERIFIED
+// The worth of a number of stakes, with one more unit on both sides. The product has three words, of which the last is
+// at most 1, and the divisor can be 2^256. The code leaves out the bits that are always zero.
+contract WorthOfStakes {
+  external view worthOf(count: UInt, cash: UInt, lent: UInt, total: UInt) {
+    let worth = max ? { worth * (total + 1) <= count * (cash + lent + 1) }
+    return worth
+  }
+}
