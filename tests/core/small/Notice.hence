@@ -1,0 +1,40 @@
+// VERIFIED
+// No call gives some of these fields a value later than its own block time. As block times never decrease, they are
+// never in the future. An invariant cannot say this, so the report marks the reasons that need it.
+contract Notice {
+  interface Visits { visit(): UInt }
+  endpoint Guest using Visits
+  entity Member(owner: address) { since, before, end: uint256 }
+  state seen: uint256
+  state last: uint256
+
+  // `before` is a copy of `since`. `end` lies in the future, and anybody chooses `seen`.
+  external give() {
+    let me = Member(caller)
+    me.before = me.since
+    me.since = now
+    me.end = now + 100
+    last = now
+  }
+  external take() { Member(caller).since = 0 }
+  external look(t: uint256) { seen = t }
+
+  external view age(who: address): UInt = now - Member(who).since
+  external view past(who: address): UInt = if Member(who).before > 0 then now - Member(who).before else 0
+  external view over(who: address): UInt = now - Member(who).end
+  external view unseen(): UInt = now - seen
+  // The fee melts within 100 seconds, so it is never more than the claim.
+  external view fee(who: address, claim: uint256): UInt {
+    let end = Member(who).since + 100
+    let left = if now >= end then 0 else end - now
+    let part = min ? { 100 * part >= claim * left }
+    return claim - part
+  }
+  // While the guest is called anybody can give a notice. Nothing is assumed about what is found afterwards.
+  external visit(guest: Guest) {
+    last = now
+    let n = call guest.visit() during (give)
+    emit Seen(now - last, n)
+  }
+  event Seen(UInt, UInt)
+}

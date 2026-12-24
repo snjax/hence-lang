@@ -1,0 +1,44 @@
+// VERIFIED
+// No debit here can fail, and every unknown has a solution. The proof needs the sum of all units for a field that is
+// only compared with the units, the smaller one of two numbers, and the place in a line where an unknown is chosen.
+contract Covers {
+  entity Member(owner: address) { units, leaving: uint256 }
+  state issued, pool, reserve, placed: uint256
+
+  invariant sum(Member.units) = issued
+  invariant each m: Member, m.leaving <= m.units
+  invariant placed <= pool + reserve
+
+  external join(n: UInt) {
+    Member(caller).units += n
+    issued += n
+    pool += n
+  }
+  external announce(n: UInt) {
+    require n <= Member(caller).units
+    Member(caller).leaving = n
+  }
+  // The units on notice are at most all units, so they are worth at most the pool.
+  external leave() {
+    let me = Member(caller)
+    let worth = max ? { worth * (issued + 1) <= me.leaving * (pool + 1) }
+    require placed + worth <= pool + reserve
+    me.units -= me.leaving
+    me.leaving = 0
+    issued -= me.leaving
+    pool -= worth
+  }
+  external place(n: UInt) {
+    require placed + n <= pool + reserve
+    placed += n
+  }
+  // The reserve pays first, and the pool covers the rest.
+  external lose(n: UInt) {
+    require n <= placed
+    let covered = max ? { covered <= n && covered <= reserve }
+    placed -= n
+    reserve -= covered
+    pool -= n - covered
+  }
+  external view worthOf(count: UInt) { let worth = max ? { worth * (issued + 1) <= count * (pool + 1) } return worth }
+}

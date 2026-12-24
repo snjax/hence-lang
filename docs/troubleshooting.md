@@ -25,20 +25,28 @@ Rejected  source
 
 ## A condition of the proof is open
 
-An open condition does not show that the contract is wrong. The report adds example values if the search found some that break the condition. Otherwise you have to read the condition. Take the [vault](core-language.md#a-vault) and let `deposit` round in the wrong direction, with `min ?` and `>=`:
+An open condition does not show that the contract is wrong. If the search found numbers that break the condition, the report shows them. Take the [vault](core-language.md#a-vault) and let `deposit` round in the wrong direction, with `min ?` and `>=`:
 
 ```text
 Rejected  condition
   deposit(uint256), line 23, success 2.7
+    The call can break the invariant in line 13: nondecreasing((assets + 1) / (supply + 1))
+    For example with
+      amount = 1, caller = 0
+      supply 0 → 1, assets 1 → 2, Holder.shares[caller] 0 → 1
+    The search tried some facts on samples only, so check these numbers before you rely on them
+    This is open in the proof:
     (s "assets" [] + 1) *
           ((word_5 + word_2) % 1157…9936 + 1) ≤
         ((amount + word_7) % 1157…9936 + 1) *
           (s "supply" [] + 1)
 ```
 
-`s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` would be the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256. So this is an inequality between the old and the new `assets` and `supply`: the invariant about the price of a share, multiplied out.
+Before the call the price of a share is 2, and after it 3/2. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
 
-For numbers instead of a formula, copy the source, take this invariant out of the copy, and state it as a [property](core-language.md#properties) of the copy:
+The last lines are the condition as the proof has it. `s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256.
+
+If the report shows no numbers, it says `It is not proved that the call keeps the invariant`. Then the invariant can be false or too hard for the proof. To find out, copy the source, take this invariant out of the copy, and state it as a [property](core-language.md#properties) of the copy:
 
 ```hence
 import "Copy.hence"
@@ -48,15 +56,7 @@ property Price of Vault {
 }
 ```
 
-```text
-Price of Vault: open
-  nondecreasing((assets + 1) / (supply + 1))
-    fails in deposit(uint256), Copy.hence, line 22
-      caller = 0, amount = 1, minted = 1, x = 1
-      assets 1 → 2, supply 0 → 1, Holder.shares[caller] 0 → 1
-```
-
-Before the call the price is 2, and after it 3/2. If `hence prove` proves the property instead, the source is right in this point, and only the proof about the bytecode is missing.
+If `hence prove` proves the property, the source is right in this point, and only the proof about the bytecode is missing.
 
 ## A number can outgrow its storage
 
@@ -89,11 +89,22 @@ If the limit is the word itself, write `state total: uint256`. A change above th
 
 ## The specification allows several answers
 
-A field written with `= ?` has to be determined by the invariants. If several values are possible, the build fails at this line with `Rejected  condition`. It does not say yet that this is the reason. Add the missing equation, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](core-language.md#unknown-values).
+A field written with `= ?` has to be determined by the invariants. If several values are possible, the build fails with `Rejected  condition` and shows two of them:
+
+```text
+    The invariants allow more than one value for reserve, such as 0 and 1
+    `= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation that determines it
+```
+
+Add the missing equation as an `invariant`, or use `min ?` or `max ?` if you want the least or the greatest value. See [unknown values](core-language.md#unknown-values).
 
 ## A call reverts without data
 
 Only `require` with `else` gives a reason. A failed call to another contract, a subtraction below zero and a number that does not fit give none, and what the other contract said is lost. See [the data of a revert](core-language.md#the-data-of-a-revert). `hence explain` lists every reason with its line.
+
+## The report lists a reason that you did not expect
+
+The list has every reason that can occur, and also those that the engine could not prove impossible. So first ask whether a call can get there. If one can and should not revert, change the statement in that line. If you are sure that none can, the source often lacks the fact that you have in mind. Write it as an `invariant`: every method has to keep it, and the engine then uses it to leave the reason out. If the reason stays, the package is still correct. The list is only longer than necessary.
 
 ## The reader refuses a statement
 

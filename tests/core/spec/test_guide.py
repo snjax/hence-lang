@@ -141,7 +141,7 @@ MESSAGES = [
 # A sentence about the list of reasons, a body, and a part of the list.
 LISTED = [
     ("The list of reasons to revert then says that a new amount may not fit.", "external f(n: UInt) { Member(caller).units += n }", "the new Member(msg.sender).units is not below 2^256"),
-    ("the report can list that `now - start` has no value", "state start: uint256 external open() { start = now } external f() = now - start", "block.timestamp < start, so the difference is undefined"),
+    ("The call reverts if `start` in `now - start` is later than the block.", "state start: uint256 external open() { start = now } external f() = now - start", "block.timestamp < start, so the difference is undefined"),
 ]
 # A token that can also refuse, with false or with a text of its own.
 TOKEN = """contract Token {

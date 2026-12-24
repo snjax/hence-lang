@@ -40,6 +40,7 @@ compile the engine themselves and print the report as text.
 """
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
@@ -51,6 +52,8 @@ import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import threading
+import time
 from types import SimpleNamespace
 
 import core_native
@@ -171,9 +174,27 @@ def tactics(wanted, program="core", make=False):
               "Make it with python3 -B scripts/core_native.py", file=sys.stderr, flush=True)
 
 
+jobs = None  # what --jobs says
+
+
+def at_once():
+    """How many paths of a method are proved at the same time. Each of them keeps a thread of Lean and mostly a solver busy.
+    The methods follow each other and end with their longest path, so more than 14 hardly help. Six are the least, also on a
+    small machine, and there are more only with 12 GB of free memory: 14 paths of ThreePool took 8.4 GB."""
+    if jobs:
+        return jobs
+    threads = os.environ.get("LEAN_NUM_THREADS", "")
+    threads = int(threads) if threads.isdecimal() and int(threads) else len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    try:
+        free = int(re.search(r"^MemAvailable: +(\d+) kB", Path("/proc/meminfo").read_text(), re.M)[1]) / 2**20
+    except (OSError, TypeError):
+        free = 0
+    return min(14, max(6, threads // 2)) if free >= 12 else 6
+
+
 def running():
     """The options with which Lean runs the tactics as chosen."""
-    return [f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"]
+    return [f"-Dweak.hence.core.jobs={at_once()}", *([f"--load-dynlib={compiled}"] if compiled else [f"-Dweak.hence.core.effort={PATIENCE}"])]
 
 
 def lean(*args):
@@ -560,7 +581,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         path.write_text(text)
         progress = Path(tmp) / "progress"
         try:
-            out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
+            with alive(main.name, progress):
+                out, err, code = lean("--json", f"-Dweak.hence.core.progress={progress}", path)
         except KeyboardInterrupt:
             raise KeyboardInterrupt(unfinished(progress.read_text() if progress.exists() else "")) from None
     found, report, failures = [], None, []
@@ -574,7 +596,7 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
         elif message["severity"] == "error":
             failures.append(data)
     if found:
-        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints)
+        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints, main.source)
     for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
         refusal = next((x for x in failures if x.startswith(start)), None)
         if refusal:
@@ -587,6 +609,53 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
+
+
+# What the lines of the progress are about: a path of a method, a part that several paths share, and a reason to revert.
+TASK = re.compile(r"(?:\d+\.\d+/\d+ )?(\S.*? at pc \d+(?:, for \d+ paths?)?|\S.*?, whether the .+ can fail)$")
+
+
+def pending(progress):
+    """What has begun and not ended, with how often, and how much has ended. A task has one line at its start and the same line
+    at its end, followed by the result. Several tasks can have the same line."""
+    lines, open_, ended = progress.splitlines(), Counter(), 0
+    for line, after in zip(lines, [*lines[1:], ""]):
+        if TASK.match(line):
+            done = re.match(r"  [a-z][a-z ]*,? after \d+ ms", after) is not None
+            open_[line] += -1 if done else 1
+            ended += done
+    return +open_, ended
+
+
+@contextmanager
+def alive(name, progress, every=60, look=5):
+    """Says once in EVERY seconds what the run for the contract NAME is doing, since one path can take many minutes. PROGRESS
+    does not say when a task has begun, so its age counts from the first look that found it. All of it goes to stderr."""
+    stop, start = threading.Event(), time.monotonic()
+
+    def watch():
+        told, since = start, {}
+        while not stop.wait(look):
+            now = time.monotonic()
+            tasks, ended = pending(progress.read_text(errors="replace") if progress.exists() else "")
+            since = {x: since.get(x, now) for x in tasks}
+            if now - told < every:
+                continue
+            told, said = now, f"{name}: {int(now - start) // 60} min: {ended} parts checked, "
+            if since:
+                oldest = min(since, key=since.get)
+                more = sum(tasks.values()) - 1
+                said += f"busy for {int(now - since[oldest])} s with {TASK.match(oldest)[1]}" + (f", and with {more} more" if more else "")
+            else:
+                said += "Lean reads the certificate" if not ended else "Lean checks the finished proofs once more"
+            print(said, file=sys.stderr, flush=True)
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
 
 
 def unfinished(progress):
@@ -607,12 +676,34 @@ def unfinished(progress):
     return "stopped without an answer" + "".join(f"\n  {x}" for x in said)
 
 
-def opened(found, hints):
+def meant(row):
+    """What a row of Lean says about the state after the call in the words of the source, see Hence/Core/Exec/Blame.lean."""
+    return {k: row[k] for k in ("invariants", "unknown", "example") if row.get(k) is not None}
+
+
+DECLARED = r"\b(invariant|state|entity|external|transition|constructor|event|error|const|abi)\b"
+
+
+def quoted(source, line):
+    """The invariant in this line as the author wrote it, or None if it cannot be told apart from what else stands there."""
+    text = ""
+    for x in source.splitlines()[line-1:line+9]:
+        text = f"{text} {x.partition('//')[0].strip()}".strip()
+        if sum(map(text.count, "({[")) <= sum(map(text.count, ")}]")) and not re.search(r"[-+*/<>=&|,]$", text):
+            break
+    found = re.fullmatch(r"invariant (.*)", text)
+    return found[1] if found and not re.search(DECLARED, found[1]) else None
+
+
+def opened(found, hints, source=""):
+    """The rejection for the rows of Lean. SOURCE is the text of the contract, for the invariants in its own words."""
     foreign = [r for r in found if r.get("contract")]
     if foreign:
         rejected = Rejected("callee", "")
         rejected.open = [dict(method=r["method"], pc=r["pc"], path=r["path"], reason=r["reason"], contract=r["contract"],
-                              **split(r["goal"])) for r in foreign]
+                              **meant(r), **split(r["goal"])) for r in foreign]
+        for r in rejected.open:     # a line would seem to belong to the source at hand
+            r.update({k: [{"condition": i["condition"]} for i in r[k]] for k in ("invariants",) if k in r})
         return rejected
     lines = sorted((pc, line) for pc, line in hints.get("lines", []))
     fail = hints.get("fail")
@@ -624,9 +715,12 @@ def opened(found, hints):
             return None
         return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
 
+    for i in (i for r in found for i in r.get("invariants", ())):
+        if text := quoted(source, i["line"]):
+            i["text"] = text
     rejected = Rejected(min((r["reason"] for r in found), key=ORDER.index), "")
     rejected.open = [dict(method=r["method"], line=line(r), pc=r["pc"], path=r["path"], reason=r["reason"],
-                          **split(r["goal"])) for r in found]
+                          **meant(r), **split(r["goal"])) for r in found]
     return rejected
 
 
@@ -651,6 +745,8 @@ def placed(rows, files, *keys):
             file, row["line"] = home(files, row["line"])
             if file:
                 row["file"] = file
+        if not keys:
+            placed(row.get("invariants", ()), files)
         for key in keys or ("goal",):
             if key in row:
                 row[key] = re.sub(r"^line (\d+): ", named, row[key], flags=re.M)
@@ -676,7 +772,8 @@ def settled(found, main, others):
 def unlimited(rows, notes, clock):
     """Adds a hint to each open condition about 2^256 in a method that lets a field without a limit grow."""
     for row in rows:
-        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")]
+        found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")
+                 and "proved unique" not in n]      # the row says itself what is not unique
         if found and row["reason"] == "condition" and str(2**256) in row["goal"] and not row.get("contract"):
             row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
@@ -940,13 +1037,29 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
     missed = uncalled(found)
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
-            "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
+            "blockGasLimit": limit, "clock": clock, "moments": found["moments"], "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
+
+
+def earlier(since, package):
+    """The runtime of an earlier version, for --since. Its paths were proved for its own source, storage and loops, and only the
+    code is compared later. So nothing else may differ, except what a control of the code alters: the hashes, the claimed gas,
+    and loops that the new code does not have."""
+    if (since / "source.hence").read_bytes() != (package / "source.hence").read_bytes():
+        raise ValueError("--since needs a package of the same source, use --only for another one")
+    new, old = (json.loads((x / "hints.json").read_text()) for x in (package, since))
+    entries = lambda hints: [{k: v for k, v in m.items() if k != "gas"} for m in (*hints["methods"], hints.get("receive", {}))]
+    differ = [k for k in sorted(new.keys() | old.keys()) if k not in ("runtime", "creation", "methods", "receive", "cuts", "loops", "example", "examples")
+              and new.get(k) != old.get(k)]
+    differ += ["methods"] * (entries(new) != entries(old)) + [k for k in ("cuts", "loops") if any(x not in old.get(k, []) for x in new.get(k, []))]
+    if differ:
+        raise ValueError(f"--since needs a package with the same hints, but these differ: {', '.join(differ)}")
+    return read_image(since / "runtime.hex")
 
 
 def portion(text):
@@ -1109,6 +1222,9 @@ def main(argv=None, command=None):
     parser.add_argument("--clock", type=int, metavar="N", help="assume block times below 2^N, which the theorem then states")
     parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[], metavar=("SOURCE", "PACKAGE"))
     parser.add_argument("--first", action="store_true", help="stop at the first open condition")
+    parser.add_argument("--jobs", type=int, metavar="N",
+                        help="paths of a method to prove at the same time, for a long contract on a large machine (default: 6 to 14, "
+                             "by its threads and free memory)")
     parser.add_argument("--runs", type=int, metavar="N",
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
     parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
@@ -1119,7 +1235,7 @@ def main(argv=None, command=None):
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
                         help="default: compiled. The other way is several times slower")
     if command is None:
-        parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package has as well")
+        parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package of the same source has as well")
         parser.add_argument("--only", metavar="METHOD", help="for tests: leave out all other methods, for example 'pay(address,uint256)'")
         parser.add_argument("--part", type=portion, metavar="K/N", help="for tests: check the K-th of N parts of all paths, N from 2 to 10")
     parser.add_argument("--json", action="store_true", default=command is None,
@@ -1131,6 +1247,8 @@ def main(argv=None, command=None):
         parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
+    if args.jobs is not None and not 1 <= args.jobs <= 64:
+        parser.error("--jobs is a number from 1 to 64")
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
@@ -1143,10 +1261,12 @@ def main(argv=None, command=None):
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     core_solvers.find()
     make = command is not None
+    global jobs
+    jobs = args.jobs
     try:
         built(name, *(core_native.ROOTS if make else MODULES), make=make)
         tactics(args.tactics or "compiled", name, make)
-        scope = Scope(read_image(since / "runtime.hex") if since else b"", only or "", part or ()) if since or only or part else None
+        scope = Scope(earlier(since, args.package) if since else b"", only or "", part or ()) if since or only or part else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
         report = build(*shared, args.runs, args.library, args.example, scope) if args.action == "build" else verify(*shared, scope)
     except KeyboardInterrupt as exc:

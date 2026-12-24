@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """The `hence` command, called from a folder of the user."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "untrusted")]
@@ -161,6 +164,23 @@ class Command(unittest.TestCase):
         self.assertEqual(core.unfinished("\n".join(["cases of method_2", begun[0], begun[1], begun[1], "  proved after 5 ms", begun[2], begun[2], "  open after 7 ms"])),
                          "stopped without an answer\n  no proof was found for take()\n  the search was still busy with pay(uint256) (1 path)")
 
+    def test_a_long_run_says_what_it_does(self):
+        path, other = "2.0/9 pay(uint256), success at pc 5", "2.1/9 pay(uint256), revert at pc 7"
+        loop, reason = "start of the loop at pc 9, for 2 paths", "pay(uint256), whether the debit in line 7 can fail"
+        progress = self.folder / "progress"
+
+        def said(*lines):
+            progress.write_text("".join(f"{x}\n" for x in lines))
+            with contextlib.redirect_stderr(io.StringIO()) as out, core.alive("Count", progress, every=.2, look=.05):
+                time.sleep(.35)
+            return out.getvalue()
+        begun = ["cases of method_2", path, other, loop, loop, other, "  proved after 5 ms, 1 beats", loop, "  open after 7 ms, 1 beats"]
+        self.assertEqual(core.pending("\n".join(begun)), ({path: 1, loop: 1}, 2))
+        self.assertEqual(said(*begun), "Count: 0 min: 2 parts checked, busy for 0 s with pay(uint256), success at pc 5, and with 1 more\n")
+        self.assertEqual(said(reason), "Count: 0 min: 0 parts checked, busy for 0 s with pay(uint256), whether the debit in line 7 can fail\n")
+        self.assertEqual(said(reason, reason, "  not decided, after 9 ms"), "Count: 0 min: 1 parts checked, Lean checks the finished proofs once more\n")
+        self.assertEqual(said(), "Count: 0 min: 0 parts checked, Lean reads the certificate\n")
+
     def test_a_contract_of_the_user(self):
         text = self.hence("explain", NAME)
         self.assertIn("add(uint256)\n  can revert if\n", text)
@@ -247,6 +267,24 @@ contract Main extends Base {
         for name in "examples", "explain", "build", "verify", "prove":
             self.assertIn(f"  hence {name} ", text)
         self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
+
+    def test_paths_at_the_same_time(self):
+        """More than six only for a run that has the threads and the memory, unless --jobs says a number."""
+        def at_once(threads, free, wanted=None):
+            told = f"MemTotal: 99 kB\nMemAvailable:   {free * 2**20} kB\n"
+            with patch.object(core, "jobs", wanted), patch.dict(os.environ, {"LEAN_NUM_THREADS": str(threads)}), \
+                    patch.object(Path, "read_text", return_value=told):
+                self.assertIn(f"-Dweak.hence.core.jobs={core.at_once()}", core.running())
+                return core.at_once()
+
+        self.assertEqual([at_once(n, 40) for n in (1, 4, 8, 12, 16, 20, 28, 64)], [6, 6, 6, 6, 8, 10, 14, 14])
+        self.assertEqual((at_once(64, 11), at_once(64, 12)), (6, 14))
+        self.assertEqual((at_once(64, 40, 1), at_once(1, 1, 20)), (1, 20))
+        with patch.object(core, "jobs", None), patch.dict(os.environ, {"LEAN_NUM_THREADS": "64"}), \
+                patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            self.assertEqual(core.at_once(), 6)
+        for wrong in ("0", "65", "-1"):
+            self.assertIn("--jobs is a number from 1 to 64", self.hence("build", NAME, self.folder / "out", f"--jobs={wrong}", code=2))
 
     def test_the_examples(self):
         self.assertIn("File exists", self.hence("examples", code=1))

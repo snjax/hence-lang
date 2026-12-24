@@ -5,6 +5,7 @@ import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 import Hence.Core.Exec.Library
 import Hence.Core.Tactic.Trust
+import Hence.Core.Sound.Moments
 
 /-! Commands of a generated certificate. Everything computed here is only a
 proposal: the resulting theorem mentions the approved source, the candidate
@@ -193,8 +194,10 @@ structure Debt where
   contract : Option String := none
   /-- A line of the source, if the place in the code does not tell it. -/
   line : Option Nat := none
+  /-- What the condition means for the final state, see `Blame`. -/
+  about : List (String × Json) := []
 
-def Debt.json (d : Debt) : Json := Json.mkObj <| (d.line.toList.map fun n => ("line",toJson n)) ++ [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
+def Debt.json (d : Debt) : Json := Json.mkObj <| d.about ++ (d.line.toList.map fun n => ("line",toJson n)) ++ [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
   ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
 
@@ -490,6 +493,11 @@ private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :
 private def chosenBy (filter name : String) : Bool :=
   (filter.splitOn "|").any fun part => (name.splitOn part).length > 1
 
+/-- Whether an earlier version has the same path, and nothing else is to be said about it: it does nothing `bad` and keeps to
+the `claim`. -/
+private def repeated (before : List Exec.Leaf) (bad : Exec.Leaf → Option String) (claim : Nat) (l : Exec.Leaf) : Bool :=
+  before.contains l && (bad l).isNone && max l.state.need l.state.cost ≤ claim
+
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 names of the proofs. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
@@ -590,7 +598,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
             out := {decls := ← proof_}
           catch e =>
             setEnv base
-            out := {debts := [({debt with goal := ← e.toMessageData.toString},
+            out := {debts := [({debt with goal := ← e.toMessageData.toString, about := Blame.about e.toMessageData},
               m!"{at_}: open condition{also}{indentD (← addMessageContextFull e.toMessageData)}")]}
           if let some p := promise then p.resolve out.debts.isEmpty
         -- nothing is owed for a path that no call takes, whatever it does with the lock
@@ -667,6 +675,11 @@ private def wayName : Exec.Way → String
   | .receive _ => "receive()"
   | .method m => m.canonical
 
+/-- The share of its budget for a condition that is tried once for all callers. Whether an invariant holds at the start of a
+loop often depends on facts that only the callers know, and they prove it with these facts if the search fails here. A round
+follows from the invariant, so it gets the whole budget. -/
+private def Exec.Leaf.share (l : Exec.Leaf) : Nat := if l.owed matches some (.start ..) then 4 else 1
+
 /-- Proves for any arguments what a function owes, if more than one path comes there. With the option
 `hence.core.only` it is proved for the chosen paths, and with `hence.core.since` for those that `before` has not. -/
 private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.Way × Nat))
@@ -690,9 +703,10 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
       let label := s!"{kindName g} at pc {g.state.pc}, for {n} paths"
       say label
       let start ← IO.monoMsNow
+      let spent ← work
       let base ← getEnv
       let out : Outcome ← try
-          budget <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
+          budget (part := Exec.Leaf.share g) <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
             package := s.package, spec := s.P.spec, facts := s.root, leaf := name ++ `leaf, low := .anonymous, method := .anonymous
             flow := .anonymous, kind := g.kind, inputs := []}
           match beyond base (← getEnv) name with
@@ -702,7 +716,7 @@ private def Session.common (s : Session) (code : Exec.Code) (ways : List (Exec.W
           setEnv base
           say m!"{label}: {e.toMessageData}"
           pure {void := true}
-      say s!"{label}\n  {if out.void then "open" else "proved"} after {(← IO.monoMsNow) - start} ms"
+      say s!"{label}\n  {if out.void then "open" else "proved"} after {(← IO.monoMsNow) - start} ms, {((← work)-spent)/1000} beats"
       return out : TermElabM Outcome)
   let lists ← IO.mkRef #[]
   together jobs (fun _ => false) fun i out => do
@@ -773,11 +787,12 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         let head := match w with
           | .receive _ => ``Exec.Way.receive
           | _ => ``Exec.Way.method
-        -- a method without a chosen path needs no normal form
+        -- a method without a chosen path needs no normal form, nor does one that an earlier version has as well
         let filter := hence.core.only.get (← getOptions)
-        unless filter.isEmpty do
+        unless filter.isEmpty && before.isEmpty do
           if let some (.ok leaves) := walked[i]? then
-            unless leaves.zipIdx.any fun (l,j) => chosenBy filter (pathName i j title l) do
+            unless leaves.zipIdx.any fun (l,j) => (filter.isEmpty || chosenBy filter (pathName i j title l)) &&
+                !repeated (before.getD i []) (bad (w.doors s.P)) (w.claim s.P) l do
               s.debts.modify (·.push {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"})
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
@@ -888,8 +903,16 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
       (← `(Package.checkInit_sound $(global (name ++ `checked))
         $(← each (names.map fun n => ⟨global n⟩))))
 
+/-- The method speaks of the block time and of a field that remembers a moment. Otherwise it is of no use there that no
+such moment is in the future. -/
+private def recalls (stamps : List String) (m : Spec.Method) : Bool :=
+  let text := toExpr m
+  (text.find? (·.isConstOf ``Spec.Ambient.time)).isSome && (text.find? fun e =>
+    e.isAppOfArity ``Spec.Expr.read 2 && match e.getArg! 0 with | .lit (.strVal t) => stamps.contains t | _ => false).isSome
+
 /-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
-decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
+decided and stays in the list, so nothing is owed here. The reasons are independent of each other. A second theorem,
+`name.onTime`, excludes those as well that need a remembered moment later than the block. It is missing if there are none. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := s.P.homes
   let revert := Expr.const ``Spec.Revert []
@@ -923,6 +946,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
       say m!"{m.canonical}, the cases of all reasons\n  each reason writes its own, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
       return {void := true}
   together first (fun _ => false) fun _ out => adoptAll out.decls
+  let stamps := s.P.spec.stamps
   let mut jobs : Array (TermElabM Outcome) := #[]
   let mut places : Array (Nat × Nat) := #[]
   for ((first,m),i) in s.P.entries.zipIdx do
@@ -933,43 +957,59 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
       places := places.push (i,j)
       jobs := jobs.push do
         let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"
+        let onTime := never_.str "onTime"
         let row := name ++ Name.mkSimple s!"row_{i}_{j}"
         let label := s!"{m.canonical}, whether the {r.cause.kind} in line {r.line} can fail"
         say label
         let base ← getEnv
-        let start ← IO.monoMsNow
-        try
-          let R ← define row revert (toExpr r)
-          budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <|
-            never (known first m i) row once
-          let decls ← match beyond base (← getEnv) never_ with
-            | .ok ds => pure ds
-            | .error e => throwError "the proof cannot be kept: {e}"
-          say s!"{label}\n  never, after {(← IO.monoMsNow) - start} ms"
-          return {decls}
-        catch e =>
-          setEnv base
-          say m!"{label}\n  not decided, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
-          return {void := true}
-  let excluded ← IO.mkRef (#[] : Array (Nat × Nat))
+        -- the constructor starts from empty tables, and a method that ignores these fields or the block learns nothing
+        let helps ← IO.mkRef (!first && recalls stamps m)
+        let attempt := fun (late : Bool) => show TermElabM (Option Outcome) from do
+          let start ← IO.monoMsNow
+          let (goal,sure,says) := if late then (onTime,``Package.NeverOnTime,"only if a remembered moment is later than the block")
+            else (never_,``Package.Never,"never")
+          try
+            let R ← define row revert (toExpr r)
+            budget (part := 8) <| solve goal (← mkAppM sure #[s.package,toExpr first,E,R]) <|
+              never (known first m i) row once late (if !late && (← helps.get) then some helps else none)
+            let decls ← match beyond base (← getEnv) goal with
+              | .ok ds => pure ds
+              | .error e => throwError "the proof cannot be kept: {e}"
+            say s!"{label}\n  {says}, after {(← IO.monoMsNow) - start} ms"
+            return some {decls}
+          catch e =>
+            setEnv base
+            say m!"{label}\n  not decided{if late then " with moments in order" else ""}, after {(← IO.monoMsNow) - start} ms{indentD e.toMessageData}"
+            return none
+        if let some out ← attempt false then return out
+        if ← helps.get then if let some out ← attempt true then return out
+        return {void := true}
+  let excluded ← IO.mkRef (#[] : Array (Nat × Nat × Bool))
   together jobs (fun _ => false) fun i out => do
     if out.void then return
     adoptAll out.decls
-    if let some place := places[i]? then excluded.modify (·.push place)
-  let mut skips : List (List Nat) := []
-  let mut lits : Array Expr := #[]
-  let mut proofs : Array Term := #[]
-  for i in [0:s.P.entries.length] do
-    let mine := (← excluded.get).filterMap fun (k,j) => if k = i then some j else none
-    skips := skips ++ [mine.toList]
-    lits := lits.push (← mkListLit revert (mine.map fun j => .const (name ++ Name.mkSimple s!"row_{i}_{j}") []).toList)
-    proofs := proofs.push (← each (mine.map fun j => ⟨global (name ++ Name.mkSimple s!"never_{i}_{j}")⟩))
-  let rows ← define (name ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
-    (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
-  prove (name ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])
-    (.const ``Bool.true [])) (← `(by native_decide))
-  prove name (← mkAppM ``Package.Reasons #[s.package,toExpr skips])
-    (← `(Package.reasons $(global (name ++ `checked)) $(← each proofs)))
+    if let some (i,j) := places[i]? then
+      excluded.modify (·.push (i,j,(← getEnv).contains ((name ++ Name.mkSimple s!"never_{i}_{j}").str "onTime")))
+  -- the list of all excluded rows, first without and then with the assumption about moments
+  let conclude := fun (name' : Name) (late : Bool) (says : Name) (by_ : Ident) => show TermElabM Unit from do
+    let mut skips : List (List Nat) := []
+    let mut lits : Array Expr := #[]
+    let mut proofs : Array Term := #[]
+    for i in [0:s.P.entries.length] do
+      let mine := (← excluded.get).filterMap fun (k,j,only) => if k = i && (late || !only) then some (j,only) else none
+      skips := skips ++ [(mine.map (·.1)).toList]
+      lits := lits.push (← mkListLit revert (mine.map fun (j,_) => .const (name ++ Name.mkSimple s!"row_{i}_{j}") []).toList)
+      proofs := proofs.push (← each (← mine.mapM fun (j,only) => do
+        let known := name ++ Name.mkSimple s!"never_{i}_{j}"
+        if only then return ⟨global (known.str "onTime")⟩
+        else if late then `(Package.Never.onTime $(global known)) else return ⟨global known⟩))
+    let rows ← define (name' ++ `rows) (← mkAppM ``List #[← mkAppM ``List #[revert]])
+      (← mkListLit (← mkAppM ``List #[revert]) lits.toList)
+    prove (name' ++ `checked) (← mkEq (← mkAppM ``Package.rows #[s.package,toExpr skips,rows])
+      (.const ``Bool.true [])) (← `(by native_decide))
+    prove name' (← mkAppM says #[s.package,toExpr skips]) (← `($by_ $(global (name' ++ `checked)) $(← each proofs)))
+  conclude name false ``Package.Reasons (mkIdent ``Package.reasons)
+  if (← excluded.get).any (·.2.2) then conclude (name ++ `onTime) true ``Package.OnTime (mkIdent ``Package.on_time)
 
 syntax loopsFrom := " loops " ident
 /-- The result of `core_helps`. -/
