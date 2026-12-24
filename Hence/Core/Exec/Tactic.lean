@@ -1119,7 +1119,7 @@ private partial def oneNumber (t : Expr) : MetaM Bool := do
 and the selection of facts. The parts of a law are alike. With `own` nothing is tried but what the numbers of the goal
 are computed from. -/
 private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × Bool × Nat))) := none) (behind := false)
-    (sizes := false) (own := false) : TacticM Unit := do
+    (sizes := false) (own := false) (short := false) : TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- as it is written: a comparison up to unfolding does not come to an end on long numbers
@@ -1130,7 +1130,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t && !(← g.withContext <| oneNumber t) then
     -- what proves one part comes first for the next one
     let last ← match last? with | some r => pure r | none => IO.mkRef none
-    for g in ← g.applyConst ``And.intro do search g last (sizes := sizes) (own := own)
+    for g in ← g.applyConst ``And.intro do search g last (sizes := sizes) (own := own) (short := short)
     return
   g.withContext do
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
@@ -1163,6 +1163,8 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
   let rounds : List (Nat × Bool × List Nat) := if own then [(1,false,[6])]
+    -- a proof about the right number mostly needs no other facts
+    else if short then [(2,false,[0])]
     else if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
     else if optimum then [(4,false,[0]),(4,true,[0,1,200])]
     -- that an optimum exists is mostly decided by now
@@ -1249,6 +1251,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
       if ← out.get then spentOn := spentOn.push (part,again,selection)
       else if again || complete then ended := ended.push selection
   if own then throwError "not from what its numbers are computed from"
+  if short then throwError "one attempt does not decide it"
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
@@ -1325,11 +1328,11 @@ private def pieced (g : MVarId) : MetaM MVarId := do
   return g
 
 /-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind`, `sizes` and `own` choose
-the order of its attempts, see `search`. -/
-def arith (goal : MVarId) (behind := false) (sizes := false) (own := false) : TacticM Unit :=
+the order of its attempts, see `search`. With `short` it makes one attempt only. -/
+def arith (goal : MVarId) (behind := false) (sizes := false) (own := false) (short := false) : TacticM Unit :=
   Core.Tactic.Seal.part goal fun g => do
   let g ← pieced g
-  unless hence.core.steps.get (← getOptions) do return ← search g none behind sizes own
+  unless hence.core.steps.get (← getOptions) do return ← search g none behind sizes own short
   let start ← IO.monoMsNow
   -- a failed search may assign the goal
   let shown ← aside do addMessageContextFull m!"{← ppGoal g}"
@@ -1337,7 +1340,7 @@ def arith (goal : MVarId) (behind := false) (sizes := false) (own := false) : Ta
     let time := (← IO.monoMsNow) - start
     if time > 500 then say m!"{what} after {time} ms{indentD shown}"
   let run := do
-    search g none behind sizes own
+    search g none behind sizes own short
     slow "found"
   tryCatchRuntimeEx run fun e => do slow m!"not found: {e.toMessageData}"; throw e
   g.withContext do
@@ -1999,7 +2002,7 @@ private def attempt {α : Type} (x : TacticM α) (share := 8) : TacticM (Option 
 /-- Replaces a choice of the specification by the number that the code found. A number that some values speak
 against comes last: a long search for its proof would be in vain, but facts about all numbers were tested on some of
 them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it.
-Of several numbers each gets a part of the effort first, because a proof about the wrong one never ends by itself.
+Of several numbers each gets one attempt first, because a proof about the wrong one never ends by itself.
 Returns the number too. -/
 private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr) : TacticM (MVarId × Expr) := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
@@ -2014,9 +2017,9 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
     let against ← stage "doubt" <| Core.Tactic.refuted? (← goalOf x).2 (limit := 3000) (exact := false)
     saved.restore
     return against
-  let use := fun (x : Expr) => do
+  let use := fun (x : Expr) (short : Bool) => do
     let (h,m) ← goalOf x
-    arith m
+    arith m (short := short)
     g.withContext do
       let goal ← instantiateMVars (← g.getType)
       let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
@@ -2028,7 +2031,7 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
     g.withContext do say m!"    numbers {found}, picked before {picked}"
   let whole := fun (x : Expr) => do
     let saved ← saveState
-    try return Except.ok (← use x)
+    try return Except.ok (← use x false)
     catch e =>
       if e.isInterrupt then throw e
       saved.restore
@@ -2036,7 +2039,7 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
   let mut likely := #[]
   for x in found do
     if (← doubtful x).isSome then late := late.push x; continue
-    if found.size > 1 then if let some r ← attempt (use x) then return r
+    if found.size > 1 then if let some r ← attempt (use x true) (share := 3) then return r
     likely := likely.push x
   for x in likely do
     match ← whole x with
@@ -2045,7 +2048,7 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (picked : Array Expr)
   if closed then
     for x in #[mkNatLit 0,mkNatLit 1] ++ Exec.sides P do
       if found.contains x || (← doubtful x).isSome then continue
-      if let some r ← attempt (use x) (share := 2) then return r
+      if let some r ← attempt (use x false) (share := 2) then return r
   for x in late do
     match ← whole x with
     | .ok r => return r
