@@ -1,5 +1,5 @@
 import Hence.Core.Tactic.Inverse
-import Hence.Core.Tactic.Optima
+import Hence.Core.Tactic.Apart
 import Hence.Core.Tactic.Pin
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
@@ -657,6 +657,7 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
   | .app (.app (.const ``Math.IsMin _) P) x => optimum g false P x splits
   | _ =>
     if let some (max,P) := Optima.exists? t then
+      if ← quickly (Optima.apart g t P fun g => quickly (return (← solve g splits).isNone)) then return none
       if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none
     close g t splits
 
@@ -775,6 +776,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
           g.assign (mkAppN (mkConst ``common_factor) #[a,b,k,x,y,ea,eb,h]); return none
     if let some p ← shares? a b then g.assign p; return none
     if let some p ← termwise? a b then g.assign p; return none
+    if let some p ← termwiseBy? a b then g.assign p; return none
   if ← quickly (contradictionOf g 0) then return none
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
