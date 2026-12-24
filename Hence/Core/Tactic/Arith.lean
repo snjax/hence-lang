@@ -60,6 +60,13 @@ structure State where
   active : ExprMap Nat := {}
   /-- The outermost active term that the present computation came back to. -/
   back : Nat := 1000000000
+  /-- Bounds that depend on an active term, under the names of `active`: the round that found them, the outermost
+  term on which they depend, and the bound. They hold, but a later round may find better ones. -/
+  drafts : ExprMap (Nat × Nat × Option (Nat × Expr)) := {}
+  round : Nat := 0
+  /-- Whether this round took a draft instead of computing it again, and whether it improved one. -/
+  reused : Bool := false
+  improved : Bool := false
   /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
   keep : Bool := false
   /-- Variables of the goal: at first only the facts about them are used. -/
@@ -116,6 +123,50 @@ private def leave (tag : Expr) (d outer : Nat) : M Bool := do
   set {s with active := s.active.erase tag, back := if done then outer else min outer s.back}
   return done
 
+/-- The better one of two bounds: the lower upper bound and the higher lower bound. -/
+private def better (upper : Bool) (new old : Option (Nat × Expr)) : Bool := match new, old with
+  | some (n,_), some (m,_) => if upper then n < m else m < n
+  | some _, none => true
+  | none, _ => false
+
+/-- The bound of a term from the bounds of others, which `k` asks for. Comparisons can lead from a term back to
+itself. If every term on the way then counted as unknown until the outermost one is done, the search would go through
+all ways around a cycle one by one, and these are too many. So a bound that was found on one way serves the others in
+the same round, and the outermost term repeats the round as long as that improves something. -/
+private def cyclic (upper : Bool) (tag : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × Expr) × Bool) := do
+  let s ← get
+  let draft := s.drafts[tag]?
+  if let some d := s.active[tag]? then
+    set {s with back := min s.back d}
+    return (draft.bind (·.2.2),false)
+  if let some (round,back,bound) := draft then
+    if round == s.round then
+      set {s with back := min s.back back, reused := true}
+      return (bound,false)
+  let (d,outer) ← enter tag
+  modify ({· with reused := false})
+  let mut best ← k
+  if (← get).back == d then
+    let mut again := (← get).reused
+    for _ in [:3] do
+      unless again do break
+      modify fun s => {s with drafts := s.drafts.insert tag (s.round,d,best), round := s.round+1, reused := false, improved := false}
+      let next ← k
+      let new := better upper next best
+      if new then best := next
+      again := new || (← get).improved
+  let back := (← get).back
+  let done ← leave tag d outer
+  if done then
+    modify fun s => {s with reused := false, drafts := if back == d then s.drafts.filter fun _ (_,b,_) => b < d else s.drafts}
+  else
+    let old := draft.bind (·.2.2)
+    if draft.isSome && !better upper best old then best := old
+    modify fun s => {s with
+      drafts := s.drafts.insert tag (s.round,back,best), improved := s.improved || draft.isSome && better upper best old}
+  if s.reused then modify ({· with reused := true})
+  return (best,done)
+
 /-- Whether a part of a term is a share `x*y/z` with an unknown `z`. How large it is depends on `x ≤ z`. -/
 private def hasShare (e : Expr) : Bool :=
   (e.find? fun x => match bin? x ``HDiv.hDiv with
@@ -147,10 +198,11 @@ private def under (p : Expr) (k : M (Option (Nat × Expr))) : M (Option (Nat × 
     set {s with
       hi := s.hi.filter fun e _ => free e
       lo := s.lo.filter fun e _ => free e
+      drafts := s.drafts.filter fun e _ => free e
       above := new.foldl (fun m (x,y,pf) => push m x y pf) s.above
       below := new.foldl (fun m (x,y,pf) => push m y x pf) s.below}
     let r ← k
-    modify ({· with hi := s.hi, lo := s.lo, above := s.above, below := s.below})
+    modify ({· with hi := s.hi, lo := s.lo, drafts := s.drafts, above := s.above, below := s.below})
     r.mapM fun (n,pf) => return (n,← mkLambdaFVars #[h] pf)
 
 /-- `a ≤ b` by the table of comparisons alone, over a few of them. It asks for no bounds, so it can be asked for every
@@ -170,16 +222,13 @@ mutual
 partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
   if let some n := lit? e then return some (n,C ``hi_lit #[e,L n,yes])
   if let some r := (← get).hi[e]? then return r
-  let tag := mkApp (mkConst `hi) e
-  if let some d := (← get).active[tag]? then
-    modify fun s => {s with back := min s.back d}
-    return none
-  let (d,outer) ← enter tag
-  let mut best ← hiShape e
-  for (t,pf) in (← get).above.getD e #[] do
-    if let some (n,p) ← hi t then
-      if best.all (n < ·.1) then best := some (n,C ``hi_trans #[e,t,L n,pf,p])
-  if ← leave tag d outer then modify fun s => {s with hi := s.hi.insert e best}
+  let (best,done) ← cyclic true (mkApp (mkConst `hi) e) do
+    let mut best ← hiShape e
+    for (t,pf) in (← get).above.getD e #[] do
+      if let some (n,p) ← hi t then
+        if best.all (n < ·.1) then best := some (n,C ``hi_trans #[e,t,L n,pf,p])
+    return best
+  if done then modify fun s => {s with hi := s.hi.insert e best}
   return best
 
 /-- What a share `x*y/z` of an amount is at most: the amount. -/
@@ -315,16 +364,14 @@ partial def lo (e : Expr) : M (Nat × Expr) := do
   if let some n := lit? e then return (n,C ``lo_lit #[e,L n,yes])
   if let some r := (← get).lo[e]? then return r
   let zero := (0,C ``lo_zero #[e])
-  let tag := mkApp (mkConst `lo) e
-  if let some d := (← get).active[tag]? then
-    modify fun s => {s with back := min s.back d}
-    return zero
-  let (d,outer) ← enter tag
-  let mut best ← loShape e zero
-  for (t,pf) in (← get).below.getD e #[] do
-    let (n,p) ← lo t
-    if best.1 < n then best := (n,C ``Nat.le_trans #[L n,t,e,p,pf])
-  if ← leave tag d outer then modify fun s => {s with lo := s.lo.insert e best}
+  let (best,done) ← cyclic false (mkApp (mkConst `lo) e) do
+    let mut best ← loShape e zero
+    for (t,pf) in (← get).below.getD e #[] do
+      let (n,p) ← lo t
+      if best.1 < n then best := (n,C ``Nat.le_trans #[L n,t,e,p,pf])
+    return some best
+  let best := best.getD zero
+  if done then modify fun s => {s with lo := s.lo.insert e best}
   return best
 
 /-- A number `K` with `e ≤ K*z`, from the terms and factors of `e` that are at most `z`. -/
