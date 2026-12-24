@@ -1014,7 +1014,8 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/
-elab "core_audit " name:ident : command => liftTermElabM do
+elab "core_audit " name:ident : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   audit (← realizeGlobalConstNoOverloadWithInfo name)
 
 end Hence.Core.Verify

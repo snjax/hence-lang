@@ -47,7 +47,18 @@ class Node:
         self.conn = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
         self.timestamp = T0
 
+    def settled(self):
+        """Anvil shows a receipt before it clears the transaction from its pool. If the chain went back in
+        between, the clearing would remove the next transaction with the same sender and nonce."""
+        stop = time.monotonic() + 10
+        while int(self.rpc('txpool_status')['pending'], 16):
+            if time.monotonic() > stop:
+                raise TimeoutError('a transaction is still waiting to be mined')
+            time.sleep(0.001)
+
     def rpc(self, method, *params, allow_revert=False):
+        if method == 'evm_revert':
+            self.settled()
         body = json.dumps(dict(jsonrpc='2.0', method=method, params=params, id=1))
         self.conn.request('POST', '/', body, {'Content-Type': 'application/json'})
         result = json.load(self.conn.getresponse())
