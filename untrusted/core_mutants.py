@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--calls C]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--calls C] [--only METHOD] [--seconds S]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -13,18 +13,25 @@ hints lie too: the checker also gets each mutant without the law of the joins an
 without the joins, and none of these may hide what the change does. With --creation the code changes that runs
 once and installs the contract. Then random creations are compared, also with malformed arguments.
 
+With --only a mutant is checked in one method, and there on the paths that the original does not have. This is for a
+contract whose whole proof takes too long to repeat. The script does not prove the original, so SOURCE has to be one that
+verifies. Only instructions that calls of the method have reached change, and only these calls are compared. The first rejected
+mutant gives a control: there the paths of the original that the mutant does not have have to pass the same check.
+
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
 Other contracts are played by partners that answer with one word, fail, say
 nothing or call back once. Contracts that SOURCE creates or calls as certified
 run their own code. Name the source of each with --callee. A rejected mutant that no call tells from the
-original is no error: it may cost more gas, or the calls miss it.
+original is no error: it may cost more gas, or the calls miss it. A check that takes too long has no answer: a changed
+loop of a constructor may never end, and the checker follows it round by round.
 The first line says how many calls of each method succeeded, so it shows what they miss.
 """
 import argparse
 from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 import copy
+from contextlib import nullcontext
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -32,6 +39,9 @@ import random
 import re
 import sys
 from tempfile import TemporaryDirectory
+from threading import local
+from time import monotonic
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
@@ -51,6 +61,8 @@ ETHER, BORN, CODE = -1, -2, -3
 # Where the certified callees live.
 PEERS = 0x7E000000
 STEPS = 200_000
+# Where a set stands here, it collects the places that the code of the contract itself comes to.
+REACHED = None
 # Instructions that take and give the same number of words. Any of them can stand for any other.
 GROUPS = [("add", "sub", "mul", "div", "mod", "lt", "gt", "slt", "sgt", "eq", "and", "or", "xor", "shl", "shr", "byte", "keccak"),
           ("iszero", "not", "sload", "tload", "mload", "calldataload"), ("mulmod",), ("mstore", "sstore", "tstore", "return", "revert"),
@@ -162,6 +174,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
         for _ in range(STEPS):
             name = NAMES.get(code[pc], "invalid") if pc < len(code) else "stop"
             here, pc = pc, pc + 1
+            if REACHED is not None and me == ME:
+                REACHED.add(here)
             if name.startswith("push"):
                 size = int(name[4:])
                 stack.append(int.from_bytes(code[pc:pc + size].ljust(size, b"\0"), "big"))
@@ -333,6 +347,14 @@ def arguments(rng, inputs, people=PEOPLE, wild=False, number=number):
     return encoded(inputs, [value(kind) for kind in kinds(inputs)], rng if wild else None)
 
 
+def dirty(rng, words):
+    """The words with one bit changed, often a high one, so that a value is outside of its type."""
+    if len(words) < 32:
+        return words
+    at = 32 * rng.randrange(len(words) // 32) + rng.choice([0, rng.randrange(32)])
+    return words[:at] + bytes([words[at] ^ 1 << rng.randrange(8)]) + words[at + 1:]
+
+
 def surface(package):
     """The inputs of the constructor, and each method with its selector and its inputs."""
     hints = json.loads((package / "hints.json").read_text())
@@ -351,7 +373,7 @@ class Calls:
     def __init__(self, package, creation, code, count, seed, report, peers=()):
         first, methods = surface(package)
         rng, self.rows, self.passed = random.Random(seed), [], Counter({name: 0 for name, *_ in methods})
-        self.births = []
+        self.births, self.code = [], code
         names = {name for _, name, _ in disassemble(code)}
         people = [*PEOPLE, *PARTNERS] if names & {"call", "staticcall"} and not peers else PEOPLE
         born = [(folder, core.read_image(folder / "creation.hex"), *surface(folder)) for folder in peers]
@@ -360,7 +382,8 @@ class Calls:
         people = [*people, *crew, *crew]
 
         def draw():
-            name, data, inputs = rng.choice(methods)
+            # Methods that have seldom succeeded are called more often.
+            name, data, inputs = rng.choices(methods, [1 / (5 + self.passed[name]) for name, *_ in methods])[0]
             return name, data + arguments(rng, inputs, people, True, poor if crew else number)
 
         selectors = {name: (data, inputs) for name, data, inputs in methods}
@@ -441,10 +464,8 @@ class Calls:
                 data = data[:rng.randrange(len(data) + 1)]
             elif change == 1:
                 data += rng.randbytes(rng.choice([1, 32, 45]))
-            elif change == 2 and data:
-                # A word outside of its type.
-                at = 32 * rng.randrange(len(data) // 32) + rng.randrange(32) if len(data) >= 32 else 0
-                data = data[:at] + bytes([data[at] ^ 1 << rng.randrange(8)]) + data[at + 1:]
+            elif change == 2:
+                data = dirty(rng, data)
             call = data, sender, value, rng.choice([1_800_000_000, 2**32, example["time"] if example else 1])
             result = execute(creation + data, around, b"", *call[1:])
             made[result[0]] += 1
@@ -481,12 +502,26 @@ class Calls:
                     play = Play(None, rng.choice([0, 1, 1, 1, number(rng, 256)]), draw()[1], rng.choice([None, 0, 1]))
                 if data and rng.random() < 0.03:
                     data = data[:rng.randrange(len(data) + 1)]
+                elif rng.random() < 0.08:
+                    data = data[:4] + dirty(rng, data[4:])
                 call = data, caller, value, time, play
                 result = execute(code, storage, *call)
                 self.rows.append((name, storage, call, result))
                 if result[0] == "returned":
                     self.passed[name] += 1
                     storage, steps = result[3], [*steps, (name, *call)]
+
+    def keep(self, method):
+        """Forget the calls of all other methods. Returns the places in CODE that this one comes to."""
+        global REACHED
+        self.rows = [row for row in self.rows if row[0] == method]
+        REACHED = set()
+        try:
+            for _, storage, call, _ in self.rows:
+                execute(self.code, storage, *call)
+            return REACHED
+        finally:
+            REACHED = None
 
     def differ(self, other):
         """The first call that tells another image from the original, or None."""
@@ -576,7 +611,57 @@ def changes(code, places, rng):
     return [c for *_, c in sorted(order, key=lambda t: t[:2])]
 
 
+def hurried(seconds):
+    """From now on `core.lean` gives up after this time. `main` undoes this and the next one."""
+    whole, bound = core.lean, core.BOUND
+
+    def lean(*args):
+        start = monotonic()
+        out, err, code = whole(*args)
+        # GNU says 137, or dies as well, and others say 124. Lean can also be killed for another reason, but then earlier.
+        if code == 124 or code in (137, -9) and monotonic() - start >= seconds:
+            raise TimeoutError(f"after {seconds} s")
+        return out, err, code
+    # Neither Lean nor its clock outlives this script.
+    core.lean, core.BOUND = lean, [*bound, "timeout", "--signal=KILL", str(seconds), *bound]
+
+
+def restricted(method):
+    """A check like `core.check` of the paths of one method that the code BEFORE does not have. Such a run never ends with a
+    theorem. If no path is open, all that it reports are the paths left out."""
+    whole, extra = core.certificate, local()
+
+    def certificate(*args, **kwargs):
+        head = "set_option hence.core.first"
+        # The names of the paths are `2.40 exchange(...), return at pc 7`.
+        rows = f"set_option hence.core.only {core.quote(' ' + method)}\nset_option hence.core.since {core.quote(extra.before.hex())}\n"
+        if extra.idle:
+            rows += "set_option hence.core.effort 1\n"
+        return whole(*args, **kwargs).replace(head, rows + head, 1)
+
+    def check(main, others, before, idle=False):
+        """If it is IDLE it has no time for a proof, so it only succeeds where nothing is left to prove."""
+        extra.before, extra.idle = before, idle
+        try:
+            core.check(main, others, core.BLOCK, True, alone=True)
+        except RuntimeError as exc:
+            if not re.fullmatch(r"the certificate failed for no stated reason(\n[1-9]\d* open conditions)+", str(exc)):
+                raise
+        else:
+            raise RuntimeError(f"the options for {method} leave nothing out")
+    core.certificate = certificate
+    return check
+
+
 def main():
+    saved = core.lean, core.BOUND, core.certificate
+    try:
+        return run()
+    finally:
+        core.lean, core.BOUND, core.certificate = saved
+
+
+def run():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", type=Path)
     ap.add_argument("--callee", type=Path, action="append", default=[], metavar="SOURCE", help="a contract that SOURCE creates or calls as certified")
@@ -584,21 +669,28 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--calls", type=int, default=4000, help="calls that compare a proved mutant with the original")
+    ap.add_argument("--seconds", type=int, default=1800, help="how long the check of one mutant may take")
+    ap.add_argument("--only", metavar="METHOD", help="check the paths of this method only, for example 'pay(address,uint256)'")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
     where.add_argument("--creation", action="store_true", help="change the creation code instead of the runtime")
     args = ap.parse_args()
+    if args.only and args.creation:
+        ap.error("--only is about the runtime")
     # A rejection that a missing solver may have caused says nothing about the mutant.
     core.core_solvers.find()
     core.tactics("compiled", "core_mutants")
-    rng, counts, holes = random.Random(args.seed), Counter(), 0
+    rng, counts, holes, controlled = random.Random(args.seed), Counter(), 0, False
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:
         package = Path(tmp) / "package"
         linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
-        for path, folder in linked:
-            core.build(path, folder, core.BLOCK)
-        report = core.build(args.source.resolve(), package, core.BLOCK, linked)
+        nothing = dict(example=None, methods=[])
+        # With --only there is no proof of the whole, and so no example in a report.
+        with patch.object(core, "verify", lambda *_: nothing) if args.only else nullcontext():
+            for path, folder in linked:
+                core.build(path, folder, core.BLOCK)
+            report = core.build(args.source.resolve(), package, core.BLOCK, linked)
         whole, others = core.member(args.source.resolve(), package), [core.member(*row) for row in linked]
         creation, runtime, hints = whole.creation, whole.runtime, whole.hints
         calls = Calls(package, creation, runtime, args.calls, args.seed, report,
@@ -607,10 +699,22 @@ def main():
         # A record that changes later could hide a difference or invent one. The original shows both.
         if calls.differ(runtime) or calls.born(creation):
             raise SystemExit("the original does not repeat its own history, so the comparison is broken")
+        check, reached = None, None
+        if args.only:
+            if args.only not in calls.passed:
+                raise SystemExit(f"{args.source.name} has no method {args.only}, only {', '.join(calls.passed)}")
+            check, reached = restricted(args.only), calls.keep(args.only)
+            # The original has no path that it does not have.
+            try:
+                check(whole, others, runtime, idle=True)
+            except core.Rejected as exc:
+                raise SystemExit(f"hence.core.since does not leave out equal paths: {exc.open[:1]}")
         offset = hints["creation"]["runtimeOffset"]
         code = creation[:offset] if args.creation else runtime
         places = (inside(runtime, hints) if args.loops else around(runtime, hints) if args.joins else
                   {pc for pc, *_ in disassemble(code)})
+        if reached is not None:
+            places &= reached
         if not places:
             raise SystemExit(f"{args.source.name} has no such instructions")
 
@@ -621,15 +725,22 @@ def main():
                 image = runtime[:pc] + new + runtime[pc + len(new):]
                 init = creation[:offset] + image + creation[offset + len(runtime):]
             answers = []
-            for told in stories(hints, args.joins):
+            for told in stories(hints, args.joins and not args.only):
                 try:
-                    core.check(replace(whole, creation=init, runtime=image, hints=told), others, core.BLOCK, True)
+                    altered = replace(whole, creation=init, runtime=image, hints=told)
+                    if check:
+                        check(altered, others, runtime)
+                    else:
+                        core.check(altered, others, core.BLOCK, True)
                     return init if args.creation else image, "proved", ""
                 except core.Rejected as exc:
                     answers.append(("rejected", f"{exc.reason}, {exc.open[0]['method']}, {exc.open[0].get('path')}"))
                 except RuntimeError as exc:
                     answers.append(("crashed", str(exc)[-200:].replace("\n", " ")))
+                except TimeoutError as exc:
+                    answers.append(("no answer", str(exc)))
             return init if args.creation else image, *min(answers)
+        hurried(args.seconds)
         chosen = changes(code, places, rng)[:args.count]
         with ThreadPoolExecutor(args.jobs) as pool:
             for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
@@ -642,6 +753,11 @@ def main():
                 print(f"{pc:5} {old:>14} -> {new:14} {result:26} {why[:110]}", flush=True)
                 if result == "HOLE":
                     print(json.dumps(found), flush=True)
+                if check and why.startswith("condition") and not controlled:
+                    controlled = True
+                    start = monotonic()
+                    check(whole, others, image)
+                    print(f"      the same paths of the original pass after {monotonic() - start:.0f} s", flush=True)
     print(json.dumps({"source": args.source.name, "mutants": len(chosen), **counts}))
     return 1 if holes or counts["crashed"] else 0
 
