@@ -1,0 +1,95 @@
+// An auction with hidden bids. Everybody first leaves the hash of a bid together with a deposit, and shows the bid
+// later. The highest bid wins and pays the second highest one. The language has no hash, so another contract computes it.
+interface Hasher { view hash(bidder: address, amount: UInt, salt: bytes32): bytes32 }
+
+contract SealedBids {
+  endpoint Digest using Hasher
+
+  entity Bidder(account: address) {
+    sealed: bytes32
+    deposit: UInt
+    shown: bool
+  }
+  state hasher: Digest
+  state seller, winner: address
+  state best, second: uint256
+  state bidsEnd, showEnd: uint256
+  state held: uint256
+  state settled: bool
+  invariant sum(Bidder.deposit) = held
+  invariant second <= best
+  invariant bidsEnd <= showEnd
+
+  event Sealed(address, UInt)
+  event Shown(address, UInt)
+  event Settled(address, UInt)
+  error TooLate(UInt)
+
+  constructor(digest: Digest, bidding: UInt, showing: UInt) {
+    require bidding >= 3600 && showing >= 3600
+    require bidding <= 30 * 86400 && showing <= 30 * 86400
+    hasher = digest
+    seller = caller
+    bidsEnd = now + bidding
+    showEnd = now + bidding + showing
+  }
+
+  external payable bid(sealed: bytes32) {
+    let me = Bidder(caller)
+    require now < bidsEnd else TooLate(bidsEnd)
+    require me.deposit == 0 else "one bid for each account"
+    require paid > 0 else "no deposit"
+    me.sealed = sealed
+    me.deposit = paid
+    held += paid
+    emit Sealed(caller, paid)
+  }
+
+  external show(amount: UInt, salt: bytes32) {
+    let me = Bidder(caller)
+    require now >= bidsEnd else "bids are still hidden"
+    require now < showEnd else TooLate(showEnd)
+    require !me.shown else "shown already"
+    require amount <= me.deposit else "the deposit is too small"
+    let digest = call hasher.hash(caller, amount, salt)
+    require digest == me.sealed else "another bid"
+    me.shown = true
+    if amount > best {
+      second = best
+      best = amount
+      winner = caller
+    } else {
+      if amount > second { second = amount }
+    }
+    emit Shown(caller, amount)
+  }
+
+  external settle() {
+    require now >= showEnd else "not over"
+    require !settled && winner != zero
+    let deposit = Bidder(winner).deposit
+    settled = true
+    Bidder(winner).deposit = 0
+    held -= deposit
+    send(seller, second)
+    send(winner, deposit - second)
+    emit Settled(winner, second)
+  }
+
+  // Who did not win gets the deposit back, also without showing the bid.
+  external refund() {
+    let me = Bidder(caller)
+    require now >= showEnd else "not over"
+    require caller != winner else "settle first"
+    require me.deposit > 0 else "nothing left"
+    let amount = me.deposit
+    me.deposit = 0
+    held -= amount
+    send(caller, amount)
+  }
+
+  abi {
+    view seller, winner, best, second, bidsEnd, showEnd, settled
+    view depositOf = Bidder.deposit, sealedBid = Bidder.sealed, hasShown = Bidder.shown
+  }
+}

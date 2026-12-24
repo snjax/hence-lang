@@ -1,0 +1,88 @@
+// A pool of two tokens that remembers its price over time. Whoever wants the average since some moment first makes a
+// mark, and reads the average from that mark later. Nobody can move it far within one block.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract AveragePrice {
+  endpoint Token using ERC20
+  enum Coin { base, quote }
+  const unit = 2^96
+
+  entity Mark(id: UInt) {
+    time: uint256
+    total: uint256
+  }
+  state token: Token[Coin]
+  state reserve: UInt[Coin]
+  state owner: address
+  // The price of the base coin, times the seconds for which it was valid, summed up until `last`.
+  state total, last: uint256
+  state marks: uint256
+  invariant each k in Coin { reserve[k] <= 10^30 }
+
+  event Added(UInt, UInt)
+  event Swapped(address, Coin, UInt, UInt)
+  event Marked(UInt)
+
+  constructor(coins: Token[Coin]) {
+    require coins[base] != coins[quote]
+    token = coins
+    owner = caller
+  }
+
+  function price() = reserve[quote] * unit / reserve[base]
+  function current() = if reserve[base] > 0 then total + price() * (now - last) else total
+
+  external add(amount: UInt[Coin]) {
+    require caller == owner else "not the owner"
+    each k in Coin {
+      require amount[k] > 0
+      require reserve[k] + amount[k] <= 10^30
+      receive amount[k] of token[k]
+      reserve[k] += amount[k]
+    }
+    total = current()
+    last = now
+    emit Added(amount[base], amount[quote])
+  }
+
+  external swap(i: Coin, amount: UInt, least: UInt) {
+    require amount > 0
+    let j = if i == base then quote else base
+    require reserve[i] + amount <= 10^30
+    require reserve[i] > 0
+    // The pool never loses value: it keeps the product of its reserves, after a fee of 0.3 percent.
+    let out = max ? { (1000 * reserve[i] + 997 * amount) * (reserve[j] - out) >= 1000 * reserve[i] * reserve[j] }
+    require out >= least else "price changed"
+    receive amount of token[i]
+    pay out of token[j]
+    reserve[i] += amount
+    reserve[j] -= out
+    total = current()
+    last = now
+    emit Swapped(caller, i, amount, out)
+    return out
+  }
+
+  external mark() {
+    let id = marks + 1
+    marks = id
+    Mark(id).time = now
+    Mark(id).total = current()
+    emit Marked(id)
+    return id
+  }
+
+  external view average(m: Mark) {
+    require m.time > 0 else "no such mark"
+    require now > m.time else "wait for the next block"
+    return (current() - m.total) / (now - m.time)
+  }
+
+  abi {
+    view owner, token, reserve, total, last, marks
+    view timeOf = Mark.time
+  }
+}

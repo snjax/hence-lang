@@ -119,10 +119,14 @@ end Talk
 
 def LibraryAt.place (L : LibraryAt) : Address := Fin.ofNat _ L.address
 
-/-- The library that this instruction asks. The place decides: a call of the same address from another
-    place is a call like any other. -/
+/-- The library that this call asks: it is a STATICCALL to the address of the library, from one of the places
+    named for it. A call of the same address from another place is a call like any other, and so is a call of
+    anybody else from these places. -/
 def Package.library (P : Package) (v : Talk) : Option LibraryAt :=
-  P.libraries.find? (·.calls.contains v.parent.cpu.pc)
+  match v.asks with
+  | some (.staticCall,target,_) =>
+    P.libraries.find? fun L => L.calls.contains v.parent.cpu.pc && decide (target = L.place.val)
+  | _ => none
 
 /-- The talks with other contracts. A library is a part of this one, so the specification does not
     mention it. -/
@@ -154,13 +158,47 @@ def Package.Deserted (P : Package) [Hash] (v : Talk) : Prop :=
 section
 variable {P : Package}
 
+/-- The first with one property is also the first with both, if it has the other one. -/
+private theorem find_both {p q : α → Bool} {xs : List α} {a : α} (h : xs.find? p = some a) (more : q a = true) :
+    xs.find? (fun x => p x && q x) = some a := by
+  induction xs with
+  | nil => cases h
+  | cons x xs ih =>
+    rw [List.find?_cons] at h ⊢
+    cases e : p x with
+    | false => rw [e] at h; exact ih h
+    | true => rw [e] at h; cases h; rw [more]; rfl
+
+theorem Package.library_mem {v : Talk} {L : LibraryAt} (h : P.library v = some L) : L ∈ P.libraries := by
+  unfold Package.library at h
+  split at h
+  · exact List.mem_of_find?_eq_some h
+  · cases h
+
+/-- No library is asked from a place that none of them names. -/
+theorem Package.library_none {v : Talk} (h : P.libraries.find? (·.calls.contains v.parent.cpu.pc) = none) : P.library v = none := by
+  unfold Package.library
+  split
+  · refine List.find?_eq_none.mpr fun L m => ?_
+    have := List.find?_eq_none.mp h L m
+    simp only [Bool.and_eq_true]
+    exact fun e => this e.1
+  · rfl
+
+theorem Package.library_some {v : Talk} {L : LibraryAt} (h : P.libraries.find? (·.calls.contains v.parent.cpu.pc) = some L)
+    (asks : ∃ input, v.asks = some (.staticCall,L.place.val,input)) : P.library v = some L := by
+  obtain ⟨_,asks⟩ := asks
+  unfold Package.library
+  rw [asks]
+  exact find_both h (decide_eq_true rfl)
+
 theorem Package.foreign_append (vs ws : List Talk) : P.foreign (vs ++ ws) = P.foreign vs ++ P.foreign ws :=
   List.filter_append ..
 
 theorem Package.foreign_mem {vs : List Talk} {v : Talk} (h : v ∈ P.foreign vs) : v ∈ vs := (List.mem_filter.mp h).1
 
 theorem Package.foreign_none (none_ : P.libraries = []) (vs : List Talk) : P.foreign vs = vs :=
-  List.filter_eq_self.mpr fun v _ => by unfold Package.library; rw [none_]; rfl
+  List.filter_eq_self.mpr fun v _ => by rw [P.library_none (by rw [none_]; rfl)]; rfl
 
 theorem Package.foreign_keep {v : Talk} (h : P.library v = none) (vs : List Talk) : P.foreign (v :: vs) = v :: P.foreign vs :=
   List.filter_cons_of_pos (by rw [h]; rfl)
@@ -178,7 +216,7 @@ theorem Package.Served.left {vs ws : List Talk} (h : P.Served (vs ++ ws)) : P.Se
   fun v m => h v (List.mem_append_left _ m)
 
 theorem Package.Served.none (none_ : P.libraries = []) (vs : List Talk) : P.Served vs :=
-  fun v _ L h => by unfold Package.library at h; rw [none_] at h; cases h
+  fun v _ L h => by rw [P.library_none (by rw [none_]; rfl)] at h; cases h
 
 end
 

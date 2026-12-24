@@ -2130,4 +2130,20 @@ example : True := by
   trivial
 end
 
+/-! A goal after a `have`: Lean puts a note around it, and the rules have to see its form nevertheless. -/
+
+section
+variable (x y s b : Nat) (_ : 0 < x) (_ : 0 < y) (_ : 0 < s)
+include x y s
+
+example : Math.IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) (997*s*y/(1000*x+997*s)) := by
+  have : 0 < x + s := by core_arith
+  core_arith
+/-- error: core_arith: the condition is false -/
+#guard_msgs (error, substring := true) in
+example : Math.IsMax (fun b => b * (1000*x + 997*s) ≤ 997 * s * y) (997*s*y/(1000*x+996*s)) := by
+  have : 0 < x + s := by core_arith
+  core_arith
+end
+
 end Hence.Core.Tactic.Tests

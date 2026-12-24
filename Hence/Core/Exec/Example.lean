@@ -40,11 +40,13 @@ private def Sample.guess (slots : List Spec.Slot) (paid : Bool) (time : Nat) (nu
   let pick (i : Nat) : Nat := simple.getD <|
     if times.size > 0 ∧ mix (i+50) % 4 = 0 then times[mix i % times.size]?.getD 1 else numbers[mix i % numbers.size]?.getD 1
   let fixed := (accounts numbers.toList).toArray
+  -- numbers with the same bounds, such as two lengths of time, are seldom all right at once unless they are equal
+  let same := mix 80 % 4 = 0
   let args := slots.mapIdx fun i s =>
     let n := if s.wire == .address then
         if fixed.size > 0 ∧ k % 3 = 1 then fixed[mix (i+90) % fixed.size]?.getD 1
         else if k % 7 = 6 then 0 else 0xa11ce000 + (if k % 7 = 5 then 0 else i)
-      else pick i
+      else pick (if same then 0 else i)
     if s.accepts n then n else if s.accepts (n % 2) then n % 2 else 0
   -- the owner can be a constant of the code
   let sender := if k % 3 = 2 then pick (slots.length + 1) % 2^160 else 0

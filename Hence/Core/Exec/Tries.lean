@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Shown
+import Hence.Core.Exec.Quick
 
 /-! One successful call for each method.
 
@@ -37,7 +38,7 @@ def Package.named (P : Package) (j : State) : List Nat :=
 
 /-- What the tables with one key say about these people, or about the first numbers. The addresses come first. -/
 def Package.held (P : Package) (people : List Nat) (j : State) : List Nat × List Nat :=
-  letI := EVM.Hash.keccak
+  letI := Quick.hash
   let rows := P.spec.tables.flatMap fun t => (P.places.filter fun (name,p) => name == t.name && p.part == .whole).flatMap fun (_,p) =>
     match t.keys with
     | [key] => ((if key == .address then people else List.range 4).filter key.has).map fun k =>
@@ -45,6 +46,18 @@ def Package.held (P : Package) (people : List Nat) (j : State) : List Nat × Lis
     | _ => []
   let (addresses,numbers) := (rows.filter (·.2 ≠ 0)).partition (·.1)
   ((addresses.map (·.2)).eraseDups,(numbers.map (·.2)).eraseDups)
+
+/-- What the fields and the tables with one key hold, roughly: a small number itself, else only that there is something. A state
+in which somebody has a debt is another one than the many before it, whatever the amounts are. -/
+def Package.kind (P : Package) (people : List Nat) (j : State) : List Nat :=
+  letI := Quick.hash
+  let rough (n : Nat) := if n < 8 then n else 8
+  P.fields.map (fun slot => rough (j.ledger.state.current Sample.place slot)) ++
+    P.spec.tables.flatMap fun t => (P.places.filter fun (name,p) => name == t.name && p.part == .whole).flatMap fun (_,p) =>
+      match t.keys with
+      | [key] => (((if key == .address then people else List.range 4).filter key.has).map fun k =>
+          rough (j.ledger.state.current Sample.place (P.layout.slot ⟨p.entry,[k],p.field⟩))).eraseDups
+      | _ => []
 
 namespace Attempt
 
@@ -64,7 +77,8 @@ private def vary (a b : Attempt) (draw : Nat → Nat) : Attempt :=
           word := other 5 p.word q.word
           back := other 6 p.back q.back
           replies := if p.replies.length = q.replies.length then (p.replies.zip q.replies).zipIdx.map fun ((x,y),i) => other (i+40) x y
-            else other 7 p.replies q.replies}
+            else other 7 p.replies q.replies
+          later := other 9 p.later q.later}
       | p,q => other 8 p q}
 
 end Attempt
@@ -81,9 +95,10 @@ step of another method, and half of these steps begin in its state: a payment ma
 called a few times more, to reach other states. After `idle` rounds that have found nothing new it is called more often, since
 the others may need a state that nobody has reached so far. More states from the beginning would hide the few in which a rare
 call succeeds. The search ends after as many further rounds with at least `20*idle` calls, or after `most` calls. It counts calls
-and no time, so the result is the same on every machine. -/
-def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (idle : Nat := 200) (most : Nat := 30000) :
-    IO (List (Option Shown) × List Stop × Nat) := do
+and no time, so the result is the same on every machine. Another `seed` gives other calls. Whoever changes these rules should
+compare how often several seeds find the rare calls, since a single one says little. -/
+def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (idle : Nat := 800) (most : Nat := 100000)
+    (seed : Nat := 0) : IO (List (Option Shown) × List Stop × Nat) := do
   let methods := (P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).toArray
   let find (name : String) := P.spec.methods.find? (·.canonical == name)
   let title (m : Spec.Method) (bare : Bool) := if bare then "receive()" else m.canonical
@@ -101,6 +116,8 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
     let keys := (x.before.flatMap (·.args)).filter (!people.contains ·)
     (x,(near ++ more.filter (2^16 ≤ ·)).eraseDups,(amounts ++ keys).eraseDups)
   let mut states := (starts.map known).toArray
+  -- the last state of each kind, with those at the beginning
+  let mut kinds := (states.map fun (x,_,_) => P.kind users x.state).zipIdx
   let mut counts := methods.map fun _ => 0
   let mut far : Array (Option (Nat × (Stop × List Nat × List Nat) × Attempt)) := methods.map fun _ => none
   let mut fresher : Array (Option (Stop × List Nat × List Nat)) := methods.map fun _ => none
@@ -113,38 +130,55 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
       let some (m,bare) := methods[i]? | continue
       -- a method that works already is only there to reach more states
       if found[i]!.isSome && (m.view || counts[i]! ≥ 4 + (k-news-idle)/10) then continue
-      let s := k * methods.size + i
+      let s := seed * 2^30 + k * methods.size + i
       -- a step of somebody else may be all that the failed call needed, so it comes again after each one
-      let again := if found[i]!.isNone then do return (← fresher[i]!,(← far[i]!).2.2) else none
-      fresher := fresher.set! i none
-      let hold := if found[i]!.isNone && mixed s 600 % 2 = 0 then far[i]! else none
+      -- the simple calls of the first rounds come in any case
+      let again := if found[i]!.isNone && k ≥ 5 then do return (← fresher[i]!,(← far[i]!).2.2) else none
+      if k ≥ 5 then fresher := fresher.set! i none
+      let hold := if found[i]!.isNone && k ≥ 5 && mixed s 600 % 2 = 0 then far[i]! else none
       -- and such steps begin where a failed call of another method came furthest
       let goals := far.toList.zipIdx.filterMap fun (x,n) => if found[n]!.isNone then x.map (·.2.1) else none
       let goal := if found[i]!.isSome && goals.length > 0 && mixed s 601 % 2 = 0 then goals[mixed s 602 % goals.length]? else none
       let some (state@(⟨creation,j,now,before⟩,near,amounts)) := (((again.map (·.1)).orElse fun _ => hold.map (·.2.1)).orElse fun _ => goal).orElse fun _ =>
-        states[if k % 3 = 0 then states.size - 1 else mixed s 1 % states.size]? | continue
+        states[if k % 3 = 0 then states.size - 1 else if k % 3 = 1 then kinds[mixed s 1 % kinds.size]!.2 else mixed s 1 % states.size]? | continue
       let given := (creation.map (·.args)).getD []
       let people := ([(creation.getD {}).deployer.val] ++ given.filter (fun a => 2^16 ≤ a ∧ a < 2^160) ++ near ++ accounts constants ++ users).eraseDups.toArray
       let words := (P.fields.map (j.ledger.state.current Sample.place)).filter (· ≠ 0)
       let pool := numbers ++ words.toArray
+      -- what a contract stores is what it compares with
+      let stored := (amounts ++ words).eraseDups
       let simple := [1,100,10^18,0,2][k]?
       let number (t : Nat) : Nat := simple.getD <|
         if clock && mixed s (t+90) % 4 = 0 then now + [0,1,86400,10^7,10^8][mixed s t % 5]!
-        else if amounts.length > 0 && mixed s (t+130) % 3 = 0 then amounts[mixed s t % amounts.length]?.getD 1
+        else if stored.length > 0 && mixed s (t+130) % 3 = 0 then stored[mixed s t % stored.length]?.getD 1
         else if mixed s (t+170) % 8 = 0 then 0 else pool[mixed s t % pool.size]!
       let senders := people.filter (· ≠ Sample.place.val)
-      let sender := senders[if k < senders.size then k else mixed s 3 % senders.size]!
+      -- who has done something before has a deposit or a debt, so the next step is often his or about him
+      let acted := (before.map (·.sender)).eraseDups.toArray
+      let sender := if k ≥ 3 && acted.size > 0 && mixed s 700 % 3 = 0 then acted[mixed s 701 % acted.size]! else
+        senders[if k < senders.size then k else mixed s 3 % senders.size]!
       -- the first calls name other people than the caller, so that a reader sees who is who
       let strangers := senders.filter (· ≠ sender)
+      -- a sum of many numbers is as large as it has to be only if they are small or equal
+      let same := mixed s 760 % 4 = 0
       let guess (m : Spec.Method) (t : Nat) := (Spec.flat m.inputs).mapIdx fun i slot =>
         let n := if slot.wire == .address then
-            if k < 3 && strangers.size > 0 then strangers[i % strangers.size]! else people[mixed s (t+i) % people.size]! else
+            if k < 3 && strangers.size > 0 then strangers[i % strangers.size]!
+            else if acted.size > 0 && mixed s (t+i+710) % 3 = 0 then acted[mixed s (t+i+800) % acted.size]!
+            else people[mixed s (t+i) % people.size]! else
           match slot.ty.bound with
-          | some n => if n ≤ 256 then mixed s (t+i) % n else number (t+i)
-          | none => number (t+i)
+          | some n => if n ≤ 256 then mixed s (t+i) % n else number (if same then t else t+i)
+          | none => number (if same then t else t+i)
         if slot.accepts n then n else if slot.accepts (n % 2) then n % 2 else 0
       let args := guess m 10
-      let later := now + [0,1,86400,10^7,10^8][if k < 3 then k else mixed s 2 % 5]!
+      -- often the payment has to be one of the arguments or their sum
+      let figures := ((Spec.flat m.inputs).zip args).filterMap fun (slot,n) => if slot.wire == .address || slot.ty.bound == some 2 then none else some n
+      let paid := if figures.isEmpty || mixed s 750 % 3 ≠ 0 then number 4 else if mixed s 751 % 2 = 0 then figures.sum else
+        figures[mixed s 752 % figures.length]?.getD 1
+      -- a time that the contract has stored is one at which something begins or ends
+      let moments := stored.filter fun w => now ≤ w && w < now + 10^9
+      let later := if k ≥ 3 && moments.length > 0 && mixed s 720 % 2 = 0 then moments[mixed s 721 % moments.length]! + mixed s 722 % 2 else
+        now + [0,1,86400,10^7,10^8][if k < 3 then k else mixed s 2 % 5]!
       let time := match P.clock with | none => later | some n => if later < 2^n then later else now
       let asks := m.body.asking > 0
       let questions := m.body.asks.foldl (fun out q => if out.any (·.canonical == q.canonical) then out else out ++ [q]) []
@@ -156,6 +190,8 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
         return (title m bare,args,if m.payable then some (mixed s 7 % 2) else none)
       -- an address is often compared with the caller or with the contract itself
       let word := if questions.any fun q => (Spec.flat q.outputs).any (·.wire == .address) then [sender,Sample.place.val,1,people[mixed s 9 % people.size]!][k / 2 % 4]! else [1,10^18,0,10^6][mixed s 5 % 4]!
+      -- or with a number that is stored, such as the hash of a secret
+      let word := if stored.length > 0 && mixed s 740 % 4 = 0 then stored[mixed s 741 % stored.length]! else word
       -- a method that asks for a number and for a success needs two words
       let replies := if questions.length < 2 || mixed s 400 % 4 = 0 then [] else questions.zipIdx.map fun (q,i) =>
         let slot := (Spec.flat q.outputs).head?
@@ -163,10 +199,20 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
           if slot.any (·.wire == .address) then [sender,Sample.place.val,1,people[mixed s (410+i) % people.size]!][mixed s (430+i) % 4]!
           else if slot.all (·.ty.bound == some 2) then (if mixed s (410+i) % 16 = 0 then 0 else 1)
           else if mixed s (430+i) % 3 = 0 then 0 else number (450+i))
+      -- a balance after a transfer is another one than before, often by just the amount
+      let reads := questions.filter fun q => q.view && ((Spec.flat q.outputs).head?.any fun slot => slot.wire != .address && slot.ty.bound != some 2)
+      let moves := questions.filter (!·.view)
+      let later := if mixed s 500 % 2 = 0 then none else do
+        let q ← reads[mixed s 501 % reads.length]?
+        let first ← moves[mixed s 502 % moves.length]?
+        let old := ((replies.find? (·.1 == q.canonical)).map (·.2)).getD word
+        _root_.guard (old ≠ Sample.place.val)
+        let step := if mixed s 503 % 2 = 0 then args[mixed s 504 % args.length]?.getD 1 else number 505
+        return (first.canonical,q.canonical,(old + step) % 2^256)
       let call : Attempt := {
         method := title m bare, args, time, sender
-        value := if m.payable && k % 4 ≠ 3 then number 4 % (ether+1) else 0
-        others := if asks then some {word, replies, back} else none}
+        value := if m.payable && k % 4 ≠ 3 then paid % (ether+1) else 0
+        others := if asks then some {word, replies, later, back} else none}
       let call := match again,hold with
         | some (_,best),_ => {best with time := max best.time now}
         | none,some (_,_,best) => best.vary call fun i => mixed s (610+i)
@@ -174,7 +220,7 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
       unless Spec.accepts m.inputs call.args do continue
       let others := (near ++ (given ++ call.args ++ constants).filter fun a => 2^16 ≤ a ∧ a < 2^160).eraseDups
       runs := runs + 1
-      let seen : List Observation ← match call.run find P.block j others with
+      let seen : List Observation ← match call.run find P.block j others Quick.hash Quick.selector with
         | .ok (_,seen) => pure seen
         | .error used =>
           if found[i]!.isNone && (far[i]!.all (·.1 ≤ used)) then far := far.set! i (some (used,state,call))
@@ -191,11 +237,15 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 10000) (id
       unless m.view do
         if before.length < 12 then
           let next := known ⟨creation,after,call.time,before ++ [call]⟩
+          let kind := P.kind (users ++ call.sender :: call.args) next.1.state
+          kinds := match kinds.findIdx? (·.1 == kind) with
+            | some n => kinds.set! n (kind,states.size)
+            | none => kinds.push (kind,states.size)
           states := states.push next
           fresher := fresher.map fun _ => some next
       if let some (name,args,_) := call.others.bind (·.back) then
         -- the partner has called back, and that worked
-        let some o := seen.find? fun o => o.frame.owner = Sample.place && o.exit.success && o.frame.data == calldata (find name) args | continue
+        let some o := seen.find? fun o => o.frame.owner = Sample.place && o.exit.success && o.frame.data == calldata (find name) args Quick.selector | continue
         let some n := methods.findIdx? fun (m,bare) => title m bare == name | continue
         if found[n]!.isNone then
           let inner := {method := name, args, sender := o.frame.sender.val, value := o.frame.value, time := call.time, others := none}

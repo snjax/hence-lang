@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Search example calls for a contract without proving anything.
 
-    core_tries.py SOURCE [--callee SOURCE]... [--calls]
+    core_tries.py SOURCE [--callee SOURCE]... [--calls] [--seed N]
 
 Prints the methods for which the search of the report finds no successful call. It takes seconds to minutes where the
 certificate can take much longer, so use it while you write a contract. The code is the one that `core.py build` makes
 without options. Name every contract that SOURCE creates or calls as certified with --callee. With --calls it also
-prints the calls in the form of the report. The exit code is 1 if a method has no example. A version that replaces another one is refused, since its
-examples begin with the upgrade.
+prints the calls in the form of the report. --seed tries other calls: a method that few seeds find is a gap of the search.
+The exit code is 1 if a method has no example. A version that replaces another one is refused, since its examples begin
+with the upgrade.
 """
 import argparse
 from functools import lru_cache
@@ -28,7 +29,7 @@ from backend.core import codegen, upgrade
 SEARCH = """#eval show IO Unit from do
   let need := Exec.startGas package.runtime creation 1000000
   let some x ← package.sample creation need | IO.println "SEARCH none"
-  let (rows,states,runs) ← package.trials (← package.starts creation need x)
+  let (rows,states,runs) ← package.trials (← package.starts creation need x) (seed := SEED)
   let names := package.spec.methods.map (·.canonical) ++ package.spec.receive.toList.map fun _ => "receive()"
   for (n,r) in names.zip rows do
     match r with
@@ -104,10 +105,10 @@ def run(parts, commands):
     return out
 
 
-def search(parts):
+def search(parts, seed=0):
     """The examples by method, None where there is none, the number of states and that of calls, the gas bound of the creation,
     and the creation of those examples that name none. None without a creation."""
-    out = run(parts, SEARCH)
+    out = run(parts, SEARCH.replace("SEED", str(seed)))
     end = re.search(r"^SEARCH (.*)$", out, re.M)
     if end[1] == "none":
         return None
@@ -121,9 +122,10 @@ def main():
     ap.add_argument("source", type=Path)
     ap.add_argument("--callee", type=Path, action="append", default=[], metavar="SOURCE")
     ap.add_argument("--calls", action="store_true")
+    ap.add_argument("--seed", type=int, default=0, metavar="N", help="try other calls than `hence build`, which uses 0")
     args = ap.parse_args()
     core.tactics("compiled")
-    found = search(family(args.source.resolve(), [path.resolve() for path in args.callee]))
+    found = search(family(args.source.resolve(), [path.resolve() for path in args.callee]), args.seed)
     if found is None:
         print("no successful creation found")
         return 1
