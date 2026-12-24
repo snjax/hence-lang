@@ -43,6 +43,7 @@ theorem stands [Hash] (asked : List EVM.Bytes) (w : Nat → Nat) (s : Spec.State
 
 theorem run : package.Runtime where
   size := by decide
+  complete := by decide
   explored := by
     intro w m
     refine ⟨5,((exec (Code.ofBytes runtime) 5 (w.route spec).start).toOption.getD []),?_,?_⟩
