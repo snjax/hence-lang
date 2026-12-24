@@ -20,7 +20,12 @@ All eleven [milestones](BETA.md#milestones) of the beta pass. The [independent r
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. Its theorem holds only if all three coins were created with the package of our [Token](examples/fixed/Token.hence), and the share token with that of [CurveLP](examples/core/CurveLP.hence). The code of the real coins is not ours. So the theorem says nothing about a pool that holds them, nor about the pool that runs on Ethereum. The same holds for Exchange, one trade of this pool. The market of Uniswap V1 has no such condition: its token may have any code. A [table](examples/core/README.md#other-contracts-that-they-call) says for each example which contracts it can call.
 
-**A token that returns nothing, such as USDT, cannot be used in these examples.** 3pool, Exchange and the market of Uniswap V1 expect an answer from `transfer` and `transferFrom`. Without one every payment reverts, already that of the first deposit. For a token that is known by its interface, the language can accept an empty answer with `bool?`. The examples do not do this yet.
+Two kinds of token do not work in 3pool and Exchange, tried on Anvil:
+
+* **A token that returns nothing, as USDT does.** The interface demands an answer, so every payment reverts, already that of the first deposit. The market of Uniswap V1 has the same limit. Such a token needs `bool?` in the `abi` section, which these examples do not have.
+* **A token that keeps a part of each transfer.** It is booked with the full amount, so the books of the pool exceed its balance. In 3pool the last holder then cannot withdraw everything.
+
+You can also call another contract without `certified`, as the market of Uniswap V1 and [OpenShop](examples/core/external/OpenShop.hence) do. The theorem then has no condition on that contract. It says which calls your contract makes and what it does with each answer, whatever the other one does. Exchange verifies in this form too, also with `bool?`. For 3pool this is planned after the beta, without a date.
 
 These contracts pass together with all their faulty variants, at least 20 for each. A faulty variant is a copy whose bytecode or source was changed so that it is wrong, and every one has to be rejected:
 

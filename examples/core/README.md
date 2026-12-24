@@ -29,7 +29,9 @@ A theorem can depend on the contracts at the other end of a call.
 | `external/TrustingShop` | Any contract with a price | The price is never zero |
 | The market in `uniswap/`, `Vault`, `Lender`, `CurveLP`, `external/OpenShop` | Any contract | Nothing. It can answer anything, fail, and call back |
 
-The theorem says what happens then, and not that every token is usable. The interface [ERC20](tokens/ERC20.hence) expects an answer from `transfer`. If a token returns nothing, such as USDT, every payment with it reverts, also in the market of Uniswap.
+The theorem says what happens then, and not that every token is usable. The interface [ERC20](tokens/ERC20.hence) expects an answer from `transfer`. If a token returns nothing, such as USDT, every payment with it reverts, also in the market of Uniswap. Such a token needs `bool?` in the `abi` section, as on the [language page](../../docs/core-language.md).
+
+`certified` is a choice. Without it the theorem has no condition on the other contract, and says which calls are made and what follows from each answer. `Exchange` verifies in this form too, also with `bool?`. For `ThreePool` this is planned after the beta, without a date.
 
 The certificate cannot see how another contract was created. Its report lists the condition under `deployment`.
 
@@ -110,7 +112,8 @@ Other differences:
 * Admin fees are recorded in `accrued`. The old contract used the difference between its token balance
   and its reserves, so tokens sent to it by mistake became admin fees.
 * The received amount equals the requested amount. The old contract measured it for the third asset,
-  in case that token takes a fee. A certified token has no such fee.
+  in case that token takes a fee. A certified token has no such fee. With a token that keeps a part, the
+  books would exceed the balance, and the last holder could not withdraw everything.
 * A coin whose `transfer` and `transferFrom` return nothing, such as USDT, cannot be used: every payment with it
   reverts, already that of the first deposit. The old contract accepts an empty answer.
 * No method can be entered during an outgoing call, views included.
