@@ -1897,4 +1897,10 @@ example (_ : kept = ((if ¬i = 0 then if ¬i = 1 then s "r" [2]*1000 else s "r" 
 example (j : Nat) (_ : n = s "r" [0]) (_ : n ≤ 5) : s "r" [j] ≤ 5 := by core_arith
 end
 
+-- The remainder of a number with two words, computed from the words: the kernel must not look into the number, where a
+-- comparison with a product of `2^256` would take it minutes.
+example (a w x y z : Nat) :
+    (3129639936*((a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))/modulus) + (a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))%modulus)%10000000000 =
+      (a * if x < (y + flag (w < z) * modulus) then (y + flag (w < z) * modulus) - x else x - (y + flag (w < z) * modulus))%10000000000 := by core_arith
+
 end Hence.Core.Tactic.Tests
