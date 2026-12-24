@@ -134,6 +134,10 @@ def point (e : Nat) : Nat := 2^e/2
 def Inv (P : Nat → Prop) (E lo hi : Nat) : Prop :=
   lo < hi ∧ hi ≤ E ∧ P (point lo) ∧ ¬ P (point hi)
 
+/-- What the invariant says about the ends of the interval alone. -/
+theorem order (i : Inv P E lo hi) : lo < hi := i.1
+theorem last (i : Inv P E lo hi) : hi ≤ E := i.2.1
+
 theorem start (zero : P 0) (out : ¬ P (point E)) (pos : 0 < E) : Inv P E 0 E :=
   ⟨pos,Nat.le_refl E,zero,out⟩
 
@@ -176,6 +180,9 @@ namespace Halving
 variable {P : Nat → Prop} {lo hi H : Nat}
 
 def Inv (P : Nat → Prop) (H lo hi : Nat) : Prop := lo < hi ∧ hi ≤ H ∧ P lo ∧ ¬ P hi
+
+theorem order (i : Inv P H lo hi) : lo < hi := i.1
+theorem last (i : Inv P H lo hi) : hi ≤ H := i.2.1
 
 theorem start (zero : P 0) (out : ¬ P H) : Inv P H 0 H :=
   ⟨Nat.pos_of_ne_zero fun h => out (h ▸ zero),Nat.le_refl H,zero,out⟩

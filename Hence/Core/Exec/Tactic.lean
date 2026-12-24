@@ -6,6 +6,7 @@ import Hence.Core.Exec.Meet
 import Hence.Core.Exec.Elsewhere
 import Hence.Core.Tactic
 import Hence.Core.Tactic.Parts
+import Hence.Core.Tactic.Span
 
 /-! The condition prover `core_path`.
 
@@ -780,8 +781,20 @@ private def numbers (e : Expr) (acc : Array Expr := #[]) : MetaM (Array Expr) :=
 /-- The same goal with those facts only that speak about its numbers and about
 what these are computed from. With `forward` also what is computed from them. A round of a loop comes
 with the tests of what the code has computed from the state of the loop, such as its own condition.
-The result is `none` if that leaves nothing out. -/
-private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.withContext do
+A word that only names an entry of a table counts as that entry: a path speaks about the word and the
+specification about the entry. With `tested` also the tests of words that the code computes from an input behind
+the goal: it often bounds an amount only by what it adds or multiplies to it. The result is `none` if that leaves
+nothing out. -/
+private def nearby (g : MVarId) (forward : Bool) (tested := false) : MetaM (Option MVarId) := g.withContext do
+  let mut names : Std.HashMap Expr Expr := {}
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let some (_,a,b) := (← instantiateMVars d.type).eq? | continue
+    if a.isFVar && !b.isFVar && !names.contains a && (← numbers b) == #[b] then names := names.insert a b
+  let numbers (e : Expr) : MetaM (Array Expr) := do
+    return (← numbers e).foldl (init := #[]) fun out x =>
+      let x := names.getD x x
+      if out.contains x then out else out.push x
   let mut near ← numbers (← instantiateMVars (← g.getType))
   if near.isEmpty then return none
   let own := near
@@ -792,7 +805,10 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
     if d.isImplementationDetail || !(← isProp d.type) then continue
     let t ← instantiateMVars d.type
     let equation ← match t.eq? with
-      | some (_,a,b) => if a.isFVar then pure (some (a,← numbers b)) else if b.isFVar then pure (some (b,← numbers a)) else pure none
+      | some (_,a,b) =>
+        if a.isFVar then pure (some (names.getD a a,← numbers b))
+        else if b.isFVar then pure (some (names.getD b b,← numbers a))
+        else pure none
       | none => pure none
     let xs ← numbers t
     all := all.push (d.fvarId,xs,equation)
@@ -808,16 +824,31 @@ private def nearby (g : MVarId) (forward : Bool) : MetaM (Option MVarId) := g.wi
     for (_,xs,equation) in all do
       if equation.all (·.2.isEmpty) && xs.any fun x => state.contains x && !near.contains x then
         near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
-  for _ in [0:all.size] do
-    let before := near.size
-    for (_,_,equation) in all do
-      let some (x,xs) := equation | continue
-      if near.contains x then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
-      else if forward && !xs.isEmpty && xs.all near.contains then near := near.push x
-    -- what a loop has found comes with everything that it is about
-    for xs in found do
-      if xs.any near.contains then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
-    if near.size == before then break
+  let behind (start : Array Expr) : Array Expr := Id.run do
+    let mut near := start
+    for _ in [0:all.size] do
+      let before := near.size
+      for (_,_,equation) in all do
+        let some (x,xs) := equation | continue
+        if near.contains x then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
+        else if forward && !xs.isEmpty && xs.all near.contains then near := near.push x
+      -- what a loop has found comes with everything that it is about
+      for xs in found do
+        if xs.any near.contains then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
+      if near.size == before then break
+    return near
+  near := behind near
+  if tested then
+    let defined := all.filterMap fun (_,_,equation) => equation.bind fun (x,xs) => if xs.isEmpty then none else some x
+    let inputs := near.filter fun x => x.isFVar && !defined.contains x
+    let words := all.filterMap fun (_,_,equation) => equation.bind fun (x,xs) => if xs.any inputs.contains then some x else none
+    let mut more := #[]
+    for (_,xs,equation) in all do
+      -- a test of these words that speaks about nothing else
+      if equation.all (·.2.isEmpty) && xs.any (fun x => words.contains x && !near.contains x) &&
+          xs.all fun x => words.contains x || near.contains x then more := more ++ xs
+    if more.isEmpty then return none
+    near := behind (more.foldl (fun near x => if near.contains x then near else near.push x) near)
   -- one more unknown may come in, such as the other part of a bounded sum, with its own bounds
   let outside (xs : Array Expr) := xs.filter fun x => !near.contains x
   let more := all.flatMap fun (_,xs,_) => let out := outside xs; if out.size = 1 && 1 < xs.size then out else #[]
@@ -859,7 +890,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
       catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
       return
   if ← linear g then return
-  -- the facts about the goal's own numbers (3), those behind it (2), those around it (0), the light ones,
+  -- the facts about the goal's own numbers (3), those behind it (2, 4), those around it (0), the light ones,
   -- then all of them (1); every selection with a small part of the effort before a larger one
   let effort := (← readThe Core.Context).maxHeartbeats
   let mut ended : Array Nat := #[]
@@ -883,11 +914,13 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
       | some s => if selections.contains s then s :: selections.erase s else selections
       | none => selections
     for selection in selections do
+      -- in the place of a selection that has said all it can comes the same with the tests of the inputs (4)
+      let selection := if selection = 2 && !behind && ended.contains 2 then 4 else selection
       if ended.contains selection then continue
       let saved ← saveState
       let mut small := g
-      if selection = 0 || selection = 2 then
-        let some g' ← nearby g (selection = 0) | ended := ended.push selection; continue
+      if selection = 0 || selection = 2 || selection = 4 then
+        let some g' ← nearby g (selection = 0) (selection = 4) | ended := ended.push selection; continue
         small := g'
       else if selection = 3 then
         let some g' ← direct g | ended := ended.push selection; continue
@@ -922,7 +955,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
         let how := if done then "found" else if stopped then "stopped" else "ended"
         say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
       if done then
-        if let some r := last? then unless selection = 3 do r.set (some selection)
+        if let some r := last? then unless selection = 3 || selection = 4 do r.set (some selection)
         return
       saved.restore
       if let some r := ← wrong.get then throwError r
@@ -1005,7 +1038,7 @@ private def pieced (g : MVarId) : MetaM MVarId := do
 
 /-- Closes a goal over numbers with a theorem of its own, or fails with a report. -/
 def arith (goal : MVarId) (behind := false) : TacticM Unit := Core.Tactic.Seal.part goal fun g => do
-  let g ← pieced g
+  let g ← Core.Tactic.spans (← pieced g)
   unless hence.core.steps.get (← getOptions) do return ← search g (behind := behind)
   let start ← IO.monoMsNow
   -- a failed search may assign the goal

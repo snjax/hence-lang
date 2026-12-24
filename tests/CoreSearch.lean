@@ -36,4 +36,10 @@ example : (n = 0 ∨ 0 < (1+d) % modulus) ∧
     (n = 0 ∨ 0 < d*3+1) ∧
     (n = 0 ∨ n ≤ d+1 ∨ d+1 < n) ∧
     (n = 0 ∨ (d+7) % modulus = 7+d) := by search_arith
+-- The next loop starts at a value that the end `hi` of a search over exponents gives. That `hi` is at most 113
+-- is a part of the invariant of the search, next to the constraint with all its coefficients.
+set_option maxHeartbeats 8000 in
+example (lo hi : Nat) (_ : lo < modulus) (_ : hi < modulus) (_ : 1 = (hi+modulus-lo) % modulus)
+    (_ : Math.Octave.Inv (Math.Convex.Below ⟨[1,p,q],m,c⟩) 113 lo hi) :
+    (if (hi+(modulus-1)) % modulus < 256 then 1 <<< ((hi+(modulus-1)) % modulus) % modulus else 0) ≤ 2^112 := by search_arith
 end
