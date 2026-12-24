@@ -834,11 +834,6 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
       (← `(Package.checkInit_sound $(global (name ++ `checked))
         $(← each (names.map fun n => ⟨global n⟩))))
 
-/-- Reasons that a proof may exclude. The others come from outside the contract. -/
-private def implicit : Spec.Cause → Bool
-  | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
-  | _ => true
-
 /-- Proves which of the listed reasons cannot occur. A reason that resists or takes too long is not
 decided and stays in the list, so nothing is owed here. The reasons are independent of each other. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
@@ -855,7 +850,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let written := fun (i : Nat) => name ++ Name.mkSimple s!"written_{i}"
   -- The cases of a method are the same for all of its reasons.
   let first := s.P.entries.toArray.zipIdx.map fun ((first,m),i) => show TermElabM Outcome from do
-    unless (m.reverts s.P.spec).any fun r => implicit r.cause do return {void := true}
+    unless (m.reverts s.P.spec).any fun r => r.cause.inner do return {void := true}
     let base ← getEnv
     let start ← IO.monoMsNow
     try
@@ -880,7 +875,7 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
     let E := if first then .app (.const ``Spec.creation []) s.spec else .const (method first i) []
     let once := if (← getEnv).contains (written i) then some (written i) else none
     for (r,j) in (m.reverts s.P.spec).zipIdx do
-      unless implicit r.cause do continue
+      unless r.cause.inner do continue
       places := places.push (i,j)
       jobs := jobs.push do
         let never_ := name ++ Name.mkSimple s!"never_{i}_{j}"

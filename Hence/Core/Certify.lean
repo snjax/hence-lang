@@ -394,9 +394,11 @@ elab "core_report " name:ident libs:(librariesFrom)? : command =>
   let gives := fun (title : String) => gate.any (·.signature == title)
   let entry := fun (title : String) (gas : Nat) (body : Spec.Body) (rows : List Spec.Revert) =>
     Json.mkObj [("signature",title),("gas",gas),("calls",toJson (body.asking + if gives title then 1 else 0)),("reverts",
-      .arr ((((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)) ++
-          (if gives title then P.spec.methods.flatMap (·.refused) else [])).eraseDups).map fun (kind,condition,line) =>
-        Json.mkObj [("kind",kind),("condition",condition),
+      .arr ((((rows.map fun r => (r.cause.inner,r.cause.kind,r.condition P.spec,r.line)) ++
+          (if gives title then P.spec.methods.flatMap (·.refused) else []).map fun r => (false,r)).eraseDups).map
+        fun (inner,kind,condition,line) =>
+        -- a row stays in the list if there is no proof that it cannot occur, which does not show that it can
+        Json.mkObj [("kind",kind),("condition",condition),("undecided",inner),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
   -- the theorem has the limits of every package, so the report states the lowest clock and the largest block
   let packages := P :: others.map (·.2.package) ++ (pair.map (·.mover)).toList

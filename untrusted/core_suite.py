@@ -58,13 +58,15 @@ The last line of stdout is a JSON object. A verified package reports
    "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
-"condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
+"condition": TEXT, "undecided": B, "line": N or null}, ...]}. A plain transfer has the signature
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
 With "idle" a call that no method answers ends in an empty revert. "idleAfterUpgrade" is enough
 for that in the upgraded contract, if the call sends only a selector.
-"reverts" omits a condition that the proof shows to be impossible. A
+"reverts" omits a condition that the proof shows to be impossible. An "undecided"
+condition stays in the list because no such proof was found, so it may be impossible too.
+The others come from the call or from another contract. A
 condition is possible if some call fails because of it before any other. The call
 may start in every state that fits the types and the invariants, and other
 contracts may answer anything that fits their interface. "gas" covers the contract's own frame, for the
