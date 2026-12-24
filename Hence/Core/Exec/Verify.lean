@@ -193,8 +193,10 @@ structure Debt where
   contract : Option String := none
   /-- A line of the source, if the place in the code does not tell it. -/
   line : Option Nat := none
+  /-- What the condition means for the final state, see `Blame`. -/
+  about : List (String × Json) := []
 
-def Debt.json (d : Debt) : Json := Json.mkObj <| (d.line.toList.map fun n => ("line",toJson n)) ++ [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
+def Debt.json (d : Debt) : Json := Json.mkObj <| d.about ++ (d.line.toList.map fun n => ("line",toJson n)) ++ [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
   ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
 
@@ -590,7 +592,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
             out := {decls := ← proof_}
           catch e =>
             setEnv base
-            out := {debts := [({debt with goal := ← e.toMessageData.toString},
+            out := {debts := [({debt with goal := ← e.toMessageData.toString, about := Blame.about e.toMessageData},
               m!"{at_}: open condition{also}{indentD (← addMessageContextFull e.toMessageData)}")]}
           if let some p := promise then p.resolve out.debts.isEmpty
         -- nothing is owed for a path that no call takes, whatever it does with the lock

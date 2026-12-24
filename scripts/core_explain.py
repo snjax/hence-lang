@@ -85,6 +85,27 @@ def report(found, package):
                     *["The engine ran as machine code, made by the C compiler that ships with Lean. --tactics interpreted does without it."] * (found["tactics"] == "compiled"))
 
 
+def meaning(o):
+    """What an open condition about the state after a call means in the names of the source."""
+    example, rules, fields = o.get("example"), o.get("invariants", ()), o.get("unknown", ())
+    for i in rules:
+        which = f"{'the invariant' if len(rules) == 1 else 'one of several invariants, that'}{f' in {place(i)}' if i.get('line') else ''}: {i.get('text') or i['condition']}"
+        yield f"The call can break {which}" if example else f"It is not proved that the call keeps {which}"
+    for u in fields:
+        yield (f"The invariants allow more than one value for {u['field']}, such as {u['values'][0]} and {u['values'][1]}" if u["values"]
+               else f"It is not proved that the invariants allow only one value for {u['field']}")
+    if fields:
+        yield "`= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation that determines it"
+    if example:
+        yield "For example with"
+        if example["call"]:
+            yield "  " + ", ".join(f"{k} = {v}" for k, v in example["call"])
+        yield "  " + ", ".join(f"{k} {a}" if a == b else f"{k} {'?' if a is None else a} → {'?' if b is None else b}"
+                               for k, a, b in example["state"])
+        if example["sampled"]:
+            yield "The search tried some facts on samples only, so check these numbers before you rely on them"
+
+
 def rejection(exc):
     """The lines about a source or a package that was not accepted."""
     yield f"Rejected  {exc.reason}"
@@ -93,7 +114,11 @@ def rejection(exc):
         where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
         if any(where):
             yield "  " + ", ".join(x for x in where if x)
+        said = [*meaning(o)]
+        yield from (f"    {x}" for x in said)
         yield from (f"    {x}" for x in o.get("hint", "").splitlines())
+        if said:
+            yield "    This is open in the proof:"
         yield from (f"    {x}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
         if known:

@@ -1,0 +1,172 @@
+import Hence.Core.Exec.Commit
+import Hence.Core.Spec.Export
+import Hence.Core.Tactic
+
+/-!
+What an open condition about the final state means for the author of a contract: the invariant that a call may break, or
+the `= ?` that several numbers satisfy, with the numbers of a counterexample in the names of the source.
+
+This is a report. An error stays the same error, so no proof depends on anything here.
+-/
+namespace Hence.Core.Verify.Blame
+open Lean Meta Elab.Tactic
+open Core.Tactic (lit?)
+
+/-- The kinds of a message and of its parts. -/
+private partial def tags : MessageData → List Name
+  | .tagged n m => n :: tags m
+  | .withContext _ m | .withNamingContext _ m | .nest _ m | .group m | .ofOriginatingSyntax _ m => tags m
+  | .compose a b => tags a ++ tags b
+  | _ => []
+
+/-- What `saying` has added to an error, as fields of the report. -/
+def about (m : MessageData) : List (String × Json) :=
+  let texts := (tags m).filterMap fun | .str `hence.about text => some text | _ => none
+  match texts.head?.map Json.parse with
+  | some (.ok (.obj fields)) => fields.toList
+  | _ => []
+
+/-- A term for given numbers of its unknowns. -/
+private partial def number? (known : Expr → Option Nat) (e : Expr) : Option Nat :=
+  known e <|> lit? e <|> match e.getAppFnArgs with
+  | (``EVM.modulus,#[]) => some (2^256)
+  | (``ite,#[_,c,_,a,b]) => do if ← truth? c then number? known a else number? known b
+  | (f,#[_,_,_,_,a,b]) => do
+    let (a,b) := (← number? known a,← number? known b)
+    match f with
+    | ``HAdd.hAdd => some (a+b) | ``HSub.hSub => some (a-b) | ``HMul.hMul => some (a*b)
+    | ``HDiv.hDiv => some (a/b) | ``HMod.hMod => some (a%b) | ``HXor.hXor => some (a^^^b)
+    | ``HPow.hPow => if a.log2*b > 8192 then none else some (a^b)
+    | _ => none
+  | _ => none
+where
+  truth? (c : Expr) : Option Bool := match c.getAppFnArgs with
+    | (``Not,#[a]) => do return !(← truth? a)
+    | (``And,#[a,b]) => do return (← truth? a) && (← truth? b)
+    | (``Or,#[a,b]) => do return (← truth? a) || (← truth? b)
+    | (``Eq,#[_,a,b]) => do return (← number? known a) == (← number? known b)
+    | (``LE.le,#[_,_,a,b]) => do return (← number? known a) ≤ (← number? known b)
+    | (``LT.lt,#[_,_,a,b]) => do return (← number? known a) < (← number? known b)
+    | _ => none
+
+/-- One commit: the state before it and the state that the code leaves. -/
+structure Scene where
+  spec : Core.Spec
+  inputs : List Spec.Slot
+  /-- The constructor, before which all tables are empty. -/
+  first : Bool
+  before : Expr
+  after : Expr
+
+/-- What is in question. -/
+inductive Matter where
+  /-- One of these invariants after the call. -/
+  | kept (of : List Spec.Invariant)
+  /-- Whether there is another solution for these entries, each a table with its keys. -/
+  | only (places : List (Expr × Expr))
+
+/-- An entry of a table as the source writes it, its keys as numbers and its value. -/
+private structure Entry where
+  name : String
+  table : String
+  keys : Option (List Nat)
+  value : Option Nat
+
+private def ambient : List (String × String) := [("sender","caller"),("callvalue","paid"),("timestamp","now"),("owner","self")]
+
+private def Scene.called (x : Scene) (lctx : LocalContext) (e : Expr) : Option String := do
+  let name := ((← lctx.find? (← e.fvarId?)).userName.eraseMacroScopes).toString
+  if let some said := ambient.lookup name then return said
+  match (Spec.flat x.inputs).countP (·.name == name) with
+  | 0 => none
+  | 1 => name
+  | _ => s!"{name}[?]"
+
+private def Scene.entry (x : Scene) (lctx : LocalContext) (known : Expr → Option Nat) (T ks : Expr) (value : Option Nat) :
+    Option Entry := do
+  let .lit (.strVal table) := T | none
+  let (_,ks) ← ks.listLit?
+  let names := ks.map fun k => (x.called lctx k <|> (number? known k).map toString).getD "?"
+  return {name := table ++ if ks.isEmpty then "" else s!"[{", ".intercalate names}]", table, keys := ks.mapM (number? known), value}
+
+/-- The entries as a state. Those that no fact mentions count as zero. -/
+private def state (es : List Entry) : Spec.State := fun T ks =>
+  ((es.find? fun e => e.table == T && e.keys == some ks).bind (·.value)).getD 0
+
+/-- Whether a rule holds after the call. It is not decided for a rule about all entries of a table. -/
+private def keeps? (s t : Spec.State) : Spec.Rule → Option Bool
+  | .holds p => some (p.eval t Spec.nobody [] == some 1)
+  | .grows n d => do
+    return (← n.eval s Spec.nobody [])*(← d.eval t Spec.nobody []) ≤ (← n.eval t Spec.nobody [])*(← d.eval s Spec.nobody [])
+  | _ => none
+
+private def Scene.possible (x : Scene) (s t : Spec.State) : Bool :=
+  x.spec.invariants.all fun i => match i.rule with
+    | .grows .. => x.first || keeps? s t i.rule != some false
+    | r => keeps? s t r != some false
+
+/-- The fields of the report. Numbers that do not show what they should are left out. -/
+private def Scene.describe (x : Scene) (lctx : LocalContext) (values : Array (Expr × Nat)) (sampled found : Bool) : Matter → Json := fun m =>
+  let known := fun e => (values.find? (·.1 == e)).map (·.2)
+  let read := fun (e : Expr) => if e.getAppNumArgs == 2 && e.getAppFn.isFVar then some (e.getAppFn,e.getArg! 0,e.getArg! 1) else none
+  let given := fun (which : Expr → Bool) => values.toList.filterMap fun (e,n) => do
+    let (s,T,ks) ← read e
+    if which s then x.entry lctx known T ks (some n) else none
+  let before := given (· == x.before)
+  let written := if !x.after.isAppOfArity ``Spec.State.puts 2 then [] else
+    (((x.after.getArg! 1).listLit?.map (·.2)).getD []).filterMap fun p => do
+      let (``Prod.mk,#[_,_,T,p]) := p.getAppFnArgs | none
+      let (``Prod.mk,#[_,_,ks,v]) := p.getAppFnArgs | none
+      x.entry lctx known T ks (number? known v)
+  let same := fun (a b : Entry) => a.table == b.table && (a.name == b.name || a.keys.isSome && a.keys == b.keys)
+  let old := fun (e : Entry) => if x.first then some 0 else (before.find? (same e)).bind (·.value)
+  let rows := written.map (fun e => (e.table,e.name,old e,e.value)) ++
+    (before.filter fun e => !written.any (same e)).map fun e => (e.table,e.name,e.value,e.value)
+  let (s,t) := (state (if x.first then [] else before),state (written ++ before))
+  -- numbers in the form of `hence prove`, as text, since many readers of JSON round large ones
+  let text := fun (n : Option Nat) => match n with | some n => Json.str (toString n) | none => .null
+  let numbers := fun (ok : Bool) (rules : List Spec.Invariant) => if !found || !ok || !(x.first || x.possible s s) then Json.null else Json.mkObj [
+    ("call",.arr (values.toList.filterMap fun (e,n) => do
+      let name ← x.called lctx e
+      -- only the caller matters if nothing mentions the rest
+      if n == 0 && ambient.any (·.2 == name) && name != "caller" then none else some (.arr #[.str name,text (some n)])).toArray),
+    -- a field that stays the same matters only if the rules read it
+    ("state",.arr (rows.filterMap fun (T,name,a,b) =>
+      if a == b && a.isSome && !rules.any (fun i => i.rule.reads T || i.rule.sums? T) then none
+      else some (.arr #[.str name,text a,text b])).toArray),
+    ("sampled",sampled)]
+  match m with
+  | .kept is =>
+    let broken := is.filter fun i => keeps? s t i.rule != some false
+    let guilty := is.filter fun i => keeps? s t i.rule == some false
+    -- a rule about all entries of a table is not decided here, the proof has named it
+    let ok := !guilty.isEmpty || broken.any fun i => (keeps? s t i.rule).isNone
+    let is := if found && !guilty.isEmpty then guilty else is
+    Json.mkObj [("invariants",.arr (is.map fun i => Json.mkObj [("line",i.line),
+      ("condition",.str ((Spec.Claim.mk i.line i.rule []).print x.spec))]).toArray),("example",numbers ok is)]
+  | .only places =>
+    let other := given fun s => s != x.before && s.fvarId?.any fun h => (lctx.find? h).any (·.userName.eraseMacroScopes == `t')
+    let t' := state (other ++ before)
+    let fields := places.filterMap fun (T,ks) => do
+      let e ← x.entry lctx known T ks none
+      return (e,(written.find? (same e)).bind (·.value),(other.find? (same e)).bind (·.value))
+    let differ := fields.filter fun (_,a,b) => a.isSome && b.isSome && a != b
+    let ok := found && !differ.isEmpty && x.possible s t && x.possible s t'
+    Json.mkObj [("unknown",.arr ((if ok then differ else fields).map fun (e,a,b) => Json.mkObj [("field",.str e.name),
+      ("values",if ok then .arr #[text a,text b] else .null)]).toArray),("example",numbers ok x.spec.invariants)]
+
+/-- Runs a part of the proof. If it fails, the error says what was in question. -/
+def saying {α : Type} (x : Scene) (m : Matter) (run : TacticM α) : TacticM α := do
+  let lctx ← getLCtx
+  tryCatchRuntimeEx run fun e => do
+    let .error ref message := e | throw e
+    unless (about message).isEmpty do throw e
+    let examples := (← (← Core.Tactic.Undecided.store).get).examples
+    let found := (tags message).findSome? fun | .num `hence.example n => examples[n]? | _ => none
+    let (at_,values,sampled) := found.getD (lctx,#[],false)
+    let text := (x.describe at_ values sampled found.isSome m).compress
+    let told := MessageData.tagged (.str `hence.about text) message
+    -- the kind of the outermost part tells others that the budget is used up
+    throw <| .error ref (if e.isRuntime then .tagged message.stripNestedTags.kind told else told)
+
+end Hence.Core.Verify.Blame
