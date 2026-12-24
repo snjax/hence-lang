@@ -477,6 +477,7 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
       unless d.isImplementationDetail do
         if ← isFact d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     hyps := Whole.apart hyps
+    let names ← Verify.naming
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
       Verify.stage "models" <| sampled (hyps.map (·.1)) p
@@ -510,14 +511,14 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
             for d in ← getLCtx do
               unless d.isImplementationDetail do
                 if ← isFact d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
-            (run g hyps splits).run' {undecided,atoms}).run' {undecided,atoms}) then return none
+            (run g hyps splits).run' {undecided,atoms,names}).run' {undecided,atoms,names}) then return none
     if aboutLoop goal then
       if ← part 2 (do
-        let bounds (m : MVarId) (near : Array (Expr × Expr)) := part 8 ((run m near 6).run' {undecided,atoms})
+        let bounds (m : MVarId) (near : Array (Expr × Expr)) := part 8 ((run m near 6).run' {undecided,atoms,names})
         let some (g',own) ← summary g hyps bounds | return some ⟨g,"nothing to leave out"⟩
-        (run g' own splits).run' {undecided,atoms}) then return none
+        (run g' own splits).run' {undecided,atoms,names}) then return none
     if let some own := slice hyps goal then
-      if ← part 2 ((run g own splits).run' {undecided,atoms}) then return none
-    (run g hyps splits).run' {undecided,atoms}
+      if ← part 2 ((run g own splits).run' {undecided,atoms,names}) then return none
+    (run g hyps splits).run' {undecided,atoms,names}
 
 end Hence.Core.Tactic

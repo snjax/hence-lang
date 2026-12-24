@@ -319,6 +319,7 @@ def consequences (level : Nat) : M (Array Expr) := do
     if round < level then
       let factors := pairs.foldl (fun (acc : ExprSet) c => acc.insert c.1) {}
       let mut used : ExprSet := {}
+      let {defs,names,..} ← get
       for (t,c) in pairs do
         if out.size > 160 then break
         let succ := mkNatAdd t (L 1)
@@ -335,6 +336,8 @@ def consequences (level : Nat) : M (Array Expr) := do
             | none => u
           rel := rel.push (u,t,base,h)
         for (u,v,other,h) in rel do
+          -- a word that has a value stands in no other fact, and its products would take the place of others
+          if names && other.isFVar && defs.contains other then continue
           let known := pairs.contains (other,c)
           let quotient := quots.contains t || quots.contains other
           let simple := factors.contains other || other.isFVar || quots.contains other

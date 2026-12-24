@@ -20,6 +20,12 @@ register_option hence.core.patient : Bool := {
   descr := "a path or a round that ran out of its effort gets three times as much in a last attempt"
 }
 
+/-- Set by the prover itself, for one more attempt at a path that has ended at its budget twice. -/
+register_option hence.core.names : Bool := {
+  defValue := false
+  descr := "a word whose value is a choice keeps its name in all facts, instead of the choice being written out"
+}
+
 /-- What was set back, by thread. -/
 initialize forgotten : IO.Ref (List (UInt64 × Nat)) ← IO.mkRef []
 
@@ -36,6 +42,9 @@ def work : BaseIO Nat := return (← IO.getNumHeartbeats) + ((← forgotten.get)
 def aside {α : Type} (x : MetaM α) : MetaM α := do
   let spent ← IO.getNumHeartbeats
   try withTheReader Core.Context ({· with maxHeartbeats := 0}) x finally IO.setNumHeartbeats spent
+
+/-- Whether words keep their names while their values are choices. To ask costs a path nothing. -/
+def naming : MetaM Bool := aside (return hence.core.names.get (← getOptions))
 
 /-- Progress of a long run. -/
 def say (line : MessageData) : MetaM Unit := do
