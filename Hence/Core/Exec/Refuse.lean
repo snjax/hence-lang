@@ -42,16 +42,31 @@ def ended (vs : List Nat) (t : Track) : Commit → Trace
   | .fail => .fail .empty t.blame
   | .stuck => .stuck
 
-/-- Why the commit failed is not used. -/
-theorem avoids_ended {vs : List Nat} {k : Commit} (a : ∀ pt ∈ t.blame, Q pt) :
-    (ended vs t k).Avoids G Q := by
+/-- `q` holds if the changes cannot be booked. -/
+def Commit.Fails (k : Commit) (q : Prop) : Prop := k = .fail → q
+/-- `q` holds if the changes can be booked. -/
+def Commit.Runs (k : Commit) (q : Prop) : Prop := (∃ u, k = .ok u) → q
+@[core_trace] theorem fails_true (k : Commit) : k.Fails True ↔ True := iff_true_intro fun _ => trivial
+@[core_trace] theorem runs_true (k : Commit) : k.Runs True ↔ True := iff_true_intro fun _ => trivial
+/-- Whether the changes can be booked is not used. -/
+theorem fails_intro {k : Commit} {q : Prop} (h : q) : k.Fails q := fun _ => h
+theorem runs_intro {k : Commit} {q : Prop} (h : q) : k.Runs q := fun _ => h
+
+@[core_trace] theorem avoids_ended {vs : List Nat} {k : Commit} :
+    (ended vs t k).Avoids G Q ↔ k.Fails (∀ pt ∈ t.blame, Q pt) := by
   cases k with
-  | ok => exact (avoids_done _).mpr trivial
-  | fail => exact (avoids_fail _ _).mpr a
-  | stuck => exact avoids_stuck.mpr trivial
+  | ok => exact ⟨fun _ => nofun,fun _ => (avoids_done _).mpr trivial⟩
+  | fail => exact ⟨fun a _ => (avoids_fail _ _).mp a,fun a => (avoids_fail _ _).mpr (a rfl)⟩
+  | stuck => exact ⟨fun _ => nofun,fun _ => avoids_stuck.mpr trivial⟩
+
+/-- What a run after a named value avoids is asked behind the name, so one pass over the run decides it for
+all its failures. -/
+@[core_trace] theorem avoids_named {v : Nat} {k : Nat → Trace} :
+    (named v k).Avoids G Q ↔ named v fun x => (k x).Avoids G Q := Iff.rfl
+@[core_trace] theorem named_true (v : Nat) : (named v fun _ => True) ↔ True := Iff.rfl
 
 /-- A named value is an unknown with an equation. -/
-theorem avoids_named {v : Nat} {k : Nat → Trace} (a : ∀ x, x = v → (k x).Avoids G Q) : (named v k).Avoids G Q := a v rfl
+theorem named_intro {v : Nat} {k : Nat → Prop} (a : ∀ x, x = v → k x) : named v k := a v rfl
 
 @[core_trace] theorem trace_stop (back : Point → List Nat → Track → Trace) (next : Track → Trace) :
     Body.stop.trace p first c h t back next = next t := rfl
@@ -268,15 +283,22 @@ theorem avoids_answered {outs : List Slot} {pt : Point} {next : List Nat → Tra
       Spread (flat outs).length fun rs => accepts outs rs = true → (next rs).Avoids G Q :=
   avoids_call.trans <| ⟨fun a => avoids_answered.mp fun r => a State.empty r nofun,fun a _ r _ => avoids_answered.mpr a r⟩
 
-theorem avoids_paused {k : Commit} {blame : List Point} {ms : List String} {q : Request} {outs : List Slot} {pt : Point}
-    {next : State → List Nat → Trace} (blames : ∀ pt ∈ blame, Q pt) (failed : Q {pt with reply := some .failed})
-    (bad : ∀ rs, ¬ accepts outs rs = true → Q {pt with reply := some (.returned rs)})
-    (good : ∀ s, G s → Spread (flat outs).length fun rs => accepts outs rs = true → (next s rs).Avoids G Q) :
-    (paused k blame ms q outs pt next).Avoids G Q := by
+/-- The run goes on in any state that the open methods can leave. -/
+def Trace.Later (G : State → Prop) (q : State → Prop) : Prop := ∀ s, G s → q s
+@[core_trace] theorem later_true (G : State → Prop) : (Trace.Later G fun _ => True) ↔ True :=
+  iff_true_intro fun _ _ => trivial
+
+@[core_trace] theorem avoids_paused {k : Commit} {blame : List Point} {ms : List String} {q : Request} {outs : List Slot}
+    {pt : Point} {next : State → List Nat → Trace} : (paused k blame ms q outs pt next).Avoids G Q ↔
+      k.Fails (∀ pt ∈ blame, Q pt) ∧ k.Runs (Trace.Later G fun s => Q {pt with reply := some .failed} ∧
+        (∀ rs, ¬ accepts outs rs = true → Q {pt with reply := some (.returned rs)}) ∧
+        Spread (flat outs).length fun rs => accepts outs rs = true → (next s rs).Avoids G Q) := by
   cases k with
-  | ok u => exact avoids_call.mpr fun s r here => avoids_answered.mpr ⟨failed,bad,good s (here nofun)⟩ r
-  | fail => exact (avoids_fail _ _).mpr blames
-  | stuck => exact avoids_stuck.mpr trivial
+  | ok u =>
+    exact ⟨fun a => ⟨nofun,fun _ s here => avoids_answered.mp fun r => avoids_call.mp a s r fun _ => here⟩,
+      fun a => avoids_call.mpr fun s r here => avoids_answered.mpr (a.2 ⟨u,rfl⟩ s (here nofun)) r⟩
+  | fail => exact ⟨fun a => ⟨fun _ => (avoids_fail _ _).mp a,nofun⟩,fun a => (avoids_fail _ _).mpr (a.1 rfl)⟩
+  | stuck => exact ⟨fun _ => ⟨nofun,nofun⟩,fun _ => avoids_stuck.mpr trivial⟩
 
 @[core_trace] theorem avoids_paid {q : Request} {pt : Point} {next : Trace} :
     (paid q pt next).Avoids G Q ↔ Q {pt with reply := some .failed} ∧ next.Avoids G Q := by
