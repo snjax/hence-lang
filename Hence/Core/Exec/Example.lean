@@ -39,8 +39,8 @@ private def Sample.guess (slots : List Spec.Slot) (paid : Bool) (time : Nat) (nu
   let sender := if k % 3 = 2 then pick (slots.length + 1) % 2^160 else 0
   {args, time, value := if paid ∧ k % 2 = 1 then pick slots.length else 0, sender := if sender < 2^16 then 0xde9107e5 else sender}
 
-/-- Up to `most` creations that succeed, among `tries` guesses and before `seconds` have passed. -/
-def Package.samples (P : Package) (init : Bytes) (need most : Nat) (tries : Nat := 2000) (seconds : Nat := 20) : IO (List Sample) := do
+/-- Up to `most` creations that succeed, among `tries` guesses. -/
+def Package.samples (P : Package) (init : Bytes) (need most : Nat) (tries : Nat := 2000) : IO (List Sample) := do
   -- a day that every declared clock can show
   let time := match P.clock with | none => 1800000000 | some n => 1800000000 % 2^n
   let times := [time,time+1,time+86400,time+10^8,time-1]
@@ -49,10 +49,9 @@ def Package.samples (P : Package) (init : Bytes) (need most : Nat) (tries : Nat 
   -- a contract that reads the time may get one as an argument
   let clock := if P.runtime.contains 0x42 then times.toArray else #[]
   let slots := Spec.flat P.spec.creation.inputs
-  let stop := (← IO.monoMsNow) + 1000 * seconds
   let mut found := []
   for k in [0:tries] do
-    if found.length ≥ most || (← IO.monoMsNow) > stop then break
+    if found.length ≥ most then break
     let x := Sample.guess slots P.spec.creation.payable time numbers clock k
     if !found.contains x && x.founds P init need then found := x :: found
   return found.reverse
