@@ -32,7 +32,7 @@ hence build mine/Richer.hence Richer | grep '^Verified  Richer'
 hence verify mine/Richer.hence Richer | grep '^Verified  Richer'
 sed 's|"Shares.hence"|"Richer.hence"|' mine/Rules.hence > mine/RicherRules.hence
 hence prove mine/RicherRules.hence --package Richer > richer.log
-[[ $(grep -c 'holds for the bytecode' richer.log) == 2 ]]
+[[ $(grep -c 'holds for every contract that was created with the creation code' richer.log) == 2 ]]
 rejects source verify mine/Richer.hence "sent package"
 
 # A false property, another source, and a runtime that differs in one byte. Its hash in the hints is
