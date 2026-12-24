@@ -54,9 +54,9 @@ class Mutants(unittest.TestCase):
     def test_a_wrong_proof_is_a_hole(self):
         real = core.check
 
-        def credulous(main, others, limit, first, *rest):
+        def credulous(main, others, limit, first, *rest, **more):
             """Builds the original as usual, and accepts every altered package."""
-            return None if first else real(main, others, limit, first, *rest)
+            return None if first else real(main, others, limit, first, *rest, **more)
 
         for options in (), ("--creation",):
             with self.subTest(options=options), patch.object(core, "check", credulous):
