@@ -97,12 +97,13 @@ class Fault(Exception):
 
 
 class Unfinished(Exception):
-    """More than STEPS instructions. How the call ends is not known, so no frame may go on after it."""
+    """More work than STEPS instructions, where long memory counts more. How the call ends is not known, so no frame may go
+    on after it."""
 
 
 def execute(code, storage, data, caller, value, time=1, play=Play(), me=ME):
     """The outcome of one call: status, answer, events and storage. Gas is not counted. The calls to
-    others are events too, together with what a call back has seen. The status is unfinished after STEPS instructions."""
+    others are events too, together with what a call back has seen. The status is unfinished after the work of STEPS instructions."""
     storage, transient, events = dict(storage), {}, []
     if me == ME:
         play = play._replace(main=code)
@@ -140,7 +141,7 @@ def jumps(code):
 def frame(code, storage, transient, events, data, caller, value, time=1, play=Play(), static=False, depth=0, me=ME):
     targets = jumps(code)
     reached, heads = REACHED[1:] if REACHED is not None and me == ME and code == REACHED[0] else (None, ())
-    stack, memory, pc, answer = [], bytearray(), 0, b""
+    stack, memory, pc, answer, left = [], bytearray(), 0, b"", STEPS
 
     def reach(start, size):
         if size:
@@ -149,10 +150,14 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
             memory.extend(bytes(max(0, (start + size + 31) // 32 * 32 - len(memory))))
 
     def read(start, size):
+        nonlocal left
+        left -= size >> 6
         reach(start, size)
         return bytes(memory[start:start + size])
 
     def store(start, value):
+        nonlocal left
+        left -= len(value) >> 6
         reach(start, len(value))
         memory[start:start + len(value)] = value
 
@@ -230,7 +235,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
     plain = {"caller": caller, "callvalue": value, "calldatasize": len(data), "timestamp": time, "self": me, "codesize": len(code),
              "gas": GAS}
     try:
-        for _ in range(STEPS):
+        while left > 0:
+            left -= 1
             name = NAMES.get(code[pc], "invalid") if pc < len(code) else "stop"
             here, pc = pc, pc + 1
             if reached is not None:
@@ -292,7 +298,10 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                 elif name == "mcopy":
                     store(a[0], read(a[1], a[2]))
                 elif name == "keccak":
-                    stack.append(int.from_bytes(keccak(read(*a)), "big"))
+                    hashed = read(*a)
+                    left -= len(hashed)     # each byte takes as long as an instruction
+                    if left > 0:
+                        stack.append(int.from_bytes(keccak(hashed), "big"))
                 elif name == "sload":
                     stack.append(storage.get(seat(me, a[0]), 0))
                 elif name == "tload":
