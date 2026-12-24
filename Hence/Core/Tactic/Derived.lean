@@ -181,6 +181,15 @@ def shareLe (u b : Expr) : M (Option Expr) := do
       return some (C ``Nat.le_trans #[u,c,b,C ``quotient_below #[A,d,c,r,e,h,pos],top])
     return ← share u A zero (derivedLe one (mkNatMod A d)) fun c r e h m => C ``quotient_rest #[A,d,c,r,e,h,m]
   if let some p ← share u A zero free fun c r e h _ => C ``quotient_factor #[A,d,c,r,e,h] then return some p
+  -- A proper share of `c` is below `c`, so it is at most `b` if `c` is at most `b+1`.
+  for (c,r) in ← factorPairs A d do
+    if (lit? r).isSome then continue
+    let next := mkNatAdd b one
+    let some top ← derivedLe c next | continue
+    let some pos ← derivedLe one c | continue
+    let some h ← derivedLe (mkNatAdd r one) d | continue
+    let some e ← Mono.equal? A (mkNatMul c r) | continue
+    return some (C ``Nat.le_of_succ_le_succ #[u,b,C ``Nat.le_trans #[mkNatAdd u one,c,next,C ``quotient_below #[A,d,c,r,e,h,pos],top]])
   let some (x,y) := bin? A ``HAdd.hAdd | return none
   if let some p ← share u x zero (derivedLe (mkNatAdd y one) d) fun c r e h m =>
       C ``quotient_up #[x,d,c,r,y,e,h,m] then return some p
@@ -241,9 +250,9 @@ def excess? (x m : Expr) (N : Nat) : M (Option (Expr × Expr)) := do
     if K < N then continue
     let rest := mkNatLit (K%N)
     let sum := if K%N == 0 then y else if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
-    -- For `K%N = 0` the kernel computes `y+0` and `0+y`.
-    let zero ← if K%N != 0 || rule == ``excess_right then pure none else
-      pure (some (mkApp (mkConst ``Nat.zero_add) y))
+    -- For `K%N = 0` a lemma drops the zero. Left to the kernel, `y+0 = y` below the remainder can unfold a division in `y`.
+    let zero := if K%N != 0 then none else
+      some (mkApp (mkConst (if rule == ``excess_right then ``Nat.add_zero else ``Nat.zero_add)) y)
     let to := if rule == ``excess_right then mkNatAdd y rest else mkNatAdd rest y
     let mut pf ← mkExpectedTypeHint (mkAppN (mkConst rule) #[y,k,m]) (mkNatEq (mkNatMod x m) (mkNatMod to m))
     if let some z := zero then

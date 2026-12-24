@@ -1388,4 +1388,46 @@ example (x : Nat) (_ : 5 ≤ x) (_ : x < 9) : ({p := [5], m := 1, c := 0} : Conv
 #guard_msgs in
 example (m x : Nat) (_ : Math.IsMax (fun z => z*z ≤ m) x) : x ≤ 2 := by refuted_early
 
+/-! ### A share of a pool, taken out
+
+`sh` of `S+1` shares are worth `a`, rounded down. That is a proper share of `A+1`, so `a ≤ A`, and no difference wraps.
+The code compares two products of two words, first the upper ones and then the lower ones. -/
+
+section
+variable (A S sh a : Nat) (_ : S ≤ 2^128) (_ : A ≤ 2^128) (_ : sh ≤ S) (_ : a = (A*sh+sh)/(1+S))
+include A S sh a
+
+example (t : A < a ∨ ((1+(A+modulus-a))%modulus*(1+S)/modulus < (S+modulus-sh+1)%modulus*(1+A)/modulus ∨
+    (1+S)*(1+(A+modulus-a))%modulus < (1+A)*(1+(S+modulus-sh))%modulus ∧
+    (S+modulus-sh+1)%modulus*(1+A)/modulus = (1+(A+modulus-a))%modulus*(1+S)/modulus) ∨ S < sh) : False := by core_arith
+-- The lower words alone say nothing, since the products can be `2^256`.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (t : (1+S)*(1+(A+modulus-a))%modulus < (1+A)*(1+(S+modulus-sh))%modulus) : False := by core_arith
+end
+
+/-! ### A product with a sum of two words
+
+The code multiplies the low word of `b+r` and its carry, which it tests against the greatest word. -/
+
+section
+variable (w W b r : Nat) (_ : 0 < W) (_ : W ≤ 10000) (_ : w ≤ W) (_ : b < modulus) (_ : r < modulus)
+include w W b r
+
+example : w*((b+r)%modulus)/modulus + w*(if modulus-1 < b+r then 1 else 0) = w*(b+r)/modulus := by core_arith
+example (p : Nat) (_ : w*(if modulus-1 < b+r then 1 else 0) + w*((b+r)%modulus)/modulus < W) (_ : p ≤ (b+r)*w/W)
+    (_ : (modulus*(w*((b+r)%modulus)/modulus + w*(if modulus-1 < b+r then 1 else 0) -
+      W*((w*(if modulus-1 < b+r then 1 else 0) + w*((b+r)%modulus)/modulus)/W)) + w*(b+r)%modulus)/W < p) : False := by core_arith
+-- The carry begins one above the greatest word.
+/-- This part is false for w = 1, b = 0, r = 2^256-1, W = 1 -/
+#guard_msgs (error, substring := true) in
+example : w*((b+r)%modulus)/modulus + w*(if modulus-2 < b+r then 1 else 0) = w*(b+r)/modulus := by core_arith
+end
+
+/-! A part above the upper end of its own field is zero, and a multiple of `2^256` goes without computing. -/
+
+example (x z : Nat) (_ : x < modulus) (_ : z*2^238 ≤ 1) : x ||| z*2^238 = x := by core_arith
+example (x z : Nat) (_ : x < modulus) (_ : z*2^238 ≤ 1) : z*2^238 ||| x = x := by core_arith
+example (x : Nat) (_ : x < modulus) : (x*10^18/modulus + modulus)%modulus = x*10^18/modulus := by core_arith
+
 end Hence.Core.Tactic.Tests
