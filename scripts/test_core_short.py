@@ -5,6 +5,7 @@ untrusted/core_suite.py lets the controls of a contract that is marked "long" pr
 change. Here one short contract goes both ways. It has calls, a lock and methods that stay open
 during a call. The other tests alter its bytes and ask for a check that cannot see the fault. The
 driver then has to say "partial", and the suite must not take this for a rejection."""
+from collections import Counter
 import contextlib
 import io
 import json
@@ -17,6 +18,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "untrusted"))
 import core_suite
+import core
 from core_suite import DRIVER, FAST, REVERT, Failure, accept, consent, invoke, patch, read_hex, reject, write_image
 
 SOURCE = "tests/core/small/NestedOffer.hence"
@@ -78,6 +80,30 @@ class Short(unittest.TestCase):
         # All paths would be left out, and "partial" would hide the mistake.
         with self.assertRaisesRegex(Failure, "ended with an error"):
             invoke(DRIVER, "verify", self.source, self.package, *self.limit, *FAST, "--only", "accept()")
+
+    def test_the_parts_have_every_path_once(self):
+        """core_suite.py --first --part K/N lets several machines share the paths. None of them may be left out by all."""
+        main = core.member(self.source, self.package)
+
+        def proved(name, scope):
+            file, log = self.root / f"{name}.lean", self.root / f"{name}.progress"
+            file.write_text(core.certificate(main, [], self.limit[1], False, None, True, scope))
+            core.lean(f"-Dweak.hence.core.progress={log}", "--json", file)
+            lines = log.read_text().splitlines()
+            return Counter(line for line, after in zip(lines, lines[1:]) if after.startswith("  proved after"))
+
+        whole = proved("Whole", None)
+        self.assertGreater(len(whole), 20)
+        self.assertEqual({n for path, n in whole.items() if path[0].isdigit()}, {1})
+        parts = [proved(f"Part{k}", core.Scope(part=(k, 3))) for k in (1, 2, 3)]
+        self.assertTrue(all(len(x) < len(whole) / 2 for x in parts))
+        self.assertEqual(sum(parts, Counter()), whole)
+        folder = self.root / "part"
+        consent(DRIVER, "build", self.source, folder, *self.limit, "--part", "2/3")
+        self.assertEqual(read_hex(folder / "runtime.hex"), read_hex(self.package / "runtime.hex"))
+        # The fault is in the paths of one method. Some part has to find it.
+        found = [invoke(DRIVER, "verify", self.source, self.altered, *self.limit, "--first", *FAST, "--part", f"{k}/3")["status"] for k in (1, 2, 3)]
+        self.assertIn("rejected", found)
 
     def test_a_package_of_which_one_method_was_checked(self):
         folder = self.root / "one"
