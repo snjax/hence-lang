@@ -373,7 +373,9 @@ def market(node, token, pool, factory, calls):
         w.fund(coins[2])
         for n in ("ethToTokenSwapOutput", "ethToTokenTransferOutput"):
             assert not w.call(coins[2], a, n, *fair(n, other, who, bought=1000), value=scale//10**4), f"{n} gives change to a token"
-        assert w.call(people[0], a, "transfer", coins[2], 10**6)
+        # After many random steps some have no part of the market any more.
+        units = lambda who: w.ref.at[a].state.get(("Provider.units", (who,)), 0)
+        assert w.call(max(people, key=units), a, "transfer", coins[2], 10**6)
         assert not w.call(coins[2], a, "removeLiquidity", 10**6, 1, 1, soon()+100), "a token takes its ether"
         w.report(f"Uniswap at 10^{len(str(scale))-1}", ["Exchange."+n for n in (
             "addLiquidity", "removeLiquidity", "receive", "ethToTokenSwapInput", "tokenToEthSwapInput",
