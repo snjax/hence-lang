@@ -1503,4 +1503,16 @@ example : (modulus*(a*1000/modulus - W*(1000*a/(modulus*W))) + 1000*a%modulus)%W
 example : (modulus*(a*1000/modulus%W) + 1001*a%modulus)%W = a*1000%W := by core_arith
 end
 
+/-! ### An exact quotient whose words are a sum
+
+The high word less its borrow comes before the low word, and `|||` has become `+`. Whether there is a borrow is not
+known, and the rule must not need it. The value of the word then stands in all later facts instead of its parts. -/
+
+example (X : Nat) : 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000 - flag (X%modulus < X%31536000000000000000000000)) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus = X/31536000000000000000000000%modulus := by core_arith
+example (X i s : Nat) : s*((i + 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000 - flag (X%modulus < X%31536000000000000000000000)) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus)%modulus)%modulus = s*(i + X/31536000000000000000000000)%modulus := by core_arith
+-- Without the borrow the high word is one too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (X : Nat) : 17497318505782647647959833298358359970499013432084118253827876434457503633071*(3450873173395281893717377931138512726225554486085193277581262111899648*(X/modulus%31536000000000000000000000) + (X - X%31536000000000000000000000)%modulus/33554432)%modulus = X/31536000000000000000000000%modulus := by core_arith
+
 end Hence.Core.Tactic.Tests
