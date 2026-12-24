@@ -51,7 +51,7 @@ There was no independent audit.
 * **Upgrades** cover two versions. A version that calls others or needs a loop cannot be replaced or replace another one. The [language page](docs/core-language.md#upgrades) has the full list, and one step that you have to check yourself when you deploy the new version.
 * **Block times.** A contract that stores `now` plus a delay needs `--clock N`. Its certificate then holds for block times below 2^N seconds.
 * **Successful calls.** The report shows a successful call of each method, or `null` if the search found none. `null` does not mean that there is none.
-* **Creations.** The certificate covers creations with exactly the creation code of the package and correctly encoded arguments.
+* **Creations.** The certificate covers every creation with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract that was created in another way, even if its runtime code is the same.
 * **Command.** `hence build` does not know the new engine yet. Use `python3 scripts/core.py`.
 
 ## Gas
