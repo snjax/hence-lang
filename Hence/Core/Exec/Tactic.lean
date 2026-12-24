@@ -1472,7 +1472,9 @@ private def keyFacts (g : MVarId) (except_ : Option FVarId := none) : MetaM (Arr
       else if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isConstOf ``Nat then
         -- a number is a normal form and never rewritten
         let (a,b) := ((t.getArg! 1).nat?.isSome,(t.getArg! 2).nat?.isSome)
-        if a && !b then out := out.push (← mkAppM ``Eq.symm #[d.toExpr])
+        -- `x = x ^^^ y`, from a test whether the smaller of two numbers is the first, would be rewritten for ever
+        let grows := !a && !b && (t.getArg! 1).occurs (t.getArg! 2)
+        if a && !b || grows then out := out.push (← mkAppM ``Eq.symm #[d.toExpr])
         else if !a && (b || !(t.getArg! 1).isFVar) then out := out.push d.toExpr
       else if t.isAppOfArity ``Spec.State.Blank 1 then
         out := out.push <| ← withLocalDeclD `t (.const ``String []) fun x => do
