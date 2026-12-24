@@ -1,0 +1,9 @@
+// VERIFIED
+// The amount of collateral for a repaid debt, with a premium of five percent. A product with a large constant is what
+// remains of a difference that does not borrow.
+contract SeizedPart {
+  external view seized(price: UInt, amount: UInt) {
+    let part = max ? { part * price * 100 <= amount * 10^18 * 105 }
+    return part
+  }
+}

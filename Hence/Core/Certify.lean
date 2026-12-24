@@ -70,9 +70,10 @@ private def premises (source : String) (P : Package) : List Json :=
     Json.mkObj ([("assumption",toJson a.name),("method",toJson a.method.canonical),("condition",toJson (a.print P.spec))] ++
       ((Spec.assumedAt source a.name).map (("line",toJson ·))).toList)
 
-/-- The tables that are in no storage cell, with the line of the invariant that determines each. -/
+/-- The tables that are in no storage cell, with the invariant that determines each. -/
 private def computed (P : Package) : List Json :=
-  P.unplaced.map fun (t,i) => Json.mkObj [("contract",.str P.spec.name),("table",.str t),("line",toJson i.line)]
+  P.unplaced.map fun (t,i) => Json.mkObj [("contract",.str P.spec.name),("table",.str t),("line",toJson i.line),
+    ("condition",.str ((Spec.Claim.mk i.line i.rule []).print P.spec))]
 
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
@@ -160,7 +161,7 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
     helps:(helpsFrom)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
-  let need := Exec.startGas P.runtime code fuel
+  let need := Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need P.spec.name do return
   let part := mkIdent (name.getId ++ `proof)
   elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$helps:helpsFrom]?))
@@ -176,7 +177,7 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
     helps:(helpsFrom)? others:(membersWith)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
-  let need := Exec.startGas P.runtime code fuel
+  let need := Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need do return
   let part := mkIdent (name.getId ++ `guarantee)
   let full := (← getCurrNamespace) ++ name.getId
@@ -223,7 +224,7 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
   let code ← liftTermElabM (bytes (← resolve init))
   let v ← liftTermElabM do evalAs Spec.Version (.const ``Spec.Version []) (.const (← realizeGlobalConstNoOverloadWithInfo version) [])
   let some gate := v.upgradeable | throwErrorAt version "nothing says who may upgrade {v.spec.name}"
-  let need := Exec.startGas P.runtime code fuel
+  let need := Exec.startGas P.runtime code Exec.startFuel
   unless ← sound name P code need (replaceable := true) do return
   let full := (← getCurrNamespace) ++ name.getId
   let part := mkIdent (name.getId ++ `guarantee)
@@ -253,7 +254,7 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
   let const (x : Ident) : CommandElabM Expr := return .const (← resolve x) []
   let (P,P') := (← liftTermElabM (package (← resolve pkg)),← liftTermElabM (package (← resolve pkg')))
   let start (P : Package) (x : Ident) : CommandElabM Nat := do
-    return Exec.startGas P.runtime (← liftTermElabM (bytes (← resolve x))) fuel
+    return Exec.startGas P.runtime (← liftTermElabM (bytes (← resolve x))) Exec.startFuel
   let (need,need') := (← start P init,← start P' init')
   let parsed (x : Ident) : CommandElabM Spec.Version := do
     let n ← resolve x
