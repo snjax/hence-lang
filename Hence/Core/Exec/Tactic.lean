@@ -1185,11 +1185,12 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
   let rounds : List (Nat × Bool × List Nat) := if own then [(1,false,[6])]
-    else if short then [(24,false,[8])]
-    else if once then [(8,false,[8]),(4,false,[0])]
+    else if brief && short then [(96,false,[40,200,2])]
+    else if short then [(48,false,[8]),(24,false,[0])]
+    else if once then [(4,false,[0]),(8,false,[8])]
     else if brief then [(96,false,[40,2]),(24,false,[40,200,2])]
     else if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
-    else if optimum then [(8,false,[8]),(4,false,[0]),(4,true,[0,1,200])]
+    else if optimum then [(4,false,[0]),(8,false,[8]),(4,true,[0,1,200])]
     -- that an optimum exists is mostly decided by now
     else if (Core.Tactic.Optima.exists? t).isSome then [(16,false,[2]),(4,true,[2,40,200,0])]
     -- A round needs almost everything that is known, so all facts come early and with a large part. A start
@@ -1228,7 +1229,7 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
         let some g' ← stage "nearby" <| nearby g (selection = 0) | ended := ended.push selection; continue
         small := g'
       else if selection = 8 then
-        let some g' := (← cut g) <|> (if short then some g else none) | ended := ended.push selection; continue
+        let some g' ← cut g | ended := ended.push selection; continue
         small := (← nearby g' true).getD g'
       else if selection = 5 then
         let some g' ← stage "direct" <| direct g | ended := ended.push selection; continue
@@ -2057,8 +2058,8 @@ private def attempt {α : Type} (x : TacticM α) (share := 8) : TacticM (Option 
 /-- Replaces a choice of the specification by the number that the code found. A number that some values speak
 against comes last: a long search for its proof would be in vain, but facts about all numbers were tested on some of
 them only, so it is not out. With `closed` the numbers that need no search, such as the root of zero, come before it.
-If there are several, each has a short attempt before the first long one: the right number mostly has a short proof, and
-the search for the proof of a wrong one would use up everything. With `once` no attempt is really long, and a doubtful
+Each has a short attempt before the first long one: the right number mostly has a short proof, and the search for the
+proof of a wrong one would use up everything. With `once` no attempt is really long, and a doubtful
 number has only the short one. -/
 private def choose (g : MVarId) (f : Expr) (closed : Bool) (once := false) : TacticM MVarId := do
   let #[kind,P,next] := f.getAppArgs | throwError "choice"
@@ -2092,7 +2093,7 @@ private def choose (g : MVarId) (f : Expr) (closed : Bool) (once := false) : Tac
   let mut good := #[]
   for x in found.toList.eraseDups do if (← doubtful x).isSome then late := late.push x else good := good.push x
   if hence.core.steps.get (← getOptions) then g.withContext <| say m!"candidates {good}, doubtful {late}"
-  for short in if good.size + late.size > 1 then [true,false] else [false] do
+  for short in [true,false] do
     for x in if short then good ++ late else good do
       let saved ← saveState
       try return ← use x short
@@ -2294,10 +2295,14 @@ where
     let facts ← small.withContext do
       return (← factsOf).filterMap fun (f,p) => if foreign p then none else some (p,.fvar f)
     let some found ← Core.Tactic.limited 20000 (small.withContext <| Core.Tactic.limits facts (unknowns t)) | return g
+    -- a guess that some values speak against would only cost a search
+    let known := (← factsOf).filterMap fun (_,p) => if foreign p then none else some p
+    let some found ← Core.Tactic.limited 20000 <| found.filterM fun n => Core.Tactic.always known #[Lean.mkNatLE w (mkNatLit n)]
+      | return g
     for n in found.extract 0 2 do
       let saved ← saveState
       let bound ← goal n
-      if ← tryCatchRuntimeEx (do arith bound.mvarId! (brief := true); return true)
+      if ← tryCatchRuntimeEx (do arith bound.mvarId! (brief := true) (short := true); return true)
           fun e => do if e.isInterrupt then throw e else return false then
         return (← note g (← instantiateMVars bound) `limit).2
       saved.restore
