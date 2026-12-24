@@ -153,9 +153,23 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     for d in ← getLCtx do
       if d.isImplementationDetail || outer.contains d.fvarId || defines.contains d.fvarId then continue
       if ← isFact d.type then new := new.push (`found,← instantiateMVars d.type,d.toExpr)
+    let mut ends : Array (Expr × Expr × Expr) := #[]
     for (p,h) in s.raw do
       let r ← normalize p
-      new := new.push (`found,r.expr,← r.mkCast h)
+      let h ← r.mkCast h
+      new := new.push (`found,r.expr,h)
+      if r.expr.isAppOfArity ``Math.Top 2 then ends := ends.push (r.expr.getArg! 0,r.expr.getArg! 1,h)
+    -- Two solvers with the same condition have found the same number, such as the value of a pool with and without
+    -- a fee that is zero. The specification may name either of them.
+    for h : i in [0:ends.size] do
+      let (P,x,hx) := ends[i]
+      let some (_,y,hy) := (ends.extract 0 i).find? fun (Q,y,_) => Q == P && y != x | continue
+      let fits (z : Expr) : M (Option Expr) := do
+        let q ← mkFreshExprSyntheticOpaqueMVar (P.beta #[z])
+        if ← quickly (return (← solve q.mvarId! 0).isNone) then return some (← instantiateMVars q) else return none
+      let some p ← fits x | continue
+      let some q ← fits y | continue
+      new := new.push (`found,mkNatEq x y,← mkAppM ``Math.Top.same #[hx,hy,p,q])
     for (p,h,_) in tests do
       let r ← normalize p
       if r.expr.isConstOf ``False then

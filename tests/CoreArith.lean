@@ -844,6 +844,10 @@ example (x y r d a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 c z : Nat)
     (fee : b5 ≤ r) (_ : c = (r + modulus - y*d/7) % modulus)
     (_ : Math.Top (fun n => n*n ≤ c) z) : c = c := by leaves_out; rfl
 
+-- Two solvers with the same condition find the same number, here the value of a pool before and after a fee of zero.
+example (x y fee a b : Nat) (_ : fee = 0) (_ : y = x - fee) (_ : Math.Top (fun n => n*n ≤ x) a) (_ : a*a ≤ x)
+    (_ : Math.Top (fun n => n*n ≤ y) b) (_ : b*b ≤ y) : b = a := by condensed; assumption
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in
