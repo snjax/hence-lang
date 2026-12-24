@@ -1,0 +1,20 @@
+// VERIFIED
+// A fee rounded up, and shares for the rest. The code and the specification write the fee in two ways, inside of a product.
+contract FeeFirst {
+  const BPS = 10000
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply, fees: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply == 0 || assets > 0
+  external join(amount: UInt) {
+    let fee = (amount * 30 + BPS - 1) / BPS
+    let net = amount - fee
+    let minted = if supply == 0 then net else net * supply / assets
+    require minted > 0
+    assets += net
+    fees += fee
+    supply += minted
+    Holder(caller).shares += minted
+    return minted
+  }
+}

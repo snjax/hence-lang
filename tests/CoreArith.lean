@@ -2061,6 +2061,19 @@ example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*7)) + a*b/7%modulus)/
 #guard_msgs (error, substring := true) in
 example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*8)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
 
+/-! ### A constant that stands first in a difference
+
+The code computes a fee rounded up as `(10000+30*a-1)/10000`, the specification says `(a*30+9999)/10000`. Inside of a
+product these have to be the same number. -/
+
+example (a s x : Nat) (_ : 0 < x) : s*(a-(10000+30*a-1)/10000)/x = s*(a-(a*30+9999)/10000)/x := by core_arith
+example (a s x : Nat) (_ : 0 < x) : s*(a-(5+30*a-7)/10000)/x = s*(a-(a*30-2)/10000)/x := by core_arith
+example (a s x f : Nat) (_ : 0 < x) (_ : modulus-1-f < s*(a-(10000+30*a-1)/10000)/x) (_ : f < modulus) : modulus-1 < f + s*(a-(a*30+9999)/10000)/x := by core_arith
+-- Rounded down it is another number.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a s x : Nat) (_ : 0 < x) : s*(a-(10000+30*a-1)/10000)/x = s*(a-a*30/10000)/x := by core_arith
+
 /-! ### An exact quotient whose dividend stands in two orders
 
 The remainder and the borrow name `a*105`, the dividend is `105*a`. -/
