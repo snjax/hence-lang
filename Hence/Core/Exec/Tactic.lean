@@ -884,14 +884,15 @@ private def direct (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
-/-- `last?` is the selection of facts that proved the part before this one. The parts of a law are alike. -/
-private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) := none) (behind := false) :
+/-- `last?` is what proved the part before this one: the share of the effort, whether it asked all questions again,
+and the selection of facts. The parts of a law are alike. -/
+private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × Bool × Nat))) := none) (behind := false) :
     TacticM Unit := do
   let g ← tidy g
   let t ← instantiateMVars (← g.getType)
   -- the invariant of a solver and its measure are one statement
   if t.isAppOfArity ``And 2 && !Core.Tactic.aboutLoop t then
-    -- the facts that prove one part come first for the next one
+    -- what proves one part comes first for the next one
     let last ← match last? with | some r => pure r | none => IO.mkRef none
     for g in ← g.applyConst ``And.intro do search g last
     return
@@ -927,13 +928,16 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
     else [(100,false,[5]),(96,false,[2,0,40]),(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   let last ← match last? with | some r => r.get | none => pure none
+  let rounds := match last with
+    | some (part,again,selection) => (part,again,[selection]) :: rounds
+    | none => rounds
+  -- attempts that ran out of their effort: the same facts with no more effort would do so again
+  let mut spentOn : Array (Nat × Bool × Nat) := #[]
   for (part,again,selections) in rounds do
     let mut before := 0
-    let selections : List Nat := match last with
-      | some s => if selections.contains s then s :: selections.erase s else selections
-      | none => selections
     for selection in selections do
       if ended.contains selection then continue
+      if spentOn.any fun (p,a,s) => s = selection && a == again && p ≤ part then continue
       let saved ← saveState
       let mut small := g
       if selection = 4 then
@@ -978,12 +982,13 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option Nat)) :=
         let how := if done then "found" else if stopped then "stopped" else "ended"
         say m!"    facts {selection}, effort 1/{part}: {how} after {(← IO.monoMsNow) - start} ms, {beats} beats"
       if done then
-        if let some r := last? then unless selection = 5 do r.set (some selection)
+        if let some r := last? then unless selection = 5 do r.set (some (part,again,selection))
         return
       saved.restore
       if let some r := ← wrong.get then throwError r
       -- a complete search finds nothing new the second time
-      unless ← out.get do if again || complete then ended := ended.push selection
+      if ← out.get then spentOn := spentOn.push (part,again,selection)
+      else if again || complete then ended := ended.push selection
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
