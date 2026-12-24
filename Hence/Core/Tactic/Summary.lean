@@ -22,7 +22,7 @@ partial def unknowns (e : Expr) (acc : ExprSet := {}) : ExprSet := Id.run do
   | _ => return acc
 
 /-- What the code computes: a variable and its term. -/
-abbrev Defs := Std.HashMap FVarId Expr
+abbrev Defs := VarMap Expr
 
 def defsOf (hyps : Array (Expr × Expr)) : Defs := Id.run do
   let mut defs : Defs := {}
@@ -31,7 +31,7 @@ def defsOf (hyps : Array (Expr × Expr)) : Defs := Id.run do
   return defs
 
 /-- The words behind a term, and the unknowns that they are computed from. -/
-partial def behind (defs : Defs) (e : Expr) (acc : FVarIdSet × ExprSet := ({},{})) : FVarIdSet × ExprSet := Id.run do
+partial def behind (defs : Defs) (e : Expr) (acc : VarSet × ExprSet := ({},{})) : VarSet × ExprSet := Id.run do
   let mut acc := acc
   for x in unknowns e do
     match x with
@@ -53,7 +53,7 @@ partial def isFlag (defs : Defs) (e : Expr) : Bool := Id.run do
 /-- Whether a term only chooses between values: with XOR or OR and with products by a flag, or as the
 law of a place where paths meet. A choice that depends on `state`, the variables of the loops, is a step
 of a loop: there the condition says what the value is. -/
-partial def chosen (defs : Defs) (state : ExprSet) (e : Expr) : StateM (Std.HashMap FVarId Bool) Bool := do
+partial def chosen (defs : Defs) (state : ExprSet) (e : Expr) : StateM (VarMap Bool) Bool := do
   if let .fvar v := e then
     if let some b := (← get)[v]? then return b
     let b ← match defs[v]? with
@@ -72,7 +72,7 @@ partial def chosen (defs : Defs) (state : ExprSet) (e : Expr) : StateM (Std.Hash
   return false
 
 /-- The chosen values that a term reads, also through the words it uses. -/
-partial def choices (defs : Defs) (state : ExprSet) (e : Expr) : StateM (Std.HashMap FVarId Bool × FVarIdSet × Array Expr) Unit := do
+partial def choices (defs : Defs) (state : ExprSet) (e : Expr) : StateM (VarMap Bool × VarSet × Array Expr) Unit := do
   let (seen,_,_) ← get
   let (b,seen) := (chosen defs state e).run seen
   modify fun (_,s) => (seen,s)

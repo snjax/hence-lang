@@ -764,6 +764,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
   if let some (x,m) := bin? e ``HMod.hMod then
     let some N := lit? m | do
       if let some p ← proveLeCheap (mkNatAdd x (L 1)) m then return ← done x (C ``Nat.mod_eq_of_lt #[x,m,p])
+      if let some r ← digit? x m (rest := true) then return some r
       let p ← ordered x false
       let q ← orderedDivisor m
       if p.isNone && q.isNone then return none

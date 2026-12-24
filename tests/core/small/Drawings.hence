@@ -1,0 +1,24 @@
+// VERIFIED
+// A part of all ether that ever came in. The sum of the balance and of what was paid out can be longer than a word,
+// and so can the part of it. The code divides in two steps and compares a quotient of two words with what a person has.
+contract Drawings {
+  entity Payee(account: address) {
+    weight: UInt
+    released: UInt
+  }
+  state weights: UInt
+  state released: uint256
+  invariant sum(Payee.weight) = weights
+  invariant sum(Payee.released) = released
+  invariant 0 < weights && weights <= 10000
+
+  constructor(weight: UInt) {
+    require 0 < weight && weight <= 10000
+    Payee(caller).weight = weight
+    weights = weight
+  }
+
+  receive() { }
+
+  external view releasable(who: Payee) = (self.balance + released) * who.weight / weights - who.released
+}
