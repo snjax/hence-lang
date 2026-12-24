@@ -177,6 +177,11 @@ theorem carry_bit {m x : Nat} (pos : 0 < m) (h : x < 2*m) : flag (m ≤ x) = x/m
     have e : x = x-m+m := by omega
     rw [e,Nat.add_div_right _ pos,this]
   · rw [Nat.div_eq_of_lt (by omega)]
+/-- The same test against the greatest word. -/
+theorem carry_bit' {m x k : Nat} (e : Nat.beq (k+1) m = true) (h : x < 2*m) : flag (k < x) = x/m := by
+  have e := Nat.eq_of_beq_eq_true e
+  subst e
+  exact carry_bit (Nat.succ_pos k) h
 theorem carry_left {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < a) = (a+b)/m := by
   rw [← carry_bit (by omega) (by omega)]
   unfold flag; simp only [test_add ha hb]
@@ -400,6 +405,16 @@ theorem or_field {x y : Nat} (s t : Nat) (st : Nat.ble s t = true) (hx : x/2^s %
 theorem or_field' {x y : Nat} (s t : Nat) (st : Nat.ble s t = true) (hx : x/2^s % 2^(t-s) = 0)
     (hy : y*2^s < 2^t) : y*2^s ||| x = x + y*2^s := by
   rw [Nat.or_comm]; exact or_field s t st hx hy
+
+/-- A multiple of `2^s` below `2^s` is zero, so there is no field to join. -/
+theorem or_nothing {x y : Nat} (s : Nat) (h : y*2^s < 2^s) : x ||| y*2^s = x := by
+  have : y = 0 := by
+    rcases Nat.eq_zero_or_pos y with z | p
+    · exact z
+    · exact absurd (Nat.le_mul_of_pos_left (2^s) p) (Nat.not_le_of_lt h)
+  rw [this,Nat.zero_mul,Nat.or_zero]
+theorem or_nothing' {x y : Nat} (s : Nat) (h : y*2^s < 2^s) : y*2^s ||| x = x := by
+  rw [Nat.or_comm]; exact or_nothing s h
 
 /-- Clearing the field of `b` bits at offset `s` of a word of `w` bits. -/
 theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :

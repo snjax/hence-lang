@@ -1,4 +1,4 @@
-import Lean
+import Hence.Core.Tactic.Ordered
 import Hence.Core.Math.Cut
 import Hence.Core.Math.Power
 import Hence.Core.Math.Division
@@ -65,9 +65,9 @@ def eq? (e : Expr) : Option (Expr × Expr) :=
 /-- The facts `v = t` that define a variable, by their places. A word that the code compares with a number
 has two equations, in any order: its operation is the definition, and the number says something about
 the word. Only a variable without an operation is defined by a number or by another variable. -/
-def definitions (facts : Array Expr) : Std.HashMap FVarId Nat := Id.run do
-  let mut out : Std.HashMap FVarId Nat := {}
-  let mut given : Std.HashSet FVarId := {}
+def definitions (facts : Array Expr) : VarMap Nat := Id.run do
+  let mut out : VarMap Nat := {}
+  let mut given : VarSet := {}
   for h : i in [0:facts.size] do
     let some (.fvar v,t) := eq? facts[i] | continue
     if t.containsFVar v then continue
@@ -104,6 +104,11 @@ structure Ctx where
   loose : Bool := false
   /-- The dropped facts about numbers. -/
   dropped : Array Expr := #[]
+  /-- A fact about all numbers was tested on some of them. Unlike `sampled` this leaves out facts that were
+  dropped because they say nothing about numbers. -/
+  guessed : Bool := false
+  /-- What must hold for a value to be the exact one. Other choices show nothing. -/
+  needs : Array (Code Bool) := #[]
 
 abbrev B := StateT Ctx MetaM
 
@@ -122,6 +127,21 @@ private def small (w : Nat) : List Nat :=
 words keep their truth. -/
 private def pow (a b : Nat) : Nat := if a.log2*b > 8192 then 2^8192 else a^b
 
+/-- The value of `Math.steps`, if so many rounds are enough. -/
+private def rounds (g : Nat → Nat) (e : Nat) : Nat → Option Nat
+  | 0 => none
+  | n+1 => if e = 0 then some 0 else (rounds g (min (g e) (e-1)) n).map (·+1)
+
+/-- The value counts only where `c` holds. Below a quantifier `c` cannot be tested once and for all, so there
+the result is a guess. -/
+private def need (c : Code Bool) (bound : List (FVarId × Nat)) : B Unit :=
+  modify fun s => if bound.isEmpty then {s with needs := s.needs.push c} else {s with sampled := true, guessed := true}
+
+/-- `c`, or something that `c` needs does not hold. -/
+private def guarded (c : Code Bool) (needs : Array (Code Bool)) : Code Bool :=
+  if needs.isEmpty then c else
+    ⟨needs.foldl (fun u n => union u n.uses) c.uses,fun ρ => c.run ρ || !needs.all (·.run ρ)⟩
+
 mutual
 partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Code Nat) := do
   let e := e.consumeMData
@@ -135,6 +155,29 @@ partial def term (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
       (``HShiftLeft.hShiftLeft,fun a b => if a = 0 then 0 else if b > 8192 then 2^8192 else a <<< b)] : List (Name × (Nat → Nat → Nat))) do
     if let some (a,b) := bin? e n then return map₂ f (← term a bound fuel) (← term b bound fuel)
   match e with
+  | .app (.const ``Nat.log2 _) a => let a ← term a bound fuel; return ⟨a.uses,fun ρ => (a.run ρ).log2⟩
+  -- The rank of a solver by Newton's method. The solutions of a convex constraint that holds at 0 are the
+  -- numbers up to the greatest one, so that one is found by halving.
+  | .app (.app (.const ``Math.Convex.root _) f) hi =>
+    let hi ← term hi bound fuel
+    let i := frame + bound.length
+    let c ← withLocalDeclD `z (mkConst ``Nat) fun z =>
+      prop (mkApp2 (.const ``Math.Convex.Below []) f z) ((z.fvarId!,i) :: bound) fuel
+    need ⟨c.uses,fun ρ => c.run (put ρ i 0)⟩ bound
+    return ⟨union hi.uses c.uses,fun ρ => Id.run do
+      let mut lo := 0
+      let mut hi := hi.run ρ + 1
+      while hi-lo > 1 do
+        let m := (lo+hi)/2
+        if c.run (put ρ i m) then lo := m else hi := m
+      return lo⟩
+  | .app (.app (.const ``Math.steps _) (.app (.app (.app (.app (.const ``Math.shrink _) k) K) W) L)) e =>
+    let k ← term k bound fuel; let K ← term K bound fuel; let W ← term W bound fuel
+    let L ← term L bound fuel; let e ← term e bound fuel
+    let count := fun ρ => rounds (Math.shrink (k.run ρ) (K.run ρ) (W.run ρ) (L.run ρ)) (e.run ρ) 4096
+    let uses := union (union (union k.uses K.uses) (union W.uses L.uses)) e.uses
+    need ⟨uses,fun ρ => (count ρ).isSome⟩ bound
+    return ⟨uses,fun ρ => (count ρ).getD 0⟩
   | .app (.app (.const ``EVM.flag _) p) _ =>
     let p ← prop p bound fuel
     return ⟨p.uses,fun ρ => if p.run ρ then 1 else 0⟩
@@ -197,7 +240,7 @@ partial def prop (e : Expr) (bound : List (FVarId × Nat)) (fuel : Nat) : B (Cod
     unless t.isConstOf ``Nat do throwError "not executable: {e}"
     let i := frame + bound.length
     let c ← withLocalDecl n bi t fun x => prop (b.instantiate1 x) ((x.fvarId!,i) :: bound) fuel
-    modify ({· with sampled := true, loose := true})
+    modify ({· with sampled := true, loose := true, guessed := true})
     return ⟨c.uses,fun ρ => (small (ρ.getD 0 0)).all fun z => c.run (put ρ i z)⟩
   | _ =>
     if fuel > 0 then
@@ -209,7 +252,7 @@ where
     let i := frame + bound.length
     let c ← withLocalDeclD `z (mkConst ``Nat) fun z =>
       prop (P.beta #[z]) ((z.fvarId!,i) :: bound) fuel
-    modify ({· with sampled := true})
+    modify ({· with sampled := true, guessed := true})
     return ⟨union w.uses c.uses,fun ρ =>
       let w := w.run ρ
       c.run (put ρ i w) && (small w).all fun z => !c.run (put ρ i z) || order z w⟩
@@ -302,8 +345,12 @@ structure Problem where
   dropped : Array Expr := #[]
   /-- The facts themselves, for a report. -/
   facts : Array (Expr × Code Bool) := #[]
+  guessed : Bool := false
   /-- Places in the order, in groups that no condition connects. The largest group comes first. -/
   groups : Array (Array Nat) := #[]
+  /-- The tests once more, each with the number of its fact and its place. What holds of all facts has the
+  number behind the last one. -/
+  placed : Array (Nat × Nat × Code Bool) := #[]
 
 /-- Finds the groups again. Values for one group say nothing about another, so each is found alone. -/
 def Problem.regroup (p : Problem) : Problem := Id.run do
@@ -511,7 +558,7 @@ def literals (e : Expr) : Array Nat :=
 /-- Whether a number occurs in a fact. One such as `frame.readOnly = false` leaves all values as they are. -/
 def speaksOfNumbers (e : Expr) : MetaM Bool := do
   if (e.find? fun e => e.isLambda || e.isForall || e.isLet).isSome then return true
-  let seen ← IO.mkRef ({} : Std.HashSet Expr)
+  let seen ← IO.mkRef ({} : ExprSet)
   let found ← IO.mkRef false
   e.forEach' fun t => do
     if (← found.get) || (← seen.get).contains t then return false
@@ -519,6 +566,14 @@ def speaksOfNumbers (e : Expr) : MetaM Bool := do
     if (← inferType t).isConstOf ``Nat then found.set true
     return true
   found.get
+
+/-- `low + high*2^256` for two variables. -/
+def twoWords? (e : Expr) : Option (Expr × Expr) := do
+  let (low,rest) ← bin? e ``HAdd.hAdd
+  let (a,b) ← bin? rest ``HMul.hMul
+  let high ← if lit? b == some EVM.modulus then some a else if lit? a == some EVM.modulus then some b else none
+  guard (low.isFVar && high.isFVar)
+  return (low,high)
 
 /-- The least or the greatest number with a property, if `h` denies the property for the number before or
 after `x` and another fact states it for `x`. -/
@@ -544,9 +599,9 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
   let run : B Problem := do
     let goal' ← prop goal [] 60
     let mut codes := #[]
-    for h in (← hyps.toList.mapM fun h => (conjuncts h : MetaM _)).flatten do
+    for (h,n) in (← hyps.toList.zipIdx.mapM fun (h,n) => return (← (conjuncts h : MetaM _)).map ((·,n))).flatten do
       -- A fact that cannot be evaluated is dropped, which the report mentions.
-      try codes := codes.push (h,← prop h [] 60) catch _ =>
+      try codes := codes.push (h,← prop h [] 60,n) catch _ =>
         let numeric ← speaksOfNumbers h
         modify fun s => {s with sampled := true, loose := s.loose || numeric, dropped := if numeric then s.dropped.push h else s.dropped}
     -- Entries of a table at the same place have the same value.
@@ -583,6 +638,15 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
     for h in hyps do
       if let some (a,b) := eq? h then
         for (x,y) in [(a,b),(b,a)] do
+          -- a number in two words gives a value to both of them
+          if let some (low,high) := twoWords? x then
+            if let (some i,some j) := (← index low,← index high) then
+              if i != j then
+                let c ← term y [] 60
+                -- one of them may have a value already, such as an upper word that is zero
+                for (i,part) in [(i,(· % EVM.modulus)),(j,(· / EVM.modulus))] do
+                  unless !free sources i || reaches sources c.uses i do
+                    sources := sources.set! i (.value ⟨c.uses,fun ρ => part (c.run ρ)⟩)
           if let some i ← index x then
             if free sources i then
               let c ← term y [] 60
@@ -654,7 +718,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
                 leads := leads.push (i,⟨c.uses.push i,fun ρ =>
                   c.run (put ρ frame (if power then 2^(min ρ[i]! 300)/2 else ρ[i]!))⟩)
     -- The same holds for a least or a greatest number. The fact about the number beside it changes there.
-    for (h,c) in codes do
+    for (h,c,_) in codes do
       let some i ← (extreme? hyps h).bindM index | continue
       let us := c.uses.filter (· != i)
       if free sources i && after[i]!.isEmpty && !reaches sources us i then
@@ -666,15 +730,19 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
       let defined := ready.find? fun i => match sources[i]! with | .free => false | _ => true
       let some i := defined <|> ready.find? (fun i => after[i]!.all order.contains) <|> ready[0]? | break
       order := order.push i
-    let place := fun (all : Array (Array (Code Bool))) (c : Code Bool) => Id.run do
+    let placeOf := fun (c : Code Bool) => Id.run do
       let mut last := 0
       for k in [0:order.size] do if c.uses.contains order[k]! then last := k
-      return if order.size > 0 then all.modify last (·.push c) else all
+      return last
+    let place := fun (all : Array (Array (Code Bool))) (c : Code Bool) =>
+      if order.size > 0 then all.modify (placeOf c) (·.push c) else all
     let mut tests := Array.replicate order.size #[]
     let mut slopes := tests
     let mut limits := tests
-    for (h,c) in codes do
+    let mut placed := #[]
+    for (h,c,n) in codes do
       tests := place tests c
+      placed := placed.push (n,placeOf c,c)
       let places := (Array.range order.size).filter fun k => c.uses.contains order[k]!
       if places.size ≤ 4 then
         for k in places.pop do
@@ -683,6 +751,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         slopes := place slopes (map₂ (fun a b => decide (a ≤ b)) (← term a [] 60) (← term b [] 60))
     for (c,slope) in shared do
       tests := place tests c
+      placed := placed.push (hyps.size,placeOf c,c)
       slopes := place slopes slope
     let mut pool := #[0,1,2,3,2^256-1]
     for e in hyps.push goal do
@@ -694,8 +763,14 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose, dropped := (← get).dropped, facts := codes} : Problem).regroup
+    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, bounded, placed, goal := guarded goal' (← get).needs, pools, sampled := (← get).sampled, guessed := (← get).guessed, loose := (← get).loose, dropped := (← get).dropped, facts := codes.map fun (e,c,_) => (e,c)} : Problem).regroup
   (run.run' {} : MetaM Problem)
+
+/-- The problem without the tests of some facts, by their numbers. What they define stays. -/
+def Problem.without (p : Problem) (left : Nat → Bool) : Problem := Id.run do
+  let mut tests : Array (Array (Code Bool)) := Array.replicate p.order.size #[]
+  for (n,k,c) in p.placed do unless left n do tests := tests.modify k (·.push c)
+  return ({p with tests} : Problem).regroup
 
 /-- The problem for a solver that has not finished. Its last result is at least the solution, not the solution
 itself: with that value no further round would follow. The unknowns keep their order. -/
@@ -789,7 +864,7 @@ def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 12) : Array E
 def Problem.compile (p : Problem) (e : Expr) : MetaM (Option (Code Bool)) := do
   try
     let (c,s) ← (prop e [] 60).run {atoms := p.atoms}
-    return if s.atoms.size > p.atoms.size || s.loose then none else some c
+    return if s.atoms.size > p.atoms.size || s.loose then none else some (guarded c s.needs)
   catch _ => return none
 
 /-- One more unknown. -/

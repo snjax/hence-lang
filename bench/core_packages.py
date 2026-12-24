@@ -1,13 +1,14 @@
 """Measure Core packages against solc, Solar and Lithe with the existing histories.
 
     python3 -B bench/core_packages.py --build
-    python3 -B bench/core_packages.py --token DIR --allocation DIR --exchange DIR --pool DIR
+    python3 -B bench/core_packages.py --token DIR --allocation DIR --exchange DIR --factory DIR --pool DIR
 
-DIR holds a package of the token, of Allocation, of the Uniswap V1 market or of 3pool. SOURCES
-below names their specifications. --build creates all four, or those it names, and the packages
-they call. Every package is verified first by scripts/core.py. The token runs the two histories
-of bench/token_book.py, Allocation the one of bench/auto_compare.py, and the market and the pool
-those of bench/core_pools.py. The references are compiled and replayed next to them.
+DIR holds a package of the token, of Allocation, of the Uniswap V1 market, of its factory or of
+3pool. SOURCES below names their specifications. --build creates all five, or those it names, and
+the packages they call. Every package is verified first by scripts/core.py. The token runs the two
+histories of bench/token_book.py, Allocation the one of bench/auto_compare.py, and the others those
+of bench/core_pools.py. The references are compiled and replayed next to them. The factory has no
+reference, so the report has only its price, its bounds and the check of its results.
 
 The token references leave out the extra TSTORE of the "strict" series, which only makes them
 fail earlier in a static call. Core has no such rule, so prices of that series would favor Core.
@@ -18,7 +19,7 @@ for them and Core does not, by decision, so most of its loss in that total comes
 calls. The positive history has the usual calls.
 
 The histories of the token and of Allocation are then repeated with exactly the certified gas
-for each call. The market and the pool call other contracts, whose gas a bound leaves out. There
+for each call. The market, the factory and the pool call other contracts, whose gas a bound leaves out. There
 the trace shows what each frame uses itself.
 
 The report lists losses next to gains. "references" says where a reference is not an exact
@@ -45,9 +46,10 @@ import token_book
 MILESTONES = core_suite.load()
 LIMIT = MILESTONES["blockGasLimit"]
 SOURCES = dict(token="examples/fixed/Token.hence", allocation="examples/auto/Allocation.hence",
-               exchange="examples/core/uniswap/Exchange.hence", pool="examples/core/ThreePool.hence")
-# Where a reference does less than the specification. Every report repeats this next to its numbers.
+               exchange="examples/core/uniswap/Exchange.hence", factory="examples/core/uniswap/Factory.hence", pool="examples/core/ThreePool.hence")
+# Where a reference does less than the specification or is missing. Every report repeats this next to its numbers.
 CHEAPER = dict(
+    factory="There is no reference, so nothing was compared. A creation includes the price of the whole market.",
     exchange="The reference reverts for reserves, shares and traded amounts from 2^122 on, where the specification has an answer. "
              "It therefore needs no products of more than one word. An equivalent contract would cost more, so Core loses less against one. "
              "How much less was not measured.",
@@ -203,7 +205,7 @@ def allocation(folder, verified, driver=core_suite.DRIVER, callees=()):
 
 
 def protocol(name, folder, verified, driver, callees):
-    """The market or the pool, among other contracts."""
+    """The market, the factory or the pool, among other contracts."""
     init, runtime, _, gas = package(folder, SOURCES[name], verified, driver, callees)
     run.toolchain.activate()
     with run.chain.anvil("--steps-tracing") as rpc:
@@ -224,6 +226,10 @@ def protocol(name, folder, verified, driver, callees):
 
 def exchange(folder, verified, driver=core_suite.DRIVER, callees=()):
     return protocol("exchange", folder, verified, driver, callees)
+
+
+def factory(folder, verified, driver=core_suite.DRIVER, callees=()):
+    return protocol("factory", folder, verified, driver, callees)
 
 
 def pool(folder, verified, driver=core_suite.DRIVER, callees=()):
@@ -255,9 +261,10 @@ def table(report):
     for contract, series in report["workloads"].items():
         for name, item in series.items():
             for metric in "deployment", "calls", "total":
-                best = [item["competitors"][c][metric]["gas"] for c in ("solc", "solar", "lithe")]
-                lines.append(" | ".join([f"| {contract}/{name}", metric, *(f"**{x:,}**" if x == min(item[metric], *best) else f"{x:,}"
-                                         for x in (item[metric], *best)), f"{item[metric] - min(best):+,} |"]))
+                best = [item["competitors"][c][metric]["gas"] for c in ("solc", "solar", "lithe") if c in item["competitors"]]
+                cells = [f"**{x:,}**" if x == min(item[metric], *best) else f"{x:,}" for x in (item[metric], *best)] if best else \
+                    [f"{item[metric]:,}", "–", "–", "–"]
+                lines.append(" | ".join([f"| {contract}/{name}", metric, *cells, f"{item[metric] - min(best):+,} |" if best else "– |"]))
     notes = [f"{contract}: {text}" for contract, text in report["references"].items()]
     if not report["verified"]:
         notes.insert(0, "The packages were not verified, so these numbers are for development only.")

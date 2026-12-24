@@ -20,6 +20,11 @@ partial def pushed (code : ByteArray) (pc : Nat := 0) (found : List Nat := []) :
     pushed code (pc+1+n) (if n = 0 ∨ found.contains v then found else v :: found)
   else found
 
+/-- Those constants that look like addresses. Amounts are smaller, and a mask is next to a power of two. A source can let
+only such an account do something, and nothing else says which one. -/
+def accounts (constants : List Nat) : List Nat :=
+  constants.filter fun n => 2^120 ≤ n && n < 2^160 && n &&& (n+1) ≠ 0 && n &&& (n-1) ≠ 0
+
 /-- The `i`-th choice of a round, the same on every machine. Two choices of a round must not depend on each other. Else
 a method that needs both the owner and a late time may never get them together. The steps are those of SplitMix64. -/
 def mixed (round i : Nat) : Nat :=
@@ -34,12 +39,19 @@ private def Sample.guess (slots : List Spec.Slot) (paid : Bool) (time : Nat) (nu
   let simple := [1,0,2,100,10^18][k]?
   let pick (i : Nat) : Nat := simple.getD <|
     if times.size > 0 ∧ mix (i+50) % 4 = 0 then times[mix i % times.size]?.getD 1 else numbers[mix i % numbers.size]?.getD 1
+  let fixed := (accounts numbers.toList).toArray
   let args := slots.mapIdx fun i s =>
-    let n := if s.wire == .address then (if k % 7 = 6 then 0 else 0xa11ce000 + (if k % 7 = 5 then 0 else i)) else pick i
+    let n := if s.wire == .address then
+        if fixed.size > 0 ∧ k % 3 = 1 then fixed[mix (i+90) % fixed.size]?.getD 1
+        else if k % 7 = 6 then 0 else 0xa11ce000 + (if k % 7 = 5 then 0 else i)
+      else pick i
     if s.accepts n then n else if s.accepts (n % 2) then n % 2 else 0
   -- the owner can be a constant of the code
   let sender := if k % 3 = 2 then pick (slots.length + 1) % 2^160 else 0
   {args, time, value := if paid ∧ k % 2 = 1 then pick slots.length else 0, sender := if sender < 2^16 then 0xde9107e5 else sender}
+
+/-- About as much wei as there is. A call that pays more would be an example that nobody can repeat. -/
+def ether : Nat := 10^26
 
 /-- Times that such a code may compare with. -/
 private def Package.times (time : Nat) : List Nat := [time,time+1,time+86400,time+10^8,time-1]
@@ -64,7 +76,7 @@ def Package.samples (P : Package) (init : Bytes) (need most : Nat) (tries : Nat 
   for k in [0:tries] do
     if found.length ≥ most then break
     let x := Sample.guess slots P.spec.creation.payable time numbers clock k
-    if !found.contains x && x.founds P init need then found := x :: found
+    if !found.contains x && x.value ≤ ether && x.founds P init need then found := x :: found
   return found.reverse
 
 /-- A creation that succeeds. -/

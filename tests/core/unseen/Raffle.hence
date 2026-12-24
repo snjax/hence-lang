@@ -1,0 +1,50 @@
+// Tickets for one prize. The organiser commits to a secret number before the sale and reveals it after
+// it, so neither the buyers nor the organiser can choose the winner. If the organiser never reveals it,
+// the buyers get their money back.
+contract Raffle {
+  entity Ticket(id: UInt) {
+    owner: address
+    refunded: bool
+  }
+  state organiser: address
+  state commitment: bytes32
+  state price, end: UInt
+  state tickets: uint256
+  state done: bool
+
+  event Bought(address, UInt)
+  event Won(address, UInt)
+
+  constructor(sealed: bytes32, cost: UInt, length: UInt) {
+    organiser = caller
+    commitment = sealed
+    price = cost
+    end = now + length
+  }
+
+  external payable buy() {
+    require now < end else "the sale is over"
+    require paid == price
+    Ticket(tickets).owner = caller
+    tickets += 1
+    emit Bought(caller, tickets)
+  }
+
+  external reveal(secret: UInt) {
+    require now >= end && now < end + 86400
+    require !done && tickets > 0
+    require hash(secret) == commitment else "not the secret"
+    let winner = Ticket(secret % tickets).owner
+    done = true
+    send(winner, tickets * price)
+    emit Won(winner, tickets * price)
+  }
+
+  external refund(id: UInt) {
+    let t = Ticket(id)
+    require now >= end + 86400 && !done
+    require id < tickets && !t.refunded
+    t.refunded = true
+    send(t.owner, price)
+  }
+}

@@ -268,6 +268,12 @@ def trying(part):
                                  f"time := {number(x['time'])}, sender := {number(x['sender'])}}}")
 
 
+def showing(part, search):
+    """The calls that the package shows, one for each method. Lean runs them and leaves out those that do not do what they
+    say. Only with SEARCH it looks for calls itself."""
+    return "" if search else f" showing {quote(json.dumps(part.hints.get('examples')))}"
+
+
 def approved(source):
     return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
 
@@ -333,7 +339,7 @@ def package : Package := {record(fields)}
 """, loops
 
 
-def succession(main, old, limit, first, clock):
+def succession(main, old, limit, first, clock, search=True):
     """The Lean file for a version with `upgrade from` and the version that it replaces."""
     move = main.hints["move"]
     price = next(m["gas"]["max"] for m in main.hints["methods"] if m["signature"] == move["method"])
@@ -364,7 +370,7 @@ namespace Before
 
 core_succession verified : source version package creation move mover from
   Before.source Before.version Before.package Before.code Before.creation{trying(main)}{trying(old) if 'example' in main.hints else ''}
-core_report verified
+core_report verified{showing(main, search)}
 end Certificate
 """
 
@@ -396,13 +402,14 @@ theorem created : package.Built creation proof.need := proof.built
 """
 
 
-def certificate(main, others, limit, first, clock=None, alone=False, scope=None):
+def certificate(main, others, limit, first, clock=None, alone=False, scope=None, search=True):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
     specifications come first, since any contract may rely on any other. With `alone` the file has no
-    theorem about the family and only proves what `main` contributes to it."""
+    theorem about the family and only proves what `main` contributes to it. With `search` the report looks
+    for a call of each method, and otherwise it takes them from the hints."""
     settings = scope.settings() if scope else ""
     if main.replaces:
-        return succession(main, others[0], limit, first, clock)
+        return succession(main, others[0], limit, first, clock, search)
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
     specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
     initcode = {part.name: part.creation for part in (main, *others)}
@@ -424,7 +431,7 @@ open Hence Hence.Core
 {"".join(texts)}core_version version := source
 {text}
 core_replaceable verified : source version package code creation{trying(main)}
-core_report verified
+core_report verified{showing(main, search)}
 end Certificate
 """
     help_, using = helped(main)
@@ -434,7 +441,7 @@ end Certificate
                  [("", main), *((spaces[part.name]+".", part) for part in others)] if part.library]
     goal = (f"core_member member : source spec package creation{loops}{using}{trying(main)}" if alone else
             f"core_verified verified : source spec package creation{loops}{using}{names}{trying(main)}\ncore_report verified"
-            + (" using " + " ".join(libraries) if libraries else ""))
+            + (" using " + " ".join(libraries) if libraries else "") + showing(main, search))
     return f"""import {ENGINE}
 {settings}set_option hence.core.first {str(first).lower()}
 namespace Certificate
@@ -499,7 +506,7 @@ def endless(part):
     return None
 
 
-def check(main, others, limit, first, clock=None, alone=False, scope=None):
+def check(main, others, limit, first, clock=None, alone=False, scope=None, search=False):
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
     for a fault of `main` and returns nothing. With a `scope` it does this too, but only there, and never returns."""
     alone = alone or scope is not None
@@ -508,7 +515,7 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None):
         # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
         check(main, others, limit, first, clock, alone=True)
     try:
-        text = certificate(main, others, limit, first, clock, alone, scope)
+        text = certificate(main, others, limit, first, clock, alone, scope, search)
         high = expensive(main, limit) if others else []
         loops = [(part.name, pc) for part in (main, *others) if (pc := endless(part)) is not None]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
@@ -719,12 +726,12 @@ LASTING = ("Deploy the new version yourself with the creation code of this packa
            "theorem covers the time after the upgrade only as long as that account keeps the code of this package. The code cannot remove "
            "or replace itself, so under the rules of Cancun it stays in the two cases above.")
 
-UNCALLED = ("The search found no successful call of {}. This does not say that there is none: the search tries some arguments, senders and "
-            "answers of other contracts, and gives up after a while. But if the conditions of a method contradict each other, it always "
-            "fails, and the theorem says nothing else about it. So try a call yourself.")
+UNCALLED = ("The package shows no successful call of {}. This does not say that there is none: when it is built, a search tries some "
+            "arguments, senders and answers of other contracts, and gives up after a while. But if the conditions of a method contradict "
+            "each other, it always fails, and the theorem says nothing else about it. So try a call yourself.")
 
 
-def verify(source, package, limit, callees=(), first=False, clock=None, scope=None):
+def verify(source, package, limit, callees=(), first=False, clock=None, scope=None, search=False):
     main = member(source, package)
     if scope and (main.version or main.replaces):
         raise ValueError("a contract with upgrades is always checked as a whole")
@@ -755,7 +762,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
     if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
         raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
-    found = check(main, others, limit, first, clock, scope=scope)
+    found = check(main, others, limit, first, clock, scope=scope, search=search)
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"], found["clock"]
     also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
@@ -783,7 +790,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
             "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
             "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
-            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
+            "idle": found["idle"], "idleAfterUpgrade": found["idleAfterUpgrade"], "storage": found["storage"], "computed": found["computed"], "callees": bound, **({"libraries": libraries} if libraries else {}), "deployment": deployment, "premises": found["premises"],
             "readings": main.readings,
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
@@ -845,12 +852,13 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
             (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
             (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
         try:
-            report = verify(source, folder, limit, callees, first, clock, scope)
+            report = verify(source, folder, limit, callees, first, clock, scope, search=True)
         except Partial:
             folder.rename(package)
             raise
-        # With the example in the package, the next check does not have to search.
-        (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"]}, indent=1) + "\n")
+        # With the examples in the package, the next check does not have to search.
+        calls = {m["signature"]: m["example"] for m in report["methods"] if m["example"]}
+        (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"], "examples": calls}, indent=1) + "\n")
         folder.rename(package)
     return report
 

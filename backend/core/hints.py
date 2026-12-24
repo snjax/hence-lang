@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 
 from . import gas, ir, upgrade
-from .cfg import FAIL
+from .cfg import FAIL, RET
 from .evm import MAX, disassemble
 
 
@@ -96,13 +96,6 @@ def pick(e):
     if e[:1] == ["first"]:
         return min(map(pick, e[1:]), key=lambda x: len(lost(x)))
     return [pick(x) for x in e]
-
-
-def held(e):
-    """Whether the numbers of a condition are words that have a place, or sums of such words."""
-    if not isinstance(e, list):
-        return True
-    return all(map(held, e[1:])) if e[0] in ("+", "*", "<=", "<") else e[0] in ("stack", "memory", "arg")
 
 
 def settle(e):
@@ -247,11 +240,9 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
     loop = {"cut": d["id"]}
     if "invariant" in block.loop:
         loop["invariant"] = [read(x) for x in block.loop["invariant"].split(";")]
-    if "limits" in block.loop:
-        # A number that the code no longer has as words was computed from others, and its size follows from theirs.
-        limits = [e for e in (formula(x, name) for x in block.loop["limits"].split(";")) if held(e)]
-        if limits:
-            loop["invariant"] = loop.get("invariant", [])+limits
+    if "limits" in block.loop and RET in routine.params:
+        # A loop of the method itself knows them from its path, and repeated facts only delay its proof.
+        loop["invariant"] = loop.get("invariant", [])+[read(x) for x in block.loop["limits"].split(";")]
     if "measure" in block.loop:
         m = block.loop["measure"]
         loop["measure"] = read(m) if isinstance(m, str) else m

@@ -7,7 +7,8 @@
 Lean interprets the tactics of a module that it imports. Lake has already written each
 module as C, and the compiler that ships with Lean turns these files into one library.
 Every program of the engine loads it, and the report then says "tactics": "compiled". With
-`--tactics interpreted` no C compiler takes part in the search. That is several times slower.
+`--tactics interpreted` no C compiler takes part. That is several times slower. The library also runs the
+native checks of a proof and not only the search for it, so docs/trust.md names the compiler.
 
 The name of the library holds two hashes. The first is over the version of Lean, the
 options and every C file below Hence.Core that the engine imports. The second is over the

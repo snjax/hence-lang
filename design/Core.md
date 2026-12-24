@@ -32,6 +32,7 @@ One layout scheme, chosen by the compiler and pinned in the package:
 
 * Scalars at small slots. A one-address (or otherwise fitting) key uses a direct bank.
 * Any other key: `slot = 2^161 ||| H(tag, k1, …, kn)` with one flat hash, plus a small offset for record fields. No nested hashing, no ID tables.
+* A single value that an invariant determines from others, as an equation `a + b == c` does, may have no slot. The code then computes it. This is the compiler's choice by the gas estimate, and the report names the field.
 * The forced bit separates direct and hashed regions **provably**. Probability only covers equal hashes at different preimages, including offsets.
 
 The hash used by the `KECCAK256` opcode is a parameter `H` of the execution semantics. Theorems hold for every `H`; the deployed chain is the instance `H = keccak`. `storage_sound` is proved once: for a well-formed layout and an adaptive adversary with `q` oracle queries, `Pr[collision] ≤ bound`. A package only discharges a decidable well-formedness check and the fact that its bytes follow the layout. `LP.Separate`-style premises never appear in a Core certificate. No axiom about keccak is added. The random oracle reading is recorded in the trust report.

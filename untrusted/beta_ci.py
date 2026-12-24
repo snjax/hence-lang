@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -15,17 +16,22 @@ import core_solvers
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
-# One job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
-CORE = {f"core-{row['id']}": row["ready"]
-        for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
+# GitHub ends a job after six hours. These milestones have several jobs. Each does the first check of a case and its share
+# of the controls, and `summary` accepts them only together. The numbers are a guess until each has run on GitHub.
+PARTS = {"slice": 4, "three-pool": 8, "uniswap-v1": 8}
+# At least one job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
+READY = {row["id"]: row["ready"] for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
+CORE = {f"core-{name}" + (f"-{k}" if name in PARTS else ""): (name, *(("--part", f"{k}/{PARTS[name]}") if name in PARTS else ()))
+        for name in READY for k in range(1, PARTS.get(name, 1) + 1)}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
-# Every push runs these and the ready Core milestones. A release candidate runs all suites.
-PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "core-corpus", "spec-properties",
+# Every push runs these and the ready Core milestones, of a long one only a part. A release candidate runs all suites.
+PUSH = (*(job for job, (name, *part) in CORE.items() if READY[name] and (not part or job.endswith("-1"))), "core-library", "core-backend", "core-examples", "core-corpus", "spec-properties",
         "spec-upgrades", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
-# scripts/core.py and scripts/core_property.py start only with a compiled engine.
-ENGINE = "lake", "build", "Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Carry"
+# scripts/core.py and scripts/core_property.py start only with a compiled engine. Without the library of its tactics they
+# would interpret them, which takes several times longer.
+ENGINE = *PY, "scripts/core_native.py"
 
 
 MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migrated").rglob("*.hence"))]
@@ -38,7 +44,7 @@ def stable(name, *cases):
 
 # Each suite is one CI job and must pass from an empty Lake cache.
 SUITES = {
-    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
+    **{name: [ENGINE, (*PY, "untrusted/core_suite.py", "--milestone", *which)] for name, which in CORE.items()},
     "core-gas": [
         ENGINE,
         (*PY, "untrusted/core_suite.py", "--milestone", "gas"),
@@ -55,15 +61,17 @@ SUITES = {
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSeal.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAbi.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreShared.lean"),
-        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSearch.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreFollow.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSearch.lean"),
         (*PY, "scripts/test_core_math.py"),
         ENGINE,
         # The search has its own budget. This limit only ends a hang, also on a slow machine.
         (*PY, "untrusted/core_small.py", "--seconds", "1200", "--jobs", "3"),
         (*PY, "scripts/test_core_native.py"),
+        (*PY, "tests/core/order/test_order.py"),
         (*PY, "scripts/test_core_command.py"),
         (*PY, "scripts/test_core_trust.py"),
+        (*PY, "scripts/test_core_computed.py"),
         (*PY, "scripts/test_core_hidden.py"),
         (*PY, "scripts/test_core_clock.py"),
         (*PY, "scripts/test_core_lengths.py"),
@@ -77,11 +85,12 @@ SUITES = {
         (*PY, "scripts/test_core_keys.py"),
         (*PY, "scripts/test_core_short.py"),
         (*PY, "scripts/test_core_callees.py"),
-        (*PY, "scripts/test_core_examples.py"),
+        (*PY, "scripts/test_core_shown.py"),
         (*PY, "scripts/test_core_placement.py"),
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_balance.py"),
         (*PY, "scripts/test_core_division.py"),
+        (*PY, "scripts/test_core_names.py"),
         (*PY, "scripts/test_core_mutants.py"),
         (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
         (*PY, "untrusted/core_mutants.py", "tests/core/small/Season.hence", "--joins"),
@@ -91,6 +100,8 @@ SUITES = {
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
     ],
+    # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
+    "core-examples": [ENGINE, ANVIL, (*PY, "scripts/test_core_examples.py", "--jobs", "4")],
     # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
     "core-corpus": [
         ENGINE,
@@ -301,8 +312,24 @@ def validate(path, current):
         return data["archive"]
 
 
+def together(paths):
+    """The parts of a milestone have divided one list of checks, and nothing of it is missing."""
+    for name, n in PARTS.items():
+        lists, ran = set(), 0
+        for k in range(1, n + 1):
+            suite = f"core-{name}-{k}"
+            text = paths[suite].with_name(f"{suite}-{len(SUITES[suite]) - 1}.log").read_text()
+            found = re.findall(rf"^Part {k}/{n} of {name}: (\d+) of (\d+) checks succeeded, list ([0-9a-f]{{16}})\.", text, re.M)
+            if len(found) != 1:
+                raise ValueError(f"{suite} does not say which checks it ran")
+            lists.add(found[0][1:])
+            ran += int(found[0][0])
+        if len(lists) != 1 or ran != int(min(lists)[0]):
+            raise ValueError(f"the parts of {name} do not make up one list of checks")
+
+
 def reconcile(paths, current):
-    reports = {}
+    paths, reports = list(paths), {}
     archive = None
     for path in paths:
         if path.stem in reports:
@@ -316,6 +343,7 @@ def reconcile(paths, current):
     missing = SUITES.keys() - reports.keys()
     if missing:
         raise ValueError("missing checks for " + ", ".join(sorted(missing)))
+    together({path.stem: path for path in paths})
     return dict(source=current, archive=archive, report_sha256=reports)
 
 

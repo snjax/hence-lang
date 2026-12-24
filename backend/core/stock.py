@@ -7,9 +7,10 @@ operation without a value, an uncovered debit, a value outside its type, a
 choice without a solution, or a rejected call.
 """
 from dataclasses import dataclass, field, replace
+from functools import partial, reduce
 import json
 
-from . import excess, ir, texts
+from . import computed, excess, ir, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
 from .meet import needs_note
@@ -241,17 +242,18 @@ class Result:
 
 
 class Stock:
-    def __init__(self, spec, plan=None, probe=False):
+    def __init__(self, spec, plan=None, probe=False, gone=None):
         if spec.get("format") != "hence-core-spec/1":
             raise IRError("expected hence-core-spec/1")
         self.spec = spec
         self.tables = {t["name"]: t for t in spec["tables"]}
+        self.gone = gone or {}      # fields without a slot, see computed.py
         self.errors = {e["name"]: e for e in spec["errors"]}
         self.events = {e["name"]: e for e in spec["events"]}
         self.count, self.versions = 0, 0
         self.notes = []             # what a certificate still has to prove
         self.large, self.probe = [], probe      # values that may need more than a word. A probe logs them
-        self.solvers, self.functions = {}, {}
+        self.solvers, self.functions, self.asked = {}, {}, {}
         self.guess = lambda: None   # a likely start for the solver of the current choice
         # A first pass counts what occurs several times and with which operands.
         self.uses, self.once = {}, None
@@ -267,7 +269,7 @@ class Stock:
         methods = [m for m in [*spec["methods"], spec["receive"]] if m]
         whole = Later()
         for m in methods:
-            whole = whole | scan(m["body"])
+            whole = whole | self.scan(m["body"])
         self.locked = whole.calls
         windows = []
 
@@ -282,6 +284,15 @@ class Stock:
         for m in methods:
             walk(m["body"])
         self.windows = {w: i+2 for i, w in enumerate(windows)}
+
+    def sources(self, table):
+        """The tables whose slots a read of this table loads."""
+        return set(computed.tables_of(list(self.gone[table]))) if table in self.gone else {table}
+
+    def scan(self, steps):
+        later = scan(steps)
+        later.reads |= {s for t in later.reads if t in self.gone for s in self.sources(t)}
+        return later
 
     def fresh(self, base="v"):
         self.count += 1
@@ -313,10 +324,19 @@ class Stock:
 
     def load(self, p, t):
         table, keys, version = t.args
+        if table in self.gone:
+            plus, minus = ([p.one(x) for x in xs] for xs in self.sums(p, table, version))
+            plus, minus = (reduce(lambda a, b: p.op("add", a, b), xs or [0]) for xs in (plus, minus))
+            return p.op("sub", plus, minus) if minus else plus
         ks = tuple(p.one(k) for k in keys)
         v = self.fresh()
         p.out.append(Node("sload", (v,), ks, self.place(table), line=p.line))
         return v
+
+    def sums(self, p, table, version):
+        """The terms whose sum is a computed field, and those that are taken off."""
+        state = State([], base=version)
+        return [[p.simplify(self.expr(p, state, e)[0]) for e in xs] for xs in self.gone[table]]
 
     def store(self, p, table, keys, amount):
         p.out.append(Node("sstore", (), (*(p.one(k) for k in keys), p.one(amount)), self.place(table), line=p.line))
@@ -565,11 +585,11 @@ class Stock:
             elif op == "emit":
                 self.emit(p, st, s)
             elif op == "call":
-                self.call(p, st, s, scan(rest) | later)
+                self.call(p, st, s, self.scan(rest) | later)
             elif op == "send":
-                self.send(p, st, s, scan(rest) | later)
+                self.send(p, st, s, self.scan(rest) | later)
             elif op == "create":
-                self.create(p, st, s, scan(rest) | later)
+                self.create(p, st, s, self.scan(rest) | later)
             elif op == "inline":
                 args = [self.eval(p, st, a) for a in s["args"]]
                 key = self.site(p, st, s)
@@ -582,7 +602,7 @@ class Stock:
                     continue
                 inner = st.copy()
                 inner.env = list(args)
-                r = self.run(p, inner, s["body"], scan(rest) | later, False)
+                r = self.run(p, inner, s["body"], self.scan(rest) | later, False)
                 if r is None:
                     return None
                 for name in ("updates", "base", "lock", "credited", "logs"):
@@ -636,7 +656,7 @@ class Stock:
 
     def site(self, p, st, s):
         """The context in which a transition could be shared, or None."""
-        body = scan(s["body"])
+        body = self.scan(s["body"])
         if body.writes or self.windows or self.first or any(t in p.versions for t in body.reads):
             return None
         value = self.payable and "value" in body.ambient
@@ -645,7 +665,7 @@ class Stock:
     def perform(self, p, st, s, args, key):
         """Call a transition compiled as a function. It knows its arguments only by their bounds."""
         balance = term("ctx", "balance", MAX)
-        body = scan(s["body"])
+        body = self.scan(s["body"])
         ambient = "balance" in body.ambient
         if body.emits or body.calls:
             self.flush(p, st)
@@ -703,10 +723,10 @@ class Stock:
             r = self.run(p, st, [*steps, {"op": "restore", "length": len(st.env)}, *rest], later, tail)
             return r
         arms = s["yes"], s["no"]
-        inner = scan(s["yes"]) | scan(s["no"])
+        inner = self.scan(s["yes"]) | self.scan(s["no"])
         if inner.emits or inner.calls:
             self.flush(p, st)
-        after = scan(rest) | later
+        after = self.scan(rest) | later
         split = inner.returns
         if split:
             mark = {"op": "restore", "length": len(st.env)}
@@ -719,7 +739,7 @@ class Stock:
             for t in known:
                 if isinstance(t, Term):
                     for x in subterms(t).values():
-                        if x.op == "read" and x.args[0] in written:
+                        if x.op == "read" and self.sources(x.args[0]) & written:
                             p.one(x)
         if inner.calls and "balance" in (inner | after).ambient:
             p.one(term("ctx", "balance", MAX))
@@ -772,11 +792,13 @@ class Stock:
         pending = {}
         for u in st.updates:
             pending.setdefault(u.table, []).append(u)
+        # The checks of a computed field come at the end and need the old values of its sources.
+        waits = {s for t in {*pending, *(name for name, _ in later.writes)} if t in self.gone for s in {t} | self.sources(t)}
         for u in mine:
             t = u.table
             kinds = {k for name, k in later.writes if name == t}
             alone = all(v is u or u.kind == v.kind or self.apart(p, u.keys, v.keys) for v in pending[t])
-            early = (u.kind != "solve" and "solve" not in {k for _, k in later.writes} and t not in later.reads
+            early = (t not in waits and u.kind != "solve" and "solve" not in {k for _, k in later.writes} and t not in later.reads
                      and not later.window and not self.windows and "set" not in kinds and alone
                      and not any(v.kind == "solve" for v in st.updates))
             if u.kind == "set":
@@ -827,7 +849,7 @@ class Stock:
         top = bound_of(self.tables[table]["value"])
         if top is not None:
             self.fit(p, new, top)
-        elif p.hi(new) > MAX:
+        elif p.hi(new) > MAX and table not in self.gone:
             place = table, p.line
             if place not in self.large:
                 self.large.append(place)
@@ -979,6 +1001,24 @@ class Stock:
         xs = [p.one(target), p.one(amount), *wires(p, args, m["inputs"])]
         opened = self.entrance(p, st, s, later)
         outs = flat(m["outputs"])
+        # Literals stay in the function. Without ether, for one, the call is much cheaper.
+        shape = json.dumps([m["signature"], m["view"], m["outputs"], [x if isinstance(x, int) else None for x in xs]])
+        if shape not in self.asked:
+            q = Path(self)
+            q.line = p.line
+            names = [x if isinstance(x, int) else f"x{i}" for i, x in enumerate(xs)]
+            q.emit("return", *self.ask(q, names, m, outs))
+            self.asked[shape] = self.function("ask", [x for x in names if isinstance(x, str)], sum(2 if abi == PAIR else 1 for abi, _, _ in outs), q.out)
+        words = [self.fresh() for _ in range(sum(2 if abi == PAIR else 1 for abi, _, _ in outs))]
+        p.emit("invoke", *(x for x in xs if not isinstance(x, int)), out=tuple(words), function=self.asked[shape])
+        if opened:
+            self.reopen(p, st)
+        for abi, top, flag in outs:
+            r, words = (words[:2], words[2:]) if abi == PAIR else (words[:1], words[1:])
+            st.env.append(word(r[::-1], 1 if flag and len(outs) == 1 else top))
+
+    def ask(self, p, xs, m, outs):
+        """Send one call and check what comes back. The words of the answer."""
         replies = [[self.fresh() for _ in range(2 if abi == PAIR else 1)] for abi, _, _ in outs]
         ok, size, *ws = names = [self.fresh(), self.fresh(), *(w for r in replies for w in r)]
         p.emit("staticcall" if m["view"] else "call", *xs, out=names, signature=m["signature"])
@@ -992,8 +1032,6 @@ class Stock:
         silent.guard(silent.op("ne", code, 0))
         if not outs:
             p.out += silent.out
-        if opened:
-            self.reopen(p, st)
         if len(outs) == 1 and outs[0][2]:
             q = Path(self, p)
             q.guard(q.op("ge", size, 32))
@@ -1001,14 +1039,12 @@ class Stock:
             v = self.fresh()
             p.out.append(Node("if", (v,), (size,), line=p.line,
                               blocks=(q.out + [Node("yield", (), (ws[0],))], silent.out + [Node("yield", (), (1,))])))
-            st.env.append(word((v,), 1))
-            return
+            return [v]
         if outs:
             p.guard(p.op("ge", size, 32*len(ws)))
         for r, (_, top, _) in zip(replies, outs):
-            t = word(r[::-1], (1 << 256*len(r))-1)
-            self.fit(p, t, top)
-            st.env.append(t)
+            self.fit(p, word(r[::-1], (1 << 256*len(r))-1), top)
+        return ws
 
     def send(self, p, st, s, later):
         target = self.eval(p, st, s["target"])
@@ -1106,6 +1142,7 @@ class Stock:
             from .solve import complete
             complete(self, p, st)
         places = {}
+        self.unstored(p, st)
         for u in st.updates:
             keys = tuple(p.simplify(k) for k in u.keys)
             places.setdefault(u.table, {}).setdefault((keys, u.cond), []).append(u)
@@ -1168,6 +1205,25 @@ class Stock:
             p.versions[table] = self.version()
         st.updates = []
         self.flush(p, st)
+
+    def unstored(self, p, st):
+        """Check the updates of computed fields while the other fields still have their old values."""
+        for table in self.gone:
+            us = [u for u in st.updates if u.table == table]
+            amount = lambda u, other=ZERO: u.amount if u.cond is None else ite(u.cond, u.amount, other)
+            new = cur = self.current(p, st, table, ())
+            owed = reduce(add, [amount(u) for u in us if u.kind == "sub"], ZERO)
+            if owed is not ZERO:
+                self.oblige(p, [("need", compare("le", owed, cur))])
+                new = sub(cur, owed)
+            for u in us:
+                if u.kind == "set":
+                    new = amount(u, new)
+            new = reduce(add, [amount(u) for u in us if u.kind == "add"], new)
+            if us:
+                self.range(p, table, p.simplify(new))
+                p.versions[table] = self.version()
+        st.updates = [u for u in st.updates if u.table not in self.gone]
 
     def total(self, p, st, table, keys, us, now):
         """The new value of a place. Fails if a debit is not covered or the value does not fit."""
@@ -1236,7 +1292,8 @@ class Stock:
         out = ir.Program(spec["name"])
         groups = {}
         for t in spec["tables"]:
-            groups.setdefault(t["group"], []).append(t)
+            if t["name"] not in self.gone:
+                groups.setdefault(t["group"], []).append(t)
         for name, ts in groups.items():
             fields = tuple((t["name"], (bound_of(t["value"]) or MAX).bit_length()) for t in ts)
             out.families[name] = ir.Family(name, tuple(self.key_type(k) for k in ts[0]["keys"]), fields)
@@ -1267,20 +1324,21 @@ class Stock:
         return "uint256" if top is None else f"uint{max(8, (top.bit_length()+7)//8*8)}"
 
 
-def lower(spec):
-    """The program and the facts its certificate must prove."""
-    spec = texts.rewrite(spec)
-    s = Stock(spec)
+def lower(spec, gone=None):
+    """The program and the facts its certificate must prove. `gone` are the fields to compute, see computed.py."""
+    source, spec, gone = spec, texts.rewrite(spec), gone or {}
+    s = Stock(spec, gone=gone)
     program = s.program()
     if s.uses or any(site.count > 1 for site in s.sites.values()):
-        s = Stock(spec, s)
+        s = Stock(spec, s, gone=gone)
         program = s.program()
     if s.large and not any(excess.creates(m["body"]) for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m):
-        probe = Stock(spec, probe=True)
+        probe = Stock(spec, probe=True, gone=gone)
         found = excess.Search(spec, probe.program()).find()
         if found:
             table, line = probe.large[found[0]]
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
+    program.others = tuple(partial(lower, source, gone | {t: sums}) for t, *sums in computed.candidates(spec, gone))
     return program, s.notes
 
 
