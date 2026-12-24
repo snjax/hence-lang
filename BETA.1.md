@@ -32,7 +32,7 @@ These contracts pass together with all their faulty variants, at least 20 for ea
 
 The [market of Uniswap V1](examples/core/uniswap/Exchange.hence) with all its methods and the [factory](examples/core/uniswap/Factory.hence) that creates it verify too, as a pair: one theorem covers the factory and every market that it creates. Their complete test with all faulty variants is still open.
 
-How far this carries beyond them: the engine proved the runtime code of 107 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) lists the other eight with the reasons.
+How far this carries beyond them: the engine proved the runtime code of 112 of 115 smaller [specifications](examples) without any help, Limits, Token and ShareLedger among them. Six were written [from the guide of the version before this one, without running Hence](tests/auto), and all six are proved. The [state of the beta](docs/beta.md#how-general-the-engine-is) names the other three with the reasons.
 
 How far this carries to a contract that nobody tried before:
 
@@ -149,7 +149,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | --- | --- | --- |
 | Faulty variants, all rejected: Limits 34, Token 35, PriceFeed 20 and the shops 29, 31 and 32, ShareLedger 35, Savings 38 and 57, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 7c5e8acd |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, in two parts | db163ef9 |
-| 107 of 115 smaller specifications | `scripts/core_corpus.py --seconds 120` | e4dd4363 |
+| 112 of 115 smaller specifications | `scripts/core_corpus.py --jobs 2 --seconds 120` | df0d7797b, the engine of dacd4b0da |
 | All twelve unseen contracts, three on the first run | The [table](tests/core/unseen/README.md) of the unseen contracts | 500f8bdd and eb6cb421, Loan without an option at e76b47e2 |
 | The second set: four of eight on the first run, all eight after two repairs of the reader | The [second set](tests/core/unseen/README.md#second-set) on the same page | b1368184 and 4c671381 |
 | Four more: two of four on the first run, all four after repairs | The same page | 88ba5a00 and 5e17d070 |
