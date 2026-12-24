@@ -1,10 +1,11 @@
-"""Answers linear queries of Lean, one per line, until the input ends.
+"""Answers queries of Lean, one per line, until the input ends.
 
 Each line holds SMT-LIB declarations and assertions. The answer is unsat, sat or
 unknown; an error is unknown as well. Only unsat is ever used as a proof.
 
 An easy query goes to Z3 alone. A hard one goes to Z3, case by case, and to cvc5 at the same time, and the
-first answer counts.
+first answer counts. These queries are linear. One that multiplies unknowns says so in its first word and
+goes to Z3 alone.
 
 The same query gets the same answer on every machine and after any other queries: it has a context of
 its own, and the limits count the work of the solver. A solver that these limits do not stop ends after a time on
@@ -25,6 +26,8 @@ import solver_unknowns
 # so no query comes near the limit of the clock.
 FIRST, STEP, LAST, SEARCH, TOTAL = 60_000, 20_000, 400_000, 50_000, 2_000_000
 SECONDS, CLOCK = 60, 900
+# For a query with products of unknowns. What Z3 can decide there it decides early.
+PRODUCTS = 4_000_000
 # The same for cvc5, in its own units. With long coefficients it does no more than 30,000 of them in a second,
 # and the queries that only cvc5 decides take fewer than 20,000.
 WORK = 200_000
@@ -40,8 +43,8 @@ class Query:
         """What Z3 says about the facts together with more."""
         return self.ask(work, [*self.facts, *more])
 
-    def ask(self, work, statements):
-        solver = z3.SolverFor("QF_LIA", ctx=self.context)
+    def ask(self, work, statements, logic="QF_LIA"):
+        solver = z3.SolverFor(logic, ctx=self.context)
         solver.set(rlimit=work)
         solver.add(*statements)
         said = solver.check()
@@ -110,11 +113,14 @@ def answer(text):
 
 
 def decide(text):
+    products, text = text.startswith("products "), text.removeprefix("products ")
     if not re.fullmatch(r"[a-zI0-9()\s+*<=>-]+", text):
         return "unknown"
     query = Query(text)
     if len(query.facts) != text.count("(assert "):
         return "unknown"
+    if products:
+        return name(query.ask(PRODUCTS, query.facts, "QF_NIA"))
     # The names of sums are d0, d1 and so on. They must not occur yet.
     if re.search(r"\bd\d", text):
         return "unknown"

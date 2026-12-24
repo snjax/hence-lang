@@ -573,11 +573,29 @@ def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let body := (goal.replace fun t => vars.get? t).abstract fvars
   return (terms.foldr (fun _ t => .forallE `v (mkConst ``Nat) t .default) body,terms)
 
+/-- A choice between numbers, such as the unit of one of several coins. -/
+private partial def ofNumbers (e : Expr) : Bool :=
+  e.isAppOfArity ``ite 5 && [e.getArg! 3,e.getArg! 4].all fun e => (lit? e).isSome || ofNumbers e
+
+/-- `f x (if p then a else b)` for numbers `a` and `b` is a choice as well, of two linear terms. -/
+private def choice? (t : Expr) : Option (Expr × Expr) := do
+  let f ← [``HMul.hMul,``HDiv.hDiv,``HMod.hMod].find? fun f => (bin? t f).isSome
+  let (a,b) ← bin? t f
+  let op := t.stripArgsN 2
+  let left := f == ``HMul.hMul && ofNumbers a
+  guard (left || ofNumbers b)
+  let #[ty,p,i,x,y] := (if left then a else b).getAppArgs | none
+  let at_ := fun e => if left then mkApp2 op e b else mkApp2 op a e
+  let fn := .lam `x ty (if left then mkApp2 op (.bvar 0) b else mkApp2 op a (.bvar 0)) .default
+  let proof := mkAppN (mkConst ``apply_ite [1,1]) #[ty,ty,fn,p,i,x,y]
+  return (proof,mkApp3 (mkConst ``Eq [1]) ty t (mkApp5 (mkConst ``ite [1]) ty p i (at_ x) (at_ y)))
+
 theorem upper_quotient (T D c : Nat) : T/(c*D) = T/D/c := by rw [Nat.div_div_eq_div_mul,Nat.mul_comm]
 theorem upper_quotient' (T D c : Nat) : T/(D*c) = T/D/c := by rw [Nat.div_div_eq_div_mul]
 
 /-- What defines the quotients and remainders by a number in the given propositions, and those in
-these facts in turn. A quotient by `c*D` is the upper part of the one by `D`, if both occur. -/
+these facts in turn. A product or a quotient with a choice of numbers is a choice of those,
+and a quotient by `c*D` is the upper part of the one by `D`, if both occur. -/
 def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
   let mut facts := #[]
   let mut todo := props
@@ -588,6 +606,10 @@ def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
     for t in (linearAtoms p (whole := true)).toArray do
       if t.hasLooseBVars || seen.contains t then continue
       seen := seen.insert t
+      if let some (f,q) := choice? t then
+        facts := facts.push (← mkExpectedTypeHint f q,q)
+        todo := q :: todo
+        continue
       if let some (a,d) := bin? t ``HDiv.hDiv then
         if let some (u,v) := bin? d ``HMul.hMul then
           let part := if (lit? u).any (0 < ·) then some (v,u,``upper_quotient)
@@ -617,7 +639,7 @@ the goal with the variables and the facts introduced and no other hypotheses. -/
 private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
-    if ← isProp d.type then ctx := ctx.erase d.fvarId
+    if ← isFact d.type then ctx := ctx.erase d.fvarId
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let more ← quotientFacts (target :: types)
   let facts := facts.toArray ++ more.map (·.1)
@@ -646,7 +668,7 @@ def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
       let mut own := #[]
       for d in ← getLCtx do
         unless d.isImplementationDetail do
-          if ← isProp d.type then own := own.push d.toExpr
+          if ← isFact d.type then own := own.push d.toExpr
       Elab.Tactic.Omega.omega own.toList m
 
 /-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
@@ -893,10 +915,10 @@ its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   -- Other facts cost much and tell nothing: a solver may even unfold them.
   let facts ← facts.filterM fun f => return numeric (← instantiateMVars (← inferType f))
-  match ← z3? facts goal with
+  match ← Verify.stageOf (do return m!"z3 {facts.length}") <| z3? facts goal with
   | (.proved,p) => return p
   | (.refuted,_) => return none
-  | (.unknown,_) => if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+  | (.unknown,_) => if ← Verify.stage "easy" <| easy facts goal then Verify.stageOf (do return m!"omega {facts.length}") <| omegaRaw? facts goal else Verify.stageOf (do return m!"cvc5 {facts.length}") <| lia? facts goal
 
 
 
@@ -1029,8 +1051,10 @@ def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
     modify fun s => {s with problem := some (p.extend x)}
 
-/-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
-need no such step. -/
+/-- Keeps the models of an assumption. If none is left, no others are looked for, although most of these
+assumptions have some: a path makes hundreds of them, new runs hardly ever succeed, and with values that were
+changed until they fit a path took longer than without any. `before` then has the last values, for `unlikely`.
+Facts that follow from what is known need no such step. -/
 def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   let s ← get
   let some p := s.problem | return
@@ -1039,7 +1063,6 @@ def restrict (e : Expr) : M Unit := Verify.stage "values for an assumption" do
   | some c =>
     let p := p.add c
     let left := p.keep c s.models
-    let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
     let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
     modify fun s => {s with problem := some p, models := left, before}
 
