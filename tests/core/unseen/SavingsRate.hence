@@ -1,0 +1,98 @@
+// Savings with a fixed interest per second. An index says what one share is worth, in units of 10^-27, and grows with
+// the time. A deposit buys fewer shares and a withdrawal costs more shares if the division leaves a rest.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
+}
+
+contract SavingsRate {
+  endpoint Coin using ERC20
+
+  const ONE = 10^27
+
+  entity Saver(owner: address) { shares: UInt }
+  state coin: Coin
+  state owner: address
+  state shares: UInt
+  state index: UInt
+  // The interest for one second, in units of 10^-27.
+  state rate: UInt
+  state updated: uint64
+  invariant sum(Saver.shares) = shares
+  invariant shares <= 2^112
+  invariant index >= ONE && index <= 2^128
+  invariant rate <= 10^20
+
+  event Deposited(indexed address, UInt, UInt)
+  event Withdrawn(indexed address, UInt, UInt)
+  event Rate(UInt)
+  error NotOwner()
+
+  constructor(token: Coin, perSecond: UInt) {
+    require perSecond <= 10^20
+    coin = token
+    owner = caller
+    index = ONE
+    rate = perSecond
+    updated = now
+  }
+
+  function grown() = index + index * rate * (now - updated) / ONE
+
+  transition accrue() {
+    let next = grown()
+    require next <= 2^128
+    index = next
+    updated = now
+    return next
+  }
+
+  external deposit(amount: UInt) {
+    let me = Saver(caller)
+    let price = accrue()
+    let bought = max ? { bought * price <= amount * ONE }
+    require bought > 0 && shares + bought <= 2^112
+    receive amount of coin
+    me.shares += bought
+    shares = ?
+    emit Deposited(caller, amount, bought)
+    return bought
+  }
+
+  external withdraw(amount: UInt) {
+    let me = Saver(caller)
+    let price = accrue()
+    let burnt = min ? { burnt * price >= amount * ONE }
+    me.shares -= burnt
+    shares = ?
+    pay amount of coin
+    emit Withdrawn(caller, amount, burnt)
+    return burnt
+  }
+
+  external withdrawAll() {
+    let me = Saver(caller)
+    let price = accrue()
+    let amount = me.shares * price / ONE
+    me.shares = 0
+    shares = ?
+    pay amount of coin
+    emit Withdrawn(caller, amount, me.shares)
+    return amount
+  }
+
+  external setRate(perSecond: UInt) {
+    require caller == owner else NotOwner()
+    require perSecond <= 10^20
+    accrue()
+    rate = perSecond
+    emit Rate(perSecond)
+  }
+
+  external view balanceOf(who: Saver) = who.shares * grown() / ONE
+  // What the contract needs to pay everybody, rounded up.
+  external view owed() {
+    let all = min ? { all * ONE >= shares * grown() }
+    return all
+  }
+}

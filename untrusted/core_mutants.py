@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--only METHOD [--effort E] [--paths KINDS]] [--seconds S]
+  core_mutants.py SOURCE [--callee SOURCE]... [--count N] [--seed S] [--jobs J] [--loops | --joins | --creation] [--library PART] [--calls C] [--clock N] [--only METHOD [--effort E] [--paths KINDS]] [--seconds S]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
@@ -12,6 +12,8 @@ and the exit code is 1. With --loops only instructions inside of loops change. W
 hints lie too: the checker also gets each mutant without the law of the joins and
 without the joins, and none of these may hide what the change does. With --creation the code changes that runs
 once and installs the contract. Then random creations are compared, also with malformed arguments.
+
+With --clock the certificate speaks only of block times below 2^N, and so do the calls. Some come close to this limit.
 
 With --library the shared mathematics of SOURCE stands in a contract of its own, as with `hence build --library`. With
 `--library asks` the code of the contract changes and with `--library answers` that of its library. The calls between the
@@ -29,8 +31,8 @@ If the proof of the method is long or not complete yet, give each path less with
 more is then open as well, and the control says so. "false for some numbers" needs no control: there the engine has found numbers
 for which the condition of the mutant is false.
 If the loops of the method have no proof yet, `--paths success,revert` checks only the paths that end the method and changes no
-instruction inside of a loop. Then a difference can also come from a loop that starts with other numbers, so check the starts of
-that mutant before you call it a hole.
+instruction inside of a loop. Then a proved mutant that differs is marked LOOK and not HOLE: the difference can come from a path of
+another kind, for example from a loop that starts with other numbers. Check that kind for this mutant.
 
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
@@ -433,11 +435,13 @@ class Calls:
     """Random histories of the original: every call with the state before it and the outcome. PEERS are the
     packages of its certified callees. There are three contracts of each, and people call them too. LIBRARY is the code of
     its library."""
-    def __init__(self, package, creation, code, count, seed, report, peers=(), library=None):
+    def __init__(self, package, creation, code, count, seed, report, peers=(), library=None, clock=None):
         first, methods = surface(package)
         rng, self.rows, self.passed = random.Random(seed), [], Counter({name: 0 for name, *_ in methods})
         self.births, self.code = [], code
         names = {name for _, name, _ in disassemble(code)}
+        # A sequence of calls takes less than 10^8 seconds.
+        starts = [1_800_000_000, 2**clock - 10**8] if clock else [1_800_000_000]
         people = [*PEOPLE, *PARTNERS] if names & {"call", "staticcall"} and not peers else PEOPLE
         born = [(folder, core.read_image(folder / "creation.hex"), *surface(folder)) for folder in peers]
         crew = {PEERS + n: row for n, row in enumerate(row for row in born for _ in range(3))}
@@ -530,7 +534,7 @@ class Calls:
                 data += rng.randbytes(rng.choice([1, 32, 45]))
             elif change == 2:
                 data = dirty(rng, data)
-            call = data, sender, value, rng.choice([1_800_000_000, 2**32, example["time"] if example else 1])
+            call = data, sender, value, rng.choice([*starts, min(2**32, 2**(clock or 256) - 1), example["time"] if example else 1])
             result = execute(creation + data, around, b"", *call[1:])
             made[result[0]] += 1
             self.births.append((around, call, result))
@@ -543,7 +547,10 @@ class Calls:
         while len(self.rows) < count:
             made, steps = rng.choice(told) if told and rng.random() < 0.5 else (None, [])
             for _ in range(500):
-                time = steps[-1][4] if steps else 1_800_000_000
+                time = steps[-1][4] if steps else rng.choice(starts)
+                if made and clock and rng.random() < 0.3:
+                    # Later than in the example, where the calls that need no more than time still succeed.
+                    time = starts[1]
                 state = (install(made, encoded(first, made["arguments"])) if made else
                          install(dict(sender=PEOPLE[0], value=0, time=time), arguments(rng, first, people)))
                 if state[0] == "returned":
@@ -692,7 +699,7 @@ def hurried(seconds):
     core.lean, core.BOUND = lean, [*bound, "timeout", "--signal=KILL", str(seconds), *bound]
 
 
-def restricted(method, effort=None, paths=()):
+def restricted(method, effort=None, paths=(), clock=None):
     """A check like `core.check` of the paths of one method that the code BEFORE does not have. Such a run never ends with a
     theorem. If no path is open, all that it reports are the paths left out. EFFORT limits each path, in thousands of heartbeats, and PATHS names the kinds to check."""
     whole, extra = core.certificate, local()
@@ -710,7 +717,7 @@ def restricted(method, effort=None, paths=()):
         """If it is IDLE it has no time for a proof, so it only succeeds where nothing is left to prove."""
         extra.before, extra.idle = before, idle
         try:
-            core.check(main, others, core.BLOCK, True, alone=True)
+            core.check(main, others, core.BLOCK, True, clock, alone=True)
         except RuntimeError as exc:
             if not re.fullmatch(r"the certificate failed for no stated reason(\n[1-9]\d* open conditions)+", str(exc)):
                 raise
@@ -746,6 +753,7 @@ def run():
     ap.add_argument("--calls", type=int, default=4000, help="calls that compare a proved mutant with the original")
     ap.add_argument("--seconds", type=int, default=1800, help="how long the check of one mutant may take")
     ap.add_argument("--only", metavar="METHOD", help="check the paths of this method only, for example 'pay(address,uint256)'")
+    ap.add_argument("--clock", type=int, metavar="N", help="as for hence build: the certificate assumes block times below 2^N, N at least 32")
     ap.add_argument("--effort", type=int, help="with --only: what one path may take, in thousands of heartbeats")
     ap.add_argument("--paths", type=lambda text: tuple(text.split(",")), default=(), metavar="KINDS",
                     help="with --only: check only these kinds of paths, for example success,revert, and change nothing inside of loops")
@@ -756,6 +764,8 @@ def run():
     args = ap.parse_args()
     if args.only and args.creation:
         ap.error("--only is about the runtime")
+    if args.clock is not None and args.clock < 32:
+        ap.error("--clock is at least 32")
     if (args.effort or args.paths) and not args.only:
         ap.error("--effort and --paths need --only")
     if args.paths and args.loops:
@@ -775,7 +785,7 @@ def run():
         with patch.object(core, "verify", lambda *_, **__: nothing) if args.only else nullcontext():
             for path, folder in linked:
                 core.build(path, folder, core.BLOCK)
-            report = core.build(args.source.resolve(), package, core.BLOCK, linked, address=LIBRARY if args.library else None)
+            report = core.build(args.source.resolve(), package, core.BLOCK, linked, clock=args.clock, address=LIBRARY if args.library else None)
         whole, others = core.member(args.source.resolve(), package), [core.member(*row) for row in linked]
         if args.only:
             found, *_, example = core_tries.search([whole, *others]) or ({}, None)
@@ -785,7 +795,7 @@ def run():
             raise SystemExit(f"{args.source.name} has no mathematics that a library could compute")
         calls = Calls(package, creation, runtime, args.calls, args.seed, report,
                       [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers and not args.only],
-                      whole.library and whole.library.runtime)
+                      whole.library and whole.library.runtime, args.clock)
         print(json.dumps({"calls": len(calls.rows), "successful": calls.passed, "creations": calls.made}), flush=True)
         # A record that changes later could hide a difference or invent one. The original shows both.
         if calls.differ(runtime) or calls.born(creation):
@@ -794,7 +804,7 @@ def run():
         if args.only:
             if args.only not in calls.passed:
                 raise SystemExit(f"{args.source.name} has no method {args.only}, only {', '.join(calls.passed)}")
-            check, reached = restricted(args.only, args.effort, args.paths), calls.keep(args.only)
+            check, reached = restricted(args.only, args.effort, args.paths, args.clock), calls.keep(args.only)
             # The original has no path that it does not have.
             try:
                 check(whole, others, runtime, idle=True)
@@ -828,7 +838,7 @@ def run():
                     if check:
                         check(altered, others, runtime)
                     else:
-                        core.check(altered, others, core.BLOCK, True)
+                        core.check(altered, others, core.BLOCK, True, args.clock)
                     return init if args.creation else image, "proved", ""
                 except core.Rejected as exc:
                     answers.append(("rejected", told(exc)))
@@ -842,13 +852,13 @@ def run():
         with ThreadPoolExecutor(args.jobs) as pool:
             for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
                 found = calls.born(image) if args.creation else calls.differ(whole.runtime, image) if inner else calls.differ(image)
-                result = verdict if verdict != "proved" else "equal" if found is None else "HOLE"
+                result = verdict if verdict != "proved" else "equal" if found is None else "LOOK" if args.paths else "HOLE"
                 if verdict == "rejected" and found is None:
                     result = "rejected, no call differs"
                 counts[result] += 1
-                holes += result == "HOLE"
+                holes += result in ("HOLE", "LOOK")
                 print(f"{pc:5} {old:>14} -> {new:14} {result:26} {why[:110]}", flush=True)
-                if result == "HOLE":
+                if result in ("HOLE", "LOOK"):
                     print(json.dumps(found), flush=True)
                 if check and why.startswith("condition") and not controlled:
                     start = monotonic()

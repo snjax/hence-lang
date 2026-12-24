@@ -1,0 +1,91 @@
+// Ether that its administrator can move only after a delay, so that everybody sees a payment before it happens.
+// A payment that nobody executes in two weeks expires.
+contract Timelock {
+  enum Status { none, queued, executed, cancelled }
+  const day = 86400
+  const grace = 14 * day
+
+  entity Payment(id: UInt) {
+    to: address
+    amount: UInt
+    ready: uint256
+    status: Status
+  }
+  state admin, nextAdmin: address
+  state delay: UInt
+  state count: uint256
+  invariant day <= delay && delay <= 30 * day
+
+  event Received(address, UInt)
+  event Queued(UInt, address, UInt, UInt)
+  event Cancelled(UInt)
+  event Executed(UInt, address, UInt)
+  event DelayChanged(UInt)
+  event AdminChanged(address)
+  error TooEarly(UInt)
+
+  constructor(owner: address, wait: UInt) {
+    require owner != zero
+    require day <= wait && wait <= 30 * day
+    admin = owner
+    delay = wait
+  }
+
+  receive() { emit Received(caller, paid) }
+
+  external queue(to: address, amount: UInt) {
+    require caller == admin else "not the administrator"
+    require to != zero
+    let id = count + 1
+    count = id
+    Payment(id).to = to
+    Payment(id).amount = amount
+    Payment(id).ready = now + delay
+    Payment(id).status = queued
+    emit Queued(id, to, amount, now + delay)
+    return id
+  }
+
+  external cancel(p: Payment) {
+    require caller == admin else "not the administrator"
+    require p.status == queued else "not queued"
+    p.status = cancelled
+    emit Cancelled(p)
+  }
+
+  external execute(p: Payment) {
+    require p.status == queued else "not queued"
+    require p.ready <= now else TooEarly(p.ready)
+    require now <= p.ready + grace else "expired"
+    require p.amount <= self.balance else "not enough ether"
+    p.status = executed
+    send(p.to, p.amount)
+    emit Executed(p, p.to, p.amount)
+  }
+
+  external setDelay(wait: UInt) {
+    require caller == admin else "not the administrator"
+    require day <= wait && wait <= 30 * day
+    delay = wait
+    emit DelayChanged(wait)
+  }
+
+  external offerAdmin(next: address) {
+    require caller == admin else "not the administrator"
+    nextAdmin = next
+  }
+
+  external acceptAdmin() {
+    require caller == nextAdmin && caller != zero
+    admin = caller
+    nextAdmin = zero
+    emit AdminChanged(caller)
+  }
+
+  external view isReady(p: Payment) = p.status == queued && p.ready <= now && now <= p.ready + grace
+
+  abi {
+    view admin, nextAdmin, delay, count
+    view payee = Payment.to, amountOf = Payment.amount, readyAt = Payment.ready, statusOf = Payment.status
+  }
+}

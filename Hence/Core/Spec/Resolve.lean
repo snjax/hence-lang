@@ -160,17 +160,17 @@ def Globals.signature (g : Globals) (ps : List Param) : M (List Slot × List Sha
   let rs ← ps.mapM fun p => do return (p.name, ← g.resolve (← required p))
   return (← rs.mapM fun (x,r) => g.slot x r, rs.map (·.2.toShape))
 
-/-- Entities and endpoints are addresses with a name. -/
+/-- An entity is its key with a name, and an endpoint is an address with a name. -/
 def Globals.root (g : Globals) : Kind → Kind
   | .named x => match g.types.lookup x with
     | some n => n.key.kind
     | none => .named x
   | k => k
 
-/-- An address may be used as an endpoint only when nothing is claimed about its code. -/
+/-- A record or an endpoint can stand for its key. An address may be used as an endpoint only when nothing is
+    claimed about its code. -/
 def Globals.fits (g : Globals) (want have' : Kind) : Bool :=
-  want == have' || match want, have' with
-    | .address, .named _ => g.root have' == .address
+  want == have' || want == g.root have' || match want, have' with
     | .named x, _ => g.root have' == .address && match g.types.lookup x with
       | some {isEntity := false, peer := some (_,.abi), ..} => true
       | _ => false

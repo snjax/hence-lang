@@ -66,7 +66,7 @@ class Speech:
         if t.op == "ite":
             return self.choice(*t.args, depth)
         if t.op == "ctx" and t.args[0] in AMBIENT:
-            return f"$e_{AMBIENT[t.args[0]]}"
+            return f"$e{AMBIENT[t.args[0]]}"
         if t.op == "read":
             table, keys, version = t.args
             if table in self.p.gen.gone:
