@@ -1,45 +1,10 @@
 import Hence.Core.Exec.Lower
-import Hence.Core.Spec.Computed
 import Hence.Core.Exec.Heard
 
 /-! The conditions left for the prover. They speak about calldata words, table
 reads and the flow of one method. Slots, hashes and memory are gone. -/
 namespace Hence.Core
 open EVM World World.Execution
-
-/-- The family has this field, and an entry for all keys of these types. A key without a bound is a word. -/
-def _root_.Hence.Core.Storage.Entry.hosts (keys : List Spec.Ty) (field : Nat) : Storage.Entry → Bool
-  | .scalar slots => keys.isEmpty && field < slots.length
-  | .direct banks bits => (match keys with | [k] => k.bound.getD modulus ≤ 2^bits | _ => false) && field < banks.length
-  | .hashed _ widths fields => keys.length == widths.length && field < fields &&
-      (keys.zip widths).all fun (k,w) => k.bound.getD modulus ≤ 256^w
-
-/-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word. -/
-def Package.placed (P : Package) (t : Spec.Table) : Bool :=
-  t.value.pieces.all fun part => P.places.any fun (name,p) =>
-    name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
-
-/-- The invariant determines a table without keys from others that have cells and no keys. -/
-def Package.fixes (P : Package) (t : Spec.Table) (i : Spec.Invariant) : Bool :=
-  i.rule.fixes t.name fun T => T != t.name && P.spec.tables.any fun u => u.name == T && u.keys.isEmpty && P.placed u
-
-/-- A table without keys that some invariant determines from others. -/
-def Package.computed (P : Package) (t : Spec.Table) : Bool :=
-  t.keys.isEmpty && P.spec.invariants.any (P.fixes t)
-
-/-- Every table has cells or follows from others by an invariant. A table with neither would be missing in what
-`Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a cell. -/
-def Package.housed (P : Package) : Bool :=
-  decide (P.places.map fun p => (p.1,p.2.part)).Nodup && decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup &&
-    P.spec.tables.all fun t => P.placed t || P.computed t
-
-/-- The tables without cells, with the invariant that determines each. -/
-def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=
-  (P.spec.tables.filter fun t => !P.placed t).filterMap fun t => (P.spec.invariants.find? (P.fixes t)).map (t.name,·)
-
-/-- The tables without cells, with the value that the invariant gives them. -/
-def Package.recipes (P : Package) : List (String × Spec.Expr) :=
-  P.unplaced.filterMap fun (t,i) => (i.rule.solve t).map (t,·)
 
 /-- Decidable sanity of the untrusted layout data. -/
 def Package.sane (P : Package) : Bool :=
@@ -676,7 +641,8 @@ def Leaf.Heeds (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (σ : Val)
 
 /-- Once the specification has come through these calls, the claim holds of what
 remains of it. That it came so far was shown when the last of them began. -/
-def Passed (cs : List Heard) (Q : Spec.Flow → Prop) (f : Spec.Flow) : Prop := ∀ g, Follows f cs g → Q g
+def Passed (p : Core.Spec) (cs : List Heard) (Q : Spec.Flow → Prop) (f : Spec.Flow) : Prop :=
+  ∀ g, Follows f cs g → Stays p f cs → Q g
 
 /-- The condition of one leaf of one method that needs `low` bytes of calldata. -/
 def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : List Row) (σ : Val)
@@ -687,9 +653,9 @@ def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : Lis
   match l.kind with
   | .fault => ¬ lacks m low σ ∧ σ.frame.readOnly = true ∧ m.view = false
   | .reverted => (lacks m low σ ∧ l.data.den σ = []) ∨
-      (¬ lacks m low σ ∧ Passed old (fun f => ∃ why n g, Follows f (new.take n) g ∧ g.Fails why ∧
+      (¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ why n g, Follows f (new.take n) g ∧ g.Fails why ∧
         l.data.den σ = Abi.failure P.spec why) flow)
-  | .returned => ¬ lacks m low σ ∧ Passed old (fun f => ∃ r, Follows f new (.done r) ∧
+  | .returned => ¬ lacks m low σ ∧ Passed P.spec old (fun f => ∃ r, Follows f new (.done r) ∧
       l.data.den σ = Abi.encode m.outputs r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Wrote P σ rows (l.tables σ s) r.state) flow
@@ -700,7 +666,7 @@ def Leaf.Offers (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : L
     (s : Spec.State) : Prop :=
   ¬ lacks m low σ ∧ match l.state.sent with
   | [] => False
-  | x :: _ => Passed (l.before.map (·.heard σ)) (fun f => ∃ q t k,
+  | x :: _ => Passed P.spec (l.before.map (·.heard σ)) (fun f => ∃ q t k,
       Follows f (l.since.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
       Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧ Wrote P σ rows (l.tables σ s) t)
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))
@@ -766,10 +732,10 @@ theorem lowered (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) (h
 
 /-- What is claimed of the rest of the specification, after the calls that it has answered. -/
 theorem Passed.whole {Q : Spec.Flow → Prop} {f : Spec.Flow} (past : Past P σ f l.past)
-    (h : Passed (l.before.map (·.heard σ)) Q f) :
+    (h : Passed P.spec (l.before.map (·.heard σ)) Q f) :
     ∃ g, Q g ∧ ∀ (xs : List Heard) (r : Spec.Flow), Follows g xs r → Follows f (l.before.map (·.heard σ) ++ xs) r := by
-  obtain ⟨g,came⟩ := past.came
-  exact ⟨g,h g came,fun _ _ a => came.append a⟩
+  obtain ⟨⟨g,came⟩,stays⟩ := past.came
+  exact ⟨g,h g came stays,fun _ _ a => came.append a⟩
 
 theorem Leaf.heard_split (owed : l.owed = none) :
     l.heard σ = l.before.map (·.heard σ) ++ l.since.map (·.heard σ) := by

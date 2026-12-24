@@ -119,8 +119,8 @@ A value is listed only if it multiplies a rounded quotient and leaves out parent
 
 * `state a, b: UInt` declares fields. All state is zero before the constructor runs.
 * `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(caller)` names one. An address `a` is not a record, so write `Buyer(a).deposit`. A record can be used as an address without conversion.
-* The key of a record can also be a number or a `bytes32`. With `entity Payment(id: UInt) { to: address amount: UInt }`, the third payment is `Payment(3)`, and `Payment(3).to` its receiver. A method can take the record itself: `external cancel(p: Payment)` has the signature `cancel(uint256)`.
-* `relation limit(Buyer, Buyer): UInt` stores a value for each pair. Read and change it as `limit(from, Buyer(caller)) -= n`, where `from` is an argument of type `Buyer`. More keys are allowed, and `{ ... }` declares several fields.
+* The key of a record can also be a number or a `bytes32`. With `entity Payment(id: UInt) { to: address amount: UInt }`, the third payment is `Payment(3)`, and `Payment(3).to` its receiver. A method can take the record itself: `external cancel(p: Payment)` has the signature `cancel(uint256)`. Such a record can be used as its number: `emit Cancelled(p)`.
+* `relation limit(Buyer, Buyer): UInt` stores a value for each pair. Read and change it as `limit(from, Buyer(caller)) -= n`, where `from` is an argument of type `Buyer`. More keys are allowed. `relation allowed(Buyer, Buyer) { amount: UInt until: uint256 }` declares several fields, such as `allowed(from, to).until`.
 
 A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
 
@@ -246,7 +246,7 @@ Repeat `--callee` for every certified contract, also for those that your callees
 
 An answer counts as proved only as far as the specification of the callee goes. If that callee has asked a third contract, nothing is known about what it heard there.
 
-While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, so they have to satisfy the invariants at that point, and `repay` works with them. After such a call, expressions read the state that it left. An allowed method can make calls of its own. While several calls are open, the latest one decides which methods may be entered.
+While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, so they have to satisfy the invariants at that point, and `repay` works with them. After such a call, expressions read the state that it left. The proof knows that the invariants hold in it, and that a field has its old value if no allowed method writes it, nor any method that calls of these allow in turn. If `repay` writes `fees`, a condition on `fees` from before the call has to be tested again. An allowed method can make calls of its own. While several calls are open, the latest one decides which methods may be entered.
 
 `send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`. So `self.balance - paid`, the balance before the call, always has a value.
 
@@ -373,6 +373,7 @@ The certificate of the second version covers every history that starts with the 
 
 - the first version follows its source until the upgrade, and the second one follows its source afterwards;
 - only the manager can upgrade, and only once;
+- no field is missing in the state of either version: two valid states with the same storage have the same value in every field;
 - the gas bound under `upgrade` in the report is enough for the whole upgrade, and `gasAfterUpgrade` of each method and of `receive()` is enough for a call after it. Such a call goes through the first version, so it needs more than `gas`, which is the bound for a contract that was created with the second package.
 
 As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`.

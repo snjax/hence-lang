@@ -1,5 +1,6 @@
 import Hence.Core.Sound.Succession
 import Hence.Core.Sound.Ages
+import Hence.Core.Exec.Bounded
 
 /-! The certificates of contracts with upgrades.
 
@@ -38,9 +39,12 @@ structure Certificate (init : Bytes) (need : Nat) : Prop where
   affordable : B.whole.Affordable init need
   wire : Abi.static B.old.spec = true
 
-/-- What it means. Nothing has to be assumed about other code but what holds for every contract. -/
-def Guarantee (init : Bytes) (need : Nat) : Prop :=
-  B.whole.Pledge init need B.course .first (fun _ _ _ => True) B.old.Ticks
+/-- What it means. -/
+structure Guarantee (init : Bytes) (need : Nat) : Prop where
+  /-- Nothing has to be assumed about other code but what holds for every contract. -/
+  lives : B.whole.Pledge init need B.course .first (fun _ _ _ => True) B.old.Ticks
+  /-- No field is missing in the states that `lives` speaks about. -/
+  determined : B.old.Determined
 
 end Replaceable
 
@@ -93,6 +97,8 @@ structure Certificate (init : Bytes) (need : Nat) : Prop where
 /-- What it means. -/
 structure Guarantee (init : Bytes) (need : Nat) : Prop where
   lives : C.base.whole.Pledge init need C.course .first C.Keeps C.Ticks
+  /-- No field is missing in the states of the first version, and none in those of the second one. -/
+  determined : C.old.Determined ∧ C.new.Determined
   /-- The invariants of the second version hold when it begins, every new field has a value, and the views that both
       versions have give the same answers. -/
   sound : C.upgrade.Sound C.new.spec
@@ -141,7 +147,7 @@ end Sound
 
 theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need : Nat} (cert : B.Certificate init need) :
     B.Guarantee init need := by
-  refine Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_
+  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,Package.determined cert.checked.runtime.complete⟩
   · intro H asked me safe native
     refine ⟨fun own sane funds known ran at_ => cert.checked.frames safe own sane funds known ran at_,
       fun {j f s} own sane funds known at_ none_ => ?_⟩
@@ -159,7 +165,8 @@ theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need
 theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need : Nat} (cert : C.Certificate init need) :
     C.Guarantee init need := by
   have h := cert.checked
-  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,h.sound,h.was,cert.wire',cert.prices,cert.stays⟩
+  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,
+    ⟨Package.determined h.base.runtime.complete,Package.determined h.next.complete⟩,h.sound,h.was,cert.wire',cert.prices,cert.stays⟩
   · intro H asked me safe native
     refine ⟨fun own sane funds known ran at_ => h.frames safe own sane funds known ran at_,fun {j f s} own sane funds known at_ none_ => ?_⟩
     cases s with

@@ -23,6 +23,11 @@ theorem word_sub_from {m k a b : Nat} (hk : Nat.beq (a+m) k = true) (le : b ≤ 
 theorem wrap_sub (le : b ≤ a) : (a+m-b)%m = (a-b)%m := by
   rw [show a+m-b = a-b+m by omega,Nat.add_mod_right]
 theorem wrap_sub' (le : b ≤ a) : (m+a-b)%m = (a-b)%m := by rw [Nat.add_comm]; exact wrap_sub m a b le
+/-- A number and a literal are subtracted, and the literal has become one with the modulus. -/
+theorem wrap_both {k : Nat} (hk : k ≤ m) (le : b+(m-k) ≤ a) : (k+a-b)%m = (a-(b+(m-k)))%m := by
+  rw [show k+a-b = a-(b+(m-k))+m by omega,Nat.add_mod_right]
+theorem wrap_both' {k : Nat} (hk : k ≤ m) (le : b+(m-k) ≤ a) : (a+k-b)%m = (a-(b+(m-k)))%m := by
+  rw [Nat.add_comm a]; exact wrap_both m a b hk le
 theorem word_sub_lit (hk : b ≤ m) (le : m-b ≤ a) (h : a < m) : (a+b)%m = a-(m-b) := by
   have := word_sub m a (m-b) le h
   rwa [show a+m-(m-b) = a+b by omega] at this
@@ -330,6 +335,9 @@ theorem mul_mono (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h
 theorem mul_mono' (h : a ≤ b) : c*a ≤ c*b := Nat.mul_le_mul_left c h
 theorem sub_both {a b c d : Nat} (h : a ≤ b) (k : d ≤ c) : a-c ≤ b-d := by omega
 theorem mul_both (h : a ≤ b) (g : c ≤ d) : a*c ≤ b*d := Nat.mul_le_mul h g
+/-- The same with the factors of one product in the other order. -/
+theorem mul_cross (h : a ≤ b) (g : c ≤ d) : a*c ≤ d*b := Nat.mul_comm d b ▸ Nat.mul_le_mul h g
+theorem rest_same {x m b : Nat} (h : x = b) : x%m ≤ b := h ▸ Nat.mod_le x m
 theorem mul_pos' (h : 0 < a) (g : 0 < b) : 0 < a*b := Nat.mul_pos h g
 
 theorem hi_power {a A n N C : Nat} (h : a ≤ A) (g : n ≤ N) (pos : Nat.blt 0 A = true)

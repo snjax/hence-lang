@@ -1,0 +1,96 @@
+// Sales between two people who both leave a bond. If they agree, both get it back. If not, a judge whom both
+// accepted divides the price and keeps one bond for the work.
+contract JudgedEscrow {
+  enum Status { none, offered, running, disputed, closed }
+
+  entity Deal(id: UInt) {
+    buyer: address
+    seller: address
+    judge: address
+    price: UInt
+    bond: UInt
+    status: Status
+  }
+  state count: uint256
+  // The ether of all deals that are not closed.
+  state held: uint256
+
+  event Offered(UInt, address, address, address, UInt, UInt)
+  event Accepted(UInt)
+  event Closed(UInt, UInt)
+  event Disputed(UInt, address)
+  error WrongAmount(UInt)
+
+  // The buyer pays the price and the bond.
+  external payable offer(seller: address, judge: address, price: UInt, bond: UInt) {
+    require seller != zero && judge != zero
+    require caller != seller && caller != judge && seller != judge
+    require paid == price + bond else WrongAmount(price + bond)
+    let id = count + 1
+    let d = Deal(id)
+    count = id
+    d.buyer = caller
+    d.seller = seller
+    d.judge = judge
+    d.price = price
+    d.bond = bond
+    d.status = offered
+    held += paid
+    emit Offered(id, caller, seller, judge, price, bond)
+    return id
+  }
+
+  // Until the seller accepts, the buyer can take everything back.
+  external withdraw(d: Deal) {
+    require caller == d.buyer && d.status == offered
+    d.status = closed
+    held -= d.price + d.bond
+    send(caller, d.price + d.bond)
+    emit Closed(d, 0)
+  }
+
+  external payable accept(d: Deal) {
+    require caller == d.seller && d.status == offered
+    require paid == d.bond else WrongAmount(d.bond)
+    d.status = running
+    held += paid
+    emit Accepted(d)
+  }
+
+  external confirm(d: Deal) {
+    require caller == d.buyer
+    require d.status == running || d.status == disputed
+    d.status = closed
+    held -= d.price + 2 * d.bond
+    send(d.seller, d.price + d.bond)
+    send(d.buyer, d.bond)
+    emit Closed(d, d.price)
+  }
+
+  external dispute(d: Deal) {
+    require caller == d.buyer || caller == d.seller
+    require d.status == running
+    d.status = disputed
+    emit Disputed(d, caller)
+  }
+
+  // The seller gets this percentage of the price. Who gets the larger part also gets a bond back.
+  external rule(d: Deal, percent: UInt) {
+    require caller == d.judge && d.status == disputed
+    require percent <= 100
+    let share = d.price * percent / 100
+    let toSeller = share + if percent >= 50 then d.bond else 0
+    d.status = closed
+    held -= d.price + 2 * d.bond
+    send(d.seller, toSeller)
+    send(d.buyer, d.price + d.bond - toSeller)
+    send(d.judge, d.bond)
+    emit Closed(d, share)
+  }
+
+  abi {
+    view count, held
+    view buyerOf = Deal.buyer, sellerOf = Deal.seller, judgeOf = Deal.judge
+    view priceOf = Deal.price, bondOf = Deal.bond, statusOf = Deal.status
+  }
+}

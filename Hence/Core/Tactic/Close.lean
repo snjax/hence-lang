@@ -2,7 +2,6 @@ import Hence.Core.Tactic.Inverse
 import Hence.Core.Tactic.Optima
 import Hence.Core.Tactic.Stages
 import Hence.Core.Tactic.Balance
-import Hence.Core.Tactic.Apart
 import Hence.Core.Tactic.Pin
 
 /-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
@@ -183,6 +182,18 @@ private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
     return (a,← lit? k)
   let far (e : Expr) := (offset? e).any (·.2 > 1)
   let some (a,b) := rel? e ``LE.le <|> rel? e ``LT.lt | return none
+  -- `x+k+l` is `x+(k+l)` by a theorem. The simplifier leaves it to the kernel, which counts to a large `l`.
+  let joined? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+    let some (y,l) := bin? e ``HAdd.hAdd | return none
+    let some (x,k) := bin? y ``HAdd.hAdd | return none
+    let (some n,some m) := (lit? k,lit? l) | return none
+    let e' := mkNatAdd x (mkNatLit (n+m))
+    return some (e',← mkExpectedTypeHint (mkApp3 (.const ``Nat.add_assoc []) x k l) (mkNatEq e e'))
+  let two := e.appFn!.appFn!
+  if let some (a',h) ← joined? a then
+    return some {expr := mkApp2 two a' b, proof? := ← mkCongrFun (← mkCongrArg two h) b}
+  if let some (b',h) ← joined? b then
+    return some {expr := mkApp2 two a b', proof? := ← mkCongrArg (mkApp two a) h}
   unless far a && ((offset? b).isSome || (lit? b).isSome) || far b && ((offset? a).isSome || (lit? a).isSome) do return none
   let mut r : Simp.Result := {expr := e}
   if e.isAppOf ``LT.lt then
@@ -355,29 +366,6 @@ def wholeNumbers? (p pf : Expr) : M (Option (Expr × Expr × Expr)) := do
       return some (f,mkNatLE a b,mkAppN (mkConst rule) #[m,a,b,pos,f,pf])
   return none
 
-/-- An integer combination: atoms with their factors, and the constant. -/
-partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
-  if let some n := lit? e then return (acc.1,acc.2 + k*n)
-  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
-  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
-  if let some (a,b) := bin? e ``HMul.hMul then
-    if let some n := lit? a then return combination b (k*n) acc
-    if let some n := lit? b then return combination a (k*n) acc
-  match acc.1.findIdx? (·.1 == e) with
-  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
-  | none => return (acc.1.push (e,k),acc.2)
-
-/-- What an equation says about its unknowns with a factor that are 0 because more would be too much. The two words of
-a number below `2^256` are such a case, `a + b * 2^256 = t`: only the size of `t` shows that `b` is 0, and until then
-everything that is computed from the words has both in it. -/
-def vanishing (p : Expr) : M (Array (Expr × Expr)) := do
-  let some (a,b) := eq? p | return #[]
-  let mut out := #[]
-  for (v,k) in (combination b (-1) (combination a 1 (#[],0))).1 do
-    if v.isFVar && k.natAbs > 1 && !(← get).defs.contains v then
-      if let some (0,h) ← hi v then out := out.push (mkNatEq v (L 0),mkApp2 (mkConst ``Nat.eq_zero_of_le_zero) v h)
-  return out
-
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -447,10 +435,6 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       let old := seen
       modify fun s => {s.afterFact p (fun _ => old) with facts := s.facts.push (.fvar h)}
       record p (.fvar h)
-      let mut g := g
-      for (q,h) in ← vanishing p do
-        let some g' ← learn g q h | return none
-        g := g'
       return some g
 
 /-- Runs `k` without one fact. A fact must not be used to simplify itself to `True`. -/
@@ -464,9 +448,38 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   set {s with failed := t.failed, models := if t.models.size > s.models.size then t.models else s.models}
   return a
 
+/-- An integer combination: atoms with their factors, and the constant. -/
+partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
+  if let some n := lit? e then return (acc.1,acc.2 + k*n)
+  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
+  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
+  if let some (a,b) := bin? e ``HMul.hMul then
+    if let some n := lit? a then return combination b (k*n) acc
+    if let some n := lit? b then return combination a (k*n) acc
+  match acc.1.findIdx? (·.1 == e) with
+  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
+  | none => return (acc.1.push (e,k),acc.2)
+
 /-- Whether `v` occurs in the value once the known definitions are written out. -/
 def circular (v value : Expr) : M Bool :=
   return ((← normalize value).expr.find? (· == v)).isSome
+
+/-- Finds an unknown in the linear equation `h`, the terms and the number of which add up to zero, that is
+too large a part of its side unless it is zero. The outer result says whether there is one. -/
+def absent (g : MVarId) (h : Expr) (terms : Array (Expr × Int)) (c : Int) :
+    M (Option (Option MVarId)) := g.withContext do
+  for (v,k) in terms do
+    unless k.natAbs > 2^64 && opaque? v do continue
+    if (← get).defs.contains v then continue
+    -- the other side, without what is subtracted there
+    let mut other := L (if decide (0 < k) == decide (0 < c) then 0 else c.natAbs)
+    for (e,n) in terms do
+      if e != v && decide (0 < k) != decide (0 < n) then
+        other := mkNatAdd other (if n.natAbs = 1 then e else mkNatMul (L n.natAbs) e)
+    let some small ← quickLe other (L (k.natAbs-1)) | continue
+    let some h ← omega? [h,small] (mkNatEq v (L 0)) | continue
+    return some (← learn g (mkNatEq v (L 0)) h)
+  return none
 
 /-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
 a product or a quotient. Linear uses need no such help. -/
@@ -485,16 +498,18 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       if (← whnfR (← inferType e)).isConstOf ``Nat then products := products.push e
   let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
   let mut g := g
-  for p in props do
-    -- the bounds may have come after the equation
-    for (q,h) in ← vanishing p do
-      let some g' ← learn g q h | return none
-      g := g'
+  for (h,p) in facts.zip props do
     let some (a,b) := eq? p | continue
     if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
       (bin? b ``HSub.hSub).isNone then continue
     let (terms,c) := combination b (-1) (combination a 1 (#[],0))
     let terms := terms.filter (·.2 != 0)
+    -- An unknown that counts for more than the other side of the equation can be is zero: the high word of a
+    -- number that fits into one.
+    if let some g' ← absent g h terms c then
+      let some g' := g' | return none
+      g := g'
+      continue
     let free := terms.filter fun (v,k) => k.natAbs = 1 && opaque? v &&
       products.any (fun e => e != v && (e.find? (· == v)).isSome) && !terms.any fun (e,_) => e != v && (e.find? (· == v)).isSome
     let free := free.filter fun (v,_) => age v > 0
@@ -577,14 +592,20 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
         g := g'
   if changed then settle g (fuel-1) else return some g
 
-/-- Normalizes the facts that contain a condition or a choice, after a case distinction. -/
+/-- Normalizes the facts that contain a condition or a choice, after a case distinction, and those about an unknown
+that has one value left in this case. -/
 def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   rebuild
   let mut g := g
+  let fixed := (← get).defs.fold (init := ({} : VarSet)) fun m x (t,_) =>
+    match x with | .fvar v => if (lit? t).isSome then m.insert v else m | _ => m
+  -- not the bounds that fix it
+  let about (p : Expr) := !fixed.isEmpty && (p.find? fun e =>
+    e.isApp && e.getAppNumArgs == 6 && e.getAppArgs.any fun a => a.isFVar && fixed.contains a.fvarId!).isSome
   for f in (← get).facts do
     let p ← inferType f
-    if (condition? p).isSome || p.isAppOfArity ``Or 2 then
-      let r ← g.withContext <| withoutFact f <| normalize p
+    if (condition? p).isSome || p.isAppOfArity ``Or 2 || about p then
+      let r ← g.withContext <| Verify.stageOf (return m!"refresh {← Verify.brief p}") <| withoutFact f <| normalize p
       if r.expr != p then
         modify fun s => {s with facts := s.facts.filter (· != f)}
         let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
@@ -600,8 +621,13 @@ structure Open where
 
 /-- Closes a goal without case distinctions on its shape. The goal is a fact by contradiction. -/
 def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
-  let facts ← useful
+  let mut facts ← useful
   let some p ← omega? facts.toList (mkConst ``False) | do
+    if let some same ← alike facts then
+      if let some p ← omega? same.toList (mkConst ``False) then
+        g.assign (← mkFalseElim (← g.getType) p)
+        return true
+      facts := same
     if level = 0 then return false
     for l in [1:level+1] do
       let more ← consequences l
@@ -687,6 +713,24 @@ def expanded (t : Expr) : M (Option Expr) := do
         return some (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
   return none
 
+/-- What `e = 0` makes zero: the terms of a sum, without their constant factors. -/
+private partial def vanishing (e : Expr) : Array Expr :=
+  if let some (a,b) := bin? e ``HAdd.hAdd then vanishing a ++ vanishing b
+  else match bin? e ``HMul.hMul with
+    | some (a,b) => if (lit? a).any (0 < ·) then vanishing b else if (lit? b).any (0 < ·) then vanishing a else #[]
+    | none => if (lit? e).isSome then #[] else #[e]
+
+/-- Whether `p` says that one of several numbers is zero, each with the property `ok`. -/
+private partial def zeros (p : Expr) (ok : Expr → Bool := fun _ => true) : Bool :=
+  match p with
+  | .app (.app (.const ``Or _) a) b => zeros a ok && zeros b ok
+  | _ => match eq? p with
+    | some (e,zero) => lit? zero == some 0 && ok e
+    | none => false
+
+/-- One of several numbers is zero, and `t` has an unknown less in every case. -/
+private def someZero (p t : Expr) : Bool := zeros p fun e => (vanishing e).any (·.occurs t)
+
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
 partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
@@ -731,15 +775,14 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
   | .app (.app (.const ``Math.IsMax _) P) x => optimum g true P x splits
   | .app (.app (.const ``Math.IsMin _) P) x => optimum g false P x splits
   | _ =>
+    -- An equation between other things, such as two messages, has no proof from numbers. What is left is that the
+    -- facts contradict each other, and more rules look for that if the goal says so.
+    if let some (type,_,_) := t.eq? then
+      unless type.isConstOf ``Nat || type.isProp do
+        if ← g.assumptionCore then return none
+        return ← solve (← g.exfalso) splits
     if let some (max,P) := Optima.exists? t then
-      if ← quickly (Optima.apart g t P fun g => quickly (return (← solve g splits).isNone)) then return none
       if ← quickly (Optima.found g max P fun g => quickly (return (← solve g splits).isNone)) then return none
-      if let some gs ← Optima.starts? g t (splits > 0) normalize then
-        let s ← get
-        for g in gs do
-          set s
-          if let some o ← solve g (if gs.length > 1 then splits-1 else splits) then return some o
-        return none
     close g t splits
 
 partial def quickly (k : M Bool) : M Bool := do
@@ -768,6 +811,24 @@ partial def contradictionOf (g : MVarId) (level : Nat) (focus := false) : M Bool
   g2.withContext do
     rebuild
     contradiction g2 level
+
+/-- Every case of the disjunction `p`. -/
+partial def alternatives (g : MVarId) (p h : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  if let .app (.app (.const ``Or _) a) b := p then
+    let t ← g.getType
+    let left ← mkFreshExprSyntheticOpaqueMVar (.forallE `h a t .default)
+    let right ← mkFreshExprSyntheticOpaqueMVar (.forallE `h b t .default)
+    g.assign (mkAppN (mkConst ``Or.elim) #[a,b,t,h,left,right])
+    let s ← get
+    for (q,m) in [(a,left),(b,right)] do
+      set s
+      let (h,g) ← m.mvarId!.intro1P
+      if let some o ← alternatives g q (.fvar h) splits then return some o
+    return none
+  restrict p
+  let some g ← learn g p h | return none
+  let some g ← refresh g | return none
+  solve g splits
 
 /-- Optima: a known optimum of an equivalent condition, or the definition. -/
 partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (Option Open) := g.withContext do
@@ -836,6 +897,7 @@ partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
 
 /-- A goal without logical structure to follow. -/
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  trace[core.arith] "goal, {splits} splits: {t}"
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
     if let some p ← partsLe a b then g.assign p; return none
@@ -867,12 +929,22 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if let some p ← termwise? a b then g.assign p; return none
     if let some p ← termwiseBy? a b then g.assign p; return none
   if ← Verify.stage "linear" <| quickly (contradictionOf g 0) then return none
+  -- The solver has products as unknowns and does not see that one with a factor zero vanishes. What was learned
+  -- after such a fact can leave a single case of it.
+  for f in (← get).facts do
+    let p ← instantiateMVars (← inferType f)
+    unless p.isAppOfArity ``Or 2 && zeros p do continue
+    let r ← withoutFact f <| normalize p
+    if r.expr.isAppOfArity ``Or 2 && !someZero r.expr t then continue
+    modify fun s => {s with facts := s.facts.filter (· != f)}
+    return ← alternatives g r.expr (← r.mkCast f) splits
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
   if splits > 0 || 0 < (← get).decisions then
-    if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
+    if let some p ← Verify.stage "nearest" (match condition? t with | some p => pure (some p) | none => nearest t) then
+      if Verify.hence.core.steps.get (← getOptions) then Verify.say m!"  cases of {← Verify.brief p}"
       if 0 < (← get).decisions then
-        if let some (q,h) ← decided? p then
+        if let some (q,h) ← Verify.stage "decided" <| decided? p then
           modify fun s => {s with decisions := s.decisions-1}
           let some g ← learn g q h | return none
           let some g ← refresh g | return none

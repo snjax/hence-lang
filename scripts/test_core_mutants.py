@@ -101,6 +101,36 @@ class Mutants(unittest.TestCase):
                 self.assertRaises(RuntimeError):
             self.run_with(every("sstore", "tstore"), "--only", method)
 
+    def test_some_paths_of_a_method(self):
+        method, stores = "allocate(uint256,uint256)", every("sstore", "tstore")
+        code, _, last = self.run_with(stores, "--only", method, "--paths", "success")
+        self.assertEqual((code, last.get("rejected")), (0, last["mutants"]))
+        self.assertGreaterEqual(last["mutants"], 1)
+        # A call that reverts comes to no store, so this change is on no path that is checked. That is no success.
+        code, _, last = self.run_with(stores, "--only", method, "--paths", "revert")
+        self.assertEqual((code, last["mutants"]), (0, 0))
+        code, _, last = self.run_with(lambda image, _, rng: stores(image, {pc for pc, *_ in disassemble(image)}, rng), "--only", method, "--paths", "revert")
+        self.assertEqual((code, last.get("not checked")), (0, last["mutants"]))
+        self.assertGreaterEqual(last["mutants"], 1)
+
+    def test_a_limit_of_the_block_time(self):
+        # The sum is too large only at the end of all block times, so another comparison is wrong only there.
+        later, real, times = ROOT / "tests/core/small/Later.hence", core_mutants.execute, []
+
+        def noted(*call, **more):
+            times.append(call[5] if len(call) > 5 else 1)
+            return real(*call, **more)
+
+        code, _, last = self.run_with(every("gt", "eq"), source=later)
+        self.assertEqual((code, last["mutants"], last.get("equal", 0)), (0, 1, 0))
+        with patch.object(core_mutants, "execute", noted):
+            code, _, last = self.run_with(every("gt", "eq"), "--clock", "64", source=later)
+        self.assertEqual((code, last["mutants"], last.get("equal", 0)), (0, 1, 1))
+        # The calls come close to the limit and stay below it.
+        self.assertTrue(2**64 - 10**8 <= max(times) < 2**64, max(times))
+        code, _, last = self.run_with(every("gt", "lt"), "--clock", "64", source=later)
+        self.assertEqual((code, last.get("rejected")), (0, 1))
+
     def test_a_lock_that_stays_closed_is_noticed(self):
         # PUSH1 1, PUSH0, TSTORE, STOP. The next call of the same transaction finds the word.
         closed, nothing = (core_mutants.execute(bytes.fromhex(x), {}, b"", 1, 0) for x in ("60015f5d00", "00"))

@@ -54,6 +54,29 @@ solver_proves products ∀ x y : Nat, (x - y) * (x - y) ≤ x * x
 solver_refutes products ∀ x y : Nat, (x - y) * (x + y) + y * y = x * x
 solver_skips products ∀ x y : Nat, x ^ y = x ^ y
 solver_skips products ∀ x : Nat, x ^ 0 = 1
+solver_skips products ∀ x : Nat, x ^ 9 = x ^ 8 * x
+-- a factor can be zero
+solver_proves products ∀ x y : Nat, x * y = 0 → x = 0 ∨ y = 0
+solver_refutes products ∀ x y : Nat, x * y = 0 → x = 0
+solver_refutes products ∀ x y z : Nat, x * y = x * z → y = z
+solver_refutes products ∀ x y : Nat, y ≤ x * y
+-- a difference below zero is zero, also as a factor
+solver_proves products ∀ x y z : Nat, z ≤ y → x * (y - z) + x * z = x * y
+solver_refutes products ∀ x y z : Nat, x * (y - z) + x * z = x * y
+-- a quotient of a product and a product with a quotient are rounded down, and nothing divides by an unknown
+solver_proves products ∀ x y : Nat, x * y / 3 * 3 ≤ x * y
+solver_refutes products ∀ x y : Nat, x * y / 3 * 3 = x * y
+solver_proves products ∀ x y : Nat, x * (y / 3) ≤ x * y / 3
+solver_refutes products ∀ x y : Nat, x * (y / 3) = x * y / 3
+solver_skips products ∀ x y : Nat, 0 < y → x * y / y = x
+-- two words can multiply to more than one, two halves cannot
+solver_proves products ∀ x y : Nat, x < 340282366920938463463374607431768211456 → y < 340282366920938463463374607431768211456 → x * y < 115792089237316195423570985008687907853269984665640564039457584007913129639936
+solver_refutes products ∀ x y : Nat, x < 115792089237316195423570985008687907853269984665640564039457584007913129639936 → y < 115792089237316195423570985008687907853269984665640564039457584007913129639936 → x * y < 115792089237316195423570985008687907853269984665640564039457584007913129639936
+solver_refutes products ∀ x y : Nat, x < 115792089237316195423570985008687907853269984665640564039457584007913129639936 → y < 115792089237316195423570985008687907853269984665640564039457584007913129639936 → x * y % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = x * y
+-- odd powers
+solver_proves products ∀ x y : Nat, x ≤ y → x ^ 3 ≤ y ^ 3
+solver_refutes products ∀ x y : Nat, (x - y) ^ 3 + y ^ 3 = x ^ 3
+solver_refutes products ∀ x : Nat, x ^ 5 ≤ x ^ 4
 -- the solver says nothing about other products, other types and other instances
 solver_skips ∀ x y : Nat, x * y = y * x
 solver_skips ∀ x : Int, x ≤ x

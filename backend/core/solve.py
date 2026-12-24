@@ -932,6 +932,39 @@ def direction_of(cs, n):
     return ds.pop()
 
 
+def least_of(gen, p, down):
+    """The greatest number that satisfies all of these constraints L(n) <= R(n).
+
+    One with a factor that can be zero limits it only if the factor is not. If none limits it, there is no such number."""
+    sure = lambda l, r: len(l) == 2 and len(r) <= 2 and p.lo(l[1]) > p.hi(at(r, 1))
+    split = [len(l) == 2 and len(r) <= 2 and not sure(l, r) for l, r in down]
+    always = [x for x, o in zip(down, split) if not o]
+    maybe = [x for x, o in zip(down, split) if o]
+    if len(down) == 1:
+        return upper(gen, p, *down[0])
+    for l, r in maybe:
+        if len(r) == 2 and not p.leq(l[0], r[0]):
+            raise Shape("zero may violate the constraint")
+        gen.oblige(p, [("need", compare("le", l[0], at(r, 0)))])
+
+    def limited(q, cap, rest):
+        for l, r in rest:
+            cap = either(gen, q, compare("lt", at(r, 1), l[1]), lambda a: minimum(a, [quotient(l, r), cap]), lambda a: cap)
+        return cap
+
+    def first(q, rest):
+        (l, r), *others = rest
+        if not others:
+            return root(gen, q, l, r)
+        return either(gen, q, compare("lt", at(r, 1), l[1]),
+                      lambda a: limited(a, quotient(l, r), others), lambda a: first(a, others))
+
+    quotient = lambda l, r: div(sub(at(r, 0), l[0]), sub(l[1], at(r, 1)))
+    if always:
+        return limited(p, minimum(p, [upper(gen, p, l, r) for l, r in always]), maybe)
+    return first(p, maybe)
+
+
 def exactly(gen, p, choice, cs, n, ceiling=None):
     pairs = polynomials(gen, p, cs, n)
     up, down, both = [], [], []
@@ -947,7 +980,7 @@ def exactly(gen, p, choice, cs, n, ceiling=None):
     if choice == "greatest":
         if not down:
             raise Shape("no greatest solution")
-        out = minimum(p, [upper(gen, p, l, r) for l, r in down])
+        out = least_of(gen, p, down)
         rest = up
     else:
         limit = None

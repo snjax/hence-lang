@@ -7,6 +7,7 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * tables of allowances and a token, for any number of spenders,
 * one exchange of 3pool with two verified tokens, where the curve is an equation,
 * shops that ask other contracts for a price,
+* a flash loan during which the contract allows chosen methods and no others,
 * a contract with its mathematics in a library,
 * a contract that is upgraded to a second version,
 * a share ledger with properties that are proved from its source.
@@ -24,7 +25,9 @@ The market of Uniswap V1 with all its methods and the factory that creates it ve
 
 The time limit was 150 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
-Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now eleven verify, four of them after a few lines were changed that the language refused. The loan does not verify yet.
+Twelve more contracts were [written from the guide alone](../tests/core/unseen/README.md), among them a vault, a loan, an auction and a multi-signature wallet. On the first run three of them verified. The failures were then repaired in the engine, with small examples and not for these contracts. Now all twelve verify, four of them after a few lines were changed that the language refused.
+
+Then eight more kinds of contracts were written from the guide alone. On the first run four of them verified. The reader refused the other four, each with the line and the reason. After two repairs of the reader all eight verify, and their sources did not change. Four more were written for shares, rewards and fees, where the engine had needed most repairs. Two of them verified on the first run, and after repairs all four do. For your own contract the first runs are the better guide: 3 of 12, 4 of 8 and 2 of 4. Their author also works on the engine, so you may meet more gaps than these runs did.
 
 ## What to expect
 

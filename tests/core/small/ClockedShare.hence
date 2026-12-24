@@ -1,0 +1,24 @@
+// VERIFIED
+// The time stands in what holds after a branch: a sum that grows until an end, shared by all who take part.
+contract ClockedShare {
+  state speed, all, total: UInt
+  state last, end: uint64
+  invariant speed <= 2^64 && all <= 2^112 && total <= 2^192
+
+  constructor(rate: UInt, parts: UInt, duration: UInt) {
+    require rate <= 2^64 && parts <= 2^112
+    speed = rate
+    all = parts
+    last = now
+    end = now + duration
+  }
+
+  function time() = if now < end then now else end
+  function current() = if all == 0 then total else total + speed * (time() - last) * 10^18 / all
+
+  external update() {
+    require last <= time() && current() <= 2^192
+    total = current()
+    last = time()
+  }
+}
