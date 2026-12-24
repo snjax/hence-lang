@@ -124,5 +124,11 @@
    "2.21/33 enter(uint256), success": 67581
   },
   "code": "80d835196defbcb1"
+ },
+ "tests/core/small/WriteOff.hence": {
+  "paths": {
+   "4.9/21 repair(address,uint256), success": 162839
+  },
+  "code": "e3811c85c952157a"
  }
 }
