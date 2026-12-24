@@ -54,7 +54,7 @@ contract Escrow {
 }
 ```
 
-Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. A contract that you create needs a file of its own, which you import. Build its package first and give it with [`--callee`](#calls-to-other-contracts). With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
+The fields of an `entity` can share a line or have a line each. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`, but not in its constructor yet. A contract that you create needs a file of its own, which you import. Build its package first and give it with [`--callee`](#calls-to-other-contracts). With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
 
 `import "tokens/ERC20.hence"` at the top of a file adds the contracts and interfaces of another file. The path is relative to the file with the import. A contract that you create has to be valid too. An interface declared outside of the contracts can be used by all of them.
 
@@ -71,12 +71,17 @@ Put each field of an `entity` on its own line if there are several. A file can h
 
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
+* A type limits arguments, results and fields. It does not limit a `let` or the parameters of a `function` or `transition`: `let a: uint8 = 300` is 300.
 * If a `UInt` in the state can grow without limit, the build fails and names the field. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts. An amount of ether needs this too, as in `state held: uint256` for `held += paid`: the engine does not know how much ether exists.
+* For token amounts without a limit in the protocol, store `uint256` and use `UInt` for arguments and formulas. You need no cap of your own. The list of reasons to revert then says that a new amount may not fit.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed. `a && b` looks at `b` only if `a` is true, and `a || b` only if `a` is false. So `b > 0 && a / b > 1` always has a value.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
+* The proof does not know that time runs forward from one call to the next. So the report can list that `now - start` has no value, also if `start` was `now` in an earlier call. On a chain this cannot happen.
 * The theorem holds for every block time, however late, so nothing limits `now + 60 * 86400`. A `UInt` in the state cannot take such a sum without further help, and the build says so. Either declare the field as `uint256`: then the call reverts if the sum does not fit. Or give `hence build` and `hence verify` the option `--clock N`. It also helps if a product with a time, such as `rate * (now - start)`, has to fit. The certificate then assumes block times below 2^N seconds, also where it says for which reasons a method can revert. `N` is 32 or more, and 64 is far beyond the life of any chain. The report repeats the number as `clock`. With certified callees or two versions of a contract it names the lowest one.
 * A `String[n]` can be an argument or a result of a method, an argument of the constructor, and a field in the storage. The build still refuses strings in calls to other contracts and in their answers, in `create`, in events and errors, and in a contract that is [upgraded](#upgrades). There is no notation for an array of strings.
-* `const`, `function` and `enum` give names to values and formulas. A function can have parameters, also records, as in `function due(p: Payee) = income * p.weight / weights - p.released`. It can use fields, `now`, `caller`, `paid` and `self.balance`. Its value is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
+* `const NOTICE = 10 * 86400` names a value, without a type. It is a number, an address, a text, `true`, `false` or a member of an `enum`. A number can be computed with `+`, `-`, `*`, `/` and `^`, also from constants declared above it. `const unit[Side] = [1, 10^12]` gives one value to each member of a finite set.
+* `function` names a formula. It can have parameters, also records, as in `function due(p: Payee) = income * p.weight / weights - p.released`. It can use fields, `now`, `caller`, `paid` and `self.balance`, and other functions in any order, but not itself. The formula can be a condition, as in `function open() = now < end`. Its value is a value like any other, so `function price() = a / b` rounds down. To round up, write `(a + b - 1) / b`. A function holds no `let`, no `?` and no call. A [transition](#shared-formulas-and-statements) can.
+* `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
 * There is no hash function yet. A contract that has to compare hashes can ask another one: `interface Hasher { view hash(x: UInt): bytes32 }`. The same holds for signatures, so a `permit` for a token cannot be written.
 
 ### Order of operators
@@ -99,21 +104,26 @@ An `if` can also stand after an operator, as in `n + if c then a else b`. Its la
 
 Line breaks and spaces have no meaning, also for the order.
 
-To see how the conditions of a source were read, print them with all parentheses. This is the command and one line of its answer:
+### Names
 
-```sh
-lake env lean --run scripts/core_spec.lean --readings Payout.hence
-```
+These words cannot be names: `let`, `require`, `if`, `then`, `else`, `return`, `emit`, `send`, `call`, `create`, `each`, `in`, `where`, `external`, `view`, `payable`, `constructor`, `transition`, `function`, `curve`, `state`, `entity`, `relation`, `endpoint`, `interface`, `enum`, `const`, `event`, `error`, `invariant`, `receive`, `contract`, `abi`, `during`, `true`, `false`, `zero`, `self`, `msg`, `block`.
+
+Every other word is free, also `value`, `from`, `to` and `paid`, with two exceptions: a declaration cannot be called `sum` or `nondecreasing`, and a transition cannot be called `value`, `from`, `to` or `of`, because these words can continue the statement before it.
+
+A `let` or a parameter of a method cannot repeat a name that is in use there: that of another `let`, a parameter, a constant, a member of an `enum`, a `state` field or a `relation`.
+
+`hence build` and `hence verify` show how they read the conditions of a source, with all parentheses:
 
 ```text
-Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
+How the source was read, with all parentheses
+  Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
 ```
 
 The list has every `invariant`, `require`, `where`, `if` and `{ ... }` behind a `?`, every condition of an `assumption` or a `property`, and the equation of a `curve`, if the source has fewer parentheses than the reading. Imported files are included. A chain such as `a + b + c` or `p && q && r` and a power of two numbers such as `10^18` get none, because the order does not matter there.
 
 A value is listed only if it multiplies a rounded quotient and leaves out parentheses. `let fee = amount / 1000 * 3` appears as `= (amount / 1000) * 3`: it can be almost 3 too low, while `amount * 3 / 1000` is less than 1 too low. This covers the values behind `=`, `+=`, `-=` and `return`. A quotient that has a name of its own, as in `let part = amount / 1000`, is not followed.
 
-`hence build` and `hence verify` print the same list, which the JSON report has under `readings`. `hence prove` prints the reading below the claim. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
+The JSON report has the list under `readings`, and `hence prove` prints the reading below the claim. In a checkout, `lake env lean --run scripts/core_spec.lean --readings Payout.hence` prints it without a build. Compare it with what you meant: a certificate is about the source as it was read. The list is only a help for this. No proof depends on it, and it is not part of what the certificate guarantees.
 
 ## State
 
@@ -159,12 +169,79 @@ All changes in a method happen at the same time, at the end. **Every expression 
 | `let x = a * b` | Name a value |
 | `require c`, `require c else Error(x)`, `require c else "text"` | Revert unless the condition holds |
 | `x = v`, `x += v`, `x -= v` | Change a field. Several credits and debits of one field add up. All debits together must be covered by the old value. An assignment excludes any other change of that field |
-| `if c { ... } else { ... }` | Choose a branch |
+| `if c { ... } else { ... }` | Choose a branch. Another `if` can follow `else` directly. A name from a `let` in a branch ends with this branch |
 | `each k in Side { ... }` | Repeat for every member of a finite set |
 | `let xs = each k in Side { ... return e }` | Compute one value for each member |
 | `emit Paid(a, n)`, `return v` | Log an event, return a value. `return (a, b)` returns several |
 
-`external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method. `transition name(...)` is a part shared by several methods. Declare it before the methods that use it. It cannot be called `value`, `from`, `to` or `of`, because these words can continue the statement before it.
+`external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method.
+
+Every statement can stand in a branch, also `let`, `return`, `emit`, a payment and another `if`. A name from a `let` in a branch is unknown after it. `return` is the last statement of its block and needs a value, so a method without a result cannot end early. If one way through a method returns values, every way has to, with the same types. `each k in Side { ... }` holds everything but `return`.
+
+### Shared formulas and statements
+
+A `function` shares a formula, a `transition` statements:
+
+```hence
+contract Club {
+  const NOTICE = 10 * 86400
+
+  entity Member(owner: address) {
+    units: uint256
+    asked: uint256
+  }
+  state issued, pool: uint256
+  invariant sum(Member.units) = issued
+
+  event Left(address, UInt)
+  error NoNotice()
+  error TooEarly(UInt)
+
+  function end(m: Member) = m.asked + NOTICE
+  function waiting(m: Member) = now < end(m)
+
+  // What these units are worth, rounded down.
+  transition worth(units: UInt) {
+    let amount = max ? { amount * issued <= units * pool }
+    return amount
+  }
+
+  transition burn(m: Member, units: UInt) {
+    m.units -= units
+    issued -= units
+  }
+
+  external payable join() {
+    Member(caller).units += paid
+    issued += paid
+    pool += paid
+  }
+
+  external ask() { Member(caller).asked = now }
+
+  external quote(units: UInt) = worth(units)
+
+  external leave() {
+    let me = Member(caller)
+    require me.asked > 0 else NoNotice()
+    require !waiting(me) else TooEarly(end(me))
+    let amount = worth(me.units)
+    burn(me, me.units)
+    me.asked = 0
+    pool -= amount
+    send(caller, amount)
+    // Fields still have their values from before the call.
+    emit Left(caller, me.units)
+    return amount
+  }
+}
+```
+
+* Declare a transition above the methods and transitions that use it. Its parameters need types.
+* It stands alone, as `burn` does, or is the whole right side: `let x = worth(n)`, `let (a, b) = split(n)`, `total += worth(n)` or `return worth(n)`. It cannot stand inside a formula or a `require`, so give its result a name first.
+* Its `return` ends only the transition.
+* It knows the fields, constants, `caller`, `now` and `paid`, but not the names of the method. Both can use the same names for their own values.
+* Its changes belong to the method and happen with all others at the end.
 
 ## Unknown values
 
@@ -187,6 +264,8 @@ contract Quotes {
 ```
 
 * `let n = max ? { ... }` is the greatest number that satisfies the condition, and `min ?` the least. Here `side(10)` is 4. If there is no such number, as for a zero price, the call reverts. State the condition without a rounded division where you can, such as `n * price <= budget` instead of `n <= budget / price`. The compiler solves this form directly.
+* An unknown needs a `let` or a field of its own. `if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`. Give the unknown a name, and use the name in the next line. If it has no solution, the call reverts, also if the next line would not need it. To avoid that, put its `let` into a branch of an `if` statement.
+* `max ?` and `min ?` stand only directly behind `let x =` or behind `field =`, where the field is one of `state`. For a field of a record choose a number first, `let n = max ? { ... }`, and then write `me.units = n`. A formula, a `require` or a `function` cannot hold them. To use such a number in several methods, let a [transition](#shared-formulas-and-statements) return it, as `worth` does.
 * `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
@@ -203,7 +282,9 @@ For ERC-20 tokens there is a short form. The interface has to contain the method
 | `pay n of token` | `require call token.transfer(caller, n)` |
 | `pay n of token to a` | `require call token.transfer(a, n)` |
 
-Calls run in the order in which they are written.
+Calls run in the order in which they are written. The short forms and `send` cannot name an error. For a token, write `require call token.transfer(to, n) else NotPaid()`.
+
+An endpoint is an address with a name. `==` and `!=` compare it with another endpoint, a record, `caller`, `self` and `zero`, also in the constructor: `require token != other && token != self`. `view asset` in the `abi` section returns its address.
 
 An `endpoint` says what is known about the other contract:
 
@@ -249,6 +330,38 @@ An answer counts as proved only as far as the specification of the callee goes. 
 While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, so they have to satisfy the invariants at that point, and `repay` works with them. After such a call, expressions read the state that it left. The proof knows that the invariants hold in it, and that a field has its old value if no allowed method writes it, nor any method that calls of these allow in turn. If `repay` writes `fees`, a condition on `fees` from before the call has to be tested again. An allowed method can make calls of its own. While several calls are open, the latest one decides which methods may be entered.
 
 `send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`. So `self.balance - paid`, the balance before the call, always has a value.
+
+## A vault
+
+Most of this page meets in a vault. People deposit a token and get shares, and every share is the same part of the assets:
+
+```hence
+  entity Holder(owner: address) { shares: UInt }
+  state asset: Asset
+  state assets, supply: UInt
+  invariant sum(Holder.shares) = supply
+  invariant assets <= limit && supply <= limit
+  invariant nondecreasing((assets + 1) / (supply + 1))
+
+  external deposit(amount: UInt) {
+    let minted = max ? { minted * (assets + 1) <= amount * (supply + 1) }
+    require minted > 0 else "too little"
+    require assets + amount <= limit && supply + minted <= limit else "full"
+    receive amount of asset
+    assets += amount
+    supply += minted
+    Holder(caller).shares += minted
+    emit Deposit(caller, amount, minted)
+    return minted
+  }
+```
+
+The [whole file](../examples/core/Vault.hence) also has `redeem` and a method that pays in a gain. You find it in the examples that `hence examples` copies.
+
+* **Rounding.** `minted` is the greatest number of shares that is worth no more than the deposit. With `min ?` and `>=` the vault would give away a part of a share, and the build would refuse it. [Troubleshooting](troubleshooting.md#a-condition-of-the-proof-is-open) shows how this looks.
+* **The first deposit.** An empty vault has no price. `(assets + 1) / (supply + 1)` always has one, as if one share and one unit of the token were there from the beginning. Use the same formula for `minted` and for the price in the invariant.
+* **Limits.** Both fields can grow, so the vault declares `const limit = 10^30` and requires it where they grow.
+* **What the vault believes.** The vault counts `amount` after the token has answered `true`. It does not ask for its own balance. A token that keeps a fee, or changes balances by itself, can leave it with less than `assets`. The certificate promises nothing about the token, unless the endpoint is `certified`.
 
 ## ABI
 
@@ -408,6 +521,21 @@ The following is refused for now:
 ## When a call reverts
 
 A call reverts only for a reason that the source implies: a false `require`, a debit that is not covered, an expression without a value, an unknown without a solution, a result that does not fit its type, malformed calldata, unexpected ether, a change inside a static call, a denied reentry or a failed external call. It also reverts when the caller provides too little gas. `hence explain` lists the conditions of every method.
+
+### The data of a revert
+
+| Reason | Data |
+| --- | --- |
+| `require c else NotEnough(n)` | The error with its values. Declare it with `error NotEnough(UInt)`, or without values as `error NoNotice()`. The parentheses are needed, also in `else NoNotice()` |
+| `require c else "text"` | `Error(string)`, as in Solidity |
+| Any other | None |
+
+* A failed call to another contract reverts without data, and what that contract said is lost. So `require call token.transfer(to, n) else NotPaid()` gives `NotPaid()` if the token answers `false`, and no data if the token reverts.
+* If the values of an error have no value themselves or do not fit their types, the call reverts without data.
+
+If several reasons hold, the first one counts: the calldata and the ether, then the statements in the order of the text, with calls to other contracts in their places. Changes come last. So `x -= n` with too large an `n` loses against a `require` further down. Only a call with `during` checks the changes above it at once.
+
+An expression without a value counts where it stands. `require a - b > 0 else TooSmall()` gives no data if `b` is greater than `a`, and neither does a `let left = a - b` above the `require`. Write `require a > b else TooSmall()` first.
 
 Every method also needs a proved gas bound below the transaction limit, 16,777,216 by default. No statement runs over all accounts, so the cost of a call cannot grow with their number.
 
