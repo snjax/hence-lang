@@ -72,11 +72,44 @@ structure State where
   /-- Terms that no rule changes with the present facts. Values of variables stand in many facts, and
   without this every fact would work through them again. -/
   normal : ExprSet := {}
+  /-- Terms with a new bound or value since `normal` was last looked through: `true` for a bound from above. -/
+  touched : Array (Bool × Expr) := #[]
 
 abbrev M := StateRefT State MetaM
 
 /-- Something new is known that may change any term. -/
-def renewed : M Unit := modify ({· with normal := {}})
+def renewed : M Unit := modify ({· with normal := {}, touched := #[]})
+
+/-- Whether one of the terms occurs in `e`. Equal parts are looked through once. -/
+private partial def meets (keys : ExprSet) (e : Expr) : StateM (ExprMap Bool) Bool := do
+  if keys.contains e then return true
+  if let some r := (← get)[e]? then return r
+  let r ← match e with
+    | .app f a => if ← meets keys a then pure true else meets keys f
+    | .lam _ a b _ | .forallE _ a b _ => if ← meets keys a then pure true else meets keys b
+    | .mdata _ a => meets keys a
+    | _ => return false
+  modify (·.insert e r)
+  return r
+
+/-- A new fact changes the terms that it gives a bound or a value, and those that are bounded by them. Normal
+forms without any of these stay. A fact gives a new bound to few terms, although it shares unknowns with most. -/
+def reread : M Unit := do
+  let s ← get
+  if s.touched.isEmpty then return
+  if s.normal.isEmpty then set {s with touched := #[]}; return
+  let mut keys : ExprSet := {}
+  let mut seen : ExprMap Unit × ExprMap Unit := ({},{})
+  let mut todo := s.touched
+  while !todo.isEmpty do
+    let (up,e) := todo.back!
+    todo := todo.pop
+    if (lit? e).isSome || (if up then seen.1 else seen.2).contains e then continue
+    seen := if up then (seen.1.insert e (),seen.2) else (seen.1,seen.2.insert e ())
+    keys := keys.insert e
+    for (u,_) in ((if up then s.below else s.above).get? e).getD #[] do todo := todo.push (up,u)
+  let kept := (s.normal.toArray.filterM fun e => return !(← meets keys e)).run' {}
+  set {s with touched := #[], normal := kept.run.foldl (·.insert ·) {}}
 
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 private def L (n : Nat) : Expr := mkNatLit n
@@ -1034,7 +1067,7 @@ def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
   let new := match eq? p with
     | some (.fvar v,t) => if seen v || t.containsFVar v then none else some v
     | _ => none
-  {s with normal := {}, asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
+  {s with asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
 
 /-- Answers for a part of a term under an assumption: open questions about other linearAtoms stay. -/
 def State.afterAssumption (s : State) (p : Expr) : State :=

@@ -187,7 +187,8 @@ def accept (f : Found) : M Bool := do
   trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
   if ok then
     let pf ← instantiateMVars f.proof
-    modify fun s => {s with normal := {}, known := s.known.insert f.term (f.value,pf)}
+    modify fun s => {s with known := s.known.insert f.term (f.value,pf), touched := (s.touched.push (true,f.term)).push (false,f.term)}
+    reread
   return ok
 
 /-- Whether two unknown numbers are multiplied. A choice between two values, which the code writes as a
@@ -328,6 +329,8 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
       if single then g'.withContext (arrives p)
       g := g'
     else waiting := waiting.push (p,h,fs)
+  -- now with everything that the other facts say
+  unless waiting.isEmpty do renewed
   for (p,h,fs) in waiting do
     arrives p
     for f in fs do
