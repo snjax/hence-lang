@@ -9,9 +9,10 @@ import pathlib
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import core
-from backend.core import codegen, stock
+from backend.core import codegen, hints, stock
 
 SOURCE = core.ROOT / "tests/core/Powers.hence"
 
@@ -34,6 +35,22 @@ DAMAGE = {
     "a gas bound that is a text": lambda h: h["methods"][0]["gas"].update(max="much"),
     "a layout without entries": lambda h: h["layout"].pop("entries"),
 }
+
+# The first condition is needed again at the end, behind a long division and eight stored numbers.
+SOLD = """contract Sold {
+  state paid, other, part0, part1, part2, part3, part4, part5, part6, part7: uint256
+  external pay(debt: UInt, worth: UInt, price: UInt, interest: UInt, most: UInt) {
+    require price > 0
+    let payment = min ? { 10000 * debt * 10^18 <= 6000 * worth * price + 3700 * payment * 10^18 }
+    require payment <= part0 + part1 + part2 + part3 + part4 + part5 + part6 + part7
+    let served = max ? { served * price <= payment * interest }
+    require served <= most
+    if interest > most { other = served }
+    if 10000 * debt * 10^18 <= 6000 * worth * price { paid = payment }
+    return (payment, served, part0, part1, part2, part3, part4, part5, part6, part7)
+  }
+}
+"""
 
 
 class Hints(unittest.TestCase):
@@ -102,6 +119,23 @@ class Hints(unittest.TestCase):
             said = law(apart)
         self.assertTrue(said)
         self.assertFalse([e for e in said if e[0] == "not"])
+
+    def test_a_join_names_a_condition_that_lives_in_memory(self):
+        """Each arm knows the condition of its branch, and the checker writes its value then. So the join has to name this
+        word, also if the stack was too short and the code keeps it in memory. Else the arms differ where they meet."""
+        real, seen = hints.decided, []
+
+        def decided(g, terms, branch, between):
+            out = real(g, terms, branch, between)
+            if (condition := g.blocks[branch].term[1]) in g.spilled:
+                seen.append(condition in out)
+            return out
+        with tempfile.TemporaryDirectory() as folder, patch.object(hints, "decided", decided):
+            path = pathlib.Path(folder, "Sold.hence")
+            path.write_text(SOLD)
+            compiled(path)
+        self.assertTrue(seen, "no branch of this source tests a word in memory any more")
+        self.assertTrue(all(seen))
 
 
 if __name__ == "__main__":
