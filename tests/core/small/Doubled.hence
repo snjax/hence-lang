@@ -1,0 +1,13 @@
+// VERIFIED
+// A result can be too large although the change of the state is possible, so the report has to list this reason. The return
+// stands on the line of the assignment before it. See Halved.hence for the opposite.
+contract Doubled {
+  state last: uint256
+
+  constructor() {}
+
+  external put(n: UInt) {
+    last = n
+    return 2 * n
+  }
+}

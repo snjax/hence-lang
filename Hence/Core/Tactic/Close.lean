@@ -165,7 +165,10 @@ private def negation (p : Expr) : Expr × Expr :=
   | some (a,b) => (mkNatLE (mkNatAdd b (L 1)) a,C ``Nat.lt_of_not_le #[a,b])
   | none => match rel? p ``LT.lt with
     | some (a,b) => (mkNatLE b a,C ``Nat.le_of_not_lt #[a,b])
-    | none => (mkNot p,.lam `h (mkNot p) (.bvar 0) .default)
+    | none => match p.not? with
+      -- `x = 0` says what `x` is, `¬¬x = 0` would only be another name for it.
+      | some q => (q,mkApp (mkConst ``Classical.not_not) q |> mkApp3 (mkConst ``Iff.mp) (mkNot p) q)
+      | none => (mkNot p,.lam `h (mkNot p) (.bvar 0) .default)
 
 /-- The reason when values of the unknowns contradict a goal. -/
 def falsifiedReason : String := "false for some values"
@@ -265,18 +268,26 @@ private partial def conditional (ref : ST.Ref IO.RealWorld State) (e : Expr) : M
 /-- `q = q'` under `p`, as a function of `p`. The table learns `n`, which `to` derives from `p`. -/
 private partial def under' (ref : ST.Ref IO.RealWorld State) (p n to q : Expr) : MetaM (Option (Expr × Expr)) :=
   withLocalDeclD `h p fun h => do
+    ref.modify fun s => {s with arrived := s.arrived.insertIfNew n s.arrived.size}
     let s ← ref.get
+    let question := s.reading n q
+    if s.fruitless.contains question then return none
     let r ← try
         (assume n (to.beta #[h])) ref
-        ref.modify ({· with inside := true})
+        ref.modify ({· with inside := true, assumed := n :: s.assumed})
         -- An assumption without a model does not occur, and nothing is gained under it.
         if !s.models.isEmpty && (← ref.get).models.isEmpty then pure {expr := q} else
         normalizeWith ref q
       finally
         -- What is open under the assumption is open without it.
-        let inner := (← ref.get).asked
-        ref.set {s with asked := inner.fold (fun m q r => if r.isNone then m.insert q none else m) s.asked}
-    if r.expr == q then return none
+        let inner ← ref.get
+        ref.set {s with
+          asked := inner.asked.fold (fun m q r => if r.isNone then m.insert q none else m) s.asked
+          arrived := inner.arrived
+          fruitless := inner.fruitless}
+    if r.expr == q then
+      ref.modify fun s => {s with fruitless := s.fruitless.insert question}
+      return none
     return some (r.expr,← mkLambdaFVars #[h] (← r.getProof))
 end
 
@@ -386,10 +397,10 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       let some h := s.fields.back? | return some s.mvarId
       learn s.mvarId (← inferType h) h
   | .app (.app (.const ``Math.IsMax _) P) x =>
-    modify fun s => {s with normal := {}, optima := s.optima.push (true,P,x,pf)}
+    modify fun s => {s with normal := {}, fruitless := {}, optima := s.optima.push (true,P,x,pf)}
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | .app (.app (.const ``Math.IsMin _) P) x =>
-    modify fun s => {s with normal := {}, optima := s.optima.push (false,P,x,pf)}
+    modify fun s => {s with normal := {}, fruitless := {}, optima := s.optima.push (false,P,x,pf)}
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | _ =>
     if let some (f,whole,h) ← wholeNumbers? p pf then
@@ -751,7 +762,7 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
       -- its condition can depend on the same cases as the goal
       if ← Verify.stage "optimum: a bound that fits" <| quickly (return (← solve q.mvarId! (Nat.max 1 splits)).isNone) then
         let m ← mkAppM ``Math.Top.max #[h,← instantiateMVars q]
-        if max then modify fun s => {s with normal := {}, optima := s.optima.push (true,Q,y,m)}
+        if max then modify fun s => {s with normal := {}, fruitless := {}, optima := s.optima.push (true,Q,y,m)}
         else
           let ok ← quickly do
             let some gs ← applyTo g ``Math.Newton.least_of m | return false
@@ -888,7 +899,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
   if ← quickly (Optima.compare g t fun g => quickly (return (← solve g 0).isNone)) then return none
   for (a,b,p) in ← Optima.passed normalize do
     if (← quickLe a b).isNone then
-      modify fun s => {s with normal := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
+      modify fun s => {s with normal := {}, fruitless := {}, facts := s.facts.push (mkExpectedPropHint p (mkNatLE a b))}
       order a b p
   orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do

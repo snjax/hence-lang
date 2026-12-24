@@ -52,6 +52,11 @@ theorem rounded {n r : Nat} (h : r = n % d) : (n-r) % d = 0 ∧ (n-r)/d = n/d :=
   have e : n - n%d = d*(n/d) := by have := Nat.div_add_mod n d; omega
   exact ⟨by rw [e]; exact Nat.mul_mod_right _ _,by rw [e]; exact Nat.mul_div_cancel_left _ (Nat.pos_of_ne_zero z)⟩
 
+/-- The same borrow, with the dividend in another form. -/
+theorem borrow_form {x y m r : Nat} (h : x = y) (i : Decidable (x%m < r)) (j : Decidable (y%m < r)) :
+    @EVM.flag (x%m < r) i = @EVM.flag (y%m < r) j := by
+  subst h; rw [Subsingleton.elim i j]
+
 /-- The high word of a dividend without its remainder. -/
 theorem high {n r : Nat} (le : r ≤ n % m) : (n-r)/m = n/m := by
   by_cases z : m = 0
