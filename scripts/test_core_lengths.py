@@ -6,8 +6,8 @@ A changed opcode can turn any constant into a length. The symbolic executor know
 256 bits, and nothing may go through that many words. The first case is the image that once overflowed the
 stack: SHL became KECCAK256.
 
-Branches in a row multiply the paths. A constructor with 40 of them has more than anybody can prove, and the checker has to say so
-at once. More than a hundred paths are no problem.
+Branches in a row multiply the paths. A constructor or a method with 40 of them has more than anybody can prove, and the checker has
+to say so at once, before it proves the other methods. More than a hundred paths are no problem.
 """
 from functools import partial
 import json
@@ -64,14 +64,19 @@ def before_call(package):
             for name, (body, _) in CALLS.items()}
 
 
-def crowded(good, folder, branches):
-    """A constructor written by hand for a contract that begins with an empty state. Each branch asks for another bit of the
-    creator, and both ways go on at the same place, so N branches make 2^N paths."""
-    shutil.copytree(good, folder)
-    runtime, code = read_hex(good / "runtime.hex"), b""
+def forks(branches, at):
+    """Branches in a row for code that is put at AT. Each asks for another bit of the caller, and both ways go on at the same place."""
+    code = b""
     for bit in range(branches):
         ask = b"\x33" + push(bit, 1) + b"\x1c" + push(1) + b"\x16"  # CALLER, SHR, AND
-        code += ask + push(len(code) + len(ask) + 4, 2) + JUMPI + JUMPDEST
+        code += ask + push(at + len(code) + len(ask) + 4, 2) + JUMPI + JUMPDEST
+    return code
+
+
+def crowded(good, folder, branches):
+    """A constructor written by hand for a contract that begins with an empty state. N branches make 2^N paths."""
+    shutil.copytree(good, folder)
+    runtime, code = read_hex(good / "runtime.hex"), forks(branches, 0)
     # The rest refuses ether and returns the runtime, which begins behind it.
     fail = len(code) + 18
     code += b"\x34" + push(fail, 2) + JUMPI + push(len(runtime), 2) + push(fail + 4, 2) + ZERO + b"\x39" + push(len(runtime), 2) + ZERO + b"\xf3"
@@ -110,6 +115,9 @@ def main():
         jobs.append(("a hash instead of a shift", DEAR, SHIFT, folder))
         method, images = detours(good[METHOD], lambda at, back: {k: body + push(back) + JUMP for k, (body, _) in RANGES.items()})
         cases = [(METHOD, method, k, v, RANGES[k][1]) for k, v in images.items()]
+        # The body begins behind a JUMPDEST.
+        _, images = detours(good[METHOD], lambda at, back: {"a method with 40 branches": forks(40, at + 1) + push(back) + JUMP})
+        cases += [(METHOD, method, k, v, CROWD) for k, v in images.items()]
         cases += [(CALL, "buy(uint256)", k, v, CALLS[k][1]) for k, v in before_call(good[CALL]).items()]
         for source, method, name, image, says in cases:
             jobs.append((name, says, source, altered(good[source], Path(tmp) / f"{len(jobs)}", method, image)))

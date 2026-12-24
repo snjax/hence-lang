@@ -130,6 +130,9 @@ def Spec.Method.crowded (m : Spec.Method) : Option (Nat × String) := do
 /-- The most paths of the code from one entry. -/
 def Exec.crowd : Nat := 8192
 
+/-- What a refusal says about more paths than that. -/
+def Exec.crowding : String := s!"there are more than {crowd} paths through it, and the engine proves each of them on its own"
+
 /-- How many of `left` paths remain without those that `Exec.walk` lists from `s`, and 0 if there are more than that. It stops
 there, so it also ends for code with 2^100 paths. -/
 def Exec.spare (c : Code) : Nat → Nat → Bool → List Loop → Sym → Nat
@@ -162,7 +165,7 @@ def Exec.spare (c : Code) : Nat → Nat → Bool → List Loop → Sym → Nat
 /-- `Exec.exec`, but not for code with too many paths. A path that cannot be followed is not counted, and `exec` says why. -/
 def Exec.listed (c : Code) (fuel : Nat) (s : Sym) : Except String (List Leaf) :=
   if spare c fuel (crowd+1) false [] s = 0 then
-    .error s!"there are more than {crowd} paths through it, and the engine proves each of them on its own"
+    .error crowding
   else exec c fuel s
 
 end Hence.Core

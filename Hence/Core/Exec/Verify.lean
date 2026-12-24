@@ -774,7 +774,14 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let mut parts : Array Expr := .replicate ways.length default
   let mut proofs : Array (Expr × Expr) := .replicate ways.length default
   let known ← s.learnt
-  let walked := (ways.map fun (w,_) => Exec.listed code fuel (s.start w)).toArray
+  let walked : Array (Except String (List Exec.Leaf)) := (ways.map fun (w,_) => Exec.listed code fuel (s.start w)).toArray
+  -- too many paths of one method are known before the others are proved, which can take long
+  for (w,i) in ways.drop 2 ++ ways.take 2 do
+    if let some (.error e) := walked[i]? then
+      if e = Exec.crowding then
+        let method := match w with | .method _ | .receive _ => some (wayName w) | _ => none
+        s.owe {reason := refusal e, method, path := "", pc := 0, goal := e} m!"{wayName w}: the code cannot be followed, {e}"
+  s.settle
   let since := hence.core.since.get (← getOptions)
   let before ← if since.isEmpty then pure #[] else do
     unless hexOk since do throwError "hence.core.since is no hexadecimal number"
