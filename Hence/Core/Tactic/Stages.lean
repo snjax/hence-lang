@@ -38,16 +38,33 @@ def Problem.derive (p : Problem) (ρ : Env) (among : Option (Ordered.Set Nat) :=
     | s => ρ := ρ.set! i ((s.pick ρ).getD 0)
   return ρ
 
+/-- The unknowns that are found again when the one at `i` changes, in the order of the problem. -/
+def Problem.after (p : Problem) (i : Nat) : Array Nat := Id.run do
+  let mut reached := (Array.replicate p.sources.size false).set! i true
+  let mut out := #[]
+  for j in p.order do
+    match p.sources[j]! with
+    | .free => pure ()
+    | s => if s.uses.any (reached[·]?.getD false) then
+        reached := reached.set! j true
+        out := out.push j
+  return out
+
+/-- The values with only these unknowns found again, in the given order. -/
+def Problem.again (p : Problem) (places : Array Nat) (ρ : Env) : Env :=
+  places.foldl (fun ρ j => ρ.set! j ((p.sources[j]!.pick ρ).getD 0)) ρ
+
 /-- The tests that do not hold, with the numbers of their facts. -/
 def Problem.broken (p : Problem) (ρ : Env) : Array (Nat × Code Bool) :=
   p.placed.filterMap fun (n,_,c) => if c.run ρ then none else some (n,c)
 
 /-- Values of one unknown with which the test holds, a few of them: the nearest on both sides of the present
-one, and some that stand in the facts. -/
-def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) : Array Nat := Id.run do
+one, and some that stand in the facts. `after` are the unknowns that depend on this one. -/
+def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) (after : Array Nat) : Array Nat := Id.run do
   let among := p.behind c.uses
   let old := ρ[i]!
-  let holds := fun v => c.run (p.derive (ρ.set! i v) (some among))
+  let places := after.filter among.contains
+  let holds := fun v => c.run (p.again places (ρ.set! i v))
   let up := (Array.range 18).map fun k => old + 2^(15*k)
   let down := (Array.range 18).filterMap fun k => if 2^(15*k) ≤ old then some (old-2^(15*k)) else none
   let mut out := #[]
@@ -73,12 +90,21 @@ def Problem.cures (p : Problem) (c : Code Bool) (ρ : Env) (i : Nat) : Array Nat
   return out
 
 /-- Changes one unknown after the other until all tests hold, or until no change makes fewer of them fail.
-The result has the tests that are left. -/
+The result has the tests that are left. A change reaches few unknowns and tests, and only these are looked at again: the
+results of solvers are among them, and each is a search of its own. -/
 def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Array (Nat × Code Bool) := Id.run do
   let mut ρ := p.derive start
   let mut bad := p.broken ρ
   let mut best := (ρ,bad)
   let mut recent : List Nat := []
+  -- for an unknown: those that depend on it, the tests that read one of them, and the other tests
+  let reaches (i : Nat) : Array Nat × Array Nat × Array Nat :=
+    let after := p.after i
+    let marks := after.foldl (·.set! · true) ((Array.replicate p.sources.size false).set! i true)
+    let (tests,others) := (Array.range p.placed.size).partition fun k => p.placed[k]!.2.2.uses.any (marks[·]?.getD false)
+    (after,tests,others)
+  let mut reached : Array (Option (Array Nat × Array Nat × Array Nat)) := Array.replicate p.sources.size none
+  let mut fails := p.placed.map fun (_,_,c) => !c.run ρ
   for r in [0:rounds] do
     if bad.isEmpty then break
     let mut next : Option (Nat × Nat × Env) := none
@@ -89,9 +115,12 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
       let free := p.order.reverse.filter fun i => behind.contains i && !recent.contains i &&
         match p.sources[i]! with | .free => true | _ => false
       for i in free.extract 0 10 do
-        for v in p.cures c ρ i do
-          let ρ' := p.derive (ρ.set! i v)
-          let n := (p.broken ρ').size
+        let (after,tests,others) := reached[i]!.getD (reaches i)
+        reached := reached.set! i (some (after,tests,others))
+        let kept := others.foldl (fun n k => if fails[k]! then n+1 else n) 0
+        for v in p.cures c ρ i after do
+          let ρ' := p.again after (ρ.set! i v)
+          let n := tests.foldl (fun n k => if p.placed[k]!.2.2.run ρ' then n else n+1) kept
           if next.all (n < ·.1) then next := some (n,i,ρ')
           if n = 0 then break
         if next.any (·.1 = 0) then break
@@ -99,6 +128,7 @@ def Problem.climb (p : Problem) (start : Env) (rounds : Nat := 40) : Env × Arra
     let some (n,i,ρ') := next | break
     ρ := ρ'
     bad := p.broken ρ
+    fails := p.placed.map fun (_,_,c) => !c.run ρ
     recent := (i :: recent).take 3
     if n < best.2.size then best := (ρ,bad)
   return best
