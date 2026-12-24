@@ -304,7 +304,8 @@ private def sampleJson (x : Sample) : Json :=
 
 private def shownJson (x : Shown) : Json :=
   let fields (a : Attempt) := [("arguments",.arr (a.args.map toJson).toArray),("value",toJson a.value),("time",toJson a.time),
-    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),("at",.arr (o.places.map toJson).toArray),
+    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),
+      ("replies",.arr (o.replies.map fun (m,w) => Json.mkObj [("method",.str m),("answer",toJson w)]).toArray),("at",.arr (o.places.map toJson).toArray),
       ("callsBack",(o.back.map fun (m,args,pays) => Json.mkObj [("method",.str m),("arguments",.arr (args.map toJson).toArray),("pays",(pays.map toJson).getD .null)]).getD .null)]).getD .null)]
   .mkObj (fields x.call ++ [("creation",(x.creation.map sampleJson).getD .null),("inside",.bool x.inside),("after",.arr (x.before.map fun a => .mkObj (("method",.str a.method) :: fields a)).toArray)])
 
