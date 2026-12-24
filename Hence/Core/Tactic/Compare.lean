@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Limbs
+import Hence.Core.Tactic.Termwise
 import Hence.Core.Tactic.Report
 
 /-! Comparisons as side conditions of the normal form. -/
@@ -123,6 +124,7 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
   if direct.isNone && (lit? b).isSome then if ← unlikely goal then route.set s!"models {models} unlikely"; return ← note goal none
   route.set s!"models {models} direct {direct.isSome}"
   let direct ← if direct.isSome then pure direct else boundedLe a b
+  let direct ← if direct.isSome then pure direct else termwise? a b
   let r ← match direct with
     | some p => pure (some p)
     | none =>
