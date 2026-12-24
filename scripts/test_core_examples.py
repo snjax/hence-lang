@@ -439,7 +439,7 @@ def changed(source, part):
 class Result:
     """What one contract or world showed. TAKEN counts the values of the state that only the chain could tell, MISSED are methods
     without an example, ALTERED counts the images with a mistake that were noticed, and UNSEEN the mistakes that no example
-    shows. REFUSED are calls that had to fail, INSIDE those of them where a called contract did, and FLOORED those where the
+    shows. ENDLESS are changes with which the interpreter does not finish, so nobody knows whether they are mistakes. REFUSED are calls that had to fail, INSIDE those of them where a called contract did, and FLOORED those where the
     chain charged the calldata instead of the code."""
     calls: int = 0
     wrong: list = field(default_factory=list)
@@ -447,6 +447,7 @@ class Result:
     missed: list = field(default_factory=list)
     altered: int = 0
     unseen: int = 0
+    endless: int = 0
     refused: int = 0
     inside: int = 0
     floored: int = 0
@@ -518,7 +519,7 @@ def play(source, prove, count):
     first, second = (next(p for p in parts if p.spec["name"] == report["upgrade"]["from"]), parts[0]) if report["upgrade"] else (parts[0], None)
     with chain.anvil() as node:
         ran, wrong, taken = replay(node, report, first, second, parts)
-        altered, blind, unseen = (0, [], 0) if wrong else noticed(node, report, first, second, parts, count)
+        altered, blind, unseen, endless = (0, [], 0, 0) if wrong else noticed(node, report, first, second, parts, count)
         wrong += blind
         for kind, text, part in changed(source, second or first):
             _, found, _ = replay(node, report, *((first, part) if second else (part,)), parts=parts)
@@ -538,12 +539,12 @@ def play(source, prove, count):
     known = set(mark[4].split(", ")) if mark and mark[4] else UNCALLED.get(os.path.relpath(source, ROOT), set())
     if set(missed) != known:
         wrong.append(f"no example of {', '.join(missed) or 'none'}, expected of {', '.join(sorted(known)) or 'none'}")
-    return Result(ran, wrong, taken, missed, altered, unseen, floored=node.floored)
+    return Result(ran, wrong, taken, missed, altered, unseen, endless, floored=node.floored)
 
 
 def noticed(node, report, first, second, parts, count=ALTERED):
     """How many altered images the comparison notices, those that it does not, and how many changes no example shows."""
-    changes, unseen = core_altered.Altered(report, first, second).changes(count)
+    changes, unseen, endless = core_altered.Altered(report, first, second).changes(count)
     easy = lambda part: {name: m if name == "constructor" else m | {"gas": m["gas"] + SPARE} for name, m in part.methods.items()}
     report = report | {"constructor": {"gas": report["constructor"]["gas"] + SPARE}}
     if second:
@@ -556,7 +557,7 @@ def noticed(node, report, first, second, parts, count=ALTERED):
         # A changed constructor has to install the right code.
         if not replay(node, report | {"methods": row}, *versions, parts=parts)[1]:
             blind.append(f"nobody notices the example of {change.goal} with {change.text}")
-    return len(changes) - len(blind), blind, unseen
+    return len(changes) - len(blind), blind, unseen, endless
 
 
 def main():
@@ -584,6 +585,7 @@ def main():
     bad = sum(len(r.wrong) for r in done)
     print(f"{len(done)} contracts and worlds, {count('calls')} calls with the promised gas, {count('refused')} refused, {bad} wrong; "
           f"{count('altered')} altered images noticed, and {count('unseen')} changes that alter no example"
+          + (f"; {n} changes are not judged, because the interpreter does not finish with them" if (n := count("endless")) else "")
           + (f"; {n} values of the state are those of the chain, judged by the rules" if (n := count("taken")) else "")
           + (f"; this Anvil charges the calldata price of Prague, for {n} calls more than was promised, so there the single steps were counted"
              if (n := count("floored")) else ""))
