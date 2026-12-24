@@ -97,6 +97,18 @@ private partial def merge (g : MVarId) : MetaM MVarId := g.withContext do
         return ← merge g
   return g
 
+/-- Two keys are equal by `h`. If neither is a variable, as with two fields that hold an address, one is replaced
+    by the other everywhere. Otherwise the updates would keep both, and nobody could tell that they meet. -/
+private def join (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
+  let some (_,a,b) := (← instantiateMVars (← h.getType)).eq? | return g
+  if a.isFVar || b.isFVar then return ← merge g
+  -- What the caller is called says more than a field.
+  let field := fun (e : Expr) => e.getAppFn.isFVar
+  let out := if field a then a else b
+  let hyps := (← getLCtx).foldl (init := #[]) fun hs d => if d.isImplementationDetail then hs else hs.push d.fvarId
+  let (_,_,g) ← g.generalizeHyp #[{expr := out, xName? := some `key}] hyps
+  merge g
+
 /-- A list that is written out, after joining the parts it was made of. -/
 private partial def listOf (e : Expr) : MetaM (List Expr) := do
   let e ← whnf e
@@ -562,7 +574,7 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
     let (yes,no) ← g.byCases (← g.withContext <| mkEq a b) `h
     if ← dead? no.mvarId then pure () else gather x #[] rounds no.mvarId
     unless ← dead? yes.mvarId do
-      let g ← merge (← yes.mvarId.rename yes.fvarId `same)
+      let g ← join (← yes.mvarId.rename yes.fvarId `same) yes.fvarId
       gather x #[] rounds g
     return
   let fresh := all.filter fun y => !done.contains y
