@@ -1,5 +1,6 @@
 import Hence.Core.Tactic.Refute
 import Hence.Core.Tactic.Seal
+import Hence.Core.Tactic.Halves
 
 /-!
 The facts of a path in normal form, once for all of its goals.
@@ -95,11 +96,8 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let claim ← mkFreshExprSyntheticOpaqueMVar (mkSort 0)
   let part ← mkFreshExprSyntheticOpaqueMVar claim
   let run : M (Option (Array (Name × Expr))) := do
-    let hyps := (facts ++ after).map fun (p,h,_) => (p,h)
-    let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-    unless p.loose do
-      let models ← Refute.samples p
-      modify ({· with problem := some p, models})
+    let hyps := Halves.join ((facts ++ after).map fun (p,h,_) => (p,h))
+    sampled (hyps.map (·.1)) (← Refute.setup (hyps.map (·.1)) (mkConst ``False))
     let contradiction : M (Option (Array (Name × Expr))) := do
       claim.mvarId!.assign (mkConst ``False)
       return none
@@ -153,8 +151,11 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       if seen.contains v then continue
       seen := seen.insert v
       if stated.contains v then continue
-      let eq? := if raw.contains v then none else (s.eqs.find? (·.1 == .fvar v)).map (·.2)
-      let some (t,h) := eq?.orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
+      let stated? := (known.get? v).map fun (h,t) => (t,h)
+      let learned? := (s.eqs.find? (·.1 == .fvar v)).map (·.2)
+      -- An input has no operation behind it. What a test says about it, such as `0 = amount`, is all there is,
+      -- and the facts have it put in already.
+      let some (t,h) := if raw.contains v then stated?.orElse fun _ => learned? else learned?.orElse fun _ => stated? | continue
       definitions := definitions.push (`found,mkNatEq (.fvar v) t,h)
       todo := todo ++ variables t
     new := definitions.reverse ++ new

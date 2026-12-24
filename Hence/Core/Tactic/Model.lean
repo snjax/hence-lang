@@ -290,6 +290,9 @@ structure Problem where
   loose : Bool
   /-- Places in the order, in groups that no condition connects. The largest group comes first. -/
   groups : Array (Array Nat) := #[]
+  /-- The tests once more, each with the number of its fact and its place. What holds of all facts has the
+  number behind the last one. -/
+  placed : Array (Nat × Nat × Code Bool) := #[]
 
 /-- Finds the groups again. Values for one group say nothing about another, so each is found alone. -/
 def Problem.regroup (p : Problem) : Problem := Id.run do
@@ -463,13 +466,21 @@ def speaksOfNumbers (e : Expr) : MetaM Bool := do
     return true
   found.get
 
+/-- `low + high*2^256` for two variables. -/
+def twoWords? (e : Expr) : Option (Expr × Expr) := do
+  let (low,rest) ← bin? e ``HAdd.hAdd
+  let (a,b) ← bin? rest ``HMul.hMul
+  let high ← if lit? b == some EVM.modulus then some a else if lit? a == some EVM.modulus then some b else none
+  guard (low.isFVar && high.isFVar)
+  return (low,high)
+
 def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
   let run : B Problem := do
     let goal' ← prop goal [] 60
     let mut codes := #[]
-    for h in (← hyps.toList.mapM fun h => (conjuncts h : MetaM _)).flatten do
+    for (h,n) in (← hyps.toList.zipIdx.mapM fun (h,n) => return (← (conjuncts h : MetaM _)).map ((·,n))).flatten do
       -- A fact that cannot be evaluated is dropped, which the report mentions.
-      try codes := codes.push (h,← prop h [] 60) catch _ =>
+      try codes := codes.push (h,← prop h [] 60,n) catch _ =>
         let numeric ← speaksOfNumbers h
         modify fun s => {s with sampled := true, loose := s.loose || numeric}
     -- Entries of a table at the same place have the same value.
@@ -506,6 +517,14 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
     for h in hyps do
       if let some (a,b) := eq? h then
         for (x,y) in [(a,b),(b,a)] do
+          -- a number in two words gives a value to both of them
+          if let some (low,high) := twoWords? x then
+            if let (some i,some j) := (← index low,← index high) then
+              if i != j && free sources i && free sources j then
+                let c ← term y [] 60
+                unless reaches sources c.uses i || reaches sources c.uses j do
+                  sources := sources.set! i (.value ⟨c.uses,fun ρ => c.run ρ % EVM.modulus⟩)
+                  sources := sources.set! j (.value ⟨c.uses,fun ρ => c.run ρ / EVM.modulus⟩)
           if let some i ← index x then
             if free sources i then
               let c ← term y [] 60
@@ -579,15 +598,19 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
       let defined := ready.find? fun i => match sources[i]! with | .free => false | _ => true
       let some i := defined <|> ready.find? (fun i => after[i]!.all order.contains) <|> ready[0]? | break
       order := order.push i
-    let place := fun (all : Array (Array (Code Bool))) (c : Code Bool) => Id.run do
+    let placeOf := fun (c : Code Bool) => Id.run do
       let mut last := 0
       for k in [0:order.size] do if c.uses.contains order[k]! then last := k
-      return if order.size > 0 then all.modify last (·.push c) else all
+      return last
+    let place := fun (all : Array (Array (Code Bool))) (c : Code Bool) =>
+      if order.size > 0 then all.modify (placeOf c) (·.push c) else all
     let mut tests := Array.replicate order.size #[]
     let mut slopes := tests
     let mut limits := tests
-    for (h,c) in codes do
+    let mut placed := #[]
+    for (h,c,n) in codes do
       tests := place tests c
+      placed := placed.push (n,placeOf c,c)
       let places := (Array.range order.size).filter fun k => c.uses.contains order[k]!
       if places.size ≤ 4 then
         for k in places.pop do
@@ -596,6 +619,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         slopes := place slopes (map₂ (fun a b => decide (a ≤ b)) (← term a [] 60) (← term b [] 60))
     for (c,slope) in shared do
       tests := place tests c
+      placed := placed.push (hyps.size,placeOf c,c)
       slopes := place slopes slope
     let mut pool := #[0,1,2,3,2^256-1]
     for e in hyps.push goal do
@@ -607,8 +631,14 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose} : Problem).regroup
+    return ({atoms, sources, order, tests, slopes, limits, derived := (Array.range atoms.size).filter (!after[·]!.isEmpty), leads, placed, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose} : Problem).regroup
   (run.run' {} : MetaM Problem)
+
+/-- The problem without the tests of some facts, by their numbers. What they define stays. -/
+def Problem.without (p : Problem) (left : Nat → Bool) : Problem := Id.run do
+  let mut tests : Array (Array (Code Bool)) := Array.replicate p.order.size #[]
+  for (n,k,c) in p.placed do unless left n do tests := tests.modify k (·.push c)
+  return ({p with tests} : Problem).regroup
 
 /-- Up to `count` choices of values that satisfy all facts. -/
 def Problem.models (p : Problem) (count runs : Nat) (start : Nat := 0) (quick := false) : Array Env := Id.run do

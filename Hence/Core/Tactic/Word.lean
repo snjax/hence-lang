@@ -234,6 +234,10 @@ theorem lo_max_left (h : A ≤ a) : A ≤ max a b := Nat.le_trans h (Nat.le_max_
 theorem lo_max_right (h : B ≤ b) : B ≤ max a b := Nat.le_trans h (Nat.le_max_right _ _)
 theorem lo_ite (p : Prop) [Decidable p] (h : C ≤ a) (g : C ≤ b) : C ≤ (if p then a else b) := by
   split <;> assumption
+theorem lo_cases (p : Prop) [Decidable p] (h : p → C ≤ a) (g : ¬p → C ≤ b) : C ≤ (if p then a else b) := by
+  split
+  · exact h ‹_›
+  · exact g ‹_›
 theorem lo_weaken (h : A ≤ a) (e : Nat.ble C A = true) : C ≤ a :=
   Nat.le_trans (Nat.le_of_ble_eq_true e) h
 
@@ -265,6 +269,12 @@ theorem mul_div_le_right (h : a ≤ c) : a*b/c ≤ b := by
   · exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right b h)
 theorem mul_div_le_left (h : b ≤ c) : a*b/c ≤ a := by
   rw [Nat.mul_comm]; exact mul_div_le_right b a c h
+/-- A share of the way from `a` down to `c`. -/
+theorem rest_of_way {a c v w : Nat} (le : c ≤ a) (part : v ≤ w) : c ≤ a-(a-c)*v/w := by
+  have := mul_div_le_left (a-c) v w part
+  omega
+theorem rest_of_way' {a c v w : Nat} (le : c ≤ a) (part : v ≤ w) : c ≤ a-v*(a-c)/w := by
+  rw [Nat.mul_comm v]; exact rest_of_way le part
 /-- Roots compare like the powers. -/
 theorem root_lt {X : Nat} (k : Nat) (h : a^k ≤ X) (g : X < b^k) : a < b :=
   Nat.lt_of_not_le fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le g (Nat.le_trans (Nat.pow_le_pow_left le k) h))

@@ -59,13 +59,17 @@ def quoteAtoms (as : Array Expr) : Expr := listOf (mkConst ``Nat) as.toList
 
 /-- `pf as : type`, checked for variables in place of the atoms. With the atoms themselves the
 kernel evaluates them when it compares the sums, and a term like `(x + (2^256-1)) % 2^256 / 4`
-is then unrolled one by one. -/
+is then unrolled one by one. Only the atoms of `type` stand in the proof. The table is shared, and it
+can have others from a condition that was read under a variable which no longer exists. -/
 def overAtoms (as : Array Expr) (type : Expr) (pf : Expr → Expr) : MetaM Expr := do
   let decls := as.map fun _ => (`x,fun _ => pure (mkConst ``Nat))
-  let general ← withLocalDeclsD decls fun xs => do
+  withLocalDeclsD decls fun xs => do
     let type := type.replace fun e => (as.findIdx? (· == e)).map (xs[·]!)
-    mkLambdaFVars xs (← mkExpectedTypeHint (pf (quoteAtoms xs)) type)
-  return mkAppN general as
+    let own := xs.map fun x => type.containsFVar x.fvarId!
+    let ys := (xs.zip own).map fun (x,own) => if own then x else L 0
+    let pick (es : Array Expr) := ((es.zip own).filter (·.2)).map (·.1)
+    let general ← mkLambdaFVars (pick xs) (← mkExpectedTypeHint (pf (quoteAtoms ys)) type)
+    return mkAppN general (pick as)
 
 /-- The sum of monomials equal to `e`, with a proof. The atoms are shared between calls. -/
 def expand? (e : Expr) : R (Option (P × Expr × Expr)) := do

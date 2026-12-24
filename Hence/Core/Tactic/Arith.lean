@@ -38,6 +38,8 @@ structure State where
   models : Array Refute.Env := #[]
   /-- The last choices that were known before an assumption that none of them satisfies. -/
   before : Array Refute.Env := #[]
+  /-- Tests of facts that are not learned yet, when no values are known that satisfy all facts. -/
+  coming : Array (Expr × Array (Refute.Code Bool)) := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
@@ -274,6 +276,17 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
         if x == b then
           let (K,q) ← lo k
           if 0 < K then return (K,C ``lo_gap #[a,b,k,L K,h,q])
+    -- On the way from `a` down to `c` a share leaves at least `c`.
+    if let some (n,w) := bin? b ``HDiv.hDiv then
+      if let some (x,y) := bin? n ``HMul.hMul then
+        for (rule,u,v) in [(``rest_of_way,x,y),(``rest_of_way',y,x)] do
+          let some (a',c) := bin? u ``HSub.hSub | continue
+          unless a' == a do continue
+          let (K,p) ← lo c
+          if K = 0 then continue
+          let some le ← quickLe c a | continue
+          let some part ← quickLe v w | continue
+          return (K,C ``Nat.le_trans #[L K,c,e,p,C rule #[a,c,v,w,le,part]])
     return zero
   if let some (a,b) := bin? e ``HDiv.hDiv then
     let (A,p) ← lo a; let (l,pos) ← lo b
@@ -290,6 +303,14 @@ partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
   match e with
   | .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b =>
     unless t.isConstOf ``Nat do return zero
+    if hasShare a || hasShare b then
+      let not := mkNot c
+      let some (A,p) ← under c (some <$> lo a) | return zero
+      let some (B,q) ← under not (some <$> lo b) | return zero
+      let m := min A B
+      if m = 0 then return zero
+      let weaken (p x : Expr) (X : Nat) (h : Expr) := Expr.lam `h p (C ``lo_weaken #[x,L X,L m,.app h (.bvar 0),yes]) .default
+      return (m,C ``lo_cases #[a,b,L m,c,d,weaken c a A p,weaken not b B q])
     let (A,p) ← lo a; let (B,q) ← lo b
     let m := min A B
     return (m,C ``lo_ite #[a,b,L m,c,d,C ``lo_weaken #[a,L A,L m,p,yes],C ``lo_weaken #[b,L B,L m,q,yes]])

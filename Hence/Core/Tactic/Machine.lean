@@ -317,14 +317,19 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) (later : Array Expr := #
   for (p,h) in hyps, fs in found do
     if (defines p h).any (!kept.contains ·) then continue
     if (sized p).any (!kept.contains ·) then continue
+    -- a part of a fact can help to read the next one, but a single comparison does not help itself
+    let single := (eq? p <|> rel? p ``LT.lt <|> rel? p ``LE.le <|> (p.not?).map ((·,·) p)).isSome
+    unless single do arrives p
     let mut ready := true
     for f in fs do
       if ready then ready := (← get).known.contains f.term || (← g.withContext (accept f))
     if ready then
       let some g' ← Verify.stageOf (g.withContext do return m!"learn {← Verify.brief p}") <| learn g p h | return none
+      if single then g'.withContext (arrives p)
       g := g'
     else waiting := waiting.push (p,h,fs)
   for (p,h,fs) in waiting do
+    arrives p
     for f in fs do
       unless (← get).known.contains f.term do discard <| g.withContext (accept f)
     let some g' ← learn g p h | return none

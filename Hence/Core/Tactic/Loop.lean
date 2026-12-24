@@ -453,9 +453,7 @@ partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do
-        let models ← Verify.stage "models" <| Refute.samples p
-        modify ({· with problem := some p, models})
+      Verify.stage "models" <| sampled (hyps.map (·.1)) p
       let some g ← Verify.stage "learnAll" <| learnAll g hyps | return none
       let some g' ← Verify.stage "settle" <| settle g | return none
       let some g' ← Verify.stage "powerExits" <| powerExits g' | return none
