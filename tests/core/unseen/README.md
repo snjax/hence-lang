@@ -20,11 +20,11 @@ Commit 500f8bdd, 16 threads for four contracts at a time. The gas is the proved 
 | NameRegistry | verified | 21 s | 48,701 and 214,063. No example call for `renew` and `give` | verified, 32 s, now with example calls of all methods |
 | MultiSig, adapted | open | 24 s | `Queue` | verified, 55 s. Gas 73,068 and 335,266 |
 | DeadlineEscrow, adapted | open | 14 s | `Queue`, and `held` needs a limit | verified, 33 s. Gas 157,460 and 142,770 |
-| Raffle, adapted | refused | 1 s | `end` needs the type `uint256`. Then `Queue` | verified, 36 s. Gas 76,109 and 218,543. No example call for `reveal` |
+| Raffle, adapted | refused | 1 s | `end` needs the type `uint256`. Then `Queue` | verified, 29 s. Gas 76,109 and 218,543 |
 | EnglishAuction | open | 29 s | `Leader`, then `TotalAndEnd` | verified, 69 s. Gas 116,691 and 377,215 |
 | WrappedEther, adapted | open | 21 s | `supply` needs a limit. With `uint256` it is `MintTotal` | verified, 34 s. Gas 82,807 and 169,194 |
 | PaymentSplitter | open | 252 s | at least `ThreeRecords`, `ShareLessTaken` | verified, 65 s. Gas 87,550 and 213,655 |
-| YieldVault | open | 315 s | `BurnAtPrice`, in `redeem` only | verified in 275 s on 1e32d173, gas 106,266 and 818,158. On 94edaa8f `withdraw` runs out of its budget |
+| YieldVault | open | 315 s | `BurnAtPrice`, in `redeem` only | verified, 203 s. Gas 106,301 and 798,939 |
 | StakingPool | open | 491 s | `FixedPoint`, `AddQuotient` | verified, 78 s. Gas 97,516 and 412,659 |
 | Loan | no answer | 1500 s | `DebtOverTime`. Of its methods alone only `deposit` verifies | verified with `--clock 64`, 293 s. Gas 112,047 and 1,189,422. No example call for `liquidate` |
 

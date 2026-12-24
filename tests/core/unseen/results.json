@@ -7,10 +7,7 @@
   "result": "verified"
  },
  "EnglishAuction.hence": {
-  "result": "verified",
-  "methods": [
-   "takeBack()"
-  ]
+  "result": "verified"
  },
  "Loan.hence": {
   "result": "verified",
@@ -56,10 +53,7 @@
   "result": "verified"
  },
  "adapted/Raffle.hence": {
-  "result": "verified",
-  "methods": [
-   "reveal(uint256)"
-  ]
+  "result": "verified"
  },
  "adapted/WrappedEther.hence": {
   "result": "verified"
