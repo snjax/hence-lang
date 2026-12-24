@@ -7,7 +7,10 @@
   "result": "verified"
  },
  "EnglishAuction.hence": {
-  "result": "verified"
+  "result": "verified",
+  "methods": [
+   "takeBack()"
+  ]
  },
  "Loan.hence": {
   "result": "open",
@@ -106,7 +109,7 @@
   "result": "verified"
  },
  "causes/ShareOfSum.hence": {
-  "result": "open"
+  "result": "verified"
  },
  "causes/ThreeRecords.hence": {
   "result": "verified"
