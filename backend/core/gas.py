@@ -10,7 +10,7 @@ the place where they meet, wherever the code is used. So the walk is repeated
 until these prices grow no more.
 """
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .evm import MAX, NAMES, OPS
 from .interp import arithmetic
@@ -62,14 +62,15 @@ def memory(size):
 
 
 class Walk:
-    def __init__(self, code, loops, joins, functions, splits, top=0):
+    def __init__(self, code, loops, joins, functions, splits, helps, top=0):
         """loops: head pc -> (bound, stack positions that vary). top: end of all arrays.
 
         joins: pc -> stack positions that differ between incoming paths.
         functions: entry pc -> number of parameters, below the return address on the stack.
         splits: pc of a branch -> the pc where its paths meet and go on as one.
+        helps: pc of a call of a library -> the gas of its method.
         """
-        self.splits = splits
+        self.splits, self.helps = splits, helps
         self.joins, self.functions, self.summaries, self.top = joins, functions, {}, top
         self.code, self.loops, self.fresh, self.steps = code, loops, 0, 0
         self.dests, pc = set(), 0
@@ -225,7 +226,7 @@ class Walk:
                     size = max(size, self.extent(a[0], a[2]))
                     gas += 3*((a[2]+31)//32)
                 elif name in CALLS:
-                    calls += 1
+                    calls += pc not in self.helps
                     if name == "create":
                         size = max(size, self.extent(a[1], a[2]))
                         gas += 2*((a[2]+31)//32)
@@ -234,6 +235,14 @@ class Walk:
                         i, n, o, m = a[-4:]
                         size = max(size, self.extent(i, n), self.extent(o, m))
                         gas += 34000 if name == "call" and a[2] != 0 else 0
+                    if pc in self.helps:
+                        price = self.helps[pc]
+                        if price is None:
+                            raise Unbounded(f"the library that the call at {pc} asks has no bound")
+                        rest = self.visit(pc+1, [self.unknown()]+stack, warm, heads)
+                        # The machine holds back the 64th part of what is left, so this much has to be there after the call.
+                        rest = replace(rest, gas=max(rest.gas, price//63+1))
+                        return rest.after(gas+price, calls, size)
                 if gives:
                     result = self.value(name, a)
                     stack.insert(0, result)
@@ -277,9 +286,9 @@ class Walk:
         return count(a) <= 60
 
 
-def claims(runtime, program, loops, tops, joins=None, functions=None, splits=None):
+def claims(runtime, program, loops, tops, joins=None, functions=None, splits=None, helps=None):
     """Bounds per method signature and for all other inputs, with the prices of rounds and of ways that meet."""
-    w = Walk(runtime, loops, joins or {}, functions or {}, splits or {})
+    w = Walk(runtime, loops, joins or {}, functions or {}, splits or {}, helps or {})
     while True:
         before = dict(w.rounds), dict(w.arms)
         found = bounds(w, program, tops)

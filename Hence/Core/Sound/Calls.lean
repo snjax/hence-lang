@@ -115,6 +115,71 @@ def used (v : Talk) : Nat :=
 
 end Talk
 
+/-! ### Libraries -/
+
+/-- The library that this instruction asks. The place decides: a call of the same address from another
+    place is a call like any other. -/
+def Package.library (P : Package) (v : Talk) : Option LibraryAt :=
+  P.libraries.find? (·.calls.contains v.parent.cpu.pc)
+
+/-- The talks with other contracts. A library is a part of this one, so the specification does not
+    mention it. -/
+def Package.foreign (P : Package) (vs : List Talk) : List Talk := vs.filter fun v => (P.library v).isNone
+
+/-- When this call began, the bytes of the library stood at its address, and the exact machine ran them.
+    Nothing is said about the result. That storage consists of words is a fact of every EVM. -/
+structure LibraryAt.Serves (L : LibraryAt) [Hash] (t : Call) (b : Outcome) : Prop where
+  code : t.entry.ledger.code (Fin.ofNat _ L.address) = L.runtime
+  words : ∀ k, k < modulus → t.entry.ledger.state.current (Fin.ofNat _ L.address) k < modulus
+  brief : ∀ k, k < modulus → t.entry.ledger.state.transient (Fin.ofNat _ L.address) k < modulus
+  ran : run t.entry t.child = some b
+
+/-- When this call began, the account of the library had no code. The machine then answers with success and
+    without data. -/
+structure LibraryAt.Absent (L : LibraryAt) [Hash] (t : Call) (b : Outcome) : Prop where
+  code : t.entry.ledger.code (Fin.ofNat _ L.address) = []
+  ran : run t.entry t.child = some b
+
+/-- Whenever a library was asked, it was there or its account was empty. If the account holds other code, then
+    nothing is claimed. -/
+def Package.Served (P : Package) [Hash] (vs : List Talk) : Prop :=
+  ∀ v ∈ vs, ∀ L, P.library v = some L → ∀ t b, v.result = .called t b → L.Serves t b ∨ L.Absent t b
+
+/-- This talk asked a library whose account was empty. -/
+def Package.Deserted (P : Package) [Hash] (v : Talk) : Prop :=
+  ∃ L t b, P.library v = some L ∧ v.result = .called t b ∧ L.Absent t b
+
+section
+variable {P : Package}
+
+theorem Package.foreign_append (vs ws : List Talk) : P.foreign (vs ++ ws) = P.foreign vs ++ P.foreign ws :=
+  List.filter_append ..
+
+theorem Package.foreign_mem {vs : List Talk} {v : Talk} (h : v ∈ P.foreign vs) : v ∈ vs := (List.mem_filter.mp h).1
+
+theorem Package.foreign_none (none_ : P.libraries = []) (vs : List Talk) : P.foreign vs = vs :=
+  List.filter_eq_self.mpr fun v _ => by unfold Package.library; rw [none_]; rfl
+
+theorem Package.foreign_keep {v : Talk} (h : P.library v = none) (vs : List Talk) : P.foreign (v :: vs) = v :: P.foreign vs :=
+  List.filter_cons_of_pos (by rw [h]; rfl)
+
+theorem Package.foreign_drop {v : Talk} {L : LibraryAt} (h : P.library v = some L) (vs : List Talk) :
+    P.foreign (v :: vs) = P.foreign vs :=
+  List.filter_cons_of_neg (by rw [h]; nofun)
+
+variable [Hash]
+
+theorem Package.Served.right {vs ws : List Talk} (h : P.Served (vs ++ ws)) : P.Served ws :=
+  fun v m => h v (List.mem_append_right _ m)
+
+theorem Package.Served.left {vs ws : List Talk} (h : P.Served (vs ++ ws)) : P.Served vs :=
+  fun v m => h v (List.mem_append_left _ m)
+
+theorem Package.Served.none (none_ : P.libraries = []) (vs : List Talk) : P.Served vs :=
+  fun v _ L h => by unfold Package.library at h; rw [none_] at h; cases h
+
+end
+
 section
 variable [H : Hash]
 
@@ -307,26 +372,39 @@ def Fed (gas claim : Nat) : List Talk → Prop
     Fed (gas - v.used) claim rest
 
 /-- The only outcomes of an own frame in the phase `φ`, and the phase after it.
-    There is no other way to fail than those listed here. -/
+    There is no other way to fail than those listed here. `vs` are its talks. The specification mentions
+    those with other contracts, `P.foreign vs`, but no calls of libraries. -/
 inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f : Frame) (φ : Phase)
     (vs : List Talk) (a : Outcome) : Phase → Prop
   /-- Too little gas, not counting what the called contracts used. -/
-  | short (low : f.gas < P.claim f.data + (vs.map Talk.used).sum) (exit : a.exit = .exception)
+  | short (low : f.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum) (exit : a.exit = .exception)
       (back : a.pending = j) : Acts P asked j f φ vs a φ
   /-- A method that is not declared as a view was called statically. -/
   | static (ro : f.readOnly = true) (writes : writes P.spec (Abi.input P.spec f.data) = true)
       (exit : a.exit = .exception) (back : a.pending = j) : Acts P asked j f φ vs a φ
+  /-- A library got too little gas, could not be called or was not there, and the frame reverted without a reason.
+      Only a contract with a library can end like this.
+
+      The second case is the depth limit of the machine. It cannot happen in a real transaction, but this is
+      a calculation on paper and not proved here. A call passes on at most 63/64 of the gas. So of the 2^24
+      gas that a transaction may use (EIP-7825) at most 63 are left at the depth 1024, and the frame needs
+      more than that to get to the call. A proof needs two facts that the histories do not contain: a
+      transaction starts at the depth 0 with at most this gas, and in the code of others too each call
+      leaves at least one 64th part of the gas behind. -/
+  | unhelped (asks : P.libraries ≠ [])
+      (why : f.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum ∨ 1024 ≤ j.depth ∨ ∃ v ∈ vs, P.Deserted v)
+      (exit : a.exit = .reverted []) (back : a.pending = j) : Acts P asked j f φ vs a φ
   /-- The specification fails, for this reason. As in `Flow.Permits` the
       failure may be noticed early or late. -/
   | failed (why : Spec.Failure) (n : Nat) (g : Spec.Flow)
-      (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (vs.take n) g)
+      (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g)
       (fails : g.Fails why) (exit : a.exit = .reverted (Abi.failure P.spec why))
       (back : a.pending = j) : Acts P asked j f φ vs a φ
   | done (r : Spec.Outcome)
-      (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs (.done r))
+      (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (P.foreign vs) (.done r))
       (exit : a.exit = .returned
         (Abi.encode (Abi.outputs P.spec (Abi.input P.spec f.data)) r.values))
-      (threads : Threads f.owner j vs (r.logs.map (Abi.log P.spec f.owner.val)) a.pending)
+      (threads : Threads f.owner j (P.foreign vs) (r.logs.map (Abi.log P.spec f.owner.val)) a.pending)
       (transient : a.pending.ledger.state.transient f.owner = j.ledger.state.transient f.owner) :
       Acts P asked j f φ vs a (φ.put r.state)
 
@@ -440,7 +518,7 @@ theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (o
       a.pending.ledger.state.transient me = j.ledger.state.transient me := by
   subst own
   cases h with
-  | short _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
+  | short _ _ back | unhelped _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
   | static _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
   | failed _ _ _ _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
   | done r walk _ _ transient =>

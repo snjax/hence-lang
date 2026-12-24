@@ -1,3 +1,4 @@
+import Hence.Core.Exec.Served
 import Hence.Core.Exec.Succeed
 import Hence.Core.Exec.Tries
 import Hence.Core.Sound.Refused
@@ -35,24 +36,6 @@ def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.R
       if first then !r.cause.later && !r.cause.isArguments
       -- `receive` takes no arguments, so its calldata always matches
       else i ≤ P.spec.methods.length || !r.cause.isArguments
-
-namespace Exec
-
-private def most (f : Leaf → Nat) : Except String (List Leaf) → Nat
-  | .ok ls => ls.foldl (fun n l => max n (f l)) 0
-  | .error _ => 0
-
-/-- The gas that covers every path which selects no method. -/
-def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat) : Nat :=
-  let gas (w : Way) := most (·.state.need) (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
-  max (gas .brief) (gas .unknown)
-
-/-- The gas of a constructor with the deposit of the code. -/
-def startGas (runtime init : EVM.Bytes) (fuel : Nat) : Nat :=
-  most (fun l => max l.state.need (l.state.cost + EVM.Deployment.deposit runtime))
-    (exec (Code.ofBytes init) fuel {})
-
-end Exec
 
 namespace Verify
 open Lean Meta Elab Command Term
@@ -103,6 +86,8 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
     return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"
   unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart and has a place for every table"
+  unless P.libraries.all (fun L => L.address < 2^160 && L.place.val ≠ 0 && !World.Calls.precompile L.place) do
+    return ← fault "callee" "a library has an address of its own, not one of a precompiled contract"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
   let rows := rows ++ P.spec.receive.toList.map fun _ => ("receive()",P.bare,21000)
@@ -140,18 +125,24 @@ private def exemplify (at_ : Syntax) (name : Name) (pkg init : Ident) (P : Packa
       ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ := Package.Founded.of_check (by native_decide)))
   let full := (← getCurrNamespace) ++ name
   liftTermElabM (audit full)
+  if P.libraries.isEmpty then return some x
+  let some data ← P.sampleCall code need x | return some x
+  elabCommand (← `(theorem $(mkIdent (name ++ `asked)) : Package.Asked $pkg $init $(quote need)
+      ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ (EVM.write $(quote data.length) $(quote (EVM.read data.length data))) :=
+    Package.Asked.of_check (by native_decide)))
+  liftTermElabM (audit (full ++ `asked))
   return some x
 
 /-- `core_member m : source spec package init` proves what a family needs to know about one of its
 contracts. Conditions that stay open name this contract. -/
 elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)?
-    own:(tryingThis)? : command => do
+    helps:(helpsFrom)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
   unless ← sound name P code need P.spec.name do return
   let part := mkIdent (name.getId ++ `proof)
-  elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?))
+  elabCommand (← `(core_member $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$helps:helpsFrom]?))
   unless (← getEnv).contains ((← getCurrNamespace) ++ part.getId ++ `holds) do return
   elabCommand (← `(theorem $name : Member $source $(mkIdent (part.getId ++ `child)) :=
     ⟨$(mkIdent (spec.getId ++ `parsed)),$(mkIdent (part.getId ++ `holds))⟩))
@@ -159,9 +150,9 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
 
 /-- `core_verified c : source spec package init` proves the statement about a
 package, `spec` being the result of `core_spec` for `source`. `with a b` names the other contracts
-of its family, each proved by `core_member`. -/
+of its family, each proved by `core_member`. `using h` names what `core_helps` proves about its libraries. -/
 elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)?
-    others:(membersWith)? own:(tryingThis)? : command => do
+    helps:(helpsFrom)? others:(membersWith)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
@@ -176,7 +167,8 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   -- a member that is still open has reported why
   for m in members do
     if (← liftTermElabM <| observing? (realizeGlobalConstNoOverloadWithInfo m)).isNone then return
-  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]? $[$others:membersWith]?))
+  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?
+      $[$helps:helpsFrom]? $[$others:membersWith]?))
   unless (← getEnv).contains (full ++ `guarantee) do return
   let reasons := full ++ `guarantee ++ `reasons
   let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
@@ -286,10 +278,6 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
     Succession.Renewed.of_check (by native_decide)))
   liftTermElabM (audit ((← getCurrNamespace) ++ renewed))
 
-private def hexOf (bs : EVM.Bytes) : String :=
-  let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
-  .ofList (bs.flatMap fun b => [digit (b / 16),digit (b % 16)])
-
 /-- The example of a creation that belongs to a certificate, read off its type. -/
 private def founded (root pkg init : Name) (need : Nat) : TermElabM (Option Sample) := do
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | return none
@@ -308,6 +296,19 @@ private def shownJson (x : Shown) : Json :=
       ("replies",.arr (o.replies.map fun (m,w) => Json.mkObj [("method",.str m),("answer",toJson w)]).toArray),("at",.arr (o.places.map toJson).toArray),
       ("callsBack",(o.back.map fun (m,args,pays) => Json.mkObj [("method",.str m),("arguments",.arr (args.map toJson).toArray),("pays",(pays.map toJson).getD .null)]).getD .null)]).getD .null)]
   .mkObj (fields x.call ++ [("creation",(x.creation.map sampleJson).getD .null),("inside",.bool x.inside),("after",.arr (x.before.map fun a => .mkObj (("method",.str a.method) :: fields a)).toArray)])
+
+/-- The call after this creation in which a library answers, if the package has a library. -/
+private def answered (root pkg init : Name) (need : Nat) (x : Sample) : TermElabM (List (String × Json)) := do
+  let P ← package pkg
+  if P.libraries.isEmpty then return []
+  let some (.thmInfo info) := (← getEnv).checked.get.find? (root ++ `asked) | return [("asks",.null)]
+  let (``Package.Asked,#[p,i,n,y,data]) := info.type.getAppFnArgs | throwError "{info.name} is not an example"
+  unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need &&
+      (← evalAs Sample (.const ``Sample []) y) == x do
+    throwError "{info.name} is about another creation"
+  audit info.name (again := true)
+  let .method sig args := Abi.input P.spec (← evalAs EVM.Bytes (toTypeExpr EVM.Bytes) data) | throwError "{info.name} calls no method"
+  return [("asks",.mkObj [("signature",sig),("arguments",.arr (args.map toJson).toArray)])]
 
 /-- The example of an upgrade that belongs to a certificate. -/
 private def renewal (root : Name) : TermElabM (Option (Sample × World.Address)) := do
@@ -328,6 +329,9 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
     ("sender","0x" ++ String.ofList (List.replicate (40 - digits.length) '0') ++ digits)]
 
+syntax librariesFrom := " using " ident+
+
+
 /-- What the first version accepts and the second one does not. -/
 private def removed (old new : Core.Spec) : List String :=
   ((old.methods.filter fun m => !new.methods.any (·.canonical == m.canonical)).map (·.canonical)) ++
@@ -341,10 +345,16 @@ private def narrowed (old new : Core.Spec) : List String :=
         if m.view && !n.view then [s!"{m.canonical} is not a view any more"] else []
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
-read off the type of `c`, so the driver can compare it with the files. -/
-elab "core_report " name:ident : command =>
+read off the type of `c`, so the driver can compare it with the files. `using a b` names the certificates of its
+libraries. They say what the libraries compute and for which arguments. -/
+elab "core_report " name:ident libs:(librariesFrom)? : command =>
   -- the report of a contract with many reasons to revert takes more than the usual limit
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  let known ← match libs with
+    | none => pure []
+    | some x => match x with
+      | `(librariesFrom| using $xs*) => xs.toList.mapM fun (n : Ident) => do libraryOf (← realizeGlobalConstNoOverloadWithInfo n)
+      | _ => throwUnsupportedSyntax
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
   let (says,args) := info.type.getAppFnArgs
@@ -397,6 +407,9 @@ elab "core_report " name:ident : command =>
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   let example_ ← founded (root ++ `example) pkg init need
+  let asks ← match example_ with
+    | some x => answered (root ++ `example) pkg init need x
+    | none => pure []
   let starts ← match says,args with
     | ``VerifiedSuccession,#[_,_,_,_,_,_,_,_,c,d] => do
       let (some C,some (x,who)) := (pair,← renewal (root ++ `renewed)) | pure []
@@ -414,7 +427,7 @@ elab "core_report " name:ident : command =>
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
-    ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map sampleJson).getD .null),("idle",P.idle),
+    ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map fun x => (sampleJson x).mergeObj (.mkObj asks)).getD .null),("idle",P.idle),
     ("idleAfterUpgrade",if pair.isSome then toJson P.passedIdle else .null),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
       -- after an upgrade the call goes through the first version
@@ -422,6 +435,7 @@ elab "core_report " name:ident : command =>
       if bare then later P.passedBare (entry "receive()" P.bare m.body rs)
       else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs)).toArray),
     ("premises",.arr (((source,P) :: others.map fun (text,C) => (text,C.package)).flatMap fun (text,Q) => premises text Q).toArray),
+    ("libraries",.arr (← (P :: others.map (·.2.package)).flatMapM fun P => librariesJson known P).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),

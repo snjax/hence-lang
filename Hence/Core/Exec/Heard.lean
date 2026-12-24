@@ -130,7 +130,7 @@ theorem Leaf.past_split (l : Leaf) : l.past.reverse = l.before ++ l.since := by
   rw [← List.reverse_append,List.takeWhile_append_dropWhile]
 
 /-- The path ends at the head of a loop. -/
-def Leaf.loops (l : Leaf) : Bool := match l.owed with | some (.start ..) | some (.round ..) => true | _ => false
+def Leaf.loops (l : Leaf) : Bool := match l.owed with | some (.start ..) | some (.round ..) | some (.bounds ..) => true | _ => false
 
 /-- The calls after which the tables made sense. Loops do not say so. -/
 def Leaf.epochs (l : Leaf) : List Nat := if l.loops then [] else (l.past.filter (!·.during.isEmpty)).map (·.id)
@@ -198,10 +198,20 @@ theorem _root_.Hence.Core.Package.Free.rests {P : Package} {doors : List Nat} {�
     (free : P.Free doors σ s) (only : doors = [0]) : ∀ l ∈ P.limits, l.Holds s :=
   free.limits fun g guard => List.eq_of_mem_singleton (only ▸ free.opens g guard)
 
+/-- The code gives up without data, and it has asked a library before. -/
+def Leaf.quits (P : Package) (l : Leaf) : Bool :=
+  !P.libraries.isEmpty && !l.state.aids.isEmpty && decide (l.kind = .reverted) && l.data.isEmpty
+
+/-- Such a path does not have to say why it gives up if a library did not answer, or if the answer was empty.
+The gas or the depth of the calls is the reason then, or the account of the library had no code. It is never the
+arguments, see `Excused` and `Unmet`. -/
+def Leaf.Answered (P : Package) (l : Leaf) (σ : Val) : Prop :=
+  l.quits P = true → ∀ i ∈ l.state.aids, σ.var i ≠ 0 ∧ (W.size (.reply i)).den σ ≠ 0
+
 /-- What is to be shown about a path of an entry that finds its way open. It may use
 what the specifications of certified callees say about their answers. -/
 def Leaf.Fine (P : Package) (doors : List Nat) (l : Leaf) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free doors σ s →
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free doors σ s → l.Answered P σ →
     Past P σ (P.entered σ s) l.state.sent → Sincere P.says (P.entered σ s) (l.heard σ) → l.Obeys P σ s
 
 /-- What is to be shown about a path that ends at the head of a loop or at a call
@@ -225,11 +235,14 @@ def Leaf.Settled (P : Package) (doors : List Nat) (l : Leaf) : Prop :=
 
 variable [H : Hash] {P : Package} {doors : List Nat} {l : Leaf} {σ : Val} {s : Spec.State}
 
-theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (any : P.limits = []) (alone : l.state.sent = [])
+theorem Leaf.answered_none (none_ : P.libraries = []) : l.Answered P σ := by
+  unfold Leaf.Answered Leaf.quits; rw [none_]; nofun
+
+theorem Leaf.Fine.good (fine : l.Fine P doors) (none_ : P.guard = none) (own : P.libraries = []) (any : P.limits = []) (alone : l.state.sent = [])
     (first : l.state.epoch = 0) : l.Good P := by
   intro H σ s h
   have quiet : l.heard σ = [] := by unfold Leaf.heard Leaf.calls; rw [alone]; rfl
-  have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun _ l m => (by rw [any] at m; cases m),h.tick⟩ (by rw [alone]; exact trivial)
+  have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun _ l m => (by rw [any] at m; cases m),h.tick⟩ (l.answered_none own) (by rw [alone]; exact trivial)
     (by rw [quiet]; exact .nil _)
   have none_ : l.calls = [] := by unfold Leaf.calls; rw [alone]; rfl
   unfold Leaf.Obeys Package.entered at this
