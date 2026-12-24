@@ -1,9 +1,9 @@
 import Hence.Core.Tactic.Model
 
 /-!
-Linear conditions decided by Z3.
+Linear conditions decided by Z3 or cvc5.
 
-A query is a closed statement about all values of some natural numbers. When Z3 finds no
+A query is a closed statement about all values of some natural numbers. When one of them finds no
 counterexample, the statement becomes an axiom of the certificate, and the report names it. The
 translation below is trusted, so it reads only the operations that it lists, with their standard
 instances. Everything else is no query.

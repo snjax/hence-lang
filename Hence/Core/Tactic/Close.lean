@@ -766,6 +766,14 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     -- The normal form of the goal could undo this, and then it would never end.
     return ← close g'.mvarId! t' splits
   if let some r ← expanded t then g.assign r; return none
+  -- `x % m = x` says no more and no less than `x < m`, and a bound has the whole search
+  if let some (a,b) := eq? t then
+    for (a,b,rule) in [(a,b,``whole_rest),(b,a,``whole_rest')] do
+      let some (x,m) := bin? a ``HMod.hMod | continue
+      let some same ← expanded (mkNatEq x b) | continue
+      let small ← mkFreshExprSyntheticOpaqueMVar (mkNatLT x m)
+      g.assign (mkAppN (mkConst rule) #[x,m,b,same,small])
+      return ← solve small.mvarId! splits
   if let some r ← byFactor t then g.assign r; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then

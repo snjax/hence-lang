@@ -476,7 +476,8 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
   for a in [`core_word,`core_flow,`core_trace] do
     let some ext ← getSimpExtension? a | throwError "no rules {a}"
     sets := sets.push (← ext.getTheorems)
-  let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := sets)
+  -- the heartbeats limit the work, not the number of steps
+  let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false, maxSteps := 5000000}) (simpTheorems := sets)
     (congrTheorems := ← getSimpCongrTheorems)
   let mut own ← ({} : Simprocs).add ``Spec.named_brief true
   own ← own.add ``Spec.piece_known true

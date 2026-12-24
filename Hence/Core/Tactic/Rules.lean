@@ -414,6 +414,12 @@ theorem and_hole {x : Nat} (w s b : Nat) (h : x < 2^w) (fit : s+b ≤ w) :
 theorem two_div {n k : Nat} (h : k ≤ n) : 2^n/2^k = 2^(n-k) := Nat.pow_div h (by decide)
 theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
 theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]
+theorem left_lit_le {k x n : Nat} (h : Nat.ble k n = true) : (k+x ≤ n) = (x ≤ n-k) := by
+  have := Nat.le_of_ble_eq_true h
+  exact propext ⟨fun _ => by omega,fun _ => by omega⟩
+theorem le_left_lit (k x n : Nat) : (n ≤ k+x) = (n-k ≤ x) := propext ⟨fun _ => by omega,fun _ => by omega⟩
+theorem whole_rest {x m b : Nat} (same : x = b) (small : x < m) : x % m = b := by rw [Nat.mod_eq_of_lt small,same]
+theorem whole_rest' {x m b : Nat} (same : x = b) (small : x < m) : b = x % m := (whole_rest same small).symm
 
 theorem low_difference {m a b : Nat} (le : b ≤ a) (small : b ≤ m) : (a%m+m-b)%m = (a-b)%m := by
   rcases Nat.eq_zero_or_pos m with z | pos
