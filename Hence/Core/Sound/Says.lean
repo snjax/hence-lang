@@ -47,7 +47,7 @@ theorem Package.says_alone {P : Package} (none_ : P.Unaided) (q : Spec.Request) 
   unfold Package.says
   split
   · intro p h; rw [none_.1] at h; cases h
-  · intro h; rw [none_.2] at h; cases h
+  · intro h; rw [none_.2.1] at h; cases h
   · trivial
 
 /-- From these tables the flow may go on after the call `v`. If methods were open during it, they are the

@@ -508,7 +508,7 @@ def shared(gen, p, P, M, E, ceiling, guess, monotone):
 
 def stated(key, size):
     """What a solver computes, as the body of a method with the arguments a0, a1, ..., and what it takes for
-    granted about them. The function itself tests none of this.
+    granted about them. The function itself tests none of this. `beyond` is above every result.
 
     P(z) - M(z) is convex and not positive at zero, so the numbers that violate the constraint begin at one
     point. It has to lie below a number that fits the words of the function.
@@ -545,6 +545,9 @@ def stated(key, size):
     compare_("<", at_(M, beyond), at_(P, beyond))
     if monotone:
         compare_("<=", at_(M[1:2], 0), at_(P[1:2], 0))
+    # One bound may follow from another one.
+    law = [r for r in law if not (r[0] == "<" and isinstance(r[2], int) and
+                                  any(q[:2] == r[:2] and isinstance(q[2], int) and q[2] < r[2] for q in law))]
 
     def text(p):
         parts = []
@@ -557,7 +560,7 @@ def stated(key, size):
         return " + ".join(parts) or "0"
     words = ", ".join(f"z / 2^{256*i} % 2^256" if i else "z % 2^256" for i in range(size)) if size > 1 else "z"
     return {"inputs": count, "body": [f"let z = max ? {{ {text(P)} <= {text(M)} }}", f"return ({words})" if size > 1 else "return z"],
-            "law": law}
+            "law": law, "beyond": beyond}
 
 
 def number(c):

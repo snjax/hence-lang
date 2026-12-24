@@ -245,6 +245,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
       obtain ⟨g,eq,flow⟩ := flow
       rw [Exec.after_nil] at eq
       cases eq
+      have idle := fun v (m : v ∈ P.foreign _) => idle v (Package.foreign_mem m)
       refine .done r ?_ exit ?_ kept.transient
       · have := Package.Walk.skips (P := P) (asked := asked) (me := f.owner) (now := blockTime j)
           (φ := .idle s) (P.flow (ctx j f) (Abi.input P.spec f.data) (.idle s)) _ idle
@@ -252,7 +253,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
         rwa [flow] at this
       · have alone : Alone f.owner j a.pending _ :=
           ⟨kept.code,kept.balance,kept.nonce,kept.time,kept.others,logs⟩
-        generalize talks (f.gas+1) (start j f) = vs at idle
+        generalize P.foreign (talks (f.gas+1) (start j f)) = vs at idle
         induction vs with
         | nil => exact .last alone
         | cons v vs ih =>
