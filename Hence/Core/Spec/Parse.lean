@@ -627,6 +627,8 @@ def law : P Law := do
     expect ":"
     let t ← ident
     expect ","
+    if (← sees ":" 1) || (← sees "each") && (← sees ":" 2) then
+      error "a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y"
     return .every x t (← condition)
   if (← sees "sum") && (← sees "(" 1) then
     skip; skip

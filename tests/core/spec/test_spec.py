@@ -45,6 +45,7 @@ PROTOCOLS = [
     ({"M.hence": 'contract M { }\nimport "A.hence"', "A.hence": "contract A { }"}, "no  M.hence: line 2: imports come first"),
 ]
 HOLDING = "enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } state best: U state m: UInt "
+RECORDS = "entity U(o: address) { x: UInt } entity P(i: UInt) { n: UInt } invariant "
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
     # A name for a value has no limit, so its type cannot promise one, also if the value fits or nobody uses the name.
@@ -141,6 +142,8 @@ REJECTED = [
         ("external f() = best.x + 1", "the field best holds a record of U, so write U(best).x"),
         ("external f() { best.y[b] = 1 }", "the field best holds a record of U, so write U(best).y"),
         ("external f() { best.z = 1 }", "only state can be assigned"), ("external f() = best.z", "unknown field z"), ("external f() { m.x = 1 }", "only state can be assigned")]),
+    *((RECORDS + law, "a rule about two records cannot be written yet. A field between them can help") for law in
+      ["each u: U, v: U, u.x <= v.x", "each u: U, each v: U, u.x <= v.x", "each u: U, p: P, u.x <= p.n"]),
     ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
     ("state x: UInt external f() { pay 1 }", "expected of"),
     ("abi { view n }", "unknown name n"),
