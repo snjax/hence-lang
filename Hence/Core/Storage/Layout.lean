@@ -52,9 +52,12 @@ def Entry.bounded (tagBytes fieldBits : Nat) : Entry → Bool
   | .hashed tag _ fields => tag < 256^tagBytes && fields ≤ 2^fieldBits
   | _ => true
 
+/-- The compiler of a package chooses the layout, and `fieldBits` weakens the assumption about the hash: `Collides` ignores
+    so many bits. The records of a contract have few fields, so 32 are enough. With 161 bits an attacker could find a
+    collision, and then the theorem would say nothing. -/
 def Layout.check (L : Layout) : Bool :=
   let spans := L.entries.flatMap Entry.spans
-  L.fieldBits ≤ 161 && spans.all low && decide (spans.Pairwise (apart · ·)) &&
+  L.fieldBits ≤ 5 && spans.all low && decide (spans.Pairwise (apart · ·)) &&
     decide (L.entries.filterMap Entry.tag?).Nodup &&
     L.entries.all (Entry.bounded L.tagBytes L.fieldBits)
 
@@ -143,7 +146,7 @@ structure Layout.Facts (L : Layout) : Prop where
 theorem Layout.WellFormed.facts (h : L.WellFormed) : L.Facts := by
   unfold WellFormed check at h
   simp only [Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at h
-  exact ⟨h.1.1.1.1,h.1.1.1.2,h.1.1.2,h.1.2,h.2⟩
+  exact ⟨Nat.le_trans h.1.1.1.1 (by decide),h.1.1.1.2,h.1.1.2,h.1.2,h.2⟩
 
 private theorem pairwise_index {α : Type} {R : α → α → Prop} {l : List α} (h : l.Pairwise R)
     {i j : Nat} {a b : α} (ha : l[i]? = some a) (hb : l[j]? = some b) (ne : i ≠ j) :

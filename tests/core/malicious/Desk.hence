@@ -1,0 +1,22 @@
+// The first version of a contract that its keeper can replace.
+contract Desk {
+  upgradeable by keeper
+
+  entity Member(who: address) { units: UInt }
+  state total: uint256
+  state keeper: address
+  state old: uint256
+
+  invariant sum(Member.units) = total
+
+  constructor() { keeper = caller }
+
+  external add(who: address, amount: UInt) {
+    require caller == keeper
+    Member(who).units += amount
+    total += amount
+    old = 7
+  }
+
+  abi { view unitsOf = Member.units }
+}

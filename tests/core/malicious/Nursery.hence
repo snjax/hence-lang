@@ -1,0 +1,17 @@
+// It creates a contract that the package has a certificate for.
+import "Cot.hence"
+
+contract Nursery {
+  state last: address
+  state born: uint256
+
+  external make(first: UInt) {
+    require born < 1000
+    let cot = create Cot(first)
+    last = cot
+    born += 1
+    return cot
+  }
+
+  abi { view latest = last }
+}
