@@ -75,9 +75,7 @@ partial def unreadable (path : System.FilePath) : IO (Option Fault) := do
       else if ← (folder / name).isDir then return some (asked,line,s!"{said} is a folder")
       else match String.fromUTF8? (← IO.FS.readBinFile (folder / name)) with
         | none => return some (asked,line,s!"{said} is not a text in UTF-8")
-        | some text =>
-          if text.startsWith "\uFEFF" then return some (name,1,"the file begins with a byte order mark. Save it as UTF-8 without one")
-          go (name :: done) ((File.mk name text).imports.map (fun (x,n) => (resolve name x,name,n,s!"\"{x}\"")) ++ rest)
+        | some text => go (name :: done) ((File.mk name text).imports.map (fun (x,n) => (resolve name x,name,n,s!"\"{x}\"")) ++ rest)
   go [] [(main,main,1,"the source")]
 
 /-- The files of a protocol for one of the readers. -/

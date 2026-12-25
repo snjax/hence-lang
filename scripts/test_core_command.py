@@ -93,6 +93,14 @@ class Command(unittest.TestCase):
         (self.folder / "Root.hence").write_text("\n".join(lines))
         self.hence("build", "Root.hence", "out/Root")
 
+    def test_a_constructor_that_calls(self):
+        """The engine follows no call in creation code, and the message says so before the search for a creation."""
+        for what, line in (("a call of another contract", "call bell.ring()"), ("a payment of ether", "send(caller, 5)")):
+            (self.folder / "Rings.hence").write_text("interface Bell { ring() }\ncontract Rings {\n  endpoint Any using Bell\n  state n: uint256\n"
+                                                     f"  constructor(bell: Any) {{\n    {line}\n    n = 1\n  }}\n  external view get() = n\n}}\n")
+            self.assertEqual(self.hence("build", "Rings.hence", "out/Rings", code=3), "Rejected  unsupported\n"
+                             f"    line 6: a constructor does not support {what} yet. Write it into a method that works only once\n")
+
     def test_a_mistake_of_the_compiler(self):
         """It ends as a refusal with the method and the line, whichever part of the compiler fails."""
         from backend.core import codegen, stock
@@ -143,13 +151,32 @@ class Command(unittest.TestCase):
         text = self.hence("verify", "Shop.hence", "out/Shop", code=3)
         self.assertEqual(text, "Rejected  source\n    the package of Box in created was built from a different source\n")
         shutil.rmtree(kept)
-        self.assertIn("Shop creates Box, so its package is needed", self.hence("verify", "Shop.hence", "out/Shop", code=3))
+        self.assertIn("Shop creates Box, so its package is needed. Add --callee SOURCE PACKAGE with the source and the package of Box\n",
+                      self.hence("verify", "Shop.hence", "out/Shop", code=3))
         # Its lines count in the file that has them.
         (self.folder / "Box.hence").write_text("\n".join([*box[:-2], "  external add(k: uint256) { n += k }", *box[-2:]]))
         (self.folder / "Shop.hence").write_text("\n".join(['import "Box.hence"', *shop]))
         text = self.hence("build", "Shop.hence", "out/Shop2", code=3)
         self.assertIn("Box.hence, line 5: ", text)
         self.assertFalse((self.folder / "out/Shop2").exists())
+
+    def test_a_callee_that_nobody_gave(self):
+        """The message names the option, and what the given packages are for."""
+        external, needed = ROOT / "examples/core/external", "BoundShop relies on PriceFeed, so its package is needed. Add --callee SOURCE PACKAGE"
+        self.assertRegex(self.hence("build", external / "BoundShop.hence", "out/Bound", code=3), rf"{needed} with the source and the package of PriceFeed\n$")
+        self.hence("build", NAME, "out/Count")
+        text = self.hence("build", external / "BoundShop.hence", "out/Bound", "--callee", NAME, "out/Count", code=3)
+        self.assertIn(needed, text)
+        self.assertRegex(text, r"The packages given are for \w+\n$")
+
+    def test_a_package_built_with_a_clock(self):
+        """Without the option of the build it is another theorem, and the refusal says so."""
+        (self.folder / "Later.hence").write_text("contract Later {\n  state until: uint256\n  invariant until <= 2^64 + 3600\n"
+                                                 "  external wait() { until = now + 3600 }\n  external view left() = until\n}\n")
+        said = "If the package was built with --clock N, verify it with the same option"
+        self.assertNotIn(said, self.hence("build", "Later.hence", "out/Later", "--clock", 64))
+        self.assertNotIn(said, self.hence("verify", "Later.hence", "out/Later", "--clock", 64))
+        self.assertIn(said, self.hence("verify", "Later.hence", "out/Later", code=3))
 
     def test_a_given_package_belongs_to_the_source(self):
         """A given package is never replaced, and it has to be the contract that stands in the source."""
@@ -435,6 +462,7 @@ contract Main extends Base {
         text = self.hence("--help")
         for name in "examples", "explain", "build", "verify", "prove":
             self.assertIn(f"  hence {name} ", text)
+        self.assertIn("The guide is at https://hence-lang.org/docs/", text)
         self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
 
     def test_paths_at_the_same_time(self):
@@ -554,7 +582,9 @@ class Launcher(unittest.TestCase):
         for sign in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
             for how in os.kill, os.killpg:
                 with self.subTest(sign.name, how=how.__name__):
-                    self.assertEqual(self.stopped(lambda pid: how(pid, sign), "explain", "x"), (130, "", "hence: stopped\n"))
+                    # A shell shows 130 for a program that SIGINT ends, and ends its loop too.
+                    code = -sign if sign == signal.SIGINT else 130
+                    self.assertEqual(self.stopped(lambda pid: how(pid, sign), "explain", "x"), (code, "", "hence: stopped\n"))
                     self.assertEqual([x.name for x in self.folder.glob("begun-*")], [])
                     self.assertNotEqual(subprocess.run(["pgrep", "-f", "sleep 98765"], capture_output=True).returncode, 0)
 

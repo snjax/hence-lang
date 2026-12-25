@@ -6,7 +6,8 @@
   hence verify SOURCE PACKAGE       check a package that you received against your own source
   hence prove PROPERTIES            prove the properties in a file, with --package DIR for the bytecode
 
-hence COMMAND --help lists the options of a command."""
+hence COMMAND --help lists the options of a command.
+The guide is at https://hence-lang.org/docs/."""
 import signal
 if __name__ == "__main__" and signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
     signal.signal(signal.SIGINT, signal.SIG_DFL)    # until core_stop.ready there is nothing to tidy up

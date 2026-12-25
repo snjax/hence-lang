@@ -870,6 +870,12 @@ def settled(found, main, others):
         placed([row for key in ("premises", "computed") for row in found[key] if row["contract"] == part.name], files)
 
 
+def needed(part, what, name, given=()):
+    """The refusal if nobody has given the package of another contract."""
+    return Rejected("callee", f"{part} {what} {name}, so its package is needed. Add --callee SOURCE PACKAGE with the source and the package of {name}"
+                    + (f". The packages given are for {', '.join(given)}" if given else ""))
+
+
 def unlimited(rows, notes, clock):
     """Adds a hint to each open condition about 2^256 in a method that lets a field without a limit grow."""
     for row in rows:
@@ -880,12 +886,25 @@ def unlimited(rows, notes, clock):
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
 
 
+def timed(spec):
+    """The methods that compute with the time of the block."""
+    return {name for name, m in [("constructor", spec["constructor"]), *((m["signature"], m) for m in spec["methods"])]
+            if '["ctx", "time"]' in json.dumps(m["body"])}
+
+
+def undated(rows, spec, clock):
+    """Adds a hint to a package that is refused in such a method. Nothing in the certificate remembers the --clock of its build."""
+    for row in rows:
+        if not clock and row.get("reason") == "condition" and row.get("method") in timed(spec) and not row.get("contract"):
+            row["hint"] = "\n".join([*filter(None, [row.get("hint")]), "This method computes with the time of the block. If the package was built with --clock N, "
+                                     "verify it with the same option"])
+
+
 def timeless(rows, spec, clock):
     """Adds a hint to a search that ran out of its budget in a method that computes with the block time. Nothing limits a time, so
     products with it may need more than one word, and then the search has far more to do."""
-    late = {m["signature"] for m in spec["methods"] if '["ctx", "time"]' in json.dumps(m["body"])}
     for row in rows:
-        if row["method"] in late and "ran out of its budget" in row["goal"] and not clock and not row.get("contract"):
+        if row["method"] in timed(spec) and "ran out of its budget" in row["goal"] and not clock and not row.get("contract"):
             row["hint"] = "\n".join([*filter(None, [row.get("hint")]), "This method computes with the time of the block, which nothing limits here",
                                      "With --clock 64 the certificate assumes block times below 2^64 seconds. The proof is often much shorter then"])
 
@@ -1129,11 +1148,11 @@ def verify(source, package, limit, callees=(), first=False, clock=None, scope=No
         for names, what in (part.children, "creates"), (part.peers, "relies on"):
             for name in names:
                 if name not in family:
-                    raise Rejected("callee", f"{part.name} {what} {name}, so its package is needed")
+                    raise needed(part.name, what, name, [n for n in family if n != main.name])
         if part.replaces and part is not main:
             raise Rejected("callee", f"{part.name} replaces another version, and only the contract itself can do that")
     if main.replaces and main.replaces not in family:
-        raise Rejected("callee", f"{main.name} replaces {main.replaces}, so its package is needed")
+        raise needed(main.name, "replaces", main.replaces, [n for n in family if n != main.name])
     for part in family.values():
         for other in family.values():
             if other is not part:
@@ -1310,7 +1329,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
             old = version["upgrade"]["from"]
             before = next((f for path, f in callees if json.loads(specification(path.resolve()))["name"] == old), None)
             if before is None:
-                raise Rejected("callee", f"{spec['name']} replaces {old}, so its package is needed")
+                raise needed(spec["name"], "replaces", old)
             was = json.loads((before / "hints.json").read_text())
         program, places = upgrade.lower(version, was)
         options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
@@ -1319,7 +1338,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                    for path, folder in offspring(source, version, folder / "created", callees, limit, first, clock)}
         for name in codegen.children(program):
             if name not in library:
-                raise Rejected("callee", f"{name} is created, so its package is needed")
+                raise needed(spec["name"], "creates", name)
         if address is None:
             out, second, text = codegen.compile(program, options, places=places, library=library), None, None
         elif places:
@@ -1460,6 +1479,8 @@ def main(argv=None, command=None):
         print(json.dumps({"schema": "hence.core.partial.v1", "status": "partial", "since": since and str(since), "only": only, "part": part}))
         return 4
     except Rejected as exc:
+        if args.action == "verify" and exc.reason == "condition":
+            undated(exc.open, json.loads(specification(args.source.resolve())), args.clock)
         print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc)))
         return 3
     except (OSError, RuntimeError, ValueError) as exc:

@@ -9,18 +9,20 @@ const { spawn } = require('node:child_process');
 const { version } = require('../package.json');
 
 // Runs a program and waits for its end. `kill` and a closed terminal reach this process, so it passes them on: the program
-// ends Lean and removes what it has begun. After Ctrl-C the program has the signal already and ignores the second one.
+// ends Lean and removes what it has begun. After Ctrl-C the program has the signal already and ignores the second one. Its last
+// words come before the next prompt, since this process waits for them.
 function run(command, args, options, input) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, options);
     const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-    const pass = signal => child.kill(signal);
+    let interrupted = false;
+    const pass = signal => { interrupted ||= signal === 'SIGINT'; child.kill(signal); };
     signals.forEach(x => process.on(x, pass));
     let answer = '';
     child.stdio[3]?.on('data', data => { answer += data; });
     child.stdin?.on('error', () => {}).end(input);  // the exit code says why it did not read everything
     child.on('error', reject);
-    child.on('close', (status, signal) => resolve({ status, signal, answer }));
+    child.on('close', (status, signal) => resolve({ status, signal, answer, interrupted }));
     child.on('close', () => signals.forEach(x => process.off(x, pass)));
   });
 }
@@ -96,10 +98,11 @@ async function main(args) {
   }
   // Descriptor 3 is for `answered` in scripts/hence.py. Without it an empty file in the engine would end with 0, as if everything were verified.
   env.HENCE_ANSWER = '3';
-  const { status, signal, answer } = await run(python, ['-E', '-s', '-B', path.join(root, 'scripts/hence.py'), ...args],
+  const { status, signal, answer, interrupted } = await run(python, ['-E', '-s', '-B', path.join(root, 'scripts/hence.py'), ...args],
     { env, stdio: ['inherit', 'inherit', 'inherit', 'pipe'] }).catch(error => { throw damaged(root, error.message); });
   if (signal) process.kill(process.pid, signal);
   else if (answer !== `answered ${status}`) throw damaged(root, 'The command ended without an answer');
+  else if (interrupted && status === 130) process.kill(process.pid, 'SIGINT');  // a shell ends a loop only if the signal ends this process too
   else process.exitCode = status;
 }
 
