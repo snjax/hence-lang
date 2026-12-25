@@ -77,7 +77,7 @@ COIN = """contract Coin {
 """
 ERC20 = """interface ERC20 {
   view balanceOf(owner: address): UInt
-  transfer(to: address, n: UInt): bool?
+  transfer(to: address, n: UInt): bool
   transferFrom(from: address, to: address, n: UInt): bool
 }
 """
