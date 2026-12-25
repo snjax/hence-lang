@@ -238,10 +238,61 @@ def byShare (a b : Expr) : M (Option Expr) := do
   let some p ← proveLe w b | return none
   return some (mkAppN (mkConst ``Nat.le_trans) #[a,w,b,h,p])
 
+/-- What a search for a root says about the number after its result: it is no solution any more. -/
+theorem root_reaches {a c w : Nat} {ps : List Nat} (h : Math.Top (Math.Convex.Below ⟨a :: ps,0,c⟩) w) (le : a ≤ 1) :
+    c ≤ (w+1) * Math.Poly.eval ps (w+1) := by
+  have := h.next
+  simp only [Math.Convex.Below,Math.Poly.eval,Nat.zero_mul,Nat.zero_add,Nat.not_le] at this
+  omega
+
+/-- `level ≤ b` if the greatest `w` with `P(w) < level` was searched for: then `level ≤ P(w+1)`, and `P(w+1) ≤ b` may hold
+since `b` has a whole amount where `P` has what the fee leaves of it. So a pool computes the stock that has to stay. -/
+def byRoot (a b : Expr) : M (Option Expr) := do
+  for (p,h) in (← get).raw do
+    let_expr Math.Top Q w := p | continue
+    let_expr Math.Convex.Below f := Q | continue
+    let_expr Math.Convex.mk ps m c := f | continue
+    let some (_,first :: more) := ps.listLit? | continue
+    unless lit? m == some 0 && (lit? first).any (· ≤ 1) do continue
+    let some e ← Mono.equal? a c | continue
+    let next := mkNatAdd w (L 1)
+    let value := mkNatMul next (more.foldr (fun c rest => mkNatAdd c (mkNatMul next rest)) (L 0))
+    let reached ← mkExpectedTypeHint (← mkAppM ``root_reaches #[h,← mkDecideProof (mkNatLE first (L 1))]) (mkNatLE c value)
+    let q ← match ← byShare value b with
+      | some q => pure q
+      | none =>
+        let some q ← proveLe value b | continue
+        pure q
+    return some (mkAppN (mkConst ``of_equal) #[a,b,c,b,e,mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat) b,
+      mkAppN (mkConst ``Nat.le_trans) #[c,value,b,reached,q]])
+  return none
+
+theorem paid_out (u v : Nat) (h : v ≤ u) : u - (u - v) = v := Nat.sub_sub_self h
+
+/-- `u - (u - v)` is `v` if `v ≤ u`: a pool pays `u - v` out and takes that from its stock `u`. The result is the statement with
+`v` in this place, and the proof that both are equal. -/
+def paidOut (t : Expr) : M (Expr × Option Expr) := do
+  let mut (t,proof) := (t,none)
+  let twice (e : Expr) := (bin? e ``HSub.hSub).any fun (u,d) => (bin? d ``HSub.hSub).any (·.1 == u)
+  for e in (heads twice t).toArray do
+    let some (u,d) := bin? e ``HSub.hSub | continue
+    let some (_,v) := bin? d ``HSub.hSub | continue
+    let some le ← linear (mkNatLE v u) | continue
+    let motive := .lam `n (mkConst ``Nat) (t.replace fun x => if x == e then some (.bvar 0) else none) .default
+    let step ← mkCongrArg motive (mkApp3 (mkConst ``paid_out) u v le)
+    proof ← match proof with | none => pure (some step) | some p => some <$> mkEqTrans p step
+    t := motive.beta #[v]
+  return (t,proof)
+
 /-- Closes `a ≤ b` for two products by questions with fewer factors. -/
-def stocks (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.withContext do
+partial def stocks (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.withContext do
   let some (a,b) := rel? t ``LE.le | return false
   if (lit? a).isSome || (lit? b).isSome then return false
+  if let (t',some eq) ← paidOut t then
+    let m ← mkFreshExprSyntheticOpaqueMVar t'
+    unless ← stocks m.mvarId! t' attempt do return false
+    g.assign (← mkEqMPR (← mkExpectedTypeHint eq (← mkEq t t')) (← instantiateMVars m))
+    return true
   if let some p ← Verify.stage "times the divisor" (byDivisor a b) then
     g.assign p
     return true
@@ -261,6 +312,10 @@ def stocks (g : MVarId) (t : Expr) (attempt : MVarId → M Bool) : M Bool := g.w
     let c := product common
     let (some ea,some eb) := (← Mono.equal? a (mkNatMul c x),← Mono.equal? b (mkNatMul c y)) | return none
     return some (mkAppN (mkConst ``without_common) #[a,b,c,x,y,ea,eb,h])
+  if let some h ← Verify.stage "after a search" (byRoot x y) then
+    let some h ← whole h | return false
+    g.assign h
+    return true
   let s ← get
   set {s with apart := true}
   let mut r ← if bs.size < 3 then pure none else Verify.stage "one ratio" (byRatio x y as bs attempt)

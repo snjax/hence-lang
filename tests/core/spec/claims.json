@@ -1283,6 +1283,12 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/StablePerShare.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved",
+  "13 open"
+ ],
  "tests/core/small/Stages.hence": [
   "5 proved",
   "5 proved",

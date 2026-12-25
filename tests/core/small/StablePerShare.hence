@@ -1,0 +1,51 @@
+// VERIFIED
+// A pool for two tokens of the same worth. The level x*y*(x*x + y*y) for each share never falls: a trade searches for the least
+// stock that still reaches it, for what the fee leaves of the amount, and the whole amount comes in.
+contract StablePerShare {
+  const MILLE = 1000
+  const MAX = 2^40
+  state x, y, supply, fee: uint256
+  entity Member(who: address) { shares: uint256 }
+
+  invariant x <= MAX && y <= MAX && supply <= MAX && fee <= 30
+  invariant sum(Member.shares) = supply
+  invariant supply > 0 || x == 0 && y == 0
+  invariant nondecreasing(level() / (supply * supply * supply * supply))
+
+  function level() = x * y * (x * x + y * y)
+
+  // How much of one token belongs to `a` of the other at this level.
+  curve partner(a: UInt, at: UInt) = b { a^3 * b + a * b^3 == at }
+
+  constructor(rate: UInt) {
+    require rate <= 30
+    fee = rate
+  }
+
+  external start(a: UInt, b: UInt) {
+    require supply == 0 && a > 0 && b > 0 && a <= MAX && b <= MAX
+    x = a
+    y = b
+    supply = a
+    Member(caller).shares += a
+  }
+
+  external sell(a: UInt, least: UInt) {
+    require supply > 0 && a > 0 && a <= MAX && x + a <= MAX
+    let net = a * (MILLE - fee) / MILLE
+    let left = min ? { partner(x + net, level()) <= left }
+    require left < y && y - left >= least
+    let out = y - left
+    x += a
+    y -= out
+    return out
+  }
+
+  external leave(shares: UInt) {
+    require shares > 0 && shares <= Member(caller).shares && shares < supply
+    x -= shares * x / supply
+    y -= shares * y / supply
+    supply -= shares
+    Member(caller).shares -= shares
+  }
+}

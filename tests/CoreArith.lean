@@ -2900,6 +2900,30 @@ example (m t s a f : Nat) (_ : 0 < a) (_ : 0 < m) (_ : 0 < s) (_ : f ≤ 30) (_ 
 example (m t s a f : Nat) (_ : 0 < a) (_ : a < m) (_ : 0 < s) (_ : f ≤ 30) (_ : 0 < t) :
   m*m*t*(s*s*s) ≤ (m-a)*(m-a)*(t + ((1000 - f)*((t*(m*m)-1)/((m-a)*(m-a)) + 1 - t))/1000)*(s*s*s) := by core_arith
 
+/-! ### The number after a search
+
+A pool searches for the least stock that still reaches its level, for what the fee leaves of an amount. The whole amount comes in.
+-/
+
+-- the whole trade
+example (x y w a f s : Nat) (_ : f ≤ 1000) (_ : 0 < a) (_ : 0 < x) (_ : 1 + w < y)
+    (_ : Top (Convex.Below {p := [1,(x + a*(1000000-f)/1000000)*(x + a*(1000000-f)/1000000)*(x + a*(1000000-f)/1000000),0,x + a*(1000000-f)/1000000], c := x*y*(y*y+x*x)}) w) :
+  x*y*(x*x+y*y)*(s*s*s*s) ≤ (a+x)*(y-(y-(1+w)))*((a+x)*(a+x)+(y-(y-(1+w)))*(y-(y-(1+w))))*(s*s*s*s) := by core_arith
+-- the same without the two differences
+example (x y w a f s : Nat) (_ : f ≤ 1000) (_ : 0 < a) (_ : 0 < x) (_ : 1 + w < y)
+    (_ : Top (Convex.Below {p := [1,(x + a*(1000000-f)/1000000)*(x + a*(1000000-f)/1000000)*(x + a*(1000000-f)/1000000),0,x + a*(1000000-f)/1000000], c := x*y*(y*y+x*x)}) w) :
+  x*y*(x*x+y*y)*(s*s*s*s) ≤ (a+x)*(1+w)*((a+x)*(a+x)+(1+w)*(1+w))*(s*s*s*s) := by core_arith
+-- without a fee
+example (x y w a : Nat) (_ : 1 + w < y)
+    (_ : Top (Convex.Below {p := [1,(x + a)*(x + a)*(x + a),0,x + a], c := x*y*(y*y+x*x)}) w) :
+  x*y*(x*x+y*y) ≤ (a+x)*(1+w)*((a+x)*(a+x)+(1+w)*(1+w)) := by core_arith
+-- false: the result itself is not enough
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y w a : Nat) (_ : 1 + w < y)
+    (_ : Top (Convex.Below {p := [1,(x + a)*(x + a)*(x + a),0,x + a], c := x*y*(y*y+x*x)}) w) :
+  x*y*(x*x+y*y) ≤ (a+x)*w*((a+x)*(a+x)+w*w) := by core_arith
+
 /-! ### A divisor with two differences, in either order -/
 
 example (n x y f g q : Nat) (_ : f < x) (_ : g < y) (_ : q = n/((x-f)*(y-g))) (_ : n/((y-g)*(x-f)) ≤ 100) : q ≤ 100 := by core_arith
