@@ -53,13 +53,14 @@ The lowest number of each row is in bold. For every number of a compiler we take
 | Machine | A pinned Anvil with the rules of Cancun. Gas is that of the receipts, with the 21,000 of each transaction |
 | Check | All images have to give the same results, events and balances. For the token and Allocation a model with exact numbers says which |
 
-Run it in a checkout:
+Run it in a checkout. The second command compiles the engine:
 
 ```sh
 python3 -B bench/toolchain.py
+python3 -B scripts/core_native.py
 python3 -B bench/core_packages.py --build token allocation --table
 ```
 
-Without the two names it measures all five contracts. Their proofs take hours.
+This took 16 minutes on four processors of a busy machine. Without the two names the last command measures all five contracts. Their proofs take hours.
 
 Every package also states a gas bound for each method, which is proved. The comparison repeats the calls of the token and of Allocation with exactly this much gas and requires the same results. The market, its factory and 3pool call other contracts, whose gas is not in the bound. There it follows each instruction and requires that the contract itself uses no more than its bound. This compares only what the histories call. The packages of the token, Allocation, the market, its factory and 3pool have 89 bounds together, one for each method, getter and constructor. The LP token of 3pool is not part of the comparison. 25 of the 89 belong to entries that the histories do not call: 23 getters of the market and of 3pool, and the constructors of the token and of Allocation, whose deployment is measured as a whole.
