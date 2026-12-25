@@ -20,7 +20,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 All eleven [milestones](BETA.md#milestones) of the beta pass.
 
-**The last [independent round](#independent-round) is still running.** Hence refused both sealed pairs before it, four contracts, although their specifications are right. So expect that it can refuse a right contract of yours as well. That is a gap in what it can prove, not a wrong proof.
+**The [independent round](#independent-round) has failed.** A new author wrote two contracts from the guide alone, and Hence refused both, although both specifications are right. So expect that it can refuse a right contract of yours as well. That is a gap in what it can compile or prove, not a wrong proof.
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 
@@ -57,15 +57,15 @@ All 32 were written [from the guide alone](tests/core/unseen/README.md), before 
 
 <a id="independent-round"></a>
 
-### The independent round: still running
+### The independent round: failed
 
 For the [independent round](docs/pair-round.md) an author who has not worked on the engine writes a share vault and a lending market from the guide alone, and the results that every call should have. The files are sealed before anybody who works on the engine reads them. They run once, unchanged.
 
-**The last pair has been running on this release since 25 December 2026, 01:50 UTC.** There is no result yet.
+**The last pair failed on 25 December 2026, on this release.** Hence refused both contracts. Both specifications are right. Nothing was changed or repaired after the run.
 
 **The two sealed pairs before it failed** on earlier states of the engine. Hence refused all four contracts, although their specifications are right. We repaired the causes in general, with small examples of our own. Now the later of these pairs verifies unchanged, and all of its 453 calls give the expected results. **The other one is not repeated on this release yet.**
 
-**So far no sealed pair has passed its first run.** In a trial before them, which was not reviewed, the vault verified on the first run and the market was refused. All authors were AI models, and so was the reviewer, who has worked on this release. [The page on the round](docs/pair-round.md#the-rounds-so-far) tells what happened with each pair, and what was not as the procedure wants it.
+**So none of the three sealed pairs passed its first run, and none of their six contracts verified.** In a trial before them, which was not reviewed, the vault verified on the first run and the market was refused. All authors were AI models, and so was the reviewer, who has worked on this release. [The page on the round](docs/pair-round.md#the-rounds-so-far) tells what happened with each pair, and what was not as the procedure wants it.
 
 For your own contract the first runs are the better guide, here and in the table above, where 11 of 32 verified. The author of those 32 also works on the engine, so you may meet more gaps than they did.
 
@@ -211,6 +211,7 @@ After the freeze two expectations of tests were corrected, a stored result (CapN
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages e11ccda9b37d4775 | 6e295e9ee |
 | 3pool as a whole: 37 methods, 943 paths, 226 of 226 checks with 224 rejected variants. The complete proof took 35 minutes, 12 paths at a time | `untrusted/core_suite.py --milestone three-pool` in eight parts, packages 1acdb8836b6099f0 | e6b08aa1d |
 | Exchange without `certified`, and also with `bool?` for tokens that return nothing | `scripts/core.py build` on two changed copies of the source, one line and four lines. Their faulty variants were not run | 115e90086 |
+| **The last pair of the independent round, failed on this release:** 28 and 22 histories with 505 calls. Both builds refused, after 4,754 s with the compilation of the engine and after 2 s. So no call was replayed | `untrusted/core_round.py run` on the unchanged submission 6e91632e0225d870, with the archive 8c4a8a81b53aaae3 | 6e295e9ee |
 | **The third pair of the independent round, failed on its first run:** 12 and 25 histories with 453 calls. Both builds were refused, after 463 s with the compilation of the engine and after 113 s. So no call was replayed | `untrusted/core_round.py run` on the unchanged submission e5cf7464daa9c522, with the archive 242076f373dcb5fb | 3a1acdc49 |
 | Copies of these two contracts without the lines named on the [page on the round](docs/pair-round.md#the-third-pair), and these lines as properties | `scripts/core.py build` and `scripts/core_property.py` | 3a1acdc49 |
 | All 453 calls on the copies without the four lines, after the round | `untrusted/core_round.py run` on the changed copies 4e1e977a9b1e4f2c, with the archive 242076f373dcb5fb | 3a1acdc49 |

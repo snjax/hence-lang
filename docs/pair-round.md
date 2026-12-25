@@ -80,7 +80,7 @@ Four pairs were written, each of them a share vault and a lending market with th
 | Trial, 440 calls | An AI model | `5276be175` | Vault verified, all of its calls agreed. **Market refused** | Not repeated yet. On `3a1acdc49` both verify, all calls agree |
 | Second pair, 420 calls | The same model again | `e6b08aa1d` | **Both refused** | Not repeated yet. On `3a1acdc49` both verify, the calls of the vault agree |
 | Third pair, 453 calls | An AI model of another vendor | `3a1acdc49` | **Both refused** | Both verify, all calls agree |
-| Fourth pair, 505 calls | The model of the third pair, in a new session | `6e295e9ee` | Still running | The same run |
+| Fourth pair, 505 calls | The model of the third pair, in a new session | `6e295e9ee` | **Both refused** | The same run |
 
 A run of a pair that we know already shows that a repair works. It does not show how Hence does with a contract that it has never seen. So only the first runs count for the verdict.
 

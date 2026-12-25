@@ -20,7 +20,7 @@ The results and numbers on this page are from commit `e6b08aa1d`. This release, 
 
 ## How general the engine is
 
-**Hence can refuse a right contract.** Two AI models that have not worked on the engine each wrote a vault and a lending market from this guide. All four specifications are right, and Hence refused all four on the first run. The causes are repaired. The [independent round](../BETA.1.md#independent-round) has the results, also of the last pair.
+**Hence can refuse a right contract.** For the [independent round](../BETA.1.md#independent-round) AI models that have not worked on the engine wrote three pairs of a vault and a lending market from this guide. All six specifications are right, and Hence refused all six on the first run. The causes in the first two pairs are repaired, those in the last one are not.
 
 [core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 112 of 115:
 
