@@ -105,7 +105,7 @@ class Hints(unittest.TestCase):
 
     def test_what_every_way_has_checked_holds_where_they_meet(self):
         """Two arms compute the balance before the payment, each under its own name. The statement of the join has to say that
-        value, and that it is not zero if both have tested it. What one arm alone has tested stays unsaid."""
+        value, and that it is not zero if both have tested it. What one arm alone has tested holds under its condition."""
         def law(*checks, other="paid"):
             blocks = {"entry": cfg.Block("entry", insts=[cfg.Inst("lt", "less", ("a", "b"))], term=("branch", "less", "left", "right")),
                       "meet": cfg.Block("meet", params=("rest",), term=("exit",))}
@@ -121,9 +121,37 @@ class Hints(unittest.TestCase):
             return hints.statement(routine, "meet", "entry", hints.Terms(routine, 0), {"rest"}, set(), None)
         value = ["%", ["-", ["+", ["arg", 2], 1 << 256], ["callvalue"]], 1 << 256]
         self.assertEqual(law("left", "right"), [["=", "rest", value], ["not", ["=", value, 0]]])
-        for checks in ("left",), ("right",), ():
-            self.assertEqual(law(*checks), [["=", "rest", value]])
-        self.assertEqual(law("left", "right", other="a"), [])
+        some = ["not", ["=", "rest", 0]]
+        less, more = ["<", ["arg", 0], ["arg", 1]], ["<=", ["arg", 1], ["arg", 0]]
+        self.assertEqual(law(), [["=", "rest", value]])
+        # the left arm is taken if a < b, so its test is stated for the paths that did not come through the other one
+        self.assertEqual(law("left"), [["=", "rest", value], ["or", more, some]])
+        self.assertEqual(law("right"), [["=", "rest", value], ["or", less, some]])
+        self.assertCountEqual(law("left", "right", other="a"), [["or", more, some], ["or", less, some]])
+
+    def test_a_check_that_a_note_covers_is_not_stated_again(self):
+        """ThreePool says at a join `supply != 0 => 0 < invariant`, and the arm with a supply has tested the invariant for
+        zero. Said twice, one path of add_liquidity needed nearly twice the work."""
+        some = lambda x: ["split", ["stack", x]]
+        note = ["=>", ["not", ["=", some(13), 0]], ["<", 0, some(5)]]
+        check = ["or", ["=", some(13), 0], ["not", ["=", some(5), 0]]]
+        self.assertEqual(hints.clause(note), hints.clause(check))
+        self.assertLess(hints.clause(["not", ["=", 0, some(5)]]), hints.clause(check))
+        for other in (["or", ["not", ["=", some(13), 0]], ["not", ["=", some(5), 0]]], ["or", ["=", some(13), 0], ["=", some(5), 0]],
+                      ["or", ["=", some(13), 0], ["<", 1, some(5)]], ["not", ["and", ["=", some(13), 0], ["=", some(5), 0]]]):
+            self.assertFalse(hints.clause(other) <= hints.clause(check), other)
+
+    def test_a_contract_relies_on_what_one_arm_has_checked(self):
+        """The case that the rule was made for: with a supply the code divides by the assets and tests them for zero, without
+        one it divides by one."""
+        cuts = json.loads(json.dumps(compiled(core.ROOT / "tests/core/small/FirstBehindFee.hence").hints))["cuts"]
+        said = [e for c in cuts if c["kind"] == "join" for e in c.get("law", [])]
+        one = [e for e in said if e[0] == "or"]
+        self.assertEqual(len(one), 1)
+        _, empty, some = one[0]
+        self.assertEqual((empty[0], empty[1][0], empty[2]), ("=", "split", 0))
+        self.assertEqual((some[0], some[1][0], some[1][2]), ("not", "=", 0))
+        self.assertTrue(any(e[:2] == ["=", some[1][1]] and e[2][:2] == ["ite", empty] for e in said))
 
     def test_a_contract_relies_on_what_every_way_has_checked(self):
         """The case that the rule was made for: both ways to the amount of tokens divide by the ether before the payment."""

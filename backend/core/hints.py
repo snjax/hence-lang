@@ -297,12 +297,27 @@ def decided(g, terms, branch, between):
 FLAGS = {"eq", "lt", "gt", "slt", "sgt", "iszero"}
 
 
+def clause(e, side=True):
+    """The conditions of which one has to hold, whether they are written with "or", "=>" or "not"."""
+    op = e[0]
+    if op == "not":
+        return clause(e[1], not side)
+    if side and op == "or":
+        return set().union(*map(clause, e[1:]))
+    if side and op == "=>":
+        return clause(e[1], False) | clause(e[2])
+    if op == "<" and e[1] == 0 or op == "=" and e[1] == 0:
+        e, side = ["=", e[2], 0], side == (op == "=")
+    return {(repr(e), side)}
+
+
 def statement(routine, b, branch, terms, params, kept, found):
     """What the notes of a join say, over its words and those that were there at the branch.
 
     `kept` are words that have not changed, though the checker may show them in another form.
     A word that every arm computes in the same way from those at the branch has that value, and what
     every arm has checked about them holds. The compiler may have copied such code into the arms.
+    What one arm alone has checked holds if its conditions do, also about a word that it hands over.
     """
     # The JUMPI finds its target and the condition on top.
     stack = [None, None, *routine.layouts["end", branch]]
@@ -325,6 +340,7 @@ def statement(routine, b, branch, terms, params, kept, found):
         if kind or i is None or i.op != "or":
             raise Lost(x)
         return ["or", *map(slot, i.args)]
+    handed = {}    # words of one arm that a parameter of the join has afterwards
 
     def place(x, depth=0):
         if isinstance(x, int):
@@ -333,6 +349,8 @@ def statement(routine, b, branch, terms, params, kept, found):
             return ["split", ["stack", stack.index(x)]]
         if x in routine.spilled:
             return ["split", ["memory", routine.spilled[x]]]
+        if x in handed:
+            return handed[x]
         kind = routine.source.leaves.get(x)
         if kind and kind[0] in ("arg", "callvalue", "caller", "self", "timestamp"):
             return list(kind)
@@ -371,26 +389,50 @@ def statement(routine, b, branch, terms, params, kept, found):
         return ["not", zero] if side else zero
 
     def passed(x):
-        """What holds behind a guard on x. One guard can hold several checks, and each arm joins them in its own way."""
+        """What holds behind a guard on x: word -> condition. One guard can hold several checks, and each arm joins them in
+        its own way."""
         i = terms.defs.get(x)
         if i and i.op == "or":
-            return [e for a in i.args for e in passed(a)]
+            return {w: e for a in i.args for w, e in passed(a).items()}
         try:
-            return [test(x, False)]
+            return {x: test(x, False)}
         except Lost:
-            return []
+            return {}
 
     def checked(x):
-        """What the code has checked between the branch and the end of the block x."""
-        out = []
+        """What the code has checked between the branch and the end of the block x: word -> condition."""
+        out = {}
         while x != branch:
             for i in routine.g.blocks[x].insts:
                 if i.op == "guard":
-                    out += passed(i.args[0])
+                    out |= passed(i.args[0])
             x = above[x]
         return out
-    first, *others = map(checked, came[b])
+    tests = [checked(x) for x in came[b]]
+    first, *others = [list(t.values()) for t in tests]
     law += [e for k, e in enumerate(first) if e not in law and e not in first[:k] and all(e in o for o in others)]
+
+    def otherwise(x):
+        """What holds if the paths have not come through the block x: for each branch on the way the other side."""
+        out, to = [], b
+        while to != branch:
+            t = routine.g.blocks[x].term
+            if t[0] == "branch" and t[2] != t[3] and (to == b or came[to] == [x]):
+                out.append(test(t[1], to != t[2]))
+            x, to = above.get(x), x
+        return out
+    alone = []
+    if len(arms) > 1:
+        for x, t, known in zip(came[b], arms, tests):
+            if t[0] != "jump":
+                continue
+            handed = {v: p for p, v in zip(routine.g.blocks[b].params, t[2]) if p in params and not isinstance(v, int)}
+            own = [e for c, e in checked(x).items() if known.get(c) not in law]
+            try:
+                alone += [["or", *otherwise(x), e] for e in own]
+            except Lost:
+                pass
+        handed = {}
     for n in routine.g.blocks[b].notes:
         def name(t):
             kind, k = t[1], t[2:]
@@ -422,6 +464,9 @@ def statement(routine, b, branch, terms, params, kept, found):
             if found is not None:
                 found.update(lost(e))
             law.append(settle(e))
+    # What a note or a check of all arms says already would only make the proofs longer.
+    said = [clause(e) for e in law]
+    law += [e for e in alone if not any(c <= clause(e) for c in said)]
     return law
 
 
