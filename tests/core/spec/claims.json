@@ -898,6 +898,11 @@
  "tests/core/small/NestedOffer.hence": [
   "10 proved"
  ],
+ "tests/core/small/NetCap.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved"
+ ],
  "tests/core/small/NewDebt.hence": [
   "7 proved",
   "8 proved"
@@ -1259,6 +1264,18 @@
  ],
  "tests/core/small/StartNever.hence": [
   "5 refuted"
+ ],
+ "tests/core/small/StockTwicePerShare.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved",
+  "13 open"
+ ],
+ "tests/core/small/StocksPerShare.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved",
+  "13 proved"
  ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
