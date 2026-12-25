@@ -14,7 +14,7 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * the market of Uniswap V1 with all its methods, for any token that answers, and the factory that creates it. With a token that returns nothing, such as USDT, every payment reverts,
 * the mathematics and the interface of Curve's 3pool with all its methods, together with its LP token. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](../examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 
-The results and numbers on this page are from commit `e6b08aa1d`. This release, `108c356be`, changes the engine and the compiler. **They are not repeated on it yet.**
+The results and numbers on this page are from commit `108c356be`, whose engine and compiler are those of this release. Only the first runs further down are older. The [release notes](../BETA.1.md#where-the-numbers-come-from) list all runs.
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 46 minutes on a machine with 32 threads.
 

@@ -1,6 +1,6 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. This release is commit `108c356be`, and the runs on it have not ended. The results and numbers on this page are from the fourth candidate, `6e295e9ee`, or from another commit where the [table of the runs](#where-the-numbers-come-from) names one. **They are not repeated on this release yet.**
+**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. The engine and the compiler of this release are those of commit `108c356be`. The results and numbers on this page are from this commit, or from another one where the [table of the runs](#where-the-numbers-come-from) names it. **Three runs have not ended:** the last sealed pair, the gas table, which is still that of `6e295e9ee`, and ten branches with a root.
 
 This beta is for people who want to try Hence on small contracts of their own. Do not put other people's money into a contract because Hence has verified it, unless somebody has reviewed its specification and read the reports.
 
@@ -19,7 +19,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 [The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
 
-All eleven [milestones](BETA.md#milestones) of the beta pass.
+All eleven [milestones](BETA.md#milestones) of the beta pass on this release.
 
 **The [independent round](#independent-round) has failed.** A new author wrote two contracts from the guide alone, and Hence refused both, although both specifications are right. In three rounds none of the three pairs passed its first run, and none of their six contracts verified. So expect that it can refuse a right contract of yours as well. That is a gap in what it can compile or prove, not a wrong proof.
 
@@ -196,7 +196,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 ## Where the numbers come from
 
-**For the draft only, to be removed before publication.** The commits below are those of the runs. This release is `108c356be`. The runs on it have not ended.
+**For the draft only, to be removed before publication.** The commits below are those of the runs. The release adds only texts and two corrected tests to `108c356be`.
 
 Three expectations of tests were corrected. Two of them, a stored result (CapNamed) and a source without a possible call (FeeOnQuotient), are part of the release commit already. The third is that of SealedBids, see below. Tests are not in the archive.
 
@@ -213,7 +213,7 @@ Most rows are runs on the release commit. A row names an older commit if it is a
 
 | Number | Run | Commit |
 | --- | --- | --- |
-| Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39 | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 108c356be |
+| Faulty variants, all rejected: Limits 34, Token 35, ShareLedger 35, Pot 39, and Allocation 19 in the milestone `gas` | `untrusted/core_suite.py --milestone ID` for each milestone as a whole | 108c356be |
 | The same for PriceFeed 20, the shops 29, 31 and 32, and Savings 38 and 57 | The same command | 108c356be |
 | The same for Lender 52 and NestedOffer 42 | `untrusted/core_suite.py --milestone reentrancy` as a whole, 94 together | 108c356be |
 | 113 of 115 smaller specifications, with at most 300 s for each. The longest, Pool, took 276 s | `scripts/core_corpus.py --jobs 2 --seconds 300` | 108c356be |
