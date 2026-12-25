@@ -9,7 +9,7 @@ You write the protocol as mathematics in a `.hence` file. The compiler looks for
 The certificate of a package covers any number of transactions, with code of others before, between and during the calls. It says:
 
 * A call that succeeds returns, stores and logs what the specification says.
-* No other storage of the contract changes. If a call changes a slot, this slot belongs to a field that the specification changes. A slot that belongs to no field never changes.
+* No other storage of the contract changes. If a call changes a slot, this slot belongs to a field that the specification changes. A slot that belongs to no field never changes, with one exception: an upgrade changes the word with the version and the address of its code.
 * A call reverts only for a reason in the specification, if it has enough gas. The report lists these reasons for each method.
 * Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called and created contracts use comes on top. A call after an upgrade needs more, and the report states that number as well.
 * An entry that the source does not allow during an external call reverts, views included.
