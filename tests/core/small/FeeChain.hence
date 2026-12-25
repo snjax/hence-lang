@@ -1,4 +1,4 @@
-// A chain of fees, each with a floor and a cap: the bounds of a cap are not taken again inside another one.
+// A chain of fees, each with a floor and a cap. Bounds taken anew for each cap would cost twice as much at every step.
 contract FeeChain {
   external view of(a: UInt) {
     require a <= 2^60
