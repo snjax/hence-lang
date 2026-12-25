@@ -93,6 +93,14 @@ class Command(unittest.TestCase):
                            (steps.replace(" at `isDefEq`", ""), "too many steps")):
             self.assertEqual(core.split(text)["goal"], said)
 
+    def test_a_refusal_without_a_reason(self):
+        """What is refused before any proof has no open condition, for example without the package of a callee. It gets no hint."""
+        spec = {"methods": [{"signature": "put(string)", "inputs": [{"type": ["text", 500]}], "outputs": []}]}
+        row = dict(method="put(string)")
+        core.unlimited([row], ["put, nothing limits a field"], None)
+        core.wordy([row], spec)
+        self.assertEqual(row, dict(method="put(string)"))
+
     def test_a_long_text(self):
         """A refusal names the length of a text, if it can be the reason."""
         source = self.folder / "Memo.hence"
@@ -109,6 +117,21 @@ class Command(unittest.TestCase):
         source.write_text("contract Memo {\n  state note: String[993]\n  external put(text: String[993]) { note = text }\n}\n")
         text = self.hence("build", "Memo.hence", "out/Memo", code=3)
         self.assertIn("note holds texts of up to 993 bytes, and a text in the storage can have at most 992\n", text)
+
+    def test_a_path_that_should_not_exist(self):
+        """Lean only says `False` for it. The report says what that means, and names the line."""
+        for example, named in ((None, True), ({"call": [("n", 1)], "state": [], "sampled": False}, False)):
+            row = dict(method="mint(uint256)", line=12, path="revert 2.1", reason="condition", **core.split("n : Nat\nh : n < 5\n⊢ False"))
+            if example:
+                row["example"] = example
+            core.unproved([row])
+            exc = core.Rejected("condition", "")
+            exc.open = [row]
+            text = "\n".join(core.text().rejection(exc))
+            self.assertIn("  mint(uint256), line 12, revert 2.1\n", text)
+            self.assertIn("    it is not proved that this path is impossible\n    although this is known\n      n : Nat\n", text)
+            self.assertEqual("only the proof of that is missing. No example of such a call was found" in text, named)
+            self.assertNotIn("False", text)
 
     def test_a_constructor_that_searches(self):
         """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
@@ -370,10 +393,18 @@ class Command(unittest.TestCase):
         progress = self.folder / "progress"
 
         def said(*lines):
+            """The first line that comes. Under load a second one can follow before the program ends, and more than no time can
+            have passed. Only another text would be a mistake, or a line before its time."""
             progress.write_text("".join(f"{x}\n" for x in lines))
+            start = time.monotonic()
             with contextlib.redirect_stderr(io.StringIO()) as out, core.alive("Count", progress, every=.2, look=.05):
-                time.sleep(.35)
-            return out.getvalue()
+                while not out.getvalue() and time.monotonic() - start < 60:
+                    time.sleep(.01)
+            told, seconds = out.getvalue().splitlines(keepends=True), time.monotonic() - start
+            self.assertLessEqual(len(told), seconds / .2, told)
+            different = {re.sub(r"busy for \d+ s", "busy for 0 s", x) for x in told}
+            self.assertEqual(len(different), 1, told)
+            return different.pop()
         begun = ["cases of method_2", path, other, loop, loop, other, "  proved after 5 ms, 1 beats", loop, "  open after 7 ms, 1 beats"]
         self.assertEqual(core.pending("\n".join(begun)), ({path: 1, loop: 1}, 2))
         self.assertEqual(said(*begun), "Count: 0 min: 2 parts ended, 1 open, busy for 0 s with pay(uint256), success at pc 5, and with 1 more\n")

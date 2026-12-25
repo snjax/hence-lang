@@ -1,0 +1,26 @@
+// VERIFIED
+// The price divides by (1000 - fee) * (tokens - out), and only one way tests that for zero. As a statement for all ways
+// that test has 1000 + 2^256 - fee in it: the kernel counted while it added the two numbers, and six paths stayed open.
+contract BuyWithFee {
+  state ethers, tokens, fee, profit: uint256
+  invariant ethers <= 2^112 && tokens <= 2^112
+  invariant fee <= 30
+  function share(input: UInt) = input * fee / 5000
+
+  constructor(all: UInt, mille: UInt) {
+    require all <= 2^112 && mille <= 30
+    tokens = all
+    fee = mille
+  }
+
+  external payable buy(out: UInt) {
+    require out > 0 && out < tokens
+    let cost = min ? { cost * (1000 - fee) * (tokens - out) >= out * ethers * 1000 }
+    require cost <= paid
+    require ethers + cost <= 2^112
+    ethers += cost - share(cost)
+    profit += share(cost)
+    tokens -= out
+    return cost
+  }
+}

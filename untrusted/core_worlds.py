@@ -93,6 +93,10 @@ class Packages(pool.Worlds):
         self.keep(b, spec, out)
         return b
 
+    def report(self, title, methods):
+        """`transact` gives every call exactly what is promised. Here only a world without any promise is noticed."""
+        assert any(gas for of in self.bounds.values() for gas in of.values()), f"{title}: the packages promise no gas"
+
     # --- One transaction ---
 
     def clock(self):

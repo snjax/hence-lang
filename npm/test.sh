@@ -73,7 +73,9 @@ rejects source verify mine/Richer.hence "sent package"
 # enough to refuse the last one. untrusted/core_suite.py tests altered bytes with correct hashes.
 sed 's/<= issued/< issued/' mine/Rules.hence > mine/Wrong.hence
 if hence prove mine/Wrong.hence > wrong.log; then exit 1; fi
-grep -q 'fails in redeem(uint256), mine/Shares.hence' wrong.log
+# The first member has all units, so the constructor breaks it already.
+grep -q 'fails in constructor, mine/Shares.hence' wrong.log
+grep -q 'these calls break it: constructor()' wrong.log
 sed 's/assets/funds/g' mine/Shares.hence > mine/Renamed.hence
 rejects source verify mine/Renamed.hence "sent package"
 cp -r "sent package" damaged

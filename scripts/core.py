@@ -882,7 +882,7 @@ def unlimited(rows, notes, clock):
     for row in rows:
         found = [n.partition(", ")[2] for n in notes if n.startswith(f"{(row['method'] or '').partition('(')[0]}, ")
                  and "proved unique" not in n]      # the row says itself what is not unique
-        if found and row["reason"] == "condition" and str(2**256) in row["goal"] and not row.get("contract"):
+        if found and row.get("reason") == "condition" and str(2**256) in row.get("goal", "") and not row.get("contract"):
             row["hint"] = "\n".join([*found, "If nothing limits such a field yet, declare it as uint256, or state an invariant and require it where the field grows",
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
 
@@ -916,17 +916,21 @@ def wordy(rows, spec):
     most = {m["signature"]: max([s["type"][1] for s in [*m["inputs"], *m["outputs"]] if isinstance(s["type"], list) and s["type"][0] == "text"], default=0)
             for m in spec["methods"]}
     for row in rows:
-        if row["reason"] == "condition" and (n := most.get(row["method"], 0)) > 128 and not row.get("contract"):
-            likely = "is likely" if "ran out of its budget" in row["goal"] else "can be"
+        if row.get("reason") == "condition" and (n := most.get(row["method"], 0)) > 128 and not row.get("contract"):
+            likely = "is likely" if "ran out of its budget" in row.get("goal", "") else "can be"
             row["hint"] = "\n".join([*filter(None, [row.get("hint")]), f"The longest text of this method has {n} bytes, and that {likely} the reason: every 32 bytes make the proof longer",
                                      "A lower limit in its type helps, for example String[128]"])
 
 
 def unproved(rows):
-    """Adds a hint where the proof is at fault and not the code: a searched number for which it is missing, and a proof that the kernel does not check."""
+    """Adds a hint where only the proof can be at fault and not the code: a path that ends in another way than the specification, a searched
+    number for which it is missing, and a proof that the kernel does not check."""
     for row in rows:
         if "(kernel) " in row["goal"]:
             said = ["The search found a proof, but Lean's kernel could not check it. This is a fault of Hence, and the source and the code can be right. Please report it"]
+        elif row["goal"] == IMPOSSIBLE and not row.get("example"):
+            said = ["On this path the code and the specification end in different ways.",
+                    "Either a call can take it, or it cannot happen and only the proof of that is missing. No example of such a call was found"]
         elif row["goal"].startswith("it is not proved that the code finds the number"):
             said = ["The source and the code can be right. The proof is often found if the condition of `max ?` or `min ?` is shorter",
                     "Compute with `let` above it what does not depend on the number, such as the product of the entries of a table that stay the same"]
@@ -947,6 +951,10 @@ def later(rows):
                                f"that block times never decrease. If the field cannot be later, say so in the method, as in `require {test}`")
 
 
+# What is open if the facts of a path have to contradict each other. Lean calls this goal `False`.
+IMPOSSIBLE = "it is not proved that this path is impossible"
+
+
 def plain(text):
     """A message of Lean without its advice for authors of Lean files. The options that it names do not exist in Hence."""
     text = re.sub(r"\(deterministic\) timeout(?: at `[^`]*`)?, maximum number of heartbeats \(\d+\) has been reached", "too many steps", text)
@@ -963,7 +971,7 @@ def split(text):
     head, mark, goal = text.partition("\n⊢ ")
     if not mark:
         return dict(goal=text.strip(), assumptions=[])
-    return dict(goal=goal.strip(), assumptions=[x.strip() for x in head.strip().splitlines()])
+    return dict(goal=IMPOSSIBLE if goal.strip() == "False" else goal.strip(), assumptions=[x.strip() for x in head.strip().splitlines()])
 
 
 # --- Packages -------------------------------------------------------------

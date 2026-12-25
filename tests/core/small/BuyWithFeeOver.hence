@@ -1,0 +1,25 @@
+// REFUSED condition
+// As BuyWithFee, but the ether may pass the limit of the invariant by one.
+contract BuyWithFeeOver {
+  state ethers, tokens, fee, profit: uint256
+  invariant ethers <= 2^112 && tokens <= 2^112
+  invariant fee <= 30
+  function share(input: UInt) = input * fee / 5000
+
+  constructor(all: UInt, mille: UInt) {
+    require all <= 2^112 && mille <= 30
+    tokens = all
+    fee = mille
+  }
+
+  external payable buy(out: UInt) {
+    require out > 0 && out < tokens
+    let cost = min ? { cost * (1000 - fee) * (tokens - out) >= out * ethers * 1000 }
+    require cost <= paid
+    require ethers + cost - share(cost) <= 2^112 + 1
+    ethers += cost - share(cost)
+    profit += share(cost)
+    tokens -= out
+    return cost
+  }
+}
