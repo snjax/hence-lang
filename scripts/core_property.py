@@ -22,6 +22,7 @@ from tempfile import TemporaryDirectory
 
 import core
 import core_example
+import core_history
 
 ABOUT = """Prove the properties in a file from the specification that it imports.
 
@@ -131,7 +132,8 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
 
 
 def played(reports, properties):
-    """Take away the examples that break no claim when they are played. The verdict stays as it is."""
+    """Take away the examples that break no claim when they are played. The verdict stays as it is. An example can start from a
+    state that no calls lead to. So the claim fails only with a history: calls from the constructor on that break it."""
     known, cases = {x["name"]: x for x in properties}, []
     for r in reports:
         x = known[r["name"]]
@@ -141,10 +143,29 @@ def played(reports, properties):
         for (o, _), right in zip(cases, core_example.confirmed([case for _, case in cases])):
             if not right:
                 o["example"] = None
+    searches = []
+    for r in reports:
+        x = known[r["name"]]
+        shown = [o for o in r["open"] if o["example"]]
+        for o in r["open"]:
+            o["history"] = None
+        if shown:
+            given = {int(n) for o in shown for _, *ns in o["example"]["call"] + o["example"]["state"] for n in ns if n is not None}
+            starts = [{k: int(n) for k, n in o["example"]["call"]} for o in shown if o["entry"] == "constructor"]
+            searches.append((shown, [x["spec"], x["claims"], [[o["claim"], o["entry"]] for o in shown], sorted(given), starts]))
+    if searches:
+        for (shown, _), found in zip(searches, core_history.search([case for _, case in searches])):
+            for o in shown:
+                o["history"] = found.get((o["claim"], o["entry"]))
 
 
 def numbers(xs):
     return ", ".join(map(str, xs))
+
+
+def called(call):
+    paid = f" with {call['paid']} wei" if call["paid"] else ""
+    return f"{call['entry'].split('(')[0]}({numbers(call['args'])}){paid} by {call['caller']}"
 
 
 def show(report):
@@ -161,8 +182,10 @@ def show(report):
                 example = o["example"]
                 # Such a claim can be true. The engine writes why it stopped in front of the details.
                 stopped = (o["goal"] or "").startswith("the search hit a limit")
-                how = "fails" if example else "is not proved, because the search hit its limit," if stopped else "is not proved"
-                text = f"    {how} in {o['entry']}, {o['file']}, line {o['line']}" + (". No example was found" if how == "is not proved" else "")
+                how = "fails" if o["history"] else "is not proved, because the search hit its limit," if stopped and not example else "is not proved"
+                text = f"    {how} in {o['entry']}, {o['file']}, line {o['line']}"
+                if how == "is not proved":
+                    text += ". One call would break it from this state, but no calls from the constructor on were found that do" if example else ". No example was found"
                 # Several cases of a method can stay open. Without numbers they look the same.
                 if example or text not in said:
                     yield text
@@ -171,6 +194,8 @@ def show(report):
                     yield "      " + ", ".join(f"{k} = {v}" for k, v in example["call"])
                     yield "      " + ", ".join(f"{k} {a}" if b in (a, None) else f"{k} {'?' if a is None else a} → {b}"
                                                for k, a, b in example["state"])
+                if o["history"]:
+                    yield "      these calls break it: " + "; ".join(map(called, o["history"]))
     for a in report["assumptions"]:
         yield f"  assumes {a['name']}: {a['condition']}"
         if "witness" in a:

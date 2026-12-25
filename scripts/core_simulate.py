@@ -407,6 +407,13 @@ class Run:
                     raise Stuck(f"{self.name} lowers {r}")
             assert r[0] in ("holds", "sum", "every", "grows"), "rule is not supported"
 
+    def unknown(self, state, place, least, choice):
+        """The value that the invariants leave for a field. The other fields have theirs already."""
+        table_sum = lambda t: sum(v for (name, _), v in state.items() if name == t)
+        rules = [i["rule"] for i in self.c.spec["invariants"]]
+        rule = next(r for r in rules if r[0] == "sum" and (r[1] == place[0] or r[2] == ["read", place[0], []]))
+        return self.eval(rule[2], [], state) - table_sum(place[0]) if rule[1] == place[0] else table_sum(rule[1])
+
     def commit(self, first):
         places = {}
         for table, keys, how, x in self.updates:
@@ -425,18 +432,14 @@ class Run:
                 state[place] = 0
             else:
                 state[place] = ds[0][1] if kinds == ["set"] else self.state.get(place, 0) - total["sub"] + total["add"]
-        rules = [i["rule"] for i in self.c.spec["invariants"]]
-        table_sum = lambda t: sum(v for (name, _), v in state.items() if name == t)
         if unknown and self.w.solution is not None:
             for place, least, _ in unknown:
                 state[place] = self.w.solution[place]
                 if state[place] < least:
                     raise Revert("an unknown field gets less than its credits")
         elif unknown:
-            [(place, least, _)] = unknown
-            rule = next(r for r in rules if r[0] == "sum" and (r[1] == place[0] or r[2] == ["read", place[0], []]))
-            own = self.eval(rule[2], [], state) - table_sum(place[0]) if rule[1] == place[0] else table_sum(rule[1])
-            state[place] = own
+            [(place, least, choice)] = unknown
+            state[place] = self.unknown(state, place, least, choice)
             if state[place] < least:
                 raise Revert("no value satisfies the invariants")
         if not self.updates and not first:
