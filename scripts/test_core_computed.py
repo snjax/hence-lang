@@ -271,6 +271,14 @@ class Computed(unittest.TestCase):
                     reason, goal = outcome(version(second, "used", stores), stores)
                     self.assertEqual(reason, "condition")
                     self.assertIn("an invariant of the new version holds after the upgrade", goal)
+            # The change writes a value for a field that the second version only computes. It would stay behind in a slot
+            # that no field of the second version has.
+            second.write_text(NEXT.replace("used = old.used free = old.free", "used = 100 - old.used free = 100 - old.free").replace("room()", "left()"))
+            self.assertEqual(outcome(version(second, was=stores), stores), ("verified", []))
+            for field in "used", "free":
+                with self.subTest(written=field):
+                    self.assertEqual(outcome(version(second, field, stores), stores), (
+                        "condition", f"every field that the change writes has a place in the second version, but {field} has none"))
 
     def test_a_missing_field_in_a_version(self):
         """The theorems about upgrades say as well that no field is missing, so a version without a place for one is rejected."""
