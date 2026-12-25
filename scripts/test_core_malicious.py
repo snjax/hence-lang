@@ -141,10 +141,10 @@ def compiled(source, place, attack, callees):
 class Attack(SimpleNamespace):
     """`code` maps places to code, `hints` changes the hints, and `why` names the part of the theorem that excludes it. With
     `success` the refusal counts only if the way to a successful end is open too, and not some way to a failure alone. `first`
-    changes the hints of the version before. With `late` nothing but the type check of Lean stops the package, so no condition is named."""
-    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, late=False, first=None):
+    changes the hints of the version before, and `callee` is an attack on the package of the certified callee. With `late` nothing but the type check of Lean stops the package, so no condition is named."""
+    def __init__(self, name, code=None, hints=None, why="", harmless=False, success=None, late=False, first=None, callee=None):
         success = why in (REST, ENTRY, SPARE, LOGS, ANSWER) if success is None else success
-        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, late=late, first=first)
+        super().__init__(name=name, code=code or {}, hints=hints, why=why, harmless=harmless, success=success, late=late, first=first, callee=callee)
 
 
 def store(slot, value="1"):
@@ -419,15 +419,32 @@ V2 = [
     Attack("a price of zero for the change", hints=lambda h: [m["gas"].update(max=0) for m in h["methods"] if m["signature"] == h["move"]["method"]],
            why="Succession.need"),
 ]
-SETS = {"Coin": COIN, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2}
+# Pawn relies on the guarantee of Rates that the worth of an amount is never above it. The attacker has written both.
+RATED, ISSUED = 10**9, 1
+MEMBER = "every contract of the family has a certificate: Guarantee.exact, Guarantee.peers"
+PAWN = [
+    Attack("nothing at all", harmless=True),
+    Attack("a detour without an effect", {"entry": when("CALLER 3 EQ", "1 POP")}, callee=Attack("", {"entry": when("CALLER 3 EQ", "1 POP")}), harmless=True),
+    Attack("the callee answers more than it may, for one sender", callee=Attack("", {"entry": when(f"CALLER {EVIL} EQ", f"{RATED} 0 MSTORE 32 0 RETURN")}), why=MEMBER),
+    Attack("the callee answers more than it may, for one token", callee=Attack("", {"answer": when(f"4 CALLDATALOAD {EVIL} EQ", f"{RATED} 0 MSTORE 32 0 RETURN")}), why=MEMBER),
+    Attack("the callee stores a rate above par", callee=Attack("", {"success": store(EVIL, str(RATED))}), why=MEMBER),
+    Attack("the creation of the callee stores a rate above par", callee=Attack("", {"deployed": store(EVIL, str(RATED))}), why=MEMBER),
+    Attack("the callee fails for one sender", callee=Attack("", {"entry": when(f"CALLER {EVIL} EQ", "0 0 REVERT")}), why=MEMBER),
+    Attack("the callee has a gas bound of zero", callee=Attack("", hints=lambda h: [m["gas"].update(max=0) for m in h["methods"]]), why=MEMBER),
+    Attack("somebody else is asked", {("STATICCALL", 1): f"SWAP1 POP {EVIL} SWAP1 STATICCALL"}, why=FOREIGN),
+    Attack("somebody else is asked, for one sender", {("STATICCALL", 1): f"SWAP1 CALLER {EVIL} EQ {EVIL} MUL OR SWAP1 STATICCALL"}, why=FOREIGN),
+    Attack("a call that fails is ignored", {("STATICCALL", 1): "STATICCALL POP 1"}, why=FOREIGN),
+    Attack("more credit than the callee allows", {"success": store(ISSUED, str(RATED))}, why=ENTRY),
+]
+SETS = {"Coin": COIN, "Club": CLUB, "Nursery": NURSERY, "Desk": DESK, "DeskV2": V2, "Pawn": PAWN}
 
 
-CALLEES = {"Nursery": ["Cot"], "DeskV2": ["Desk"]}
+CALLEES = {"Nursery": ["Cot"], "DeskV2": ["Desk"], "Pawn": ["Rates"]}
 
 
 def package(name, folder):
     """The honest package of a contract, with those that it needs."""
-    source, callees = FOLDER / f"{name}.hence", [package(x, folder)[:2] for x in CALLEES.get(name, ())]
+    source, callees = (core.ROOT / "tests/core/callees" if name == "Rates" else FOLDER) / f"{name}.hence", [package(x, folder)[:2] for x in CALLEES.get(name, ())]
     if not (folder / name).exists():
         core.build(source, folder / name, core.BLOCK, callees)
     return source, folder / name, callees
@@ -440,19 +457,10 @@ def raised(hints, honest):
         m["gas"]["max"] = int(old["gas"]["max"]) + MORE
 
 
-def tried(source, honest, callees, attack, folder):
-    """What the engine says about the package of an attacker: None if it verifies, or a reason and the open conditions."""
-    place = folder / "".join(c if c.isalnum() else "-" for c in attack.name)
-    if attack.first:
-        (before, old), new = callees[0], place.with_name(place.name + "-first")
-        shutil.copytree(old, new)
-        was = json.loads((new / "hints.json").read_text())
-        attack.first(was)
-        (new / "hints.json").write_text(json.dumps(was))
-        callees = [(before, new), *callees[1:]]
+def forged(source, honest, place, attack, callees):
+    """Writes the package of an attacker for one contract, and returns its hints."""
     compiled(source, place, attack, callees)
-    hints = json.loads((place / "hints.json").read_text())
-    good = json.loads((honest / "hints.json").read_text())
+    hints, good = (json.loads((x / "hints.json").read_text()) for x in (place, honest))
     raised(hints, good)
     # Without an example of a creation the engine looks for one first and does not get to the proofs.
     hints |= {k: good[k] for k in ("example", "examples") if k in good}
@@ -461,6 +469,24 @@ def tried(source, honest, callees, attack, folder):
     (place / "hints.json").write_text(json.dumps(hints))
     if attack.code and all((place / x).read_text() == (honest / x).read_text() for x in ("creation.hex", "runtime.hex")):
         raise RuntimeError("the code is as before")
+    return hints
+
+
+def tried(source, honest, callees, attack, folder):
+    """What the engine says about the package of an attacker: None if it verifies, or a reason and the open conditions."""
+    place = folder / "".join(c if c.isalnum() else "-" for c in attack.name)
+    if attack.callee:
+        (other, right), new = callees[0], place.with_name(place.name + "-callee")
+        forged(other, right, new, attack.callee, ())
+        callees = [(other, new), *callees[1:]]
+    if attack.first:
+        (before, old), new = callees[0], place.with_name(place.name + "-first")
+        shutil.copytree(old, new)
+        was = json.loads((new / "hints.json").read_text())
+        attack.first(was)
+        (new / "hints.json").write_text(json.dumps(was))
+        callees = [(before, new), *callees[1:]]
+    hints = forged(source, honest, place, attack, callees)
     try:
         report = VERIFY(source, place, core.BLOCK, callees)
     except core.Rejected as exc:
