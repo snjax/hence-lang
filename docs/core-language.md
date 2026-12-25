@@ -533,7 +533,7 @@ In the two safe cases the account keeps its code under the rules of Cancun. The 
 
 The report also shows an example under `upgrade`: arguments with which the first version can be created, and the account that can then upgrade it. This upgrade was run on the model of the EVM.
 
-The manager can also name an address with other code. The method checks only that this code records itself as the next version. So whoever may upgrade can install any code and is trusted with the whole contract. The report of the first version says this too, and its certificate claims nothing about the contract after such a step. A property that is proved for `Savings` holds as long as `Savings` runs.
+The manager can also name an address with other code. The method checks only that this code records itself as the next version. An account that delegates to the second version ([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)) has other code too, and its owner can change it at any time. So whoever may upgrade can install any code and is trusted with the whole contract. The report of the first version says this too, and its certificate claims nothing about the contract after such a step. A property that is proved for `Savings` holds as long as `Savings` runs.
 
 Every contract with `upgradeable by` has the method `upgradeTo(address)`. The `abi` section can give it another name:
 
