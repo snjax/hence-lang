@@ -311,7 +311,8 @@ class Command(unittest.TestCase):
         run.terminate()
         out, err = run.communicate(timeout=10)
         self.assertEqual((run.returncode, out), (130, ""), err)
-        self.assertRegex(err, r"^hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+(\(.*\))? \(\d+ paths?\)")
+        # The first run after a build of the engine also compiles the tactics.
+        self.assertRegex(err, r"^(hence: compiling the tactics.*\n)?hence: stopped without an answer\n(  .*\n)*  the search was still busy with \w+(\(.*\))? \(\d+ paths?\)")
         self.assertEqual(list((self.folder / "out").iterdir()), [])
         self.assertEqual(list(tmp.iterdir()), [])
 
