@@ -71,9 +71,9 @@ theorem meets_real (own : f.owner = me) (code : j.ledger.code me = R) (after : a
   cases h with
   | short low out => exact .short low (whole out)
   | static ro writes out => exact .static ro writes (whole out)
-  | failed why flow exit back_ seen => exact .failed why flow exit (back back_ code) seen
-  | done r flow exit logs stands kept seen =>
-    refine .done r flow exit logs stands ⟨?_,kept.balance,kept.nonce,kept.time,kept.others,kept.transient⟩ seen
+  | failed why flow exit back_ seen paid => exact .failed why flow exit (back back_ code) seen paid
+  | done r flow exit logs stands kept seen paid =>
+    refine .done r flow exit logs stands ⟨?_,kept.balance,kept.nonce,kept.time,kept.others,kept.transient⟩ seen paid
     funext y
     have := congrFun kept.code y
     by_cases e : y = f.owner
@@ -120,14 +120,14 @@ theorem passes (own : f.owner = me)
   | static ro writes out =>
     have ⟨fail,back⟩ := lost (by rw [out]; rfl) (by rw [out]; rfl)
     exact .inl ⟨.static ro writes fail back,back⟩
-  | failed why flow exit _ _ =>
+  | failed why flow exit _ _ _ =>
     rw [context] at flow
     rcases ends with ⟨e,k⟩ | ⟨low,e,k⟩
     · rw [exit] at e
       have back : a.pending = j := by rw [k,e]; rfl
       exact .inl ⟨.failed why flow e back,back⟩
     · exact .inl ⟨far (.inr ⟨why,flow,rfl⟩) (by rw [exit]; rfl) low e k,k⟩
-  | done r flow exit logs stands kept _ =>
+  | done r flow exit logs stands kept _ _ =>
     rw [context] at flow
     rcases ends with ⟨e,k⟩ | ⟨low,e,k⟩
     · have ok : b.exit.success = true := by rw [exit]; rfl

@@ -152,8 +152,16 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
         simp only [Exec.Leaf.Begins,k,frame,base] at g
         obtain ⟨why,flow,data⟩ := g
         refine ⟨.failed (l.data.den σ),rfl,?_⟩
+        have rest : o.left (P.initcode init o) = left := by
+          unfold Order.left
+          rw [show eval (o.entry (P.initcode init o)) (start _ (o.frame (P.initcode init o))) = _ from stop,k]
+          rfl
         rw [data]
-        exact .failed why ⟨0,_,Exec.after_nil _,flow⟩
+        refine .failed why ⟨0,_,Exec.after_nil _,flow⟩ ?_
+        rw [rest]
+        change o.gas ≤ left + (o.intrinsic c + need)
+        rw [frame] at spent
+        omega
       | returned =>
         simp only [Exec.Leaf.Begins,k,frame,base,asks] at g
         obtain ⟨data,r,flow,valid,logs,rep⟩ := g
@@ -178,7 +186,11 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
             change (σ.world 0).ledger.state.transient σ.frame.owner = _
             rw [show σ.world 0 = j from base,frame]
             exact clear
-          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,fun x _ => congrFun tran x,fun _ e => ?_,?_,?_,valid⟩ ?_⟩
+          have rest : o.left (P.initcode init o) = left - EVM.Deployment.deposit P.runtime := by
+            unfold Order.left
+            rw [show eval (o.entry (P.initcode init o)) (start _ (o.frame (P.initcode init o))) = _ from stop,k]
+            exact congrArg (left - EVM.Deployment.deposit ·) data
+          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,fun x _ => congrFun tran x,fun _ e => ?_,?_,?_,valid⟩ ?_ ?_⟩
           · refine links.logs.trans ?_
             rw [out,show σ.world 0 = j from base,accounts,logs]
             rfl
@@ -223,6 +235,10 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
             · have := links.others a (by rw [frame]; exact other)
               rw [start,accounts] at this
               exact this
+          · rw [rest]
+            change o.gas ≤ left - EVM.Deployment.deposit P.runtime + (o.intrinsic c + need)
+            rw [frame] at spent
+            omega
         · rw [ite_eq_right (fun h => enough h.2)]
           rw [frame] at spent
           exact ⟨_,rfl,.short (low (k := l.state.cost + EVM.Deployment.deposit P.runtime)
