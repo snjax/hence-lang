@@ -1779,8 +1779,8 @@ private def simplify (g : MVarId) (h : FVarId) (more : List Name := []) (proofs 
   let some (h,g) ← simpFact g h true (lists ++ more) ((← keyFacts g (some h)) ++ proofs) | return none
   scatter g h
 
-/-- Facts about the entries of the tables of one state in the goal and the context. -/
-def entries (k : Known) (g : MVarId) (valid : Expr) (only : Option FVarId := none) : MetaM (Option MVarId) := do
+/-- Facts about the entries of the tables of one state in the goal and the context, or with `near` only in the goal. -/
+def entries (k : Known) (g : MVarId) (valid : Expr) (near := false) : MetaM (Option MVarId) := do
   if k.first then return some g
   let found ← g.withContext do
     let s := (← instantiateMVars (← inferType valid)).appArg!
@@ -1789,8 +1789,9 @@ def entries (k : Known) (g : MVarId) (valid : Expr) (only : Option FVarId := non
       if !e.hasLooseBVars && e.isApp && e.getAppNumArgs == 2 && e.getAppFn == s then
         unless (← hits.get).contains e do hits.modify (·.push e)
     visit (← instantiateMVars (← g.getType))
-    for d in ← getLCtx do
-      unless d.isImplementationDetail do visit (← instantiateMVars d.type)
+    unless near do
+      for d in ← getLCtx do
+        unless d.isImplementationDetail do visit (← instantiateMVars d.type)
     hits.get
   let mut g := g
   for e in found do
@@ -1914,13 +1915,18 @@ private def noted (g : MVarId) (name : Name) (proof : Expr) : MetaM (Option MVar
     return (type.find? fun t => if whole then t.eq?.any fun (_,a,b) => a == p.1 && b == p.2 else t == p.1).isSome
   if met then simplify g h else scatter g h
 
-/-- A rule about every key at one place. Where the path does not say yet that the key is in range, the range is a
-condition of the fact. -/
-private def instantiate (g : MVarId) (h tys : Expr) (ks : List Expr) : TacticM Expr := g.withContext do
+/-- A rule about every key at one place. The range of the key is a condition of the fact, and that gives a solver two cases more
+in each question. A number as a key almost always has a known range, so for a table with such a key the range is proved first.
+The key can be a stored number, as the offer that a loan belongs to. If the path does not have the bounds of stored numbers
+yet, `bounds` adds them to the question about the key alone. -/
+private def instantiate (g : MVarId) (h tys : Expr) (ks : List Expr)
+    (bounds : MVarId → MetaM (Option MVarId) := fun g => pure (some g)) : TacticM Expr := g.withContext do
   let list ← natList ks
   let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.keysFit #[tys,list])
+  let number := (tys.find? (·.isAppOf ``Spec.Ty.word)).isSome
   let sure ← observing? do
-    for g in ← compute goal.mvarId! do for g in ← pieces g do
+    let some g ← if number then bounds goal.mvarId! else pure (some goal.mvarId!) | return
+    for g in ← compute g (if number then [``Spec.keysFit] else []) do for g in ← pieces g do
       unless ← linear g do throwError "not known"
   if sure.isSome then return mkApp2 h list (← instantiateMVars goal)
   return .app h list
@@ -1941,8 +1947,9 @@ where number (n : Expr) : MetaM Nat := match n.nat? with
 
 /-- That places belong to objects of these types, so that a sum counts them. The proof follows the list. The simplifier
 would go through all facts of the path. A path need not know it, for example if it refuses an argument that is no
-address. Only a commit has to. -/
-private def objects (g : MVarId) (types : Expr) (places : List (List Expr)) : TacticM Expr := g.withContext do
+address. Only a commit has to. `bounds` is that of `instantiate`. -/
+private def objects (g : MVarId) (types : Expr) (places : List (List Expr))
+    (bounds : MVarId → MetaM (Option MVarId) := fun g => pure (some g)) : TacticM Expr := g.withContext do
   let facts ← factsOf
   let some (_,tys) := types.listLit? | throwError "the types of the keys are not known"
   let tys ← tys.mapM fun t => return (t,← typeOf t)
@@ -1953,8 +1960,9 @@ private def objects (g : MVarId) (types : Expr) (places : List (List Expr)) : Ta
       | some (h,_) => pure (.fvar h)
       | none => do
         let goal ← mkFreshExprSyntheticOpaqueMVar lt
-        for g in ← compute goal.mvarId! do for g in ← pieces g do
-          unless ← linear g do throwError "{key} is not known to be a value of its type"
+        if let some g ← bounds goal.mvarId! then
+          for g in ← compute g do for g in ← pieces g do
+            unless ← linear g do throwError "{key} is not known to be a value of its type"
         instantiateMVars goal
     mkAppOptM ``Spec.has_below #[toExpr ty,mkNatLit b,key,← mkEqRefl (toExpr ty.bound),lt]
   let object (ks : List Expr) : TacticM Expr := do
@@ -1974,9 +1982,10 @@ private def placesIn (T : Expr) (xs : Array (Expr × List Expr)) : List (List Ex
   xs.toList.filterMap fun (t,ks) => if t == T then some ks else none
 
 /-- These entries of a table are at most their sum `h`. If they are all entries of the table, they are equal to it. -/
-private def partOf (g : MVarId) (h : FVarId) (T tys : Expr) (places : List (List Expr)) : TacticM Expr := g.withContext do
+private def partOf (g : MVarId) (h : FVarId) (T tys : Expr) (places : List (List Expr))
+    (bounds : MVarId → MetaM (Option MVarId) := fun g => pure (some g)) : TacticM Expr := g.withContext do
   let some list ← keysIn T (places.toArray.map ((T,·))) | throwError "no keys"
-  let args := #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list]),← objects g tys places]
+  let args := #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list]),← objects g tys places bounds]
   let types ← ((tys.listLit?.map (·.2)).getD []).mapM fun t => typeOf t
   if Spec.howMany types == some places.length then
     mkAppM ``Spec.Total.whole (args.push (← mkEqRefl (toExpr (some places.length))))
@@ -1986,6 +1995,7 @@ private def partOf (g : MVarId) (h : FVarId) (T tys : Expr) (places : List (List
 has the fact `Total s T tys v` of every sum. -/
 def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
     TacticM (Option (MVarId × List (Option Expr))) := do
+  let bounds := (entries k · valid (near := true))
   let mut g := g
   let mut totals := []
   for (i,n) in k.spec.invariants.zipIdx do
@@ -2015,7 +2025,7 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
       g := g'
       totals := totals ++ [some (.fvar h)]
       let at_ := placesIn (toExpr T) xs
-      let part := fun ks => observing? (partOf g h (toExpr T) (toExpr tys) ks)
+      let part := fun ks => observing? (partOf g h (toExpr T) (toExpr tys) ks bounds)
       -- a table with few keys has no other entries, so the sum is that of all of them
       let all := Spec.few tys
       let whole ← if all.isEmpty then pure [] else pure (← part (all.map (·.map toExpr))).toList
@@ -2050,7 +2060,7 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
       for (_,ks) in xs do
         if ks.length != tys.length || seen.contains ks then continue
         seen := seen.push ks
-        let (h,g') ← note g (← instantiate g (.fvar h) (toExpr tys) ks) `rule
+        let (h,g') ← note g (← instantiate g (.fvar h) (toExpr tys) ks bounds) `rule
         let some g' ← simplify g' h [``Spec.keysFit] | return none
         g := g'
     | _ => totals := totals ++ [none]
