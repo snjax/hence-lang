@@ -16,10 +16,6 @@ attribute [local irreducible] EVM.Create.address
 
 namespace Talk
 
-/-- The address of the contract that a CREATE makes. -/
-def fresh (v : Talk) : Address :=
-  EVM.Create.address v.parent.env.owner (v.parent.journal.ledger.nonce v.parent.env.owner)
-
 /-- What the constructor can learn. -/
 def birth (v : Talk) (value : Nat) : Spec.Ctx where
   sender := v.parent.env.owner.val
@@ -185,7 +181,7 @@ private theorem at_same [H : Hash] {asked : List Bytes} {x y : Account} {φ : Ph
   cases code
   cases storage
   cases transient
-  exact ⟨h.code,h.words,h.brief,h.phase⟩
+  exact ⟨h.code,h.words,h.brief,h.quiet,h.phase⟩
 
 private theorem transfer_state {S : Type} (l : Ledger S) (a b : Address) (v : Nat) :
     (l.transfer a b v).state = l.state := by
@@ -258,7 +254,7 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
         | succ n =>
         left
         cases begins with
-        | done j r flow logs ready =>
+        | done j r flow logs ready _ =>
           rw [same,about] at flow
           change C.Raised asked need extra value v (.returned [_])
           rw [← zero,← at_]

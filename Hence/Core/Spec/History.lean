@@ -256,7 +256,7 @@ theorem Spec.Fulfils.deployed [H : Hash] {init : Bytes} {need : Nat} {o : Order}
   rw [made] at done
   cases done
   cases how with
-  | done j r flow logs ready =>
+  | done j r flow logs ready _ =>
     refine ⟨asked,r,safe,flow,ready,h.endures free txs ⟨?_,.refl _⟩ ((history j rfl lawful timed.2).2 _ ready)⟩
     have accounts := o.entry_state (P.initcode init o)
     have all : supply (o.entry (P.initcode init o)).ledger.balance < modulus := by

@@ -74,7 +74,7 @@ theorem Package.Conforms.fixed [H : Hash] {init : Bytes} {need : Nat} {o : Order
   rw [made] at done
   cases done
   cases how with
-  | done j r flow logs ready =>
+  | done j r flow logs ready _ =>
     exact ⟨asked,r,safe,flow,ready,((history j rfl lawful timed.2).2 _ ready).fixed h txs fun _ => rfl⟩
 
 end Hence.Core

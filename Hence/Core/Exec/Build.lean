@@ -303,7 +303,7 @@ theorem Leaf.Presumes.placed (h : l.Presumes P init σ o) : l.Placed P σ Spec.S
   safe := h.safe
   stands := by
     unfold Package.Stands
-    rw [h.blank]
+    rw [h.blank,h.bare]
     have : P.cells Spec.State.empty = fun _ => 0 := by
       funext c; unfold Package.cells; split
       · exact Piece.of_zero _
@@ -391,7 +391,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
         exact plain.1.1
       have stand := stand once
       unfold Leaf.tables Val.tables at stand
-      rw [epoch,ite_eq_left rfl] at stand
+      rw [epoch,ite_eq_left rfl,h.bare] at stand
       rwa [show σ.store 0 = fun _ => 0 from h.blank] at stand
   · cases run
 

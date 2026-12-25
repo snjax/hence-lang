@@ -278,7 +278,7 @@ theorem hold_at [Hash] {c : Spot} {t : String × Piece} (h : tableAt P c = some 
 
 /-- Storage at entry, or after call `e`, represents these tables. -/
 def Stored (P : Package) (σ : Val) (s : Spec.State) (e : Nat) : Prop :=
-  Storage.Represents P.layout σ.asked (σ.store e) (P.cells (σ.tables s e))
+  Storage.Represents P.layout σ.asked (σ.store e) (P.cells (σ.tables s e)) σ.left
 
 /-- Every entry is below the bound that its type gives. -/
 def Sized (P : Package) (s : Spec.State) : Prop := ∀ t b, P.limit t = some b → ∀ ks, s t ks < b
@@ -566,7 +566,7 @@ theorem hold_update (nd : (P.places.map fun p => (p.1,p.2.part)).Nodup) {c : Spo
 
 theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {es : List Nat} (known : Grounded P σ s es)
     {ws : Writes} {rows : List Row} {n : Nat} (here : Stored P σ s n) (ok : ws.mapM (l.row P es) = .ok rows) :
-    Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.hold (written σ rows (spread (σ.tables s n)))) := by
+    Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.hold (written σ rows (spread (σ.tables s n)))) σ.left := by
   have sane' := sane
   simp only [Package.sane,Package.housed,Bool.and_eq_true,decide_eq_true_eq] at sane
   have names := sane.1.2.1.1
@@ -646,7 +646,7 @@ def Leaf.tables (l : Leaf) (σ : Val) (s : Spec.State) : Spec.State := σ.tables
 theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
     (typed : Sized P s) (after : ∀ e ∈ l.epochs, Stored P σ s e ∧ Sized P (σ.tables s e)) (ok : l.lower P = .ok L) : L.Holds σ s ∧ L.epochs = l.epochs ∧
       (l.loops = false → Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
-        (P.hold (written σ L.writes (spread (l.tables σ s))))) := by
+        (P.hold (written σ L.writes (spread (l.tables σ s)))) σ.left) := by
   have first : Stored P σ s 0 := h.stands
   have all : Grounded P σ s (0 :: l.epochs) := fun e m => by
     rcases List.mem_cons.mp m with rfl | m
@@ -823,7 +823,7 @@ theorem method_input (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spe
 theorem lowered (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) (h : l.Assumes P σ s) {f : Spec.Flow}
     (past : Past P σ f l.past) : L.Holds σ s ∧ L.Later P σ s ∧
       (l.loops = false → Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
-        (P.hold (written σ L.writes (spread (l.tables σ s))))) := by
+        (P.hold (written σ L.writes (spread (l.tables σ s)))) σ.left) := by
   have first : Stored P σ s 0 := h.stands
   have known := past_known (s := s) past
   have ⟨eqs,same,stand⟩ := lower_holds sane h.toPlaced (.of_typed h.valid.1) (fun e m => by
@@ -963,7 +963,7 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
 theorem Leaf.shows (owed : l.owed = some .window) {m : Spec.Method} {low : Nat} {rows : List Row} {f : Spec.Flow}
     (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) = f)
     (stand : Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
-      (P.hold (written σ rows (spread (l.tables σ s)))))
+      (P.hold (written σ rows (spread (l.tables σ s)))) σ.left)
     (past : Past P σ f l.state.sent.tail) (ask : l.Offers P m low rows σ s) : l.Shows P σ f := by
   have old : l.past = l.state.sent.tail := by unfold Leaf.past; rw [owed]
   obtain ⟨_,ask⟩ := ask
