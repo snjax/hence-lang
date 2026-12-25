@@ -239,7 +239,10 @@ class Walk:
                         warm |= {(False, a[1])}
                         i, n, o, m = a[-4:]
                         size = max(size, self.extent(i, n), self.extent(o, m))
-                        gas += 34000 if name == "call" and a[2] != 0 else 0
+                        if name == "call" and a[2] != 0:
+                            gas += 34000
+                        elif pc not in self.helps:
+                            gas += 2600     # for an account that delegates to the code of another one (EIP-7702)
                     if pc in self.helps:
                         price = self.helps[pc]
                         if price is None:

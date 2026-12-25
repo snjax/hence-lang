@@ -1218,7 +1218,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       have rich : p.env.gas ≤ o.gas.den ρ := by
         obtain ⟨x,e,f⟩ := pl.fuel
         rw [f]; exact (h.fuel x e).2
-      have fee := pl.overhead_le h.at_
+      have fee := Nat.le_trans (pl.overhead_le h.at_) pl.least_le
       rw [← price] at fee
       have cap : max s.need (s.cost+cost) ≤ K + slack ρ hs := by
         obtain ⟨σ,ag,wf',path',le⟩ := answer_some act ok.1 wf path pos

@@ -130,8 +130,15 @@ def memory : Nat := 32 * EVM.words (max s.mem.size (max (endOf h.i h.n) (endOf h
 def sent : Sent := ⟨s.vars,o.static,o.target,if o.static then .lit 0 else o.value,
   (s.mem.slice 0 h.memory).slice h.i h.n,s.logs,o.outside.open_ s,none⟩
 
-def price : Nat := memCost h.memory - memCost s.mem.size + 2600 +
+/-- What the machine of Cancun can charge. -/
+def least : Nat := memCost h.memory - memCost s.mem.size + 2600 +
   if o.static || o.value.num? = some 0 then 0 else 34000
+
+/-- What is counted. Since Prague an account can delegate to the code of another one (EIP-7702), and to read that one costs up to
+2600 more. A call with ether has this already: its price holds 25000 for a new account, and an account that delegates is not new. -/
+def price : Nat := h.least + if o.static || o.value.num? = some 0 then 2600 else 0
+
+theorem least_le : h.least ≤ h.price := Nat.le_add_right _ _
 
 def after : Sym := {s.step (.var s.vars :: o.rest) with
   mem := (s.mem.slice 0 h.memory).put h.out (heard s.vars h.words)
@@ -213,8 +220,9 @@ structure Helped (o : Operands) (s : Sym) (cost guard : Nat) (law : Law) (args :
   room : call.words = aid.outputs
   found : aid.args ((s.mem.slice 0 call.memory).slice call.i call.n) = some args
   law : law = aid.law
-  price : cost = call.price + aid.gas
-  guard : guard = call.price + aid.gas + aid.gas/63 + 1
+  -- a library is no account that delegates, its code is known
+  price : cost = call.least + aid.gas
+  guard : guard = call.least + aid.gas + aid.gas/63 + 1
   after : t = call.quiet aid args
 
 theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
@@ -269,8 +277,8 @@ theorem Operands.helped {o : Operands} {guard : Nat} {law : Law} {args : List W}
     · cases e : s.fuel with
       | none => rw [e] at fuel; exact absurd nofun fuel
       | some x => rw [e] at fuel; exact ⟨x,rfl,by simpa [eq_comm] using fuel⟩
-    · unfold Placed.price; rw [own]; rfl
-    · unfold Placed.price; rw [own]; rfl
+    · unfold Placed.least; rw [own]; rfl
+    · unfold Placed.least; rw [own]; rfl
   · contradiction
 
 theorem symStep_aid {guard : Nat} {law : Law} {args : List W} (h : symStep c s = .aid cost guard law args t) :
@@ -369,8 +377,8 @@ theorem transfer_eq : (h.message ρ).transfer = if o.static then 0 else o.value.
   unfold message Message.transfer
   cases o.static <;> rfl
 
-theorem overhead_le (at_ : At ρ s p) : overhead p (h.message ρ) ≤ h.price := by
-  unfold overhead price
+theorem overhead_le (at_ : At ρ s p) : overhead p (h.message ρ) ≤ h.least := by
+  unfold overhead least
   rw [h.memory_eq at_,at_.mem,Mem.den_length,h.transfer_eq]
   dsimp only
   have free : (o.static || decide (o.value.num? = some 0)) = true →
