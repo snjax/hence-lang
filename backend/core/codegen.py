@@ -2,7 +2,7 @@
 from concurrent.futures import ProcessPoolExecutor
 from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
-from multiprocessing import get_context
+from multiprocessing import current_process, get_context
 import os
 
 from . import cfg, evm, ir, layout, opt, upgrade
@@ -58,11 +58,13 @@ def forms(routine):
     for _ in KEPT:
         each.append(copy(routine))
         each[-1].spilled = {}
-    try:
-        with ProcessPoolExecutor(min(len(KEPT), os.cpu_count() or 1), mp_context=get_context("fork")) as pool:
-            return list(pool.map(fitted, each, KEPT))
-    except (OSError, ImportError, ValueError):      # no fork here, or no semaphores
-        return list(map(fitted, each, KEPT))
+    if not current_process().daemon:                        # such a process may not start others
+        try:
+            with ProcessPoolExecutor(min(len(KEPT), os.cpu_count() or 1), mp_context=get_context("fork")) as pool:
+                return list(pool.map(fitted, each, KEPT))
+        except (OSError, ImportError, ValueError):          # no fork here, or no semaphores
+            pass
+    return list(map(fitted, each, KEPT))
 
 
 class Routine:
