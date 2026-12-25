@@ -201,9 +201,10 @@ def main(argv=None, command=None):
     parser.add_argument("--memory", type=float, metavar="GB", help="how much memory Lean may use (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
     args = parser.parse_args(argv)
-    if args.clock is not None and (args.clock < 32 or not args.package):
-        parser.error("--clock is a number of bits from 32 on and belongs to a --package")
-    core.present(parser, args.source)
+    if args.clock is not None and not args.package:
+        parser.error("--clock belongs to a --package")
+    core.limits(parser, args)
+    core.present(parser, args.source, packages=[args.package] if args.package else ())
     core.core_solvers.find()
     make = command is not None
     core.built(name, *(core.core_native.ROOTS if make else [CARRY if args.package else ENGINE]), make=make)

@@ -352,6 +352,16 @@ contract Main extends Base {
         """A message for the user and an exit code, but no package."""
         (self.folder / "Broken.hence").write_text(COUNT.replace("state count: UInt", "state count UInt"))
         (self.folder / "empty").mkdir()
+        (self.folder / "closed").mkdir(mode=0)
+        self.addCleanup((self.folder / "closed").chmod, 0o700)
+        (self.folder / "latin.hence").write_bytes("// Zähler\n".encode("latin-1") + COUNT.encode())
+        (self.folder / "imports.hence").write_text('// A comment.\nimport "latin.hence"\n' + COUNT)
+        (self.folder / "folder.hence").write_text('import "empty"\nproperty P of Count { count <= 100 }\n')
+        (self.folder / "marked.hence").write_text("\ufeff" + COUNT)
+        (self.folder / "link").symlink_to("nowhere")
+        (self.folder / "old").mkdir()
+        for name in "source.fem", "manifest.json", "plan.json":
+            (self.folder / "old" / name).touch()
         for args, reason, code in (
                 (("explain", "Broken.hence"), "line 2: expected", 3),
                 (("build", "Broken.hence", "out"), "Rejected  source", 3),
@@ -364,11 +374,51 @@ contract Main extends Base {
                 (("build", NAME, "out", "--fast"), "unrecognized arguments: --fast", 2),
                 (("prove", NAME), "expected a property", 3),
                 (("verify", NAME, "empty"), "the package lacks", 3),
+                (("verify", NAME, "missing"), "hence verify: error: no such package: missing", 2),
+                (("verify", NAME, NAME), f"{NAME} is a file, and a package is a folder", 2),
+                (("prove", NAME, "--package", "missing"), "no such package: missing", 2),
+                (("build", NAME, "out", "--callee", NAME, "missing"), "no such package: missing", 2),
+                (("explain", "x" * 5000), "File name too long", 2),
+                (("explain", "closed/a.hence"), "closed/a.hence: Permission denied", 2),
+                (("explain", "latin.hence"), "line 1: the source is not a text in UTF-8", 3),
+                (("build", "latin.hence", "out"), "line 1: the source is not a text in UTF-8", 3),
+                (("explain", "imports.hence"), 'line 2: "latin.hence" is not a text in UTF-8', 3),
+                (("prove", "folder.hence"), 'line 1: "empty" is a folder', 3),
+                (("explain", "marked.hence"), "line 1: the file begins with a byte order mark", 3),
+                (("build", NAME, "empty"), "empty exists", 1),
+                (("build", NAME, "link"), "link exists", 1),
+                (("verify", NAME, "old"), "made by Hence 0.1.0-alpha.3 or an older version", 3),
+                (("build", NAME, "out", "--clock", "257"), "up to 256", 2),
+                (("prove", NAME, "--package", "empty", "--clock", "31"), "from 32 on", 2),
+                (("build", NAME, "out", "--block-gas-limit", "-5"), "--block-gas-limit is a number from 21000", 2),
+                (("prove", NAME, "--package", "empty", "--block-gas-limit", str(2**33)), "to 2^32", 2),
+                (("build", NAME, "out", "--library", "zz"), "argument --library: it is an address as 0x", 2),
+                (("build", NAME, "out", "--library", "0x1"), "the first ones are kept for precompiled contracts", 2),
+                (("build", NAME, "out", "--example", "[1]"), "argument --example: it has the form", 2),
+                (("build", NAME, "out", "--example", json.dumps({"arguments": [], "sender": 2**160})), "with numbers that fit", 2),
+                (("build", NAME, "out", "--example", json.dumps({"arguments": [], "time": 2**256})), "with numbers that fit", 2),
                 (("compile", NAME), "there is no command compile", 2),
                 ((), "hence build SOURCE PACKAGE", 2)):
             with self.subTest(args, reason=reason):
                 self.assertIn(reason, self.hence(*args, code=code))
         self.assertFalse((self.folder / "out").exists())
+
+    def test_a_damaged_package(self):
+        """It is refused with a reason, whatever stands in its files."""
+        good = {name: {"size": 2, "sha256": core.digest(b"\1\2")} for name in ("creation", "runtime")}
+        good["creation"]["runtimeOffset"] = 0
+        def package(hints, image=b"0x0102"):
+            for name, data in ("source.hence", COUNT.encode()), ("abi.json", b"[]"), ("creation.hex", image), ("runtime.hex", b"0x0102\n"), ("hints.json", hints):
+                (self.folder / name).write_bytes(data)
+            return core.read(self.folder)
+        package(json.dumps(good).encode())
+        offset = lambda x: json.dumps(good | {"creation": good["creation"] | {"runtimeOffset": x}}).encode()
+        for hints in (offset("x"), offset([1]), offset(-1), offset(None), json.dumps(good | {"lines": 5}).encode(), json.dumps(good | {"lines": [[1]]}).encode(),
+                      json.dumps(good | {"lines": [["a", 2]]}).encode(), b"[]", b"", b"\xff", b"[" * 100_000):
+            with self.subTest(hints[-60:]), self.assertRaisesRegex(core.Rejected, "hints.json does not describe a package"):
+                package(hints)
+        with self.assertRaisesRegex(core.Rejected, "creation.hex is not a hexadecimal image"):
+            package(json.dumps(good).encode(), b"\xff\xfe")
 
     def test_help(self):
         text = self.hence("--help")
@@ -399,26 +449,14 @@ contract Main extends Base {
         self.assertEqual((self.folder / NAME).read_text(), COUNT)
         self.folder = self.folder / "new"
         self.folder.mkdir()
+        with patch.object(hence.shutil, "copytree", side_effect=OSError(28, "No space left on device")), contextlib.chdir(self.folder), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(hence.main(["examples"]), 1)
+        self.assertEqual((err.getvalue(), list(self.folder.iterdir())), ("hence: [Errno 28] No space left on device\n", []))
         self.assertEqual(self.hence("examples"), "Created examples/\n")
+        self.assertEqual([x.name for x in self.folder.iterdir()], ["examples"])
         self.assertEqual((self.folder / NAME).read_bytes(), (ROOT / NAME).read_bytes())
 
-
-    def test_a_damaged_package(self):
-        """It is refused with a reason, whatever stands in its files."""
-        good = {name: {"size": 2, "sha256": core.digest(b"\1\2")} for name in ("creation", "runtime")}
-        good["creation"]["runtimeOffset"] = 0
-        def package(hints, image=b"0x0102"):
-            for name, data in ("source.hence", COUNT.encode()), ("abi.json", b"[]"), ("creation.hex", image), ("runtime.hex", b"0x0102\n"), ("hints.json", hints):
-                (self.folder / name).write_bytes(data)
-            return core.read(self.folder)
-        package(json.dumps(good).encode())
-        offset = lambda x: json.dumps(good | {"creation": good["creation"] | {"runtimeOffset": x}}).encode()
-        for hints in (offset("x"), offset([1]), offset(-1), offset(None), json.dumps(good | {"lines": 5}).encode(), json.dumps(good | {"lines": [[1]]}).encode(),
-                      json.dumps(good | {"lines": [["a", 2]]}).encode(), b"[]", b"", b"\xff", b"[" * 100_000):
-            with self.subTest(hints[-60:]), self.assertRaisesRegex(core.Rejected, "hints.json does not describe a package"):
-                package(hints)
-        with self.assertRaisesRegex(core.Rejected, "creation.hex is not a hexadecimal image"):
-            package(json.dumps(good).encode(), b"\xff\xfe")
 
 # A command that has begun something and takes long.
 BUSY = '''import subprocess, tempfile
@@ -466,10 +504,6 @@ class Launcher(unittest.TestCase):
         self.assertIn("hence build SOURCE PACKAGE", self.hence("--help"))
         self.assertIn("there is no command compile", self.hence("examples", "--help", code=2) + self.hence("compile", "--help", code=2))
 
-        with patch.object(hence.shutil, "copytree", side_effect=OSError(28, "No space left on device")), contextlib.chdir(self.folder), \
-                contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(hence.main(["examples"]), 1)
-        self.assertEqual((err.getvalue(), list(self.folder.iterdir())), ("hence: [Errno 28] No space left on device\n", []))
     def test_a_damaged_engine_never_ends_with_0(self):
         """Each of these files let `hence verify` end with 0, which means verified."""
         self.hence("--help")

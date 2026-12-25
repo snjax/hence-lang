@@ -49,6 +49,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -69,8 +70,8 @@ MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 LIBRARY_FILES = ("source.hence", "creation.hex", "runtime.hex", "hints.json")
 BLOCK = 2**24
-# What `hence build --help` says instead of the text above.
 sys.set_int_max_str_digits(0)    # a source can have a number with thousands of digits
+# What `hence build --help` says instead of the text above.
 ABOUT = """Compile a contract from its specification, and prove one theorem about the bytecode.
 
   hence explain SOURCE            the methods and what can make them revert
@@ -123,10 +124,10 @@ def digest(data):
 
 # --- Lean -----------------------------------------------------------------
 
-# Lean must not outlive this program, also if a timeout kills it.
-BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 NEEDS = 800     # megabytes for the compiled engine with its tactics
 
+# Lean must not outlive this program, also if a timeout kills it.
+BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 
 
 def environment():
@@ -139,8 +140,6 @@ def environment():
     return env
 
 
-def built(program, *modules, make=False):
-    """Stop unless the compiled engine belongs to its sources. An older one could still accept what the sources refuse.
 def hindered(said):
     """Why Lake could not compile. It lists its modules last, after hundreds of lines, and a full disk is not always named."""
     lines = said.strip().splitlines()
@@ -155,6 +154,8 @@ def hindered(said):
     return "".join(f"\n{x}" for x in [*(errors[:12] or lines[-12:]), *more, *([core_solvers.anew()] if core_solvers.anew() and not more else [])])
 
 
+def built(program, *modules, make=False):
+    """Stop unless the compiled engine belongs to its sources. An older one could still accept what the sources refuse.
     With `make` it is compiled now."""
     run = core_stop.output(["lake", "build", "--no-build", *modules], cwd=ROOT)
     if run.returncode == 3 and make:
@@ -269,13 +270,22 @@ def bounded(*args):
     return out, err, code, why
 
 
-def present(parser, *sources):
+def present(parser, *sources, packages=()):
     """A wrong path is a mistake in the command and says nothing about a contract."""
-    for path in sources:
-        if path.is_dir():
-            parser.error(f"{path} is a folder, and the source is one file")
-        if not path.exists():
-            parser.error(f"no such file: {path}")
+    for path in (*sources, *packages):
+        shown = path if len(str(path)) < 300 else f"{str(path)[:300]}..."
+        try:
+            found, folder = True, stat.S_ISDIR(path.stat().st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            found = folder = False
+        except OSError as exc:      # a closed folder, or a name that is too long
+            parser.error(f"{shown}: {exc.strerror}")
+        if path in packages and not folder:
+            parser.error(f"{shown} is a file, and a package is a folder" if found else f"no such package: {shown}")
+        if path not in packages and folder:
+            parser.error(f"{shown} is a folder, and the source is one file")
+        if not found:
+            parser.error(f"no such file: {shown}")
 
 
 def specification(path, *options):
@@ -367,9 +377,18 @@ class Part:
         return self.source, self.creation.hex(), self.runtime.hex()
 
 
+def possible(x):
+    """The example X of a creation. Lean cuts off what does not fit, and then the report would name a creation that nobody can make."""
+    if not all(int(number(n)) < limit for n, limit in (*((n, 2**256) for n in (*x["arguments"], x["value"], x["time"])), (x["sender"], 2**160))):
+        raise ValueError("the example has a number that is too large for its place")
+    return x
+
+
 def trying(part):
     """The example of a creation that the package names. Lean runs it, and searches one of its own if it fails."""
     x = part.hints.get("example")
+    if x is not None:
+        possible(x)
     return "" if x is None else (f" trying {{args := {rows(map(number, x['arguments']))}, value := {number(x['value'])}, "
                                  f"time := {number(x['time'])}, sender := {number(x['sender'])}}}")
 
@@ -942,6 +961,8 @@ def read_image(path):
 
 def read(package, files=FILES):
     missing = [f for f in files if not (package / f).is_file()]
+    if missing and (package / "manifest.json").is_file() and (package / "plan.json").is_file():
+        raise Rejected("bytes", "this package was made by Hence 0.1.0-alpha.3 or an older version. Build it again from its source")
     if missing:
         raise Rejected("hints" if missing == ["hints.json"] else "bytes", f"the package lacks {', '.join(missing)}")
     creation, runtime = read_image(package / "creation.hex"), read_image(package / "runtime.hex")
@@ -981,8 +1002,6 @@ def relied(spec):
 
 def ending(text, name):
     """The text up to the end of the contract NAME, which is its subject then, or None if there is none."""
-    if missing and (package / "manifest.json").is_file() and (package / "plan.json").is_file():
-        raise Rejected("bytes", "this package was made by Hence 0.1.0-alpha.3 or an older version. Build it again from its source")
     depth, inside = 0, None
     for m in re.finditer(r'//[^\n]*|"[^"\n]*"|[{}]|\bcontract\s+(\w+)', text):
         if m[1] and not depth:
@@ -1188,10 +1207,30 @@ def portion(text):
 
 def sample(text):
     """The value of --example. What it leaves out is zero or the default of the search."""
-    x = {"value": 0, "time": 1_800_000_000, "sender": 0xde9107e5} | json.loads(text)
-    if x.keys() != {"arguments", "value", "time", "sender"} or not all(type(n) is int and n >= 0 for n in (*x["arguments"], x["value"], x["time"], x["sender"])):
-        raise ValueError(text)
-    return x
+    try:
+        x = {"value": 0, "time": 1_800_000_000, "sender": 0xde9107e5} | json.loads(text)
+        if x.keys() != {"arguments", "value", "time", "sender"} or not all(type(n) is int for n in (*x["arguments"], x["value"], x["time"], x["sender"])):
+            raise ValueError
+        return possible(x)
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError("it has the form {\"arguments\": [1, 2], \"value\": 0, \"sender\": 3735928559, \"time\": 1800000000}, with numbers "
+                                         "that fit, and only the arguments are needed") from exc
+
+
+def address(text):
+    """The value of --library."""
+    if not re.fullmatch(r"0x[0-9a-fA-F]{1,40}", text) or int(text, 16) <= 0xFFFF:
+        raise argparse.ArgumentTypeError("it is an address as 0x and hexadecimal digits, and the first ones are kept for precompiled contracts")
+    return int(text, 16)
+
+
+def limits(parser, args):
+    """Refuses limits that make no theorem, or one about nothing."""
+    if args.clock is not None and not 32 <= args.clock <= 256:
+        # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
+        parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038, and up to 256, since every block time is below 2^256")
+    if not 21_000 <= args.block_gas_limit <= 2**32:
+        parser.error("--block-gas-limit is a number from 21000, which is the least that a transaction costs, to 2^32")
 
 
 def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None):
@@ -1208,6 +1247,16 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
             raise
         stored(folder, package)
     return report
+
+
+def stored(folder, package):
+    """Moves the finished package to its place, unless another build was faster."""
+    try:
+        folder.rename(package)
+    except OSError as exc:
+        if not os.path.lexists(package):
+            raise
+        raise FileExistsError(f"{package} exists now, although it did not when this build began. It stays as it is") from exc
 
 
 def offspring(source, version, folder, callees, *options):
@@ -1267,16 +1316,6 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
                    for path, folder in offspring(source, version, folder / "created", callees, limit, first, clock)}
-def stored(folder, package):
-    """Moves the finished package to its place, unless another build was faster."""
-    try:
-        folder.rename(package)
-    except OSError as exc:
-        if not os.path.lexists(package):
-            raise
-        raise FileExistsError(f"{package} exists now, although it did not when this build began. It stays as it is") from exc
-
-
         for name in codegen.children(program):
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
@@ -1350,9 +1389,13 @@ def refusal(exc):
 def main(argv=None, command=None):
     """`command` is the name of the installed command that runs this program for a user."""
     name = command or "core"
-    parser = argparse.ArgumentParser(prog=command, description=__doc__ if command is None else ABOUT,
+    parser = argparse.ArgumentParser(prog=command and f"{command} {argv[0]}", description=__doc__ if command is None else ABOUT,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("build", "verify"))
+    if command is None:
+        parser.add_argument("action", choices=("build", "verify"))
+    else:
+        parser.set_defaults(action=argv[0])
+        argv = argv[1:]
     parser.add_argument("source", type=Path)
     parser.add_argument("package", type=Path)
     parser.add_argument("--block-gas-limit", type=int, default=BLOCK, metavar="N", help="default: %(default)s")
@@ -1366,7 +1409,7 @@ def main(argv=None, command=None):
                         help="how much memory Lean may use for a proof (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--runs", type=int, metavar="N",
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
-    parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
+    parser.add_argument("--library", type=address, metavar="ADDRESS",
                         help="build: place shared mathematics in a library at this address")
     parser.add_argument("--example", type=sample, metavar="JSON",
                         help="build: a creation that succeeds, if none is found, for example "
@@ -1380,8 +1423,8 @@ def main(argv=None, command=None):
     parser.add_argument("--json", action="store_true", default=command is None,
                         help="print the report as one line of JSON" + (", which this program always does" if command is None else ""))
     args = parser.parse_args(argv)
-    if args.library is not None and (args.action != "build" or not 0xFFFF < args.library < 2**160):
-        parser.error("--library is an address for build. The first ones are kept for precompiled contracts")
+    if args.library is not None and args.action != "build":
+        parser.error("--library is for build, the package keeps it")
     if args.example is not None and args.action != "build":
         parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
@@ -1390,15 +1433,14 @@ def main(argv=None, command=None):
         parser.error("--jobs is a number from 1 to 64")
     if args.memory is not None and not 3 <= args.memory <= 4096:
         parser.error("--memory is a number of gigabytes from 3 on, since the engine alone takes 2")
-    if args.clock is not None and args.clock < 32:
-        # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
-        parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
+    limits(parser, args)
     since, only, part = (getattr(args, x, None) for x in ("since", "only", "part"))
     if only and part:
         parser.error("--only and --part exclude each other")
     if since is not None and args.action != "verify":
         parser.error("--since is for verify, a new package has no earlier version")
-    present(parser, args.source, *(source for source, _ in args.callee))
+    present(parser, args.source, *(source for source, _ in args.callee),
+            packages=[*[args.package] * (args.action == "verify"), *(package for _, package in args.callee)])
     core_stop.ready()
     core_solvers.find()
     make = command is not None
