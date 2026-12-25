@@ -70,6 +70,7 @@ theorem tidy_rest (h : C.tidy = true) {s : Spec.State} {before after : Nat → N
     simp only [decide_eq_true_eq] at place
     have all := List.all_eq_true.mp h _ (List.mem_of_find?_eq_some found)
     dsimp only at all
+    unfold Succession.settled at all
     rw [List.contains_iff_mem.mpr written,Bool.not_true,Bool.false_or] at all
     split at all <;> try contradiction
     next slots at_ =>

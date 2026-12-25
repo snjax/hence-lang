@@ -59,7 +59,8 @@ def report(found, package):
         u = found["upgrade"]
         lost = {k: u[k] for k in ("except", "removed", "narrowed", "dropped") if u.get(k)}
         yield from item(f"Upgrade from {u['from']}", f"{u['by']} calls {u['method']}, which uses at most {u['gas']:,} gas",
-                        *(f"{k}: {json.dumps(v)}" for k, v in lost.items()), u["trust"])
+                        *(f"{k}: {json.dumps(v)}" for k, v in lost.items()),
+                        *["The storage of a dropped field is not cleared. The slots that no new field takes keep their last values."] * bool(lost.get("dropped")), u["trust"])
     # The conditions below speak about the creation code of these packages.
     for x in found["callees"]:
         yield from item(f"Contract {x['contract']}, proved together with this one", f"creation code SHA-256 {x['creationSha256']}",

@@ -12,6 +12,19 @@ def _root_.Hence.Core.Storage.Entry.hosts (keys : List Spec.Ty) (field : Nat) : 
   | .hashed _ widths fields => keys.length == widths.length && field < fields &&
       (keys.zip widths).all fun (k,w) => k.bound.getD modulus ≤ 256^w
 
+/-- The family has as many keys as the table, and each of them is a word at most. -/
+def _root_.Hence.Core.Storage.Entry.takes (keys : Nat) : Storage.Entry → Bool
+  | .scalar _ => keys == 0
+  | .direct _ bits => keys == 1 && bits ≤ 256
+  | .hashed _ widths _ => widths.length == keys && widths.all (· ≤ 32)
+
+/-- This place belongs to a table of the specification and has the keys of this table. -/
+def Package.owns (P : Package) (name : String) (p : Place) : Bool :=
+  P.spec.tables.any fun t => t.name == name && (P.layout.entries[p.entry]?).any (·.takes t.keys.length)
+
+/-- No place is for something that the specification does not know. -/
+def Package.tabled (P : Package) : Bool := P.places.all fun (name,p) => P.owns name p
+
 /-- The table has a cell of its own, and one that holds strings has a cell of its own for the length and for each word. -/
 def Package.placed (P : Package) (t : Spec.Table) : Bool :=
   t.value.pieces.all fun part => P.places.any fun (name,p) =>
@@ -26,10 +39,10 @@ def Package.computed (P : Package) (t : Spec.Table) : Bool :=
   t.keys.isEmpty && P.spec.invariants.any (P.fixes t)
 
 /-- Every table has cells or follows from others by an invariant. A table with neither would be missing in what
-`Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a cell. -/
+`Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a cell, and nothing else has one. -/
 def Package.housed (P : Package) : Bool :=
   decide (P.places.map fun p => (p.1,p.2.part)).Nodup && decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup &&
-    P.spec.tables.all fun t => P.placed t || P.computed t
+    (P.tabled && P.spec.tables.all fun t => P.placed t || P.computed t)
 
 /-- The tables without cells, with the invariant that determines each. -/
 def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=

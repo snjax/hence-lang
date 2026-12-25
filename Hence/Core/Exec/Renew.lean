@@ -40,6 +40,11 @@ theorem Replaceable.passes_sound {B : Replaceable} {steps : Nat} (h : B.passes s
 
 /-! ### Two versions -/
 
+/-- The fields that the change writes and the second version does not have there, for the reader. -/
+def Succession.astray (C : Succession) : String :=
+  let names := (C.mover.places.filter fun (t,p) => !C.settled t p).map (·.1)
+  if names.isEmpty then "" else s!", but {", ".intercalate names} has none"
+
 /-- What is computed about two versions and the change between them, each with a text for the reader. -/
 def Succession.conditions (C : Succession) : List (String × Bool) := [
   ("the upgrade starts from the version whose package is given",decide (C.upgrade.old = C.old.spec)),
@@ -54,7 +59,7 @@ def Succession.conditions (C : Succession) : List (String × Bool) := [
     Sound.placed C.mover C.old (C.old.spec.tables.map fun t => (t.name,t.name)) [] (C.upgrade.fresh C.keep)),
   ("the second version finds every field where the change has left it",Sound.placed C.new C.mover (C.upgrade.carry C.keep)
     (C.upgrade.fields.filterMap fun l => match l.2 with | .value _ => some l.1 | .table _ => none) []),
-  ("every field that the change writes has a place in the second version",C.tidy),
+  (s!"every field that the change writes has a place in the second version{C.astray}",C.tidy),
   ("the upgrade writes the number of the next version",decide (C.upgrade.fields.lookup Spec.seat = some (.value
     (.op .add (.lit ((C.upgrade.number+1) * 2^160)) (.op .mod Spec.held (.lit (2^160))))))),
   ("the number of the version has a word of its own",C.mover.seats && C.new.seats)]

@@ -108,6 +108,15 @@ def keysFit : List Ty → List Nat → Prop
   | t :: ts, n :: ns => t.has n = true ∧ keysFit ts ns
   | _, _ => False
 
+/-- A key in storage is a machine word. -/
+def Ty.key : Ty → Ty
+  | .uint => .word 256
+  | t => t
+
+/-- An object with these key types: a value of each type, and a number is a word, as in every key of a storage. The
+storage determines the entries of all objects, see `Package.Determined`. -/
+def Object (types : List Ty) (keys : List Nat) : Prop := keysFit (types.map Ty.key) keys
+
 def Rule.Holds (s : State) : Rule → Prop
   | .holds p => p.True s nobody []
   | .every tys p => ∀ keys, keysFit tys keys → p.True s nobody keys
