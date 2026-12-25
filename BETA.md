@@ -112,7 +112,7 @@ The summary requires a report from every suite, the same clean commit at the sta
 
 ## Before publishing
 
-1. The Core milestones and the unseen projects pass on the commit of the release. **0.1.0-beta.1 does not meet the second part:** the independent round has failed. To publish it all the same is a decision of the owner.
+1. The Core milestones and the unseen projects pass on the commit of the release. **0.1.0-beta.1 does not meet the second part:** the independent round has failed. A release that misses a condition needs an explicit decision of the owner.
 2. `summary` accepts all reports, and its output is published with the archive.
 3. The documentation describes this commit. Its "pending" notes match what the commit passes.
 4. Gas losses against other compilers are published next to the gains.
