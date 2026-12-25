@@ -178,6 +178,8 @@ SUITES = {
         (*PY, "scripts/test_core_meaning.py"),
         (*PY, "scripts/test_core_pool.py"),
         (*PY, "scripts/test_core_runs.py"),
+        # A method that needs more gas than before is still proved, so only the stored numbers show it.
+        (*PY, "scripts/core_prices.py"),
         (*PY, "scripts/test_core_upgrade.py"),
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
