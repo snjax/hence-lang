@@ -675,6 +675,18 @@
  "tests/core/small/NestedOffer.hence": [
   "10 proved"
  ],
+ "tests/core/small/OneLeaves.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/OneLeavesSeats.hence": [
+  "6 proved",
+  "7 proved"
+ ],
+ "tests/core/small/OneLeavesTwo.hence": [
+  "6 proved",
+  "7 refuted"
+ ],
  "tests/core/small/OpenCounter.hence": [
   "9 proved"
  ],
