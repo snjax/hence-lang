@@ -1,0 +1,18 @@
+// REFUSED condition
+// A single member does not mean that there are two.
+contract OneLeavesTwo {
+  entity Member(owner: address) { inside: uint256 }
+  state members: uint256
+  invariant sum(Member.inside) = members
+  invariant each m: Member, m.inside == 0 || members > 1
+  external enter() {
+    require Member(caller).inside == 0
+    Member(caller).inside = 1
+    members += 1
+  }
+  external quit() {
+    require Member(caller).inside == 1
+    Member(caller).inside = 0
+    members -= 1
+  }
+}

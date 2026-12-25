@@ -1979,6 +1979,15 @@ private partial def settle (g : MVarId) (xs : Array (Expr × List Expr)) (depth 
           g := g'
       next g (xs.map fun (t,ks) => (t,ks.map fun k => if k == a then b else k))
 
+/-- Closes a goal that is a fact as it is written. A comparison up to computation would count numbers near 2^256 in unary. -/
+private def stated (g : MVarId) : MetaM Bool := g.withContext do
+  let goal ← instantiateMVars (← g.getType)
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && (← instantiateMVars d.type) == goal then
+      g.assign d.toExpr
+      return true
+  return false
+
 /-- One invariant holds after the transition. -/
 private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
     TacticM Unit := g.withContext do
@@ -2026,7 +2035,7 @@ private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array
     split g (keys.map .fvar) xs
   else
     for g in ← compute g [``Spec.Rule.Holds] do for g in ← pieces g do
-      unless ← g.assumptionCore do
+      unless ← stated g do
         if let some g ← ruled g xs none [] then settle g xs
 where
   /-- Decides which touched place the keys name, if any. -/
@@ -2054,7 +2063,7 @@ where
         let some g' ← simplify g d.fvarId | return
         g := g'
     for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do
-      unless ← h.assumptionCore do
+      unless ← stated h do
         if let some h ← ruled h xs total keys then settle h xs
 
 /-- The specification leaves no better final value where it asks for one, or none
