@@ -770,6 +770,10 @@
  "tests/core/small/KioskV2.hence": [
   "0 proved"
  ],
+ "tests/core/small/LargeDivisor.hence": [
+  "7 proved",
+  "8 proved"
+ ],
  "tests/core/small/LastOut.hence": [
   "6 proved",
   "7 proved",
@@ -1299,6 +1303,9 @@
  "tests/core/small/Stuck.hence": [
   "6 proved"
  ],
+ "tests/core/small/SumEqual.hence": [
+  "5 proved"
+ ],
  "tests/core/small/SurplusEarned.hence": [
   "7 proved",
   "8 proved",
@@ -1374,6 +1381,9 @@
  "tests/core/small/Trio.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/core/small/TwiceBehindFee.hence": [
+  "5 refuted"
  ],
  "tests/core/small/TwiceTheGain.hence": [
   "5 refuted"
