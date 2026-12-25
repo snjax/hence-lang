@@ -1,0 +1,10 @@
+// VERIFIED
+// The next bid has to be a step above the last one.
+contract LeastBid {
+  state top: uint256
+  external bid(n: UInt) {
+    let least = if top + 10 > top then top + 10 else top
+    require n >= least
+    top = n
+  }
+}

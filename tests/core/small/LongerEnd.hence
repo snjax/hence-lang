@@ -1,0 +1,9 @@
+// VERIFIED
+// A deadline moves on by ten minutes.
+contract LongerEnd {
+  state until: uint256
+  external extend() {
+    let end = until + 600
+    if end > until { until = end } else { until = now }
+  }
+}

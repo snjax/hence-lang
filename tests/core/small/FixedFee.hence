@@ -1,0 +1,15 @@
+// VERIFIED
+// Each account pays a fixed fee.
+contract FixedFee {
+  entity Box(owner: address) { units: uint256 }
+  state fees: uint256
+  external payable fill() { Box(caller).units += paid }
+  external pay() {
+    let mine = Box(caller)
+    let left = mine.units - 100
+    if left < mine.units {
+      mine.units = left
+      fees += 100
+    }
+  }
+}
