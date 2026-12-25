@@ -91,6 +91,14 @@ class Command(unittest.TestCase):
         (self.folder / "Root.hence").write_text("\n".join(lines))
         self.hence("build", "Root.hence", "out/Root")
 
+    def test_a_constructor_that_calls(self):
+        """The engine follows no call in creation code, and the message says so before the search for a creation."""
+        for what, line in (("a call of another contract", "call bell.ring()"), ("a payment of ether", "send(caller, 5)")):
+            (self.folder / "Rings.hence").write_text("interface Bell { ring() }\ncontract Rings {\n  endpoint Any using Bell\n  state n: uint256\n"
+                                                     f"  constructor(bell: Any) {{\n    {line}\n    n = 1\n  }}\n  external view get() = n\n}}\n")
+            self.assertEqual(self.hence("build", "Rings.hence", "out/Rings", code=3), "Rejected  unsupported\n"
+                             f"    line 6: a constructor does not support {what} yet. Write it into a method that works only once\n")
+
     def test_a_mistake_of_the_compiler(self):
         """It ends as a refusal with the method and the line, whichever part of the compiler fails."""
         from backend.core import codegen, stock

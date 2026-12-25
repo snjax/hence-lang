@@ -279,6 +279,9 @@ class Builder:
     def call(self, n):
         target, value, *args = n.args
         line, sig = n.line, n.attrs["signature"]
+        if self.constructor:
+            raise IRError(f"line {line}: a constructor does not support {'a call of another contract' if sig else 'a payment of ether'} yet. "
+                          "Write it into a method that works only once")
         off, size = self.request(evm.selector(sig), args, line) if sig else (0, 0)
         ok, *rest = n.out or (None,)
         replies = len(rest)-1 if rest else 0
