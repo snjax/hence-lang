@@ -2924,6 +2924,19 @@ example (x y w a : Nat) (_ : 1 + w < y)
     (_ : Top (Convex.Below {p := [1,(x + a)*(x + a)*(x + a),0,x + a], c := x*y*(y*y+x*x)}) w) :
   x*y*(x*x+y*y) ≤ (a+x)*w*((a+x)*(a+x)+w*w) := by core_arith
 
+/-! Where a solver starts: the fourth power of a share against a product with it. The share is small because the pool that
+it is taken from is bounded, and no fact says that number. The other bounds of the same factors are greater and prove nothing.
+The order in which the code multiplies says nothing about the proof. -/
+
+example (t b w x y z q : Nat) (_ : t < 2^256) (_ : b < t) (_ : w ≤ 2^112) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : z ≤ 1000000)
+    (_ : ¬x = 0) (_ : ¬y = 0) (_ : 0 < z) (hq : q = (w*(t-b) + (t-b) - 1)/t) :
+    81*(z*(x*y))*(1+q)*2^224 + (1+q)*((1+q)*((1+q)*(1+q))) <
+      1 + 2^224*(27*(x*y)*(1+(q+(3*(z*x)+3*(z*y)))) + 2^224*(81*(z*(x*y)))) := by core_arith
+example (x w z t y b q : Nat) (_ : t < 2^256) (_ : b < t) (_ : w ≤ 2^112) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : z ≤ 1000000)
+    (_ : ¬x = 0) (_ : ¬y = 0) (_ : 0 < z) (hq : q = ((t-b)*w + (t-b) - 1)/t) :
+    81*(y*(z*x))*(1+q)*2^224 + (1+q)*((1+q)*((1+q)*(1+q))) <
+      1 + 2^224*(27*(y*x)*(1+(3*(y*z)+(q+3*(z*x)))) + 2^224*(81*(x*(y*z)))) := by core_arith
+
 /-! ### What a share of a pot is worth, with debts that grow
 
 The debts are `d` parts at the index `i`. A loan of `a` adds parts rounded up at the index of now, a repayment removes parts

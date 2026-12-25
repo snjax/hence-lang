@@ -323,9 +323,25 @@ def consequences (level : Nat) : M (Array Expr) := do
         if out.size > 160 then break
         let succ := mkNatAdd t (L 1)
         let mut rel := #[]
-        for (v,h) in table.above.getD succ #[] do rel := rel.push (succ,v,v,h)
         let above := table.above.getD t #[]
-        for (v,h) in above do rel := rel.push (t,v,v,h)
+        -- Of several numbers above one factor the least says all. The table has those that the facts state. The bound of a
+        -- share can be less than each of them, or stand in no fact: it comes from the pool that the share is taken from.
+        let written := above.foldl (init := none) fun (m : Option Nat) (v,_) => match lit? v, m with
+          | some k, some n => some (min k n)
+          | some k, none => some k
+          | none, m => m
+        let own ← if written.isSome || quots.contains t then hi t else pure none
+        let own := own.filter fun (K,_) => written.all (K < ·)
+        let least := own.map (·.1) <|> written
+        for (v,h) in table.above.getD succ #[] do
+          unless (lit? v).any fun k => least.any (· < k) do rel := rel.push (succ,v,v,h)
+        let mut open_ := own.isNone
+        for (v,h) in above do
+          if (lit? v).isSome then
+            unless open_ && lit? v == least do continue
+            open_ := false
+          rel := rel.push (t,v,v,h)
+        if let some (K,h) := own then rel := rel.push (t,L K,L K,h)
         -- The greatest value of a quotient by a number, such as a rate, is computed and stands in no table. The same
         -- for a remainder: `t ≤ x % 2^256` makes the fact `t < 2^256` redundant, and only the first one is kept. And for
         -- a choice, such as the smaller of two words: the facts are about the two, not about the one that is taken.
