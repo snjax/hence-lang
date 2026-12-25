@@ -294,7 +294,14 @@ def statement(routine, b, branch, terms, params, kept, found):
     """
     # The JUMPI finds its target and the condition on top.
     stack = [None, None, *routine.layouts["end", branch]]
-    inside = {i.out for x in routine.g.shared()[b][1] for i in routine.g.blocks[x].insts}
+    above, came = routine.g.above()
+    between, todo = set(), list(came[b])
+    while todo:
+        x = todo.pop()
+        if x != branch and x not in between:
+            between.add(x)
+            todo += came[x]
+    inside = {i.out for x in between for i in routine.g.blocks[x].insts}
 
     def place(x, depth=0):
         if isinstance(x, int):
@@ -316,7 +323,6 @@ def statement(routine, b, branch, terms, params, kept, found):
         args = [place(a, depth+1) for a in i.args]
         return ["%", ["-", ["+", args[0], 1 << 256], args[1]], 1 << 256] if i.op == "sub" else [KNOWN[i.op], *args]
     law = [["=", x, place(x)] for x in sorted(kept) if x in stack]
-    above, came = routine.g.above()
     arms = [routine.g.blocks[x].term for x in came[b]]
     for x, *given in zip(routine.g.blocks[b].params, *(t[2] for t in arms if t[0] == "jump")):
         try:
