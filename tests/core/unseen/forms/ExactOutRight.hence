@@ -19,4 +19,8 @@ contract ExactOutRight {
     assets -= amount
     return burned
   }
+  external gain(n: UInt) {
+    require supply > 0
+    assets += n
+  }
 }
