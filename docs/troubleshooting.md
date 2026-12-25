@@ -71,6 +71,7 @@ Vault: 4 min: 110 parts checked, busy for 75 s with deposit(uint256), success at
 
 * **`parts checked` counts the parts that have ended, proved or not.** The build shows its open conditions only at the end, in the report. So a high number does not mean that the contract will verify.
 * **`Lean checks the finished proofs once more` says only that no part is running at the moment.** Others can still begin.
+* **If it names other paths all the time, more threads help.** On a machine with 16 or more threads and enough free memory the build proves up to 14 paths at a time. **If it stays with the same path for many minutes, only more time helps:** a single path does not get faster with more threads. We have seen paths of 18 minutes that were proved in the end.
 * **If the system stops the build, for example because the memory is full, you see none of the conditions that were already open.** If you stop it yourself with Ctrl-C, it names the methods for which it had found no proof.
 
 ## A correct contract is refused
