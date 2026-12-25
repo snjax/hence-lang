@@ -308,6 +308,17 @@ def Globals.given (g : Globals) (f : String) (ps : List Param) (vs : List Val) :
       let r ← g.naming t
       (g.cast r.toShape v).mapError fun e => s!"argument {p.name} of {f}: {e}"
 
+/-- What to write in place of `treasury.shares` if the field `treasury` holds a record. -/
+def Globals.held (g : Globals) (sc : Scope) : Term → Option String
+  | .field (.name x) f => do
+    guard (sc.names.lookup x).isNone
+    let info ← g.tables.lookup x
+    let .named type := info.kind | none
+    guard (info.keys.isEmpty && (g.tables.lookup s!"{type}.{f}").isSome)
+    return s!"the field {x} holds a record of {type}, so write {type}({x}).{f}"
+  | .at t _ => g.held sc t
+  | _ => none
+
 mutual
 def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
   | 0, _ => throw "expression is nested too deeply"
@@ -339,7 +350,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
             throw s!"{x} was declared inside of a branch or a loop and ended with it. Declare it before, such as let {x} = if c then a else b"
           throw s!"unknown name {x}"
     | .field (.name set) x =>
-      let some xs := g.enums.lookup set | throw s!"unknown field {x}"
+      let some xs := g.enums.lookup set | throw ((g.held sc t).getD s!"unknown field {x}")
       let some k := xs.idxOf? x | throw s!"{set} has no member {x}"
       return value (.index set) (.lit k)
     | .field _ x => throw s!"unknown field {x}"
@@ -699,7 +710,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         return (w ∘ steps line [.require (← v.bool) reason],next,none)
     | .assign line place op rhs =>
       writable
-      let some p ← g.place sc fuel place | throw "only state can be assigned"
+      let some p ← g.place sc fuel place | throw ((g.held sc place).getD "only state can be assigned")
       match op, rhs with
       | "=", .choose how test =>
         unless p.kind == .nat && p.set.isNone do throw "only a number can be unknown"
