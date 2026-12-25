@@ -47,15 +47,15 @@ hence prove examples/core/properties/ShareLedger.hence
 * `verify` proves the theorem again for a package that you received, from the source that you approved. Even a changed space requires a new build.
 * `prove` proves properties of a contract from its source alone. With `--package DIR` they hold for the bytecode.
 
-The first command compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version. The command brings its own Python and both solvers.
+The first command that reads a contract compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version. The command brings its own Python and both solvers.
 
 ## What a certificate says
 
 * A call that succeeds returns, stores and logs what the specification says.
 * No other storage of the contract changes. If a call changes a slot, this slot belongs to a field that the specification changes. A slot that belongs to no field never changes, with one exception: an upgrade changes the word with the version and the address of its code.
-* A call reverts only for a reason in the specification, if it has enough gas. The report lists the reasons for each method.
-* Every method and the constructor have a proved gas bound.
-* Code of others may run before, between and during the calls. A method that the source does not allow during an external call reverts then, views included.
+* A call reverts only for a reason in the specification, if it has enough gas. The report lists the reasons for each method. The [trust page](docs/trust.md#what-the-theorem-says) names rare exceptions for libraries and upgrades.
+* Every method and the constructor have a proved gas bound. The gas that called and created contracts use comes on top. For an upgrade and the calls after it, the report states an amount that is enough, and not the most that they can use.
+* Code of others may run before, between and during the calls. A method that the source does not allow during an external call reverts then, views included. Only while your contract makes a static call, its views may still answer, with the state before that call.
 * All of this holds as long as no two hashes collide, because two table entries could then share a storage slot. The report states a bound for the probability.
 
 The theorem rests on these things:
@@ -64,7 +64,8 @@ The theorem rests on these things:
 * a model of the EVM for Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules,
 * Lean with its native evaluation and its C compiler, and the solvers Z3 and cvc5,
 * Keccak-256, which is taken as a random function,
-* the contracts that yours calls as `certified`: each of them must have been created with the creation code of its package. The certificate cannot see this, and the report lists it under `deployment`.
+* the contracts that yours calls as `certified`: each of them must have been created with the creation code of its package. The certificate cannot see this, and the report lists it under `deployment`,
+* if your contract uses them: what its source assumes about other contracts, the code of a library at its address, and the code that an upgrade installs. The report lists these conditions too.
 
 The [trust page](docs/trust.md) has the exact list, and what the theorem does not say.
 

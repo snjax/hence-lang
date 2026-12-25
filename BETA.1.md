@@ -1,6 +1,6 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 24 December 2026. There is no beta release.** The owner decides whether and when this is published. The results and numbers on this page are from the second candidate, `e6b08aa1d`, or from an older commit where the [table of the runs](#where-the-numbers-come-from) names one. The third one repairs the engine. **They are not repeated on it yet.**
+**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. The results and numbers on this page are from the second candidate, `e6b08aa1d`, or from an older commit where the [table of the runs](#where-the-numbers-come-from) names one. This is a later candidate with a repaired engine. **They are not repeated on it yet.**
 
 You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
 
@@ -10,14 +10,14 @@ The certificate of a package covers any number of transactions, with code of oth
 
 * A call that succeeds returns, stores and logs what the specification says.
 * No other storage of the contract changes. If a call changes a slot, this slot belongs to a field that the specification changes. A slot that belongs to no field never changes, with one exception: an upgrade changes the word with the version and the address of its code.
-* A call reverts only for a reason in the specification, if it has enough gas. The report lists these reasons for each method.
-* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called and created contracts use comes on top. A call after an upgrade needs more, and the report states that number as well.
-* An entry that the source does not allow during an external call reverts, views included.
+* A call reverts only for a reason in the specification, if it has enough gas. The report lists these reasons for each method. The [trust page](docs/trust.md#what-the-theorem-says) names rare exceptions for libraries and upgrades.
+* Every method and the constructor have a gas bound that fits a transaction, 16,777,216 gas by default. The gas that called and created contracts use comes on top. A call after an upgrade needs more. For it the report states an amount that is proved to be enough, but not that the call never uses more.
+* An entry that the source does not allow during an external call reverts, views included. Only while your contract makes a static call, its views may still answer, with the state before that call.
 * All of this holds as long as no two hashes collide, because two table entries could then share a storage slot. The report states a bound for the probability.
 
 [The trust page](docs/trust.md#what-the-theorem-says) has the exact list with the names in the theorem, and what it does not say.
 
-All eleven [milestones](BETA.md#milestones) of the beta pass. The [independent round](docs/pair-round.md), for which a new author writes two contracts, has not taken place yet. What ran is a [trial with an earlier pair](#trial-pair). It passed only after repairs.
+All eleven [milestones](BETA.md#milestones) of the beta pass. **The [independent round](docs/pair-round.md) has failed.** A new author wrote two contracts from the guide alone, and Hence refused both on the fourth candidate, `6e295e9ee`, although both specifications are right. In three rounds none of the three pairs passed its first run, and none of their six contracts verified. So expect that it can refuse a right contract of yours as well. That is a gap in what it can compile or prove, not a wrong proof. A [trial with an earlier pair](#trial-pair) passed only after repairs.
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 

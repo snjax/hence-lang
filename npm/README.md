@@ -8,7 +8,7 @@ hence --version
 hence --help
 ```
 
-The archive contains the compiler, the verifier, examples, a private CPython 3.12 and the bindings of Z3 and cvc5. You can install the archive offline with `--offline --ignore-scripts`. No system Python, pip, virtual environment or npm registry account is needed. The first build may need network access for Elan to fetch Lean and Lake 4.35.0.
+The archive contains the compiler, the verifier, examples, a private CPython 3.12 and the bindings of Z3 and cvc5. You can install the archive offline with `--offline --ignore-scripts`. No system Python, pip, virtual environment or npm registry account is needed. The first command that reads a contract may need network access for Elan to fetch Lean and Lake 4.35.0.
 
 ## Try a contract
 
@@ -24,7 +24,7 @@ hence verify "$src" "$out"
 hence prove examples/core/properties/Allocation.hence --package "$out"
 ```
 
-The first command compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version. `hence examples` refuses to overwrite an existing `examples/` directory. The [guide](../docs/index.md) explains the contract and the output, and [the command page](../docs/cli.md) has all options.
+The first command that reads a contract compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version. `hence examples` refuses to overwrite an existing `examples/` directory. The [guide](../docs/index.md) explains the contract and the output, and [the command page](../docs/cli.md) has all options.
 
 ## Cache and removal
 
