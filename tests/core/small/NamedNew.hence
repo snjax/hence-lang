@@ -1,0 +1,23 @@
+// VERIFIED
+// One of the two names can change, and any holder can leave.
+contract NamedNew {
+  entity Holder(owner: address) { shares: uint256 }
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  state team, pool: address
+  invariant team != pool
+  invariant Holder(team).shares + Holder(pool).shares <= supply
+  constructor(a: address, b: address) {
+    require a != b
+    team = a
+    pool = b
+  }
+  external rename(to: address) {
+    require to != pool
+    team = to
+  }
+  external burn(n: UInt) {
+    Holder(caller).shares -= n
+    supply -= n
+  }
+}

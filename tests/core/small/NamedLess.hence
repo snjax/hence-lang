@@ -1,0 +1,29 @@
+// REFUSED condition
+// What the team has together with what is lost can be more than the supply after somebody else burns.
+contract NamedLess {
+  entity Holder(owner: address) { shares: uint256 }
+  state supply: uint256
+  invariant sum(Holder.shares) = supply
+  state team, pool: address
+  state lost: uint256
+  invariant team != pool
+  invariant Holder(team).shares + Holder(pool).shares <= supply
+  invariant Holder(team).shares + lost <= supply
+  constructor(a: address, b: address) {
+    require a != b
+    team = a
+    pool = b
+  }
+  external mint(n: UInt) {
+    Holder(caller).shares += n
+    supply += n
+  }
+  external lose(n: UInt) {
+    require Holder(team).shares + n <= supply
+    lost = n
+  }
+  external burn(n: UInt) {
+    Holder(caller).shares -= n
+    supply -= n
+  }
+}
