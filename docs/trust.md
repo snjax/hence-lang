@@ -6,7 +6,7 @@ A certificate is a theorem in Lean about exact bytes. This page lists what has t
 
 ## What has to be right
 
-Hence is a beta, and the [plan](../BETA.md#milestones) says which milestones pass. This page describes what a reader of a certificate has to believe.
+Hence is a beta, and the [plan](../BETA.md#milestones) says which milestones pass. This page describes what a reader of a certificate has to believe. There was no independent audit, and a contract that holds real assets needs one.
 
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |

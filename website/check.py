@@ -129,6 +129,13 @@ def check():
         raise ValueError("Search coverage differs from published documentation")
     for ref, *_ in index:
         link("", ref)
+    # What the empty search box proposes has to find something.
+    proposed = re.findall("“(.*?)”", re.search(r"message\(\"Try (.*?)\"\)", (SITE/"assets/site.js").read_text())[1])
+    for words in proposed:
+        if not any(words.lower() in " ".join(fields).lower() for _, *fields in index):
+            raise ValueError(f"The search box proposes “{words}”, which finds nothing")
+    if not proposed:
+        raise ValueError("The search box proposes nothing")
     print(f"Validated metadata, links and fragments of {len(pages)} pages and {len(index)} search results")
 
 

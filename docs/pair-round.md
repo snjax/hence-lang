@@ -74,7 +74,7 @@ Any change to the compiler, the verifier or the language starts a new candidate 
 
 ## The rounds so far
 
-Four pairs were written, each of them a share vault and a lending market with the results that every call should have. The first one was a trial. The other three were sealed and reviewed before anything was built. For these three a second calculation, made without Hence, agreed with all expected results, and the review found all six specifications right.
+Four pairs were written, each of them a share vault and a lending market with the results that every call should have. The first one was a trial, and parts of its vault and its market are among our [small tests](../tests/core/small): [WriteOff](../tests/core/small/WriteOff.hence), [Repayment](../tests/core/small/Repayment.hence), [InterestDue](../tests/core/small/InterestDue.hence) and [Covers](../tests/core/small/Covers.hence). The other three were sealed and reviewed before anything was built. For these three a second calculation, made without Hence, agreed with all expected results, and the review found all six specifications right.
 
 | Pair | Author | Commit of the first run | Result of the first run | Unchanged on this release, `533e1899a` |
 | --- | --- | --- | --- | --- |
