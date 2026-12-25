@@ -526,7 +526,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
     ∃ ψ, P.Acts asked j f φ vs (close j p x left) ψ ∧ P.At asked (account me (close j p x left).pending) ψ := by
   have undone (no : x.success = false) : (close j p x left).pending = j := by unfold close; rw [no]; rfl
   rcases ends cert needs e path fair served act with ⟨rfl,low⟩ |
-    ⟨w,σ,l,target,frame,base,asks,bare,wf,holds,at_,kept,rfl,tells,past,threads,_,time,excused,locked,good⟩
+    ⟨w,σ,l,target,frame,base,asks,bare,wf,holds,at_,kept,rfl,tells,past,threads,paid,time,excused,locked,good⟩
   · exact ⟨φ,.short low rfl (undone rfl),e.at_⟩
   have now : blockTime σ.base = blockTime j := by rw [base]
   rcases entry_doors cert e frame base target with ⟨phase,s,free,flow,stands,valid⟩ | ⟨shut,flow⟩
@@ -540,7 +540,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       obtain ⟨_,free | ⟨kind,empty⟩⟩ := locked
       · exact absurd (l.free_opens free holds) shut
       · rw [kind] at undone act ⊢
-        refine ⟨_,.failed .empty 0 _ (.nil _) (by rw [flow]; exact .now) ?_ (undone rfl),by rw [undone rfl]; exact e.at_⟩
+        refine ⟨_,.failed .empty 0 _ (.nil _) (by rw [flow]; exact .now) ?_ (undone rfl) (paid (by rw [kind]; nofun)),by rw [undone rfl]; exact e.at_⟩
         rw [List.isEmpty_iff.mp empty]; rfl
   by_cases silent : l.quits P = true ∧ ∃ i ∈ l.state.aids, σ.var i = 0 ∨ σ.reply i = []
   · -- a library did not answer, or nobody was there
@@ -551,8 +551,9 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
       · exact .inr (.inr ((excused i mem).2 zero (silent.resolve_left zero)))
     simp only [Leaf.quits,Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff,decide_eq_true_eq,List.isEmpty_iff] at quits
     obtain ⟨⟨⟨asks,_⟩,kind⟩,data⟩ := quits
+    have paid := paid (by rw [kind]; nofun)
     rw [kind] at undone ⊢
-    exact ⟨φ,.unhelped asks why (by rw [data]; rfl) (undone rfl),by rw [undone rfl]; exact e.at_⟩
+    exact ⟨φ,.unhelped asks why (by rw [data]; rfl) (undone rfl) paid,by rw [undone rfl]; exact e.at_⟩
   have obeys := (good.resolve_left fun held => l.held_shut held holds free.opens) σ s
     (assumes e frame base asks wf holds at_.links.asks bare stands valid) free
     (fun q i m => ⟨fun z => silent ⟨q,i,m,.inl z⟩,fun z => silent ⟨q,i,m,.inr (List.eq_nil_of_length_eq_zero z)⟩⟩) (flow ▸ past)
@@ -571,7 +572,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
   | reverted =>
     rw [kind] at obeys undone
     obtain ⟨why,n,g,follows,fails,data⟩ := obeys
-    exact ⟨_,.failed why n g (walk follows) fails (by rw [← data]; rfl) (undone rfl),
+    exact ⟨_,.failed why n g (walk follows) fails (by rw [← data]; rfl) (undone rfl) (paid (by rw [kind]; nofun)),
       by rw [undone rfl]; exact e.at_⟩
   | returned =>
     rw [kind] at obeys
@@ -597,7 +598,7 @@ theorem acts (cert : P.CheckedFor N helps) (needs : N.Hold P.spec f.data) (e : O
     have stored : p.journal.ledger.state.current me = l.state.writes.over σ (σ.store l.state.epoch) := by
       have t := links.store
       rwa [own] at t
-    refine ⟨_,.done r ?_ (by rw [← frame,← data]; rfl) ?_ ?_,?_⟩
+    refine ⟨_,.done r ?_ (by rw [← frame,← data]; rfl) ?_ ?_ (paid (by rw [kind]; nofun)),?_⟩
     · rw [e.own.1,← now]
       exact tells.walk (.nil _) (by rw [flow]; exact follows)
     · rw [done_,e.own.1,← own,← logs,own]

@@ -433,7 +433,9 @@ def Fed (gas claim : Nat) : List Talk → Prop
 
 /-- The only outcomes of an own frame in the phase `φ`, and the phase after it.
     There is no other way to fail than those listed here. `vs` are its talks. The specification mentions
-    those with other contracts, `P.foreign vs`, but no calls of libraries. -/
+    those with other contracts, `P.foreign vs`, but no calls of libraries. A frame that returns or reverts
+    has used at most its bound and what the called contracts used (`paid`), however much gas it got. The gas
+    of libraries is part of the bound. -/
 inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f : Frame) (φ : Phase)
     (vs : List Talk) (a : Outcome) : Phase → Prop
   /-- Too little gas, not counting what the called contracts used. -/
@@ -453,20 +455,34 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
       leaves at least one 64th part of the gas behind. -/
   | unhelped (asks : P.libraries ≠ [])
       (why : f.gas < P.claim f.data + ((P.foreign vs).map Talk.used).sum ∨ 1024 ≤ j.depth ∨ ∃ v ∈ vs, P.Deserted v)
-      (exit : a.exit = .reverted []) (back : a.pending = j) : Acts P asked j f φ vs a φ
+      (exit : a.exit = .reverted []) (back : a.pending = j)
+      (paid : f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) : Acts P asked j f φ vs a φ
   /-- The specification fails, for this reason. As in `Flow.Permits` the
       failure may be noticed early or late. -/
   | failed (why : Spec.Failure) (n : Nat) (g : Spec.Flow)
       (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) ((P.foreign vs).take n) g)
       (fails : g.Fails why) (exit : a.exit = .reverted (Abi.failure P.spec why))
-      (back : a.pending = j) : Acts P asked j f φ vs a φ
+      (back : a.pending = j) (paid : f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) :
+      Acts P asked j f φ vs a φ
   | done (r : Spec.Outcome)
       (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (P.foreign vs) (.done r))
       (exit : a.exit = .returned
         (Abi.encode (Abi.outputs P.spec (Abi.input P.spec f.data)) r.values))
       (threads : Threads f.owner j (P.foreign vs) (r.logs.map (Abi.log P.spec f.owner.val)) a.pending)
-      (transient : a.pending.ledger.state.transient f.owner = j.ledger.state.transient f.owner) :
+      (transient : a.pending.ledger.state.transient f.owner = j.ledger.state.transient f.owner)
+      (paid : f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum) :
       Acts P asked j f φ vs a (φ.put r.state)
+
+/-- What the report prints: a call uses at most its bound and what the contracts used that it called, however much gas it
+got and however it ends. The one exception is a static call of a method that writes. The machine stops it and takes all. -/
+theorem Package.Acts.spent {P : Package} [Hash] {asked : List Bytes} {j : State} {f : Frame} {φ ψ : Phase} {vs : List Talk}
+    {a : Outcome} (h : P.Acts asked j f φ vs a ψ)
+    (may : f.readOnly = false ∨ writes P.spec (Abi.input P.spec f.data) = false) :
+    f.gas ≤ a.gasLeft + P.claim f.data + ((P.foreign vs).map Talk.used).sum := by
+  cases h with
+  | short low => omega
+  | static ro writes => rcases may with no | no <;> simp_all
+  | unhelped _ _ _ _ paid | failed _ _ _ _ _ _ _ paid | done _ _ _ _ _ paid => exact paid
 
 /-- What the contract relies on during a call, and what it gives to others. -/
 def Package.rules (P : Package) [Hash] (asked : List Bytes) (me : Address) : Rules where

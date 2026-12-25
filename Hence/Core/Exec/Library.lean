@@ -174,16 +174,16 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
     | short low exit => exact .short low exit (undone (congrArg Exit.success exit))
     | static ro writes exit => exact .static ro writes exit (undone (congrArg Exit.success exit))
     | unhelped asks why exit => exact absurd own_ asks
-    | failed why n g walk fails exit =>
-      refine .failed why n g ?_ fails exit (undone (congrArg Exit.success exit))
+    | failed why n g walk fails exit _ paid =>
+      refine .failed why n g ?_ fails exit (undone (congrArg Exit.success exit)) paid
       rw [show P.foreign [] = [] from rfl,List.take_nil] at walk ⊢
       rw [← walk_nil walk]; exact .nil _
-    | done r walk exit threads =>
+    | done r walk exit threads _ paid =>
       have good : e.success = true := congrArg Exit.success exit
       have here : (close j q e left).pending = q.journal := by unfold close; rw [good]; rfl
       have there : (close (blank me j) (blanked me q) e left).pending = blank me q.journal := by unfold close; rw [good]; rfl
       rw [there] at threads
-      refine .done r ?_ exit ?_ (by rw [here,kept]; rfl)
+      refine .done r ?_ exit ?_ (by rw [here,kept]; rfl) paid
       · rw [show P.foreign [] = [] from rfl] at walk ⊢
         rw [← walk_nil walk]; exact .nil _
       · rw [show P.foreign [] = [] from rfl] at threads ⊢
