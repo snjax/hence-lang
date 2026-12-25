@@ -71,7 +71,7 @@ Each form on the right was proved in a small contract. A larger contract can sti
 
 | Refused for now | What verifies |
 | --- | --- |
-| A vault that divides by `supply + 1`, without a limit on `supply`. Not every such vault is refused | `invariant supply < 2^256 - 1`, and `require supply + minted < 2^256 - 1` in each method that adds shares |
+| A vault that divides by `supply + 1`, without a limit on `supply`. Our small examples verify without one, a larger vault with ranks and a divided exit fee does not | `invariant supply < 2^256 - 1`, and `require supply + minted < 2^256 - 1` in each method that adds shares |
 | A divisor with a number that the method has just computed: `(mine + units) * (loans + n) / (shares + units)` after `let units = min ? { ... }`, also if `loans` has a limit | `require shares + units < 2^256` above the quotient, with a limit on `loans` such as `2^112` |
 | A product of two unknown numbers as the divisor: `min ? { a * b * c <= n * (d * e) }` | `require d * e < 2^256` above it |
 | The least pledge for a loan at a price from another contract: `min ? { least * price * limit >= owed * 10^20 }`, also with `invariant limit <= 90` | `require owed <= 2^128` above it, with the same invariant |
