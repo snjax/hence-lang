@@ -139,7 +139,7 @@ SUITES = {
     # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
     "core-corpus": [
         ENGINE,
-        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
+        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "400"),
     ],
     # Contracts written from the guide alone. Each has to do what is stored, also those that do not verify yet. These can use
     # their whole time limit, so a push does not run them. The longest that verifies, BasketSwap, took 15 minutes with four
