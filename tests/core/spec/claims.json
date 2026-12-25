@@ -911,6 +911,13 @@
   "5 proved",
   "6 proved"
  ],
+ "tests/core/small/StoredTotal.hence": [
+  "7 refuted"
+ ],
+ "tests/core/small/StoredTotalLoan.hence": [
+  "5 refuted",
+  "6 refuted"
+ ],
  "tests/core/small/Stuck.hence": [
   "6 proved"
  ],

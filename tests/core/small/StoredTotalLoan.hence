@@ -1,0 +1,19 @@
+// REFUSED unrepresentable
+// As StoredTotal.hence, but `draw` settles the total and changes both parts of it. Nothing keeps the loans below the cash.
+contract StoredTotalLoan {
+  state idle, lent, assets: uint256
+  invariant assets == idle + lent
+  invariant lent <= idle
+
+  external join(amount: UInt) {
+    idle += amount
+    assets = ?
+  }
+  external draw(amount: UInt) {
+    idle -= amount
+    lent += amount
+    assets = ?
+  }
+
+  abi { view idle, lent, assets }
+}

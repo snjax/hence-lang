@@ -2066,6 +2066,14 @@ where
       unless ← stated h do
         if let some h ← ruled h xs total keys then settle h xs
 
+/-- The tables for which the updates in `e` leave the value to the invariants. -/
+private def leftOpen (e : Expr) : MetaM (Array String) := do
+  let hits ← IO.mkRef #[]
+  e.forEach fun e => do
+    if e.isAppOfArity ``Spec.Update.mk 3 && (e.getArg! 2).isAppOf ``Spec.Delta.solve then
+      if let .lit (.strVal t) := e.getArg! 0 then hits.modify (·.push t)
+  hits.get
+
 /-- The specification leaves no better final value where it asks for one, or none
 at all. The first premise is about cover. -/
 private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
@@ -2073,11 +2081,14 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   let (hs,g) ← g.introN 4
   let #[cover,other,sol,out] := hs | throwError "alone"
   let some g ← simplify g cover | return
-  -- What the updates fix. A computed table shows it only through the tables that its invariant reads. Elsewhere these
-  -- facts would make every goal about a choice larger, and a hard one can fail because of that.
-  let more : List (Expr × List Expr) := if k.computed.isEmpty then [] else
-    (k.spec.tables.filter fun t => t.keys.isEmpty && k.spec.invariants.any (·.rule.reads t.name) &&
-      !xs.contains (toExpr t.name,[])).map fun t => (toExpr t.name,[])
+  -- What the updates fix. A computed table shows it only through the tables that its invariant reads. A table that the
+  -- invariants settle also needs those that stay as they are and share a rule with it: with `total == a + b` the new total
+  -- follows from `a` only if `b` is known to stay. Elsewhere these facts would make every goal about a choice larger, and a
+  -- hard one can fail because of that.
+  let open_ ← g.withContext do leftOpen (← instantiateMVars (← sol.getType))
+  let more : List (Expr × List Expr) :=
+    (k.spec.tables.filter fun t => t.keys.isEmpty && !xs.contains (toExpr t.name,[]) && k.spec.invariants.any fun i =>
+      i.rule.reads t.name && (!k.computed.isEmpty || open_.any i.rule.reads)).map fun t => (toExpr t.name,[])
   let proof ← g.withContext do
     mkAppM ``Spec.solution_facts #[.fvar sol,← placeList (xs ++ more)]
   let (h,g) ← note g proof `reach
