@@ -667,6 +667,21 @@ def renew (used : Expr → Bool) : M Unit := do
         modify fun s => {s with eqs := s.eqs.set! i (v,r.expr,pf), defs := s.defs.insert v (r.expr,pf)}
     unless changed do return
 
+/-- Whether a comparison in `p` has an answer by now, from bounds and stated facts alone. -/
+partial def answered (p : Expr) : M Bool := do
+  if (← get).truths.contains p then return true
+  let next (e : Expr) : Expr := match lit? e with | some n => L (n+1) | none => mkNatAdd e (L 1)
+  let le (a b : Expr) : M Bool := return (← quickLe a b).isSome
+  match p with
+  | .app (.const ``Not _) a => answered a
+  | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b => answered a <||> answered b
+  | .forallE _ a b _ => if b.hasLooseBVars then return false else answered a <||> answered b
+  | _ =>
+    if let some (a,b) := eq? p then return ← le (next a) b <||> le (next b) a <||> (le a b <&&> le b a)
+    if let some (a,b) := rel? p ``LT.lt then return ← le (next a) b <||> le b a
+    if let some (a,b) := rel? p ``LE.le then return ← le a b <||> le (next b) a
+    return false
+
 /-- Normalizes facts again while the table still removes wraps. -/
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
   Verify.stage "rebuild" rebuild
@@ -693,9 +708,12 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
     let {defs,named,names,..} ← get
     -- a choice that got its name after this fact, except in the fact that gives the name
     let names := names && (eq? p).all fun (_,t) => !named.contains t
-    -- a later fact can have decided the condition of an implication, and then the other half holds
-    unless !p.isArrow &&
-        (heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e || names && named.contains e) p).isEmpty do
+    let mut stale := !(heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e || names && named.contains e) p).isEmpty
+    -- A later fact can have decided the condition of an implication, and then the other half holds. Most are as open as
+    -- before, so this asks only for what is known without a search.
+    if let .forallE _ a b _ := p then
+      unless stale || b.hasLooseBVars do stale ← g.withContext <| answered a <||> answered b
+    if stale then
       let r ← g.withContext <| Verify.stageOf (return m!"settle {← Verify.brief p}") <| withoutFact f <| normalize p
       if r.expr != p then
         changed := true
