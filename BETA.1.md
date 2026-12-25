@@ -94,7 +94,7 @@ There was no independent audit.
   * Handle fewer people in one call, or let each of them claim.
 * **Some formulas with very large intermediate results.** If the arguments are not limited, the build refuses these or gives no answer:
   * Three factors divided by two, such as `a * p * u / (q * v)` ([example](tests/core/formulas/ThreeByTwo.hence)). It verifies if the second divisor is a constant, as in `a * p * u / (q * 10^6)`, but that can take more than a minute.
-  * A subtraction from a quotient that can exceed 2^256, if the result is multiplied again, such as `(a * b / s - m) * k` ([example](tests/core/formulas/QuotientLess.hence)). A reward per token with a running sum has this shape. We know no other way to write it yet.
+  * A subtraction from a quotient that can exceed 2^256, if the result is multiplied again, such as `(a * b / s - m) * k` ([example](tests/core/formulas/QuotientLess.hence)). A reward per token with a running sum has this shape. It verifies with [three limits](docs/core-language.md#values).
   * A quotient less a number, times the same divisor, such as `(a / s - m) * s / 10^18` ([example](tests/core/formulas/QuotientTimesDivisor.hence)). A fee on the gain above the best value so far has this shape.
   * A product of two products, such as `(a * b) * (a * c)` ([example](tests/core/formulas/ProductOfProducts.hence)). Leave out the parentheses: `a * b * c * d / 10^18` verifies.
   * The third power of a product behind a division, such as `x * x * x / 10^18` with `x = a * b` ([example](tests/core/formulas/CompoundSeries.hence)).
