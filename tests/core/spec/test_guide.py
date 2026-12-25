@@ -3,13 +3,18 @@
 
 Each row has a sentence of the page and a source that shows it: the parser accepts it, refuses it with a message, or
 the interpreter plays a call with the expected result or data of a revert. A changed sentence is not found any more, so
-its row has to be checked again. The complete example of the page is also proved, as tests/core/small/Club.hence."""
+its row has to be checked again. The complete example of the page is also proved, as tests/core/small/Club.hence.
+
+Every complete contract on any page is compiled, without a proof. If a page shows a rejection below it, it has to be
+refused with this message."""
 import json, re, subprocess, sys, tempfile
 from pathlib import Path
 
 from simulate import Revert, World
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+from backend.core import codegen, stock
 DAY = 86400
 
 # In front of every body below.
@@ -206,6 +211,27 @@ def specs(texts):
     return [found.get(file, row) for file, row in zip(files, said)]
 
 
+def samples():
+    """Every contract that stands on a page as a whole: its place, the source, and the message below it if it is refused."""
+    for page in (ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))):
+        text = page.read_text()
+        for m in re.finditer(r"```hence\n(.*?)```\n(?:\s*```text\nRejected +\S+\n +line \d+: ([^\n]*)\n)?", text, re.S):
+            name = re.search(r"^contract (\w+)", m[1], re.M)
+            if name and "…" not in m[1]:
+                yield f"{page.relative_to(ROOT)}, line {text[:m.start()].count(chr(10)) + 1}, {name[1]}", m[1], m[2]
+
+
+def uncompiled(rows):
+    """What the compiler does with samples in another way than their pages say."""
+    for (place, _, expected), spec in zip(rows, specs([source for _, source, _ in rows])):
+        try:
+            got = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False)) and None if isinstance(spec, dict) else spec
+        except Exception as e:
+            got = f"{type(e).__name__}: {e}"
+        if expected not in (got or "") if expected else got:
+            yield f"{place}\n    expected: {expected or 'bytecode'}\n    got: {got or 'bytecode'}"
+
+
 def play(world, address, name, args, value=0, sender=1):
     """The result, or a list with the data of the revert."""
     try:
@@ -295,9 +321,13 @@ def main():
     for name, got, expected in (("Club", club(found[-3]), CLUB), ("Refusals", refusals(found[-2], found[-1]), REFUSALS)):
         if got != expected:
             failures.append(f"{name}\n    expected: {expected}\n    got: {got}")
+    whole = list(samples())
+    failures += uncompiled(whole)
+    if len(whole) < 12 or not any(expected for *_, expected in whole):
+        failures.append(f"found only {len(whole)} complete contracts on the pages, or none that is refused")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(READ) + len(MESSAGES) + len(LISTED)} sentences and {len(listed)} words against the parser, {len(PLAYED)} sentences and 2 contracts against the interpreter, {len(failures)} failures")
+    print(f"{len(READ) + len(MESSAGES) + len(LISTED)} sentences and {len(listed)} words against the parser, {len(PLAYED)} sentences and 2 contracts against the interpreter, {len(whole)} complete contracts against the compiler, {len(failures)} failures")
     return bool(failures)
 
 
