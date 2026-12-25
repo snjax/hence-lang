@@ -1,0 +1,17 @@
+// VERIFIED
+// A price in three words, rounded up and limited to one, and a payout at that price. The code checks that the upper words
+// are zero. Such a check says nothing about where the lowest word comes from: that is still the equation for all three.
+contract PriceInWords {
+  state stock, capacity, recent, slope, floor: uint256
+  function up(a: UInt, b: UInt) = (a + b - 1) / b
+  external view buy(amount: UInt, mostPrice: UInt) {
+    require floor > 0 && stock > 0
+    let asked = up(slope * up(recent * 10^18, stock), 10^18)
+    let price = if asked > floor then asked else floor
+    require price <= mostPrice else "dear"
+    let payout = amount * 10^18 / price
+    require payout > 0 && payout <= capacity * 500 / 10000 else "each"
+    require payout + up(payout * 300, 10000) <= capacity else "capacity"
+    return payout
+  }
+}
