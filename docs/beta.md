@@ -14,13 +14,13 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * the market of Uniswap V1 with all its methods, for any token that answers, and the factory that creates it. With a token that returns nothing, such as USDT, every payment reverts,
 * the mathematics and the interface of Curve's 3pool with all its methods, together with its LP token. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](../examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 
-The results and numbers on this page are from the second candidate, `e6b08aa1d`. The third one repairs the engine. **They are not repeated on it yet.**
+The results and numbers on this page are from commit `e6b08aa1d`. This release, `6e295e9ee`, repairs the engine. **Not all of them are repeated on it yet.**
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths and took 35 minutes on a machine with 32 threads.
 
 ## How general the engine is
 
-**Hence can refuse a right contract.** In the [independent round](../BETA.1.md#independent-round) of 25 December 2026 a new author wrote a vault and a lending market from this guide alone. Both specifications are right, and Hence refused both.
+**Hence can refuse a right contract.** Two AI models that have not worked on the engine each wrote a vault and a lending market from this guide. All four specifications are right, and Hence refused all four on the first run. The causes are repaired. The [independent round](../BETA.1.md#independent-round) has the results, also of the last pair.
 
 [core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. In the last run, on 24 December 2026, it proved 112 of 115:
 

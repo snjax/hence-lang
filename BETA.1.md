@@ -1,6 +1,8 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. The results and numbers on this page are from the second candidate, `e6b08aa1d`, or from an older commit where the [table of the runs](#where-the-numbers-come-from) names one. The third one, `3a1acdc49`, repairs the engine. **Most of them are not repeated on it yet.**
+**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. The results and numbers on this page are from this release, commit `6e295e9ee`, or from another commit where the [table of the runs](#where-the-numbers-come-from) names one. **Not all runs on `6e295e9ee` have ended.**
+
+This beta is for people who want to try Hence on small contracts of their own. Do not put other people's money into a contract because Hence has verified it, unless somebody has reviewed its specification and read the reports.
 
 You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
 
@@ -18,7 +20,7 @@ The certificate of a package covers any number of transactions, with code of oth
 
 All eleven [milestones](BETA.md#milestones) of the beta pass.
 
-**The [independent round](#independent-round) has failed.** A new author wrote two contracts from the guide alone, and Hence refused both, although both specifications are right. So expect that it can refuse a right contract of yours as well. That is a gap in what it can prove, not a wrong proof.
+**The last [independent round](#independent-round) is still running.** Hence refused both sealed pairs before it, four contracts, although their specifications are right. So expect that it can refuse a right contract of yours as well. That is a gap in what it can prove, not a wrong proof.
 
 **3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** `ThreePool.hence` has the mathematics and the interface of Curve's 3pool. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 
@@ -55,46 +57,17 @@ All 32 were written [from the guide alone](tests/core/unseen/README.md), before 
 
 <a id="independent-round"></a>
 
-### The independent round: failed
+### The independent round: still running
 
-For the [independent round](docs/pair-round.md) an author who has not worked on the engine writes a share vault and a lending market from the guide. Both must build and verify unchanged. **Hence refused both on 25 December 2026, although both specifications are right.** The files were run once, and nothing was changed after they were opened.
+For the [independent round](docs/pair-round.md) an author who has not worked on the engine writes a share vault and a lending market from the guide alone, and the results that every call should have. The files are sealed before anybody who works on the engine reads them. They run once, unchanged.
 
-* **The author** was an AI model of another vendor, which had not worked on Hence. It wrote the two contracts and what it expected of 453 calls in 37 histories. The files were sealed before any of us read them.
-* **The review** was finished before anything was built. A second calculation, made without Hence, agrees with all expected results.
-* **The market** had five open conditions of one kind. It has a line such as `invariant each a: Position, a.debt <= used` beside `invariant sum(Position.debt) = used`. The line is true, since it follows from the sum, but the engine does not find that proof. In a copy without its two lines of this kind the market verifies.
-* **The vault** has such a line too, with five open conditions. In a copy without it Hence still refuses the vault, for another true line: `assets > supply || started == 0`. When a saver leaves with a part of the shares and of the prize, the engine does not show that some of the prize is left. The report names only one open condition for each path, so this second gap was hidden in the round. In a copy without both lines the vault verifies.
+**The last pair has been running on this release since 25 December 2026, 01:50 UTC.** There is no result yet.
 
-There is a way around both gaps: leave such a line out of the contract and prove it on its own with `hence prove`. For all four lines this works. The [limits](#limits) say more about the first gap.
+**The two sealed pairs before it failed** on earlier states of the engine. Hence refused all four contracts, although their specifications are right. We repaired the causes in general, with small examples of our own. Now the later of these pairs verifies unchanged, and all of its 453 calls give the expected results. **The other one is not repeated on this release yet.**
 
-**A check after the round, not a passed round:** we took these four lines out of copies and ran them with the same package and the same calls. Both copies verify, and all 453 calls give the expected results. Nothing else was changed:
+**So far no sealed pair has passed its first run.** In a trial before them, which was not reviewed, the vault verified on the first run and the market was refused. All authors were AI models, and so was the reviewer, who has worked on this release. [The page on the round](docs/pair-round.md#the-rounds-so-far) tells what happened with each pair, and what was not as the procedure wants it.
 
-```
-// The vault
-invariant each s: Saver, s.shares <= supply
-invariant assets > supply || started == 0
-
-// The market
-invariant each a: Position, a.locked <= pledged
-invariant each a: Position, a.debt <= used
-```
-
-**What was not as the [procedure](docs/pair-round.md) wants it:**
-
-* The author and the reviewer were AI models, not people, and the reviewer has worked on this release.
-* The author worked with the guide and with `hence explain` of the second candidate, `e6b08aa1d`. After the files were sealed we repaired the engine, because the second trial below had failed. The authors of the repairs had not seen the files. The reviewer had helped to narrow down one cause of that failure with small examples, the last of them written before reading the files. The round ran on the third candidate, `3a1acdc49`.
-* The vault states `supply > 0 || assets == 0`, as the vault of the second trial does. The second candidate failed on that line there, and it would probably have failed on it here. After the repair it was not among the open conditions.
-* The runs of the milestones were not yet repeated on the third candidate when the round began.
-* The record of the freeze is on our own machine only. It was not published before the round.
-
-<a id="trial-pair"></a>
-
-### Two trials before it
-
-**First trial.** An AI model that had read only the guide and has not worked on the engine wrote a share vault and a lending market, and the results that it expected of 440 calls. The vault verified on the first run, and all of its calls gave these results. The market was refused. We repaired the causes in general, with small examples. After these repairs both verify from the unchanged sources, and all 440 calls give the expected results. Building and checking the market took about an hour, with 14 paths at a time on a machine with 32 threads that other programs used too. We knew the contract by then, so this shows that the repairs work, not how Hence does with a contract that it has never seen.
-
-**Second trial.** A new pair by the same model, with 420 calls in 37 histories, ran once on the second candidate. **Both contracts were refused,** the vault with five open conditions and the market with four. All nine are true, and both specifications are right. We repaired these causes in general too, which led to the third candidate. On it both contracts verify unchanged, and all 190 calls of the vault give the expected results. Those of the market are not replayed yet.
-
-For your own contract the first runs are the better guide: 11 of 32. Their author also works on the engine, so you may meet more gaps than these runs did.
+For your own contract the first runs are the better guide, here and in the table above, where 11 of 32 verified. The author of those 32 also works on the engine, so you may meet more gaps than they did.
 
 ## What you have to trust
 
@@ -124,6 +97,7 @@ There was no independent audit.
 * **Explanation of a failure.** If a proof fails, the engine searches for example values that show why. The search ends after a few seconds, so on a busy machine the same failure can come with another example or with none. A certificate never depends on this.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
 * **Invariants that follow only from others.** Three kinds of true invariants are refused for now: a comparison of two sums that holds entry by entry, `shares == 0 || assets > 0` if any holder may leave with a part rounded down, and a rule about each entry beside `field = ?`. [Troubleshooting](docs/troubleshooting.md#a-condition-of-the-proof-is-open) shows how to write each of them so that it verifies.
+* **A property that names one account.** `hence prove` can leave a true property open if it names one account and follows only from a rule about every account. An example is `Account(agent).debt <= cap` with `invariant each a: Account, a.debt <= limit` and `invariant limit <= cap`. It then says "No example was found". As an invariant of the contract the same rule verifies.
 * **A fee as the least number, on a part of the assets.** Take `gross = shares * assets / supply` and then `fee = min ? { fee * 10000 >= gross * 50 }`. If the method has not required before that the caller has these shares, the build can end without an answer. Put `require shares <= Holder(caller).shares` in front of it. The method would fail without them anyway when it takes them away.
 * **One open condition for each path.** If a proof fails, the report names one open condition for each path of the code. There can be more behind it. So a contract can fail again, for another reason, after you have dealt with the first.
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
@@ -217,7 +191,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 ## Where the numbers come from
 
-**For the draft only, to be removed before publication.** The commits below are those of the runs. Only those with `3a1acdc49` are of the third candidate.
+**For the draft only, to be removed before publication.** The commits below are those of the runs. This release is `6e295e9ee`.
 
 | Number | Run | Commit |
 | --- | --- | --- |
@@ -235,11 +209,12 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 | Faulty variants of the Uniswap market, 177, and of its factory, 42, all rejected | `untrusted/core_suite.py --milestone uniswap-v1` in six parts, 221 of 221 checks, packages e11ccda9b37d4775 | 6e295e9ee |
 | 3pool as a whole: 37 methods, 943 paths, 226 of 226 checks with 224 rejected variants. The complete proof took 35 minutes, 12 paths at a time | `untrusted/core_suite.py --milestone three-pool` in eight parts, packages 1acdb8836b6099f0 | e6b08aa1d |
 | Exchange without `certified`, and also with `bool?` for tokens that return nothing | `scripts/core.py build` on two changed copies of the source, one line and four lines. Their faulty variants were not run | 115e90086 |
-| **The independent round, failed:** 12 and 25 histories with 453 calls. Both builds were refused, after 463 s with the compilation of the engine and after 113 s. So no call was replayed | `untrusted/core_round.py run` on the unchanged submission e5cf7464daa9c522, with the archive 242076f373dcb5fb | 3a1acdc49 |
-| Copies of these two contracts without the lines named in the text, and these lines as properties | `scripts/core.py build` and `scripts/core_property.py` | 3a1acdc49 |
+| **The third pair of the independent round, failed on its first run:** 12 and 25 histories with 453 calls. Both builds were refused, after 463 s with the compilation of the engine and after 113 s. So no call was replayed | `untrusted/core_round.py run` on the unchanged submission e5cf7464daa9c522, with the archive 242076f373dcb5fb | 3a1acdc49 |
+| Copies of these two contracts without the lines named on the [page on the round](docs/pair-round.md#the-third-pair), and these lines as properties | `scripts/core.py build` and `scripts/core_property.py` | 3a1acdc49 |
 | All 453 calls on the copies without the four lines, after the round | `untrusted/core_round.py run` on the changed copies 4e1e977a9b1e4f2c, with the archive 242076f373dcb5fb | 3a1acdc49 |
+| The third pair again, unchanged, on the repaired engine: both verify, 453 calls and 7 refused deployments agree | `untrusted/core_round.py run` on the submission e5cf7464daa9c522, with the archive 8c4a8a81b53aaae3 | 6e295e9ee |
 | Ten branches on different arguments, also with a root after them: 942 and 5,269 s. Eight with a root: 1,182 s | `scripts/core.py build` on four threads | 6964cdb67, the eight 7b11fe8ea |
 | Eleven such branches, and ten with two roots, refused after 8 and 18 s | `scripts/core.py build` | 3a1acdc49 |
-| The second trial, failed: 17 and 20 histories with 420 calls. Both builds refused, after 350 s with the compilation of the engine and after 4,402 s | `untrusted/core_round.py run` on the unchanged submission 0b8eecd78b672447, with the archive 0726079f74010cdf | e6b08aa1d |
+| The second pair, failed on its first run: 17 and 20 histories with 420 calls. Both builds refused, after 350 s with the compilation of the engine and after 4,402 s | `untrusted/core_round.py run` on the unchanged submission 0b8eecd78b672447, with the archive 0726079f74010cdf | e6b08aa1d |
 | The trial pair: 23 and 22 histories with 440 calls, three refused deployments | `untrusted/core_round.py run` on the unchanged submission ed6bb19f1736cf84, with the archives 652f4f847f8f4978 and 242076f373dcb5fb. First run, with the market refused: 5276be175 | 115e90086, repeated on 3a1acdc49 |
 | Gas of all five contracts | `untrusted/beta_ci.py core-gas` in the clean container, with the packages of `uniswap-v1` above and of `three-pool` (b9970767c84cd024). All 877 values are as on e6b08aa1d | 3a1acdc49 |
