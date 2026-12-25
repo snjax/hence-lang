@@ -124,6 +124,8 @@ def digest(data):
 
 # Lean must not outlive this program, also if a timeout kills it.
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
+NEEDS = 800     # megabytes for the compiled engine with its tactics
+
 
 
 def environment():
@@ -138,13 +140,27 @@ def environment():
 
 def built(program, *modules, make=False):
     """Stop unless the compiled engine belongs to its sources. An older one could still accept what the sources refuse.
+def hindered(said):
+    """Why Lake could not compile. It lists its modules last, after hundreds of lines, and a full disk is not always named."""
+    lines = said.strip().splitlines()
+    errors = [x for x in dict.fromkeys(lines) if re.search(r"^error:|denied|No space|read-only", x, re.I) and "build failed" not in x]
+    try:
+        free = shutil.disk_usage(ROOT).free // 2**20
+    except OSError:
+        free = None
+    more = [f"There are {free} MB free on the disk with {ROOT}, and the engine needs {NEEDS} MB"] if free is not None and free < NEEDS // 4 else []
+    if not os.access(ROOT, os.W_OK):
+        more.append(f"The folder {ROOT} cannot be written")
+    return "".join(f"\n{x}" for x in [*(errors[:12] or lines[-12:]), *more, *([core_solvers.anew()] if core_solvers.anew() and not more else [])])
+
+
     With `make` it is compiled now."""
     run = core_stop.output(["lake", "build", "--no-build", *modules], cwd=ROOT)
     if run.returncode == 3 and make:
         print(f"{program}: compiling the engine. This happens once and takes several minutes", file=sys.stderr, flush=True)
         run = core_stop.output(["lake", "build", *modules], cwd=ROOT)
         if run.returncode:
-            raise SystemExit(f"{program}: the engine does not compile\n{(run.stdout + run.stderr).strip()[-3000:]}")
+            raise SystemExit(f"{program}: the engine does not compile{hindered(run.stdout + run.stderr)}")
     if run.returncode:
         # 3 is the answer of Lake that something has to be compiled.
         why = "" if run.returncode == 3 else f"\n{(run.stderr or run.stdout).strip()[-1000:]}"
@@ -665,7 +681,8 @@ def check(main, others, limit, first, clock=None, alone=False, scope=None, searc
     if scope and not code and not failures:
         raise RuntimeError("the options left nothing out, although such a run may not end with a theorem")
     if code or failures or report is None and not alone:
-        raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
+        said = [x for x in failures or [out.strip(), err.strip()] if x] or [f"Lean ended with exit code {code} and said nothing"]
+        raise RuntimeError("\n".join(["the certificate failed for no stated reason", *said, *([core_solvers.anew()] if core_solvers.anew() else [])]))
     return report
 
 

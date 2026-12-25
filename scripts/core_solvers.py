@@ -16,12 +16,20 @@ from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS = ROOT / "requirements-solvers.txt"
 OWN = ".work/solvers"
+
+
+def anew():
+    """What to do about a damaged engine that npm/hence.cjs has unpacked, or None for a checkout."""
+    if not re.fullmatch("[0-9a-f]{64}", ROOT.name):
+        return None
+    return f"The engine in {ROOT} may be damaged. Remove that folder, and the next command unpacks and compiles it anew"
 
 
 def lacks():
@@ -77,6 +85,8 @@ def find():
         if refused(python) is None:
             os.environ["HENCE_SOLVER_PYTHON"] = python
             return python
+    if anew():
+        raise SystemExit(f"{Path(sys.argv[0]).stem}: the Python of the engine {refused(choices[0])}. {anew()}")
     raise SystemExit(
         f"{Path(sys.argv[0]).stem}: the engine needs Z3 and cvc5 in the versions of {PINS.name}, but "
         f"{'HENCE_SOLVER_PYTHON, ' if named else ''}{choices[0]}{',' if named else ''} {refused(choices[0])}. Install them"
