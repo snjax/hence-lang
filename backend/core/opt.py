@@ -559,7 +559,9 @@ def lower(nodes, places, names, shared=False):
                 p = places[w["family"]]
                 f = p.field(w["field"])
                 keys = w["keys"]
-                slots.append((p.slot(keys, w["field"]), f.shift, f.bits) if p.kind != "hashed" else None)
+                slot = None if p.kind == "hashed" else p.slot(keys, w["field"]) if all(isinstance(k, int) for k in keys) else \
+                    (keys[0], p.slot((0,), w["field"]))
+                slots.append(None if slot is None else (slot, f.shift, f.bits))
             out.append(replace(n, attrs=n.attrs | {"slots": slots}))
         else:
             out.append(replace(n, blocks=tuple(lower(b, places, names, shared) for b in n.blocks)))

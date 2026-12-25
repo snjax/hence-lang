@@ -1,0 +1,26 @@
+// VERIFIED
+// Who leaves gets a share less a fee, and two parts of the fee are paid out as well. The price does not fall, because
+// all of it together is at most the share.
+contract PartsOfPayout {
+  const POINTS = 10000
+  state one, two: UInt
+  state assets, supply: uint256
+  invariant one + two <= POINTS
+  invariant assets <= 2^100 && supply <= 2^100
+  invariant nondecreasing((assets + 1) / (supply + 1))
+
+  external leave(units: UInt) {
+    require units <= supply
+    let gross = max ? { gross * (supply + 1) <= units * (assets + 1) }
+    let fee = gross / 100
+    supply -= units
+    assets -= gross - fee + fee * one / POINTS + fee * two / POINTS
+  }
+
+  external leaveFor(units: UInt) {
+    require units <= supply
+    let gross = max ? { gross * (supply + 1) <= units * (assets + 1) }
+    supply -= units
+    assets -= gross * one / POINTS
+  }
+}

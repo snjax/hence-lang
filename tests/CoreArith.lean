@@ -627,7 +627,6 @@ example (x y low high : Nat) (_ : high = 0)
   refuted x * y < 10000000000000000000000000000000000000000
   trivial
 
-
 open Lean Elab Tactic in
 /-- How many values of an earlier goal satisfy the facts of this one. The first goal finds its own. -/
 elab "recalled" n:num : tactic => withMainContext do
@@ -1654,7 +1653,6 @@ example (r : List Nat → Nat) (a b c d e f g h : Nat) (_ : a = r [0]*10^12) (_ 
     True := by has_values
 
 
-
 /-! ### The solver sees expanded facts before anything is proved about them -/
 
 open Lean Meta Elab Tactic Hence.Core.Tactic in
@@ -2069,6 +2067,32 @@ example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*7)) + a*b/7%modulus)/
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (a b p : Nat) (_ : 0 < p) : (modulus*(b*a/(modulus*8)) + a*b/7%modulus)/p = a*b/(7*p) := by core_arith
+
+/-! ### The two words of a quotient whose divisor contains a large number
+
+The words `q` and `p` meet again, and nothing else is in the sum. The kernel gets a proof of `T/D = T/D`, not of `T/D+0`:
+it would unfold the quotient first and count down from the `10^27` in the divisor, which has no end. -/
+
+section
+variable (a s b c q p r t : Nat) (_ : q < modulus) (_ : p < modulus)
+include a s b c q p r t
+
+example (_ : c ≤ b) (_ : b < modulus) (_ : c < modulus)
+  (_ : Division.Inv (a*(s+1)) ((b+1000000000000000000000000000+modulus-c)%modulus) (q+p*modulus) (r+t*modulus))
+  (_ : r+t*modulus < (b+1000000000000000000000000000+modulus-c)%modulus) :
+  q+p*modulus+0 = a*(s+1)/((b+1000000000000000000000000000+modulus-c)%modulus) := by core_arith
+example (_ : b < modulus)
+  (_ : Division.Inv (a*(s+1)) ((b+1000000000000000000000000000)%modulus+b/2*modulus) (q+p*modulus) (r+t*modulus))
+  (_ : r+t*modulus < (b+1000000000000000000000000000)%modulus+b/2*modulus) :
+  q+p*modulus+0 = a*(s+1)/((b+1000000000000000000000000000)%modulus+b/2*modulus) := by core_arith
+-- One more than the quotient.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : c ≤ b) (_ : b < modulus) (_ : c < modulus)
+  (_ : Division.Inv (a*(s+1)) ((b+1000000000000000000000000000+modulus-c)%modulus) (q+p*modulus) (r+t*modulus))
+  (_ : r+t*modulus < (b+1000000000000000000000000000+modulus-c)%modulus) :
+  q+p*modulus+1 = a*(s+1)/((b+1000000000000000000000000000+modulus-c)%modulus) := by core_arith
+end
 
 /-! ### A constant that stands first in a difference
 
@@ -2533,6 +2557,126 @@ example (_ : q < s) (_ : 0 < d) (_ : t ≤ 51) : q*d*(2*t)/(s*100) < d := by cor
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (w : Nat) (_ : q ≤ s) (_ : 0 < s) (_ : 0 < d) (_ : 0 < v) : q*d*v/(s*(v+w)) < d := by core_arith
+end
+
+/-! ### The three words of a number beside other terms -/
+
+example (a b c d : Nat) : (a*b*(c+1)%modulus + (a*b*(c+1)/modulus%modulus*modulus + a*b*(c+1)/modulus^2*modulus^2) - 1)/(d+1) + 1 =
+    1 + (a*b*(c+1) - 1)/(d+1) := by core_arith
+example (a b c d e : Nat) : e + (a*b*(c+1)%1000 + (a*b*(c+1)/1000%1000*1000 + a*b*(c+1)/1000000*1000000))/d ≤ (a*b*(c+1))/d + e := by core_arith
+example (x y d e : Nat) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*700))/d + e = e + (e + x*(y+1)/10*7)/d := by core_arith
+-- The upper word has another factor.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y d e : Nat) (_ : ¬d = 0) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*70))/d + e = e + (e + x*(y+1)/10*7)/d := by core_arith
+
+/-! ### A quotient that fits a word has no second one, also if a fact says that it has -/
+
+example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
+example (n s a u r v w : Nat) (_ : v = n*s/(a+u*1000+1-r)) (_ : v < modulus) (_ : ¬n*s/((a+u*1000+1-r)*modulus) = 0) : False := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus^2) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
+
+/-! ### A cap bounds the value that it lets through -/
+
+example (x u a : Nat) (_ : u ≤ 1000) (_ : a < modulus) : (a + u*(if 10^30 < x then 10^30 else x))/modulus ≤ 1 := by core_arith
+example (x u : Nat) (_ : u ≤ 1000) (_ : x < modulus) : u*(if x ≤ 10^30 then x else 10^30)%modulus = u*(if 10^30 < x then 10^30 else x) := by core_arith
+example (x n : Nat) : n/(if x < 10 then 10 else x) ≤ n/10 := by core_arith
+example (n s x u a r v V : Nat) (_ : x < modulus) (_ : V = if 1000 < x then 1000 else x) (_ : u ≤ 1000) (_ : a < modulus) (_ : r < modulus)
+  (_ : r ≤ a+u*V+1) (_ : v = n*(s+1)/(a+u*V+1-r)) (_ : v < modulus)
+  (_ : modulus ≤ n*(s+1)/((((a+u*V%modulus)%modulus+1)%modulus+modulus-r)%modulus + ((((if ((a+u*V%modulus)%modulus+1)%modulus < (a+u*V%modulus)%modulus
+    then 1 else 0) + if (a+u*V%modulus)%modulus < a then 1 else 0)%modulus)+modulus-if ((a+u*V%modulus)%modulus+1)%modulus < r then 1 else 0)%modulus*modulus)) :
+  False := by core_arith
+-- A cap says nothing about the other number.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y : Nat) (_ : y < modulus) : (if 10^30 < x then 10^30 else y) ≤ 10^30 := by core_arith
+
+/-! ### A comparison that speaks of a quotient -/
+
+example (n a h : Nat) (_ : ¬a = 0) (_ : ¬n/a + h/2 = 0) (_ : h ≤ 1) : a ≤ n := by core_arith
+example (n v a b h : Nat) (_ : ¬a = 0) (_ : 7 ≤ n*v/(a+b) + h/2) (_ : h ≤ 1) : 7*b + 7*a ≤ v*n := by core_arith
+example (n a h : Nat) (_ : ¬a = 0) (_ : n/a + h ≤ 6) : n < 7*a := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n a h : Nat) (_ : ¬a = 0) (_ : ¬n/a + h/2 = 0) (_ : h ≤ 2) : a ≤ n := by core_arith
+
+/-! ### Two fractions with a third one between them -/
+
+example (a b x y u v : Nat) (_ : 0 < y) (_ : a*y ≤ b*x) (_ : x*v ≤ y*u) : a*v ≤ b*u := by core_arith
+example (h d n : Nat) (_ : ¬d = 0) (_ : n ≤ d) (_ : d*10000 ≤ h*7500) : (d-n)*10000 ≤ (h - h*n/d)*7500 := by core_arith
+example (h d n p : Nat) (_ : ¬d = 0) (_ : n ≤ d) (_ : d ≤ h*p) : d-n ≤ (h - h*n/d)*p := by core_arith
+example (p o m : Nat) (_ : m < p) (_ : p ≤ 2*o) : p - m ≤ 2*(o - m*o/p) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b x y u v : Nat) (_ : a*y ≤ b*x) (_ : x*v ≤ y*u) : a*v ≤ b*u := by core_arith
+-- False for h = 3, d = 2, n = 1. It is refused, but the search does not find these numbers.
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (h d n : Nat) (_ : ¬d = 0) (_ : n ≤ d) (_ : d*4 ≤ h*3) : (d-n)*4 ≤ (h - (h*n+d-1)/d)*3 := by core_arith
+
+/-! ### A remainder as the bound of a quotient -/
+
+example (X d Y : Nat) (_ : ¬d = 0) (_ : X/d ≤ Y % 7) (_ : 7*d ≤ X) : False := by core_arith
+example (n v t o Y : Nat) (_ : ¬t = 0) (_ : 5*(n*v)/(5*t+o) ≤ Y % modulus) (_ : 5*modulus*t + modulus*o ≤ 5*(n*v)) :
+    False := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (X d Y : Nat) (_ : ¬d = 0) (_ : X/d ≤ Y % 8) (_ : 7*d ≤ X) : False := by core_arith
+
+/-! ### The parts of an amount
+
+The sum of the rates has a number as its bound, and each part is rounded down. The bound has to be multiplied by the
+amount before the linear solver can use it. One part may be rounded up, and from below one of them has to be. -/
+
+section
+variable (f a b c d s t : Nat)
+example (_ : a+b ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 10000) (_ : s ≤ t) : s + (f*a/10000 + f*b/10000) ≤ t + f := by core_arith
+example (_ : a+b+c < 10001) : f*a/10000 + f*b/10000 + f*c/10000 ≤ f := by core_arith
+example (_ : a+b+c ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : 2*a+b ≤ 10000) : f*(2*a)/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 5000) : f*a/10000 + f*b/10000 ≤ f/2 := by core_arith
+example (_ : a+b ≤ 10000) : f*s*a/10000 + f*s*b/10000 ≤ f*s := by core_arith
+example (_ : a+b ≤ 10000) : (f*a+9999)/10000 + f*b/10000 ≤ f := by core_arith
+example (_ : a+b ≤ 10000) : f*a/10000 ≤ f - f*b/10000 := by core_arith
+example (_ : 10000 ≤ a+b) : f ≤ (f*a+9999)/10000 + f*b/10000 := by core_arith
+-- a divisor that is no number, and a bound that is none
+example (_ : 0 < d) (_ : a+b+c ≤ d) : f*a/d + f*b/d + f*c/d ≤ f := by core_arith
+example (_ : a+b ≤ c) (_ : c ≤ 10000) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : a+b ≤ 10001) : f*a/10000 + f*b/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : a+b ≤ 10000) : (f*a+9999)/10000 + (f*b+9999)/10000 ≤ f := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : 10000 ≤ a+b) : f ≤ f*a/10000 + f*b/10000 := by core_arith
+end
+
+/-! ### A payout that is computed from a share
+
+The price does not fall if no more is paid than the share `G`. What is paid is less a fee, or a part of `G`, or both. -/
+
+section
+variable (A T u G F o w Z : Nat)
+example (_ : Z ≤ G) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) : (A+1)*(T-u+1) ≤ (A - Z + 1)*(T+1) := by core_arith
+example (_ : o ≤ 10000) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - G*o/10000 + 1)*(T+1) := by core_arith
+example (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) : (A+1)*(T-u+1) ≤ (A - (G-G/100) + 1)*(T+1) := by core_arith
+example (_ : o+w ≤ 10000) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : F = G/100) (_ : F*o/10000 + (G-F) + F*w/10000 ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - (F*o/10000 + (G-F) + F*w/10000) + 1)*(T+1) := by core_arith
+example (_ : o+w ≤ 10000) (_ : F ≤ G) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - (G-F+F*o/10000+F*w/10000) + 1)*(T+1) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : o ≤ 10001) (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G ≤ A) :
+    (A+1)*(T-u+1) ≤ (A - G*o/10000 + 1)*(T+1) := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (_ : u ≤ T) (_ : G = u*(A+1)/(T+1)) (_ : G < A) : (A+1)*(T-u+1) ≤ (A - (G-G/100+1) + 1)*(T+1) := by core_arith
 end
 
 end Hence.Core.Tactic.Tests

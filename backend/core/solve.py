@@ -1156,9 +1156,10 @@ def complete(gen, p, st):
         for u in st.updates:
             if u.table != table or u.kind == "solve":
                 continue
-            amount = u.amount if u.cond is None else ite(u.cond, u.amount, ZERO)
+            only = lambda t: t if u.cond is None else ite(u.cond, t, ZERO)
+            amount = only(u.amount)
             if u.kind == "set":
-                amount = sub(amount, gen.current(p, st, table, u.keys))
+                amount = sub(amount, only(gen.current(p, st, table, u.keys)))
             for m, c in monomials(amount).items():
                 ms[m] = ms.get(m, 0)+(c if u.kind == "sub" else -c)
         ms = {m: c for m, c in ms.items() if c}

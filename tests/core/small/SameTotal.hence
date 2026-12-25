@@ -1,0 +1,25 @@
+// VERIFIED
+// `total = ?` where no entry changes, at least on one way, and where an amount moves from one entry to another.
+contract SameTotal {
+  state total, seen: uint256
+  entity Box(owner: address) { n: uint256 }
+  invariant sum(Box.n) = total
+
+  external put(n: UInt) {
+    if n > 5 { Box(caller).n += n }
+    total = ?
+  }
+  external look() {
+    seen = now
+    total = ?
+  }
+  external move(to: address, n: UInt, sure: bool) {
+    if sure {
+      Box(caller).n -= n
+      Box(to).n += n
+    }
+    total = ?
+  }
+
+  abi { view total, seen, n = Box.n }
+}

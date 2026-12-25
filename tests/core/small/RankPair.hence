@@ -1,0 +1,14 @@
+// VERIFIED
+// Two members with a rank each, so every pair of ranks is a case.
+contract RankPair {
+  enum Rank { none, low, high }
+  entity Member(owner: address) { rank: Rank }
+  state cap: UInt[Rank]
+  state most: UInt
+  invariant cap[none] <= cap[low] && cap[low] <= cap[high]
+  invariant most <= cap[high]
+  external both(a: Member, b: Member, n: UInt, up: bool) {
+    require if up then n <= cap[a.rank] else n <= cap[b.rank]
+    most = n
+  }
+}

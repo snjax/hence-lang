@@ -100,8 +100,11 @@ def meaning(o):
     for u in fields:
         yield (f"The invariants allow more than one value for {u['field']}, such as {u['values'][0]} and {u['values'][1]}" if u["values"]
                else f"It is not proved that the invariants allow only one value for {u['field']}")
-    if fields:
+    if fields and all(u["values"] for u in fields):
         yield "`= ?` stands for the only value. Write `= min ?` or `= max ?`, or add an equation that determines it"
+    elif fields:
+        yield "`= ?` stands for the only value. If an equation determines it already, the source can be right, and the engine did not find the proof."
+        yield "Otherwise add one, or write `= min ?` or `= max ?`"
     if example:
         yield "For example with"
         if example["call"]:

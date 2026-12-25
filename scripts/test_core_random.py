@@ -297,6 +297,35 @@ def trial(node, seed, calls, options=None):
         raise
 
 
+def reported(node):
+    """A full round of a loop where only the error of a check reads `last`. The value lives in memory then, and the check
+    has to come before the round overwrites it. Random programs hardly ever get there."""
+    n, line = 16, "\n    ".join
+    text = f"""contract Rounds
+error Bad(uint256, uint256)
+method f(uint256 n, uint256 m) view returns (uint256) {{
+  o = loop (i = 0, x = n, last = 99, w = 0) bound 5 {{
+    if (ge i 5) {{
+      break (add x w)
+    }}
+    {line(f"b{j} = add (mul i {j+3}) (div m {j+2})" for j in range(n))}
+    y = add x m
+    require (ne y 7) else Bad(last, i)
+    {line(f"c{j} = xor (mul {f'c{j-1}' if j else 'x'} b{j}) b{(5*j+1) % n}" for j in range(n))}
+    s = add i 1
+    continue s y y c{n-1}
+  }}
+  return o
+}}
+"""
+    for width in (4, 24):
+        out = codegen.compile(ir.parse(text), codegen.Options(width=width))
+        pair = chain.Pair(node, [0xa11ce000])
+        a, _ = pair.deploy(0xa11ce000, out)
+        for args in ((3, 4), (5, 1), (1, 2), (1, 9)):
+            pair.call(0xa11ce000, a, chain.calldata("f(uint256,uint256)", *args))
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--seed", type=int)
@@ -306,6 +335,7 @@ if __name__ == "__main__":
     a = ap.parse_args()
     began, done, size, good, spills, claimed, shared = time.time(), 0, 0, 0, 0, 0, 0
     with chain.anvil() as node:
+        reported(node)
         seeds = [a.seed] if a.seed is not None else range(a.start, a.start+100000)
         for seed in seeds:
             n, g, s, c, f = trial(node, seed, a.calls)

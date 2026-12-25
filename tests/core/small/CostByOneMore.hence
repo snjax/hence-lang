@@ -1,0 +1,8 @@
+// VERIFIED
+// Rounded up, with a dividend of three words. The code subtracts one from it before the division.
+contract CostByOneMore {
+  external view cost(a: UInt, b: UInt, c: UInt, d: UInt) {
+    let n = min ? { a * b * (c + 1) <= n * (d + 1) }
+    return n
+  }
+}

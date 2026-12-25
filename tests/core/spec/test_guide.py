@@ -41,6 +41,15 @@ READ = [
     ("The fields of an `entity` can share a line or have a line each.", "entity P(id: UInt) { to: address\n amount: UInt }", True),
     ("names a value, without a type", "const NOTICE = 10 * 86400 external f() = NOTICE", True),
     ("names a value, without a type", "const NOTICE: UInt = 10", "expected ="),
+    *[("Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`.", body, "a condition compares two values with ==") for body in (
+        "invariant x = 1", "invariant each m: Member, m.units = x", "external f(n: UInt) { require x = n x = n }", "external f(n: UInt) { if x = n { x = 1 } }",
+        "external f(n: UInt) = if x = n then 1 else 2", "external f(n: UInt) { let m = min ? { 2 * m = n } x = m }")],
+    *[("so a limit such as `sum(Member.shares) <= supply` is refused", f"invariant {rule}", "a sum over all records adds up one field and stands alone before =") for rule in (
+        "sum(Member.units) <= x", "x = sum(Member.units)", "x >= sum(Member.units)", "sum(Member.units) + 1 = x", "sum(Member.units) = sum(Member.units)", "sum(Member.units + 1) = x")],
+    ("Keep the sum in a field and limit that field", "state all: uint256 invariant sum(Member.units) = all invariant all <= x external f(n: UInt) { Member(caller).units -= n all = ? }", True),
+    ("A condition for every member of a finite set.", "invariant each s: Side, z[s] <= x", "Side is an enum, write `each s in Side { … }`"),
+    ("A condition for every member of a finite set.", "invariant each s in Side { z[s] <= x }", True),
+    ("Nothing runs over all accounts, except `sum` in an invariant.", "external f() { each m in Member { x += 1 } }", "Member is an entity. Only an invariant covers all its records, as in `each x: Member, …`"),
     ("It is a number, an address, a text, `true`, `false` or a member of an `enum`.",
      "const a = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 const b = \"text\" const c = true const d = false const e = sell external f(s: Side) { require s == e && c && !d && caller == a }", True),
     ("A number can be computed with `+`, `-`, `*`, `/` and `^`, also from constants declared above it.", "const a = 2^8 - 6 / 2 const b = a * a + 1 external f() = b", True),

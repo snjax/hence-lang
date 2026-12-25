@@ -812,11 +812,12 @@ class Stock:
             pending.setdefault(u.table, []).append(u)
         # The checks of a computed field come at the end and need the old values of its sources.
         waits = {s for t in {*pending, *(name for name, _ in later.writes)} if t in self.gone for s in {t} | self.sources(t)}
-        for u in mine:
+        for i, u in enumerate(mine):
             t = u.table
             kinds = {k for name, k in later.writes if name == t}
             alone = all(v is u or u.kind == v.kind or self.apart(p, u.keys, v.keys) for v in pending[t])
-            early = (t not in waits and u.kind != "solve" and "solve" not in {k for _, k in later.writes} and t not in later.reads
+            # A change of an arm inside of this one happens only under its condition, and `commit` knows how to write that.
+            early = (u.cond is None and t not in waits and u.kind != "solve" and "solve" not in {k for _, k in later.writes} and t not in later.reads
                      and not later.window and not self.windows and "set" not in kinds and alone
                      and not any(v.kind == "solve" for v in st.updates))
             if u.kind == "set":
@@ -834,6 +835,11 @@ class Stock:
             if not early:
                 keep.append(u)
                 continue
+            # The other changes mean the value from before this one, as in `c = 0  b -= c`.
+            waiting = [x for v in (*keep, *mine[i+1:]) for x in (*v.keys, v.amount, v.cond)] + [x for _, args, _ in st.logs for x in args]
+            for x in [x for w in waiting if isinstance(w, Term) for x in subterms(w).values()]:
+                if x.op == "read" and t in self.sources(x.args[0]):
+                    p.one(x)
             self.apply(p, st, u.table, u.keys, new, [u])
         st.updates = keep
 

@@ -1,0 +1,23 @@
+// VERIFIED
+// RepayPart with a price in a field: all four sides are unknown numbers.
+contract RepayPriced {
+  const ONE = 1000000
+  state price: uint256
+  entity Account(owner: address) { held: uint256 debt: uint256 }
+  invariant each a: Account, a.debt * ONE <= a.held * price
+  constructor(p: UInt) { price = p }
+  external give(n: UInt) { Account(caller).held += n }
+  external borrow(n: UInt) {
+    let me = Account(caller)
+    require (me.debt + n) * ONE <= me.held * price
+    me.debt += n
+  }
+  external repay(n: UInt) {
+    let me = Account(caller)
+    require n <= me.debt && me.debt > 0
+    let free = max ? { free * me.debt <= me.held * n }
+    me.debt -= n
+    me.held -= free
+    return free
+  }
+}

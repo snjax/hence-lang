@@ -70,6 +70,20 @@ PAIR = """contract Pair {
 }
 """
 # The rule is in another file than the method that breaks it.
+CUT = """contract Cut {
+  state from, until: uint256
+  invariant until <= from + 100
+
+  external start() {
+    from = now
+    until = now + 100
+  }
+  external cut() {
+    require now < until
+    from = now
+  }
+}
+"""
 RULE = "contract Rule {\n  state top: UInt\n\n  invariant top <= 100\n}\n"
 HEIR = 'import "Rule.hence"\n\ncontract Heir extends Rule {\n  external set(n: UInt) { require n <= 101 top = n }\n}\n'
 
@@ -149,6 +163,14 @@ def main():
             assert core.build(source, Path(tmp) / "package", core.BLOCK)["methods"], choice
     print(f"two values: {rows[0]['example']}", flush=True)
 
+    # The order of block times, which the proof of an invariant does not use
+    rows, said = rejected(CUT)
+    assert rows[0]["method"] == "cut()" and "as in `require from <= now`" in rows[0]["hint"] and "block times never decrease" in said, said
+    with TemporaryDirectory(prefix="hence-open-") as tmp:
+        source = Path(tmp) / "Cut.hence"
+        source.write_text(swapped(CUT, "require now < until", "require now < until && from <= now"))
+        assert core.build(source, Path(tmp) / "package", core.BLOCK)["methods"]
+
     # An invariant is quoted only where it can be told apart.
     lines = ["invariant a <= b // always", "invariant a <=", "  b && (c", "  <= d)", "state x: UInt invariant x <= 1", "invariant x <= 1 invariant y <= 1"]
     said = [core.quoted("\n".join(lines), n) for n in (1, 2, 5, 6)]
@@ -162,8 +184,8 @@ def main():
         exc = core.Rejected("condition", "")
         exc.open = [row | {key: value, "example": None}]
         said = "\n".join(core_explain.rejection(exc))
-        assert expected in said and "can break" not in said and "more than one" not in said and "For example" not in said, said
-    print("open conditions: 8 mistakes are named with numbers that show them")
+        assert expected in said and ("the source can be right" in said) == (key == "unknown") and "can break" not in said and "more than one" not in said and "For example" not in said, said
+    print("open conditions: 9 mistakes are named with numbers that show them")
 
 
 if __name__ == "__main__":
