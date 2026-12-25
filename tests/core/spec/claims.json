@@ -1000,6 +1000,9 @@
   "15 proved",
   "16 proved"
  ],
+ "tests/core/small/ZeroReported.hence": [
+  "7 proved"
+ ],
  "tests/core/spec/TwoFields.hence": [
   "6 refuted"
  ],

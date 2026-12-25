@@ -324,6 +324,9 @@ class Scheduler:
                     if i.op == "guard" and i.attrs["to"] != FAIL:
                         # Everything the failure needs is still on the stack or a leaf.
                         dead -= self.live[i.attrs["to"]]
+                        # So is its own condition, if the failure reports it.
+                        keep |= {a for a in i.args if isinstance(a, str) and a not in self.leaves
+                                 and a in self.live[i.attrs["to"]]}
                     for op, args in variants(i):
                         soft = {a for a in keep if a in self.leaves}
                         for kept in ((keep, keep-soft) if soft else (keep,)):

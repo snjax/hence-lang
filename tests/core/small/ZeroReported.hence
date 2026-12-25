@@ -1,0 +1,55 @@
+// A check for zero branches on the value itself, and the error reports the same value. So the check must not use it up.
+contract ZeroReported {
+  entity Seat(guest: address) { until: uint256 }
+  state taken, low, high, a, b: uint256
+  state owner: address
+  state closed: bool
+  invariant low <= high
+  error Taken(UInt)
+  error Full(UInt, UInt)
+  error Owned(address)
+  error Closed(bool)
+
+  external take(n: uint256) {
+    require taken == 0 else Taken(taken)
+    taken = n
+  }
+  external less(n: uint256) {
+    require taken < 1 else Taken(taken)
+    taken = n
+  }
+  external half(n: uint256) {
+    require taken == 0 else Taken(taken / 2)
+    taken = n
+  }
+  external reserve(end: uint256) {
+    let mine = Seat(caller)
+    require mine.until == 0 else Taken(mine.until)
+    mine.until = end
+  }
+  external close() {
+    let gap = high - low
+    require gap == 0 else Taken(gap)
+    low = 0
+    high = 0
+  }
+  external fill(n: uint256) {
+    require a == 0 && b == 0 else Full(a, b)
+    a = n
+  }
+  external claim() {
+    require owner == zero else Owned(owner)
+    owner = caller
+  }
+  external shut() {
+    require !closed else Closed(closed)
+    closed = true
+  }
+  external view clear() {
+    require taken == 0 else Taken(taken)
+    return 7
+  }
+  external swap(n: uint256) {
+    if taken == 0 { taken = n } else { b = taken }
+  }
+}
