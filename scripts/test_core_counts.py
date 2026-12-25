@@ -100,7 +100,7 @@ class Pools(unittest.TestCase):
 
 
 class Small(unittest.TestCase):
-    SOURCE = ROOT / "tests/core/small/Caps.hence"
+    SOURCE = ROOT / "tests/core/small/Enter.hence"
 
     def run_with(self, change=lambda report: None):
         real = core_small.outcome
@@ -124,7 +124,7 @@ class Small(unittest.TestCase):
         self.assertIn("planted", code)
 
     def test_what_is_stored(self):
-        name = "tests/core/small/Caps.hence"
+        name = "tests/core/small/Enter.hence"
         with patch.dict(core_small.listed, {name: ["a", "b"]}, clear=True):
             for known, lost, new in ({name: ["a", "b"]}, False, False), ({name: ["a"]}, True, False), ({name: ["a", "b", "c"]}, False, True), \
                     ({name: ["a", "c"]}, True, True), ({}, True, False):
