@@ -207,7 +207,7 @@ theorem Scene.agree {n : Nat} (h : Scene P asked me φ ρ) (a : Agree n ρ σ) :
 theorem at_same {x y : Sound.Account} (h : P.At asked x φ) (code : y.code = x.code)
     (storage : y.storage = x.storage) (transient : y.transient = x.transient) : P.At asked y φ := by
   have lock : P.lock y = P.lock x := by unfold Package.lock; rw [transient]
-  refine ⟨by rw [code]; exact h.code,by rw [storage]; exact h.words,by rw [transient]; exact h.brief,by rw [transient]; exact h.quiet,?_⟩
+  refine ⟨by rw [code]; exact h.code,by rw [storage]; exact h.words,by rw [transient]; exact h.brief,by rw [transient]; exact h.quiet,h.keyed,?_⟩
   have := h.phase
   match φ with
   | .idle _ | .busy none | .busy (some _) => dsimp only at this ⊢; rw [lock]; first | exact this | (rw [storage]; exact this)
@@ -246,7 +246,7 @@ theorem shut_phase (sc : Scene P asked me φ ρ) (wf : ρ.WF) (at_ : At ρ s p) 
   subst own
   have base := sc.at_.code
   have brief : p.journal.ledger.state.transient ρ.frame.owner = _ := l.tstore
-  refine ⟨?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,nofun,?_⟩
   · have := l.body
     rw [sc.body] at this
     exact this.trans base
@@ -298,7 +298,7 @@ theorem still_phase (sc : Scene P asked me φ ρ) (at_ : At ρ s p) (kept : Kept
 
 /-- The phase during a call that leaves methods open. Storage has to make sense. -/
 theorem window_phase (sc : Scene P asked me φ ρ) (wf : ρ.WF) (at_ : At ρ s p) (kept : Kept ρ s)
-    {helps : List Help} (some_ : (P.outside helps).open_ s ≠ []) {t : Spec.State} (valid : Spec.Valid P.spec t)
+    {helps : List Help} (some_ : (P.outside helps).open_ s ≠ []) {t : Spec.State} (good : Spec.Proper P.spec t)
     (stands : Storage.Represents P.layout asked (s.writes.over ρ (ρ.store s.epoch)) (P.cells t) ρ.left) :
     P.At asked (account me p.journal) (.busy (some ⟨t,(P.outside helps).open_ s⟩)) := by
   have l := at_.links
@@ -308,7 +308,7 @@ theorem window_phase (sc : Scene P asked me φ ρ) (wf : ρ.WF) (at_ : At ρ s p
   have brief : p.journal.ledger.state.transient ρ.frame.owner = _ := l.tstore
   have body := l.body
   rw [sc.body] at body
-  refine ⟨body.trans sc.at_.code,?_,?_,?_,?_⟩
+  refine ⟨body.trans sc.at_.code,?_,?_,?_,fun _ e => by cases e; exact good.2,?_⟩
   · intro k lt
     change p.journal.ledger.state.current ρ.frame.owner k < _
     rw [store]; exact over_lt wf (wf.store s.epoch) _ k lt
@@ -338,7 +338,7 @@ theorem window_phase (sc : Scene P asked me φ ρ) (wf : ρ.WF) (at_ : At ρ s p
       change p.journal.ledger.state.transient ρ.frame.owner g = v
       rw [brief]; exact latest_over e _
     rw [lock,ite_eq_right pos]
-    refine ⟨pos,?_,?_,valid⟩
+    refine ⟨pos,?_,?_,good.1⟩
     · cases found : P.windows.lookup v with
       | none => rw [found] at some_; exact absurd rfl some_
       | some ms => rfl
@@ -472,14 +472,14 @@ def Pays (all : List Leaf) (ρ : Val) : Prop :=
     (∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked) → g.holds σ
 
 /-- Whoever makes a call that leaves methods open shows the tables of the
-specification, which has come to this call. -/
+specification, which has come to this call. All these tables make sense. -/
 def Shown (P : Package) (flow : Spec.Flow) (all : List Leaf) (ρ : Val) : Prop :=
-  ∀ l ∈ all, l.owed = some .window → ∀ σ, Agree 1 ρ σ → σ.WF → l.state.holds σ →
+  flow.Holds (Spec.Proper P.spec) ∧ ∀ l ∈ all, l.owed = some .window → ∀ σ, Agree 1 ρ σ → σ.WF → l.state.holds σ →
     (∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked) → Past P σ flow l.state.sent.tail → l.Shows P σ flow
 
 theorem Shown.agree {flow : Spec.Flow} {all : List Leaf} {m : Nat} (h : Shown P flow all ρ) (a : Agree m ρ σ) :
     Shown P flow all σ :=
-  fun l mem owed τ b => h l mem owed τ ((a.mono a.pos (Nat.succ_pos 0)).trans b (Nat.le_refl _))
+  ⟨h.1,fun l mem owed τ b => h.2 l mem owed τ ((a.mono a.pos (Nat.succ_pos 0)).trans b (Nat.le_refl _))⟩
 
 theorem Agree.heard {n : Nat} (a : Agree n ρ σ) {x : Sent} (ok : x.within n = true) : x.heard σ = x.heard ρ := by
   simp only [Sent.within,Bool.and_eq_true,decide_eq_true_eq] at ok
@@ -1301,15 +1301,18 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
         · refine .inr ⟨none_,?_⟩
           have opens : t.opens = true := by
             unfold Sym.opens; rw [sent]; simpa using none_
-          have shows := shown _ (offers opens) rfl ρ (.refl (Nat.succ_pos 0) ρ) wf path links.asks
+          have shows := shown.2 _ (offers opens) rfl ρ (.refl (Nat.succ_pos 0) ρ) wf path links.asks
             (by change Past P ρ flow t.sent.tail; rw [sent]; exact past)
           unfold Leaf.Shows at shows
           rw [show (s.offers cost t).state.sent = pl.sent :: s.sent from sent] at shows
-          obtain ⟨q,u,k,follows,sends,valid,stands⟩ := shows
+          obtain ⟨q,u,k,follows,sends,_,stands⟩ := shows
+          have good := (follows.holds shown.1 fun x m some_ => by
+            obtain ⟨y,mem,rfl⟩ := List.mem_map.mp m
+            exact past.good y (List.mem_reverse.mp mem) some_).1
           refine ⟨q,u,k,follows,sends,?_⟩
           have during : pl.sent.during = (P.outside helps).open_ s := by rw [out]; rfl
           rw [during] at none_ ⊢
-          exact window_phase sc wf h.at_ h.kept none_ valid (same_ ▸ stands)
+          exact window_phase sc wf h.at_ h.kept none_ good (same_ ▸ stands)
       · rw [gas_]; omega
       · change Alone me (ρ.world s.outer) p.journal (s.logs.reverse.map _)
         refine ⟨links.code,links.balance,links.nonce,links.time.trans h.time.symm,fun a ne => ?_,links.logs⟩
@@ -1668,7 +1671,7 @@ theorem Past.next {x : Sent} (ag : Agree s.vars ρ σ) (sents : ∀ y ∈ s.sent
   have before := ag.heard_all fun y m => sents y (List.mem_reverse.mp m)
   have one : Follows (.call q (some ⟨u,x.during⟩) k) [x.heard σ] (k (σ.state x.id) ((x.heard σ).reply q)) :=
     .window (x := x.heard σ) some_ rfl (Heard.meets (made some_) sends) (.nil _)
-  refine ⟨?_,valid,⟨k (σ.state x.id) ((x.heard σ).reply q),?_⟩,?_⟩
+  refine ⟨?_,⟨valid,(back some_).keyed _ rfl⟩,⟨k (σ.state x.id) ((x.heard σ).reply q),?_⟩,?_⟩
   · rw [same,bare]; unfold Val.store; rw [owner]; exact stands
   · rw [List.reverse_cons,List.map_append,before]
     exact follows.append one

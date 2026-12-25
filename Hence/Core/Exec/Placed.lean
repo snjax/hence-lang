@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Statement
 import Hence.Core.Spec.Computed
+import Hence.Core.Spec.Keys
 
 /-! Where the fields of a specification are in the storage, as computed from the package. -/
 namespace Hence.Core
@@ -39,10 +40,20 @@ def Package.computed (P : Package) (t : Spec.Table) : Bool :=
   t.keys.isEmpty && P.spec.invariants.any (P.fixes t)
 
 /-- Every table has cells or follows from others by an invariant. A table with neither would be missing in what
-`Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a cell, and nothing else has one. -/
+`Stands` and `Valid` say together, see `Package.housed_same`. Two parts never share a cell, and nothing else has one.
+Every method keeps the keys of its writes within their types, see `Spec.Keyed`. -/
 def Package.housed (P : Package) : Bool :=
   decide (P.places.map fun p => (p.1,p.2.part)).Nodup && decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup &&
-    (P.tabled && P.spec.tables.all fun t => P.placed t || P.computed t)
+    (P.spec.keyed && P.tabled && P.spec.tables.all fun t => P.placed t || P.computed t)
+
+theorem Package.housed_keyed {P : Package} (ok : P.housed = true) : P.spec.keyed = true := by
+  simp only [Package.housed,Bool.and_eq_true] at ok
+  exact ok.2.1.1
+
+theorem Package.housed_owns {P : Package} (ok : P.housed = true) {T : String} {p : Place} (here : (T,p) ∈ P.places) :
+    P.owns T p = true := by
+  simp only [Package.housed,Bool.and_eq_true] at ok
+  exact List.all_eq_true.mp ok.2.1.2 _ here
 
 /-- The tables without cells, with the invariant that determines each. -/
 def Package.unplaced (P : Package) : List (String × Spec.Invariant) :=

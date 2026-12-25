@@ -215,7 +215,7 @@ theorem _root_.Hence.Core.Succession.Checked.first (h : C.Checked) (own : Own me
         have world : a'.pending.ledger = b.pending.ledger := by rw [left,exit]; exact back
         have codeB := run_code child
         refine ⟨.second x (C.leaving s x) (C.heritage s x),⟨(congrFun codes me).trans code,by rw [time]; exact tick,
-          (congrFun codes x).trans good,run_native child,heritage_seat h,_,mine.phase.2.1,by rw [account_ledger world]; exact now⟩,
+          (congrFun codes x).trans good,run_native child,heritage_seat h,_,mine,by rw [account_ledger world]; exact now⟩,
           .upgrade (.refl _ _) (genuine own.1 sane funds) allowed (.refl _ _),.upgrade x input allowed exit ?_ ?_⟩
         · refine ⟨codes,?_,?_,?_,?_,?_⟩ <;> rw [world]
           · exact kept'.balance.trans kept.balance

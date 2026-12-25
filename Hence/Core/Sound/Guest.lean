@@ -28,6 +28,7 @@ structure _root_.Hence.Core.Package.Single (P : Package) (m : Spec.Method) : Pro
   size : P.runtime.length < modulus
   only : P.spec.methods = [m]
   bare : P.spec.receive = none
+  typed : P.spec.keyed = true
   explored : ∃ n ls, Exec.exec (Exec.Code.ofBytes P.runtime) n ((Exec.Way.method m).route P.spec).start = .ok ls ∧
     (∀ l ∈ ls, l.plain = true) ∧ (∀ l ∈ ls, l.Void ∨ l.state.need ≤ (Exec.Way.method m).claim P) ∧ ∀ l ∈ ls, l.Good P
 
@@ -48,7 +49,7 @@ theorem serves_one {P : Package} {m : Spec.Method} (cert : Package.Single P m) :
     unfold Package.claim Abi.target
     rw [ite_eq_right chosen.1,cert.only,List.find?_cons_of_pos (by simpa using chosen.2)]
     rfl
-  exact Exec.entry_sound ready phys funds ether cert.size rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok route good
+  exact Exec.entry_sound ready phys funds ether cert.size cert.typed rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok route good
     plain fun l ml => claim ▸ bound l ml
 
 variable [H : Hash] {P : Package} {me x : Address} {j : State} {f : Frame} {s : Spec.State} {asked : List Bytes}
@@ -66,7 +67,7 @@ theorem guest {sel : Bytes → Prop} (closed : Package.solitary P = true) (cert 
   simp only [Package.solitary,Bool.and_eq_true] at closed
   obtain ⟨⟨same,_⟩,some_⟩ := closed
   have ready : P.Ready asked me (install me P.runtime j) s left :=
-    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.words,at_.brief,at_.quiet,tick⟩
+    ⟨at_.code,at_.phase.2.1,at_.phase.2.2,at_.keyed _ rfl,at_.words,at_.brief,at_.quiet,tick⟩
   have img : image (start j f) = P.runtime := by
     change j.ledger.code f.codeAt = _
     rw [at_x]; exact code

@@ -252,7 +252,7 @@ def Package.checkOne (P : Package) (m : Spec.Method) (fuel : Nat) (part : Part) 
 open Exec in
 theorem Package.checkOne_sound {P : Package} {m : Spec.Method} {fuel : Nat} {part : Part} (ok : P.checkOne m fuel part = true)
     (all : ∀ y ∈ part, Condition P (.method m) y.1 y.2) :
-    P.runtime.length < modulus ∧ P.spec.methods = [m] ∧ P.spec.receive = none ∧
+    P.runtime.length < modulus ∧ P.spec.methods = [m] ∧ P.spec.receive = none ∧ P.spec.keyed = true ∧
       ∃ n ls, exec (Code.ofBytes P.runtime) n ((Way.method m).route P.spec).start = .ok ls ∧ (∀ l ∈ ls, l.plain = true) ∧
         (∀ l ∈ ls, l.Void ∨ l.state.need ≤ (Way.method m).claim P) ∧ ∀ l ∈ ls, l.Good P := by
   simp only [checkOne,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,List.isEmpty_iff] at ok
@@ -260,7 +260,10 @@ theorem Package.checkOne_sound {P : Package} {m : Spec.Method} {fuel : Nat} {par
   have mem : Way.method m ∈ ways P.spec := by simp [ways,only]
   obtain ⟨run,bound,fine⟩ := Way.holds_sound sane (by rw [bare]; rfl) mem here all
   rw [given_nil] at run
-  refine ⟨size,only,bare,fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
+  have typed : P.spec.keyed = true := by
+    simp only [Package.sane,Bool.and_eq_true] at sane
+    exact Package.housed_keyed sane.1.2
+  refine ⟨size,only,bare,typed,fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
   · exact (simple x mx).1.1
   · exact alone_good free own any (simple x mx) (fine _ mx)

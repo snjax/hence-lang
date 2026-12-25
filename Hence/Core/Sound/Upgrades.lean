@@ -129,13 +129,13 @@ theorem at_next {P : Package} {V : Bytes} {Link : State → State → Prop} {Tim
 
 theorem at_whole {P : Package} {R : Bytes} (at_ : ({P with runtime := R} : Package).At asked (account me j) (.idle s)) :
     j.ledger.code me = R ∧ P.At asked (account me (install me P.runtime j)) (.idle s) :=
-  ⟨at_.code,ite_eq_left rfl,at_.words,at_.brief,at_.quiet,at_.phase⟩
+  ⟨at_.code,ite_eq_left rfl,at_.words,at_.brief,at_.quiet,at_.keyed,at_.phase⟩
 
 end Sound
 
 theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need : Nat} (cert : B.Certificate init need) :
     B.Guarantee init need := by
-  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,Package.determined cert.checked.runtime.complete,B.old.confined⟩
+  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,Package.determined cert.checked.runtime.complete,Package.confined cert.checked.runtime.complete⟩
   · intro H asked me safe native
     refine ⟨fun own sane funds known ran at_ => cert.checked.frames safe own sane funds known ran at_,
       fun {j f s} own sane funds known at_ none_ => ?_⟩
@@ -154,7 +154,7 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
     C.Guarantee init need := by
   have h := cert.checked
   refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,
-    ⟨Package.determined h.base.runtime.complete,Package.determined h.next.complete⟩,⟨C.old.confined,C.new.confined⟩,h.sound,h.was,cert.wire',cert.prices,cert.stays⟩
+    ⟨Package.determined h.base.runtime.complete,Package.determined h.next.complete⟩,⟨Package.confined h.base.runtime.complete,Package.confined h.next.complete⟩,h.sound,h.was,cert.wire',cert.prices,cert.stays⟩
   · intro H asked me safe native
     refine ⟨fun own sane funds known ran at_ => h.frames safe own sane funds known ran at_,fun {j f s} own sane funds known at_ none_ => ?_⟩
     cases s with

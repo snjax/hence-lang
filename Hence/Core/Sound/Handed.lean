@@ -35,41 +35,39 @@ namespace Succession
 variable [Hash] {C : Succession} {asked : List Bytes} {me x : World.Address} {j k : State} {was s t u : Spec.State} {n : Nat}
 
 /-- After the upgrade a slot has a value only where the second version has an entry with a value, or where it has none and
-    the first version left one with a value. -/
-theorem held (h : C.At asked me j (.second x was s)) (some_ : j.ledger.state.current me n ≠ 0) :
+    the first version left one with a value. `Guarantee.confined` gives the premise. -/
+theorem held (confined : C.old.Confined ∧ C.new.Confined) (h : C.At asked me j (.second x was s))
+    (some_ : j.ledger.state.current me n ≠ 0) :
     (∃ T ks, C.new.Lies asked T ks n ∧ s T ks ≠ 0) ∨
     C.new.layout.Outside asked n ∧ ∃ T ks, C.old.Lies asked T ks n ∧ was T ks ≠ 0 := by
-  obtain ⟨_,_,_,_,_,left,old,at_⟩ := h
-  rcases C.new.holds (at_.exact rfl) some_ with h | ⟨out,h⟩
+  obtain ⟨_,_,_,_,_,before,old,new⟩ := h
+  rcases confined.2.values new rfl n with h | h | ⟨out,same⟩
   · exact .inl h
-  · exact .inr ⟨out,(C.old.holds old h).elim id fun ⟨_,no⟩ => absurd rfl no⟩
+  · exact absurd h some_
+  · exact .inr ⟨out,old.held confined.1 rfl fun zero => some_ (Eq.trans same zero)⟩
 
 /-- Between two moments after the upgrade a slot changes only where an entry of the second version changes. So everything
     that the second version has dropped stays as it was. -/
-theorem kept (a : C.At asked me j (.second x was s)) (b : C.At asked me k (.second x was t)) :
-    ∀ n, k.ledger.state.current me n ≠ j.ledger.state.current me n →
-      ∃ T ks, C.new.Lies asked T ks n ∧ s T ks ≠ t T ks := by
-  obtain ⟨_,_,_,_,_,left,old,a⟩ := a
-  obtain ⟨_,_,_,_,_,left',old',b⟩ := b
-  cases old.whole old'
-  exact C.new.confined a b rfl rfl
+theorem kept (confined : C.old.Confined ∧ C.new.Confined) (a : C.At asked me j (.second x was s))
+    (b : C.At asked me k (.second x was t)) (moved : k.ledger.state.current me n ≠ j.ledger.state.current me n) :
+    ∃ T ks, C.new.Lies asked T ks n ∧ s T ks ≠ t T ks := by
+  obtain ⟨_,_,_,_,_,before,old,a⟩ := a
+  obtain ⟨_,_,_,_,_,before',old',b⟩ := b
+  rw [← (old.exact rfl).whole (old'.exact rfl)] at b
+  exact confined.2.changes a b rfl rfl n moved
 
 /-- The upgrade itself writes only slots that the second version knows, and the number of the version. -/
-theorem moved (a : C.At asked me j (.first u)) (b : C.At asked me k (.second x (C.leaving u x) t)) :
-    ∀ n, k.ledger.state.current me n ≠ j.ledger.state.current me n →
-      ¬ C.new.layout.Outside asked n ∨ C.old.Lies asked Spec.seat [] n := by
-  intro n moved
+theorem moved (confined : C.old.Confined) (a : C.At asked me j (.first u)) (b : C.At asked me k (.second x (C.leaving u x) t))
+    (moved : k.ledger.state.current me n ≠ j.ledger.state.current me n) :
+    ¬ C.new.layout.Outside asked n ∨ C.old.Lies asked Spec.seat [] n := by
   obtain ⟨_,_,a⟩ := a
-  obtain ⟨_,_,_,_,_,left,old,b⟩ := b
+  obtain ⟨_,_,_,_,_,before,old,b⟩ := b
   refine (Classical.em (C.new.layout.Outside asked n)).elim (fun out => .inr ?_) .inl
-  rw [show k.ledger.state.current me n = left n from (b.exact rfl).rest n out] at moved
-  rcases C.old.differs (a.exact rfl) old moved with ⟨T,ks,lies,other⟩ | ⟨_,no⟩
-  · by_cases seat : T = Spec.seat ∧ ks = []
-    · obtain ⟨rfl,rfl⟩ := seat; exact lies
-    · refine absurd (Eq.symm ?_) other
-      unfold leaving
-      exact update_apart seat
-  · exact absurd rfl no
+  rw [show k.ledger.state.current me n = before.storage n from (b.exact rfl).rest n out] at moved
+  obtain ⟨T,ks,lies,other⟩ := confined.changes a old rfl rfl n moved
+  by_cases seat : T = Spec.seat ∧ ks = []
+  · obtain ⟨rfl,rfl⟩ := seat; exact lies
+  · exact absurd (update_apart seat).symm other
 
 end Succession
 end Hence.Core
