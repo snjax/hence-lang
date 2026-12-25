@@ -469,6 +469,9 @@
  "tests/core/small/ChargedFee.hence": [
   "7 open"
  ],
+ "tests/core/small/CheckedLoads.hence": [
+  "6 proved"
+ ],
  "tests/core/small/ClockedShare.hence": [
   "6 proved"
  ],
