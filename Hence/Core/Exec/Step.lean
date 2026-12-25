@@ -153,21 +153,25 @@ def Writes.latest (k : Nat) : Writes → Option Nat
     | some n => if n = k then v.num? else latest k r
     | none => none
 
-/-- Every method is closed. -/
+/-- Nothing else was written. -/
+def Writes.only (k : Nat) (ws : Writes) : Bool := ws.all fun w => w.1.num? = some k
+
+/-- Every method is closed. Besides its lock the frame keeps nothing in the transient storage. -/
 def Outside.shut (o : Outside) (s : Sym) : Bool :=
   match o.guard with
-  | some g => match s.twrites.latest g with
+  | some g => s.twrites.only g && match s.twrites.latest g with
     | some v => v != 0 && (o.windows.lookup v).isNone
     | none => false
   | none => false
 
-/-- The methods that a call leaves open. None if the lock closes all of them or
-if the path does not know its value. -/
+/-- The methods that a call leaves open. None if the lock closes all of them, or
+if the path does not know its value or wrote anything else. -/
 def Outside.open_ (o : Outside) (s : Sym) : List String :=
   match o.guard with
-  | some g => match s.twrites.latest g with
-    | some v => if v = 0 then [] else (o.windows.lookup v).getD []
-    | none => []
+  | some g => if s.twrites.only g then match s.twrites.latest g with
+      | some v => if v = 0 then [] else (o.windows.lookup v).getD []
+      | none => []
+    else []
   | none => []
 
 /-- The frame has not changed the contract. -/

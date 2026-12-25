@@ -36,10 +36,11 @@ theorem closed (s : Spec.State) (c : Spec.Ctx) (data : EVM.Bytes) :
   · rfl
   · rw [none_]; rfl
 
-/-- Nothing is stored, so every storage represents every state. -/
-theorem stands [Hash] (asked : List EVM.Bytes) (w : Nat → Nat) (s : Spec.State) :
-    Storage.Represents package.layout asked w (package.cells s) :=
-  ⟨fun v => absurd v (by simp [Storage.Layout.Valid,package]),fun v => absurd v (by simp [Storage.Layout.Valid,package])⟩
+/-- Nothing is stored, so the empty storage represents every state. -/
+theorem stands [Hash] (asked : List EVM.Bytes) (s : Spec.State) :
+    Storage.Represents package.layout asked (fun _ => 0) (package.cells s) :=
+  ⟨fun v => absurd v (by simp [Storage.Layout.Valid,package]),fun v => absurd v (by simp [Storage.Layout.Valid,package]),
+    fun _ _ => rfl⟩
 
 theorem run : package.Runtime where
   size := by decide
@@ -88,19 +89,19 @@ theorem build : package.Built init 617 where
     intro l m
     have shape : l.plain = true ∧ l.state.need ≤ 617 ∧
         l.state.cost + EVM.Deployment.deposit runtime ≤ 617 ∧ l.kind = .returned ∧
-        l.state.logs = [] ∧ l.data = [⟨.word (.lit 6250493),29,3⟩] := by
+        l.state.logs = [] ∧ l.data = [⟨.word (.lit 6250493),29,3⟩] ∧ l.state.writes = [] := by
       revert l; decide
     refine ⟨shape.1,shape.2.1,shape.2.2.1,?_⟩
     intro _ σ o pre
     unfold Leaf.Begins
-    rw [shape.2.2.2.1,shape.2.2.2.2.1,shape.2.2.2.2.2]
+    rw [shape.2.2.2.1,shape.2.2.2.2.1,shape.2.2.2.2.2.1,shape.2.2.2.2.2.2]
     have done : Abi.create package.spec (ctx σ.base σ.frame) o.data = .done ⟨.empty,[],[]⟩ := by
       unfold Abi.create
       dsimp only
       rw [ite_eq_right (fun h => h.elim (Nat.not_lt_zero _) nofun)]
       exact creates _
     refine ⟨?_,⟨.empty,[],[]⟩,done,⟨fun _ h => absurd h List.not_mem_nil,
-      fun _ h => absurd h List.not_mem_nil⟩,rfl,stands ..⟩
+      fun _ h => absurd h List.not_mem_nil⟩,rfl,stands _ _⟩
     · change EVM.slice (EVM.write 32 (6250493 % EVM.modulus)) 29 3 ++ [] = runtime
       decide
 

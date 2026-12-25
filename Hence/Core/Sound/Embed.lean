@@ -45,7 +45,7 @@ def placed (P Q : Package) (carry : List (String × String)) (single free : List
               (Q.places.find? (fun q => q.2.entry = p.entry ∧ q.2.field = p.field)).map (fun q => (q.1,q.2.part)) == some (t',h.part)
 
 variable [H : Hash] {P Q : Package} {carry : List (String × String)} {single free : List String} {asked : List Bytes}
-  {phys : Nat → Nat} {s t : Spec.State}
+  {phys left l : Nat → Nat} {s t : Spec.State}
 
 omit H in
 theorem placed_bits (ok : placed P Q carry single free = true) : P.layout.fieldBits = Q.layout.fieldBits := by
@@ -139,11 +139,11 @@ def _root_.Hence.Core.Package.slotOf (P : Package) (x : String) : Nat :=
   | some p => P.layout.slot ⟨p.entry,[],p.field⟩
   | none => 0
 
-theorem placed_sound (ok : placed P Q carry single free = true) (rep : Represents Q.layout asked phys (Q.cells s))
+theorem placed_sound (ok : placed P Q carry single free = true) (rep : Represents Q.layout asked phys (Q.cells s) left)
     (same : ∀ x x' ks, x ∉ free → carry.lookup x = some x' → (x ∈ single → ks = []) → t x ks = s x' ks)
-    (own : ∀ x ∈ free, t x [] = phys (P.slotOf x)) :
-    Represents P.layout asked phys (P.cells t) := by
-  constructor
+    (own : ∀ x ∈ free, t x [] = phys (P.slotOf x)) (rest : ∀ x, P.layout.Outside asked x → phys x = l x) :
+    Represents P.layout asked phys (P.cells t) l := by
+  refine ⟨?_,?_,rest⟩
   · intro c vc ac
     rcases placed_cell ok vc with ⟨x,f,keys,at_,_,readP⟩ | ⟨d,x,x',_,nf,sg,vd,_,slot,pre,hc,readP,readQ⟩
     · rw [readP,keys,own x f]

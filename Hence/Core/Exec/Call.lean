@@ -454,7 +454,7 @@ theorem Val.hears_agree (pos : 0 < id) : Agree id ρ (ρ.hears id k ok size repl
   ⟨pos,rfl,rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),
     fun i lt => (ite_eq_right (Nat.ne_of_lt lt)).trans (ite_eq_right (show i ≠ id+1 by omega)),
     fun i lt => (ite_eq_right (Nat.ne_of_lt lt)).trans (ite_eq_right (show i ≠ id+1 by omega)),
-    fun _ lt => ite_eq_right (Nat.ne_of_lt lt)⟩
+    fun _ lt => ite_eq_right (Nat.ne_of_lt lt),rfl⟩
 
 omit H in
 theorem Val.WF.hears (wf : ρ.WF) (pos : 0 < id) (a : ok < modulus) (b : size < modulus)

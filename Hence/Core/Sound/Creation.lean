@@ -56,6 +56,7 @@ structure Leaf.Presumes (P : Package) (init : Bytes) [H : Hash] (l : Leaf) (σ :
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
   safe : ¬ Collides H P.layout.fieldBits σ.asked
   tick : P.Ticks (blockTime σ.base)
+  bare : σ.left = fun _ => 0
 
 def Leaf.Builds (P : Package) (init : Bytes) (l : Leaf) : Prop :=
   ∀ [Hash] (σ : Val) (o : Order), l.Presumes P init σ o → l.Begins P σ o
@@ -113,7 +114,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
       omega
     have leaf (links : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked) : l.Begins P σ o :=
       builds σ o ⟨wf',holds,base,frame,ok,links,by rw [asks]; exact safe,by
-        rw [base]; change P.Ticks j.ledger.state.timestamp.val; rw [accounts]; exact tick⟩
+        rw [base]; change P.Ticks j.ledger.state.timestamp.val; rw [accounts]; exact tick,ag.left⟩
     change ∃ b, Birth.settle o.me (eval j (start j f)) = some b ∧ _
     cases ends with
     | short stop less =>
@@ -158,7 +159,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
             change (σ.world 0).ledger.state.transient σ.frame.owner = _
             rw [show σ.world 0 = j from base,frame]
             exact clear
-          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,?_,?_,valid⟩ fun a other => ?_⟩
+          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,fun x _ => congrFun tran x,?_,?_,valid⟩ fun a other => ?_⟩
           · refine links.logs.trans ?_
             rw [out,show σ.world 0 = j from base,accounts,logs]
             rfl
@@ -183,7 +184,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
             · rfl
             · change q.journal.ledger.state.transient o.me _ = 0
               rw [tran]
-          · change Represents _ _ (q.journal.ledger.state.current o.me) _
+          · change Represents _ _ (q.journal.ledger.state.current o.me) _ _
             rw [cur]; exact rep
           · have := links.others a (by rw [frame]; exact other)
             rw [out,show σ.world 0 = j from base,accounts] at this

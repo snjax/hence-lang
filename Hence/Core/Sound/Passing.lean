@@ -50,7 +50,7 @@ inductive Package.Passes (P : Package) [Hash] (asked : List Bytes) (j : State) (
   | done (r : Spec.Outcome) (flow : (P.spec.enter s (ctx j f) (Abi.input P.spec f.data)).Permits [] (.success r))
       (exit : a.exit = .returned (Abi.encode (Abi.outputs P.spec (Abi.input P.spec f.data)) r.values))
       (logs : a.pending.ledger.state.logs = j.ledger.state.logs ++ r.logs.map (Abi.log P.spec f.owner.val))
-      (stands : P.Stands asked f.owner a.pending r.state) (kept : Kept f.owner j a.pending) : Passes P asked j f s a r.state
+      (stands : ∀ left, P.Stands asked f.owner j s left → P.Stands asked f.owner a.pending r.state left) (kept : Kept f.owner j a.pending) : Passes P asked j f s a r.state
 
 namespace Sound
 variable [H : Hash] {P : Package} {R V : Bytes} {me x : Address} {j K : State} {f : Frame} {a b : Outcome} {s t : Spec.State}
@@ -138,7 +138,9 @@ theorem passes (own : f.owner = me)
       refine .inr ⟨.done r flow (by rw [e,exit]; rfl) ?_ ?_ ?_,k,ok⟩
       · rw [world,logs,same]; rfl
       · unfold Package.Stands
-        rw [world]; exact stands
+        rw [world]
+        unfold Package.Stands at stands
+        rw [same] at stands; exact stands
       · obtain ⟨c,d,n,u,o,v⟩ := kept
         rw [same] at c d n u o v
         exact ⟨by rw [world]; exact c,by rw [world]; exact d,by rw [world]; exact n,by rw [world]; exact u,

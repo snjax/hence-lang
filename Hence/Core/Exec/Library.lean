@@ -1,5 +1,6 @@
 import Hence.World.CodeLocal
 import Hence.Core.Sound.Agree
+import Hence.Core.Sound.Blank
 import Hence.Core.Exec.CheckCalls
 
 /-! A library is a contract without state whose methods only compute. Another contract keeps its
@@ -12,10 +13,10 @@ namespace Hence.Core
 open World World.Execution
 open EVM (Hash modulus)
 open World.Calls (precompile beginCall)
-open Sound (Creates step_plain)
+open Sound (Creates step_plain blank blanked stores)
 
-/-- No call, no CREATE and no hash. -/
-def mute (op : Nat) : Bool := Coverage.localOpcode op && op != 0x20
+/-- No call, no CREATE, no hash and no storage. -/
+def mute (op : Nat) : Bool := Coverage.localOpcode op && op != 0x20 && !Sound.stores op
 
 /-- Computed: the package is a library. It has no state, no assumption and no instruction that calls,
 not even one that is never reached. -/
@@ -36,13 +37,14 @@ variable {source : String} {P : Package} {N : Exec.Needs}
 
 private theorem mute_known {n : Nat} (h : mute n = true) : Coverage.opcode n = true := by
   simp only [mute,Coverage.localOpcode,Bool.and_eq_true] at h
-  exact h.1.1.1.1
+  exact h.1.1.1.1.1
 
 /-- Such an instruction calls nobody, creates nothing and asks for no hash. -/
 private theorem mute_step {p : Process} (op : mute ((image p)[p.cpu.pc]?.getD 0).toNat = true) :
-    ¬ Creates p ∧ beginCall p = .unsupported ∧ Storage.question p = none := by
+    ¬ Creates p ∧ beginCall p = .unsupported ∧ Storage.question p = none ∧
+      stores ((image p)[p.cpu.pc]?.getD 0).toNat = false := by
   generalize e : (image p)[p.cpu.pc]?.getD 0 = b at op
-  refine ⟨fun c => ?_,?_,?_⟩
+  refine ⟨fun c => ?_,?_,?_,by simp only [mute,Bool.and_eq_true,Bool.not_eq_true'] at op; exact op.2⟩
   · unfold Creates at c
     rw [e] at c; subst c
     exact absurd op (by decide)
@@ -63,23 +65,26 @@ private theorem mute_step {p : Process} (op : mute ((image p)[p.cpu.pc]?.getD 0)
 
 variable [H : Hash] {asked : List EVM.Bytes} {me : Address} {j : State} {f : World.Frame}
 
-/-- A run of such code always ends, and it is one path without a single call. -/
+/-- A run of such code always ends, and it is one path without a single call. It is the same without any storage. -/
 private theorem path {code : EVM.Bytes} (cert : Coverage.scan mute 0 code = true) :
-    ∀ (n : Nat) (p : Process), image p = code → Coverage.Covered mute code p.cpu.pc → p.env.gas < n →
-      ∃ q e left, Open.Path asked p [] q ∧ LocalCreate.step q = .halt e left ∧ drive j n p = some (close j q e left) := by
+    ∀ (n : Nat) (p : Process), image p = code → p.env.owner = me → Coverage.Covered mute code p.cpu.pc → p.env.gas < n →
+      ∃ q e left, Open.Path asked (blanked me p) [] (blanked me q) ∧ LocalCreate.step (blanked me q) = .halt e left ∧
+        drive j n p = some (close j q e left) ∧ q.journal.ledger.state.transient = p.journal.ledger.state.transient := by
   intro n
   induction n with
-  | zero => intro _ _ _ low; exact absurd low (Nat.not_lt_zero _)
+  | zero => intro _ _ _ _ low; exact absurd low (Nat.not_lt_zero _)
   | succ n ih =>
-    intro p img here low
+    intro p img own here low
     have op := Coverage.current here rfl
     rw [← img] at op
-    obtain ⟨no,call,ask⟩ := mute_step op
-    have plain := step_plain no
+    obtain ⟨no,call,ask,apart_⟩ := mute_step op
+    obtain ⟨no',call',ask',_⟩ := mute_step (p := blanked me p) op
+    have same := Sound.blank_step own apart_ call call'
+    have plain := step_plain no'
     rw [drive]
     cases act : step p with
     | unsupported => exact absurd act (Coverage.supported (mute_known op))
-    | halt e left => exact ⟨p,e,left,.here _,plain.trans act,rfl⟩
+    | halt e left => exact ⟨p,e,left,.here _,by rw [plain,same,act]; rfl,rfl,rfl⟩
     | enter t => rw [Execution.entered_step act] at call; contradiction
     | next q =>
       have there : Coverage.Covered mute code q.cpu.pc := by
@@ -88,16 +93,17 @@ private theorem path {code : EVM.Bytes} (cert : Coverage.scan mute 0 code = true
         rcases pc with pc | pc
         · rw [pc]; exact Coverage.advancePC here
         · exact Coverage.jump cert pc
-      obtain ⟨r,e,left,rest,ends,same⟩ := ih q ((next_image act).trans img) there
+      obtain ⟨own',still⟩ := Sound.blank_keeps apart_ call act
+      obtain ⟨r,e,left,rest,ends,run_,kept⟩ := ih q ((next_image act).trans img) (own'.trans own) there
         (Nat.lt_of_lt_of_le (next_lt act) (Nat.le_of_lt_succ low))
-      refine ⟨r,e,left,?_,ends,same⟩
-      have quiet : Open.note p q = [] := by
+      refine ⟨r,e,left,?_,ends,run_,kept.trans still⟩
+      have quiet : Open.note (blanked me p) (blanked me q) = [] := by
         unfold Open.note
-        rw [ite_eq_right no,call]
-      have asks : (Storage.moveCreate p).asked H = [] := by
-        have same : Storage.moveCreate p = Storage.move p := ite_eq_right no
-        rw [same,Storage.move_asked,ask]; rfl
-      have := Open.Path.next (asked := asked) (plain.trans act) (by rw [asks]; exact fun _ m => nomatch m) rest
+        rw [ite_eq_right no',call']
+      have asks : (Storage.moveCreate (blanked me p)).asked H = [] := by
+        have same : Storage.moveCreate (blanked me p) = Storage.move (blanked me p) := ite_eq_right no'
+        rw [same,Storage.move_asked,ask']; rfl
+      have := Open.Path.next (asked := asked) (plain.trans (same.trans (congrArg _ act))) (by rw [asks]; exact fun _ m => nomatch m) rest
       rwa [quiet] at this
 
 omit H in
@@ -123,12 +129,13 @@ private theorem born (tables : P.spec.tables = []) (rules : P.spec.invariants = 
     ⟨rfl,Nat.two_pow_pos 160,Nat.two_pow_pos 256,Nat.two_pow_pos 256,rfl,Nat.two_pow_pos 256,Nat.le_refl 0⟩
     (by rw [inputs]; rfl) ⟨_,by rw [flow]; rfl,rfl⟩
 
-/-- An account with these bytes, whoever created it, is asked for arguments within the bounds and has what the call paid.
+private theorem walk_nil {now : Nat} {φ : Phase} {f g : Spec.Flow} (h : P.Walk asked me now φ f [] g) : f = g := by
+  cases h; rfl
+
+/-- An account with these bytes, whoever created it and whatever it stores, is asked for arguments within the bounds and has what the call paid.
 It answers what the specification says, or it had too little gas. An answer costs at most the claimed gas. -/
 theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime) (own : Sound.Own me f)
     (native : precompile me = false) (sane : Sound.Sane j f) (funds : f.value ≤ j.ledger.balance me) (sized : Open.Sized j)
-    (words : ∀ k, k < modulus → j.ledger.state.current me k < modulus)
-    (brief : ∀ k, k < modulus → j.ledger.state.transient me k < modulus)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked) (needs : N.Hold P.spec f.data) :
     ∃ a ψ, run j f = some a ∧ P.Acts asked j f (.idle (Spec.State.empty.update [])) [] a ψ ∧
       (a.exit.success = true → f.gas ≤ a.gasLeft + P.claim f.data) := by
@@ -139,25 +146,59 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
   have body : P.spec.creation.body = .stop := by
     generalize P.spec.creation.body = b at body
     cases b <;> first | rfl | contradiction
-  have at_ (s : Spec.State) : P.At asked (Sound.account me j) (.idle s) := by
-    refine ⟨code,words,brief,?_,⟨fun v => ?_,fun v => ?_⟩,?_,?_⟩
+  have at_ (s : Spec.State) : P.At asked (Sound.account me (blank me j)) (.idle s) := by
+    have empty : (Sound.account me (blank me j)).storage = fun _ => 0 := ite_eq_left rfl
+    have clear : (Sound.account me (blank me j)).transient = fun _ => 0 := ite_eq_left rfl
+    refine ⟨code,fun k _ => ?_,fun k _ => ?_,fun k _ => congrFun clear k,?_,⟨fun v => ?_,fun v => ?_,fun k _ => congrFun empty k⟩,?_,?_⟩
+    · rw [empty]; exact Nat.two_pow_pos 256
+    · rw [clear]; exact Nat.two_pow_pos 256
     · unfold Package.lock; rw [guard]
     · obtain ⟨_,h,_⟩ := v; rw [entries] at h; contradiction
     · obtain ⟨_,h,_⟩ := v; rw [entries] at h; contradiction
     · intro x m; rw [tables] at m; contradiction
     · intro x m; rw [rules] at m; contradiction
-  have entry : Open.Entry P asked me j f (.idle (Spec.State.empty.update [])) :=
-    ⟨own,funds,native,sane,sized,fun n h => (by rw [clock] at h; contradiction),at_ _,safe,fun s _ => ⟨_,born tables rules inputs outputs body me,at_ _⟩⟩
+  have entry : Open.Entry P asked me (blank me j) f (.idle (Spec.State.empty.update [])) :=
+    ⟨own,funds,native,⟨sane.ether,sane.gas,sane.value,sane.data⟩,sized,fun n h => (by rw [clock] at h; contradiction),at_ _,safe,
+      fun s _ => ⟨_,born tables rules inputs outputs body me,at_ _⟩⟩
   have installed : j.ledger.code f.codeAt = P.runtime := by rw [own.2]; exact code
-  obtain ⟨q,e,left,walk,ends,ran⟩ := path (asked := asked) (j := j) silent (f.gas+1) (start j f) installed
+  obtain ⟨q,e,left,walk,ends,ran,kept⟩ := path (asked := asked) (j := j) silent (f.gas+1) (start j f) installed own.1
     (Coverage.first silent) (Nat.lt_succ_self _)
+  have walk : Open.Path asked (start (blank me j) f) [] (blanked me q) := walk
   obtain ⟨ψ,acts,_⟩ := Exec.acts lib.runtime needs entry walk (fun _ m => nomatch m) (fun _ m => nomatch m) (.alone ⟨peers,laws,own_⟩) ends
-  refine ⟨_,ψ,?_,acts,fun yes => ?_⟩
+  refine ⟨close j q e left,ψ,?_,?_,fun yes => ?_⟩
   · unfold run
     rw [ite_eq_right (by rw [own.2,native]; nofun)]
     exact ran
+  · have undone (no : e.success = false) : (close j q e left).pending = j := by unfold close; rw [no]; rfl
+    cases acts with
+    | short low exit => exact .short low exit (undone (congrArg Exit.success exit))
+    | static ro writes exit => exact .static ro writes exit (undone (congrArg Exit.success exit))
+    | unhelped asks why exit => exact absurd own_ asks
+    | failed why n g walk fails exit =>
+      refine .failed why n g ?_ fails exit (undone (congrArg Exit.success exit))
+      rw [show P.foreign [] = [] from rfl,List.take_nil] at walk ⊢
+      rw [← walk_nil walk]; exact .nil _
+    | done r walk exit threads =>
+      have good : e.success = true := congrArg Exit.success exit
+      have here : (close j q e left).pending = q.journal := by unfold close; rw [good]; rfl
+      have there : (close (blank me j) (blanked me q) e left).pending = blank me q.journal := by unfold close; rw [good]; rfl
+      rw [there] at threads
+      refine .done r ?_ exit ?_ (by rw [here,kept]; rfl)
+      · rw [show P.foreign [] = [] from rfl] at walk ⊢
+        rw [← walk_nil walk]; exact .nil _
+      · rw [show P.foreign [] = [] from rfl] at threads ⊢
+        rw [here]
+        cases threads with
+        | last alone =>
+          refine .last ⟨alone.code,alone.balance,alone.nonce,alone.time,fun b ne => ?_,alone.logs⟩
+          have ne' : b ≠ me := fun h => ne (h.trans own.1.symm)
+          have := alone.others b ne
+          unfold blank at this
+          dsimp only at this
+          rw [ite_eq_right ne',ite_eq_right ne',ite_eq_right ne',ite_eq_right ne'] at this
+          exact this
   · rcases Exec.ends lib.runtime needs entry walk (fun _ m => nomatch m) (fun _ m => nomatch m) ends with ⟨rfl,_⟩ |
-      ⟨_,_,l,_,_,_,_,_,_,_,_,rfl,_,_,_,paid,_⟩
+      ⟨_,_,l,_,_,_,_,_,_,_,_,_,rfl,_,_,_,paid,_⟩
     · cases yes
     · refine paid fun fault => ?_
       change (Exec.Kind.exit l.kind _).success = true at yes

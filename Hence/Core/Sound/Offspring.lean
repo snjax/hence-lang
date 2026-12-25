@@ -185,7 +185,7 @@ private theorem at_same [H : Hash] {asked : List Bytes} {x y : Account} {φ : Ph
   cases code
   cases storage
   cases transient
-  exact ⟨h.code,h.words,h.brief,h.phase⟩
+  exact ⟨h.code,h.words,h.brief,h.quiet,h.phase⟩
 
 private theorem transfer_state {S : Type} (l : Ledger S) (a b : Address) (v : Nat) :
     (l.transfer a b v).state = l.state := by
