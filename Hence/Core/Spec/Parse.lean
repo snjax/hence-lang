@@ -190,6 +190,7 @@ private def scan (line : Nat) (word : List Char) (mode : Mode) :
       if c == '\n' then scan (line+1) [] .code cs out
       else if c.isWhitespace then scan line [] .code cs out
       else if c == '"' then scan line [] .string cs out
+      else if c.toNat == 0xfeff then throw s!"line {line}: the file begins with a byte order mark. Save it as UTF-8 without one"
       else if c == '/' && cs.head? == some '/' then scan line [] .comment cs out
       else
         let two := c :: cs.head?.toList
@@ -627,6 +628,8 @@ def law : P Law := do
     expect ":"
     let t ← ident
     expect ","
+    if (← sees ":" 1) || (← sees "each") && (← sees ":" 2) then
+      error "a rule about two records cannot be written yet. A field between them can help, as in each a: A, a.x <= most and each b: B, most <= b.y"
     return .every x t (← condition)
   if (← sees "sum") && (← sees "(" 1) then
     skip; skip
@@ -821,7 +824,8 @@ def read (source : String) : Except String File := do
 def parse (source : String) : Except String (List Contract) := do
   let f ← read source
   if let some x := f.properties.head? then
-    throw s!"line {x.line}: a property needs a file of its own that imports {x.contract}"
+    throw s!"line {x.line}: a property needs a file of its own that imports {x.contract}. \
+      Use hence prove for that file, and hence build and hence explain for the file of the contract"
   return f.contracts
 
 end Hence.Core.Spec.Surface
