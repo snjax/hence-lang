@@ -54,9 +54,8 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle", "tests/core/unseen/WrappedEther",
     "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/causes/CreatedAtOnce",
     "tests/core/unseen/causes/FeeOnQuotient")}
-# Methods without an example in sources that cannot say so in their first line. In SealedBids a call of settle() can succeed, but
-# whether the search meets one depends on its random numbers: it takes a bid, its showing and the end of the time for that.
-UNCALLED = {"tests/core/unseen/third/SealedBids.hence": {"settle()"}}
+# Methods without an example in sources that cannot say so in their first line.
+UNCALLED = {}
 # Changes of a specification that the comparison has to notice, each with what differs then from the unchanged bytecode.
 # Without an earlier version, these contracts also have to fail with half of the promised gas.
 CHANGES = {

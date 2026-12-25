@@ -625,8 +625,12 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
         let .every tys _ := r | continue
         unless tys == types && !seen.contains (r,ks) do continue
         seen := (r,ks) :: seen
-        let some fit ← g.withContext do sure (← mkAppM ``keysFit #[toExpr tys,← mkListLit nat ks]) | continue
-        g ← put g (← g.withContext do mkAppM ``every_at #[proof,← mkListLit nat ks,fit])
+        g ← put g (← g.withContext do
+          let list ← mkListLit nat ks
+          let fits ← mkAppM ``keysFit #[toExpr tys,list]
+          if let some fit ← sure fits then return ← mkAppM ``every_at #[proof,list,fit]
+          -- What a method has just written to a field can be a key. Its bound is still `raw`, so it stays as a condition.
+          withLocalDeclD `fit fits fun fit => do mkLambdaFVars #[fit] (← mkAppM ``every_at #[proof,list,fit]))
   -- sums over tables
   if done.isEmpty then
     let some g' ← learn g | return

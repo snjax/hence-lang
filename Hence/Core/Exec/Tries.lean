@@ -258,13 +258,18 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
           fresh := runs
   return (found.toList,states.toList.map (·.1),runs)
 
-/-- `trials`, and once more with other calls if a method is still missing. The rare calls need several steps in the right order,
-and a search that has missed them early seldom finds them by going on. Another one often does. -/
+/-- `trials`, and up to three times more with other calls as long as a method is missing. The rare calls need several steps in the
+right order, and a search that has missed them early seldom finds them by going on. Another one often does. An example that is
+found stays, so a further search takes time only where something is missing and never changes what a report shows already. -/
 def Package.searched (P : Package) (starts : List Stop) (seed : Nat := 0) : IO (List (Option Shown) × List Stop × Nat) := do
-  let (rows,states,runs) ← P.trials starts (seed := seed)
-  if rows.all (·.isSome) then return (rows,states,runs)
-  let (more,others,further) ← P.trials starts (seed := seed + 2^20)
-  return ((rows.zip more).map fun (a,b) => a <|> b,states ++ others,runs + further)
+  let mut (rows,states,runs) ← P.trials starts (seed := seed)
+  for n in [1:4] do
+    if rows.all (·.isSome) then break
+    let (more,others,further) ← P.trials starts (seed := seed + n*2^20)
+    rows := (rows.zip more).map fun (a,b) => a <|> b
+    states := states ++ others
+    runs := runs + further
+  return (rows,states,runs)
 
 /-- The contract after an upgrade by `who`, from the example `x` on. The first version may have done something before. -/
 def Succession.starts (C : Succession) (init : Bytes) (need : Nat) (x : Sample) (who : World.Address) : IO (List Stop) := do
