@@ -704,6 +704,10 @@
   "6 proved",
   "7 refuted"
  ],
+ "tests/core/small/OneLeavesValue.hence": [
+  "6 proved",
+  "7 proved"
+ ],
  "tests/core/small/OpenCounter.hence": [
   "9 proved"
  ],
@@ -718,6 +722,10 @@
  ],
  "tests/core/small/PaidShares.hence": [
   "6 proved"
+ ],
+ "tests/core/small/PairLeaves.hence": [
+  "6 proved",
+  "7 proved"
  ],
  "tests/core/small/PartOfAll.hence": [
   "5 proved"
