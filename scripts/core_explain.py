@@ -47,9 +47,16 @@ def report(found, package):
             more += f". After an upgrade {m['gasAfterUpgrade']:,} gas is enough"
         yield ""
         yield f"{m['signature']}  at most {m['gas']:,} gas{more}"
-        yield from ["  reverts only if it gets less gas or if", *("  "+x for x in reasons(m["reverts"]))]
+        # The list of the constructor is for arguments that it accepts. The example shows whether it has any.
+        why = ["it gets less gas"] + ["the bytes behind the creation code are no arguments that it accepts"] * (
+            m["signature"] == "constructor" and bool(found["example"]["arguments"]))
+        rows = [*reasons(m["reverts"])]
+        yield "  reverts only if " + (f"{', '.join(why)}{',' * (len(why) > 1)} or if" if rows else " or ".join(why))
+        yield from ("  "+x for x in rows)
 
     listed = [r for m in [found["constructor"], *found["methods"]] for r in m["reverts"]]
+    yield from ["", "The price of a transaction itself comes on top of this gas." +
+                " If a method that has an effect runs inside a static call, the EVM takes all its gas." * any(r["kind"] == "static-write" for r in listed)]
     if any(r.get("undecided") and not r.get("backwards") for r in listed):
         yield from ["", "A reason with a line stays in the list unless a proof excludes it. For a `require` that a call can fail this is what "
                     "you expect. Nothing here shows that each of these reasons can really occur."]
@@ -66,6 +73,7 @@ def report(found, package):
         u = found["upgrade"]
         lost = {k: u[k] for k in ("except", "removed", "narrowed", "dropped") if u.get(k)}
         yield from item(f"Upgrade from {u['from']}", f"{u['by']} calls {u['method']}. {u['gas']:,} gas is enough for that",
+                        "At a call depth of 1024 the upgrade, and any call after it, can fail without effect, whatever its gas.",
                         *(f"{k}: {json.dumps(v)}" for k, v in lost.items()),
                         *["The storage of a dropped field is not cleared. The slots that no new field takes keep their last values."] * bool(lost.get("dropped")), u["trust"])
     # The conditions below speak about the creation code of these packages.
@@ -91,8 +99,10 @@ def report(found, package):
     if found["readings"]:
         yield from item("How the source was read, with all parentheses",
                         *(f"{r['file']}, line {r['line']}: {r['reading']}" for r in found["readings"]))
-    yield from item("Storage", f"Two table entries share a slot with a probability of at most {found['storage']['bound']}.",
-                    "hashes counts what anybody ever computes, gas is what all calls together use.")
+    yield from item("Storage", "The theorem says nothing once two table entries share a slot. If Keccak-256 behaves like a random function, the probability of",
+                    f"that is at most {found['storage']['bound']}.",
+                    "hashes counts what others ever compute. gas adds up what all calls of the contracts of this certificate use, and the gas",
+                    "limits of their creations.")
     yield from item("Accepted without a proof in the kernel of Lean",
                     f"{len(found['solvers'])} answers of Z3 or cvc5 and {len(found['native'])} results of compiled Lean code. --json names them.",
                     *["The engine ran as machine code, made by the C compiler that ships with Lean. --tactics interpreted does without it."] * (found["tactics"] == "compiled"))
@@ -158,7 +168,7 @@ def show(found):
     for m in found["methods"]:
         more = [w for w in ("view", "payable") if m[w]] + [f"returns ({', '.join(m['outputs'])})"] * bool(m["outputs"])
         yield from ["", " ".join([m["signature"], *more]), "  can revert if", *("  "+x for x in reasons(m["reverts"]))]
-    yield from ["", "Every method also reverts with less gas than its bound, which build proves and prints."]
+    yield from ["", "Every method can also revert if it gets less gas than its bound, which build proves and prints."]
 
 
 def main(argv=None, command=None):

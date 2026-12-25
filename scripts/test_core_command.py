@@ -338,6 +338,26 @@ class Text(unittest.TestCase):
                      "Fair, line 3: 0 < price()", "fees of A, line 9: free + fees == 100", "Look at B.", "No call was tried.", "creation code SHA-256 0b12"):
             self.assertIn(part, text)
 
+    def test_the_report_names_the_limits_of_the_theorem(self):
+        static = dict(kind="static-write", condition="it runs inside a static call and has an effect", line=None)
+        said = {}
+        for name, rows, more in ("plain", [], {}), ("writes", [static], {}), ("upgraded", [static], dict(upgrade=dict(
+                [("from", "One")], by="keeper", method="upgradeTo(address)", gas=5678, trust="keeper is trusted", dropped=[]))):
+            report = core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5), [core_report.entry("f()", 1234, reverts=rows)], **more)
+            said[name] = "\n".join(core_explain.report(report, "out"))
+            self.assertIn("The price of a transaction itself comes on top of this gas.", said[name])
+            # This is the only assumption about the hash function.
+            self.assertRegex(said[name], "The theorem says nothing once two table entries share a slot. If Keccak-256 behaves like a random function")
+            self.assertIn("constructor  at most 5 gas\n  reverts only if it gets less gas\n", said[name])
+        # A creation also fails if its arguments cannot be read, and the list of reasons does not have that.
+        sent = dict(kind="abi", condition="ether is sent", line=None)
+        report = core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5, reverts=[sent]), [],
+                                    example=dict(arguments=[7], value=0, time=0, sender=1))
+        self.assertIn("  reverts only if it gets less gas, the bytes behind the creation code are no arguments that it accepts, or if\n    ether is sent\n",
+                      "\n".join(core_explain.report(report, "out")))
+        for part, where in ("the EVM takes all its gas", {"writes", "upgraded"}), ("At a call depth of 1024 the upgrade", {"upgraded"}):
+            self.assertEqual({name for name, text in said.items() if part in text}, where)
+
     def test_the_gas_of_an_upgrade_has_no_upper_bound(self):
         """The theorem bounds the gas of a call from above only as long as nobody upgrades. See `Does` in Versions.lean and `Package.Passes`."""
         upgrade = dict([("from", "One")], by="keeper", method="upgradeTo(address)", gas=5678, trust="keeper is trusted", dropped=[])
