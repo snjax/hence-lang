@@ -907,6 +907,13 @@
   "12 proved",
   "13 proved"
  ],
+ "tests/core/small/StartLong.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/StartNever.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
   "6 proved"
