@@ -294,8 +294,23 @@ def late(*_):
     raise Slow
 
 
+exact = interp.arithmetic
+
+
+def lenient(op, args):
+    """A long division whose quotient exceeds a word gives 0 here and does not stop the interpreter."""
+    try:
+        return exact(op, args)
+    except interp.Broken:
+        return 0
+
+
 def judge(name, spec, calls, node=None):
     """What happened to one program: a word, and the numbers or the reason."""
+    # The code can compute the amount of a change outside of its condition, as in `if c { a += v % b }` with b = 0. If the
+    # value is not used, nothing is wrong. The interpreter alone cannot tell. Anvil can: status, answer, logs and storage
+    # have to be the same on Anvil, in the interpreter and in the reference, so a value that is used shows up.
+    interp.arithmetic = lenient if node else exact
     signal.signal(signal.SIGALRM, late)
     signal.alarm(120)
     try:
@@ -310,9 +325,7 @@ def judge(name, spec, calls, node=None):
     except ir.IRError as e:
         return "refused", str(e).partition("\n")[0]
     except interp.Broken as e:
-        # The code computes the amount of a change outside of its condition, as in `if c { a += v % b }` with b = 0. The value is
-        # not used then, and no arithmetic of the EVM fails. The interpreter is stricter for a dividend of two words.
-        return ("strict" if str(e) == "divwide quotient exceeds a word" else "DIFFERENT"), str(e)
+        return "strict" if "quotient exceeds a word" in str(e) else "DIFFERENT", str(e)
     except AssertionError as e:
         return "DIFFERENT", str(e)
     except Slow:
@@ -333,11 +346,20 @@ def batch(job):
     return [(seed, int(n[1:]), *(judge(n, specs[n], calls) if n in specs else ("unread", said[n]))) for n in texts]
 
 
+def alone(seed, i, size, calls, node=None):
+    """One program again, with its source."""
+    text = show("One", *written(seed, i, size))
+    specs, said = export({"One": text})
+    return text, *(judge("One", specs["One"], calls, node) if specs else ("unread", said["One"]))
+
+
 def shrunk(seed, i, size, calls, seconds=60):
     """The smallest program that still fails in the same way."""
     rules, parts = written(seed, i, size)
     word = lambda text: judge("Small", text, calls)[0]
     start, goal = time.time(), judge("Small", export({"Small": show("Small", rules, parts)})[0]["Small"], calls)[0]
+    if goal not in ("DIFFERENT", "CRASH"):      # only the bytecode differs
+        return show("Small", rules, parts)
 
     def candidates():
         yield from ((rules[:j]+rules[j+1:], parts) for j in range(len(rules)))
@@ -368,9 +390,11 @@ if __name__ == "__main__":
     ap.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
     if a.only is not None:
-        text = show("One", *written(a.seed, a.only, a.size))
-        specs, said = export({"One": text})
-        print(text, *(judge("One", specs["One"], a.calls) if specs else said.values()), sep="\n")
+        text, *found = alone(a.seed, a.only, a.size, a.calls)
+        if found[0] == "strict":
+            with chain.anvil() as node:
+                found = alone(a.seed, a.only, a.size, a.calls, node)[1:]
+        print(text, *found, sep="\n")
         sys.exit()
     seeds = [a.seed] if a.seed else ["1", time.strftime("%Y-%m-%d")]
     print("seeds", *seeds, flush=True)
@@ -383,16 +407,21 @@ if __name__ == "__main__":
                 specs, _ = export({f"R{i}": show(f"R{i}", *written(s, i, a.size)) for i in range(min(a.anvil, a.count))})
                 rows += [(s, int(n[1:]), *(w if w == "same" else f"{w} on Anvil" for w in found[:1]), found[1])
                          for n, spec in specs.items() for found in [judge(n, spec, a.calls//2, node)] if found[0] != "refused"]
-        onchain = len(rows)
-        for job in running:
-            rows += job.result()
+            onchain, strict = len(rows), 0
+            for s, i, *found in (row for job in running for row in job.result()):
+                if found[0] == "strict":
+                    strict += 1
+                    found = alone(s, i, a.size, a.calls, node)[1:]
+                rows.append((s, i, *found))
     words = Counter(r[2] for r in rows)
     total = Counter()
     for *_, word, stats in rows:
         if word == "same":
             total.update(stats or {"without a deployment": 1})
     print(f"{len(rows)-onchain} programs in the interpreter and {onchain} on Anvil: {dict(words)}, calls {dict(total)}, {time.time()-start:.0f} s")
-    for why, n in Counter(re.sub(r"\d+", "#", r[3]) for r in rows if r[2] in ("refused", "unread", "strict")).most_common(6):
+    if strict:
+        print(f"  {strict} decided on Anvil: the interpreter stops at a long division")
+    for why, n in Counter(re.sub(r"\d+", "#", r[3]) for r in rows if r[2] in ("refused", "unread", "slow")).most_common(6):
         print(f"  {n} not compared: {why[:150]}")
     bad = [r for r in rows if r[2].split()[0] in ("DIFFERENT", "CRASH")]
     for s, i, word, why in bad[:5]:
