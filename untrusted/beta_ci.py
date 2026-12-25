@@ -101,8 +101,9 @@ SUITES = {
         (*PY, "bench/test_core_packages.py"),
     ],
     # The smallest contracts that show one step of the engine. There are hundreds, so two jobs share them.
-    # The search has its own budget. This limit only ends a hang, also on a slow machine.
-    **{name: [ENGINE, (*PY, "untrusted/core_small.py", "--seconds", "1200", "--jobs", "3", "--part", f"{k}/{len(SMALL)}")] for k, name in enumerate(SMALL, 1)},
+    # The search has its own budget. This limit only ends a hang, also on a slow machine. RipeClub took 626 s on four processors
+    # of ours, with two others beside it.
+    **{name: [ENGINE, (*PY, "untrusted/core_small.py", "--seconds", "3600", "--jobs", "3", "--part", f"{k}/{len(SMALL)}")] for k, name in enumerate(SMALL, 1)},
     # Fees, shares, interest and other formulas of most contracts, as an author writes them, and what a report says.
     "core-formulas": [
         ENGINE,

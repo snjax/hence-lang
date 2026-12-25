@@ -207,7 +207,7 @@ class Evidence(unittest.TestCase):
         rows = [command[command.index("untrusted/core_small.py") + 1:] for suite, commands in beta_ci.SUITES.items() for command in commands
                 if "untrusted/core_small.py" in command and "--folder" not in command]
         n = len(beta_ci.SMALL)
-        self.assertEqual(rows, [("--seconds", "1200", "--jobs", "3", "--part", f"{k}/{n}") for k in range(1, n + 1)])
+        self.assertEqual(rows, [("--seconds", "3600", "--jobs", "3", "--part", f"{k}/{n}") for k in range(1, n + 1)])
         self.assertEqual([len(beta_ci.SUITES[name]) for name in beta_ci.SMALL], [2] * n)
 
     def test_every_core_test_belongs_to_a_suite(self):
