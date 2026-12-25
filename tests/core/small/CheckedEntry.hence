@@ -1,0 +1,14 @@
+// VERIFIED
+// As CheckedLoads, but the word that both arms load and check is an entry of the caller.
+contract CheckedEntry {
+  entity Member(owner: address) { rate: uint256 }
+  error TooLittle(UInt, UInt)
+  external set(r: UInt) { Member(caller).rate = r }
+  external view check(owed: UInt, pledge: UInt) {
+    let least = min ? { least * Member(caller).rate >= owed * 10^20 }
+    require Member(caller).rate <= 2^128
+    require owed <= 2^112
+    require pledge >= least else TooLittle(pledge, least)
+    return least
+  }
+}

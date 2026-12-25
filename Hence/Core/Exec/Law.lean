@@ -111,7 +111,7 @@ inductive Site where
   /-- What stood there at the branch where the paths parted. -/
   | oldStack (i : Nat)
   | oldMemory (off : Nat)
-  | oldStore (slot : Nat)
+  | oldStore (slot : W)
   deriving DecidableEq, Repr, Hashable
 
 /-- The head of a loop. `vars` are the only places that a round changes, `args`

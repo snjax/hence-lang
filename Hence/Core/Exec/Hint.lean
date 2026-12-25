@@ -13,12 +13,19 @@ structure Env where
 
 abbrev M := StateT Env (Except String)
 
+/-- A slot that is known from the call: a number, a place of the call, or both joined by OR. -/
+def slot : Json → Except String W
+  | .arr #[.str "arg",i] => return .word .data (4+32*(← i.getNat?))
+  | .arr #[.str "caller"] => return .caller
+  | .arr #[.str "or",a,b] => return .mkBin .or (← slot a) (← slot b)
+  | j => return .lit (← j.getNat?)
+
 def site : Json → Except String Site
   | .arr #[.str "stack",i] => return .stack (← i.getNat?)
   | .arr #[.str "memory",i] => return .memory (← i.getNat?)
   | .arr #[.str "split",.arr #[.str "stack",i]] => return .oldStack (← i.getNat?)
   | .arr #[.str "split",.arr #[.str "memory",i]] => return .oldMemory (← i.getNat?)
-  | .arr #[.str "split",.arr #[.str "store",i]] => return .oldStore (← i.getNat?)
+  | .arr #[.str "split",.arr #[.str "store",i]] => return .oldStore (← slot i)
   | .arr #[.str "arg",i] => return .word (.word .data (4+32*(← i.getNat?)))
   | .arr #[.str "callvalue"] => return .word .value
   | .arr #[.str "caller"] => return .word .caller
