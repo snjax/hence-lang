@@ -1,0 +1,16 @@
+// VERIFIED
+// A condition compares a text with one that the source fixes: with five letters, with none, and in a choice.
+contract FixedText {
+  state kind: uint256
+  state plan: String[40]
+
+  external set(text: String[40]) {
+    require text != ""
+    plan = text
+  }
+
+  external accept(text: String[32]) {
+    require text == "Terms"
+    kind = if plan == "Gold" then 2 else 1
+  }
+}

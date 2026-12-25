@@ -2915,14 +2915,16 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
   for g in ← compute each [``Exec.putWords,``Exec.spread] known do for g in ← pieces g do same g
 
 /-- Replaces what these equations have on their left everywhere. -/
-private def rewriting (g : MVarId) (proofs : Array Expr) (more : List Name := []) : MetaM (Option MVarId) := g.withContext do
+private def rewriting (g : MVarId) (proofs : Array Expr) (more : List Name := []) (procs : List Name := []) :
+    MetaM (Option MVarId) := g.withContext do
   if proofs.isEmpty then return some g
   let mut thms : SimpTheorems := {}
   for h in proofs, i in [0:proofs.size] do thms ← thms.add (.other (.num `string i)) #[] h
   for n in more do thms ← thms.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
   let hyps := (← factsOf).filterMap fun (h,_) => if proofs.contains (.fvar h) then none else some h
-  return (← Lean.Meta.simpGoal g ctx (simprocs := #[← Core.Tactic.simprocs]) (fvarIdsToSimp := hyps)).1.map (·.2)
+  let own ← procs.foldlM (fun s n => s.add n true) ({} : Simprocs)
+  return (← Lean.Meta.simpGoal g ctx (simprocs := #[← Core.Tactic.simprocs,own]) (fvarIdsToSimp := hyps)).1.map (·.2)
 
 theorem choice_le {c : Prop} [Decidable c] {a b n : Nat} (ha : a ≤ n) (hb : b ≤ n) : (if c then a else b) ≤ n := by
   split <;> assumption
@@ -2986,7 +2988,8 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
     if e == form then continue
     let m ← mkFreshExprSyntheticOpaqueMVar (← mkEq e form)
     if (← observing? (same m.mvarId!)).isSome then proofs := proofs.push (← instantiateMVars m)
-  return some (← rewriting g proofs [``Piece.alike])
+  -- the length and the words of a fixed text are numbers
+  return some (← rewriting g proofs [``Piece.alike] [``Spec.piece_known])
 
 /-- A key that the code selects without a jump is a word such as `a ^^^ w`, where `w` holds the test. Once the test is
 decided, the key is the number that it selects, everywhere. `none` if nothing of this is known. -/
