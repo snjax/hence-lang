@@ -739,6 +739,12 @@
  "tests/core/small/PartOfAllUp.hence": [
   "5 refuted"
  ],
+ "tests/core/small/PartsPerDay.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/PartsPerDaySix.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/Payout.hence": [
   "6 proved"
  ],

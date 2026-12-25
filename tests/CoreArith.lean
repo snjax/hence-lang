@@ -2579,4 +2579,13 @@ example (a b x y u v : Nat) (_ : a*y ≤ b*x) (_ : x*v ≤ y*u) : a*v ≤ b*u :=
 #guard_msgs (error, substring := true) in
 example (h d n : Nat) (_ : ¬d = 0) (_ : n ≤ d) (_ : d*4 ≤ h*3) : (d-n)*4 ≤ (h - (h*n+d-1)/d)*3 := by core_arith
 
+/-! ### A remainder as the bound of a quotient -/
+
+example (X d Y : Nat) (_ : ¬d = 0) (_ : X/d ≤ Y % 7) (_ : 7*d ≤ X) : False := by core_arith
+example (n v t o Y : Nat) (_ : ¬t = 0) (_ : 5*(n*v)/(5*t+o) ≤ Y % modulus) (_ : 5*modulus*t + modulus*o ≤ 5*(n*v)) :
+    False := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (X d Y : Nat) (_ : ¬d = 0) (_ : X/d ≤ Y % 8) (_ : 7*d ≤ X) : False := by core_arith
+
 end Hence.Core.Tactic.Tests

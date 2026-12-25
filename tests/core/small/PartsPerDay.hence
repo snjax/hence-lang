@@ -1,0 +1,16 @@
+// VERIFIED
+// At most six parts, so `n < 7 * price` and `last` is never cleared. Only the remainder gives the six.
+contract PartsPerDay {
+  state price, last: uint256
+  invariant price > 0 && last > 0
+  constructor(p: UInt) {
+    require p > 0
+    price = p
+    last = 1
+  }
+  external take(n: UInt, day: UInt) {
+    let parts = n / price
+    require parts <= day % 7
+    if n >= 7 * price { last = 0 }
+  }
+}

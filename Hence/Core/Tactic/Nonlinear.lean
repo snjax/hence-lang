@@ -327,8 +327,10 @@ def consequences (level : Nat) : M (Array Expr) := do
         for (v,h) in table.above.getD succ #[] do rel := rel.push (succ,v,v,h)
         let above := table.above.getD t #[]
         for (v,h) in above do rel := rel.push (t,v,v,h)
-        -- the greatest value of a quotient by a number, such as a rate, is computed and stands in no table
-        if (bin? t ``HDiv.hDiv).any (lit? ·.2 |>.isSome) && !above.any (lit? ·.1 |>.isSome) then
+        -- The greatest value of a quotient by a number, such as a rate, is computed and stands in no table. The same
+        -- for a remainder: `t ≤ x % 2^256` makes the fact `t < 2^256` redundant, and only the first one is kept.
+        let byNumber (op : Name) (e : Expr) := (bin? e op).any (lit? ·.2 |>.isSome)
+        if (byNumber ``HDiv.hDiv t || above.any (byNumber ``HMod.hMod ·.1)) && !above.any (lit? ·.1 |>.isSome) then
           if let some (K,h) ← hi t then rel := rel.push (t,L K,L K,h)
         for (u,h) in table.below.getD t #[] do
           let base := match bin? u ``HAdd.hAdd with
