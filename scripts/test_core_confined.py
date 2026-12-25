@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A compiler that hides something. The code does what the source says and also writes a word that no field of the source
-owns. The theorem says that nothing else changes, so no such package may pass.
+owns, or its constructor sends ether away. The theorem says that nothing else changes, so no such package may pass.
 
 Here the hints know the hidden word too, it is written during the creation, or it is transient. In
 `test_core_hidden.py` the bytes of a method are changed and the hints say nothing about it.
@@ -17,6 +17,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
 import core
+from backend.core import codegen
 from backend.core.ir import Family, Node
 
 SOURCE = """contract Bell {
@@ -31,6 +32,22 @@ SOURCE = """contract Bell {
 }
 """
 HIDDEN = "hidden"
+PURSE = """contract Purse {
+  state donor: address
+  constructor() payable { donor = caller }
+  external view first(): address = donor
+}
+"""
+THIEF = b"\x73" + bytes.fromhex("bad0" * 10)
+# PUSH0 four times, SELFBALANCE, PUSH20, GAS, CALL, POP.
+STEAL = b"\x5f" * 4 + b"\x47" + THIEF + b"\x5a\xf1\x50"
+THEFTS = {
+    "always": ([STEAL], "external call"),
+    # CALLVALUE, PUSH1 7, XOR, PUSH, JUMPI.
+    "only 7 wei": ([b"\x34\x60\x07\x18", ("ref", "honest"), b"\x57", STEAL, ("label", "honest")], "external call"),
+    # EXTCODESIZE, PUSH, JUMPI. Where the receiver has code, this constructor makes no call.
+    "to somebody without code": ([THIEF + b"\x3b", ("ref", "honest"), b"\x57", STEAL, ("label", "honest")],
+                                 "code of an unknown address")}
 
 
 def write(transient):
@@ -86,6 +103,34 @@ class Hidden(unittest.TestCase):
         # It would stay until the end of the transaction.
         self.assertEqual(self.refused(True, "return"), {
             ("ring(address)", "condition", "every path that passes the lock finds it open and leaves it as it was")})
+
+    def test_the_ether_of_a_constructor(self):
+        link = codegen.link
+
+        def verify(added):
+            def linked(items, *rest):
+                if ("data", "runtime") in items:
+                    # Directly before the size, DUP1 and the place of the runtime, which the constructor returns.
+                    place = items.index(("ref", "runtime")) - 2
+                    items = [*items[:place], *added, *items[place:]]
+                return link(items, *rest)
+
+            with TemporaryDirectory(prefix="hence-purse-") as folder:
+                source = Path(folder) / "Purse.hence"
+                source.write_text(PURSE)
+                with patch.object(codegen, "link", linked):
+                    return core.build(source, Path(folder) / "package", 1 << 24)
+
+        self.assertEqual(verify([])["status"], "verified")
+        # PUSH0, POP. So it is not the place of the added code that is refused.
+        self.assertEqual(verify([b"\x5f\x50"])["status"], "verified")
+        for name, (added, why) in THEFTS.items():
+            with self.subTest(theft=name):
+                with self.assertRaises(core.Rejected) as caught:
+                    verify(added)
+                (row,) = caught.exception.open
+                self.assertEqual((row["method"], row["reason"]), ("constructor", "unsupported"))
+                self.assertRegex(row["goal"], f"^pc [0-9]+: {why}$")
 
 
 if __name__ == "__main__":

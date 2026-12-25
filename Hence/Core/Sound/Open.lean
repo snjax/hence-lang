@@ -255,8 +255,8 @@ def Deed.Meets [Hash] (asked : List Bytes) : Deed → Prop
   | .birth C o r => ∃ b, r = some b ∧ C.package.Begins C.init asked C.need o b ∧
       ((C.package.initcode C.init o).length ≤ 49152 → o.intrinsic (C.package.initcode C.init o) + C.need ≤ o.gas → C.package.Settles C.init asked o b)
   | .child C data value v => C.package.Raised asked C.need data value v (v.reply (.create "" [] [] 0)) ∧
-      -- nobody else's storage has changed, that of the creator included, and none at all after a failure
-      ∀ a, (v.reply (.create "" [] [] 0) ≠ .failed → a ≠ v.fresh) → Untouched v.parent.journal v.after a
+      -- the new contract gets `value` from its creator, and nothing else in the world changes
+      v.Leaves value (v.reply (.create "" [] [] 0))
 
 /-- A set of contracts, each with its address. -/
 abbrev Group := Address → Child → Prop

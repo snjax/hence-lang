@@ -16,10 +16,6 @@ attribute [local irreducible] EVM.Create.address
 
 namespace Talk
 
-/-- The address of the contract that a CREATE makes. -/
-def fresh (v : Talk) : Address :=
-  EVM.Create.address v.parent.env.owner (v.parent.journal.ledger.nonce v.parent.env.owner)
-
 /-- What the constructor can learn. -/
 def birth (v : Talk) (value : Nat) : Spec.Ctx where
   sender := v.parent.env.owner.val

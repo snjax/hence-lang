@@ -112,7 +112,8 @@ inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth �
         o.data).Permits [] (.success r))
       (logs : j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val))
       (ready : P.At asked (account o.me j) (.idle r.state))
-      (apart : ∀ a, a ≠ o.me → Untouched o.world j a) : Begins asked need o (.created j)
+      /- The new contract got what was paid for it, and nothing else in the world has changed. -/
+      (world : Newborn o.world j o.sender o.me o.value) : Begins asked need o (.created j)
 
 /-- The standard encoding of accepted arguments is decoded to these arguments. -/
 def Usual : Prop := ∀ (c : Spec.Ctx) {args : List Nat}, Spec.accepts P.spec.creation.inputs args = true →
