@@ -1953,6 +1953,19 @@ private def ruled (g : MVarId) (xs : Array (Expr × List Expr)) (own : Option Ex
     if used.size == before then break
   return some g
 
+/-- Two keys are one by the fact `h`, and neither is a variable that could disappear, as with a record and the account that
+it names. The equation stays, and one key is written as the other. `keyFacts` rewrites in the same direction: a key that
+occurs in the other one stays, or it would be rewritten for ever. Returns how to write a key now. -/
+private def joinKeys (g : MVarId) (h : FVarId) : TacticM (Option (MVarId × (Expr → Expr))) := do
+  let some (_,a,b) := (← g.withContext do instantiateMVars (← h.getType)).eq? | throwError "no equation of two keys"
+  let (out,stays) := if a.nat?.isSome && b.nat?.isNone || a.occurs b then (b,a) else (a,b)
+  let mut g := g
+  for d in (← g.getDecl).lctx do
+    if d.fvarId != h && [`rule,`sum,`entry].contains d.userName.eraseMacroScopes then
+      let some g' ← simplify g d.fvarId | return none
+      g := g'
+  return some (g,fun k => k.replace fun e => if e == out then some stays else none)
+
 /-- Proves a condition after a commit. An entry that it names can be a touched one, such as that of the owner if the owner
 calls. The condition asks the same, so these are its cases. -/
 private partial def settle (g : MVarId) (xs : Array (Expr × List Expr)) (depth := 8) : TacticM Unit := do
@@ -1972,12 +1985,8 @@ private partial def settle (g : MVarId) (xs : Array (Expr × List Expr)) (depth 
       return none
     if let some (σ,g) := gone then next g (xs.map fun (t,ks) => (t,ks.map σ.apply))
     else
-      let mut g := yes.mvarId
-      for d in (← g.getDecl).lctx do
-        if d.fvarId != yes.fvarId && [`rule,`sum].contains d.userName.eraseMacroScopes then
-          let some g' ← simplify g d.fvarId | return
-          g := g'
-      next g (xs.map fun (t,ks) => (t,ks.map fun k => if k == a then b else k))
+      let some (g,write) ← joinKeys yes.mvarId yes.fvarId | return
+      next g (xs.map fun (t,ks) => (t,ks.map write))
 
 /-- Closes a goal that is a fact as it is written. A comparison up to computation would count numbers near 2^256 in unary. -/
 private def stated (g : MVarId) : MetaM Bool := g.withContext do
@@ -2047,13 +2056,14 @@ where
       unless ← dead? no.mvarId do split no.mvarId keys xs
       unless ← dead? yes.mvarId do
         -- the new key disappears, all others keep their names
-        let some (σ,y) ← yes.mvarId.withContext do
+        let gone ← yes.mvarId.withContext do
           for symm in [keys.contains b,!keys.contains b] do
             if let some r ← observing? (substCore yes.mvarId yes.fvarId (symm := symm) (clearH := true)) then
               return some r
           return none
-          | throwError "cannot identify the keys {a} and {b}"
-        split y (keys.map σ.apply) (xs.map fun (t,ks) => (t,ks.map σ.apply))
+        if let some (σ,y) := gone then split y (keys.map σ.apply) (xs.map fun (t,ks) => (t,ks.map σ.apply))
+        else if let some (y,write) ← joinKeys yes.mvarId yes.fvarId then
+          split y (keys.map write) (xs.map fun (t,ks) => (t,ks.map write))
       return
     done g xs keys.toList
   done (start : MVarId) (xs : Array (Expr × List Expr)) (keys : List Expr) : TacticM Unit := do

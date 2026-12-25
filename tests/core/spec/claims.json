@@ -720,6 +720,26 @@
  "tests/core/small/OwnLock.hence": [
   "10 proved"
  ],
+ "tests/core/small/OwnerCalls.hence": [
+  "7 proved"
+ ],
+ "tests/core/small/OwnerPaid.hence": [
+  "7 proved"
+ ],
+ "tests/core/small/OwnerTwo.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved"
+ ],
+ "tests/core/small/OwnerUnpaid.hence": [
+  "7 proved",
+  "8 proved",
+  "9 refuted unchecked"
+ ],
+ "tests/core/small/OwnerWrong.hence": [
+  "7 refuted unchecked"
+ ],
  "tests/core/small/PaidShares.hence": [
   "6 proved"
  ],

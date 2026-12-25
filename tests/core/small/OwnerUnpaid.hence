@@ -1,0 +1,15 @@
+// REFUSED condition
+// The balance of the owner can pass the limit, although the record stays below it.
+contract OwnerUnpaid {
+  entity Member(owner: address) { shares: uint256 }
+  entity Ticket(id: UInt) { owner: address amount: uint256 }
+  state supply, limit: uint256
+  invariant sum(Member.shares) = supply
+  invariant each t: Ticket, t.amount <= limit
+  invariant each m: Member, m.shares <= limit
+  external back(t: Ticket) {
+    t.amount = 0
+    Member(t.owner).shares += t.amount
+    supply += t.amount
+  }
+}
