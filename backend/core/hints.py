@@ -364,6 +364,7 @@ def statement(routine, b, branch, terms, params, kept, found):
         args = [place(a, depth+1) for a in i.args]
         return ["%", ["-", ["+", args[0], 1 << 256], args[1]], 1 << 256] if i.op == "sub" else [KNOWN[i.op], *args]
     law = [["=", x, place(x)] for x in sorted(kept) if x in stack]
+    valued = set()      # parameters whose value the statement says
     arms = [routine.g.blocks[x].term for x in came[b]]
     for x, *given in zip(routine.g.blocks[b].params, *(t[2] for t in arms if t[0] == "jump")):
         try:
@@ -372,6 +373,7 @@ def statement(routine, b, branch, terms, params, kept, found):
             continue
         if x in params and all(e == first for e in others):
             law.append(["=", x, first])
+            valued.add(x)
 
     def test(x, side):
         """The condition that the word x is not zero, or that it is."""
@@ -421,13 +423,17 @@ def statement(routine, b, branch, terms, params, kept, found):
                 out.append(test(t[1], to != t[2]))
             x, to = above.get(x), x
         return out
+    def names(e):
+        return set().union(*map(names, e)) if isinstance(e, list) else {e}
     alone = []
     if len(arms) > 1:
         for x, t, known in zip(came[b], arms, tests):
             if t[0] != "jump":
                 continue
             handed = {v: p for p, v in zip(routine.g.blocks[b].params, t[2]) if p in params and not isinstance(v, int)}
-            own = [e for c, e in checked(x).items() if known.get(c) not in law]
+            # A check that all arms made about their own word says nothing about a parameter without a value: nobody
+            # knows then that this arm has handed over that word.
+            own = [e for c, e in checked(x).items() if known.get(c) not in law or names(e) & (set(params) - valued)]
             try:
                 alone += [["or", *otherwise(x), e] for e in own]
             except Lost:
