@@ -126,12 +126,12 @@ For the second pair:
 
 For the third pair:
 
-* The author worked with the guide and with `hence explain` of `e6b08aa1d`. After the files were sealed we repaired the engine, because the second pair had failed. The authors of the repairs had not seen the files. The reviewer had helped to narrow down one cause of that failure with small examples, the last of them written before he read the files.
+* The author worked with the guide and with `hence explain` of `e6b08aa1d`. After the files were sealed we repaired the engine, because the second pair had failed. The authors of the repairs had not seen the files. The reviewer had helped to narrow down one cause of that failure with small examples, the last of them written before reading the files.
 * The vault states `supply > 0 || assets == 0`, as the vault of the second pair does. `e6b08aa1d` failed on that line there, and it would probably have failed on it here. After the repair it was not among the open conditions.
 * The runs of the milestones were not yet repeated on `3a1acdc49` when the round began.
 
 For the fourth pair:
 
 * The author worked with the guide and with `hence explain` of `3a1acdc49`. The engine was repaired while the author wrote and after the files were sealed, because the third pair had failed. The authors of the repairs had not seen the files.
-* The reviewer had read the files when he wrote small examples for the second gap of the third pair. The examples show that gap only, and nothing in them is from the fourth pair. He told nobody what is in it before the freeze.
+* The reviewer had already read the files when writing small examples for the second gap of the third pair. The examples show that gap only, and nothing in them is from the fourth pair. The reviewer told nobody what is in it before the freeze.
 * The runs of the milestones were not yet repeated on `6e295e9ee` when the round began.
