@@ -2,6 +2,7 @@
 // Shares are redeemed at a rate.
 interface IToken {
   transfer(to: address, amount: UInt): bool
+  transferFrom(from: address, to: address, amount: UInt): bool
 }
 contract RoomRedeem {
   endpoint Asset using IToken
@@ -11,6 +12,16 @@ contract RoomRedeem {
   invariant sum(Holder.shares) = supply
   state held: uint256
   invariant each h: Holder, h.shares <= supply
+  constructor(token: Asset) {
+    asset = token
+  }
+  external buy(amount: UInt) {
+    require amount > 0
+    Holder(caller).shares += amount
+    supply += amount
+    held += amount
+    receive amount of asset
+  }
   external redeem(shares: UInt) {
     require shares > 0 && shares <= Holder(caller).shares
     let paid = shares * held / supply
