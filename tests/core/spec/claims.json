@@ -849,6 +849,18 @@
  "tests/core/small/RampedRoot.hence": [
   "5 proved"
  ],
+ "tests/core/small/RankAbove.hence": [
+  "7 proved",
+  "8 refuted unchecked"
+ ],
+ "tests/core/small/RankCap.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/RankPair.hence": [
+  "8 proved",
+  "9 proved"
+ ],
  "tests/core/small/RelayedFee.hence": [
   "7 open"
  ],

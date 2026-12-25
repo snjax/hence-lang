@@ -1,0 +1,16 @@
+// REFUSED condition
+// Nothing says that the limit of the middle rank is below the highest one.
+contract RankAbove {
+  enum Rank { none, low, high }
+  entity Member(owner: address) { rank: Rank paid: uint256 }
+  state cap: UInt[Rank]
+  invariant cap[none] <= cap[high]
+  invariant each m: Member, m.paid <= cap[high]
+  external promote(m: Member) { m.rank = high }
+  external raise(n: UInt) { cap[high] = n require n >= cap[high] }
+  external put(n: UInt) {
+    let me = Member(caller)
+    require me.paid + n <= cap[me.rank]
+    me.paid += n
+  }
+}
