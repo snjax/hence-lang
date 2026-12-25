@@ -3,7 +3,7 @@
 
     python3 -B scripts/test_core_joins.py
 
-The source is tests/core/small/Distances.hence. Both sides of each choice go on as one, and the hints state
+Most of it uses tests/core/small/Distances.hence. Both sides of each choice go on as one, and the hints state
 what the result is. Nothing trusts this statement: each side has to prove it, and the rest may use only it.
 """
 import json
@@ -15,7 +15,8 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "untrusted"), str(ROOT)]
-from backend.core import cfg, codegen, hints
+from backend.core import cfg, codegen, hints, stock
+from core import specification, tactics
 from core_suite import BEHAVIOR, DRIVER, accept, need, parallel, read_hex, reject, write_image
 
 SOURCE = ROOT / "tests/core/small/Distances.hence"
@@ -63,12 +64,25 @@ def remembered():
     need(found == {"less", "more"}, f"a tested word in memory is forgotten: {found}")
 
 
+def simple():
+    """The solvers need long for a statement with a choice in the condition of another choice. The compiler does without
+    where joins further inside save nearly as many paths, but not at the price of twice as many paths."""
+    tactics("compiled")
+    for name, method, some in ("CoveredClass", "enter", False), ("CloseEnough", "close", True):
+        source = json.loads(specification(ROOT / f"tests/core/small/{name}.hence"))
+        cuts = codegen.compile(stock.lower(source)[0], codegen.Options(packing=False)).hints["cuts"]
+        laws = [c["law"] for c in cuts if "split" in c]
+        need(laws, f"{name}: no paths of {method} go on as one")
+        need(any(map(hints.nested, laws)) == some, f"{name}: {'no' if some else 'a'} join has a choice in the condition of another")
+
+
 def first(hints):
     return next(c for c in hints["cuts"] if c.get("law") and "split" in c)
 
 
 def main():
     remembered()
+    simple()
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="joins-") as tmp:
         good = Path(tmp) / "good"

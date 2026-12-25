@@ -1,0 +1,33 @@
+// VERIFIED
+// Savers enter one of two classes, and the first may only grow while the second covers it. One join could state the pool after the
+// payment and the check together, with a choice in the condition of another one, which solvers answer slowly.
+contract CoveredClass {
+  enum Class { deck, keel }
+
+  entity Saver(owner: address) { deckUnits: UInt  keelUnits: UInt }
+  state pool: uint256[Class]
+  state issued: uint256[Class]
+  state cover: UInt
+
+  invariant sum(Saver.deckUnits) = issued[deck]
+  invariant sum(Saver.keelUnits) = issued[keel]
+  invariant cover <= 10000
+
+  error TooLittleCover(UInt, UInt)
+
+  constructor(least: UInt) {
+    require least <= 10000
+    cover = least
+  }
+
+  external enter(k: Class, amount: UInt) {
+    let units = max ? { units * (pool[k] + 1) <= amount * (issued[k] + 1) }
+    require units > 0
+    let after = pool[deck] + (if k == deck then amount else 0)
+    require k == keel || pool[keel] * 10000 >= after * cover else TooLittleCover(after, pool[keel])
+    pool[k] += amount
+    issued[k] += units
+    if k == deck { Saver(caller).deckUnits += units } else { Saver(caller).keelUnits += units }
+    return units
+  }
+}

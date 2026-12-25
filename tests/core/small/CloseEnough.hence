@@ -1,0 +1,46 @@
+// VERIFIED
+// A loan is closed in part until its deadline, and in full afterwards or if little would be left. The compiler states at a join what is
+// paid, with a choice in the condition of another one. Without such statements there would be more than twice as many paths.
+contract CloseEnough {
+  entity Loan(owner: address) { debt: uint256  pledge: uint256  until: UInt }
+  state least, lent, held: uint256
+
+  invariant sum(Loan.debt) = lent
+  invariant sum(Loan.pledge) = held
+
+  error TooMuch(UInt)
+
+  external borrow(debt: uint96, pledge: uint96, until: uint64) {
+    Loan(caller).debt += debt
+    lent += debt
+    Loan(caller).pledge += pledge
+    held += pledge
+    Loan(caller).until = until
+  }
+
+  transition parts(owner: address, price: UInt) {
+    let l = Loan(owner)
+    let value = l.pledge * price
+    let need = min ? { need * 265 * 10^18 + value * 700 >= l.debt * 1000 * 10^18 }
+    if now <= l.until && need < l.debt && l.debt - need >= least {
+      let part = max ? { part * price * 1000 <= need * 1050 * 10^18 }
+      return (need, part, need)
+    } else {
+      let part = max ? { part * price * 1000 <= l.debt * 1050 * 10^18 }
+      return (l.debt, part, l.debt)
+    }
+  }
+
+  external close(owner: address, price: uint64, most: UInt) {
+    let l = Loan(owner)
+    require price > 0 && l.debt > 0
+    let (cost, part, gone) = parts(owner, price)
+    require cost <= most else TooMuch(cost)
+    require part <= l.pledge
+    l.debt -= gone
+    lent -= gone
+    l.pledge -= part
+    held -= part
+    return cost
+  }
+}
