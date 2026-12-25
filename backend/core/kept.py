@@ -8,7 +8,7 @@ A solver gives the proof, or numbers that speak against it. The numbers count on
 call and leaves a state that breaks an invariant, after one that breaks none. If there is no answer, nothing is
 refused: the certificate decides, and the condition is noted for the reader of a failure.
 """
-from functools import lru_cache
+from functools import lru_cache, reduce
 from itertools import product
 from math import prod
 import os
@@ -21,7 +21,7 @@ from .evm import MAX, selector
 from .excess import show
 from .interp import Broken, World, encode
 from .ir import IRError
-from .nat import INF, ONE, ZERO, compare, ite, lit, mul, sub, term, value, word
+from .nat import INF, ONE, ZERO, add, compare, ite, lit, mul, sub, term, value, word
 
 TRIES, CLOCK = 3000, 30
 SPARE = 0x5afe          # an account that holds what the others lack in a sum
@@ -49,6 +49,11 @@ def duties(gen, p, st, names):
         if u.kind == "sub":
             fits = ite(compare("le", u.amount, gen.current(q, st, u.table, u.keys)), fits, ZERO)
         q.assume(fits if u.cond is None else ite(u.cond, fits, ONE))
+    for i in gen.spec["invariants"]:
+        kind, table, *total = i["rule"]
+        if kind == "sum" and table in changed and not gen.first and (all_ := objects(gen, table)):
+            rest = [gen.expr(q, old, ["read", table, list(k)])[0] for k in all_]
+            q.assume(compare("eq", reduce(add, rest), gen.expr(q, old, total[0])[0]))
     for i in gen.spec["invariants"]:
         rule, found = i["rule"], []
         if rule[0] == "holds":
@@ -94,6 +99,13 @@ def duties(gen, p, st, names):
     for line, text, g in goals:
         (easy, _), (full, atoms) = Question(q, True).ask(g), Question(q).ask(g)
         gen.duties.append((gen.where, p.line, line, text, sorted(names), (easy, full), atoms))
+
+
+def objects(gen, table):
+    """All keys of a table with few of them, such as the members of an enum. The sum is then the sum of all entries."""
+    from .stock import bound_of
+    tops = [bound_of(t) for t in gen.tables[table]["keys"]]
+    return [] if None in tops or prod(b+1 for b in tops) > 8 else list(product(*(range(b+1) for b in tops)))
 
 
 def flat(needs, under=ONE):
@@ -298,14 +310,20 @@ class Trial:
         return self.gen.tables[table]["group"], keys, table
 
     def filled(self, storage):
-        """The rest of each sum belongs to somebody else."""
+        """The rest of each sum belongs to somebody else. A sum counts only keys of the right type, so with few of them it is
+        the first one without an entry. If each has one, the numbers are no example."""
+        from .stock import bound_of
         out = dict(storage)
         for i in self.spec["invariants"]:
             if i["rule"][0] == "sum":
                 _, table, total = i["rule"]
                 rest = (self.eval(total, out) or 0)-sum(x for (_, _, t), x in out.items() if t == table)
                 if rest > 0:
-                    out[self.place(table, tuple(SPARE for _ in self.gen.tables[table]["keys"]))] = rest
+                    tops = [bound_of(t) for t in self.gen.tables[table]["keys"]]
+                    keys = product(*([SPARE] if b is None or b >= SPARE else range(min(b, 15)+1) for b in tops))
+                    free = next((x for x in (self.place(table, k) for k in keys) if x not in out), None)
+                    if free is not None:
+                        out[free] = rest
         return out
 
     def valid(self, storage, people):

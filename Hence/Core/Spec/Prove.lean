@@ -104,7 +104,9 @@ private def join (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
   if a.isFVar || b.isFVar then return ← merge g
   -- What the caller is called says more than a field.
   let field := fun (e : Expr) => e.getAppFn.isFVar
-  let out := if field a then a else b
+  let (out,stays) := if field a then (a,b) else (b,a)
+  -- A key that occurs in the other one stays, as `left` does in the number of `!left`.
+  let out := if out.occurs stays then stays else out
   let hyps := (← getLCtx).foldl (init := #[]) fun hs d => if d.isImplementationDetail then hs else hs.push d.fvarId
   -- The equation stays as a fact: what is learned later can name the replaced field again.
   let (moved,new,g) ← g.generalizeHyp #[{expr := out, xName? := some `key, hName? := some `same}] hyps
@@ -631,6 +633,17 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
     g := g'
     let (change,us) ← updates g
     let olds ← x.rules g x.s
+    -- a sum with few objects is the sum of all their entries
+    for (r,old) in olds do
+      let .sum _ tys _ := r | continue
+      let all := few tys
+      if all.isEmpty then continue
+      let fact ← g.withContext do
+        let xs ← keyLists (all.map (·.map toExpr))
+        let some nd ← sure (← mkAppM ``List.Nodup #[xs]) | return none
+        let some real ← sure (← ofObjects xs tys) | return none
+        some <$> mkAppM ``sum_whole #[old,xs,nd,real,← mkEqRefl (toExpr (some all.length))]
+      if let some fact := fact then g ← put g fact
     for (r,new) in ← x.rules g x.t do
       let .sum T tys _ := r | continue
       let ks := (all.toList.filter (·.table == T)).map (·.keys) |>.eraseDups

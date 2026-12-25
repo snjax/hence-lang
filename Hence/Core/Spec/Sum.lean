@@ -93,6 +93,45 @@ theorem objects_nil (tys : List Ty) : ∀ k ∈ ([] : List (List Nat)), keysFit 
 theorem objects_cons {tys : List Ty} {k : List Nat} {ks : List (List Nat)} (here : keysFit tys k)
     (rest : ∀ k ∈ ks, keysFit tys k) : ∀ x ∈ k :: ks, keysFit tys x := List.forall_mem_cons.mpr ⟨here,rest⟩
 
+/-- How many objects these types have, if their keys are limited. -/
+def howMany : List Ty → Option Nat
+  | [] => some 1
+  | t :: ts => match t.bound, howMany ts with
+    | some b, some n => some (b * n)
+    | _, _ => none
+
+/-- All objects of these types, if there are at most eight, as with an enum or a bool as the key. -/
+def objectsOf : List Ty → List (List Nat)
+  | [] => [[]]
+  | t :: ts => (List.range (t.bound.getD 0)).flatMap fun k => (objectsOf ts).map (k :: ·)
+
+def few (tys : List Ty) : List (List Nat) := if (howMany tys).any (· ≤ 8) then objectsOf tys else []
+
+theorem objectsOf_length : ∀ {tys : List Ty} {n : Nat}, howMany tys = some n → (objectsOf tys).length = n
+  | [], n, h => by simpa [howMany,objectsOf] using h
+  | t :: ts, n, h => by
+    cases b : t.bound <;> cases c : howMany ts <;> simp [howMany,b,c] at h
+    subst h
+    simp [objectsOf,b,List.length_flatMap,objectsOf_length c,List.map_const']
+
+theorem mem_objectsOf : ∀ {tys : List Ty} {n : Nat}, howMany tys = some n → ∀ {k}, keysFit tys k → k ∈ objectsOf tys
+  | [], _, _, [], _ => by simp [objectsOf]
+  | t :: ts, n, h, k :: ks, fit => by
+    cases b : t.bound <;> cases c : howMany ts <;> simp [howMany,b,c] at h
+    have here := fit.1
+    simp only [Ty.has,b,Option.all_some,decide_eq_true_eq] at here
+    simp only [objectsOf,b,Option.getD_some,List.mem_flatMap,List.mem_range,List.mem_map]
+    exact ⟨k,here,ks,mem_objectsOf c fit.2,rfl⟩
+
+/-- As many different objects as there are at all are all of them. -/
+theorem all_objects {tys : List Ty} {xs : List (List Nat)} (many : howMany tys = some xs.length) (nd : xs.Nodup)
+    (real : ∀ k ∈ xs, keysFit tys k) (k : List Nat) (fit : keysFit tys k) : k ∈ xs := by
+  refine Decidable.byContradiction fun out => ?_
+  have := (List.nodup_cons.mpr ⟨out,nd⟩).length_le_of_subset (l₂ := objectsOf tys)
+    (List.forall_mem_cons.mpr ⟨mem_objectsOf many fit,fun x m => mem_objectsOf many (real x m)⟩)
+  rw [objectsOf_length many,List.length_cons] at this
+  omega
+
 /-- `n` is the sum of `f` over all objects of these types. -/
 def Adds (tys : List Ty) (f : List Nat → Nat) (n : Nat) : Prop :=
   ∃ owners : List (List Nat), owners.Nodup ∧ (∀ k, k ∈ owners ↔ keysFit tys k ∧ f k ≠ 0) ∧ (owners.map f).sum = n
@@ -144,6 +183,11 @@ theorem split (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (nd :
 theorem le (h : Adds tys f n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) : (xs.map f).sum ≤ n := by
   obtain ⟨ks,_,rfl,_⟩ := h.split h xs nd real
   exact Nat.le_add_right _ _
+
+/-- A sum with few objects is the sum of all their entries. -/
+theorem whole (h : Adds tys f n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
+    (many : howMany tys = some xs.length) : (xs.map f).sum = n :=
+  (of xs nd real fun k fit _ => all_objects many nd real k fit).unique h
 
 /-- Two sums differ by the places where the functions differ. -/
 theorem diff (a : Adds tys f n) (b : Adds tys g m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
@@ -204,6 +248,9 @@ theorem adds (h : Total s T tys n) : Adds tys (s T) n := h
 
 theorem le (h : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k) : (xs.map (s T)).sum ≤ n :=
   h.adds.le xs nd real
+
+theorem whole (h : Total s T tys n) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
+    (many : howMany tys = some xs.length) : (xs.map (s T)).sum = n := h.adds.whole xs nd real many
 
 theorem diff (a : Total s T tys n) (b : Total t T tys m) (xs : List (List Nat)) (nd : xs.Nodup) (real : ∀ k ∈ xs, keysFit tys k)
     (same : ∀ k, k ∉ xs → t T k = s T k) : n + (xs.map (t T)).sum = m + (xs.map (s T)).sum := a.adds.diff b.adds xs nd real same

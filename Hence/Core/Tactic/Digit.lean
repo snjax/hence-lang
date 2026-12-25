@@ -148,7 +148,11 @@ def digits? (e : Expr) : M (Option Simp.Result) := do
       let rest := (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1)
       let r := rest.foldl mkNatAdd (mkNatLit 0)
       let some he ← Mono.equal? e (mkNatAdd (mkNatAdd S[i]! S[j]!) r) | continue
-      return some {expr := if rest.isEmpty then V else mkNatAdd V r, proof? := ← mkAppM ``digits_meet #[hD,hw,he]}
+      let pf ← mkAppM ``digits_meet #[hD,hw,he]
+      if !rest.isEmpty then return some {expr := mkNatAdd V r, proof? := pf}
+      -- Nothing else is in the sum, so the theorem gives `V+0`. Without this step the kernel would have to see
+      -- that it is `V`. It unfolds the quotient first and then counts down from a number in it, such as `10^27`.
+      return some {expr := V, proof? := ← mkEqTrans pf (mkApp (mkConst ``Nat.add_zero) V)}
   return none
 
 theorem digit_whole {T D K m : Nat} (h : T+1 ≤ K) (hK : K = D*m) : T/D%m = T/D :=

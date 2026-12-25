@@ -1194,6 +1194,64 @@ private partial def oneNumber (t : Expr) : MetaM Bool := do
   let some (some first) := sets.head? | return false
   return parts.length > 1 && !first.isEmpty && sets.all fun s => s.any fun s => s.size == first.size && s.all first.contains
 
+/-- `p` holds for all numbers below `n`, as one statement for each of them. -/
+def Below (p : Nat → Prop) : Nat → Prop
+  | 0 => True
+  | n+1 => Below p n ∧ p n
+
+theorem Below.at {p : Nat → Prop} : ∀ {n : Nat}, Below p n → ∀ {k : Nat}, k < n → p k
+  | 0, _, _, lt => absurd lt (Nat.not_lt_zero _)
+  | n+1, ⟨rest,last⟩, k, lt => by
+    rcases Nat.lt_succ_iff_lt_or_eq.mp lt with lt | rfl
+    · exact Below.at rest lt
+    · exact last
+
+/-- An index with a small limit, such as the rank of a member, and entries that the facts name with it and with plain
+numbers: `cap[rank]` and `cap[2]`. A rule about the entries `cap[0]`, `cap[1]` and `cap[2]` says something about the first
+one only for each value of the index. Returns the index, its limit and the proof that it is below. -/
+private def smallIndex (g : MVarId) : MetaM (Option (Expr × Nat × Expr)) := g.withContext do
+  let facts ← factsOf
+  let names ← IO.mkRef (#[] : Array (Expr × Expr))
+  for t in facts.map (·.2) |>.push (← instantiateMVars (← g.getType)) do t.forEach fun e => do
+    if let .app (.app s (.lit (.strVal _))) ks := e then
+      if s.isFVar && !e.hasLooseBVars then
+        unless (← names.get).contains (e.appFn!,ks) do names.modify (·.push (e.appFn!,ks))
+  let names := (← names.get).filterMap fun (t,ks) => ks.listLit?.map fun (_,ks) => (t,ks)
+  for (t,ks) in names do for (k,i) in ks.zipIdx do
+    if k.nat?.isSome || k.hasLooseBVars then continue
+    unless names.any fun (t',ks') => t' == t && ((ks'[i]?).bind (·.nat?)).isSome do continue
+    for (h,is) in facts do
+      unless is.isAppOfArity ``LT.lt 4 && is.getArg! 2 == k do continue
+      if let some n := (is.getArg! 3).nat? then if n ≤ 8 then return some (k,n,.fvar h)
+  return none
+
+/-- The last try for an open goal: each value of a small index on its own. All facts about it speak of the number then. -/
+private partial def eachIndex (g : MVarId) (depth : Nat := 2) : TacticM Bool := do
+  if depth = 0 then return false
+  let some (k,limit,below) ← smallIndex g | return false
+  let saved ← saveState
+  let done ← tryCatchRuntimeEx (do
+    let (about,cases) ← g.withContext do
+      let about := (← factsOf).filterMap fun (h,t) => if (t.find? (· == k)).isSome then some h else none
+      let about := (← collectForwardDeps (about.map .fvar) false).map (·.fvarId!)
+      let whole ← mkForallFVars (about.map .fvar) (← instantiateMVars (← g.getType))
+      let motive := mkLambda `i .default (.const ``Nat []) (← kabstract whole k)
+      check motive
+      let cases ← (List.range limit).mapM fun v => mkFreshExprSyntheticOpaqueMVar ((mkApp motive (mkNatLit v)).headBeta)
+      let mut all := mkConst ``True.intro
+      for c in cases do all ← mkAppM ``And.intro #[all,c]
+      let known ← mkExpectedTypeHint all (← mkAppM ``Below #[motive,mkNatLit limit])
+      g.assign (mkAppN (← mkAppM ``Below.at #[known,below]) (about.map .fvar))
+      return (about,cases.map (·.mvarId!))
+    for c in cases do
+      let c ← c.tryClearMany about
+      let (_,c) ← c.introNP about.size
+      if ← Core.Tactic.closes c then continue
+      unless ← eachIndex c (depth-1) do return false
+    return true) fun e => do if e.isInterrupt then throw e else return false
+  unless done do saved.restore
+  return done
+
 /-- `last?` is what proved the part before this one: the share of the effort, whether it asked all questions again,
 and the selection of facts. The parts of a law are alike. With `own` nothing is tried but what the numbers of the goal
 are computed from. -/
@@ -1341,7 +1399,9 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
   match ← Core.Tactic.attempt g with
   | .proved => return
   | .refuted _ r => throwError r
-  | .stuck r => throwError r
+  | .stuck r =>
+    if ← stage "each index" <| eachIndex g then return
+    throwError r
 
 /-- What a name stands for says what its length and its words are. For a choice between texts this is a choice between
 numbers, and for a known text a number. The names in it come next, so a choice can contain names of other choices.
@@ -1882,6 +1942,15 @@ private def objects (g : MVarId) (types : Expr) (places : List (List Expr)) : Ta
 private def placesIn (T : Expr) (xs : Array (Expr × List Expr)) : List (List Expr) :=
   xs.toList.filterMap fun (t,ks) => if t == T then some ks else none
 
+/-- These entries of a table are at most their sum `h`. If they are all entries of the table, they are equal to it. -/
+private def partOf (g : MVarId) (h : FVarId) (T tys : Expr) (places : List (List Expr)) : TacticM Expr := g.withContext do
+  let some list ← keysIn T (places.toArray.map ((T,·))) | throwError "no keys"
+  let args := #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list]),← objects g tys places]
+  let types ← ((tys.listLit?.map (·.2)).getD []).mapM fun t => typeOf t
+  if Spec.howMany types == some places.length then
+    mkAppM ``Spec.Total.whole (args.push (← mkEqRefl (toExpr (some places.length))))
+  else mkAppM ``Spec.Total.le args
+
 /-- What the invariants say about the state `s` at the touched places. The list
 has the fact `Total s T tys v` of every sum. -/
 def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
@@ -1914,10 +1983,16 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
       let (h,g') ← note g total `total
       g := g'
       totals := totals ++ [some (.fvar h)]
-      let at_ := xs.filter (·.1 == toExpr T)
+      let at_ := placesIn (toExpr T) xs
+      let part := fun ks => observing? (partOf g h (toExpr T) (toExpr tys) ks)
+      -- a table with few keys has no other entries, so the sum is that of all of them
+      let all := Spec.few tys
+      let whole ← if all.isEmpty then pure [] else pure (← part (all.map (·.map toExpr))).toList
       -- places that may be one are taken one at a time
-      let sums ← if (← undecided g at_).isNone then pure (← part g h (toExpr T) (toExpr tys) at_).toArray
-        else at_.filterMapM fun x => part g h (toExpr T) (toExpr tys) #[x]
+      let sums ← if !whole.isEmpty && at_.all (·.all (·.nat?.isSome)) then pure []
+        else if (← undecided g (xs.filter (·.1 == toExpr T))).isNone then pure (← part at_).toList
+        else at_.filterMapM fun ks => part [ks]
+      let sums := whole ++ sums
       for proof in sums do
         let (h,g') ← note g proof `sum
         let some g' ← simplify g' h | return none
@@ -1949,14 +2024,6 @@ def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × Li
         g := g'
     | _ => totals := totals ++ [none]
   return some (g,totals)
-where
-  /-- Some entries of a table are at most their sum. -/
-  part (g : MVarId) (h : FVarId) (T tys : Expr)
-      (xs : Array (Expr × List Expr)) : TacticM (Option Expr) :=
-    g.withContext do
-      let some list ← keysIn T xs | return none
-      let some real ← observing? (objects g tys (placesIn T xs)) | return none
-      return some (← mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list]),real])
 
 /-- The entries in a term, as state, table and keys. -/
 private def entriesIn (e : Expr) : MetaM (Array (Expr × Expr × List Expr)) := do
@@ -1998,9 +2065,7 @@ their table. -/
 private def beside (g : MVarId) (xs : Array (Expr × List Expr)) : TacticM (Option MVarId) := g.withContext do
   let mut proofs := #[]
   for (h,T,tys,touched,others) in ← untouched g xs do
-    let least (kss : List (List Expr)) : TacticM (Option Expr) := observing? do
-      let some list ← keysIn T (kss.toArray.map ((T,·))) | throwError "no keys"
-      mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list]),← objects g tys kss]
+    let least (kss : List (List Expr)) : TacticM (Option Expr) := observing? (partOf g h T tys kss)
     if let some proof ← least (touched ++ others) then proofs := proofs.push proof
     else
       -- places that may be one are taken in pairs
@@ -2261,7 +2326,12 @@ private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr ×
   let mut goal := g
   for ((new,old),i) in (news.zip olds).zip k.spec.invariants do
     let (some new,some old,.sum T tys _) := (new,old,i.rule) | continue
-    let some list ← goal.withContext <| keysIn (toExpr T) xs | continue
+    let some list ← goal.withContext (do
+        -- A way that touches no entry still needs to know that the sum stays, as after `if c { x(k) += n }`.
+        if let some list ← keysIn (toExpr T) xs then return some list
+        unless open_.any i.rule.reads do return none
+        some <$> mkListLit (← mkAppM ``List #[.const ``Nat []]) [])
+      | continue
     let proof ← goal.withContext do
       let nodup ← proved (← mkAppM ``List.Nodup #[list])
       let same ← withLocalDeclD `k (← mkAppM ``List #[.const ``Nat []]) fun x => do

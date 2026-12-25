@@ -1,0 +1,12 @@
+// VERIFIED
+// The number of shares, where the divisor has a capped value and a difference and can need two words.
+contract CappedDivisor {
+  error TooSmall(UInt)
+  external view mint(price: UInt, units: UInt, held: UInt, fees: UInt, n: UInt, shares: UInt) {
+    let capped = if price <= 10^33 then price else 10^33
+    require units <= 10^30
+    let minted = max ? { minted * (held + units * capped + 1 - fees) <= n * (shares + 1) }
+    require minted > 0 else TooSmall(n)
+    return minted
+  }
+}

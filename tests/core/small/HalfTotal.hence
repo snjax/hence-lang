@@ -1,0 +1,19 @@
+// REFUSED condition
+// The entry is emptied on one way only, but the total falls on both.
+contract HalfTotal {
+  state total: uint256
+  entity Box(owner: address) { n: uint256 }
+  invariant sum(Box.n) = total
+
+  external put(n: UInt) {
+    Box(caller).n += n
+    total = ?
+  }
+  external leave(sure: bool) {
+    let mine = Box(caller).n
+    if sure { Box(caller).n = 0 }
+    total -= mine
+  }
+
+  abi { view total, n = Box.n }
+}

@@ -72,12 +72,18 @@ def Package.samples (P : Package) (init : Bytes) (need most : Nat) (tries : Nat 
   -- a day that every declared clock can show
   let time := match P.clock with | none => 1800000000 | some n => 1800000000 % 2^n
   let numbers := Package.numbers init time
+  -- The runtime code is a part of `init`. In a long contract its constants outnumber those that the constructor compares
+  -- its arguments with, and all of them are seldom right at once. So half of the rounds draw from the constructor's only.
+  let before := init.take (init.length - P.runtime.length)
+  let own := Package.numbers before time
   let clock := P.clocks time
+  let ownClock := if before.contains 0x42 then clock else #[]
   let slots := Spec.flat P.spec.creation.inputs
   let mut found := []
   for k in [0:tries] do
     if found.length ≥ most then break
-    let x := Sample.guess slots P.spec.creation.payable time numbers clock k
+    let x := Sample.guess slots P.spec.creation.payable time (if mixed k 81 % 2 = 0 then own else numbers)
+      (if mixed k 81 % 2 = 0 then ownClock else clock) k
     if !found.contains x && x.value ≤ ether && x.founds P init need then found := x :: found
   return found.reverse
 

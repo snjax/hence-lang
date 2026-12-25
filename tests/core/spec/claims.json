@@ -414,6 +414,20 @@
  "tests/core/formulas/VestingMany.hence": [
   "5 proved"
  ],
+ "tests/core/malicious/Club.hence": [
+  "13 proved"
+ ],
+ "tests/core/malicious/Coin.hence": [
+  "9 proved"
+ ],
+ "tests/core/malicious/Desk.hence": [
+  "10 proved",
+  "0 proved"
+ ],
+ "tests/core/malicious/DeskV2.hence": [
+  "42 proved",
+  "0 proved"
+ ],
  "tests/core/round/Cellar/Cellar.hence": [
   "14 refuted"
  ],
@@ -442,6 +456,12 @@
  ],
  "tests/core/small/BookedFee.hence": [
   "8 open"
+ ],
+ "tests/core/small/Booth.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/BoothV2.hence": [
+  "0 proved"
  ],
  "tests/core/small/BurnAtPrice.hence": [
   "6 refuted",
@@ -478,6 +498,14 @@
  "tests/core/small/Club.hence": [
   "10 proved"
  ],
+ "tests/core/small/CoinsCleared.hence": [
+  "9 proved",
+  "10 proved",
+  "11 refuted"
+ ],
+ "tests/core/small/CoinsLeft.hence": [
+  "7 refuted"
+ ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
  ],
@@ -511,6 +539,16 @@
  "tests/core/small/DebtOverTime.hence": [
   "5 proved"
  ],
+ "tests/core/small/DebtParts.hence": [
+  "6 proved",
+  "7 proved",
+  "8 open"
+ ],
+ "tests/core/small/DebtPartsUp.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted"
+ ],
  "tests/core/small/Desk.hence": [
   "14 proved",
   "0 proved"
@@ -541,6 +579,9 @@
   "6 refuted",
   "7 proved"
  ],
+ "tests/core/small/EmptiedBox.hence": [
+  "7 refuted"
+ ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
  ],
@@ -559,6 +600,14 @@
  "tests/core/small/FeeFirst.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/core/small/FeeInParts.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/FeeInPartsOver.hence": [
+  "7 proved",
+  "8 refuted"
  ],
  "tests/core/small/FeeOnExit.hence": [
   "9 proved",
@@ -643,6 +692,9 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/core/small/HalfTotal.hence": [
+  "6 refuted"
+ ],
  "tests/core/small/Halved.hence": [
   "7 proved",
   "8 proved"
@@ -724,6 +776,14 @@
   "7 proved",
   "8 refuted"
  ],
+ "tests/core/small/LeaveFeeStays.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/LeaveFeeTaken.hence": [
+  "6 proved",
+  "7 refuted"
+ ],
  "tests/core/small/LevelOfThree.hence": [
   "5 proved"
  ],
@@ -758,6 +818,12 @@
  "tests/core/small/LowerTotal.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/Middle.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/MiddleFalse.hence": [
+  "5 refuted"
  ],
  "tests/core/small/NamedLess.hence": [
   "6 proved",
@@ -852,6 +918,22 @@
  "tests/core/small/PartOfAllUp.hence": [
   "5 refuted"
  ],
+ "tests/core/small/PartsOfPayout.hence": [
+  "8 proved",
+  "9 proved",
+  "10 open"
+ ],
+ "tests/core/small/PartsOfPayoutUp.hence": [
+  "7 proved",
+  "8 proved",
+  "9 refuted"
+ ],
+ "tests/core/small/PartsPerDay.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/PartsPerDaySix.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/Payout.hence": [
   "6 proved"
  ],
@@ -911,8 +993,29 @@
  "tests/core/small/RampedRoot.hence": [
   "5 proved"
  ],
+ "tests/core/small/RankAbove.hence": [
+  "7 proved",
+  "8 refuted unchecked"
+ ],
+ "tests/core/small/RankCap.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/RankPair.hence": [
+  "8 proved",
+  "9 proved"
+ ],
  "tests/core/small/RelayedFee.hence": [
   "7 open"
+ ],
+ "tests/core/small/RepayPart.hence": [
+  "8 proved"
+ ],
+ "tests/core/small/RepayPartUp.hence": [
+  "7 refuted"
+ ],
+ "tests/core/small/RepayPriced.hence": [
+  "7 proved"
  ],
  "tests/core/small/Repayment.hence": [
   "8 proved",
@@ -980,6 +1083,9 @@
  "tests/core/small/RoundTripUp.hence": [
   "5 open"
  ],
+ "tests/core/small/SameTotal.hence": [
+  "6 refuted"
+ ],
  "tests/core/small/Scale.hence": [
   "7 proved"
  ],
@@ -1039,6 +1145,13 @@
   "11 proved",
   "12 proved",
   "13 proved"
+ ],
+ "tests/core/small/StartLong.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/core/small/StartNever.hence": [
+  "5 refuted"
  ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",

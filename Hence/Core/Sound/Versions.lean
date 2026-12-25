@@ -114,15 +114,15 @@ def heritage (s : Spec.State) (x : Address) : Spec.State := C.upgrade.state (C.l
 
 def Ticks (now : Nat) : Prop := C.old.Ticks now ∧ C.new.Ticks now ∧ C.mover.Ticks now
 
-/-- What the world looks like in a stage. The second version finds the storage of the first one. A slot where it has no
-    entry holds what was left there, so the tables that it drops keep their last values. -/
+/-- What the world looks like in a stage. The second version finds the storage of the first one, which is `before`. A slot
+    where it has no entry holds what was left there, so the tables that it drops keep their last values. -/
 def At [Hash] (asked : List Bytes) (me : Address) (j : State) : Stage → Prop
   | .first s => j.ledger.code me = C.code ∧ C.Ticks (blockTime j) ∧
       C.old.At asked (account me (install me C.old.runtime j)) (.idle s)
   | .second x was s => j.ledger.code me = C.code ∧ C.Ticks (blockTime j) ∧ j.ledger.code x = C.new.runtime ∧ precompile x = false ∧
       s Spec.seat [] = Spec.seated (C.upgrade.number+1) x.val ∧
-      ∃ left, Represents C.old.layout asked left (C.old.cells was) ∧
-        C.new.At asked (account me (install me C.new.runtime j)) (.idle s) left
+      ∃ before : Sound.Account, C.old.At asked before (.idle was) ∧
+        C.new.At asked (account me (install me C.new.runtime j)) (.idle s) before.storage
   | .astray _ _ => j.ledger.code me = C.code
 
 /-- How the stage changes in one entry. An upgrade happens once, and only the authority can do it. -/

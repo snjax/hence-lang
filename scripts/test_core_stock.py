@@ -9,6 +9,8 @@ the invariants, which are linear in the unknown once all else is a number.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
+from itertools import combinations
 import json
 from pathlib import Path
 import random
@@ -146,6 +148,14 @@ class Run(simulate.Run):
             return [hi if how == "greatest" else lo]
         if n != 2 or any(how != "only" for _, _, how in unknown):
             raise Unjudged("too many unknown values")
+        rows = [*zip(base, *slopes)]
+        equations = [r for r in rows if tuple(-x for x in r) in rows]
+        for (a, b, c), (d, e, f) in combinations(equations, 2):
+            if det := b*f-c*e:
+                x, y = Fraction(c*d-a*f, det), Fraction(a*e-b*d, det)
+                if x.denominator != 1 or y.denominator != 1 or x < unknown[0][1] or y < unknown[1][1] or min(gaps(int(x), int(y))) < 0:
+                    raise Revert("no value satisfies the invariants")
+                return [int(x), int(y)]
         found = []
         for x in range(unknown[0][1], DOMAIN):
             lo, hi = interval([a+k*x for a, k in zip(base, slopes[0])], slopes[1], unknown[1][1])
@@ -168,6 +178,13 @@ BEYOND = {
     # Their numbers outgrow the one word that a field has. The compiler gives a call that does it.
     "examples/auto/WideBid.hence": "line 7: accepted can need more than one word",
     "examples/auto/curves/ExactOut.hence": "line 9: scaledOut can need more than one word",
+    # This test has no other contract that they could create or that creates them, and no arguments fit them by chance.
+    "tests/core/small/Maker.hence": "Maker creates Box",
+    "tests/core/small/MakerOfClocked.hence": "MakerOfClocked creates Clocked",
+    "tests/core/small/MakerOfRoot.hence": "MakerOfRoot creates RootOf",
+    "tests/core/small/Appointed.hence": "no constructor arguments found",
+    "tests/core/small/FixedCreator.hence": "no constructor arguments found",
+    "tests/core/small/RootOfArgument.hence": "line 10: a constructor does not support a search for a root yet",
 }
 
 
@@ -306,6 +323,16 @@ def stored(spec, state):
     return {k: v for k, v in out.items() if v}
 
 
+def refusal(spec, why):
+    """The exact data of a failure. An error without a value for one of its arguments returns nothing."""
+    if why is None:
+        return b""
+    if why[0] == "text":
+        return interp.reason(why[1])
+    e = next(e for e in spec["errors"] if e["name"] == why[1])
+    return selector(e["signature"]).to_bytes(4, "big")+encoded(e["inputs"], why[2])
+
+
 def failure(spec, message):
     """What the failure returns, as far as the reference tells."""
     m = re.match(r"line \d+: (.*)", message, re.S)
@@ -361,8 +388,8 @@ def check(node, name, spec, out, calls, seed, plan=None):
     assert a == b, f"deployment with {args} reverted"
     same_state(a, b)
     ref.logs.clear()
-    methods = [m for m in spec["methods"]]
-    for call in planned:
+    methods = spec["methods"]
+    for call in planned if methods else ():
         m = rng.choice([m for m in methods if not m["view"]] or methods) if rng.random() < .8 else rng.choice(methods)
         args = arguments(rng, m["inputs"], ref.at[b].state, PEOPLE+[0, a])
         sender = rng.choice(PEOPLE[:3])
@@ -377,33 +404,33 @@ def check(node, name, spec, out, calls, seed, plan=None):
         shown = f"{m['name']}{data.hex() if args is None else tuple(args)} from {sender:#x}"
         ref.time = node.now+1
         ref.logs.clear()
-        saved = dict(ref.at[b].state)
+        saved = dict(ref.at[b].state), dict(ref.ether)
         try:
             if args is None:
                 raise Revert("bad encoding")
             result = ref.call(sender, b, m["signature"], *args, value=value)
-            want = True, answered(m, result), True
+            want = True, answered(m, result)
         except Revert as e:
             if not m["view"] and str(e) == "no such method or reentry":
                 # A transaction asked a view of its own contract. The reference refuses that. `Walk.shut` in
                 # Lean also allows the answer while nothing has changed.
                 stats["unjudged"] += 1
                 continue
-            want = False, *failure(spec, str(e))
+            want = False, refusal(spec, e.why)
         except Stuck as e:
             stats["large" if isinstance(e, Large) else "stuck"] += 1
-            ref.at[b].state = saved
+            ref.at[b].state, ref.ether = saved
             continue
         except Unjudged:
             stats["unjudged"] += 1
-            ref.at[b].state = saved
+            ref.at[b].state, ref.ether = saved
             continue
         try:
             ok, reply, gas = pair.call(sender, a, selector(m["signature"]).to_bytes(4, "big")+data, value)
         except AssertionError as e:
             raise AssertionError(f"{shown}: bytecode against IR: {e}") from None
         assert ok == want[0], f"{shown}: {'succeeds' if ok else 'fails'}, the specification says otherwise"
-        assert reply == want[1] if want[2] else reply[:4] == want[1], f"{shown}: returns {reply.hex()}, not {want[1].hex()}"
+        assert reply == want[1], f"{shown}: returns {reply.hex()}, not {want[1].hex()}"
         if ok:
             same_state(a, b)
             assert pair.world.logs == logs(spec, a, ref.logs), f"{shown}: logs"
@@ -475,7 +502,9 @@ if __name__ == "__main__":
     ap.add_argument("--keep", action="store_true", help="continue after a failure")
     a = ap.parse_args()
     options = codegen.Options(packing=False) if a.runs is None else codegen.Options(packing=False, runs=a.runs, search=True)
-    files = [Path(f) for f in a.files] or [*CORPUS, *sorted(ROOT.glob("tests/core/*.hence")), *sorted(ROOT.glob("tests/core/round/**/*.hence"))]
+    files = [Path(f) for f in a.files] or [*CORPUS, *sorted(ROOT.glob("tests/core/*.hence")), *sorted(ROOT.glob("tests/core/round/**/*.hence")),
+                                              # A refused one cannot do what it says.
+                                              *(f for f in sorted(ROOT.glob("tests/core/small/*.hence")) if not f.read_text().startswith("// REFUSED"))]
     start, total, failed, refused = time.time(), {}, [], []
     with ThreadPoolExecutor(4) as pool:
         specs = list(pool.map(export, files))

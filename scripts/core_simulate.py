@@ -231,11 +231,14 @@ class Run:
         raise Revert("no solution")
 
     def extreme(self, how, test, env):
-        def holds(n):
+        def truth(n):
             try:
                 return self.eval(test, env + [n]) == 1
             except Revert:
-                return False
+                return None
+
+        def holds(n):
+            return truth(n) or False
         want = how == "least"
         if holds(0) == want:
             if want:
@@ -243,6 +246,15 @@ class Run:
             raise Revert("no solution")
         lo, hi = 0, 1
         while holds(hi) != want:
+            if want and truth(lo) is not None and truth(hi) is None:
+                # As in `held - n <= 5`, which has no value above `held`. The last number with a value has to decide.
+                while hi - lo > 1:
+                    mid = (lo + hi) // 2
+                    lo, hi = (mid, hi) if truth(mid) is not None else (lo, mid)
+                if not holds(lo):
+                    raise Revert("no solution")
+                lo, hi = 0, lo
+                break
             lo, hi = hi, 2 * hi
             if hi > self.largest:
                 raise Revert("no solution")

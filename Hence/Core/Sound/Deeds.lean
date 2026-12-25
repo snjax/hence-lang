@@ -12,7 +12,7 @@ variable {P : Package} [H : Hash] {asked : List Bytes}
 /-- Whenever others can see a state, a slot has a value only where an entry with a value lies. -/
 theorem Package.At.held {x : Sound.Account} {φ : Phase} {s : Spec.State} (h : P.At asked x φ) (confined : P.Confined)
     (is : φ.state? = some s) {k : Nat} (some_ : x.storage k ≠ 0) : ∃ T ks, P.Lies asked T ks k ∧ s T ks ≠ 0 :=
-  (confined.values h is k some_).resolve_right some_
+  (confined.values h is k).resolve_right fun no => some_ (no.elim id (·.2))
 
 /-- The world `j` became `k` when `payer` created the contract `me` in the state `s` and paid `value` to it. -/
 structure Package.Founds (P : Package) [Hash] (asked : List Bytes) (payer me : World.Address) (value : Nat) (s : Spec.State)

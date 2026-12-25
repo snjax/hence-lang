@@ -1,0 +1,15 @@
+// REFUSED condition
+// The rates may be one point too large together, and then the parts of a fee of 10000 are more than the fee.
+contract FeeInPartsOver {
+  const POINTS = 10000
+  state one, two: UInt
+  state assets, spent: uint256
+  invariant one + two <= POINTS + 1
+  invariant spent <= assets
+
+  external take(fee: UInt) {
+    require fee <= 2^100 && assets <= 2^100
+    assets += fee
+    spent += fee * one / POINTS + fee * two / POINTS
+  }
+}

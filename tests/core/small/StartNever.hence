@@ -1,0 +1,8 @@
+// REFUSED example
+// No creation can succeed. This is said before any proof begins, also where a condition is open as here in `set`.
+contract StartNever {
+  state n: UInt
+  invariant n <= 10
+  constructor(a: UInt) { require a == 77777777777 && a % 2 == 0 n = 5 }
+  external set(x: UInt) { n = x }
+}

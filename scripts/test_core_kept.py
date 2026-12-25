@@ -22,6 +22,8 @@ FAULTS = [
     ("LeastField", "require more <= 1000 - x", "require more <= 1000", "x <= 1000"),
     ("LimitOfPart", "require more <= 1000", "require more <= 1001", "Member.part[a] <= 1000"),
     ("FairLeave", "get * shares <= n * assets", "get <= assets", "nondecreasing(assets / shares)"),
+    # With two coins the sum has no other entry that could hold the rest, so the example needs one in the coin itself.
+    ("CoinsCleared", "require reserve[b] == 0", "", "sum(reserve) == held"),
     ("AboveTotal", "total += n", "total += 2 * n", "sum(Member.part) == total"),
 ]
 

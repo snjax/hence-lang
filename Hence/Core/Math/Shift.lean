@@ -69,6 +69,9 @@ theorem rung_first {j K o g f x y : Nat} (low : j < 8) (top : 2^(2^j) = K+1) (re
   obtain ⟨p,l,e⟩ := climb low lt (by rw [hg,hf,hK]) hy pos
   rw [rest p l,e]
 
+/-- The rungs above are not there: the word is known to be too small for them. -/
+theorem rung_low {j o x : Nat} (rest : Climbs j o 0 x) : Climbed j o x := fun pos lt => (rest pos lt).trans (Nat.zero_or _)
+
 variable {P k s : Nat}
 
 /-- Two neighbouring words, shifted by an unknown distance. -/

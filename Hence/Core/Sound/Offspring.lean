@@ -38,18 +38,19 @@ def Odd (v : Talk) : Prop := v.fresh.val = 0 ∨ precompile v.fresh = true
 end Talk
 
 /-- The only ways a CREATE can go with the initcode of a package and the bytes `data` behind it,
-    and what the creator is told. -/
+    and what the creator is told. A constructor that returns or reverts has used at most `need`, the deposit of the code
+    included (`paid`). The bound of the creator does not contain this gas, see `Acts.paid`. -/
 inductive Package.Raised (C : Package) [Hash] (asked : List Bytes) (need : Nat) (data : Bytes)
     (value : Nat) (v : Talk) : Spec.Reply → Prop
   | barred (h : v.Barred value) : Raised C asked need data value v .failed
   | short (low : v.given < need) : Raised C asked need data value v .failed
   | failed (why : Spec.Failure)
-      (flow : (Abi.create C.spec (v.birth value) data).Permits [] (.failure why)) :
+      (flow : (Abi.create C.spec (v.birth value) data).Permits [] (.failure why)) (paid : v.used ≤ need) :
       Raised C asked need data value v .failed
   | done (r : Spec.Outcome) (flow : (Abi.create C.spec (v.birth value) data).Permits [] (.success r))
       (ready : C.At asked (account v.fresh v.after) (.idle r.state))
       (logs : v.after.ledger.state.logs =
-        v.parent.journal.ledger.state.logs ++ r.logs.map (Abi.log C.spec v.fresh.val)) :
+        v.parent.journal.ledger.state.logs ++ r.logs.map (Abi.log C.spec v.fresh.val)) (paid : v.used ≤ need) :
       Raised C asked need data value v (.returned [v.fresh.val])
 
 section
@@ -191,7 +192,7 @@ private theorem transfer_state {S : Type} (l : Ledger S) (a b : Address) (v : Na
 private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process} {out : EVM.Storage.Outcome}
     {v : Talk} (apart : p.env.owner ≠ me) (at_ : v.fresh = me) (after : v.after = q.journal)
     (from_ : v.parent = p) (owner : paused.env.owner = p.env.owner)
-    (given : v.given = gas) (known : out.1 ≠ .unsupported)
+    (given : v.given = gas) (used : v.used = paused.env.gas + gas - q.env.gas) (known : out.1 ≠ .unsupported)
     (ran : localRun ((order p me value gas c extra).entry c) ((order p me value gas c extra).frame c) = out)
     (native : precompile me = false)
     (begins : ∃ b, birth (order p me value gas c extra) c = some b ∧
@@ -220,6 +221,12 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
     rw [order_ctx apart]
     subst from_ at_
     rfl
+  -- The gas that the constructor leaves goes back to the creator.
+  have thrifty {left : Nat} (rest : o.left c = left) (gave : q.env.gas = paused.env.gas + left)
+      (bound : o.gas ≤ o.left (C.initcode init o) + (o.intrinsic (C.initcode init o) + need)) : v.used ≤ need := by
+    rw [same,rest] at bound
+    change gas + EVM.Deployment.base c ≤ left + (EVM.Deployment.base c + 0 + need) at bound
+    omega
   have spent (e : b = .exhausted) : v.given < need := by
     subst e
     cases begins with
@@ -237,9 +244,9 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
       have made : b = .failed data := (Option.some.inj made).symm
       subst made
       cases begins with
-      | failed why flow =>
+      | failed why flow paid =>
         rw [same,about] at flow
-        exact .inl (.failed why flow)
+        exact .inl (.failed why flow (thrifty (by unfold Order.left; rw [run_]; rfl) rfl paid))
     | false =>
       change (if _ then _ else _) = some b at made
       unfold LocalCreate.finish at h
@@ -254,11 +261,12 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
         | succ n =>
         left
         cases begins with
-        | done j r flow logs ready _ =>
+        | done j r flow logs ready _ paid =>
+          have cheap := thrifty (by unfold Order.left; rw [run_]; rfl) rfl paid
           rw [same,about] at flow
           change C.Raised asked need extra value v (.returned [_])
           rw [← zero,← at_]
-          refine .done r flow ?_ ?_
+          refine .done r flow ?_ ?_ cheap
           · rw [after,at_]
             refine at_same ready ?_ ?_ ?_
             · exact (ite_eq_left rfl).trans (ite_eq_left rfl).symm
@@ -422,6 +430,15 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
     unfold Talk.given Talk.budget
     dsimp only
     rw [stk]
+  have used : (Talk.mk p (.created q)).used = p.env.gas - LocalCreate.cost p.cpu.memory off size -
+      (p.env.gas - LocalCreate.cost p.cpu.memory off size - (p.env.gas - LocalCreate.cost p.cpu.memory off size) / 64) +
+      (p.env.gas - LocalCreate.cost p.cpu.memory off size - (p.env.gas - LocalCreate.cost p.cpu.memory off size) / 64) -
+      q.env.gas := by
+    unfold Talk.used Talk.budget
+    dsimp only
+    rw [stk]
+    dsimp only
+    omega
   have room : p.env.gas - LocalCreate.cost p.cpu.memory off size + LocalCreate.cost p.cpu.memory off size
       ≤ modulus := by have := fit.gas; omega
   have low := spare_gas (c := EVM.slice p.cpu.memory off size) (by omega) size_ room fee
@@ -435,7 +452,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
   have asks := order_asks runs fun b m => known b (List.mem_append_left _ m)
   have begins := cert.creates lawful (by exact tick) (by rw [same]; exact asks) safe
   rw [same] at begins
-  have := finish_raised (v := ⟨p,.created q⟩) apart at_ rfl rfl (by exact rfl) given
+  have := finish_raised (v := ⟨p,.created q⟩) apart at_ rfl rfl (by exact rfl) given used
     (by rw [← order_run]; exact runs) order_run native begins same (by rw [size_]; omega) (h := go)
   rcases this with done | zero
   · refine ⟨done,fun _ => apart,fun made => ⟨Bool.eq_false_iff.mpr fun h => stop (.inl h),_,?_,rfl,rfl,lawful,?_,?_⟩⟩

@@ -1,0 +1,21 @@
+// VERIFIED
+// It drops a table with keys and begins another one with the same keys. Nobody erases the votes, so the new table needs
+// a place of its own. In the old place everybody would begin with as many strikes as votes.
+import "Booth.hence"
+
+contract BoothV2 {
+  upgrade from Booth {
+    strikes = 0
+    keeper = old.keeper
+  }
+
+  relation strikes(address): uint256
+  state keeper: address
+
+  external strike(who: address) {
+    require caller == keeper
+    strikes(who) += 1
+  }
+
+  abi { view strikesOf = strikes }
+}

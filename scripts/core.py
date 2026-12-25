@@ -779,6 +779,18 @@ def unlimited(rows, notes, clock):
                                      *["With --clock 64 the certificate assumes block times below 2^64 seconds, which limits them"] * ("timestamp" in row["goal"] and not clock)])
 
 
+def later(rows):
+    """Adds a hint to an example that starts with a stored time after the block, in a field that the call sets to `now`."""
+    for row in rows:
+        if (x := row.get("example")) and "timestamp" in row["goal"]:
+            now = int(dict(x["call"]).get("now", 0))
+            fields = [f for f, old, new in x["state"] if None not in (old, new) and int(old) > now == int(new)]
+            if fields:
+                test = " && ".join(f"{f} <= now" for f in fields if "[" not in f) or "me.start <= now"
+                row["hint"] = (f"Before this call {' and '.join(fields)} is later than the block, whose time is {now}. The proof of an invariant does not use\n"
+                               f"that block times never decrease. If the field cannot be later, say so in the method, as in `require {test}`")
+
+
 def split(text):
     """Separates the open goal from the facts in front of it."""
     head, mark, goal = text.partition("\n⊢ ")
@@ -1193,6 +1205,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
             if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
                 row |= {"line": line} | ({"file": file} if file else {})
         unlimited(exc.open, program.notes, clock)
+        later(exc.open)
         placed(exc.open, version["files"], "hint")
         raise
     # With the examples in the package, the next check does not have to search.

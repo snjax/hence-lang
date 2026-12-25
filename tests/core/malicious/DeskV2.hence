@@ -1,0 +1,33 @@
+// The second version drops a field and has a new one and a new table.
+import "Desk.hence"
+
+contract DeskV2 {
+  upgrade from Desk {
+    Member.units = old.Member.units
+    total = old.total
+    admin = old.keeper
+    count = 0
+    seen = 0
+  }
+
+  entity Member(who: address) { units: UInt }
+  relation seen(uint256, address): bool
+  state total: uint256
+  state admin: address
+  state count: uint256
+
+  invariant sum(Member.units) = total
+
+  constructor() { admin = caller }
+
+  external add(who: address, amount: UInt) {
+    require caller == admin
+    Member(who).units += amount
+    total += amount
+    count = amount
+  }
+
+  external mark(day: uint256) { seen(day, caller) = true }
+
+  abi { view unitsOf = Member.units }
+}

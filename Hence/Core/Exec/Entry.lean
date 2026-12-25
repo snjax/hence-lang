@@ -149,9 +149,11 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
     have g := good l mem σ s (assume at_.links.asks)
     simp only [Leaf.Fulfills,kind,frame] at g
     exact ⟨_,s,open_.trans o,.static g.1 g.2 rfl,ready⟩
-  | done q over at_ seen kind o paid _ _ =>
+  | done q gasLeft at_ seen kind o paid _ _ cost =>
     have g := good l mem σ s (assume at_.links.asks)
     have links := at_.links
+    have cheap : f.gas ≤ gasLeft + P.claim f.data := Nat.le_trans (frame ▸ paid) (Nat.add_le_add_left
+      (Nat.le_trans cost ((bound l mem).resolve_left fun v => v σ wf' holds)) _)
     cases k : l.kind with
     | fault => exact absurd k kind
     | reverted =>
@@ -159,7 +161,7 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
       obtain ⟨why,flow,data⟩ := g
       rw [k] at o
       exact ⟨_,s,open_.trans o,.failed why ⟨0,_,after_nil _,flow⟩
-        (by rw [← data]; rfl) rfl seen,ready⟩
+        (by rw [← data]; rfl) rfl seen cheap,ready⟩
     | returned =>
       simp only [Leaf.Fulfills,k,frame,base,asks,rests] at g
       obtain ⟨r,flow,data,logs,store⟩ := g
@@ -183,7 +185,7 @@ theorem entry_sound (ready : P.Ready asked a j s left) (phys : Physical a f) (fu
       rw [world] at code bal non oth lg
       rw [frame] at oth
       refine ⟨_,r.state,open_.trans o,.done r ⟨_,after_nil _,flow⟩ (by rw [← data]; rfl)
-        (lg.trans (by rw [logs])) ?_ ⟨code,bal,non,tm,oth,trans_⟩ seen,?_⟩
+        (lg.trans (by rw [logs])) ?_ ⟨code,bal,non,tm,oth,trans_⟩ seen cheap,?_⟩
       · intro l h
         change Storage.Represents _ _ (q.journal.ledger.state.current f.owner) _ _
         rw [cur]; exact store.trade (by have := ready.stands; rwa [← phys.owner] at this) h
