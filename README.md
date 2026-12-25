@@ -63,7 +63,7 @@ The first command that reads a contract compiles the engine, and the first `buil
 The theorem rests on these things:
 
 * the specification, and that Hence reads it as you do,
-* a model of the EVM for Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules. The gas bounds hold for the prices of Cancun, and the next upgrade, Glamsterdam, [raises those of storage](https://blog.ethereum.org/2026/08/24/glamsterdam-repricing-testing),
+* a model of the EVM for Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with all their rules. The gas bounds are proved for the prices of Cancun, and count what a call to an account that delegates can cost more since Pectra. The next upgrade, Glamsterdam, [raises the prices of storage](https://blog.ethereum.org/2026/08/24/glamsterdam-repricing-testing),
 * Lean with its native evaluation and its C compiler,
 * the solvers Z3 and cvc5, our translation of conditions for them, and the program that puts their answers together,
 * Keccak-256, which is taken as a random function,

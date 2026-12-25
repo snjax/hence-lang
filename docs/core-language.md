@@ -573,7 +573,7 @@ If several reasons hold, the first one counts: the calldata and the ether, then 
 
 An expression without a value counts where it stands. `require a - b > 0 else TooSmall()` gives no data if `b` is greater than `a`, and neither does a `let left = a - b` above the `require`. Write `require a > b else TooSmall()` first.
 
-Every method also needs a proved gas bound below the transaction limit, 16,777,216 by default. No statement runs over all accounts, so the cost of a call cannot grow with their number.
+Every method also needs a proved gas bound below the transaction limit, 16,777,216 by default. Its longest arguments have to fit too, with 40 gas for each byte. No statement runs over all accounts, so the cost of a call cannot grow with their number.
 
 The engine proves every way through the branches of a method on its own, and branches in a row multiply: ten independent `if` make 1,024 ways. If the branches only choose numbers, write `let x = if a > 5 then 1 else 0` instead. Such a value makes no further way.
 

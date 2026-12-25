@@ -142,6 +142,9 @@ def creationPrice : Nat :=
 /-- The same for a call of a method with exactly its arguments, in the form that `Abi.encode` gives them. -/
 def callPrice (m : Spec.Method) : Nat := 21000 + 16 * (4 + Abi.size m.inputs)
 
+/-- The least that a transaction with `n` bytes of data pays since Prague (EIP-7623), whatever it executes. No byte costs more than 40. -/
+def floorPrice (n : Nat) : Nat := 21000 + 40 * n
+
 /-- No chain has larger blocks. This keeps `Package.block` from being set to
     a number that makes every bound pass. -/
 def ceiling : Nat := 2^32
@@ -150,19 +153,23 @@ def ceiling : Nat := 2^32
 example : ceiling = Exec.dearest := rfl
 
 /-- Every operation fits a block. Without this a contract could be certified
-    that nobody can ever use. -/
+    that nobody can ever use. The first prices are those of Cancun, and `data`
+    is the other one that a transaction can have to pay since Prague. -/
 structure Affordable (need : Nat) : Prop where
   block : P.block ≤ ceiling
   creation : P.creationPrice init + need ≤ P.block
   methods : ∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block
   idle : 21000 + P.idle ≤ P.block
   bare : 21000 + P.bare ≤ P.block
+  data : floorPrice (init.length + Abi.size P.spec.creation.inputs) ≤ P.block ∧
+    ∀ m ∈ P.spec.methods, floorPrice (4 + Abi.size m.inputs) ≤ P.block
 
 instance (need : Nat) : Decidable (P.Affordable init need) :=
   decidable_of_iff (P.block ≤ ceiling ∧ P.creationPrice init + need ≤ P.block ∧
     (∀ m ∈ P.spec.methods, callPrice m + (P.gas.lookup m.canonical).getD 0 ≤ P.block) ∧
-    21000 + P.idle ≤ P.block ∧ 21000 + P.bare ≤ P.block)
-    ⟨fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩,fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩⟩
+    21000 + P.idle ≤ P.block ∧ 21000 + P.bare ≤ P.block ∧ floorPrice (init.length + Abi.size P.spec.creation.inputs) ≤ P.block ∧
+    ∀ m ∈ P.spec.methods, floorPrice (4 + Abi.size m.inputs) ≤ P.block)
+    ⟨fun ⟨a,b,c,d,e,f⟩ => ⟨a,b,c,d,e,f⟩,fun ⟨a,b,c,d,e,f⟩ => ⟨a,b,c,d,e,f⟩⟩
 
 /-- Everything that is computed for one package. -/
 structure Certificate (need : Nat) : Prop where
