@@ -1,14 +1,14 @@
 # Hence 0.1.0-beta.1, draft notes
 
+You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
+
 This beta is for people who want to try Hence on small contracts of their own. Do not put other people's money into a contract because Hence has verified it, unless somebody has reviewed its specification and read the reports.
 
 Three limits matter most, and [the others](#limits) are further down:
 
 * **The value of a share.** Most pools with several assets, or with debts, cannot promise yet that it never falls.
-* **Large contracts take long,** 3pool about an hour, or get no answer.
+* **Large contracts take long or get no answer.** 3pool verified after about an hour.
 * **A refusal does not mean that your contract is wrong.** Hence still refuses many correct ones.
-
-You write the protocol as mathematics in a `.hence` file. The compiler looks for an implementation, and Lean checks one theorem about the exact creation code and runtime code. You write no Lean and no loops.
 
 ## What is certified
 
@@ -138,7 +138,7 @@ There was no independent audit.
   The [folder of these examples](tests/core/formulas) has 56 small contracts for the usual formulas of DeFi, such as fees, shares, interest, vesting and auctions. 48 of them are marked `VERIFIED`. The other eight are marked `OPEN`. One of these, the reward per token, verifies if it gets more time than our tests give it.
 * **A search that changes one entry of a table.** A searched number can be refused if its condition picks an entry by an argument and the code computes the number with a division. An example is the payment of a pool, `min ? { volume(with(x, i, y)) >= kept }`, where `with` puts `if k == i then y else x[k]` for each `k`. The message is "it is not proved that the code finds the number". Give the product of the other entries a name first: `let others = if i == dai then x[usdc] else x[dai]`, and then `min ? { y * others >= kept }`.
 * **Roots after an open call.** After a call that leaves methods open with `during`, a method cannot search for a root with a loop or ask a library ([example](tests/core/small/RootAfter.hence)). Compute such a value and store it before the call. If you store it only after the call and an invariant limits the field, state this limit with a `require` before the call as well, in the example `require r <= 2^50`.
-* **A long chain of fees before a root.** If a method takes many fees one after the other, each from what the last one has left, and then searches for a root with a loop, the build can end without an answer. Three such fees verify ([example](tests/core/small/FeesUnderRoot.hence)). Six gave no answer in four and a half minutes.
+* **A long chain of fees before a root.** If a method takes many fees one after the other, each from what the last one has left, and then searches for a root with a loop, the build can end without an answer. Three such fees verify in under a minute ([example](tests/core/small/FeesUnderRoot.hence)), and four took two and a half. Five gave no answer in five minutes.
 * **A fee as the least number, on a part of the assets.** Take `gross = shares * assets / supply` and then `fee = min ? { fee * 10000 >= gross * 50 }`. If nothing in the method bounds `gross`, neither a check nor a later subtraction such as `supply -= shares`, the build can end without an answer. Put `require shares <= supply` in front of it. With this line our example verified in seconds.
 * **A new record under a counter.** Hence can refuse a method that makes a record under the next number, `let f = Flow(count)`, if an invariant uses a field that the method does not set. The message then shows a state that never occurs, with a record that exists before the counter has reached it. Set the field to 0 when you make the record, such as `f.withdrawn = 0`.
 * **Counters during a call.** A counter of new entries cannot overflow, because there are only 2^160 addresses to enter. The engine uses this argument only for methods that run while no call of the contract is open. If you allow such a method with `during`, the contract does not verify yet ([example](tests/core/small/GuestClaims.hence)).
