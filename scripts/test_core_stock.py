@@ -394,7 +394,7 @@ def check(node, name, spec, out, calls, seed, plan=None):
         shown = f"{m['name']}{data.hex() if args is None else tuple(args)} from {sender:#x}"
         ref.time = node.now+1
         ref.logs.clear()
-        saved = dict(ref.at[b].state)
+        saved = dict(ref.at[b].state), dict(ref.ether)
         try:
             if args is None:
                 raise Revert("bad encoding")
@@ -409,11 +409,11 @@ def check(node, name, spec, out, calls, seed, plan=None):
             want = False, *failure(spec, str(e))
         except Stuck as e:
             stats["large" if isinstance(e, Large) else "stuck"] += 1
-            ref.at[b].state = saved
+            ref.at[b].state, ref.ether = saved
             continue
         except Unjudged:
             stats["unjudged"] += 1
-            ref.at[b].state = saved
+            ref.at[b].state, ref.ether = saved
             continue
         try:
             ok, reply, gas = pair.call(sender, a, selector(m["signature"]).to_bytes(4, "big")+data, value)
