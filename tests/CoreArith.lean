@@ -1640,6 +1640,18 @@ elab "has_values" : tactic => withMainContext do
 example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : (x+m/x)/2 < x) : True := by has_values
 example (m x y : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : m < modulus) (_ : y = (x+m/x)/2)
     (_ : y < modulus) (_ : ¬(x-y ≤ 1)) : True := by has_values
+-- The words of a number that the code computes as a whole follow from it, also if there are three of them.
+example (x y z u v w : Nat) (_ : x < modulus) (_ : y < modulus) (_ : z < modulus) (_ : 2^200 < x) (_ : 2^200 < y) (_ : 2^200 < z)
+    (_ : u < modulus) (_ : v < modulus) (_ : w < modulus)
+    (_ : u + v * modulus +
+      w * 13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084096 =
+        x * y * z) : True := by has_values
+-- One number that is written in two parts.
+example (x y z n : Nat) (_ : x < modulus) (_ : y < modulus) (_ : z < modulus) (_ : 2^200 < x) (_ : 2^200 < y)
+    (_ : n % modulus + n / modulus * modulus = if x * y < z then z - x * y else x * y - z) : True := by has_values
+-- The loop of a long division. What is left follows from the quotient so far.
+example (x y b q r : Nat) (_ : x < modulus) (_ : y < modulus) (_ : 2^200 < x) (_ : 2^200 < y) (_ : 2^100 < b) (_ : b < modulus)
+    (_ : Math.Division.Inv (x * y) b q (r % modulus + r / modulus * modulus)) (_ : 0 < q) (_ : b < r) : True := by has_values
 -- A solver that has finished.
 example (m x : Nat) (_ : Math.Top (fun z => z*z ≤ m) x) (_ : 0 < m) (_ : x ≤ (x+m/x)/2) : True := by has_values
 /-- error: no values -/
