@@ -290,6 +290,7 @@ class Command(unittest.TestCase):
         text = self.hence("explain", NAME)
         self.assertIn("add(uint256)\n  can revert if\n", text)
         self.assertIn("    line 6: 100 < count + n\n", text)
+        self.assertIn("so a reason in it can be impossible", text)
         text = self.hence("build", NAME, "out/Count")
         self.assertIn("Verified  out/Count\n", text)
         self.assertRegex(text, r"add\(uint256\)  at most [\d,]+ gas\n")

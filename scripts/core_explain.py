@@ -168,7 +168,8 @@ def show(found):
     for m in found["methods"]:
         more = [w for w in ("view", "payable") if m[w]] + [f"returns ({', '.join(m['outputs'])})"] * bool(m["outputs"])
         yield from ["", " ".join([m["signature"], *more]), "  can revert if", *("  "+x for x in reasons(m["reverts"]))]
-    yield from ["", "Every method can also revert if it gets less gas than its bound, which build proves and prints."]
+    yield from ["", "This list comes from the source alone, so a reason in it can be impossible. The report of a package leaves out those that a proof excludes.",
+                "Every method can also revert if it gets less gas than its bound, which build proves and prints."]
 
 
 def main(argv=None, command=None):
