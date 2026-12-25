@@ -195,6 +195,29 @@ partial def ordered (e : Expr) (literal : Bool) : M (Option (Expr × Expr)) := d
 theorem over_difference {e k a b c d : Nat} (h : e = k*(a-b)) (p : k*a = c) (q : k*b = d) : e = c-d := by
   rw [h,Nat.mul_sub,p,q]
 
+theorem over_content {e k a b g c d : Nat} (h : e = k*(a-b)) (p : k*a = g*c) (q : k*b = g*d) : e = g*(c-d) := by
+  rw [h,Nat.mul_sub,p,q,← Nat.mul_sub]
+
+/-- A difference with a number that divides all of it: the number comes first, however the terms were written. The code
+divides by `10^27*(a+1-r)` where the specification has `a*10^27 + 10^27 - r*10^27`. -/
+private def content? (e : Expr) (fs : Array Expr) : M (Option (Expr × Expr)) := do
+  let #[t] := fs.filter fun t => (lit? t).isNone | return none
+  let some (a,b) := bin? t ``HSub.hSub | return none
+  let k := L (fs.foldl (fun n t => n * (lit? t).getD 1) 1)
+  let ((u,v),as) ← (do return ((← Mono.reify (mkNatMul k a)).norm,(← Mono.reify (mkNatMul k b)).norm) : Mono.R _).run
+    (← get).atoms
+  modify ({· with atoms := as})
+  let g := (u ++ v).foldl (fun g (c,_) => Nat.gcd g c) 0
+  if g ≤ 1 || u.isEmpty || v.isEmpty || u.length + v.length > 200 then return none
+  let part (p : Mono.P) : Expr := Mono.build as (p.map fun (c,l) => (c/g,l))
+  let (c,d) := (part u,part v)
+  let e' := mkNatMul (L g) (mkNatSub c d)
+  if e' == e then return none
+  let some h ← Mono.equal? e (mkNatMul k t) | return none
+  let some p ← Mono.equal? (mkNatMul k a) (mkNatMul (L g) c) | return none
+  let some q ← Mono.equal? (mkNatMul k b) (mkNatMul (L g) d) | return none
+  return some (e',mkAppN (mkConst ``over_content) #[e,k,a,b,L g,c,d,h,p,q])
+
 /-- A divisor in canonical form. Products by a difference are taken apart here: `k*(a-b)` is
 `k*a - k*b`. The bounds of a divisor matter less than its shape. A product of several differences stays a product,
 because the result would depend on which of them comes first. -/
@@ -204,7 +227,9 @@ def orderedDivisor (e : Expr) (always := false) : M (Option (Expr × Expr)) := d
   -- A literal factor stays: the product is linear already.
   let unknown := (fs.filter fun t => (lit? t).isNone).size
   let several := 1 < (fs.filter fun t => (bin? t ``HSub.hSub).isSome).size
-  if fs.size = 1 || (unknown = 1 || several) && !always then return ← ordered e false
+  if fs.size = 1 || (unknown = 1 || several) && !always then
+    if !always then if let some r ← content? e fs then return some r
+    return ← ordered e false
   let some (a,b) := bin? fs[i]! ``HSub.hSub | return none
   let rest := fs.eraseIdxIfInBounds i
   let some first := rest[0]? | return none
