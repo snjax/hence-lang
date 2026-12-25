@@ -1,4 +1,4 @@
-import Lean
+import Hence.Core.Tactic.Distinct
 import Hence.Core.Math.Solve
 
 /-!
@@ -111,7 +111,7 @@ def normalize (pf : Expr) : MetaM (Array Expr × Expr) := do
   for n in [``Nat.mul_zero,``Nat.zero_mul,``Nat.mul_one,``Nat.one_mul,``Nat.add_zero,``Nat.zero_add] do
     s ← s.addConst n
   let ctx ← Simp.mkContext {} #[s] (← getSimpCongrTheorems)
-  let (r,_) ← simp p ctx (simprocs := #[← Simp.getSimprocs])
+  let (r,_) ← simp p ctx (simprocs := #[← Core.Tactic.simprocs])
   let some (_,entries) := r.expr.listLit? | throwError "coefficients did not normalize:{indentExpr r.expr}"
   let pf ← match r.proof? with
     | none => mkExpectedTypeHint pf (mkAppN type.getAppFn (type.getAppArgs.set! 0 r.expr))

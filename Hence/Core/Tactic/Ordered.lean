@@ -1,3 +1,4 @@
+import Hence.Core.Tactic.Distinct
 import Lean
 
 /-!
