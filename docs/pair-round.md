@@ -77,7 +77,7 @@ Four pairs were written, each of them a share vault and a lending market with th
 
 | Pair | Author | Commit of the first run | Result of the first run | Unchanged on `6e295e9ee` |
 | --- | --- | --- | --- | --- |
-| Trial, 440 calls | An AI model | `5276be175` | Vault verified, all of its calls agreed. **Market refused** | Not repeated yet. On `3a1acdc49` both verify, all calls agree |
+| Trial, 440 calls | An AI model | `5276be175` | Vault verified, all of its calls agreed. **Market refused** | Both verify, all calls agree |
 | Second pair, 420 calls | The same model again | `e6b08aa1d` | **Both refused** | Both verify, all calls agree |
 | Third pair, 453 calls | An AI model of another vendor | `3a1acdc49` | **Both refused** | Both verify, all calls agree |
 | Fourth pair, 505 calls | The model of the third pair, in a new session | `6e295e9ee` | **Both refused** | The same run |
@@ -109,6 +109,15 @@ invariant each a: Position, a.debt <= used
 
 `6e295e9ee` finds both proofs, so the lines can stay in a contract.
 
+### The fourth pair
+
+The run began at 01:50 UTC on 25 December 2026 and ended after 4,767 seconds. Neither contract was built, so none of the 505 calls was replayed.
+
+* **The market was refused after 79 minutes, with one open condition.** On a path that succeeds the engine has to show that the specification accepts the call. It did not find this proof within Lean's limit of work. It found no counterexample either.
+* **The vault was refused after two seconds, by a mistake in the compiler.** `require x == 0 else E(x)` ends with `cannot schedule the stack` if the method does not use `x` again. [Troubleshooting](troubleshooting.md#cannot-schedule-the-stack) shows it with a contract of our own.
+
+The vault's first refusal hid more. After the round we wrote this one check in another form in a copy. The copy compiles, and is refused with six open conditions. Five of them are of a kind that we had listed as a limit, a comparison of two sums that holds entry by entry. The page that the author got did not name it yet. The sixth is an inequality with products and quotients.
+
 ### What was not as this page wants it
 
 For every sealed pair:
@@ -117,6 +126,8 @@ For every sealed pair:
 * The records of the freezes are on our own machine only. They were not published before the rounds.
 
 For the trial there is no record of a review or of a second calculation.
+
+The environment of the authors of the third and the fourth pair showed them one instruction about our own file storage. It has nothing to do with Hence, and they did not follow it.
 
 For the second pair:
 
