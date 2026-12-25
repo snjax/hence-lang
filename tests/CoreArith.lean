@@ -2556,4 +2556,15 @@ example (n h s a : Nat) (_ : ¬s = 0) (_ : n ≤ h) (_ : h ≤ s) (_ : s - n = 0
 #guard_msgs (error, substring := true) in
 example (n s a : Nat) (_ : ¬s = 0) (_ : n ≤ s) : a ≤ n*a/s := by core_arith
 
+/-! ### The three words of a number beside other terms -/
+
+example (a b c d : Nat) : (a*b*(c+1)%modulus + (a*b*(c+1)/modulus%modulus*modulus + a*b*(c+1)/modulus^2*modulus^2) - 1)/(d+1) + 1 =
+    1 + (a*b*(c+1) - 1)/(d+1) := by core_arith
+example (a b c d e : Nat) : e + (a*b*(c+1)%1000 + (a*b*(c+1)/1000%1000*1000 + a*b*(c+1)/1000000*1000000))/d ≤ (a*b*(c+1))/d + e := by core_arith
+example (x y d e : Nat) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*700))/d + e = e + (e + x*(y+1)/10*7)/d := by core_arith
+-- The upper word has another factor.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y d e : Nat) (_ : ¬d = 0) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*70))/d + e = e + (e + x*(y+1)/10*7)/d := by core_arith
+
 end Hence.Core.Tactic.Tests
