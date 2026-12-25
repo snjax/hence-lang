@@ -122,11 +122,18 @@ term that uses the word. -/
 def isChoice (e : Expr) : Bool :=
   e.isAppOfArity ``ite 5 && (e.getArg! 0).isConstOf ``Nat && !((lit? (e.getArg! 3)).isSome && (lit? (e.getArg! 4)).isSome)
 
+/-- A quotient by an unknown number. Written out, it brings both of its numbers into every term that uses the word.
+The high word of a quotient has a divisor with a literal factor, and a division in two words begins with the lowest bit
+of its divisor. Such words are parts of a quotient. With names they would not be put together again. -/
+def isShare (e : Expr) : Bool := (bin? e ``HDiv.hDiv).any fun (n,d) => (lit? n).isNone && (lit? d).isNone &&
+  (d.find? fun x => x.isAppOfArity ``HAnd.hAnd 6 ||
+    (bin? x ``HMul.hMul).any fun (a,b) => (lit? a).isSome || (lit? b).isSome).isNone
+
 /-- `v = t` in either order, if the word `v` keeps its name because `t` is a choice. -/
 def names? (a b pf : Expr) : M (Option (Expr × Expr × Expr)) := do
   let s ← get
   for (v,t,flip) in [(a,b,false),(b,a,true)] do
-    if v.isFVar && isChoice t && !s.defs.contains v && !t.containsFVar v.fvarId! && s.named[t]?.all (·.1 == v) then
+    if v.isFVar && (s.names && isChoice t || s.shares && isShare t) && !s.defs.contains v && !t.containsFVar v.fvarId! && s.named[t]?.all (·.1 == v) then
       return some (v,t,← if flip then pure pf else mkEqSymm pf)
   return none
 
@@ -147,6 +154,13 @@ def alike? (t : Expr) : M (Option (Expr × Expr)) := do
     return some (v,← mkEqTrans (← r.getProof) (← mkEqTrans (← mkEqSymm (← r'.getProof)) h))
   return none
 
+theorem named_le {n d v : Nat} (h : n/d = v) : v*d ≤ n := h ▸ Nat.div_mul_le_self n d
+theorem named_lt {n d v l : Nat} (h : n/d = v) (low : l ≤ d) (pos : Nat.blt 0 l = true) : n+1 ≤ v*d+d := by
+  have p : 0 < d := Nat.lt_of_lt_of_le (by simpa using pos) low
+  subst h
+  have a := Nat.div_add_mod n d
+  have b := Nat.mod_lt n p
+  rw [Nat.mul_comm (n/d) d]; omega
 theorem le_of_no_difference {x y : Nat} (h : x-y = 0) : x ≤ y := Nat.sub_eq_zero_iff_le.mp h
 theorem lt_of_difference {x y : Nat} (h : ¬x-y = 0) : y+1 ≤ x := by omega
 
@@ -174,10 +188,15 @@ def record (p pf : Expr) : M Unit := do
     | some n => order (L (n+1)) b pf
     | none => order (mkNatAdd a (L 1)) b pf
   if let some (a,b) := eq? p then
-    match ← (if (← get).names then names? a b pf else pure none) with
+    match ← (if (← get).names || (← get).shares then names? a b pf else pure none) with
     | some (v,t,h) =>
       if let some (v',h') ← alike? t then define v v' (← mkEqTrans (← mkEqSymm h) h') else
-      modify fun s => {s with named := s.named.insert t (v,h), normal := s.normal.filter fun e => (e.find? (· == t)).isNone}
+      modify fun s => {s with named := s.named.insert t (v,h), normal := s.normal.filter fun e => (e.find? (nameable (({} : ExprMap (Expr × Expr)).insert t (v,h)))).isNone}
+      if let some (n,d) := bin? t ``HDiv.hDiv then
+        -- `h : t = v`. The two bounds say all about the quotient that its numbers do.
+        order (mkNatMul v d) n (C ``named_le #[n,d,v,h])
+        let (l,q) ← lo d
+        if 0 < l then order (mkNatAdd n (L 1)) (mkNatAdd (mkNatMul v d) d) (C ``named_lt #[n,d,v,L l,h,q,yes])
     | none => define a b pf
     order a b (C ``Nat.le_of_eq #[a,b,pf])
     order b a (C ``Nat.le_of_eq #[b,a,← mkEqSymm pf])
@@ -543,7 +562,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
       if let some (.fvar v,t) := eq? p then
         seen := false
         let s ← get
-        unless s.names && isChoice t || s.defs.contains (.fvar v) || (t.find? fun e => e == .fvar v || s.defs.contains e).isSome do
+        unless s.names && isChoice t || s.shares && isShare t || s.defs.contains (.fvar v) || (t.find? fun e => e == .fvar v || s.defs.contains e).isSome do
           for f in s.facts do
             unless seen do seen := (← inferType f).containsFVar v
           unless seen do
@@ -721,8 +740,11 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
   let goal ← instantiateMVars (← g.getType)
   for i in [0:(← get).eqs.size] do
     let (v,t,pf) := (← get).eqs[i]!
-    unless (goal.find? (· == v)).isSome do continue
-    unless (heads (fun e => (bin? e ``HMod.hMod).isSome) t).isEmpty do
+    let {named,shares,..} ← get
+    -- a definition that has a name's quotient written out is given out like that, whether the goal mentions it or not
+    let late := shares && !(heads (nameable named) t).isEmpty
+    unless late || (goal.find? (· == v)).isSome do continue
+    unless !late && (heads (fun e => (bin? e ``HMod.hMod).isSome) t).isEmpty do
       let r ← normalize t
       if r.expr != t then
         changed := true
@@ -730,10 +752,11 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
         modify fun s => {s with eqs := s.eqs.set! i (v,r.expr,pf), defs := s.defs.insert v (r.expr,pf)}
   for f in facts do
     let p ← inferType f
-    let {defs,named,names,..} ← get
+    let {defs,named,names,shares,..} ← get
+    let names := names || shares
     -- a choice that got its name after this fact, except in the fact that gives the name
     let names := names && (eq? p).all fun (_,t) => !named.contains t
-    let mut stale := !(heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e || names && named.contains e) p).isEmpty
+    let mut stale := !(heads (fun e => (bin? e ``HMod.hMod).isSome || defs.contains e || names && nameable named e) p).isEmpty
     -- A later fact can have decided the condition of an implication, and then the other half holds. Most are as open as
     -- before, so this asks only for what is known without a search.
     if let .forallE _ a b _ := p then
@@ -761,8 +784,9 @@ def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
     e.isApp && e.getAppNumArgs == 6 && e.getAppArgs.any fun a => a.isFVar && fixed.contains a.fvarId!).isSome
   let choices (p : Expr) : M Bool := return (condition? p).isSome || p.isAppOfArity ``Or 2 || about p
   let words (p : Expr) : M Bool := do
-    let {defs,named,names,..} ← get
-    let old (e : Expr) : Bool := (e.find? fun e => e.isFVar && defs.contains e || names && named.contains e).isSome
+    let {defs,named,names,shares,..} ← get
+    let names := names || shares
+    let old (e : Expr) : Bool := (e.find? fun e => e.isFVar && defs.contains e || names && nameable named e).isSome
     return match eq? p with
       | some (v,t) => if names && named.contains t then false else if defs.contains v then old t else old p
       | none => old p

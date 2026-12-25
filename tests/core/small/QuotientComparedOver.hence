@@ -1,0 +1,14 @@
+// REFUSED condition
+// The loss of QuotientCompared, stored, with one too many in the rounding: at a price of 0 it is the margin and one more.
+contract QuotientComparedOver {
+  state margin, entry, loss, taken: uint256
+  invariant loss <= margin
+  external open(a: UInt, b: UInt) { require b > 0 margin = a entry = b loss = 0 }
+  external close(price: UInt) {
+    require entry > 0
+    let gap = if price > entry then price - entry else entry - price
+    let lost = if price > entry then 0 else (margin * gap + entry) / entry
+    loss = lost
+    taken = if lost < price then lost else price
+  }
+}

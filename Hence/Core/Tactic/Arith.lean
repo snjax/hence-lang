@@ -60,6 +60,8 @@ structure State where
   named : ExprMap (Expr × Expr) := {}
   /-- Whether such words keep their names: the option `hence.core.names`, read once at the start of a run. -/
   names : Bool := false
+  /-- The same for quotients: the option `hence.core.quotients`. -/
+  shares : Bool := false
   /-- Propositions known to hold or to fail. -/
   truths : ExprMap (Bool × Expr) := {}
   /-- Terms whose bounds are being computed, with their depth. -/
