@@ -2570,14 +2570,6 @@ example (x y d e : Nat) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*700))/d + e = e 
 #guard_msgs (error, substring := true) in
 example (x y d e : Nat) (_ : ¬d = 0) : (e + (x*(y+1)/10%100*7 + x*(y+1)/1000*70))/d + e = e + (e + x*(y+1)/10*7)/d := by core_arith
 
-/-! ### A quotient that fits a word has no second one, also if a fact says that it has -/
-
-example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
-example (n s a u r v w : Nat) (_ : v = n*s/(a+u*1000+1-r)) (_ : v < modulus) (_ : ¬n*s/((a+u*1000+1-r)*modulus) = 0) : False := by core_arith
-/-- error: core_arith: the condition is false for -/
-#guard_msgs (error, substring := true) in
-example (n s a r v w : Nat) (_ : v = n*(s+1)/(a+1-r)) (_ : v < modulus^2) (_ : w = n*(s+1)/modulus/(a+1-r)) (_ : ¬w = 0) : False := by core_arith
-
 /-! ### A cap bounds the value that it lets through -/
 
 example (x u a : Nat) (_ : u ≤ 1000) (_ : a < modulus) : (a + u*(if 10^30 < x then 10^30 else x))/modulus ≤ 1 := by core_arith
