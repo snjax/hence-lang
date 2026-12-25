@@ -43,7 +43,16 @@ PROTOCOLS = [
     ({"M.hence": 'import "A.hence"\nimport "B.hence"\ncontract M { }', "A.hence": "contract X { }", "B.hence": "contract X { }"},
      "no  B.hence: line 1: contract X is declared twice"),
     ({"M.hence": 'contract M { }\nimport "A.hence"', "A.hence": "contract A { }"}, "no  M.hence: line 2: imports come first"),
+    ({"M.hence": "\ufeffcontract M { }"}, "no  M.hence: line 1: the file begins with a byte order mark. Save it as UTF-8 without one"),
+    ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": "\ufeff// first\ncontract A { }"},
+     "no  A.hence: line 1: the file begins with a byte order mark. Save it as UTF-8 without one"),
+    # Every property stands in a file of its own, and this command is not the one for it.
+    ({"M.hence": 'import "A.hence"\n\nproperty P of A { x <= 5 }', "A.hence": "contract A { state x: UInt }"},
+     "no  M.hence: line 3: a property needs a file of its own that imports A. "
+     "Use hence prove for that file, and hence build and hence explain for the file of the contract"),
 ]
+HOLDING = "enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } state best: U state m: UInt "
+RECORDS = "entity U(o: address) { x: UInt } entity P(i: UInt) { n: UInt } invariant "
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
     # A name for a value has no limit, so its type cannot promise one, also if the value fits or nobody uses the name.
@@ -134,6 +143,17 @@ REJECTED = [
     ("external f(data: bytes) { }", "data of any length cannot be passed on yet, so there is no type bytes"),
     ("state x: bytes32 external f(n: UInt) { require hash(n) == x }", "the language has no hash function yet"),
     ("state x: UInt external f() { now = 1 }", "only state can be assigned"),
+    # A field that holds a record. The form in the message is one of SAME.
+    *((HOLDING + text, said) for text, said in [
+        ("external f(n: UInt) { best.x += n }", "the field best holds a record of U, so write U(best).x"),
+        ("external f() = best.x + 1", "the field best holds a record of U, so write U(best).x"),
+        ("external f() { best.y[b] = 1 }", "the field best holds a record of U, so write U(best).y"),
+        ("external f() { best.z = 1 }", "only state can be assigned"), ("external f() = best.z", "unknown field z"), ("external f() { m.x = 1 }", "only state can be assigned")]),
+    *((RECORDS + law, "a rule about two records cannot be written yet. A field between them can help") for law in
+      ["each u: U, v: U, u.x <= v.x", "each u: U, each v: U, u.x <= v.x", "each u: U, p: P, u.x <= p.n"]),
+    ("state x: UInt external f(n: UInt) { x = max(x, n) }", "there is no function max. Write if a > b then a else b"),
+    ("external f(n: UInt) = 1 + min(n, 5)", "there is no function min. Write if a < b then a else b"),
+    ("external f() = address(0)", "0x with 40 hexadecimal digits is an address, self is this contract and zero the empty address"),
     ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
     ("state x: UInt external f() { pay 1 }", "expected of"),
     ("abi { view n }", "unknown name n"),
@@ -214,6 +234,9 @@ SAME = [
     *((f"contract C {{ entity D(id: {key}) {{ n: UInt }} state count: uint256 invariant each d: D, {one} || d.n == 0 external f(d: D, m: UInt) {{ require {two} }} }}",
        f"contract C {{ entity D(id: {key}) {{ n: UInt }} state count: uint256 invariant each d: D, {other} || d.n == 0 external f(d: D, m: UInt) {{ require {last} }} }}")
       for key in ("UInt", "uint256") for one, other, two, last in [("d < count", "count > d", "d >= m", "m <= d"), ("d <= count", "count >= d", "d > m", "m < d")]),
+    # A field that holds a record works like one that holds its key.
+    ("contract C { entity U(o: address) { x: UInt } state best: U external f(u: U, n: UInt) { best = u U(best).x += n return U(best).x } }",
+     "contract C { entity U(o: address) { x: UInt } state best: address external f(u: U, n: UInt) { best = u U(best).x += n return U(best).x } }"),
     # Interfaces outside of the contracts belong to all of them.
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
     ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
