@@ -97,7 +97,8 @@ def Globals.size (g : Globals) (set : String) : M Nat :=
   | some xs => pure xs.length
   | none => match Surface.number set with
     | some n => pure n
-    | none => throw s!"unknown enumeration {set}"
+    | none => throw (if (g.types.lookup set).any (·.isEntity) then
+        s!"{set} is an entity. Only an invariant covers all its records, as in `each x: {set}, …`" else s!"unknown enumeration {set}")
 
 private def bits (pre s : String) : Option Nat := do
   guard (s.startsWith pre)
@@ -349,7 +350,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         return ← g.term {names := (ps.map (·.name)).zip vs, depth := sc.depth} n body
       if (g.curves.lookup f).isSome then throw s!"compare {f}(…) with a number"
       let some type := g.types.lookup f |
-        throw (if ["hash","keccak256","keccak","sha256","sha3"].contains f then s!"unknown function {f}, the language has no hash function yet"
+        throw (if f == "sum" then Surface.oneSum else if ["hash","keccak256","keccak","sha256","sha3"].contains f then s!"unknown function {f}, the language has no hash function yet"
           else s!"unknown function or transition {f}, a transition is declared before it is used")
       let [a] := args | throw s!"{f} takes one argument"
       let v ← g.term sc n a

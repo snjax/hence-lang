@@ -285,6 +285,15 @@ def strength : String → Option Nat
 private def unnamed : String :=
   "a search with ? cannot stand inside of an expression. It is a statement of its own in the body of a method or transition, such as let x = max ? { … }, and the expression then uses x"
 
+/-- What the reader says to every other form of a sum over all records. -/
+def oneSum : String :=
+  "a sum over all records adds up one field and stands alone before =, as in `sum(Member.shares) = total`. \
+    For a limit, keep the sum in a field and limit that field, `total <= 100`"
+
+/-- No condition goes on with =, although it is easy to write one. -/
+def compared : P Unit := do
+  if ← sees "=" then error (if (← sees "sum" 1) && (← sees "(" 2) then oneSum else "a condition compares two values with ==")
+
 mutual
 /-- An expression whose operators bind at least as strongly as `level`. -/
 def term (level : Nat) : Nat → P Term
@@ -292,6 +301,7 @@ def term (level : Nat) : Nat → P Term
   | n+1 => do
     if ← accept "if" then
       let c ← term 1 n
+      compared
       expect "then"
       let x ← term 1 n
       expect "else"
@@ -370,6 +380,10 @@ end
 
 def depth : Nat := 512
 def expression : P Term := term 1 depth
+def condition : P Term := do
+  let t ← expression
+  compared
+  return t
 /-- A name with its indices, fields or arguments, without operators. -/
 def place : P Term := do postfix' (← atom depth) depth
 
@@ -422,7 +436,7 @@ private def choice : P (Option String) := do
 def source : P Source := do
   if let some how ← choice then
     if ← accept "{" then
-      let test ← expression
+      let test ← condition
       expect "}"
       return .choose how (some test)
     return .choose how none
@@ -476,6 +490,7 @@ def statement : Nat → P Stmt
       return .bind line names none (← source)
     if ← accept "require" then
       let test ← source
+      compared
       return .require line test (← why)
     if ← accept "emit" then
       let name ← ident
@@ -489,7 +504,7 @@ def statement : Nat → P Stmt
       expect ")"
       return .send line to amount
     if ← accept "if" then
-      let test ← expression
+      let test ← condition
       expect "{"
       let yes ← block n
       let no ← if ← accept "else" then
@@ -503,7 +518,7 @@ def statement : Nat → P Stmt
       let set ← ident
       expect "{"
       return .each line i set (← block n)
-    if ← accept "invariant" then return .want line (← expression)
+    if ← accept "invariant" then return .want line (← condition)
     if ← accept "receive" then return ← payment line true
     let change : P Stmt := do
       let place ← place
@@ -612,12 +627,11 @@ def law : P Law := do
     expect ":"
     let t ← ident
     expect ","
-    return .every x t (← expression)
+    return .every x t (← condition)
   if (← sees "sum") && (← sees "(" 1) then
     skip; skip
     let t ← place
-    expect ")"
-    unless ← accept "==" do expect "="
+    unless (← accept ")") && ((← accept "==") || (← accept "=")) do error oneSum
     return .sum t (← expression)
   if (← sees "nondecreasing") && (← sees "(" 1) then
     skip; skip
@@ -626,7 +640,7 @@ def law : P Law := do
     return match t with
       | .bin "/" a b => .grows a b
       | t => .grows t (.num 1)
-  return .holds (← expression)
+  return .holds (← condition)
 
 private def bindings : Nat → P (List (String × Term))
   | 0 => error "too many bindings"
