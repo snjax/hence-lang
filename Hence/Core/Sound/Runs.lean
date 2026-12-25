@@ -2,15 +2,18 @@ import Hence.Core.Sound.History
 
 /-! The exact machine is one of the possible histories.
 
-Other code is abstract in `Open`. Here it is the modelled machine: any
-contracts of other people, CREATE at every depth, ordinary transactions and
-pauses between them. `Certificate.mined` says that a certificate covers all of
-this, and that every contract that any code created from the initcode of a
-package is one of ours. So the hypotheses of `Drift`, `Enters`, `Starts` and
-`Opens` can be met.
+Other code is abstract in `Open`. Here it is the modelled machine. A
+transaction calls any contract or creates one of ours, with pauses between the
+transactions. The called contracts can create others, but a constructor inside
+a call runs only if it calls and creates nothing itself. `Certificate.mined`
+says that a certificate covers all of this, and that every contract that any
+code created from the initcode of a package is one of ours. So the hypotheses
+of `Drift`, `Enters`, `Starts` and `Opens` can be met.
 
-Outside of this machine are CREATE2, SELFDESTRUCT and precompiles. `Steps`
-allows for them, but nothing here shows it. -/
+Outside of this machine are foreign constructors that make calls or create
+contracts, transactions that create a contract of somebody else, CREATE2,
+SELFDESTRUCT and precompiles. `Steps` allows for them, but nothing here shows
+it. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -144,8 +147,9 @@ theorem Later.enter (h : step p = .enter t) : Later p.journal t.entry ∧ Later 
 omit H in
 theorem Later.depth (n : Nat) : Later j {j with depth := n} := ⟨rfl,Nat.le_refl _,⟨fun _ h => h,fun _ _ h => h⟩,fun _ _ => rfl⟩
 
-/-- The machine with CREATE at every depth. All that it hashes is in `asked`. The list has every
-    creation by any code, except in calls that failed. -/
+/-- The machine with CREATE in calls at any depth, if the constructor calls and creates nothing itself.
+    All that it hashes is in `asked`. The list has every creation by any code, except in calls that
+    failed. -/
 inductive Runs (asked : List Bytes) : State → Process → Outcome → List Talk → Prop
   | halt {entry : State} {p : Process} {e : Exit} {left : Nat} (act : LocalCreate.step p = .halt e left) :
       Runs asked entry p (close entry p e left) []
@@ -956,9 +960,12 @@ theorem Mined.history {ms : List Talk} (cert : Certificate cs) (safe : ¬ Collid
       fun c D m => kept c D (old_ c D m),born⟩
     cases List.mem_singleton.mp m
 
-/-- What a certificate says about the machine itself: from any world without our
-    contracts, whatever other people deploy and call. The contracts `s` include every one that any
-    code created from the initcode of a package. -/
+/-- What a certificate says about the machine itself: from any world without our contracts, for
+    transactions that call any contract or create one of ours. The called contracts can create
+    others, if the constructors call and create nothing themselves. The contracts `s` include every
+    one that any code created from the initcode of a package, except in calls that failed. This is
+    not proved for a foreign constructor that makes calls, nor for a transaction that creates a
+    contract of somebody else. -/
 theorem Certificate.mined {ms : List Talk} (cert : Certificate cs)
     (safe : ¬ Collides H (width cs) asked) (run : Mined cs asked j k ms) :
     ∃ l s, Explained asked l ⟨k,s⟩ ∧ Complete cs l ∧ Born cs ms s :=
