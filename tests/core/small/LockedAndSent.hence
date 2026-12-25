@@ -1,0 +1,26 @@
+// REFUSED condition
+// Units can be locked, but a burn forgets this. Then more can be locked than there is.
+contract LockedAndSent {
+  entity Holder(owner: address) { balance, locked: uint256 }
+  state supply, locked: uint256
+  invariant sum(Holder.balance) = supply
+  invariant sum(Holder.locked) = locked
+  invariant locked <= supply
+  invariant each h: Holder, h.locked <= h.balance
+  external mint(n: UInt) {
+    supply += n
+    Holder(caller).balance += n
+  }
+  external lock(n: UInt) {
+    let me = Holder(caller)
+    require me.locked + n <= me.balance
+    me.locked += n
+    locked += n
+  }
+  external burn(n: UInt) {
+    let me = Holder(caller)
+    require n <= me.balance
+    me.balance -= n
+    supply -= n
+  }
+}

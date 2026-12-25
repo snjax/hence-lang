@@ -493,6 +493,18 @@
   "7 refuted",
   "8 refuted"
  ],
+ "tests/core/small/DebtAbovePledge.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 refuted"
+ ],
+ "tests/core/small/DebtBelowPledge.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 open"
+ ],
  "tests/core/small/DebtOverTime.hence": [
   "5 proved"
  ],
@@ -549,6 +561,23 @@
   "8 proved"
  ],
  "tests/core/small/FeeOnShareTwice.hence": [
+  "7 proved",
+  "8 refuted"
+ ],
+ "tests/core/small/FillsBelowSizes.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 open"
+ ],
+ "tests/core/small/FillsOfClosed.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 open"
+ ],
+ "tests/core/small/FillsWithoutRule.hence": [
+  "6 proved",
   "7 proved",
   "8 refuted"
  ],
@@ -659,6 +688,28 @@
  ],
  "tests/core/small/LimitOfPart.hence": [
   "5 refuted"
+ ],
+ "tests/core/small/LockedAndSent.hence": [
+  "6 proved",
+  "7 proved",
+  "8 open",
+  "9 refuted"
+ ],
+ "tests/core/small/LockedAndStaked.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 open"
+ ],
+ "tests/core/small/LockedAndStakedLoose.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 refuted"
  ],
  "tests/core/small/LowerTotal.hence": [
   "6 proved",
@@ -884,6 +935,20 @@
   "6 proved",
   "6 proved"
  ],
+ "tests/core/small/SharesOfGuests.hence": [
+  "6 proved",
+  "7 proved",
+  "8 proved",
+  "9 open"
+ ],
+ "tests/core/small/SharesOfMembers.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 open"
+ ],
  "tests/core/small/Sign.hence": [
   "8 proved",
   "0 proved"
@@ -995,6 +1060,12 @@
  "tests/core/small/Vat.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/VestedTooMuch.hence": [
+  "6 proved",
+  "7 proved",
+  "8 refuted",
+  "9 open"
  ],
  "tests/core/small/WriteOff.hence": [
   "15 proved",
