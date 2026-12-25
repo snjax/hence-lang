@@ -5,6 +5,7 @@ Hence.Core.Spec, which the first job of the CI does not have.
 """
 import contextlib
 import copy
+from hashlib import sha256
 import io
 import json
 import os
@@ -1096,6 +1097,31 @@ class Gate(unittest.TestCase):
         for entry, message in ((2, "not an instruction"), (4, "too short"), (6, "too short")):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.patch(code, entry, core_suite.REVERT)
+
+    def test_an_image_with_the_same_code_is_the_same_package(self):
+        """All altered packages come from write_image. If it spoiled them itself, they would be rejected without their fault."""
+        # STOP, JUMPDEST, STOP, JUMPDEST
+        code, start = bytes.fromhex("005b005b"), b"\xf3"
+        folder = self.root / "image"
+        folder.mkdir()
+        hints = dict(methods=[dict(signature="f()", entry=1, gas=dict(max=70))], cuts=[dict(id="a", pc=1, law=[["<", 1, 2]]), dict(id="b", pc=3)],
+                     loops=[dict(cut="b", price=9)], layout=dict(entries=[1]), creation=dict(runtimeOffset=1), runtime={})
+        for name, image in dict(creation=start + code, runtime=code).items():
+            core_suite.write_hex(folder / f"{name}.hex", image)
+            hints[name] |= dict(size=len(image), sha256=sha256(image).hexdigest())
+        (folder / "hints.json").write_text(json.dumps(hints))
+
+        def written(runtime, spare=0):
+            core_suite.write_image(folder, spare, creation=start + runtime, runtime=runtime)
+            self.assertEqual([core_suite.read_hex(folder / f"{k}.hex") for k in ("creation", "runtime")], [start + runtime, runtime])
+            return json.loads((folder / "hints.json").read_text())
+
+        self.assertEqual(written(code), hints)
+        # Another byte changes the two hashes, and a head that is gone takes its loop along.
+        for other, left in (bytes.fromhex("015b005b"), hints), (bytes.fromhex("005b0000"), hints | dict(cuts=hints["cuts"][:1], loops=[])):
+            self.assertEqual(written(other), left | dict(
+                creation=dict(runtimeOffset=1, size=5, sha256=sha256(start + other).hexdigest()), runtime=dict(size=4, sha256=sha256(other).hexdigest())))
+        self.assertEqual(written(code, 3)["methods"], [dict(signature="f()", entry=1, gas=dict(max=73))])
 
     def test_an_empty_image_keeps_the_jump_destinations(self):
         """The hints of a loop name one. If it is gone, the checker refuses the hints and never sees the code."""
