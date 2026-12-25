@@ -132,6 +132,8 @@ def polynomials(gen, p, cs, n):
         q.assume(c, side)
         if not q.dead:
             found.append(polynomials(gen, q, [x for t in cs for x in conjuncts(q.simplify(t))], n))
+    if not found:
+        raise Shape("no call that gets here has a solution")
     if len(found) == 1:
         return found[0]
     a, b = found
@@ -186,6 +188,10 @@ def either(gen, p, c, yes, no, note=None):
         else:
             results.append(f(q))
     alive = [(q, r) for q, r in zip(arms, results) if r is not None]
+    if not alive:  # The facts exclude both, so no call gets here.
+        p.dead = True
+        p.guard(0)
+        return ZERO
     k = max(q.width(r) for q, r in alive)
     top = max(q.hi(r) for q, r in alive)
     low = min(q.lo(r) for q, r in alive)

@@ -580,7 +580,7 @@ class Stock:
             if p.dead:
                 return self.dead(p)
             op = s["op"]
-            p.line = s.get("line", p.line)
+            p.line = self.line = s.get("line", p.line)
             rest = steps[i+1:]
             if op == "restore":
                 st.env = st.env[:s["length"]]
@@ -1272,7 +1272,7 @@ class Stock:
         self.first = kind == "constructor"
         params, env = [], []
         p = Path(self)
-        p.line = m["line"]
+        p.line = self.line = m["line"]
         for i, s in enumerate(m["inputs"]):
             name = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in s.get("name", "")) or "arg"
             name = f"{name}'{i}"
@@ -1324,10 +1324,14 @@ class Stock:
             out.events[excess.EVENT] = ir.Event(excess.EVENT, ("uint256",), (False,))
         for e in spec["errors"]:
             out.errors[e["name"]] = tuple(abi_type(s) for s in e["inputs"])
-        out.constructor = self.method(spec["constructor"], "constructor")
-        out.methods = [self.method(m, "method") for m in spec["methods"]]
+        def method(m, kind):
+            with ir.located(lambda: (self.where, self.line)):
+                return self.method(m, kind)
+
+        out.constructor = method(spec["constructor"], "constructor")
+        out.methods = [method(m, "method") for m in spec["methods"]]
         if spec["receive"]:
-            out.receive = self.method(spec["receive"], "receive")
+            out.receive = method(spec["receive"], "receive")
         out.functions = self.functions
         out.logical = True
         out.windows = {i: list(w) for w, i in self.windows.items()}

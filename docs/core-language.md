@@ -64,7 +64,7 @@ The fields of an `entity` can share a line or have a line each. A file can hold 
 | --- | --- |
 | `UInt` | Any natural number. Arithmetic is exact and never wraps |
 | `uint8` … `uint256` | Numbers below the limit, in arguments, results and fields. Use them where the limit is part of the protocol |
-| `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number. The values of `bool` are `true` and `false` |
+| `address`, `bool`, `bytes32`, `String[n]` | As in the ABI. `n` is the greatest length in bytes. `0x` with 40 hexadecimal digits is an address, with any other length a number. The values of `bool` are `true` and `false`. An empty address is `zero` and an empty `bytes32` is `bytes32("")`: neither can be compared with 0 |
 | `enum Side { buy, sell }` | A finite set. Its members are written `buy` or `Side.buy`. A field of this type has the first member until something else is assigned, also before the constructor |
 | `UInt[Side]` | One value for each member of a finite set, such as `x[buy]` |
 | `address[3]` | A list of fixed length, from `x[0]` to `x[2]`. It can be an argument, also of the constructor. `each`, `sum` and `product` need an `enum` instead, such as `address[Seat]` with three members. There are no lists whose length the caller chooses |
@@ -160,6 +160,8 @@ An `invariant` holds after the constructor and after every successful call:
 
 An invariant depends only on the fields of the contract. It cannot mention `caller`, `now`, `paid`, `self` or `self.balance`. So the ether of the contract cannot be compared with what it owes yet. State the total that it owes, such as `invariant sum(Buyer.deposit) = held`, and check yourself that no payment leaves without lowering it.
 
+`sum` adds up one field over all accounts. It cannot pick one member of a field such as `units: UInt[Class]`, so `sum(Saver.units[senior])` is refused. Give each class a field of its own instead, `entity Saver(owner: address) { senior, junior: uint256 }`, and a line for each, such as `invariant sum(Saver.senior) = seniorIssued`.
+
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
 If a contract numbers its records, the proof does not know that the record under the next number is still empty. If another invariant needs that, say it:
@@ -194,7 +196,7 @@ All changes in a method happen at the same time, at the end. **Every expression 
 | --- | --- |
 | `let x = a * b` | Name a value |
 | `require c`, `require c else Error(x)`, `require c else "text"` | Revert unless the condition holds |
-| `x = v`, `x += v`, `x -= v` | Change a field. Several credits and debits of one field add up. All debits together must be covered by the old value. An assignment excludes any other change of that field |
+| `x = v`, `x += v`, `x -= v` | Change a field. Several credits and debits of one field add up. All debits together must be covered by the old value. An assignment excludes any other change of that field, see below |
 | `if c { ... } else { ... }` | Choose a branch. Another `if` can follow `else` directly. A name from a `let` in a branch ends with this branch |
 | `each k in Side { ... }` | Repeat for every member of a finite set |
 | `let xs = each k in Side { ... return e }` | Compute one value for each member |
@@ -203,6 +205,8 @@ All changes in a method happen at the same time, at the end. **Every expression 
 `external name(...)` declares a method, and `external total() = a + b` is a short form. A method that changes nothing, emits nothing and calls only views is a `view` in the ABI. With `external view name(...)` the source is rejected if this is not so. `external payable name(...)` accepts ether, read as `paid`, and `receive() { ... }` handles a plain transfer. A condition after `where` rejects requests outside the domain of the method.
 
 Every statement can stand in a branch, also `let`, `return`, `emit`, a payment and another `if`. `return` is the last statement of its block and needs a value, so a method without a result cannot end early. If one way through a method returns values, every way has to, with the same types. `each k in Side { ... }` holds everything but `return`.
+
+An assignment and another change of the same field cannot both happen in one call. If one way through a method certainly has both, as in `x = 0` and further down `if n > 5 { x = n }`, the source is rejected with both lines. Write `if n > 5 { x = n } else { x = 0 }` instead. If it depends on the values, as for `Member(a).units = 1` and `Member(b).units = 2`, the build has to prove that the two do not meet, for example from `require a != b`.
 
 ### Shared formulas and statements
 
@@ -293,6 +297,7 @@ contract Quotes {
 * An unknown needs a `let` or a field of its own. `if c then a else max ? { ... }` is an error, and so is `1 + min ? { ... }`. Give the unknown a name, and use the name in the next line. If it has no solution, the call reverts, also if the next line would not need it. To avoid that, put its `let` into a branch of an `if` statement.
 * The same holds in a `require` and in a `function`. For a field of a record choose a number first, `let n = max ? { ... }`, and then write `me.units = n`. To use such a number in several methods, let a [transition](#shared-formulas-and-statements) return it, as `worth` does.
 * `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An invariant that does not mention the field determines nothing here: the conditions of the method have to keep it, and the code does not test it. If a call can break it, the build fails and shows such a call. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
+* `field = ?`, `min ?` and `max ?` for a field stand outside of every `if`, once for each field. Let the branches change the other fields, and write `field = ?` below them. A transition that contains it can be used once in a method, and not in a branch.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
 ## Calls to other contracts
