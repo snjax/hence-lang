@@ -3048,7 +3048,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     let mut branches := #[]
     for g in ← g.applyConst (head ++ `ite) do
       let (h,g) ← g.intro1
-      if let some g ← scatter g h then branches := branches.push g
+      -- Before a constructor every field is zero, so a condition that reads one is decided or says something about the inputs.
+      let empty ← g.withContext do
+        return k.first && (← instantiateMVars (← h.getType)).containsFVar s && (← isBlank (.fvar valid))
+      if let some g ← if empty then simplify g h else scatter g h then branches := branches.push g
     for g in ← stage "alive" <| alive branches (f.getArg! 1) tested do
       let (closed,seen) ← if ended then pure (false,seen) else stage "doomed" <| doomed? g seen
       unless closed do follow k g valid s seen (tested := true)

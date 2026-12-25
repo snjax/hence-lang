@@ -80,7 +80,7 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
     with TemporaryDirectory(prefix="hence-property-") as tmp:
         file = Path(tmp) / "Properties.lean"
         file.write_text(text)
-        out, err, code, short = core.bounded("--json", file)
+        out, err, code, short = core.bounded("--json", f"--root={tmp}", file)
     if short:
         raise RuntimeError(short)
     reports, done, failures, found, verified, carried, trust = [], False, [], [], None, False, {}
