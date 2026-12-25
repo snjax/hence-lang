@@ -1,0 +1,21 @@
+// VERIFIED
+// The best order is named by a field with a number, and only the rule about every order bounds its size.
+contract BestNamed {
+  entity Order(id: uint256) { size: uint256 }
+  state most, cap, best: uint256
+  invariant each o: Order, o.size <= most
+  invariant most <= cap
+  invariant Order(best).size <= cap
+  external place(id: uint256, n: UInt) {
+    require n <= most
+    Order(id).size = n
+  }
+  external choose(id: uint256) {
+    best = id
+  }
+  external change(m: UInt, c: UInt) {
+    require m >= most && m <= c && c < 2^256
+    most = m
+    cap = c
+  }
+}
