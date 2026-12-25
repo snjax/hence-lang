@@ -1,5 +1,5 @@
 // OPEN
-// Compound interest, three terms of the series. The compiler does not end
+// Compound interest, three terms of the series. The cube of a number of two words has six
 contract CompoundSeries {
   const WAD = 10^18
   external view growth(rate: UInt, time: UInt) {

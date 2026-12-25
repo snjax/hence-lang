@@ -6,6 +6,7 @@ import Hence.Core.Tactic.Less
 import Hence.Core.Tactic.Rest
 import Hence.Core.Tactic.Positive
 import Hence.Core.Tactic.Share
+import Hence.Core.Tactic.Gather
 
 /-! Normal form of facts and goals, and the table of facts. -/
 namespace Hence.Core.Tactic
@@ -523,6 +524,14 @@ where
       let (a,b) ← bin? t ``HMul.hMul
       guard ((lit? a).isSome && (b == mkNatMul P Q || b == mkNatMul Q P))
       return a
+
+/-- A proof of `a%m = b%m`, if the two are the same without the reductions modulo `m` in their parts. -/
+private def sameResidue? (m a b : Expr) : MetaM (Option Expr) := do
+  let bare (x : Expr) : MetaM (Expr × Expr) := return (← strip m x).getD (x,← mkEqRefl (mkNatMod x m))
+  let ((a',p),(b',q)) := (← bare a,← bare b)
+  let some h ← Mono.equal? a' b' | return none
+  let F := .lam `n (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default
+  mkEqTrans p (← mkEqTrans (← mkExpectedTypeHint (← mkCongrArg F h) (mkNatEq (mkNatMod a' m) (mkNatMod b' m))) (← mkEqSymm q))
 
 /-- The same for parts with a common factor: `w*(T/m) + w*(A/m)*u` where `T` has the part `A%m*u`.
 The dividend `A` may be written in another way there, such as a product or its expansion. -/
@@ -1113,6 +1122,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
   if (bin? e ``HAdd.hAdd).isSome then
     if let some r ← recompose e then return r
     if let some r ← rejoin e then return r
+    if let some (r,pf) ← Gather.gather? highPart sameResidue? e none then return ← done r pf
     if let some r ← digits? e then return r
     if let some r ← cut? e then return r
     if let some r ← rejoinCarry e then return r
@@ -1202,6 +1212,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some (x',pf) ← excess? x m N then return ← done (mkNatMod x' m) pf
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
+    if let some (x',pf) ← Gather.gather? highPart sameResidue? x N then return ← done (mkNatMod x' m) pf
     if let some (x',pf) ← borrowless m x then return ← done (mkNatMod x' m) pf
     if let some r ← restLimbs? highPart e x m then return some r
     if let some lt ← quotientPartUnder? proveLt x m then

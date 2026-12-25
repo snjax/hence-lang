@@ -680,6 +680,34 @@ example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+1+y)%modulus ||| y/8)%modulus) :
     w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
 
+/-! Products of long numbers, added up by hand. -/
+
+-- A sum by hand: a carry leaves the high word of a product, and the low one without the reductions of its factors.
+example (x y t : Nat) : t*(x%modulus*(y/modulus)/modulus + (x%modulus*(y%modulus)/modulus + x*(y/modulus)%modulus)/modulus) = t*(x%modulus*y/(modulus*modulus)) := by core_arith
+example (x y t : Nat) : t*((x%modulus*(y%modulus)/modulus + x*(y/modulus))%modulus) = t*(x%modulus*y/modulus%modulus) := by core_arith
+-- The third word of a product of two products.
+example (a b c d t : Nat) (_ : a < modulus) (_ : b < modulus) (_ : c < modulus) (_ : d < modulus) :
+    t*(c*d/modulus*(a*b%modulus)/modulus + ((a*b%modulus*(c*d%modulus)/modulus + a*(b*(c*d/modulus))%modulus)/modulus + (c*(d*(a*b/modulus)) + (a*(b*(c*d/modulus)) + a*b%modulus*(c*d%modulus)/modulus)%modulus)/modulus)) =
+      t*(a*b*(c*d)/(modulus*modulus)) := by core_arith
+-- The words of a square.
+example (x t : Nat) : t*((2*(x*(x/modulus)) + (x%modulus)*(x%modulus)/modulus)%modulus) = t*(x*x/modulus%modulus) := by core_arith
+example (x t : Nat) : t*((x/modulus)*(x/modulus) + (2*((x/modulus)*(x%modulus)) + (x%modulus)*(x%modulus)/modulus)/modulus) = t*(x*x/(modulus*modulus)) := by core_arith
+-- A number of three words by one of two.
+example (x y t : Nat) : t*((y/modulus%modulus*(x%modulus) + y%modulus*(x/modulus) + y%modulus*(x%modulus)/modulus)%modulus) =
+    t*(x*y/modulus%modulus) := by core_arith
+example (x y t : Nat) : t*(((y/(modulus*modulus))*(x%modulus) + y/modulus%modulus*(x/modulus) +
+      (y/modulus%modulus*(x%modulus) + y%modulus*(x/modulus) + y%modulus*(x%modulus)/modulus)/modulus)%modulus) =
+    t*(x*y/(modulus*modulus)%modulus) := by core_arith
+example (x y t : Nat) : t*((y/(modulus*modulus))*(x/modulus) + ((y/(modulus*modulus))*(x%modulus) + y/modulus%modulus*(x/modulus) +
+      (y/modulus%modulus*(x%modulus) + y%modulus*(x/modulus) + y%modulus*(x%modulus)/modulus)/modulus)/modulus) =
+    t*(x*y/(modulus*modulus*modulus)) := by core_arith
+-- The low word of one sum stands as the word of a product in the other one.
+example (x y t : Nat) : t*((y*(x/modulus) + (x%modulus)*(y%modulus)/modulus)/modulus +
+      ((x%modulus)*(y/modulus) + x*(y%modulus)/modulus%modulus)/modulus) = t*(x*y/(modulus*modulus)) := by core_arith
+-- The high word of a sum stands as one quotient.
+example (a b c x t : Nat) (_ : x < modulus) : t*((c + (a/modulus + b/modulus)%modulus)/modulus + (b + modulus*(a/modulus))/(modulus*modulus)) =
+    t*((c + a/modulus + b/modulus)/modulus) := by core_arith
+
 /-! The three words of one number that is a choice, as two branches of the code leave them. -/
 
 example (a b c p q r s t z : Nat) (ha : a < modulus) (hb : b < modulus) (hc : c < modulus)

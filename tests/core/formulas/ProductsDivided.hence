@@ -1,3 +1,3 @@
-// OPEN
+// VERIFIED
 // A product of two products, divided
 contract ProductsDivided { external view f(a: UInt, b: UInt, c: UInt, d: UInt, e: UInt) = (a * b) * (c * d) / e }

@@ -1,0 +1,3 @@
+// VERIFIED
+// The square of a product, divided
+contract SquareOfProduct { external view f(a: UInt, b: UInt, e: UInt) = (a * b) * (a * b) / e }
