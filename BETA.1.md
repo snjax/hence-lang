@@ -1,6 +1,6 @@
 # Hence 0.1.0-beta.1, draft notes
 
-**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. This release is commit `05573f0fd`, and the runs on it have not ended. The results and numbers on this page are from the fourth candidate, `6e295e9ee`, or from another commit where the [table of the runs](#where-the-numbers-come-from) names one. **They are not repeated on this release yet.**
+**Draft of 25 December 2026. There is no beta release.** The owner decides whether and when this is published. This release is commit `108c356be`, and the runs on it have not ended. The results and numbers on this page are from the fourth candidate, `6e295e9ee`, or from another commit where the [table of the runs](#where-the-numbers-come-from) names one. **They are not repeated on this release yet.**
 
 This beta is for people who want to try Hence on small contracts of their own. Do not put other people's money into a contract because Hence has verified it, unless somebody has reviewed its specification and read the reports.
 
@@ -194,7 +194,7 @@ To repeat the full check, run in a checkout `python3 -B untrusted/beta_ci.py job
 
 ## Where the numbers come from
 
-**For the draft only, to be removed before publication.** The commits below are those of the runs. This release is `05573f0fd`. The runs on it have not ended.
+**For the draft only, to be removed before publication.** The commits below are those of the runs. This release is `108c356be`. The runs on it have not ended.
 
 After the freeze two expectations of tests were corrected, a stored result (CapNamed) and a source without a possible call (FeeOnQuotient). Neither is in the archive. **Both tests are still to be repeated on the commit that is published.**
 
