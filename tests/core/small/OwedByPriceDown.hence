@@ -10,6 +10,16 @@ contract OwedByPriceDown {
   invariant each h: Holder, h.owed * 10^27 <= h.shares * top
   invariant promised * 10^27 <= supply * top
   error TooMany(UInt)
+  constructor() { top = 10^27 }
+  external join(units: UInt) {
+    supply += units
+    Holder(caller).shares += units
+  }
+  external grant(extra: UInt) {
+    require (Holder(caller).owed + extra) * 10^27 <= Holder(caller).shares * top else TooMany(extra)
+    Holder(caller).owed += extra
+    promised += extra
+  }
   external leave(units: UInt) {
     let had = Holder(caller).shares
     require units > 0 && units <= had else TooMany(units)
