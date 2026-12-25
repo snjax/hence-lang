@@ -73,9 +73,10 @@ def readBody (text : String) : Json := match tokens text >>= body.run with
   | .ok (_,w :: _) => .str s!"line {w.line}: something is left"
   | .error e => .str e
 
+/-- The invariants that a source says itself. The parser adds one to each sum, and that one has no notation. -/
 def rules (before claim : String) : Except String (Spec × List Rule) :=
   match Import.parseFiles [{name := "x.hence", text := before ++ " invariant " ++ claim ++ "\n}"}] with
-  | .ok (p,_) => .ok (p,p.invariants.map (·.rule))
+  | .ok (p,_) => .ok (p,(p.invariants.map (·.rule)).filter (!· matches .only ..))
   | .error (_,_,why) => .error why
 
 def readClaim (before claim : String) : Json := match rules before claim with
