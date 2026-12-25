@@ -664,6 +664,12 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/Middle.hence": [
+  "6 proved"
+ ],
+ "tests/core/small/MiddleFalse.hence": [
+  "5 refuted"
+ ],
  "tests/core/small/NamedLess.hence": [
   "6 proved",
   "9 proved",

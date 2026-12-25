@@ -2556,4 +2556,13 @@ example (n h s a : Nat) (_ : ¬s = 0) (_ : n ≤ h) (_ : h ≤ s) (_ : s - n = 0
 #guard_msgs (error, substring := true) in
 example (n s a : Nat) (_ : ¬s = 0) (_ : n ≤ s) : a ≤ n*a/s := by core_arith
 
+/-! ### A comparison that speaks of a quotient -/
+
+example (n a h : Nat) (_ : ¬a = 0) (_ : ¬n/a + h/2 = 0) (_ : h ≤ 1) : a ≤ n := by core_arith
+example (n v a b h : Nat) (_ : ¬a = 0) (_ : 7 ≤ n*v/(a+b) + h/2) (_ : h ≤ 1) : 7*b + 7*a ≤ v*n := by core_arith
+example (n a h : Nat) (_ : ¬a = 0) (_ : n/a + h ≤ 6) : n < 7*a := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n a h : Nat) (_ : ¬a = 0) (_ : ¬n/a + h/2 = 0) (_ : h ≤ 2) : a ≤ n := by core_arith
+
 end Hence.Core.Tactic.Tests
