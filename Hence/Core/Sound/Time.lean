@@ -86,7 +86,7 @@ theorem Package.Conforms.endures [H : Hash] {init : Bytes} {need : Nat} {o : Ord
   rw [made] at done
   cases done
   cases how with
-  | done j r flow logs ready =>
+  | done j r flow logs ready _ =>
     have ⟨_,⟨_,_,_,args⟩,runs⟩ := Abi.create_done flow
     refine ⟨asked,r,safe,flow,ready,last.endures txs (begins (me := o.me) ?_ args runs) ordered
       ((history j rfl lawful timed.2).2 _ ready)⟩

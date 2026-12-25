@@ -158,7 +158,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
             change (σ.world 0).ledger.state.transient σ.frame.owner = _
             rw [show σ.world 0 = j from base,frame]
             exact clear
-          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,?_,?_,valid⟩⟩
+          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,?_,?_,valid⟩ fun a other => ?_⟩
           · refine links.logs.trans ?_
             rw [out,show σ.world 0 = j from base,accounts,logs]
             rfl
@@ -185,6 +185,9 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
               rw [tran]
           · change Represents _ _ (q.journal.ledger.state.current o.me) _
             rw [cur]; exact rep
+          · have := links.others a (by rw [frame]; exact other)
+            rw [out,show σ.world 0 = j from base,accounts] at this
+            exact this
         · rw [ite_eq_right (fun h => enough h.2)]
           rw [frame] at spent
           exact ⟨_,rfl,.short (low (k := l.state.cost + EVM.Deployment.deposit P.runtime)

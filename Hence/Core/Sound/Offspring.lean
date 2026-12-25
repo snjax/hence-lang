@@ -258,7 +258,7 @@ private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process}
         | succ n =>
         left
         cases begins with
-        | done j r flow logs ready =>
+        | done j r flow logs ready _ =>
           rw [same,about] at flow
           change C.Raised asked need extra value v (.returned [_])
           rw [← zero,← at_]

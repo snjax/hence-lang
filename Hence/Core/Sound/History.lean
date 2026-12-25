@@ -757,7 +757,8 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
   obtain ⟨raises,apart,_⟩ := (cert.creation D ours.known).raises
     (fun h => safe (wider (le_width ours.known) h)) here.fit (creator_alive ours.creates (here.code.trans here.owner.symm)) rfl ours.clean ours.odd
     ours.creates act ours.makes (here.good.ticks D ours.known) asks
-  have met : (Deed.child D data value ⟨p,.created q⟩).Fits K asked := ⟨raises,trivial,trivial⟩
+  have met : (Deed.child D data value ⟨p,.created q⟩).Fits K asked :=
+    ⟨⟨raises,create_untouched ours.creates act fun zero => ours.odd (.inl zero)⟩,trivial,trivial⟩
   have grown : Stands K asked C j f φ (ws ++ note p q)
         (if raised p q = .failed then r else ((Talk.mk p (.created q)).fresh,D) :: r) q ∧
       Evolves K asked (· = f.owner) r p.journal

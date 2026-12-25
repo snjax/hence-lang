@@ -1,5 +1,6 @@
 import Hence.Core.Sound.Calls
 import Hence.Core.Sound.Birth
+import Hence.Core.Sound.Newborn
 import Hence.Core.Exec.Text
 import Hence.Core.Exec.Package
 import Hence.Core.Storage.Gas
@@ -110,7 +111,8 @@ inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth �
       (flow : (Abi.create P.spec (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
         o.data).Permits [] (.success r))
       (logs : j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val))
-      (ready : P.At asked (account o.me j) (.idle r.state)) : Begins asked need o (.created j)
+      (ready : P.At asked (account o.me j) (.idle r.state))
+      (apart : ∀ a, a ≠ o.me → Untouched o.world j a) : Begins asked need o (.created j)
 
 /-- The standard encoding of accepted arguments is decoded to these arguments. -/
 def Usual : Prop := ∀ (c : Spec.Ctx) {args : List Nat}, Spec.accepts P.spec.creation.inputs args = true →
@@ -389,7 +391,7 @@ theorem Package.Begins.decided [H : Hash] {init : Bytes} {need : Nat} {o : Order
     next eq => rw [eq] at fails; cases fails; rfl
     next eq => rw [eq] at fails; exact ⟨why,fails,rfl⟩
     next eq => rw [eq] at fails; cases fails
-  | done j r flow logs ready =>
+  | done j r flow logs ready _ =>
     obtain ⟨g,e,done⟩ := flow
     rw [Exec.after_nil] at e
     cases e
@@ -403,7 +405,7 @@ theorem Package.Begins.decodes [H : Hash] {init : Bytes} {need : Nat} {o : Order
       (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) args).Permits [] (.success r) ∧
       P.At asked (account o.me j) (.idle r.state) := by
   cases h with
-  | done j r flow _ ready =>
+  | done j r flow _ ready _ =>
     obtain ⟨args,good,flow⟩ := Abi.create_done flow
     exact ⟨args,r,good,flow,ready⟩
 
