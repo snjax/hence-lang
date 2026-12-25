@@ -1153,6 +1153,11 @@
  "tests/core/small/RoundTripUp.hence": [
   "5 open"
  ],
+ "tests/core/small/RoundedPart.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved"
+ ],
  "tests/core/small/SameTotal.hence": [
   "6 refuted"
  ],
