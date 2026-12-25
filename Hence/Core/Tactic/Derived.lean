@@ -18,6 +18,12 @@ theorem quotient_factor {a b c r : Nat} (e : a = c*r) (h : r ≤ b) : a/b ≤ c 
 theorem quotient_below {a b c r : Nat} (e : a = c*r) (h : r+1 ≤ b) (pos : 1 ≤ c) : a/b+1 ≤ c :=
   Nat.div_lt_of_lt_mul (by rw [e,Nat.mul_comm b c]; exact Nat.mul_lt_mul_of_pos_left h pos)
 
+/-- A proper share of something that is not above `d`, such as a part of `d` that was rounded down before. -/
+theorem quotient_proper {a b c d r : Nat} (e : a = c*r) (h : r+1 ≤ b) (le : c ≤ d) (pos : 1 ≤ d) : a/b+1 ≤ d :=
+  Nat.div_lt_of_lt_mul (by
+    rw [e,Nat.mul_comm b d]
+    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right r le) (Nat.mul_lt_mul_of_pos_left h pos))
+
 private theorem dividend_le {a b c r : Nat} (e : a = c*r) (h : r ≤ b) : a ≤ c*b := e ▸ Nat.mul_le_mul_left c h
 
 /-- A share that is rounded up is not larger either. Code rounds up in three ways. -/
@@ -83,7 +89,7 @@ def factorPairs (a d : Expr) : M (Array (Expr × Expr)) := do
 
 mutual
 /-- Bounds of a quotient `q` by factors of its dividend: `u ≤ c` for `q`, or for `q+1` if the quotient is
-a share rounded up, each as `(u,c)` with the proof. -/
+a share rounded up or a proper share, each as `(u,c)` with the proof. -/
 partial def quotientFactors (a b : Expr) : M (Array ((Expr × Expr) × Expr)) := do
   let one := mkNatLit 1
   let q := mkNatDiv a b
@@ -92,6 +98,16 @@ partial def quotientFactors (a b : Expr) : M (Array ((Expr × Expr) × Expr)) :=
     let some h ← restLe r b | continue
     let some e ← Mono.equal? a (mkNatMul c r) | continue
     out := out.push ((q,c),mkAppN (mkConst ``quotient_factor) #[a,b,c,r,e,h])
+    -- A proper share leaves something. Only a comparison that is stated counts here, since most shares are not proper.
+    if (lit? r).isSome then continue
+    let some lt ← quickLe (mkNatAdd r one) b | continue
+    let mut tops := #[(c,mkApp (mkConst ``Nat.le_refl) c)]
+    if let some (a',b') := bin? c ``HDiv.hDiv then
+      if (lit? b').isNone then
+        for ((u,d),h) in ← quotientFactors a' b' do if u == c then tops := tops.push (d,h)
+    for (d,le) in tops do
+      let some pos ← derivedLe one d | continue
+      out := out.push ((mkNatAdd q one,d),mkAppN (mkConst ``quotient_proper) #[a,b,c,d,r,e,lt,le,pos])
   if let some (A,k) := bin? a ``HSub.hSub then
     if lit? k == some 1 then
       for (c,r) in ← factorPairs A b do
