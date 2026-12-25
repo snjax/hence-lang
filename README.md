@@ -49,7 +49,7 @@ hence prove examples/core/properties/ShareLedger.hence
 * `verify` proves the theorem again for a package that you received, from the source that you approved. Even a changed space requires a new build.
 * `prove` proves properties of a contract from its source alone. With `--package DIR` they hold for the bytecode.
 
-The first command that reads a contract compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads, and takes longer with fewer. It happens once for each version. The command brings its own Python and both solvers.
+The first command that reads a contract compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four. It happens once for each version. The command brings its own Python and both solvers.
 
 ## What a certificate says
 
@@ -62,8 +62,8 @@ The first command that reads a contract compiles the engine, and the first `buil
 
 The theorem rests on these things:
 
-* the specification,
-* a model of the EVM for Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules,
+* the specification, and that Hence reads it as you do,
+* a model of the EVM for Cancun. Ethereum has had two upgrades since then, Pectra in May 2025 and Fusaka in December 2025. We have not compared the model with their rules. The gas bounds hold for the prices of Cancun, and the next upgrade, Glamsterdam, [raises those of storage](https://blog.ethereum.org/2026/08/24/glamsterdam-repricing-testing),
 * Lean with its native evaluation and its C compiler, and the solvers Z3 and cvc5,
 * Keccak-256, which is taken as a random function,
 * the contracts that yours calls as `certified`: each of them must have been created with the creation code of its package. The certificate cannot see this, and the report lists it under `deployment`,
