@@ -2,7 +2,7 @@
 
 Thank you for testing Hence. You will describe two DeFi protocols from public documentation alone. We then try to build and verify them with a compiler that was frozen before you started. A failure is as useful to us as a success, so please do not adapt your protocols to what the tool may like.
 
-**Pending.** The round starts after the beta engine is frozen. The operator will send you the frozen command-line archive, its checksum and the date of the freeze.
+The round starts after the engine is frozen. The operator sends you the frozen command-line archive, its checksum and the date of the freeze.
 
 ## What to read
 
