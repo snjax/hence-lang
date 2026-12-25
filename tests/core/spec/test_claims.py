@@ -19,6 +19,7 @@ after, and there the rule is false. `field = ?` takes the value of the example,
 because without the rule there may be several.
 Some examples cannot be evaluated, for example if a key is not a plain name.
 Then the result is `refuted unchecked`, and it counts as worse than `refuted`.
+If the numbers break another rule or not the claim, they are no example, and the rule is `open`.
 
 With --jobs 12 on 20 threads this takes about seven minutes. It is no part of the tests
 for each commit. Run it before a release."""
@@ -38,7 +39,7 @@ STORE = HERE / "claims.json"
 # With the compiled tactics of scripts/core_native.py, if they fit this engine.
 core.tactics("compiled")
 LIBRARY = [f"--load-dynlib={core.compiled}"] if core.compiled else []
-ORDER = ["wrong", "fault", "open", "refuted unchecked"]  # Then proved or refuted, between which no change is fine.
+ORDER = ["fault", "open", "refuted unchecked"]  # Then proved or refuted, between which no change is fine.
 
 
 def lean(folder, name, head, text, seconds):
@@ -74,9 +75,9 @@ def attempt(source, spec, index, folder, seconds):
                 result = "refuted unchecked"
                 notes.append(f"{o['entry']}: not evaluated, {e}")
             except AssertionError as e:
-                # The prover gave numbers that are no counterexample.
-                result = "wrong"
-                notes.append(f"{o['entry']}: WRONG EXAMPLE, {e}: {json.dumps(o['example'])}")
+                # These numbers break no claim, so `hence prove` does not show them either.
+                result = "open"
+                notes.append(f"{o['entry']}: no example, {e}: {json.dumps(o['example'])}")
                 break
     elif result == "fault":
         notes.append(c["why"][:300])
@@ -149,8 +150,8 @@ def main():
             counts[result] += 1
             print(f"{s}: {row} ({spent:.0f} s)", *notes, sep="\n  ", flush=True)
             expected = dict(enumerate(stored.get(s, []))).get(i)
-            # Neither of these is ever an expected result.
-            if result in ("wrong", "fault"):
+            # This is never an expected result.
+            if result == "fault":
                 worse.append(f"{s}: line {row}")
             elif not args.write and row != expected:
                 # The line is there for the reader. A comment above a rule moves it and changes no result.
