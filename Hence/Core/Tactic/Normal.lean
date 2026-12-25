@@ -200,7 +200,7 @@ def highEquals (e a b : Expr) : M (Option Simp.Result) := do
 def noteBound (x m lt : Expr) : M Unit := do
   let some M := lit? m | return
   if M = 0 || (← hi x).any (·.1 < M) then return
-  let pf ← mkExpectedTypeHint (C ``pred_hi #[x,m,L (M-1),lt,yes]) (mkNatLE x (L (M-1)))
+  let pf ← instantiateMVars (← mkExpectedTypeHint (C ``pred_hi #[x,m,L (M-1),lt,yes]) (mkNatLE x (L (M-1))))
   modify fun s => {s with
     facts := s.facts.push pf, hi := {}, lo := {}
     above := s.above.insert x ((s.above.getD x #[]).push (L (M-1),pf))}
@@ -210,7 +210,7 @@ def notePositive (a b : Expr) : M Unit := do
   let d := mkNatSub a b
   if 0 < (← lo d).1 then return
   if let some lt ← proveLt b a then
-    let pf ← mkExpectedTypeHint (C ``Nat.sub_pos_of_lt #[b,a,lt]) (mkNatLE (L 1) d)
+    let pf ← instantiateMVars (← mkExpectedTypeHint (C ``Nat.sub_pos_of_lt #[b,a,lt]) (mkNatLE (L 1) d))
     modify fun s => {s with
       facts := s.facts.push pf, hi := {}, lo := {}
       below := s.below.insert d ((s.below.getD d #[]).push (L 1,pf))}
@@ -224,6 +224,7 @@ def orderDifferences (t : Expr) : M Unit := do
     notePositive a b
     if (← quickLe b a).isSome then continue
     if let some le ← proveLe b a then
+      let le ← instantiateMVars le
       modify fun s => {s with
         facts := s.facts.push le, hi := {}, lo := {}
         below := s.below.insert a ((s.below.getD a #[]).push (b,le))

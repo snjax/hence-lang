@@ -486,6 +486,13 @@ def wholeNumbers? (p pf : Expr) : M (Option (Expr × Expr × Expr)) := do
     if a' == a && b' == b && m' == m then return some (f,whole a b m rule pf low)
   return none
 
+/-- Takes a fact out, with every bound that was noted from it (`noteBound`, `orderDifferences`). Such a note is a proof and no
+hypothesis, so it never gets into the context. If it stayed, it would prove its own fact again, that one would count
+as known, and what it says would be lost with both. The bounds of terms may come from the fact as well, and the next
+table of comparisons would be built with them. -/
+def State.dropFact (s : State) (f : Expr) : State :=
+  {s with facts := s.facts.filter (fun h => h != f && (h.isFVar || (h.find? (· == f)).isNone)), hi := {}, lo := {}}
+
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
   let mut p ← instantiateMVars p
@@ -535,7 +542,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | _ =>
     if let some (f,whole,h) ← wholeNumbers? p pf then
-      modify fun s => {s with facts := s.facts.filter (· != f)}
+      modify (·.dropFact f)
       return ← learn g whole h
     let (h,g) ← haveFact g `h p pf
     g.withContext do
@@ -561,7 +568,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
 /-- Runs `k` without one fact. A fact must not be used to simplify itself to `True`. -/
 def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   let s ← get
-  set {s.withoutProofs with facts := s.facts.filter (· != f)}
+  set (s.withoutProofs.dropFact f)
   rebuild
   let a ← k
   let t ← get
@@ -742,7 +749,7 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
       let r ← g.withContext <| Verify.stageOf (return m!"settle {← Verify.brief p}") <| withoutFact f <| normalize p
       if r.expr != p then
         changed := true
-        modify fun s => {s with facts := s.facts.filter (· != f)}
+        modify (·.dropFact f)
         let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
         g := g'
   if changed then settle g (fuel-1) else return some g
@@ -772,7 +779,7 @@ def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
       if ← stale p then
         let r ← g.withContext <| Verify.stageOf (return m!"refresh {← Verify.brief p}") <| withoutFact f <| normalize p
         if r.expr != p then
-          modify fun s => {s with facts := s.facts.filter (· != f)}
+          modify (·.dropFact f)
           let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
           g := g'
   -- a definition does not replace an older one
@@ -1154,7 +1161,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     unless p.isAppOfArity ``Or 2 && zeros p do continue
     let r ← withoutFact f <| normalize p
     if r.expr.isAppOfArity ``Or 2 && !someZero r.expr t then continue
-    modify fun s => {s with facts := s.facts.filter (· != f)}
+    modify (·.dropFact f)
     return ← alternatives g r.expr (← r.mkCast f) splits
   if let some (a,b) := rel? t ``LE.le then
     if ← quickly (exponents g a b) then return none
