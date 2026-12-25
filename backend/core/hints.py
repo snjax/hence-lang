@@ -294,6 +294,14 @@ def statement(routine, b, branch, terms, params, kept, found):
     """
     # The JUMPI finds its target and the condition on top.
     stack = [None, None, *routine.layouts["end", branch]]
+    above, came = routine.g.above()
+    between, todo = set(), list(came[b])
+    while todo:
+        x = todo.pop()
+        if x != branch and x not in between:
+            between.add(x)
+            todo += came[x]
+    inside = {i.out for x in between for i in routine.g.blocks[x].insts}
 
     def slot(x):
         """A slot that is known from the call alone."""
@@ -317,15 +325,15 @@ def statement(routine, b, branch, terms, params, kept, found):
         if kind and kind[0] in ("arg", "callvalue", "caller", "self", "timestamp"):
             return list(kind)
         i = terms.defs.get(x)
-        if i and i.op == "load" and not i.attrs["transient"]:
-            # Each arm may load the word under a name of its own. Arms that store something do not go on as one.
+        if i and i.op == "load" and not i.attrs["transient"] and x in inside:
+            # Each arm may load the word under a name of its own. Arms that store something do not go on as one. A load
+            # before the branch does not count: an `if` can have changed the word between the two.
             return ["split", ["store", slot(i.args[0])]]
         if kind or i is None or x in terms.free or depth > 12 or i.op not in {*KNOWN, "sub"}:
             raise Lost(x)
         args = [place(a, depth+1) for a in i.args]
         return ["%", ["-", ["+", args[0], 1 << 256], args[1]], 1 << 256] if i.op == "sub" else [KNOWN[i.op], *args]
     law = [["=", x, place(x)] for x in sorted(kept) if x in stack]
-    above, came = routine.g.above()
     arms = [routine.g.blocks[x].term for x in came[b]]
     for x, *given in zip(routine.g.blocks[b].params, *(t[2] for t in arms if t[0] == "jump")):
         try:
