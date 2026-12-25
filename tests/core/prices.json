@@ -1,0 +1,200 @@
+{
+ "examples/auto/Allocation.hence": {
+  "allocate(uint256,uint256)": 44340,
+  "available()": 2182
+ },
+ "examples/auto/Limits.hence": {
+  "remaining(address,address)": 2345,
+  "grantedToMe(address)": 2322,
+  "authorize(uint256,address)": 22323,
+  "revoke(address)": 22296,
+  "redeem(address,uint256)": 22332,
+  "draw(address,uint256)": 22397
+ },
+ "examples/auto/ShareLedger.hence": {
+  "mint(uint256,uint256)": 66651,
+  "withdraw(uint256)": 66660,
+  "redeem(uint256)": 66579,
+  "totalAssets()": 2194,
+  "totalUnits()": 2187,
+  "balanceOf(address)": 2235
+ },
+ "examples/core/CurveLP.hence": {
+  "set_name(string,string)": 116110,
+  "set_minter(address)": 22372,
+  "mint(address,uint256)": 48437,
+  "burnFrom(address,uint256)": 48465,
+  "transfer(address,uint256)": 46311,
+  "approve(address,uint256)": 26485,
+  "transferFrom(address,address,uint256)": 70745,
+  "name()": 6608,
+  "symbol()": 4465,
+  "decimals()": 2387,
+  "totalSupply()": 2347,
+  "balanceOf(address)": 2383,
+  "allowance(address,address)": 2495,
+  "minter()": 2348
+ },
+ "examples/core/Exchange.hence": {
+  "fund(uint256[3])": 87764,
+  "exchange(int128,int128,uint256,uint256)": 167325,
+  "balances(uint256)": 2356,
+  "admin_balances(uint256)": 2374
+ },
+ "examples/core/Lender.hence": {
+  "deposit()": 66716,
+  "withdraw(uint256)": 104073,
+  "borrow(address,uint256)": 85479,
+  "repay()": 66662,
+  "owed()": 4507,
+  "totalAssets()": 2309,
+  "totalUnits()": 2324,
+  "unitsOf(address)": 2351
+ },
+ "examples/core/Pot.hence": {
+  "add(uint256,uint256)": 92692,
+  "remove(uint256)": 89764,
+  "sizeOf()": 6145,
+  "amounts()": 4305,
+  "totalUnits()": 2209,
+  "unitsOf(address)": 2236
+ },
+ "examples/core/ThreePool.hence": {
+  "get_dy(int128,int128,uint256)": 89411,
+  "exchange(int128,int128,uint256,uint256)": 170043,
+  "add_liquidity(uint256[3],uint256)": 251627,
+  "remove_liquidity(uint256,uint256[3])": 93482,
+  "remove_liquidity_imbalance(uint256[3],uint256)": 251269,
+  "calc_withdraw_one_coin(uint256,int128)": 104876,
+  "remove_liquidity_one_coin(uint256,int128,uint256)": 162994,
+  "get_virtual_price()": 45518,
+  "calc_token_amount(uint256[3],bool)": 84217,
+  "ramp_A(uint256,uint256)": 97638,
+  "stop_ramp_A()": 92678,
+  "commit_new_fee(uint256,uint256)": 70434,
+  "apply_new_fee()": 74197,
+  "revert_new_parameters()": 24458,
+  "commit_transfer_ownership(address)": 48211,
+  "apply_transfer_ownership()": 47778,
+  "revert_transfer_ownership()": 24457,
+  "withdraw_admin_fees()": 83545,
+  "donate_admin_fees()": 135025,
+  "kill_me()": 26581,
+  "unkill_me()": 24480,
+  "coins(uint256)": 2389,
+  "balances(uint256)": 2452,
+  "admin_balances(uint256)": 2473,
+  "A()": 9259,
+  "initial_A()": 2391,
+  "future_A()": 2412,
+  "initial_A_time()": 2411,
+  "future_A_time()": 2349,
+  "fee()": 2391,
+  "admin_fee()": 2430,
+  "owner()": 2369,
+  "future_fee()": 2431,
+  "future_admin_fee()": 2368,
+  "future_owner()": 2393,
+  "admin_actions_deadline()": 2370,
+  "transfer_ownership_deadline()": 2413
+ },
+ "examples/core/external/BoundShop.hence": {
+  "totals()": 4398,
+  "ticketsOf(address)": 2328,
+  "buy(uint256)": 73302
+ },
+ "examples/core/external/OpenShop.hence": {
+  "totals()": 4398,
+  "ticketsOf(address)": 2328,
+  "buy(uint256)": 73330
+ },
+ "examples/core/external/PriceFeed.hence": {
+  "set(uint256)": 24300,
+  "price()": 2182
+ },
+ "examples/core/external/TrustingShop.hence": {
+  "totals()": 4398,
+  "ticketsOf(address)": 2328,
+  "buy(uint256)": 73302
+ },
+ "examples/core/uniswap/Exchange.hence": {
+  "transfer(address,uint256)": 46381,
+  "approve(address,uint256)": 24301,
+  "transferFrom(address,address,uint256)": 68577,
+  "name()": 295,
+  "symbol()": 315,
+  "decimals()": 328,
+  "totalSupply()": 2366,
+  "balanceOf(address)": 2454,
+  "allowance(address,address)": 2504,
+  "getEthToTokenInputPrice(uint256)": 11388,
+  "getEthToTokenOutputPrice(uint256)": 6764,
+  "getTokenToEthInputPrice(uint256)": 11350,
+  "getTokenToEthOutputPrice(uint256)": 6788,
+  "addLiquidity(uint256,uint256,uint256)": 58194,
+  "removeLiquidity(uint256,uint256,uint256,uint256)": 93788,
+  "ethToTokenSwapInput(uint256,uint256)": 16296,
+  "ethToTokenTransferInput(uint256,uint256,address)": 16326,
+  "ethToTokenSwapOutput(uint256,uint256)": 48413,
+  "ethToTokenTransferOutput(uint256,uint256,address)": 48483,
+  "tokenToEthSwapInput(uint256,uint256,uint256)": 53011,
+  "tokenToEthTransferInput(uint256,uint256,uint256,address)": 53000,
+  "tokenToEthSwapOutput(uint256,uint256,uint256)": 48350,
+  "tokenToEthTransferOutput(uint256,uint256,uint256,address)": 48399,
+  "tokenToTokenSwapInput(uint256,uint256,uint256,uint256,address)": 57923,
+  "tokenToTokenTransferInput(uint256,uint256,uint256,uint256,address,address)": 57963,
+  "tokenToTokenSwapOutput(uint256,uint256,uint256,uint256,address)": 55995,
+  "tokenToTokenTransferOutput(uint256,uint256,uint256,uint256,address,address)": 56035,
+  "tokenToExchangeSwapInput(uint256,uint256,uint256,uint256,address)": 53097,
+  "tokenToExchangeTransferInput(uint256,uint256,uint256,uint256,address,address)": 53071,
+  "tokenToExchangeSwapOutput(uint256,uint256,uint256,uint256,address)": 51209,
+  "tokenToExchangeTransferOutput(uint256,uint256,uint256,uint256,address,address)": 51189,
+  "tokenAddress()": 2416,
+  "factoryAddress()": 2366,
+  "receive()": 16137
+ },
+ "examples/core/uniswap/Factory.hence": {
+  "createExchange(address)": 124070,
+  "getExchange(address)": 2328,
+  "getToken(address)": 2362,
+  "getTokenWithId(uint256)": 2428,
+  "tokenCount()": 2370
+ },
+ "examples/core/upgrade/Savings.hence": {
+  "grant(address,uint256)": 50958,
+  "spend(uint256)": 46517,
+  "pointsOf(address)": 4422,
+  "totalPoints()": 4371,
+  "bonus()": 4346,
+  "owner()": 4368,
+  "upgradeTo(address)": 24426
+ },
+ "examples/core/upgrade/SavingsV2.hence": {
+  "grant(address,uint256)": 48866,
+  "spend(uint256)": 44424,
+  "pass(address,uint256)": 44383,
+  "setBonus(uint256)": 24335,
+  "nominate(address)": 24379,
+  "accept()": 44391,
+  "bonus()": 2261,
+  "pointsOf(address)": 2285,
+  "totalPoints()": 2216,
+  "owner()": 2209,
+  "upgradeTo(address)": 68687
+ },
+ "examples/fixed/Token.hence": {
+  "totalSupply()": 2216,
+  "balanceOf(address)": 2213,
+  "allowance(address,address)": 2344,
+  "transfer(address,uint256)": 46163,
+  "approve(address,uint256)": 24078,
+  "transferFrom(address,address,uint256)": 68486
+ },
+ "tests/core/small/NestedOffer.hence": {
+  "offer(address,uint256)": 67573,
+  "accept(address)": 49573,
+  "quote()": 2357,
+  "soldFor()": 2346,
+  "isOpen()": 2363
+ }
+}
