@@ -119,7 +119,9 @@ The run began at 01:50 UTC on 25 December 2026 and ended after 4,767 seconds. Ne
 
 The vault's first refusal hid more. After the round we wrote this one check in another form in a copy. The copy compiles, and is refused with six open conditions. Five of them are of a kind that we had listed as a limit, a comparison of two sums that holds entry by entry. The page that the author got did not name it yet. The sixth is an inequality with products and quotients.
 
-**On the release commit `108c356be` Hence refused both contracts again.** This was one try with the unchanged files, after repairs. The authors of the repairs had not seen the files, but worked from descriptions of the refusals and from small contracts that the reviewer wrote after the first run. The run ended after 2,401 seconds, and no call was replayed. We repaired nothing after it. The pair is still closed, so this page does not describe the open conditions.
+**On the release commit `108c356be` Hence refused both contracts again.** This was one try with the unchanged files, after repairs. The authors of the repairs had not seen the files, but worked from descriptions of the refusals and from small contracts that the reviewer wrote after the first run. The run ended after 2,401 seconds, and no call was replayed.
+
+After that we compiled both contracts with the same archive, but without a proof, and replayed the 505 calls and 7 refused deployments on this bytecode. All gave the results that the author expected. That is a test and no proof, and Hence does not hand out such a package. We repaired nothing after the second try. The pair is still closed, so this page does not describe the open conditions.
 
 ### What was not as this page wants it
 
