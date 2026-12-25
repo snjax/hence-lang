@@ -1160,10 +1160,17 @@ def complete(gen, p, st):
             changes[id(mine[0])] = ms       # the change of the unknown place
         else:
             constraints.append(([], None, ms))
-    # A rule about every place cannot be tested. If an equation leaves one value only, the proof has to show that it keeps the rule.
-    for u in everywhere:
-        n = symbols[id(u)]
-        if id(u) not in changes and not any(ms and abs(ms.get(n, 0)) == 1 for _, _, ms in constraints):
+    # A rule about every place cannot be tested. If equations leave one value only, the proof has to show that it keeps the rule.
+    if everywhere:
+        fixed, found = set(), True
+        while found:
+            alone = lambda ms, n: all(x in fixed for x in symbols.values() if x is not n and any(contains(m, x) for m in ms))
+            found = {n for u in unknown if (n := symbols[id(u)]) not in fixed and (
+                alone(changes[id(u)], n) if id(u) in changes else any(
+                    ms and abs(ms.get(n, 0)) == 1 and not any(contains(m, n) for m in ms if m is not n) and alone(ms, n)
+                    for _, _, ms in constraints))}
+            fixed |= found
+        if any(symbols[id(u)] not in fixed for u in everywhere):
             raise IRError(f"{line}: a rule relates the unknown value to every place")
     # A place that a sum decides still has to satisfy the other rules.
     known = {}

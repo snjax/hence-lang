@@ -1,0 +1,15 @@
+// REFUSED unrepresentable
+// One equation has two unknowns, so `spare` is chosen and `total` is not fixed.
+contract HeldSplit {
+  entity Member(owner: address) { units: uint256 }
+  state open, spare, total: uint256
+  invariant sum(Member.units) = open
+  invariant total + spare == 2 * open
+  invariant each m: Member, m.units <= total
+  external join(n: UInt) {
+    Member(caller).units += n
+    open += n
+    total = ?
+    spare = max ?
+  }
+}

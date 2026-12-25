@@ -608,6 +608,12 @@
   "6 refuted",
   "7 proved"
  ],
+ "tests/core/small/HeldChain.hence": [
+  "6 proved",
+  "7 open",
+  "8 refuted",
+  "9 proved"
+ ],
  "tests/core/small/HeldHalf.hence": [
   "6 refuted",
   "7 refuted"
@@ -619,6 +625,11 @@
   "6 proved",
   "7 refuted",
   "8 proved"
+ ],
+ "tests/core/small/HeldSplit.hence": [
+  "6 proved",
+  "7 open",
+  "8 refuted"
  ],
  "tests/core/small/InterestDue.hence": [
   "11 proved"
