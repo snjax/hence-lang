@@ -886,6 +886,26 @@
  "tests/core/small/Overdraft.hence": [
   "5 proved"
  ],
+ "tests/core/small/OwedByPrice.hence": [
+  "8 proved",
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 open"
+ ],
+ "tests/core/small/OwedByPriceDown.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 refuted",
+  "11 open"
+ ],
+ "tests/core/small/OwedWithoutRule.hence": [
+  "7 proved",
+  "8 proved",
+  "9 proved",
+  "10 refuted"
+ ],
  "tests/core/small/OwnLock.hence": [
   "10 proved"
  ],
