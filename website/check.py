@@ -127,6 +127,13 @@ def check():
         for ref in set(page.links + [meta["og:image"]]):
             link(route, ref)
 
+    # The page for missing addresses is shown at any depth, so it needs full links.
+    absent = Page(SITE/"404.html")
+    if absent.meta.get("robots") != "noindex,follow" or any(not urlsplit(ref).netloc for ref in absent.links if not ref.startswith("#")):
+        raise ValueError("404.html is open to search engines or has a link that depends on its address")
+    for ref in set(absent.links):
+        link("", ref)
+
     index = json.loads((SITE/"search.json").read_text())
     if {unquote(ref.split("#")[0]) for ref, *_ in index} != pages.keys() - moved - {""}:
         raise ValueError("Search coverage differs from published documentation")

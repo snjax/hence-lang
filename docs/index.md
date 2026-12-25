@@ -24,7 +24,7 @@ contract Allocation {
 
 ## Install Hence
 
-Use Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). The package includes the compiler, verifier and both solvers. No system Python installation is required. Plan with 16 GB of memory. Contracts of 100 to 200 lines took 2 to 6 GB here. 3pool, our largest, took 8.2 GB on four processors, and a method near the [limit of cases](../BETA.1.md#limits) about 13 GB.
+There is no package for macOS or Windows. Use Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). The package includes the compiler, verifier and both solvers. No system Python installation is required. Plan with 16 GB of memory. Contracts of 100 to 200 lines took 2 to 6 GB here. 3pool, our largest, took 8.2 GB on four processors, and a method near the [limit of cases](../BETA.1.md#limits) about 13 GB.
 
 <!-- npm-install -->
 From a Git checkout, run `npm install --global .`. This also needs Git, Bash, curl, unzip and sha256sum, and it downloads Python and both solvers. The prebuilt package is on the [release page](https://github.com/snjax/hence-lang/releases), with its SHA-256. Run the command below in the download directory.

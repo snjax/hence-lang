@@ -24,11 +24,14 @@ SECTIONS = {
                    "docs/cli.md": "Commands", "docs/troubleshooting.md": "Troubleshooting"},
     "Examples": {"docs/transfers.md": "Token transfers", "docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},
-    "The beta": {"docs/beta.md": "State of the beta", "docs/trust.md": "What you have to trust",
+    "The beta": {"docs/beta.md": "State of the beta", "BETA.1.md": "Release notes and limits", "docs/trust.md": "What you have to trust",
                  "docs/gas.md": "Gas", "docs/pair-brief.md": "Brief for independent authors"},
 }
+# The release notes stand in the root of the repository and at a short address on the site.
+NOTES = {"BETA.1.md": "docs/release-notes/"}
 # Short pages at addresses that the guide of alpha.3 had: website/moved/NAME.md stands at docs/NAME/.
 MOVED = "website/moved/"
+ALPHA = "https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3"
 ANCHOR = re.compile(r'<a (?:id|name)="([\w-]+)"></a>')
 LAYOUT = (HERE / "layout.html").read_text()
 DOCS_ONLY = re.compile(r"<!-- docs -->(.*?)<!-- /docs -->", re.S)
@@ -42,6 +45,8 @@ def fill(template, **values):
 
 def route(file):
     p = Path(file).with_suffix("")
+    if file in NOTES:
+        return NOTES[file]
     if file.startswith(MOVED):
         return f"docs/{p.name}/"
     if p.parts[0] == "docs":
@@ -281,11 +286,13 @@ def build(out, base, repo, revision, with_cli=False):
     docs = load_docs(files, cli_url)
     check_examples(docs)
     order = list(docs)
+    licence = "".join(f' <a href="{repo}/blob/{revision}/{f}">{text}</a>.' if repo else f" {text}." for f, text in (
+        ("LICENSE", "MIT licence"), ("design/third-party.md", "Files of Curve, Uniswap and others keep their own terms")))
     urls, search = [], []
     shutil.copytree(HERE/"assets", out/"assets")
 
     def write(path, title, description, body, kind, listed=True):
-        prefix = "../" * path.count("/") or "./"
+        prefix = base if path == "404.html" else "../" * path.count("/") or "./"
         canonical = base + quote(path)
         if listed:
             urls.append(canonical)
@@ -295,11 +302,11 @@ def build(out, base, repo, revision, with_cli=False):
                     TITLE=escape(title), DESCRIPTION=escape(desc),
                     URL=escape(canonical), BASE=escape(base), BODY=body, KIND=kind, REPO=repo_link,
                     ROBOTS="index,follow,max-image-preview:large" if listed else "noindex,follow",
-                    THEME="#ffffff" if path else "#182fbd", VERSION=escape(version),
+                    THEME="#ffffff" if path else "#182fbd", VERSION=escape(version), LICENCE=licence,
                     ACTIVE=' aria-current="page"' if path else "")
-        folder = out / path
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder/"index.html").write_text(html)
+        file = out / path if path == "404.html" else out / path / "index.html"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(html)
 
     landing = fill((HERE/"home.html").read_text(), BURN=share_burn_example(docs),
                    CHART=(HERE/"withdrawal.svg").read_text(),
@@ -333,6 +340,12 @@ def build(out, base, repo, revision, with_cli=False):
         <article>{render(d, docs, files, out, repo, revision, prefix)}</article></main>'''
         # Neither search engines nor the search of the site shall offer these pages.
         write(d.path, d.title+" · Hence", d.description, body, "manual", listed=False)
+    # GitHub Pages shows this page for every address that is missing, at any depth. So its links name the whole site.
+    absent = f'''<main class="docs container" id="main"><nav id="sidebar" aria-label="Documentation">{sidebar(SECTIONS, None, base)}</nav>
+        <article><h1>There is no page here</h1><p>The address is wrong, or the page belonged to an older version.</p>
+        <ul><li><a href="{base}docs/#install-hence">Install the current version</a></li><li><a href="{base}docs/">Read the guide</a></li>
+        <li><a href="{ALPHA}">Download alpha.3</a>, which is not supported any more, from its release page</li></ul></article></main>'''
+    write("404.html", "No such page · Hence", "This address leads nowhere. The current version and the guide are on this site.", absent, "manual", listed=False)
     (out/"search.json").write_text(json.dumps(search, ensure_ascii=False, separators=(",",":")))
     (out/"sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"<url><loc>{escape(u)}</loc></url>\n" for u in urls) + "</urlset>\n")

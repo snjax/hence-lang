@@ -189,7 +189,7 @@ contract Deals {
 }
 ```
 
-Without the second invariant the build says that `open` can break the first one. Write `count > d`. The other way round, `d < count`, is refused for now with `only numbers are ordered`.
+Without the second invariant the build says that `open` can break the first one.
 
 An equation between single fields, such as `free + reserved + fees == 10000`, determines each of them from the others. The compiler may then leave out the storage slot of one field and compute its value wherever the contract reads it, if that lowers the estimated gas. The meaning of the contract does not change. Programs that read its storage directly do not find the field there, so the report lists it under `computed`, together with the invariant.
 
