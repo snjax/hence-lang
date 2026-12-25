@@ -1,0 +1,29 @@
+// VERIFIED
+// Who leaves pays a fee that stays. Then supply <= assets holds for the rest: the share alone leaves enough, and
+// here its bound is needed next to the fee.
+contract LeaveFeeStays {
+  entity Holder(owner: address) { shares: uint256 }
+  state assets, supply: uint256
+  invariant sum(Holder.shares) = supply
+  invariant supply <= assets
+  external seed(n: UInt) {
+    require supply == 0 && assets == 0 && n > 0
+    assets += n
+    supply += n
+    Holder(caller).shares += n
+  }
+  external gain(n: UInt) {
+    require supply > 0
+    assets += n
+  }
+  external leave(n: UInt) {
+    let me = Holder(caller)
+    require n <= me.shares
+    let out = max ? { out * supply <= n * assets }
+    let fee = min ? { fee * 10000 >= out * 30 }
+    me.shares -= n
+    supply -= n
+    assets -= out - fee
+    return out - fee
+  }
+}
