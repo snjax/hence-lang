@@ -43,7 +43,7 @@ The theorem of a package without an upgrade is [`Open.Guarantee`](../Hence/Core/
 | `sum` in an invariant adds up the field of every record once, and nothing else. There is one record for each value of the key: an address is below 2^160, and a number is below 2^256. `each` speaks about the same records. The storage determines the sum: two valid states with the same storage have the same one | `Total`, `Rule.Holds` in [Meaning.lean](../Hence/Core/Spec/Meaning.lean), `Spec.objects` in [Check.lean](../Hence/Core/Spec/Check.lean). The last sentence follows from `Guarantee.determined`, see `Package.Determined.sum` in [Open.lean](../Hence/Core/Sound/Open.lean) |
 | Every call comes to an end if the calls it makes do | `Path.ends` in [Likely.lean](../Hence/Core/Sound/Likely.lean) |
 | All of this fails only if two hashed inputs collide, and that is almost impossible | `Guarantee.likely`, see [below](#the-hash-function) |
-| A run of our EVM model is such a history if its transactions are calls, of any contract, and creations of our contracts. The called contracts can create others. For a transaction that creates a contract of somebody else this is not proved | `Mined` and `Certificate.mined` in [Runs.lean](../Hence/Core/Sound/Runs.lean) |
+| A run of our EVM model is such a history if its transactions are calls, of any contract, and creations of our contracts. The called contracts can create others, but the model runs a constructor inside a call only if it calls and creates nothing itself. So this is not proved for a foreign constructor that makes calls, nor for a transaction that creates a contract of somebody else | `Mined` and `Certificate.mined` in [Runs.lean](../Hence/Core/Sound/Runs.lean) |
 
 It does not say:
 
