@@ -97,9 +97,10 @@ class Find(unittest.TestCase):
 
     def test_no_program_goes_on_without_them(self):
         with TemporaryDirectory() as tmp:
+            (Path(tmp) / "received").mkdir()
             for program in PROGRAMS:
                 with self.subTest(program):
-                    args = [x.replace("PACKAGE", f"{tmp}/package") for x in program]
+                    args = [x.replace("PACKAGE", f"{tmp}/{'received' if 'verify' in program else 'package'}") for x in program]
                     run = subprocess.run([sys.executable, "-B", *args], cwd=ROOT, text=True, capture_output=True, timeout=60,
                                          env={**os.environ, "HENCE_SOLVER_PYTHON": "/nowhere/python"})
                     self.assertEqual((run.returncode, run.stdout), (1, ""), run.stderr)
@@ -108,7 +109,13 @@ class Find(unittest.TestCase):
                     self.assertIn("the engine needs Z3 and cvc5", said[0])
                     self.assertIn("/nowhere/python, does not start", said[0])
                     self.assertIn(".work/solvers/bin/pip install -r requirements-solvers.txt", said[1])
-            self.assertEqual(os.listdir(tmp), [])
+            self.assertEqual(os.listdir(tmp), ["received"])
+
+    def test_a_damaged_installation(self):
+        """Its user has to remove the folder, and cannot repair the Python in it."""
+        with patch.object(core_solvers, "ROOT", Path("/cache/hence") / ("a1" * 32)), patch.dict(os.environ, HENCE_SOLVER_PYTHON="/nowhere/python"), \
+                self.assertRaisesRegex(SystemExit, r"cannot be used \(does not start: .*\)\. The engine in /cache/hence/(a1){32} may be damaged\. Remove that folder"):
+            core_solvers.find()
 
     def test_versions(self):
         self.assertIsNone(core_solvers.lacks())

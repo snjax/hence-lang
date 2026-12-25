@@ -69,14 +69,14 @@ for line in Path("requirements-solvers.txt").read_text().splitlines():
         raise SystemExit(f"Bundled {name} differs from requirements-solvers.txt")
 PY
 
-# Package tracked inputs of the engine only: no caches, no proofs, no tests, no Markdown.
+# Package tracked inputs of the engine only: no caches, no proofs, no tests, no Markdown. untrusted/test_archive.py compares.
 "$python" -IB - <<'PY' | tar -cf - --null -T - | tar -xf - -C "$root"
 from pathlib import Path
 import re, subprocess, sys
 tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "LICENSE", "npm/licenses", "lean-toolchain", "lakefile.toml",
     "lake-manifest.json", "requirements-solvers.txt", "scripts/hence.py", "scripts/core*", "scripts/solver_server.py",
     "scripts/solver_unknowns.py", "backend/core", "Hence", "examples/core", "examples/auto", "examples/fixed/Token.hence",
-    ":!*.md", ":!scripts/core_corpus.py"], text=True).split("\0")[:-1]
+    ":!*.md", ":!scripts/core_corpus.py", ":!scripts/core_prices.py", ":!scripts/core_replay.lean"], text=True).split("\0")[:-1]
 # What the engine imports, and nothing else from this folder.
 known = {x for x in tracked if x.startswith("Hence/")}
 found, todo = set(), [x for x in known if x.startswith("Hence/Core/")]

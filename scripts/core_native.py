@@ -24,6 +24,9 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
+
+import core_stop
 
 ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / ".lake/build/ir"
@@ -83,10 +86,13 @@ def current():
     return None
 
 
+running = set()  # the compilers at work
+
+
 def compiler(*args):
     # LEAN_CC would name another compiler than the one that ships with Lean.
     env = {k: v for k, v in os.environ.items() if not k.startswith("LEAN_")}
-    run = subprocess.run(["leanc", *map(str, args)], cwd=ROOT, env=env, capture_output=True, text=True)
+    run = core_stop.output(["leanc", *map(str, args)], running, cwd=ROOT, env=env)
     if run.returncode:
         raise RuntimeError(run.stderr.strip()[-2000:] or f"leanc ended with exit code {run.returncode}")
 
@@ -110,7 +116,13 @@ def build(jobs):
         # Start with the long ones.
         missing = sorted((n for n in found if not parts[n].is_file()), key=lambda n: -len(found[n]))
         with ThreadPoolExecutor(jobs) as pool:
-            list(pool.map(one, missing))
+            try:
+                list(pool.map(one, missing))
+            except BaseException:
+                pool.shutdown(wait=False, cancel_futures=True)
+                for run in list(running):   # the pool would wait for them
+                    core_stop.end(run)
+                raise
         # The names of all objects do not fit into one command on every system.
         listed, target = Path(tmp) / "objects", Path(tmp) / "core.so"
         listed.write_text("".join(f'"{parts[name]}"\n' for name in sorted(found)))
@@ -119,6 +131,9 @@ def build(jobs):
         target.replace(library)
     for old in {*FOLDER.glob("core-*.so"), *objects.iterdir()} - {library, *parts.values()}:
         old.unlink(missing_ok=True)
+    for old in FOLDER.glob("tmp-*"):    # of a run that was killed or lost its power, and not of one that works beside this
+        if time.time() - old.stat().st_ctime > 86400:
+            shutil.rmtree(old, ignore_errors=True)
     return library, len(missing)
 
 

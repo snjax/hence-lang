@@ -227,8 +227,14 @@ def command(*parts):
 
 
 def prove(path, *options):
+    """The run with its reports, or with the reasons of a refusal in `refused`."""
     run = command(sys.executable, ROOT / "scripts/core_property.py", "--json", *options, path)
-    return run, json.loads(run.stdout) if run.stdout else []
+    said = json.loads(run.stdout) if run.stdout else []
+    refused = type(said) is dict
+    run.refused = "\n".join(o["goal"] for o in said["open"]) if refused else ""
+    if refused:
+        run.stderr += run.refused
+    return run, [] if refused else said
 
 
 def importing(tmp, source, text):
@@ -266,7 +272,7 @@ def claim(tmp, source, contract, claims, expected):
 
 def rejected(tmp, text, expected):
     run, _ = prove(importing(tmp, LEDGER, text))
-    if run.returncode != 3 or "Property.hence: line 2: " not in run.stderr or expected not in run.stderr:
+    if run.returncode != 3 or "line 2: " not in run.refused or expected not in run.refused:
         yield f"{text}\n    expected: {expected}\n    got: {run.stderr or run.stdout}"
 
 
@@ -295,7 +301,7 @@ def packaged(tmp, name):
         # The proof of the claims alone rests on one result of compiled code, the reading of the source.
         elif len(reports[0]["native"]) < 3:
             yield f"a property of a package does not say what its certificate rests on\n    got: {reports[0]['native']}"
-    elif run.returncode != 3 or reports or "is not a package of the contract" not in run.stderr:
+    elif run.returncode != 3 or reports or "the package was built from another Meter" not in run.refused:
         yield f"a package of another contract\n    got: {run.stderr or reports}"
 
 
@@ -401,6 +407,87 @@ TEAMS = """contract Teams {
   external tick() { Holder(caller).shares = 0 }
 }
 """
+
+
+DEALS = """contract Deals {
+  entity Deal(id: UInt) { amount: uint256 }
+  state count, held: uint256
+  external open(n: UInt) {
+    let d = Deal(count)
+    d.amount = n
+    count += 1
+    held += n
+  }
+  external close(d: Deal) {
+    held -= d.amount
+    d.amount = 0
+  }
+}
+"""
+
+
+def reached(tmp):
+    """`Held` is true, because a number above the counter has no amount yet. The prover does not know this, and its example starts
+    from a deal under such a number. The claim must not be said to fail. The others fail, with calls that anybody can repeat."""
+    path = importing(tmp, DEALS, """property Held of Deals { sum(Deal.amount) = held }
+property Few of Deals { held <= 1000 }
+property Rises of Deals { nondecreasing(held) }
+property Both of Deals {
+  sum(Deal.amount) = held
+  each d: Deal, count > d || d.amount == 0
+}""")
+    run, reports = prove(path)
+    found = {r["name"]: (r["status"], [(o["entry"], bool(o["example"]), bool(o["history"])) for o in r["open"]]) for r in reports}
+    if run.returncode != 3 or found != {"Held": ("open", [("open(uint256)", True, False)]), "Few": ("open", [("open(uint256)", True, True)]),
+                                        "Rises": ("open", [("close(uint256)", True, True)]), "Both": ("proved", [])}:
+        yield f"examples with and without a history\n    got: {run.stderr or found}"
+    said = command(sys.executable, ROOT / "scripts/core_property.py", path).stdout.split("Few of Deals")[0]
+    if "Deal.amount[count] 1" not in said or "is not proved in open(uint256)" not in said or "One call would break it from this state" not in said or "fails in" in said:
+        yield f"an example without a history as text\n    got: {said}"
+
+
+def repeated(tmp):
+    """Calls that break a claim, without the prover. A state that needs an answer nobody can know is no history."""
+    import core_history
+    (tmp / "Free.hence").write_text("""interface Token {
+  transfer(to: address, n: UInt): bool
+}
+contract Free {
+  endpoint Coin using Token
+  state token: Coin
+  state free, reserved, fees: UInt
+  constructor(t: Coin) { token = t free = 10 }
+  invariant free + reserved + fees == 10
+  external allocate(n: UInt, fee: UInt) {
+    require n + fee <= free
+    free -= n + fee
+    reserved += n
+    fees = ?
+    let sent = call token.transfer(caller, n)
+    require sent
+  }
+}
+""")
+    spec = load(str(tmp / "Free.hence"))
+    claims = [{"line": n, "rule": ["holds", ["le", ["read", table, []], most]]} for n, table, most in (("20", "fees", 4), ("21", "reserved", 10))]
+    entry = "allocate(uint256,uint256)"
+    [found] = core_history.search([[spec, claims, [["20", entry], ["21", entry]], [], []]])
+    if found.keys() != {("20", entry)} or not core_history.breaks(spec, claims[0], found["20", entry]):
+        yield f"calls that break a claim\n    got: {found}"
+    short = found["20", entry]
+    if any(core_history.breaks(spec, claims[0], short[:i] + short[i + 1:]) for i in range(1, len(short) - 1)):
+        yield f"calls that are not needed\n    got: {short}"
+    if core_history.breaks(spec, claims[1], short):
+        yield "a true claim that these calls break"
+    # Only one start succeeds, and nobody would guess it.
+    (tmp / "Odd.hence").write_text("contract Odd {\n  state n: UInt\n  constructor(a: UInt) { require a % 1000003 == 77 && a > 10^9 n = a }\n}\n")
+    odd, claim, at = load(str(tmp / "Odd.hence")), {"line": 9, "rule": ["holds", ["lt", ["read", "n", []], 1000]]}, [9, "constructor"]
+    start = {"a": 1000003 * 5000 + 77, "caller": 0}
+    if [[*x] for x in core_history.search([[odd, [claim], [at], [], [start]], [odd, [claim], [at], [], []]])] != [[(9, "constructor")], []]:
+        yield "the example of a constructor"
+    with mock.patch.object(core_history, "SECONDS", -5):
+        if core_history.search([[spec, claims, [["20", entry]], [], []]]) != [{}]:
+            yield "a search without an end"
 
 
 def pretended(tmp, source, contract, text):
@@ -519,7 +606,7 @@ def check(case):
 def main():
     core_solvers.find()
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
-        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (limited,), (played,), (pretended, PARTS, "Parts", "released <= totals"),
+        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (limited,), (played,), (reached,), (repeated,), (pretended, PARTS, "Parts", "released <= totals"),
         (told, TEAMS, "Teams", "team != pool"), (empty,), (alone,), (timed,), (placed,), (shares,), (listed,)]
     with ThreadPoolExecutor(WORKERS) as pool:
         failures = [x for found in pool.map(check, cases) for x in found]

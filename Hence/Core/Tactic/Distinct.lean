@@ -43,7 +43,48 @@ simproc_decl distinct (_ = _) := fun e => do
   if zero b then if let some h ← aboveZero? a then return .done {expr := .const ``False [], proof? := mkApp2 (.const ``eq_zero []) a h}
   return .continue
 
-/-- The simplification procedures of Lean, with `distinct` for constructors. -/
-def simprocs : CoreM Simprocs := do ((← Simp.getSimprocs).erase ``reduceCtorEq).add ``distinct true
+/-- `x+k+l` as `x+n`, with the proof. It takes any number of numbers. -/
+partial def joined? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  let offset? (e : Expr) : Option (Expr × Expr × Nat) := do
+    let (``HAdd.hAdd,#[t,_,_,_,x,k]) := e.consumeMData.getAppFnArgs | none
+    guard (t.isConstOf ``Nat)
+    return (x,k,← k.nat? <|> k.rawNatLit?)
+  let some (y,l,m) := offset? e | return none
+  let before ← joined? y
+  let y' := (before.map (·.1)).getD y
+  let some (x,k,n) := offset? y' | return none
+  let e' := mkNatAdd x (mkNatLit (n+m))
+  let h ← mkExpectedTypeHint (mkApp3 (.const ``Nat.add_assoc []) x k l) (mkNatEq (mkNatAdd y' l) e')
+  let some (_,b) := before | return some (e',h)
+  return some (e',← mkEqTrans (← mkCongrArg (.lam `z (mkConst ``Nat) (mkNatAdd (.bvar 0) l) .default) b) h)
+
+/-- Lean's rules for two sides with a number each read `x+k+l` as `x+(k+l)` and leave it to the kernel to see that this
+is the same. The kernel counts `l` down to zero, and with a number near 2^256 it reports a deep recursion after a while. Here
+the step is a theorem, and the rule sees one number on each side. Its result is the same as before. -/
+private def counted (rule : Simp.Simproc) : Simp.Simproc := fun e => do
+  let .app (.app f a) b := e | rule e
+  let (a',b') := (← joined? a,← joined? b)
+  if a'.isNone && b'.isNone then return ← rule e
+  let side (x : Expr) (r : Option (Expr × Expr)) : Simp.Result := r.elim {expr := x} fun (y,h) => {expr := y, proof? := h}
+  let r ← Simp.mkCongr (← Simp.mkCongr {expr := f} (side a a')) (side b b')
+  match ← rule r.expr with
+  | .done s => return .done (← r.mkEqTrans s)
+  | .visit s => return .visit (← r.mkEqTrans s)
+  | .continue (some s) => return .continue (some (← r.mkEqTrans s))
+  | .continue none => return .continue
+
+simproc_decl countedSub ((_ - _ : Nat)) := counted Nat.reduceSubDiff
+simproc_decl countedLe ((_ : Nat) ≤ _) := counted Nat.reduceLeDiff
+simproc_decl countedEq ((_ : Nat) = _) := counted Nat.reduceEqDiff
+simproc_decl countedBeq ((_ : Nat) == _) := counted Nat.reduceBeqDiff
+simproc_decl countedBne ((_ : Nat) != _) := counted Nat.reduceBneDiff
+
+/-- The simplification procedures of Lean, with `distinct` for constructors and with sums of numbers that the kernel need not count. -/
+def simprocs : CoreM Simprocs := do
+  let mut s := (← Simp.getSimprocs).erase ``reduceCtorEq
+  for (old,new) in [(``Nat.reduceSubDiff,``countedSub),(``Nat.reduceLeDiff,``countedLe),(``Nat.reduceEqDiff,``countedEq),
+      (``Nat.reduceBeqDiff,``countedBeq),(``Nat.reduceBneDiff,``countedBne)] do
+    s ← (s.erase old).add new true
+  s.add ``distinct true
 
 end Hence.Core.Tactic

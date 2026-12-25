@@ -305,13 +305,6 @@ private def cancelled (e : Expr) : SimpM (Option Simp.Result) := do
     return (a,← lit? k)
   let far (e : Expr) := (offset? e).any (·.2 > 1)
   let some (a,b) := rel? e ``LE.le <|> rel? e ``LT.lt | return none
-  -- `x+k+l` is `x+(k+l)` by a theorem. The simplifier leaves it to the kernel, which counts to a large `l`.
-  let joined? (e : Expr) : MetaM (Option (Expr × Expr)) := do
-    let some (y,l) := bin? e ``HAdd.hAdd | return none
-    let some (x,k) := bin? y ``HAdd.hAdd | return none
-    let (some n,some m) := (lit? k,lit? l) | return none
-    let e' := mkNatAdd x (mkNatLit (n+m))
-    return some (e',← mkExpectedTypeHint (mkApp3 (.const ``Nat.add_assoc []) x k l) (mkNatEq e e'))
   let two := e.appFn!.appFn!
   if let some (a',h) ← joined? a then
     return some {expr := mkApp2 two a' b, proof? := ← mkCongrFun (← mkCongrArg two h) b}

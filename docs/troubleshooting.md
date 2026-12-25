@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the first error, since later ones often follow from it. The exit code is 3 if a source or a package was rejected, 2 for wrong options and 1 for any other error.
+Start with the first error, since later ones often follow from it. The exit code is 3 if a source or a package was rejected, 2 for a mistake in the command, 130 if you stopped it and 1 for any other error.
 
 ## The source or the package is rejected
 
@@ -73,7 +73,7 @@ Vault: 4 min: 110 parts ended, 2 open, busy for 75 s with deposit(uint256), succ
 * **`open` counts the parts that have ended without a proof.** If there is one, expect a refusal. The build shows the conditions themselves only at the end, in the report.
 * **`Lean puts the proofs together` says only that no part is running at the moment.** Others can still begin.
 * **If it names other paths all the time, more threads help.** On a machine with 16 or more threads and enough free memory the build proves up to 14 paths at a time. **If it stays with the same path for many minutes, only more time helps:** a single path does not get faster with more threads. We have seen paths of 18 minutes that were proved in the end.
-* **If the memory is full, the build ends and shows the conditions that were already open.** If you stop it yourself with Ctrl-C, it names the methods for which it had found no proof and those that it was still busy with. This can appear after the prompt is back.
+* **If the memory is full, the build ends and shows the conditions that were already open.** If you stop it yourself with Ctrl-C, it names the methods for which it had found no proof and those that it was still busy with.
 
 ## A correct contract is refused
 
@@ -96,7 +96,6 @@ Not every contract with a form on the left is refused. Build yours first, and lo
 | Two parts of one amount that have to be at most `price` together, such as `price * house / 10000 + price * a.part / 10000`, if `a.part` is bounded only by another field: `a.part <= most` and `house + most <= 10000` | State the sum for the rate itself as well: `invariant each a: Artist, house + a.part <= 10000`. It follows from the other two, so the contract stays the same. Or `require house + a.part <= 10000` in the method |
 | A new record under a counter, `let f = Flow(count)`, if an invariant such as `f.withdrawn <= f.deposit` uses a field that the method does not set. The message shows a record that exists before `count` has reached it | Set the field: `f.withdrawn = 0` |
 | `min ? { with(i, y, left) * with(i, y, right) >= kept }`, where `with(i, y, k)` is `if k == i then y else stock[k]`. The report says `it is not proved that the code finds the number` | `let other = if i == left then stock[right] else stock[left]` above it, and then `min ? { y * other >= kept }` |
-| Three or more fees with a minimum, one after the other, before a root: `let left = if x > fee then x - fee else 0`, and at the end `max ? { s * s <= left }`. The report says the same | `let left = x - (if x > fee then fee else x)` for each fee |
 | `supply = ?` in a branch, or in a transition that a method uses twice | Let branches and transitions change only the shares, and write `supply = ?` once, below them |
 | An invariant that compares a stored time with another field, such as `until <= from + 100`, if a method writes `from = now` | `require from <= now` in this method |
 | A method with much calculation, such as a loan with an index that grows with the time, a price and several quotients. The build says that the search ran out of its budget, or gives no answer | If the contract uses the block time, build with `--clock 64`. The theorem then holds for block times below 2^64 seconds. If the build gives no answer, more time can help. For some of these methods we know no way yet |
@@ -165,7 +164,7 @@ The list has every reason that can occur, and also those that the engine could n
 
 ## A property is not proved
 
-The report names the method that can break it, with the line and the values. If it shows no values, the property may still be false, or too hard for the search. Check first whether one call can break the claim. Often an invariant is missing that makes it true, and `hence prove` can prove that one as well.
+The report names the method, with the line and the values. If it says `fails`, it also lists calls that break the property, so the property is false. If it says `is not proved`, the property can be true or false. Values below that line are only a hint: one call would break the property from that state, but the state may be impossible. Check first whether your contract can get there. Often an invariant is missing that makes it true, and `hence prove` can prove that one as well.
 
 ## Commands and files
 

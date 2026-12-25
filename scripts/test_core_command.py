@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -20,6 +21,7 @@ import core
 import core_explain
 import core_property
 import core_report
+import hence
 
 COUNT = """contract Count {
   state count: UInt
@@ -80,6 +82,34 @@ class Command(unittest.TestCase):
         core.timeless([row], spec, None)
         self.assertNotIn("hint", row)
 
+    def test_the_advice_of_lean(self):
+        """Lean names options for authors of Lean files. Hence has none of them, so no refusal may pass them on."""
+        note = "\n\nHint: Additional diagnostic information may be available using the `set_option diagnostics true` command."
+        steps = ("(deterministic) timeout at `isDefEq`, maximum number of heartbeats (1000000) has been reached"
+                 "\n\nNote: Use `set_option maxHeartbeats <num>` to set the limit." + note)
+        deep = "maximum recursion depth has been reached\nuse `set_option maxRecDepth <num>` to increase limit\nuse `set_option diagnostics true` to get diagnostic information"
+        budget = "the search ran out of its budget"
+        for text, said in ((f"{budget}: {steps}", budget), (f"{budget}: {deep}", f"{budget}: too deep terms"), (f"x < 5\n⊢ y = 1", "y = 1"),
+                           (steps.replace(" at `isDefEq`", ""), "too many steps")):
+            self.assertEqual(core.split(text)["goal"], said)
+
+    def test_a_long_text(self):
+        """A refusal names the length of a text, if it can be the reason."""
+        source = self.folder / "Memo.hence"
+        source.write_text("contract Memo {\n  state last: address\n  external put(text: String[500]) { last = caller }\n"
+                          "  external short(text: String[40]) { last = caller }\n}\n")
+        spec = json.loads(core.specification(source))
+        for method, reason, named in (("put(string)", "condition", True), ("put(string)", "gas", False), ("short(string)", "condition", False)):
+            row = dict(method=method, reason=reason, goal="False")
+            core.wordy([row], spec)
+            self.assertEqual("The longest text of this method has 500 bytes, and that can be the reason" in row.get("hint", ""), named, (method, reason))
+        row = dict(method="put(string)", reason="condition", goal="the search ran out of its budget")
+        core.wordy([row], spec)
+        self.assertIn("has 500 bytes, and that is likely the reason", row["hint"])
+        source.write_text("contract Memo {\n  state note: String[993]\n  external put(text: String[993]) { note = text }\n}\n")
+        text = self.hence("build", "Memo.hence", "out/Memo", code=3)
+        self.assertIn("note holds texts of up to 993 bytes, and a text in the storage can have at most 992\n", text)
+
     def test_a_constructor_that_searches(self):
         """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
         lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",
@@ -90,6 +120,14 @@ class Command(unittest.TestCase):
         lines[3:6] = ["  constructor(a: UInt, r: UInt) {", "    require a <= 2^100 && r^2 <= a && a < (r + 1)^2", "    root = r"]
         (self.folder / "Root.hence").write_text("\n".join(lines))
         self.hence("build", "Root.hence", "out/Root")
+
+    def test_a_constructor_that_calls(self):
+        """The engine follows no call in creation code, and the message says so before the search for a creation."""
+        for what, line in (("a call of another contract", "call bell.ring()"), ("a payment of ether", "send(caller, 5)")):
+            (self.folder / "Rings.hence").write_text("interface Bell { ring() }\ncontract Rings {\n  endpoint Any using Bell\n  state n: uint256\n"
+                                                     f"  constructor(bell: Any) {{\n    {line}\n    n = 1\n  }}\n  external view get() = n\n}}\n")
+            self.assertEqual(self.hence("build", "Rings.hence", "out/Rings", code=3), "Rejected  unsupported\n"
+                             f"    line 6: a constructor does not support {what} yet. Write it into a method that works only once\n")
 
     def test_a_mistake_of_the_compiler(self):
         """It ends as a refusal with the method and the line, whichever part of the compiler fails."""
@@ -141,13 +179,73 @@ class Command(unittest.TestCase):
         text = self.hence("verify", "Shop.hence", "out/Shop", code=3)
         self.assertEqual(text, "Rejected  source\n    the package of Box in created was built from a different source\n")
         shutil.rmtree(kept)
-        self.assertIn("Shop creates Box, so its package is needed", self.hence("verify", "Shop.hence", "out/Shop", code=3))
+        self.assertIn("Shop creates Box, so its package is needed. Add --callee SOURCE PACKAGE with the source and the package of Box\n",
+                      self.hence("verify", "Shop.hence", "out/Shop", code=3))
         # Its lines count in the file that has them.
         (self.folder / "Box.hence").write_text("\n".join([*box[:-2], "  external add(k: uint256) { n += k }", *box[-2:]]))
         (self.folder / "Shop.hence").write_text("\n".join(['import "Box.hence"', *shop]))
         text = self.hence("build", "Shop.hence", "out/Shop2", code=3)
         self.assertIn("Box.hence, line 5: ", text)
         self.assertFalse((self.folder / "out/Shop2").exists())
+
+    def test_a_callee_that_nobody_gave(self):
+        """The message names the option, and what the given packages are for."""
+        external, needed = ROOT / "examples/core/external", "BoundShop relies on PriceFeed, so its package is needed. Add --callee SOURCE PACKAGE"
+        self.assertRegex(self.hence("build", external / "BoundShop.hence", "out/Bound", code=3), rf"{needed} with the source and the package of PriceFeed\n$")
+        self.hence("build", NAME, "out/Count")
+        text = self.hence("build", external / "BoundShop.hence", "out/Bound", "--callee", NAME, "out/Count", code=3)
+        self.assertIn(needed, text)
+        self.assertRegex(text, r"The packages given are for \w+\n$")
+
+    def test_a_package_built_with_a_clock(self):
+        """Without the option of the build it is another theorem, and the refusal says so."""
+        (self.folder / "Later.hence").write_text("contract Later {\n  state until: uint256\n  invariant until <= 2^64 + 3600\n"
+                                                 "  external wait() { until = now + 3600 }\n  external view left() = until\n}\n")
+        said = "If the package was built with --clock N, this command needs the same option"
+        self.assertNotIn(said, self.hence("build", "Later.hence", "out/Later", "--clock", 64))
+        self.assertNotIn(said, self.hence("verify", "Later.hence", "out/Later", "--clock", 64))
+        self.assertIn(said, self.hence("verify", "Later.hence", "out/Later", code=3))
+
+    def test_a_property_of_a_refused_package(self):
+        """The refusal is as complete as that of verify, also with --json, and says what to do."""
+        (self.folder / "Later.hence").write_text("contract Later {\n  state until: uint256\n  invariant until <= 2^64 + 3600\n"
+                                                 "  external wait() { until = now + 3600 }\n  external view left() = until\n}\n")
+        for name, limit in ("Later", "until <= 2^64 + 4000"), ("Count", "count <= 200"):
+            (self.folder / f"{name}Rule.hence").write_text(f'import "{name}.hence"\n\nproperty P of {name} {{ {limit} }}\n')
+        (self.folder / "Count.hence").write_text(COUNT)
+        self.hence("build", "Later.hence", "later", "--clock", 64)
+        self.hence("build", "Count.hence", "count")
+        self.assertIn("P of Later: proved", self.hence("prove", "LaterRule.hence", "--package", "later", "--clock", 64))
+        self.assertIn("P of Count: proved", self.hence("prove", "CountRule.hence", "--package", "count"))
+        shutil.copytree(self.folder / "count", self.folder / "damaged")
+        (self.folder / "damaged/hints.json").write_text("{}")
+        # What cannot be proved for a package yet is said before anything is proved.
+        shutil.copytree(ROOT / "examples/core/external", self.folder / "shops")
+        for name, said in ("BoundShop", "BoundShop relies on PriceFeed. A property"), ("TrustingShop", "TrustingShop assumes PositivePrice. A property"):
+            (self.folder / "ShopRule.hence").write_text(f'import "shops/{name}.hence"\nproperty P of {name} {{ true }}\n')
+            shutil.copytree(self.folder / "count", self.folder / name)
+            (self.folder / name / "source.hence").write_text(core.joined(self.folder / f"shops/{name}.hence"))
+            text = self.hence("prove", "ShopRule.hence", "--package", name, code=3)
+            self.assertRegex(text, f"^Rejected  unsupported\n    {said}")
+        cases = [("LaterRule", "later", [], "condition", r"  wait\(\), line 4, .*\n(.*\n)*.*If the package was built with --clock N, this command needs the same option"),
+                 ("CountRule", "later", [], "source", "the property P is about Count, and this is a package of Later. Give the package of Count with --package"),
+                 ("CountRule", "damaged", [], "hints", "hints.json does not describe a package"),
+                 ("CountRule", "count", ["--block-gas-limit", 30_000], "gas", r"  add\(uint256\), transaction\n    [\d+ ]+ ≤ 30000")]
+        for source, package, options, reason, said in cases:
+            with self.subTest(package, reason=reason):
+                text = self.hence("prove", f"{source}.hence", "--package", package, *options, code=3)
+                self.assertRegex(text, rf"^Rejected  {reason}\n(.*\n)*.*{said}")
+                self.assertIn(f"\nNothing is proved about the bytecode in {package}", text)
+                row = json.loads(self.hence("prove", f"{source}.hence", "--package", package, *options, "--json", code=3))
+                self.assertEqual([row[x] for x in ("schema", "status", "reason", "package")], ["hence.core.rejection.v1", "rejected", reason, package])
+                self.assertTrue(all(o["goal"] for o in row["open"]))
+        # The contract in the file and that of the package differ in a number, or only in the place of the lines.
+        for text, said in (COUNT.replace("n <= 100", "n <= 99"), "another Count than the one that the file imports"), \
+                ("// A comment.\n" + COUNT, "a text of Count with other line numbers"):
+            (self.folder / "Count.hence").write_text(text)
+            self.assertIn(said, self.hence("prove", "CountRule.hence", "--package", "count", code=3))
+        row = json.loads(self.hence("prove", NAME, "--json", code=3))
+        self.assertEqual((row["reason"], "package" in row), ("source", False))
 
     def test_a_given_package_belongs_to_the_source(self):
         """A given package is never replaced, and it has to be the contract that stands in the source."""
@@ -361,6 +459,16 @@ contract Main extends Base {
         """A message for the user and an exit code, but no package."""
         (self.folder / "Broken.hence").write_text(COUNT.replace("state count: UInt", "state count UInt"))
         (self.folder / "empty").mkdir()
+        (self.folder / "closed").mkdir(mode=0)
+        self.addCleanup((self.folder / "closed").chmod, 0o700)
+        (self.folder / "latin.hence").write_bytes("// Zähler\n".encode("latin-1") + COUNT.encode())
+        (self.folder / "imports.hence").write_text('// A comment.\nimport "latin.hence"\n' + COUNT)
+        (self.folder / "folder.hence").write_text('import "empty"\nproperty P of Count { count <= 100 }\n')
+        (self.folder / "marked.hence").write_text("\ufeff" + COUNT)
+        (self.folder / "link").symlink_to("nowhere")
+        (self.folder / "old").mkdir()
+        for name in "source.fem", "manifest.json", "plan.json":
+            (self.folder / "old" / name).touch()
         for args, reason, code in (
                 (("explain", "Broken.hence"), "line 2: expected", 3),
                 (("build", "Broken.hence", "out"), "Rejected  source", 3),
@@ -373,16 +481,68 @@ contract Main extends Base {
                 (("build", NAME, "out", "--fast"), "unrecognized arguments: --fast", 2),
                 (("prove", NAME), "expected a property", 3),
                 (("verify", NAME, "empty"), "the package lacks", 3),
+                (("verify", NAME, "missing"), "hence verify: error: no such package: missing", 2),
+                (("verify", NAME, NAME), f"{NAME} is a file, and a package is a folder", 2),
+                (("prove", NAME, "--package", "missing"), "no such package: missing", 2),
+                (("build", NAME, "out", "--callee", NAME, "missing"), "no such package: missing", 2),
+                (("explain", "x" * 5000), "File name too long", 2),
+                (("explain", "closed/a.hence"), "closed/a.hence: Permission denied", 2),
+                (("explain", "latin.hence"), "line 1: the source is not a text in UTF-8", 3),
+                (("build", "latin.hence", "out"), "line 1: the source is not a text in UTF-8", 3),
+                (("explain", "imports.hence"), 'line 2: "latin.hence" is not a text in UTF-8', 3),
+                (("prove", "folder.hence"), 'line 1: "empty" is a folder', 3),
+                (("explain", "marked.hence"), "line 1: the file begins with a byte order mark", 3),
+                (("build", NAME, "empty"), "empty exists", 1),
+                (("build", NAME, "link"), "link exists", 1),
+                (("verify", NAME, "old"), "made by Hence 0.1.0-alpha.3 or an older version", 3),
+                (("build", NAME, "out", "--clock", "257"), "up to 256", 2),
+                (("prove", NAME, "--package", "empty", "--clock", "31"), "from 32 on", 2),
+                (("build", NAME, "out", "--block-gas-limit", "-5"), "--block-gas-limit is a number from 21000", 2),
+                (("prove", NAME, "--package", "empty", "--block-gas-limit", str(2**33)), "to 2^32", 2),
+                (("build", NAME, "out", "--library", "zz"), "argument --library: it is an address as 0x", 2),
+                (("build", NAME, "out", "--library", "0x1"), "the first ones are kept for precompiled contracts", 2),
+                (("build", NAME, "out", "--example", "[1]"), "argument --example: it has the form", 2),
+                (("build", NAME, "out", "--example", json.dumps({"arguments": [], "sender": 2**160})), "with numbers that fit", 2),
+                (("build", NAME, "out", "--example", json.dumps({"arguments": [], "time": 2**256})), "with numbers that fit", 2),
                 (("compile", NAME), "there is no command compile", 2),
                 ((), "hence build SOURCE PACKAGE", 2)):
             with self.subTest(args, reason=reason):
                 self.assertIn(reason, self.hence(*args, code=code))
         self.assertFalse((self.folder / "out").exists())
 
+    def test_an_engine_that_cannot_be_compiled(self):
+        """The message has the errors, which Lake prints long before its last lines, and what stands in their way."""
+        said = "\n".join(["ok"] * 200 + ["error: permission denied (error code: 13)"] + [f"- Module{n}" for n in range(300)] + ["error: build failed"])
+        root = self.folder / "engine"
+        (root / ".lake").mkdir(parents=True, mode=0o500)
+        with patch.object(core, "ROOT", root), patch.object(core.shutil, "disk_usage", return_value=shutil._ntuple_diskusage(10**9, 10**9, 5 * 2**20)):
+            self.assertEqual(core.hindered(said).splitlines()[1:], [
+                "error: permission denied (error code: 13)", f"There are 5 MB free on the disk with {root}, and the engine needs 800 MB",
+                f"The folder {root / '.lake'} cannot be written"])
+        self.assertEqual(core.hindered("a\nb"), "\na\nb")
+
+    def test_a_damaged_package(self):
+        """It is refused with a reason, whatever stands in its files."""
+        good = {name: {"size": 2, "sha256": core.digest(b"\1\2")} for name in ("creation", "runtime")}
+        good["creation"]["runtimeOffset"] = 0
+        def package(hints, image=b"0x0102"):
+            for name, data in ("source.hence", COUNT.encode()), ("abi.json", b"[]"), ("creation.hex", image), ("runtime.hex", b"0x0102\n"), ("hints.json", hints):
+                (self.folder / name).write_bytes(data)
+            return core.read(self.folder)
+        package(json.dumps(good).encode())
+        offset = lambda x: json.dumps(good | {"creation": good["creation"] | {"runtimeOffset": x}}).encode()
+        for hints in (offset("x"), offset([1]), offset(-1), offset(None), json.dumps(good | {"lines": 5}).encode(), json.dumps(good | {"lines": [[1]]}).encode(),
+                      json.dumps(good | {"lines": [["a", 2]]}).encode(), b"[]", b"", b"\xff", b"[" * 100_000):
+            with self.subTest(hints[-60:]), self.assertRaisesRegex(core.Rejected, "hints.json does not describe a package"):
+                package(hints)
+        with self.assertRaisesRegex(core.Rejected, "creation.hex is not a hexadecimal image"):
+            package(json.dumps(good).encode(), b"\xff\xfe")
+
     def test_help(self):
         text = self.hence("--help")
         for name in "examples", "explain", "build", "verify", "prove":
             self.assertIn(f"  hence {name} ", text)
+        self.assertIn("The guide is at https://hence-lang.org/docs/", text)
         self.assertIn("--callee SOURCE PACKAGE", self.hence("build", "--help"))
 
     def test_paths_at_the_same_time(self):
@@ -408,8 +568,175 @@ contract Main extends Base {
         self.assertEqual((self.folder / NAME).read_text(), COUNT)
         self.folder = self.folder / "new"
         self.folder.mkdir()
+        with patch.object(hence.shutil, "copytree", side_effect=OSError(28, "No space left on device")), contextlib.chdir(self.folder), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(hence.main(["examples"]), 1)
+        self.assertEqual((err.getvalue(), list(self.folder.iterdir())), ("hence: [Errno 28] No space left on device\n", []))
         self.assertEqual(self.hence("examples"), "Created examples/\n")
+        self.assertEqual([x.name for x in self.folder.iterdir()], ["examples"])
         self.assertEqual((self.folder / NAME).read_bytes(), (ROOT / NAME).read_bytes())
+
+
+# A command that has begun something and takes long.
+BUSY = '''import subprocess, tempfile
+def main(argv, command):
+    with tempfile.TemporaryDirectory(dir=".", prefix="begun-"):
+        import core_stop
+        core_stop.output(["sh", "-c", "sleep 98765 & touch ready; wait"])
+'''
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node")
+class Launcher(unittest.TestCase):
+    """npm/hence.cjs with an engine that has nothing but the files that the launcher and `hence --help` need."""
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        engine, package = self.folder / "engine", self.folder / "package/npm"
+        for folder in (engine / "python/bin", engine / "scripts", package):
+            folder.mkdir(parents=True)
+        python = engine / "python/bin/python3.12"
+        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        python.chmod(0o755)
+        for name in "hence.py", "core_stop.py":
+            shutil.copy(ROOT / "scripts" / name, engine / "scripts")
+        (engine / "scripts/core_explain.py").write_text(BUSY)
+        shutil.copy(ROOT / "lean-toolchain", engine)
+        shutil.copy(ROOT / "npm/hence.cjs", package)
+        shutil.copy(ROOT / "package.json", package.parent)
+        self.pack(engine, package)
+        self.env = os.environ | {"XDG_CACHE_HOME": str(self.folder / "cache")}
+        self.cache = self.folder / "cache/hence"
+
+    def pack(self, engine, package):
+        subprocess.run(["tar", "-czf", package / "engine.tar.gz", "-C", engine, "."], check=True)
+        self.digest = core.digest((package / "engine.tar.gz").read_bytes())
+        (package / "engine.sha256").write_text(self.digest + "\n")
+
+    def hence(self, *args, code=0):
+        run = subprocess.run(["node", self.folder / "package/npm/hence.cjs", *args], cwd=self.folder, env=self.env, text=True, capture_output=True)
+        self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+        return run.stdout + run.stderr
+
+    def test_the_exit_code_of_the_program(self):
+        self.assertIn("hence build SOURCE PACKAGE", self.hence("--help"))
+        self.assertIn("there is no command compile", self.hence("examples", "--help", code=2) + self.hence("compile", "--help", code=2))
+
+    def test_a_damaged_engine_never_ends_with_0(self):
+        """The first of these files let `hence verify` end with 0, which means verified."""
+        self.hence("--help")
+        root = self.cache / self.digest
+        self.assertIn("unpacked.sha256", [x.name for x in root.iterdir()])
+        whole = (root / "scripts/hence.py").read_text()
+        for name, text in (("python/bin/python3.12", ""), ("scripts/hence.py", ""), ("scripts/hence.py", whole[:whole.index("if __name__")]),
+                           ("python/bin/python3.12", None), ("scripts/hence.py", None), ("lean-toolchain", None),
+                           ("scripts/core_stop.py", "# another text\n"), ("unpacked.sha256", ""), ("unpacked.sha256", None)):
+            with self.subTest(name, text=text and len(text)):
+                kept = (root / name).read_bytes()
+                if text is None:
+                    (root / name).unlink()
+                else:
+                    (root / name).write_text(text)
+                said = self.hence("--help", code=1)
+                self.assertRegex(said, f"^hence: The engine in {root} is damaged: .*{name}.*Remove that folder, and the next command unpacks")
+                (root / name).write_bytes(kept)
+                (root / name).chmod(0o755)
+        self.hence("--help")
+
+    def stopped(self, how, *args):
+        """Stops the command once the file `ready` is there. HOW is os.kill for the launcher alone, or os.killpg as a terminal does it."""
+        ready = self.folder / "ready"
+        ready.unlink(missing_ok=True)
+        run = subprocess.Popen(["node", self.folder / "package/npm/hence.cjs", *args], cwd=self.folder, env=self.env, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        while run.poll() is None and not ready.exists():
+            time.sleep(.02)
+        how(run.pid)
+        out, err = run.communicate(timeout=20)
+        return run.returncode, out, err
+
+    def test_a_command_that_is_stopped(self):
+        """Nothing goes on and nothing stays, whoever gets the signal."""
+        (self.folder / "bin").mkdir()
+        (self.folder / "bin/lake").touch()
+        self.env["PATH"] = f"{self.folder / 'bin'}:{self.env['PATH']}"
+        for sign in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+            for how in os.kill, os.killpg:
+                with self.subTest(sign.name, how=how.__name__):
+                    # A shell shows 130 for a program that SIGINT ends, and ends its loop too.
+                    code = -sign if sign == signal.SIGINT else 130
+                    self.assertEqual(self.stopped(lambda pid: how(pid, sign), "explain", "x"), (code, "", "hence: stopped\n"))
+                    self.assertEqual([x.name for x in self.folder.glob("begun-*")], [])
+                    self.assertNotEqual(subprocess.run(["pgrep", "-f", "sleep 98765"], capture_output=True).returncode, 0)
+
+    def test_an_unpacking_that_is_stopped(self):
+        (self.folder / "bin").mkdir()
+        tar = self.folder / "bin/tar"
+        tar.write_text(f'#!/bin/sh\ntouch "$4/part"; touch "{self.folder}/ready"; exec sleep 60\n')
+        tar.chmod(0o755)
+        (self.cache / ".install-other").mkdir(parents=True, mode=0o700)    # another first start, which goes on
+        self.cache.chmod(0o700)
+        path = self.env["PATH"]
+        self.env["PATH"] = f"{self.folder / 'bin'}:{path}"
+        for sign in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+            for how in os.kill, os.killpg:
+                with self.subTest(sign.name, how=how.__name__):
+                    self.assertEqual(self.stopped(lambda pid: how(pid, sign), "--help"), (130, "", "hence: stopped\n"))
+                    self.assertEqual([x.name for x in self.cache.iterdir()], [".install-other"])
+        # Then while the files are written to the disk, which the launcher does itself.
+        self.env["PATH"] = path
+        (self.folder / "slow.cjs").write_text(f"""const fs = require('fs'), open = fs.promises.open;
+fs.promises.open = async (...x) => {{ fs.writeFileSync({json.dumps(str(self.folder / "ready"))}, ''); await new Promise(r => setTimeout(r, 300)); return open(...x); }};""")
+        self.env["NODE_OPTIONS"] = f"--require={self.folder / 'slow.cjs'}"
+        for sign in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+            with self.subTest(sign.name, writing=True):
+                self.assertEqual(self.stopped(lambda pid: os.kill(pid, sign), "--help"), (130, "", "hence: stopped\n"))
+                self.assertEqual([x.name for x in self.cache.iterdir()], [".install-other"])
+        del self.env["NODE_OPTIONS"]
+        self.hence("--help")
+
+    def test_a_program_that_ends_without_an_answer(self):
+        """The files are as they were unpacked, and still the program did not come to its end."""
+        engine = self.folder / "engine"
+        whole = (engine / "scripts/hence.py").read_text()
+        for text, code in ("", 0), (whole[:whole.index("if __name__ ==")], 0), ("raise SystemExit(3)", 3):
+            with self.subTest(text=len(text)):
+                (engine / "scripts/hence.py").write_text(text)
+                self.pack(engine, self.folder / "package/npm")
+                self.assertRegex(self.hence("--help", code=1), "^hence: The command ended without an answer. The engine in .* may be damaged")
+
+    def test_a_program_that_a_signal_ends(self):
+        """Node outlives SIGPIPE, SIGXFSZ and SIGUSR1. When the launcher sent itself the signal of the program, it ended with 0 after
+        these, which means verified."""
+        (self.folder / "engine/scripts/hence.py").write_text("""import os, resource, signal
+number = int(os.environ["DIE"])
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+if number != signal.SIGKILL:
+    signal.signal(number, signal.SIG_DFL)
+os.kill(os.getpid(), number)
+""")
+        self.pack(self.folder / "engine", self.folder / "package/npm")
+        # These do not end a program. After the others that do not either, this one ends with 0 and without an answer.
+        for number in sorted(signal.valid_signals() - {signal.SIGSTOP, signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU}):
+            with self.subTest(number):
+                self.env["DIE"] = str(int(number))
+                run = subprocess.run(["node", self.folder / "package/npm/hence.cjs", "--help"], cwd=self.folder, env=self.env, text=True, capture_output=True)
+                ended = re.fullmatch(r"hence: SIG\w+ has ended the command\n", run.stderr)
+                self.assertEqual(run.returncode, 128 + number if ended else 1, run.stderr)
+                if number in (signal.SIGKILL, signal.SIGPIPE, signal.SIGXFSZ, signal.SIGUSR1, signal.SIGTERM, signal.SIGINT, signal.SIGSEGV):
+                    self.assertTrue(ended, run.stderr)
+                elif not ended:
+                    self.assertIn("The command ended without an answer", run.stderr)
+
+    def test_an_output_that_cannot_be_written(self):
+        """It is no damage of the engine, and it does not end with 0 either."""
+        for command, reason in (("node package/npm/hence.cjs --help > /dev/full", "No space left on device"),
+                                ("set -o pipefail; node package/npm/hence.cjs --help | true", "Broken pipe")):
+            with self.subTest(command):
+                run = subprocess.run(["bash", "-c", command], cwd=self.folder, env=self.env, text=True, capture_output=True)
+                self.assertEqual((run.returncode, len(run.stderr.splitlines())), (1, 1), run.stderr)
+                self.assertIn(reason, run.stderr)
 
 
 class Text(unittest.TestCase):

@@ -1,0 +1,16 @@
+// VERIFIED
+// Three fees with a minimum, one after the other, and a root of what is left. The words of the code are compared
+// with sums such as `a + (2^256-1) + (2^256-1) - 1`, and the kernel must not count to these numbers.
+contract FeesUnderRoot {
+  external view root(amount: UInt) {
+    require amount <= 2^100
+    let fee1 = if amount / 100 > 1 then amount / 100 else 1
+    let left1 = if amount > fee1 then amount - fee1 else 0
+    let fee2 = if left1 / 100 > 1 then left1 / 100 else 1
+    let left2 = if left1 > fee2 then left1 - fee2 else 0
+    let fee3 = if left2 / 100 > 1 then left2 / 100 else 1
+    let left3 = if left2 > fee3 then left2 - fee3 else 0
+    let s = max ? { s * s <= left3 }
+    return s
+  }
+}

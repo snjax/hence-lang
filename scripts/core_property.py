@@ -22,6 +22,7 @@ from tempfile import TemporaryDirectory
 
 import core
 import core_example
+import core_history
 
 ABOUT = """Prove the properties in a file from the specification that it imports.
 
@@ -65,6 +66,40 @@ def read(path):
                                     if r["file"] == Path(main).name and r["reading"].startswith("property ")}, found["properties"]
 
 
+def of(rejected, package):
+    """A refusal of the package, and not of the file with the properties."""
+    rejected.package = package
+    return rejected
+
+
+def received(package, properties):
+    """The files of a package, if it is one of the contract that the properties are about. The theorem demands the same, but if the
+    package is refused as well, for example without the --clock of its build, only that would be reported."""
+    try:
+        files = core.read(package)
+    except core.Rejected as exc:
+        raise of(exc, package) from exc
+    try:
+        spec = json.loads(core.specification(package.resolve() / "source.hence"))
+    except core.Rejected as exc:
+        raise of(core.Rejected("source", f"source.hence in the package cannot be read: {exc}"), package) from exc
+    for x in properties:
+        name = x["spec"]["name"]
+        if name != spec["name"]:
+            raise of(core.Rejected("source", f"the property {x['name']} is about {name}, and this is a package of {spec['name']}. "
+                                   f"Give the package of {name} with --package"), package)
+        if x["spec"] != spec:
+            other = f"another {name} than the one" if core.bare(x["spec"]) != core.bare(spec) else f"a text of {name} with other line numbers than the one"
+            raise of(core.Rejected("source", f"the package was built from {other} that the file imports. "
+                                   "Import the source of the package, or build the package again from yours"), package)
+    more = ([f"creates {x}" for x in core.created(spec)] + [f"relies on {x}" for x in core.relied(spec)]
+            + [f"assumes {x['name']}" for x in spec["assumptions"]])
+    if more:
+        raise of(core.Rejected("unsupported", f"{spec['name']} {' and '.join(more)}. A property cannot be proved yet for the package of such a contract. "
+                               "Without --package it is proved for the specification alone"), package)
+    return files
+
+
 def prove(path, package=None, limit=core.BLOCK, clock=None):
     """One report for each property."""
     source, place, readings, properties = read(path)
@@ -72,7 +107,7 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
     if package is None:
         text = f"import {ENGINE}\n{text}"
     else:
-        creation, runtime, hints = core.read(package)
+        creation, runtime, hints = received(package, properties)
         # Everything stands in one file, the certificate first.
         part = core.Part("", (package / "source.hence").read_text(), creation, runtime, hints, library=core.asked(package, package.name, hints))
         about = core.certificate(part, [], limit, False, clock)
@@ -97,12 +132,14 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
         elif message["data"].startswith("hence-carried "):
             carried, trust = True, json.loads(message["data"].removeprefix("hence-carried "))
         elif message["severity"] == "error":
-            failures.append(message["data"])
+            failures.append(core.plain(message["data"]))
     open_ = any(r["status"] != "proved" for r in reports)
     if package is not None and found:
-        raise core.opened(found, hints, part.source)
+        rejected = core.opened(found, hints, part.source)
+        core.undated(rejected.open, properties[0]["spec"], clock)
+        raise of(rejected, package)
     if package is not None and done and verified and not carried:
-        raise core.Rejected("source", f"{package} is not a package of the contract that the properties are about")
+        raise of(core.Rejected("source", "it is not a package of the contract that the properties are about"), package)
     # The theorem about the whole file exists exactly if nothing is open.
     if not reports or done == open_ or (code == 0) != (done and carried == (package is not None)):
         raise RuntimeError("the proof failed for no stated reason\n" + "\n".join(failures or [out, err]))
@@ -131,7 +168,8 @@ def prove(path, package=None, limit=core.BLOCK, clock=None):
 
 
 def played(reports, properties):
-    """Take away the examples that break no claim when they are played. The verdict stays as it is."""
+    """Take away the examples that break no claim when they are played. The verdict stays as it is. An example can start from a
+    state that no calls lead to. So the claim fails only with a history: calls from the constructor on that break it."""
     known, cases = {x["name"]: x for x in properties}, []
     for r in reports:
         x = known[r["name"]]
@@ -141,10 +179,35 @@ def played(reports, properties):
         for (o, _), right in zip(cases, core_example.confirmed([case for _, case in cases])):
             if not right:
                 o["example"] = None
+    searches = []
+    for r in reports:
+        x = known[r["name"]]
+        shown = [o for o in r["open"] if o["example"]]
+        for o in r["open"]:
+            o["history"] = None
+        if shown:
+            given = {int(n) for o in shown for _, *ns in o["example"]["call"] + o["example"]["state"] for n in ns if n is not None}
+            starts = [{k: int(n) for k, n in o["example"]["call"]} for o in shown if o["entry"] == "constructor"]
+            searches.append((shown, [x["spec"], x["claims"], [[o["claim"], o["entry"]] for o in shown], sorted(given), starts]))
+    if searches:
+        for (shown, _), found in zip(searches, core_history.search([case for _, case in searches])):
+            for o in shown:
+                o["history"] = found.get((o["claim"], o["entry"]))
 
 
 def numbers(xs):
     return ", ".join(map(str, xs))
+
+
+def plain(text):
+    """A field in the key of an entry has its name of the source, not that of the prover."""
+    return re.sub(r'\b(s|after) "([^"]+)" \[\]', lambda m: m[2] + " after the call" * (m[1] == "after"), text)
+
+
+def called(call):
+    """A call of a history, with everything that is needed to repeat it."""
+    return (f"{call['entry'].split('(')[0]}({numbers(call['args'])}) by caller {call['caller']}" + f" with {call['paid']} wei" * bool(call["paid"]) +
+            (f" at time {call['now']}" if "now" in call else "") + f", where other contracts answer {numbers(call['answers'])}" * bool(call["answers"]))
 
 
 def show(report):
@@ -161,16 +224,20 @@ def show(report):
                 example = o["example"]
                 # Such a claim can be true. The engine writes why it stopped in front of the details.
                 stopped = (o["goal"] or "").startswith("the search hit a limit")
-                how = "fails" if example else "is not proved, because the search hit its limit," if stopped else "is not proved"
-                text = f"    {how} in {o['entry']}, {o['file']}, line {o['line']}" + (". No example was found" if how == "is not proved" else "")
+                how = "fails" if o["history"] else "is not proved, because the search hit its limit," if stopped and not example else "is not proved"
+                text = f"    {how} in {o['entry']}, {o['file']}, line {o['line']}"
+                if how == "is not proved":
+                    text += ". One call would break it from this state, but no calls from the constructor on were found that do" if example else ". No example was found"
                 # Several cases of a method can stay open. Without numbers they look the same.
                 if example or text not in said:
                     yield text
                 said.add(text)
                 if example:
                     yield "      " + ", ".join(f"{k} = {v}" for k, v in example["call"])
-                    yield "      " + ", ".join(f"{k} {a}" if b in (a, None) else f"{k} {'?' if a is None else a} → {b}"
+                    yield "      " + ", ".join(f"{plain(k)} {a}" if b in (a, None) else f"{plain(k)} {'?' if a is None else a} → {b}"
                                                for k, a, b in example["state"])
+                if o["history"]:
+                    yield "      these calls break it: " + "; then ".join(map(called, o["history"]))
     for a in report["assumptions"]:
         yield f"  assumes {a['name']}: {a['condition']}"
         if "witness" in a:
@@ -201,9 +268,10 @@ def main(argv=None, command=None):
     parser.add_argument("--memory", type=float, metavar="GB", help="how much memory Lean may use (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="compiled", help="default: %(default)s")
     args = parser.parse_args(argv)
-    if args.clock is not None and (args.clock < 32 or not args.package):
-        parser.error("--clock is a number of bits from 32 on and belongs to a --package")
-    core.present(parser, args.source)
+    if args.clock is not None and not args.package:
+        parser.error("--clock belongs to a --package")
+    core.limits(parser, args)
+    core.present(parser, args.source, packages=[args.package] if args.package else ())
     core.core_solvers.find()
     make = command is not None
     core.built(name, *(core.core_native.ROOTS if make else [CARRY if args.package else ENGINE]), make=make)
@@ -211,7 +279,14 @@ def main(argv=None, command=None):
     try:
         reports = prove(args.source, args.package, args.block_gas_limit, args.clock)
     except core.Rejected as exc:
-        print("\n".join(x for x in dict.fromkeys([str(exc)] + [o.get("goal") for o in exc.open]) if x), file=sys.stderr)
+        package = getattr(exc, "package", None)
+        if args.json:
+            print(json.dumps(core.refusal(exc) | ({"package": str(package)} if package else {}), ensure_ascii=False))
+        else:
+            print("\n".join(core.text().rejection(exc)))
+            if package:
+                print(f"Nothing is proved about the bytecode in {package}" + (
+                    "" if exc.reason in ("source", "unsupported") else f". hence verify SOURCE {package}, with the options of its build, checks the package alone"))
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)

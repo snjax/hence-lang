@@ -17,7 +17,7 @@ hence prove examples/core/properties/ShareLedger.hence
 | `verify` | The same for a package that you received. Nothing in the package is trusted |
 | `prove` | The [properties](core-language.md#properties) in a file. Add `--package DIR` to state them for the bytecode |
 
-The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four, once for each version of Hence. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for wrong options and 1 for any other error. With `--json`, `build` and `verify` print one line for scripts, and `prove` a list with one entry for each property.
+The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads and about 8 with four, once for each version of Hence. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for a mistake in the command, 130 if you stopped it and 1 for any other error. With `--json`, `build` and `verify` print one line for scripts, and `prove` a list with one entry for each property.
 
 ## Build a package
 
@@ -31,8 +31,8 @@ The first command compiles the engine, and the first `build` also its tactics. T
 | `--jobs N` | Proves up to N paths of a method at the same time. The default is 6, and up to 14 on a machine with 16 or more threads and 12 GB of free memory. It changes the time and not the result |
 | `--memory GB` | How much memory Lean may use for a proof. The default is what is free on the machine or in its container, but at least three quarters of the whole. At this limit the command says so and names what is open. Nothing is decided then about the parts that it had not finished |
 | `--callee SOURCE PACKAGE` | The package of a contract that the source calls as `certified`. For a contract that the source creates it is optional, because `build` makes that package itself |
-| `--clock N` | Assumes block times below 2^N seconds, and the certificate says so |
-| `--block-gas-limit N` | The gas limit of one transaction, 16,777,216 by default. Every method has to fit, with 40 gas for each byte of its longest arguments too |
+| `--clock N` | Assumes block times below 2^N seconds, with N from 32 to 256, and the certificate says so |
+| `--block-gas-limit N` | The gas limit of one transaction, 16,777,216 by default and 2^32 at most. Every method has to fit, with 40 gas for each byte of its longest arguments too |
 
 `verify` takes the last three as well, because they are a part of what is proved. Give the same callees as for `build`, and choose the limits that you rely on. It also takes `--jobs` and `--memory`.
 

@@ -20,7 +20,7 @@
   "balanceOf(address)": 2235
  },
  "examples/core/CurveLP.hence": {
-  "set_name(string,string)": 116110,
+  "set_name(string,string)": 118710,
   "set_minter(address)": 22372,
   "mint(address,uint256)": 48437,
   "burnFrom(address,uint256)": 48465,
@@ -36,8 +36,8 @@
   "minter()": 2348
  },
  "examples/core/Exchange.hence": {
-  "fund(uint256[3])": 87764,
-  "exchange(int128,int128,uint256,uint256)": 167325,
+  "fund(uint256[3])": 95564,
+  "exchange(int128,int128,uint256,uint256)": 172525,
   "balances(uint256)": 2356,
   "admin_balances(uint256)": 2374
  },
@@ -61,14 +61,14 @@
  },
  "examples/core/ThreePool.hence": {
   "get_dy(int128,int128,uint256)": 89411,
-  "exchange(int128,int128,uint256,uint256)": 170043,
-  "add_liquidity(uint256[3],uint256)": 251627,
-  "remove_liquidity(uint256,uint256[3])": 93482,
-  "remove_liquidity_imbalance(uint256[3],uint256)": 251269,
-  "calc_withdraw_one_coin(uint256,int128)": 104876,
-  "remove_liquidity_one_coin(uint256,int128,uint256)": 162994,
-  "get_virtual_price()": 45518,
-  "calc_token_amount(uint256[3],bool)": 84217,
+  "exchange(int128,int128,uint256,uint256)": 175243,
+  "add_liquidity(uint256[3],uint256)": 264627,
+  "remove_liquidity(uint256,uint256[3])": 106482,
+  "remove_liquidity_imbalance(uint256[3],uint256)": 264269,
+  "calc_withdraw_one_coin(uint256,int128)": 107476,
+  "remove_liquidity_one_coin(uint256,int128,uint256)": 170794,
+  "get_virtual_price()": 48118,
+  "calc_token_amount(uint256[3],bool)": 86817,
   "ramp_A(uint256,uint256)": 97638,
   "stop_ramp_A()": 92678,
   "commit_new_fee(uint256,uint256)": 70434,
@@ -77,7 +77,7 @@
   "commit_transfer_ownership(address)": 48211,
   "apply_transfer_ownership()": 47778,
   "revert_transfer_ownership()": 24457,
-  "withdraw_admin_fees()": 83545,
+  "withdraw_admin_fees()": 91345,
   "donate_admin_fees()": 135025,
   "kill_me()": 26581,
   "unkill_me()": 24480,
@@ -101,12 +101,12 @@
  "examples/core/external/BoundShop.hence": {
   "totals()": 4398,
   "ticketsOf(address)": 2328,
-  "buy(uint256)": 73302
+  "buy(uint256)": 75902
  },
  "examples/core/external/OpenShop.hence": {
   "totals()": 4398,
   "ticketsOf(address)": 2328,
-  "buy(uint256)": 73330
+  "buy(uint256)": 75930
  },
  "examples/core/external/PriceFeed.hence": {
   "set(uint256)": 24300,
@@ -115,7 +115,7 @@
  "examples/core/external/TrustingShop.hence": {
   "totals()": 4398,
   "ticketsOf(address)": 2328,
-  "buy(uint256)": 73302
+  "buy(uint256)": 75902
  },
  "examples/core/uniswap/Exchange.hence": {
   "transfer(address,uint256)": 46381,
@@ -127,31 +127,31 @@
   "totalSupply()": 2366,
   "balanceOf(address)": 2454,
   "allowance(address,address)": 2504,
-  "getEthToTokenInputPrice(uint256)": 11388,
-  "getEthToTokenOutputPrice(uint256)": 6764,
-  "getTokenToEthInputPrice(uint256)": 11350,
-  "getTokenToEthOutputPrice(uint256)": 6788,
-  "addLiquidity(uint256,uint256,uint256)": 58194,
-  "removeLiquidity(uint256,uint256,uint256,uint256)": 93788,
-  "ethToTokenSwapInput(uint256,uint256)": 16296,
-  "ethToTokenTransferInput(uint256,uint256,address)": 16326,
-  "ethToTokenSwapOutput(uint256,uint256)": 48413,
-  "ethToTokenTransferOutput(uint256,uint256,address)": 48483,
-  "tokenToEthSwapInput(uint256,uint256,uint256)": 53011,
-  "tokenToEthTransferInput(uint256,uint256,uint256,address)": 53000,
-  "tokenToEthSwapOutput(uint256,uint256,uint256)": 48350,
-  "tokenToEthTransferOutput(uint256,uint256,uint256,address)": 48399,
-  "tokenToTokenSwapInput(uint256,uint256,uint256,uint256,address)": 57923,
-  "tokenToTokenTransferInput(uint256,uint256,uint256,uint256,address,address)": 57963,
-  "tokenToTokenSwapOutput(uint256,uint256,uint256,uint256,address)": 55995,
-  "tokenToTokenTransferOutput(uint256,uint256,uint256,uint256,address,address)": 56035,
-  "tokenToExchangeSwapInput(uint256,uint256,uint256,uint256,address)": 53097,
-  "tokenToExchangeTransferInput(uint256,uint256,uint256,uint256,address,address)": 53071,
-  "tokenToExchangeSwapOutput(uint256,uint256,uint256,uint256,address)": 51209,
-  "tokenToExchangeTransferOutput(uint256,uint256,uint256,uint256,address,address)": 51189,
+  "getEthToTokenInputPrice(uint256)": 13988,
+  "getEthToTokenOutputPrice(uint256)": 9364,
+  "getTokenToEthInputPrice(uint256)": 13950,
+  "getTokenToEthOutputPrice(uint256)": 9388,
+  "addLiquidity(uint256,uint256,uint256)": 63394,
+  "removeLiquidity(uint256,uint256,uint256,uint256)": 98988,
+  "ethToTokenSwapInput(uint256,uint256)": 21496,
+  "ethToTokenTransferInput(uint256,uint256,address)": 21526,
+  "ethToTokenSwapOutput(uint256,uint256)": 53613,
+  "ethToTokenTransferOutput(uint256,uint256,address)": 53683,
+  "tokenToEthSwapInput(uint256,uint256,uint256)": 58211,
+  "tokenToEthTransferInput(uint256,uint256,uint256,address)": 58200,
+  "tokenToEthSwapOutput(uint256,uint256,uint256)": 53550,
+  "tokenToEthTransferOutput(uint256,uint256,uint256,address)": 53599,
+  "tokenToTokenSwapInput(uint256,uint256,uint256,uint256,address)": 65723,
+  "tokenToTokenTransferInput(uint256,uint256,uint256,uint256,address,address)": 65763,
+  "tokenToTokenSwapOutput(uint256,uint256,uint256,uint256,address)": 66395,
+  "tokenToTokenTransferOutput(uint256,uint256,uint256,uint256,address,address)": 66435,
+  "tokenToExchangeSwapInput(uint256,uint256,uint256,uint256,address)": 58297,
+  "tokenToExchangeTransferInput(uint256,uint256,uint256,uint256,address,address)": 58271,
+  "tokenToExchangeSwapOutput(uint256,uint256,uint256,uint256,address)": 59009,
+  "tokenToExchangeTransferOutput(uint256,uint256,uint256,uint256,address,address)": 58989,
   "tokenAddress()": 2416,
   "factoryAddress()": 2366,
-  "receive()": 16137
+  "receive()": 21337
  },
  "examples/core/uniswap/Factory.hence": {
   "createExchange(address)": 124070,
@@ -191,8 +191,8 @@
   "transferFrom(address,address,uint256)": 68486
  },
  "tests/core/small/NestedOffer.hence": {
-  "offer(address,uint256)": 67573,
-  "accept(address)": 49573,
+  "offer(address,uint256)": 70173,
+  "accept(address)": 52173,
   "quote()": 2357,
   "soldFor()": 2346,
   "isOpen()": 2363
