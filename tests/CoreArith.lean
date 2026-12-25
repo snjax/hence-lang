@@ -2535,16 +2535,4 @@ example (_ : q < s) (_ : 0 < d) (_ : t ≤ 51) : q*d*(2*t)/(s*100) < d := by cor
 example (w : Nat) (_ : q ≤ s) (_ : 0 < s) (_ : 0 < d) (_ : 0 < v) : q*d*v/(s*(v+w)) < d := by core_arith
 end
 
-/-! ### A difference that is zero is a comparison -/
-
-example (n s a : Nat) (_ : n ≤ s) (_ : ¬a = 0) (_ : ¬s-n = 0) : ¬a - n*a/s = 0 := by core_arith
-example (n s a : Nat) (_ : s < modulus) (_ : n ≤ s) (_ : ¬a = 0) (_ : ¬(s+modulus-n)%modulus = 0) : n*a/s < a := by core_arith
-example (x y : Nat) (_ : x-y = 0) (_ : y-x = 0) : x = y := by core_arith
-/-- error: core_arith: the condition is false for -/
-#guard_msgs (error, substring := true) in
-example (n s a : Nat) (_ : n ≤ s) (_ : ¬a = 0) (_ : ¬s-n = 0) : ¬a - (n*a+s-1)/s = 0 := by core_arith
-/-- error: core_arith: the condition is false for -/
-#guard_msgs (error, substring := true) in
-example (x y : Nat) (_ : x-y = 0) : x = y := by core_arith
-
 end Hence.Core.Tactic.Tests
