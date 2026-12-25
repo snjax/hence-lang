@@ -317,35 +317,26 @@ theorem Rule.caps_true {r : Rule} (h : r.Holds s) : ∀ c ∈ r.caps, c.True s :
       have len : tys.length = at'.length := by simpa using inside.1
       exact ⟨at',h at' (keysFit_of len inside.2),fun vs ev => whole_eval len (beq_iff_eq.mp same ▸ ev)⟩
     · cases hb
-  | sum | only | grows => intro c hc; cases hc
+  | sum | grows => intro c hc; cases hc
 
-private theorem mem_le_sum {α} (f : α → Nat) {x : α} : ∀ {xs : List α}, x ∈ xs → f x ≤ (xs.map f).sum
-  | a :: xs, h => by
-    simp only [List.map_cons,List.sum_cons]
-    rcases List.mem_cons.mp h with rfl | h
-    · omega
-    · have := mem_le_sum f h; omega
-
-theorem Total.entry {T : String} {n : Nat} (h : Total s T n) (ks : List Nat) : s T ks ≤ n := by
-  obtain ⟨u,cover,sum⟩ := h
-  by_cases z : s T ks = 0
-  · omega
-  · have := sum _ (nodup_distinct u) fun x hx => mem_distinct.mpr hx
-    rw [← this]
-    exact mem_le_sum _ (mem_distinct.mpr (cover ks z))
+/-- The entry of an object is part of the sum. -/
+theorem Total.entry {T : String} {tys : List Ty} {n : Nat} (h : Total s T tys n) (ks : List Nat) (real : Object tys ks) :
+    s T ks ≤ n := by
+  simpa using h.adds.le [ks] (by simp) (by simpa using real)
 
 private theorem nobody_real : nobody.Real := by constructor <;> decide
 
 theorem Rule.sums_true {r : Rule} (low : Low b s) (h : r.Holds s) : ∀ c ∈ r.sums b, c.True s := by
   cases r with
-  | sum t total =>
-    intro c hc ks _
+  | sum t tys total =>
+    intro c hc ks inside
     obtain ⟨n,ev,sum⟩ := h
     obtain ⟨m,hm,rfl⟩ := List.mem_map.mp hc
     have := upper_sound nobody_real low .nil total n ev m (by simpa using hm)
-    have := sum.entry ks
+    simp only [Cap.contains,Option.all_some,Bool.and_eq_true,beq_iff_eq] at inside
+    have := sum.entry ks (keysFit_of (tys := tys.map Ty.key) (by simpa using inside.1) (by simpa [Function.comp_def] using inside.2))
     exact Nat.lt_of_le_of_lt this ‹_›
-  | holds | every | only | grows => intro c hc; cases hc
+  | holds | every | grows => intro c hc; cases hc
 
 theorem Low.stored (h : Stored p s) : Low (.stored p) s := by
   have first : Low ((Caps.words p).min (.of (p.invariants.flatMap (·.rule.caps)))) s := by
@@ -359,32 +350,14 @@ theorem Low.stored (h : Stored p s) : Low (.stored p) s := by
 /- ## Open values -/
 
 /-- The open entry `k` takes whatever the smaller entries `g` leave of the sum. -/
-private theorem sum_refill {f g : List Nat → Nat} {n : Nat} {u : List (List Nat)} (k : List Nat)
-    (cover : ∀ x, f x ≠ 0 → x ∈ u) (sum : ∀ ks : List (List Nat), ks.Nodup → u ⊆ ks → (ks.map f).sum = n)
-    (less : ∀ x, g x ≤ f x) (zero : g k = 0) : ∃ v ≤ n,
-    let h := fun x => if x = k then v else g x
-    (∀ x, h x ≠ 0 → x ∈ u ++ [k]) ∧ ∀ ks : List (List Nat), ks.Nodup → u ++ [k] ⊆ ks → (ks.map h).sum = n := by
-  let S := distinct (u ++ [k])
-  have whole : (S.map f).sum = n := sum S (nodup_distinct _) fun x hx => mem_distinct.mpr (List.mem_append_left _ hx)
-  have below : ∀ xs : List (List Nat), (xs.map g).sum ≤ (xs.map f).sum := by
-    intro xs
-    induction xs with
-    | nil => exact Nat.le_refl _
-    | cons x xs ih => simp only [List.map_cons,List.sum_cons]; exact Nat.add_le_add (less x) ih
-  have small := whole ▸ below S
-  refine ⟨n - (S.map g).sum,Nat.sub_le _ _,fun x hx => ?_,fun ks nd sub => ?_⟩
-  · by_cases e : x = k
-    · simp [e]
-    · refine List.mem_append_left _ (cover x fun z => hx ?_)
-      have := less x
-      simp only [e,ite_false]; omega
-  · rw [sum_differ (g := g) (k := k) (fun x hx => by simp [hx]) zero nd (sub (by simp)),
-      sum_cover (small := S) (nodup_distinct _) nd (fun x hx => sub (mem_distinct.mp hx)) fun x hx => ?_]
-    · simp only [ite_true]; omega
-    · have : f x = 0 := Classical.byContradiction fun z =>
-        hx (mem_distinct.mpr (List.mem_append_left _ (cover x z)))
-      have := less x
-      omega
+private theorem Adds.refill {tys : List Ty} {f g : List Nat → Nat} {n : Nat} (sum : Adds tys f n) (k : List Nat) (real : Object tys k)
+    (less : ∀ x, g x ≤ f x) (zero : g k = 0) : ∃ v ≤ n, Adds tys (fun x => if x = k then v else g x) n := by
+  obtain ⟨S,nd,sub,all,cover,rfl,_⟩ := sum.common sum [k] (by simpa using real)
+  have small := sum_le_each g f S fun x _ => less x
+  have small_sum : Adds tys g (S.map g).sum := .of S nd all fun x o nz => cover x o (.inl (by have := less x; omega))
+  refine ⟨(S.map f).sum - (S.map g).sum,Nat.sub_le _ _,small_sum.move [k] (by simp) (by simpa using real) (fun x hx => ?_) ?_⟩
+  · simp only [List.mem_singleton] at hx; simp [hx]
+  · simp [zero]; omega
 
 private theorem deltas_none {us : List Update} {T : String} (h : ∀ u ∈ us, u.table ≠ T) (ks : List Nat) : deltas us T ks = [] := by
   simp only [deltas,List.map_eq_nil_iff,List.filter_eq_nil_iff]
@@ -410,14 +383,14 @@ private theorem restores_kind {T table : String} {d : Delta} : restores p T tabl
 theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid p s)
     (mild : ∀ u ∈ us, restores p T u.table u.delta = true) (open_ : ∃ u ∈ us, (∃ k, u.delta = .solve k) ∧ Placed p u)
     (paid : ∀ u ∈ us, funded (deltas us u.table u.keys) (s u.table u.keys) = true)
-    (fits : ∃ i ∈ p.invariants, ∃ total, i.rule = .sum T total ∧
+    (fits : ∃ i ∈ p.invariants, ∃ tys total, i.rule = .sum T tys total ∧
+      (∀ j ∈ p.invariants, j.rule.counts T tys = true) ∧
       ∀ r ∈ p.tables, r.name = T → ∀ n, r.value.bound = some n → total.exceeds b [] n = false)
     (still : ∀ i ∈ p.invariants, ∀ x y, i.rule ≠ .grows x y) : ∃ t, Solution p false us s t := by
-  obtain ⟨i,hi,total,rule,room⟩ := fits
+  obtain ⟨i,hi,tys,total,rule,same_,room⟩ := fits
   have holds := valid.2 i hi
   rw [rule] at holds
-  obtain ⟨n,value,support,cover,sum⟩ := holds
-  have known : Total s T n := ⟨support,cover,sum⟩
+  obtain ⟨n,value,known⟩ := holds
   obtain ⟨o,ho,⟨k,ok⟩,placed⟩ := open_
   have unread : ∀ u ∈ us, ∀ i ∈ p.invariants, i.rule.reads u.table = false := fun u hu i hi => by
     have := mild u hu
@@ -447,7 +420,7 @@ theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid 
   let g := fun ks => if solved (deltas us T ks) then 0 else s T ks - debits (deltas us T ks)
   have here' : solved (deltas us T o.keys) = true :=
     List.any_eq_true.mpr ⟨_,mem_deltas.mpr ⟨o,ho,here,rfl,rfl⟩,by rw [ok]⟩
-  obtain ⟨v,small,support',sum'⟩ := sum_refill (g := g) o.keys cover sum
+  obtain ⟨v,small,known'⟩ := known.adds.refill (g := g) o.keys (placed i hi tys total (here ▸ rule))
     (fun x => by simp only [g]; split <;> omega) (by simp [g,here'])
   let final : State := fun tb ks => if tb = T then (if ks = o.keys then v else g ks) else s.update us tb ks
   have onT : ∀ ks, final T ks = if ks = o.keys then v else g ks := fun ks => by simp [final]
@@ -491,7 +464,7 @@ theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid 
           have up := upper_sound nobody_real low .nil total n value a ha
           have : a ≤ m := by simpa using this
           omega
-      have := known.entry ks
+      rw [e] at before
       rw [e,onT]
       split
       · omega
@@ -523,40 +496,23 @@ theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid 
       rw [er] at old reads
       exact fun ks fit => (reads_eval nobody ks e reads).symm.trans (old ks fit)
     | grows => trivial
-    | sum tb total' =>
-      rw [er] at old reads
+    | sum tb tys' total' =>
+      have same_ := same_ j hj
+      rw [er] at old reads same_
       obtain ⟨m,ev,tot⟩ := old
       refine ⟨m,(reads_eval nobody [] total' reads).symm.trans ev,?_⟩
       by_cases e : tb = T
       · subst e
-        cases tot.unique known
-        have : final tb = fun ks => if ks = o.keys then v else g ks := funext onT
-        exact ⟨_,this ▸ support',this ▸ sum'⟩
+        obtain rfl : tys' = tys := by simpa [Rule.counts] using same_
+        cases tot.adds.unique known.adds
+        exact known'.congr fun ks _ => onT ks
       · have : s tb = final tb := same tb fun u hu ht => by
           have := mild u hu
           have summed : (p.invariants.any (·.rule.sums? u.table)) = true :=
             List.any_eq_true.mpr ⟨j,hj,by rw [er,ht]; simp [Rule.sums?]⟩
           have other : u.table ≠ T := fun x => e (ht.symm.trans x)
           cases ed : u.delta <;> simp [restores,ed,summed,other] at this
-        obtain ⟨u,c,q⟩ := tot
-        exact ⟨u,this ▸ c,this ▸ q⟩
-    | only tb tys =>
-      rw [er] at old
-      intro ks no
-      by_cases e : tb = T
-      · subst e
-        rw [onT,ite_eq_right fun e : ks = o.keys => no (e ▸ placed j hj tys (here ▸ er))]
-        simp only [g]
-        split
-        · rfl
-        · rw [old ks no]; exact Nat.zero_sub _
-      · rw [← same tb fun u hu ht => ?_]
-        · exact old ks no
-        · have := mild u hu
-          have summed : (p.invariants.any (·.rule.sums? u.table)) = true :=
-            List.any_eq_true.mpr ⟨j,hj,by rw [er,ht]; simp [Rule.sums?]⟩
-          have other : u.table ≠ T := fun x => e (ht.symm.trans x)
-          cases ed : u.delta <;> simp [restores,ed,summed,other] at this
+        exact tot.adds.congr fun ks _ => (congrFun this ks).symm
   · intro j hj
     cases er : j.rule with
     | grows x y => exact absurd er (still j hj x y)
@@ -566,7 +522,8 @@ theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid 
 
 private theorem balances_sound {body : Body} {T : String} (h : body.balances p b = some T) :
     (∀ w ∈ body.writes, restores p T w.1 w.2 = true) ∧
-    (∃ i ∈ p.invariants, ∃ total, i.rule = .sum T total ∧
+    (∃ i ∈ p.invariants, ∃ tys total, i.rule = .sum T tys total ∧
+      (∀ j ∈ p.invariants, j.rule.counts T tys = true) ∧
       ∀ r ∈ p.tables, r.name = T → ∀ n, r.value.bound = some n → total.exceeds b [] n = false) ∧
     ∀ i ∈ p.invariants, ∀ x y, i.rule ≠ .grows x y := by
   unfold Body.balances at h
@@ -580,10 +537,10 @@ private theorem balances_sound {body : Body} {T : String} (h : body.balances p b
     refine ⟨List.all_eq_true.mp writes,?_,fun i hi x y e => ?_⟩
     · obtain ⟨i,hi,ok⟩ := List.any_eq_true.mp fits
       split at ok
-      · next t total rule =>
+      · next t tys total rule =>
         simp only [Bool.and_eq_true,beq_iff_eq] at ok
-        obtain ⟨rfl,ok⟩ := ok
-        refine ⟨i,hi,total,rule,fun r hr name n hn => ?_⟩
+        obtain ⟨⟨rfl,one⟩,ok⟩ := ok
+        refine ⟨i,hi,tys,total,rule,List.all_eq_true.mp one,fun r hr name n hn => ?_⟩
         have := List.all_eq_true.mp ok r (List.mem_filter.mpr ⟨hr,by simp [name]⟩)
         simpa [hn] using this
       · cases ok

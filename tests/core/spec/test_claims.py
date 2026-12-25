@@ -96,11 +96,6 @@ def read(sources, folder, seconds):
     return {s: json.loads(found[s][5:]) for s in sources if found[s].startswith("spec ")}
 
 
-def written(spec):
-    """The rules of the author, by their numbers. The parser adds one to each sum, and it follows from nothing else."""
-    return [i for i, r in enumerate(spec["invariants"]) if r["rule"][0] != "only"]
-
-
 def gaps(stored, specs):
     """Rules that no stored result would ever be compared with, and results without a rule."""
     ruled = {s for s, p in specs.items() if p["invariants"]}
@@ -136,25 +131,25 @@ def main():
         folder, seconds = args.read or args.keep or tmp, 0 if args.read else args.seconds
         Path(folder).mkdir(parents=True, exist_ok=True)
         specs = read(sources, folder, seconds)
-        total = sum(len(written(p)) for p in specs.values())
+        total = sum(len(p["invariants"]) for p in specs.values())
         if not total:
             sys.exit("none of these sources has a rule, so nothing would be checked")
         chosen = {s: x for s, x in stored.items() if s in sources or not args.sources}
         if not args.write and (found := list(gaps(chosen, specs))):
             sys.exit("\n".join([*found, "Nothing was proved. Please store the results of these sources with --write SOURCE"]))
         for s, p in specs.items():
-            if not args.write and len(stored.get(s, [])) != len(written(p)):
-                worse.append(f"{s}: has {len(written(p))} rules and {len(stored.get(s, []))} stored results, please store them again")
+            if not args.write and len(stored.get(s, [])) != len(p["invariants"]):
+                worse.append(f"{s}: has {len(p['invariants'])} rules and {len(stored.get(s, []))} stored results, please store them again")
         if args.stored:
             print("\n".join([*worse, f"{len(sources)} sources, {total} rules, {len(worse)} sources have changed"]))
             return bool(worse)
-        tasks = [(s, i) for s in specs for i in written(specs[s])][k-1::n]
+        tasks = [(s, i) for s in specs for i in range(len(specs[s]["invariants"]))][k-1::n]
         for (s, i), (result, notes, spent) in zip(tasks, pool.map(lambda t: attempt(t[0], specs[t[0]], t[1], folder, seconds), tasks)):
             row = f"{specs[s]['invariants'][i]['line']} {result}"
             rows.setdefault(s, []).append(row)
             counts[result] += 1
             print(f"{s}: {row} ({spent:.0f} s)", *notes, sep="\n  ", flush=True)
-            expected = dict(zip(written(specs[s]), stored.get(s, []))).get(i)
+            expected = dict(enumerate(stored.get(s, []))).get(i)
             # This is never an expected result.
             if result == "fault":
                 worse.append(f"{s}: line {row}")

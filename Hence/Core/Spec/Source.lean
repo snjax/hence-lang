@@ -284,16 +284,11 @@ def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
       | _ => ""
     let some row := b.tables.find? (·.name == name) | throw "expected a table or Entity.field inside sum"
     unless row.value == .uint || (row.value matches .word _) do throw "only numbers have a sum"
-    return [.sum name (← closed (← (← b.g.expr {} total).nat))]
+    return [.sum name row.keys (← closed (← (← b.g.expr {} total).nat))]
   | .grows x y => do
     if divides b.g fuel x || divides b.g fuel y then
       throw "nondecreasing compares one exact fraction, but a division inside of it rounds. Write a * c / b for a / b * c, and a / (b * c) for a / b / c"
     return [.grows (← closed (← (← b.g.expr {} x).nat)) (← closed (← (← b.g.expr {} y).nat))]
-
-/-- A sum counts only records: nothing lies at keys that are none of the table. -/
-def Built.counting (b : Built) : Spec.Rule → List Spec.Rule
-  | .sum t total => .sum t total :: ((b.tables.find? (·.name == t)).toList.filter (!·.keys.isEmpty)).map fun row => .only t row.keys
-  | r => [r]
 
 private def slotOf (g : Globals) (s : Shape) : M Slot := do
   let (ty,wire) ← match s.kind with
@@ -426,7 +421,7 @@ def _root_.Hence.Core.Spec.Body.opened : Body → List (Nat × String)
 def contract (all : List Contract) (c : Contract) : M Spec := do
   let (rows,b) ← built all c
   let invariants ← rows.flatMapM fun
-    | (line,.invariant law) => locate line do return ((← invariant b law).flatMap b.counting).map (⟨line,·⟩)
+    | (line,.invariant law) => locate line do return (← invariant b law).map (⟨line,·⟩)
     | _ => pure []
   let mut defs : List Transition := []
   let mut methods := []

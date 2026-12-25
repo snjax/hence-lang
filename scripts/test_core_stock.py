@@ -68,7 +68,7 @@ class Run(simulate.Run):
             elif r[0] == "sum":
                 a, b = sum(v for (t, _), v in state.items() if t == r[1]), self.eval(r[2], [], state)
                 out += [(a, b), (b, a)]
-            elif r[0] == "grows" and old is not None:
+            elif old is not None:
                 n, d, n1, d1 = (self.eval(e, [], s) for s in (old, state) for e in r[1:])
                 out.append((n*d1, n1*d))
         return out

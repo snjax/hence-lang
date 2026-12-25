@@ -280,8 +280,8 @@ theorem Bounded.cons {b : Option Nat} {k : List (Option Nat)} {v : Nat} {vs : Li
 /-- The bounds of the tables are true in this state. -/
 def Low (cap : Caps) (s : State) : Prop := ∀ t us ks, Bounded us ks → Below (cap t us) (s t ks)
 
-/-- The invariants allow an entry at this place. -/
-def Placed (p : Spec) (u : Update) : Prop := ∀ i ∈ p.invariants, ∀ tys, i.rule = .only u.table tys → keysFit tys u.keys
+/-- The sums over the table count the entry at this place. -/
+def Placed (p : Spec) (u : Update) : Prop := ∀ i ∈ p.invariants, ∀ tys total, i.rule = .sum u.table tys total → Object tys u.keys
 
 /-- What `l` claims is true in all states of `G` for updates of `K`. -/
 structure Fine (p : Spec) (first : Bool) (l : Limits) (G : State → Prop) (K : Update → Prop) : Prop where
@@ -923,7 +923,7 @@ theorem outgrown {ds : List Delta} {ty : Ty} {start : Nat} (before : ty.has star
 /-- What `Site.placed` computes. -/
 theorem Fits.placed {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real : c.Real) (low : Low cap f.state)
     {keys : List Expr} {u : Update} (ev : f.evalAll c keys = some u.keys) (ok : w.placed p cap u.table keys = true) : Placed p u := by
-  intro i hi tys rule
+  intro i hi tys _ rule
   have := List.all_eq_true.mp ok i hi
   simp only [rule,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at this
   obtain ⟨len,each⟩ := this
@@ -931,7 +931,7 @@ theorem Fits.placed {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real
   generalize u.keys = vs
   clear rule ok
   induction tys generalizing keys vs with
-  | nil => intro ev len _; cases keys <;> simp_all [Frame.evalAll,evalAll,keysFit]
+  | nil => intro ev len _; cases keys <;> simp_all [Frame.evalAll,evalAll,Object,keysFit]
   | cons ty tys ih =>
     intro ev len each
     cases keys with
@@ -1874,7 +1874,7 @@ theorem Spec.create_table (formed : p.formed = true) (fine : p.Knows true (first
 
 theorem Spec.start_typed (formed : p.formed = true) : Typed p.tables State.empty := by
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
-  exact fun t ht _ => formed.1.1.1 t ht
+  exact fun t ht _ => formed.1.1.1.1 t ht
 
 theorem Spec.typed_knows (first : Bool) (m : Method) : p.Knows first ⟨p.declared,false⟩ (Typed p.tables) m :=
   ⟨fun _ => True,typed_fine first,fun _ _ _ _ _ => trivial⟩

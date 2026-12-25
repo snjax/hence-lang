@@ -76,7 +76,7 @@ def Version.blank (v : Version) : List Table := match v.upgrade with
     what it said before, and that nothing has ever been written in the places of these tables. -/
 def _root_.Hence.Core.Spec.wider (p : Spec) (ts : List Table) : Spec := {p with
   tables := p.tables ++ ts
-  invariants := p.invariants ++ ts.map fun t => {rule := .sum t.name (.lit 0)}}
+  invariants := p.invariants ++ ts.map fun t => {rule := .sum t.name t.keys (.lit 0)}}
 
 /-- The upgrade between the hosted specifications. The new version takes over the tables `blank`. -/
 def Upgrade.host (u : Upgrade) (blank : List Table) : Upgrade := {u with

@@ -243,11 +243,8 @@ end
 def Rule.over (fs : List (String × Carried)) : Rule → Option Rule
   | .holds e => (e.over fs).map .holds
   | .every tys e => (e.over fs).map (.every tys)
-  | .sum t e => match fs.lookup t with
-    | some (.table t') => (e.over fs).map (.sum t')
-    | _ => none
-  | .only t tys => match fs.lookup t with
-    | some (.table t') => some (.only t' tys)
+  | .sum t tys e => match fs.lookup t with
+    | some (.table t') => (e.over fs).map (.sum t' tys)
     | _ => none
   | .grows .. => some (.holds (.lit 1))
 
@@ -260,7 +257,7 @@ theorem Rule.over_holds (S : u.Settled ts s) {r r' : Rule} (h : r.over u.fields 
   | every tys e =>
     obtain ⟨e',he,rfl⟩ := Option.map_eq_some_iff.mp h
     exact fun ks fit => (e.over_eval S he).symm.trans (holds ks fit)
-  | sum t e =>
+  | sum t _ e =>
     rw [Rule.over] at h
     split at h
     · next t' look =>
@@ -270,15 +267,6 @@ theorem Rule.over_holds (S : u.Settled ts s) {r r' : Rule} (h : r.over u.fields 
       have same : u.state s t = s t' := by funext ks; simp [Upgrade.state,look]
       unfold Total at all ⊢
       rw [same]; exact all
-    · cases h
-  | only t tys =>
-    rw [Rule.over] at h
-    split at h
-    · next t' look =>
-      cases h
-      intro ks no
-      have same : u.state s t = s t' := by funext ks; simp [Upgrade.state,look]
-      rw [same]; exact holds ks no
     · cases h
   | grows => trivial
 

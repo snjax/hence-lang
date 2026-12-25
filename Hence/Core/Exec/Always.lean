@@ -12,13 +12,12 @@ open Lean Meta
 /-- The function that adds the entries of `e` at some keys, its sum over all keys, and the proof as `Adds`. -/
 private partial def adding (k : Known) (s valid : Expr) (keys : List Spec.Ty) : Spec.Expr → MetaM (Option Expr)
   | .read t _ => do
-    let rule (r : Spec.Rule → Bool) := k.spec.invariants.find? fun i => r i.rule
-    let some i := rule (fun | .sum t' _ => t == t' | _ => false) | return none
-    let some o := rule (· == .only t keys) | return none
-    let .sum _ total := i.rule | return none
+    let some i := k.spec.invariants.find? fun i => match i.rule with | .sum t' keys' _ => t == t' && keys == keys' | _ => false
+      | return none
+    let .sum _ _ total := i.rule | return none
     let some (_,eval) ← value s total | return none
     let whole ← mkAppM ``Spec.total_of #[valid,toExpr i,← member k i,← mkEqRefl (toExpr i.rule),eval]
-    some <$> mkAppM ``Spec.Adds.table #[mkApp2 (← mkAppM ``And.right #[valid]) (toExpr o) (← member k o),whole]
+    some <$> mkAppM ``Spec.Total.adds #[whole]
   | .op .add x y => do
     let (some x,some y) := (← adding k s valid keys x,← adding k s valid keys y) | return none
     some <$> mkAppM ``Spec.Adds.plus #[x,y]

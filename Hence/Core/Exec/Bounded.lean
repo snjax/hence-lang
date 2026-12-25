@@ -122,6 +122,13 @@ theorem Package.determined {P : Package} (ok : P.housed = true) : P.Determined :
     have ⟨len,small⟩ := Spec.keysFit_words fit
     P.housed_same ok mem (fun _ valid => a.same b valid) hs ht len small
 
+/-- So a sum is a function of the storage: it has the same value in two valid states of one storage. -/
+theorem Package.Determined.sum {P : Package} (d : P.Determined) [Hash] {asked : List EVM.Bytes} {store : Nat → Nat}
+    {s t : Spec.State} (a : Storage.Represents P.layout asked store (P.cells s)) (hs : Spec.Valid P.spec s)
+    (b : Storage.Represents P.layout asked store (P.cells t)) (ht : Spec.Valid P.spec t) {T : Spec.Table}
+    (mem : T ∈ P.spec.tables) {n : Nat} (h : Spec.Total s T.name T.keys n) : Spec.Total t T.name T.keys n :=
+  h.adds.congr fun k real => d b ht a hs T mem k real
+
 /-- Every value that the limit speaks about has a place in the storage, or it is a single value that the invariants
 determine. -/
 def Package.houses (P : Package) (l : Spec.Limit) : Bool :=
