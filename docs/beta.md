@@ -22,7 +22,7 @@ The engine and the compiler of this release are those of commit `533e1899a`. Its
 
 **Hence can refuse a right contract.** For the [independent round](../BETA.1.md#independent-round) AI models that have not worked on the engine wrote three pairs of a vault and a lending market from this guide. All six specifications are right, and Hence refused all six on the first run. After each pair we repaired causes of the refusals in general. The candidate before this release, `108c356be`, verified the first two pairs, unchanged. **It refused both contracts of the last pair again.** After more repairs we have not tried this pair on the release.
 
-[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. On 25 December 2026, with at most 300 seconds for each, it proved 113 of 115 on `108c356be`. The count is 113 or 112, depending on the machine: [Pool](../examples/pools/Pool.hence) takes longest, 276 seconds in that run, and on a busy machine it runs out of its time. The two that are left:
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The list has all [examples](../examples) outside of `examples/core`, and the specifications in `tests/auto` and `tests/formula`. On 25 December 2026, with at most 300 seconds for each, it proved 113 of 115 on `108c356be`. [Pool](../examples/pools/Pool.hence) took longest, 276 seconds, so on a slower machine it can run out of this limit. The other two:
 
 | Not proved | Reason |
 | --- | --- |
