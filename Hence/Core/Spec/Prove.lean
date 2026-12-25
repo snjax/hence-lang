@@ -633,6 +633,11 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
     g := g'
     let (change,us) ← updates g
     let olds ← x.rules g x.s
+    -- This can replace a variable in a key, as an address by the field that has it now. Then the entries are read again.
+    let sums := (olds ++ (← x.rules g x.t)).filterMap fun (r,_) => match r with | .sum T .. => some T | _ => none
+    let known := (← g.getDecl).lctx
+    if all.any fun y => sums.contains y.table && y.keys.any (·.hasAnyFVar fun v => !known.contains v) then
+      return ← gather x #[] (rounds-1) g
     -- a sum with few objects is the sum of all their entries
     for (r,old) in olds do
       let .sum _ tys _ := r | continue

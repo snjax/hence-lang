@@ -40,6 +40,21 @@ contract Tickets {
   }
 }
 """
+# The constructor stores the key of the entry that it writes, so the key gets another name during the proof.
+KEPT = """contract Kept {
+  entity Holder(owner: address) { balance: UInt }
+  state minter: address
+  state supply: UInt
+  invariant sum(Holder.balance) = supply
+  constructor(owner: address, initial: UInt) {
+    require initial <= 100
+    minter = owner
+    Holder(owner).balance = initial
+    supply = initial
+  }
+  external burn(amount: UInt) { Holder(caller).balance -= amount supply -= amount }
+}
+"""
 # While a call waits, others may use the open method.
 WINDOW = """contract Window {
   interface Client { visit() }
@@ -132,6 +147,8 @@ COINS = """contract Coins {
 
 # Source, contract, claims, and the entries where they fail, or none.
 CLAIMS = [
+    (KEPT, "Kept", "supply <= 100", set()),
+    (KEPT, "Kept", "supply <= 99", {"constructor"}),
     (LEDGER, "ShareLedger", "nondecreasing(issued / assets)",
      {"mint(uint256,uint256)", "withdraw(uint256)", "redeem(uint256)"}),
     # The extra unit on both sides only helps if purchases and redemptions count it as well.

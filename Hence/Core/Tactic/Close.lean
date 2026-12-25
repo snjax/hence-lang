@@ -184,12 +184,14 @@ def record (p pf : Expr) : M Unit := do
     -- A difference that is zero is also a comparison. The fact stays an equation: as one it clears the difference out of
     -- all products, which the comparison would not do.
     if lit? b == some 0 then
-      if let some (x,y) := bin? a ``HSub.hSub then order x y (C ``le_of_no_difference #[x,y,pf])
+      if let some (x,y) := bin? a ``HSub.hSub then
+        if (lit? x).isNone && (lit? y).isNone then order x y (C ``le_of_no_difference #[x,y,pf])
   if let some q := p.not? then
     if let some (a,b) := eq? q then
       if lit? b == some 0 then
         order (L 1) a (C ``ne_one #[a,pf])
-        if let some (x,y) := bin? a ``HSub.hSub then order (mkNatAdd y (L 1)) x (C ``lt_of_difference #[x,y,pf])
+        if let some (x,y) := bin? a ``HSub.hSub then
+          if (lit? x).isNone && (lit? y).isNone then order (mkNatAdd y (L 1)) x (C ``lt_of_difference #[x,y,pf])
       if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
       -- different numbers of which one is not above the other, as after a check for an underflow
       if (lit? a).isNone && (lit? b).isNone then
@@ -623,7 +625,7 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       if (bin? a ``HAdd.hAdd).isSome || (bin? a ``HSub.hSub).isSome || (bin? b ``HAdd.hAdd).isSome ||
         (bin? b ``HSub.hSub).isSome then equations := equations.push (h,p,a,b)
       if let some (x,y) := bin? a ``HSub.hSub then
-        if lit? b == some 0 && x != y then
+        if lit? b == some 0 && x != y && (lit? x).isNone && (lit? y).isNone then
           if let some q := listed (← get).above y x then
             equations := equations.push (mkAppN (mkConst ``Nat.le_antisymm) #[x,y,mkAppN (mkConst ``le_of_no_difference) #[x,y,h],q],mkNatEq x y,x,y)
     -- Two opposite comparisons are an equation too.

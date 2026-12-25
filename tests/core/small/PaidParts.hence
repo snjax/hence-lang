@@ -1,0 +1,24 @@
+// VERIFIED
+// Two parts of a fee, each paid only if it is not zero, also where supply has its largest value.
+interface ERC20 {
+  transfer(to: address, amount: UInt): bool
+}
+
+contract PaidParts {
+  const POINTS = 10000
+  endpoint Asset using ERC20
+  state asset: Asset
+  state guild, smith: address
+  state exitFee, guildPart, smithPart: UInt
+  state assets, supply: uint256
+  invariant exitFee <= 500 && guildPart + smithPart <= POINTS
+  external leave(units: UInt) {
+    let gross = max ? { gross * (supply + 1) <= units * (assets + 1) }
+    let fee = min ? { fee * POINTS >= gross * exitFee }
+    let toGuild = fee * guildPart / POINTS
+    let toSmith = fee * smithPart / POINTS
+    if toGuild > 0 { pay toGuild of asset to guild }
+    if toSmith > 0 { pay toSmith of asset to smith }
+    return gross - fee
+  }
+}

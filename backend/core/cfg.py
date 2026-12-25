@@ -573,15 +573,22 @@ class Graph:
         return out
 
     def paths(self, meets, inner=lambda name: 1):
-        """How many ends the exploration has if the paths to the heads of loops and to `meets` go on as one."""
+        """How many ends the exploration has if the paths to the heads of loops and to `meets` go on as one.
+
+        At a join only those go on as one that parted at the same time. Paths that were apart before that stay apart.
+        """
         order, total = self.order(), 0
         at = {b: k for k, b in enumerate(order)}
+        above, went = self.above()[0], {}
         came = dict.fromkeys(order, 0)
         came[self.entry] = 1
         for b in order:
             block, n = self.blocks[b], came[b]
-            if block.loop is not None and b not in self.apart or b in meets and n > 1:
+            if block.loop is not None and b not in self.apart:
                 total, n = total+n, 1
+            elif b in meets and n > went.get(above.get(b), n):
+                total, n = total+n, went[above[b]]
+            went[b] = n
             total += n*sum(1 if i.op == "guard" else inner(i.attrs["function"]) if i.op in ("invoke", "perform") else 0
                            for i in block.insts)
             after = self.targets(block)

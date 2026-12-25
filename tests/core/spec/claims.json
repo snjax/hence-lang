@@ -912,6 +912,9 @@
  "tests/core/small/OwnerWrong.hence": [
   "7 refuted unchecked"
  ],
+ "tests/core/small/PaidParts.hence": [
+  "13 proved"
+ ],
  "tests/core/small/PaidShares.hence": [
   "6 proved"
  ],
@@ -1030,6 +1033,14 @@
  ],
  "tests/core/small/Ringing.hence": [
   "0 proved"
+ ],
+ "tests/core/small/RipeClub.hence": [
+  "14 proved",
+  "15 proved",
+  "16 proved",
+  "17 proved",
+  "18 proved",
+  "19 proved"
  ],
  "tests/core/small/Room.hence": [
   "6 proved",
