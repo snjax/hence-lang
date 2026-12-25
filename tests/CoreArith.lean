@@ -824,6 +824,49 @@ example (debt : Nat → Nat) (b c p w x hi : Nat) (_ : ¬debt b = 0 → ¬c = 0)
     (_ : hi = (c*p/modulus + modulus - if c*p % modulus = 0 then 1 else 0) % modulus) (_ : x < hi) :
     x < (c*p-1)/modulus := by condensed; assumption
 
+theorem as_difference (a b : Nat) : (b < a) = ¬a-b = 0 := by apply propext; omega
+
+open Lean Elab Tactic Meta in
+/-- From `h : b < a` comes the bound `1 ≤ a - b`, noted like those that take the solver, and then the fact `¬a - b = 0` stands
+in place of `h`. It is read again. Then the facts still have to say `b < a`. -/
+elab "reads_again " h:term : tactic => withMainContext do
+  let h ← Elab.Term.elabTerm h none
+  let some (b,a) := rel? (← instantiateMVars (← inferType h)) ``LT.lt | throwError "not of the form b < a"
+  let g ← getMainGoal
+  let saved ← saveState
+  let run : M (Array Expr) := do
+    let some g ← learn g (← inferType h) h | throwError "the fact is a contradiction"
+    let some g ← g.withContext do
+        let fact := (← get).facts.back!
+        let note ← mkExpectedTypeHint (← mkAppM ``Nat.sub_pos_of_lt #[fact]) (mkNatLE (mkNatLit 1) (mkNatSub a b))
+        modify fun s => {s with facts := s.facts.push note}
+        let rule ← mkAppM ``as_difference #[a,b]
+        let some (_,_,new) := (← inferType rule).eq? | throwError "no equation"
+        replaceFact g fact {expr := new, proof? := rule} #[]
+      | throwError "the facts contradict each other"
+    let some g ← g.withContext do
+        let new := (← get).facts.back!
+        let (r,notes) ← readAgain new (← instantiateMVars (← inferType new))
+        replaceFact g new r notes
+      | throwError "the facts contradict each other"
+    -- as `condense` does it: only what is a fact gets into the context, and the notes do not
+    g.withContext do ((← get).facts.filter (·.isFVar)).mapM fun f => do instantiateMVars (← inferType f)
+  let left ← run.run' {}
+  saved.restore
+  let goal ← mkArrowN left (← mkAppM ``LT.lt #[b,a])
+  let goal ← mkFreshExprMVar goal
+  let (_,g) ← (← goal.mvarId!.clear h.fvarId!).intros
+  setGoals [g,← getMainGoal]
+
+example (a b : Nat) (h : b < a) : True := by
+  reads_again h
+  · omega
+  · trivial
+example (a b c d : Nat) (h : b*c < a+d) : True := by
+  reads_again h
+  · omega
+  · trivial
+
 -- Two searches for the same number: without a fee the second level is the first one.
 example (a b x y fee : Nat) (_ : fee = 0)
     (_ : Math.Top (⟨[0,27*b,0,0,1],0,a*b⟩ : Math.Convex).Below x) (_ : x*(27*b + x*(x*x)) ≤ a*b)

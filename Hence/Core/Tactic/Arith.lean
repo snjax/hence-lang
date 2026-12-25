@@ -25,6 +25,8 @@ structure State where
   below : ExprMap (Array (Expr × Expr)) := {}
   /-- Proofs of all normalized facts, for the linear solver. -/
   facts : Array Expr := #[]
+  /-- Facts that were replaced, each with those that say the same now. Bounds noted from it can still be in `facts`. -/
+  gone : Array (Expr × Array Expr) := #[]
   hi : ExprMap (Option (Nat × Expr)) := {}
   lo : ExprMap (Nat × Expr) := {}
   /-- Known optima: greatest or least, condition, value, proof. -/
