@@ -336,6 +336,10 @@ def statement(routine, b, branch, terms, params, kept, found):
         zero = ["=", place(x), 0]
         return ["not", zero] if side else zero
 
+    def parts(e):
+        """One guard can hold several checks, and each arm joins them in its own way."""
+        return [x for a in e[1:] for x in parts(a)] if e[0] == "and" else [e]
+
     def checked(x):
         """What the code has checked between the branch and the end of the block x."""
         out = []
@@ -343,13 +347,13 @@ def statement(routine, b, branch, terms, params, kept, found):
             for i in routine.g.blocks[x].insts:
                 if i.op == "guard":
                     try:
-                        out.append(test(i.args[0], False))
+                        out += parts(test(i.args[0], False))
                     except Lost:
                         pass
             x = above[x]
         return out
     first, *others = map(checked, came[b])
-    law += [e for e in first if e not in law and all(e in o for o in others)]
+    law += [e for k, e in enumerate(first) if e not in law and e not in first[:k] and all(e in o for o in others)]
     for n in routine.g.blocks[b].notes:
         def name(t):
             kind, k = t[1], t[2:]
