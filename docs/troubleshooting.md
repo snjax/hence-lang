@@ -11,7 +11,6 @@ Rejected  source
 
 | Message | Meaning |
 | --- | --- |
-| `the certificate failed for no stated reason` | Lean ended without a result, for example because the system stopped it when the memory was full. Nothing is decided about the contract. Look for a divisor such as `10^18 * (supply + 1)`, a large constant times a sum with a constant: write `x / 10^18 / (supply + 1)` instead of `x / (10^18 * (supply + 1))`. Otherwise try again on a machine with more memory |
 | `Rejected  source` | The source has an error, or the package was built from a different source. Even a space counts |
 | `Rejected  condition` | A condition of the proof is open. The report shows it with the method, the line and the facts that were known. See [below](#a-condition-of-the-proof-is-open) |
 | `Rejected  gas` | No bound was proved, or a method needs more gas than a transaction can have |
@@ -21,6 +20,7 @@ Rejected  source
 | `Rejected  bytes` or `hints` | The files in the package do not belong together. Do not deploy it |
 | `Rejected  layout` | It was not proved that the storage layout keeps all values apart |
 | `Rejected  example` | No creation of the contract is known to succeed. Name one with `--example` |
+| `the certificate failed for no stated reason` | Lean ended without a result, for example because the system stopped it when the memory was full. Nothing is decided about the contract. Look for a divisor such as `10^18 * (supply + 1)`, a large constant times a sum with a constant: write `x / 10^18 / (supply + 1)` instead of `x / (10^18 * (supply + 1))`. Otherwise try again on a machine with more memory |
 
 `a search with ? cannot stand inside of an expression` means that `min ?` or `max ?` is a part of something larger, as in `1 + max ? { ... }`. It needs [a name of its own](core-language.md#unknown-values), and the expression then uses the name.
 
@@ -72,7 +72,7 @@ Vault: 4 min: 110 parts checked, busy for 75 s with deposit(uint256), success at
 * **`parts checked` counts the parts that have ended, proved or not.** The build shows its open conditions only at the end, in the report. So a high number does not mean that the contract will verify.
 * **`Lean checks the finished proofs once more` says only that no part is running at the moment.** Others can still begin.
 * **If it names other paths all the time, more threads help.** On a machine with 16 or more threads and enough free memory the build proves up to 14 paths at a time. **If it stays with the same path for many minutes, only more time helps:** a single path does not get faster with more threads. We have seen paths of 18 minutes that were proved in the end.
-* **If the system stops the build, for example because the memory is full, you see none of the conditions that were already open.** If you stop it yourself with Ctrl-C, it names the methods for which it had found no proof.
+* **If the system stops the build, for example because the memory is full, you see none of the conditions that were already open.** If you stop it yourself with Ctrl-C, it names the methods for which it had found no proof and those that it was still busy with. This can appear after the prompt is back.
 
 ## A correct contract is refused
 
@@ -81,7 +81,7 @@ This version has no proof for some correct forms. The build then refuses them or
 * **Limit what goes into a quotient,** both the numbers that are multiplied and the divisor. Without limits the proof has to cover numbers near 2^256, and a divisor that can exceed a word is the hardest case. Choose a limit that no real amount reaches, such as 2^112 for a token and 2^96 for a price. A call beyond it reverts.
 * **Write the `require` with the limit above the `let` with the quotient.** If the number is a field, state the limit as an invariant as well.
 
-Each form on the right was proved in a small contract. A larger contract can still need another limit.
+Not every contract with a form on the left is refused. Build yours first, and look here if it is. Each form on the right was proved in a small contract. A larger contract can still need another limit.
 
 | Refused for now | What verifies |
 | --- | --- |
@@ -111,6 +111,8 @@ contract Counter {
 Rejected  unrepresentable
     line 3: total can need more than one word, for example after add(2), then add(2^256-1)
 ```
+
+The same cause can come as `Rejected  condition`, with `the new value of total has to fit one word of the storage`. The way out is the same.
 
 A `UInt` has no greatest value, but a storage word has one. The specification has to say what happens at the limit. If the protocol has one, declare it and require it where the number grows:
 
@@ -153,6 +155,9 @@ The list has every reason that can occur, and also those that the engine could n
 | `unknown function or transition worth, a transition is declared before it is used` | Move the transition above its first use. If it is there already, it stands inside a formula or a `require`: write `let n = worth(units)` first |
 | `name the chosen number with let first` | Write `let n = max ? { ... }`, then `return n` |
 | `name the unknown with let first` | Choose the number with `let`, then assign it to the field of the record |
+| `expected an expression`, at `require paid > 0, "text"` | Write `require paid > 0 else "text"` |
+| `unknown declaration mapping` | A table is an entity with a key: `entity Giver(who: address) { given: uint256 }` |
+| `expected (`, at `send n to owner` | Write `send(owner, n)` |
 | `price is already defined` | A field, a constant, a member of an `enum` or another value has this name. [Names](core-language.md#names) has the rule and the reserved words |
 
 ## A property is not proved
@@ -164,11 +169,11 @@ The report names the method that can break it, with the line and the values. If 
 | Message | What to do |
 | --- | --- |
 | `Install Elan (https://lean-lang.org/install/) and add lake to PATH.` | The command needs Lean, which Elan installs |
-| `compiling the engine. This happens once and takes several minutes` | Wait. Each version of Hence does this at its first use |
+| `compiling the engine. This happens once and takes several minutes` | Wait. Each version of Hence does this at its first use. It took about 3 minutes here with 16 threads, and takes longer with fewer |
 | `the engine needs Z3 and cvc5` | Only in a checkout, since the installed command brings both. The message names the command that installs them |
 | `PACKAGE exists` | `build` never overwrites. Choose a new path |
 | `no such file` | The path is relative to the folder in which you run the command |
 
 ## Report a problem
 
-Include the output of `hence --version`, the full command, the source file and the first error. A small source that fails is more useful than a large one.
+Open an issue at [github.com/snjax/hence-lang](https://github.com/snjax/hence-lang/issues). Include the output of `hence --version`, the full command, the source file and the first error. A small source that fails is more useful than a large one.

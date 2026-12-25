@@ -27,7 +27,7 @@ contract Allocation {
 Use Linux x86-64 with glibc 2.27 or later, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). The package includes the compiler, verifier and both solvers. No system Python installation is required. Plan with 16 GB of memory. Contracts of 100 to 200 lines took 2 to 6 GB here. 3pool, our largest, took 8.2 GB on four processors, and a method near the [limit of cases](../BETA.1.md#limits) about 13 GB.
 
 <!-- npm-install -->
-From a Git checkout, run `npm install --global .`. With the prebuilt package, run the command below in the download directory.
+From a Git checkout, run `npm install --global .`. This also needs Git, Bash, curl, unzip and sha256sum, and it downloads Python and both solvers. The prebuilt package is on the [release page](https://github.com/snjax/hence-lang/releases), with its SHA-256. Run the command below in the download directory.
 
 ```sh
 npm install --global ./hence-lang-cli-0.1.0-beta.1.tgz
@@ -43,7 +43,7 @@ hence examples
 
 ## Build and verify
 
-Elan downloads the [pinned Lean toolchain](../lean-toolchain) on first use. The first command compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version of Hence. No wallet or RPC endpoint is needed.
+Elan downloads the [pinned Lean toolchain](../lean-toolchain) on first use. The first command compiles the engine, and the first `build` also its tactics. Here it took 3 minutes for the first command and over one more for the first `build`, with 16 threads. Fewer threads take longer. This happens once for each version of Hence. No wallet or RPC endpoint is needed.
 
 The code above is already in [Allocation.hence](../examples/auto/Allocation.hence). Ask what can make a call fail, build the contract into a new directory and verify the result.
 
@@ -67,7 +67,7 @@ allocate(uint256,uint256)  at most 44,340 gas
     line 8: free - amount < fee
 ```
 
-Lines 7 and 8 are the two `require` statements. `explain` also listed that no value of `fees` might satisfy the invariant. The proof excluded that, so this list no longer has it.
+Lines 7 and 8 are the two `require` statements. `explain` also listed two reasons that the proof excluded, so this list no longer has them: that `free` does not cover what line 9 takes, and that no value of `fees` satisfies the invariant.
 
 The bytecode is in `creation.hex` and `runtime.hex`, and the interface in `abi.json`. Whoever receives the package runs `verify` with their own copy of the source. Nothing else in the package has to be trusted.
 

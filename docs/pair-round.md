@@ -76,12 +76,12 @@ Any change to the compiler, the verifier or the language starts a new candidate 
 
 Four pairs were written, each of them a share vault and a lending market with the results that every call should have. The first one was a trial. The other three were sealed and reviewed before anything was built. For these three a second calculation, made without Hence, agreed with all expected results, and the review found all six specifications right.
 
-| Pair | Author | Commit of the first run | Result of the first run | Unchanged on `108c356be`, the candidate before this release |
+| Pair | Author | Commit of the first run | Result of the first run | Unchanged on this release, `533e1899a` |
 | --- | --- | --- | --- | --- |
 | Trial, 440 calls | An AI model | `5276be175` | Vault verified, all of its calls agreed. **Market refused** | Both verify, all calls agree |
 | Second pair, 420 calls | The same model again | `e6b08aa1d` | **Both refused** | Both verify, all calls agree |
 | Third pair, 453 calls | An AI model of another vendor | `3a1acdc49` | **Both refused** | Both verify, all calls agree |
-| Fourth pair, 505 calls | The model of the third pair, in a new session | `6e295e9ee` | **Both refused** | **Both refused again** |
+| Fourth pair, 505 calls | The model of the third pair, in a new session | `6e295e9ee` | **Both refused** | Not tried. On `108c356be` **both refused again** |
 
 A run of a pair that we know already shows that a repair works. It does not show how Hence does with a contract that it has never seen. So only the first runs count for the verdict.
 

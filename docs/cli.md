@@ -17,7 +17,7 @@ hence prove examples/core/properties/ShareLedger.hence
 | `verify` | The same for a package that you received. Nothing in the package is trusted |
 | `prove` | The [properties](core-language.md#properties) in a file. Add `--package DIR` to state them for the bytecode |
 
-The first command compiles the engine, and the first `build` also its tactics. Together this takes several minutes, once for each version of Hence. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for wrong options and 1 for any other error. `--json` prints one line for scripts.
+The first command compiles the engine, and the first `build` also its tactics. Together this took over 4 minutes here with 16 threads, once for each version of Hence. The exit code is 0 for a verified package or a proved file, 3 for a rejection, 2 for wrong options and 1 for any other error. `--json` prints one line for scripts.
 
 ## Build a package
 
@@ -66,6 +66,6 @@ A proof about a new deployment does not say that live balances can move to the s
 See [Troubleshooting](troubleshooting.md) for complete messages and their fixes.
 
 - **Missing Lake**. Install Elan and make sure `lake` is on your PATH. The command selects Lean 4.35.0 even inside a different Lean project.
-- **Disk usage**. The compiled engine lies in `~/.cache/hence/`. Set `XDG_CACHE_HOME` to an absolute directory to relocate it. Each engine revision has a separate directory. You can remove unused versions while Hence is stopped.
+- **Disk usage**. The compiled engine lies in `~/.cache/hence/`. Set `XDG_CACHE_HOME` to an absolute directory to relocate it. Each engine revision has a separate directory. For this version it took 750 MB, the installed package 42 MB, and Lean 4.35.0 itself 3 GB. You can remove unused versions while Hence is stopped.
 - **Output exists**. Use a new path for `build`. Give `verify` the matching path and flags.
 - **Rejected**. The report names the open condition with its method and line. A failed proof alone does not show that a counterexample exists.
