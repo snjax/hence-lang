@@ -1,0 +1,16 @@
+// VERIFIED
+// Each arm of `owed == 0` loads the rate itself and checks it, one of them together with a check in 512 bits.
+contract CheckedLoads {
+  state rate: uint256
+  state limit: UInt
+  invariant limit <= 90
+  error TooLittle(UInt, UInt)
+  external set(r: UInt) { rate = r }
+  external view check(owed: UInt, pledge: UInt) {
+    let least = min ? { least * rate * limit >= owed * 10^20 }
+    require rate <= 2^128
+    require owed <= 2^112
+    require pledge >= least else TooLittle(pledge, least)
+    return least
+  }
+}

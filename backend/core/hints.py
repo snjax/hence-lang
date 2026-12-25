@@ -306,6 +306,9 @@ def statement(routine, b, branch, terms, params, kept, found):
         if kind and kind[0] in ("arg", "callvalue", "caller", "self", "timestamp"):
             return list(kind)
         i = terms.defs.get(x)
+        if i and i.op == "load" and isinstance(i.args[0], int) and not i.attrs["transient"]:
+            # Each arm may load the word under a name of its own. Arms that store something do not go on as one.
+            return ["split", ["store", i.args[0]]]
         if kind or i is None or x in terms.free or depth > 12 or i.op not in {*KNOWN, "sub"}:
             raise Lost(x)
         args = [place(a, depth+1) for a in i.args]
@@ -336,20 +339,27 @@ def statement(routine, b, branch, terms, params, kept, found):
         zero = ["=", place(x), 0]
         return ["not", zero] if side else zero
 
+    def passed(x):
+        """What holds behind a guard on x. One guard can hold several checks, and each arm joins them in its own way."""
+        i = terms.defs.get(x)
+        if i and i.op == "or":
+            return [e for a in i.args for e in passed(a)]
+        try:
+            return [test(x, False)]
+        except Lost:
+            return []
+
     def checked(x):
         """What the code has checked between the branch and the end of the block x."""
         out = []
         while x != branch:
             for i in routine.g.blocks[x].insts:
                 if i.op == "guard":
-                    try:
-                        out.append(test(i.args[0], False))
-                    except Lost:
-                        pass
+                    out += passed(i.args[0])
             x = above[x]
         return out
     first, *others = map(checked, came[b])
-    law += [e for e in first if e not in law and all(e in o for o in others)]
+    law += [e for k, e in enumerate(first) if e not in law and e not in first[:k] and all(e in o for o in others)]
     for n in routine.g.blocks[b].notes:
         def name(t):
             kind, k = t[1], t[2:]
