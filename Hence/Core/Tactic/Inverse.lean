@@ -24,11 +24,22 @@ private def scaled? (e : Expr) : Option (Nat × Expr × Bool) := do
   if let some n := lit? a then return (n,b,true)
   return (← lit? b,a,false)
 
+/-- `0 < a*b` for each product in `e` of numbers that are not zero. For the linear search a product is a number that it
+knows nothing about, and the remainder of `a*b-1` tells the one of `a*b` only if this is not zero. -/
+private def positiveProducts (e : Expr) : M (Array Expr) := do
+  let mut out := #[]
+  for t in (linearAtoms e).toArray do
+    let some (a,b) := bin? t ``HMul.hMul | continue
+    if (lit? a).isSome || (lit? b).isSome then continue
+    let (A,p) ← lo t
+    if 0 < A then out := out.push (C ``pos_of_lo #[t,L A,p,yes])
+  return out
+
 /-- What `d` divides: the number, a shorter name for its quotient by `d`, and the proofs of both.
 A difference is recognized as a number without its remainder, however the code computed that. -/
 private def whole (v d : Expr) : M (Option (Expr × Expr × Expr × Option Expr)) := do
   if let some (n,r) := bin? v ``HSub.hSub then
-    if let some h ← linear (mkNatEq r (mkNatMod n d)) then
+    if let some h ← linear (mkNatEq r (mkNatMod n d)) (← positiveProducts n) then
       let both := C ``Inverse.rounded #[d,n,r,h]
       return some (← mkAppM ``And.left #[both],mkNatDiv n d,← mkAppM ``And.right #[both],some h)
   let some h ← linear (mkNatEq (mkNatMod v d) (L 0)) | return none
