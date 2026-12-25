@@ -6,6 +6,7 @@ tests/core/standins. Install solc and Anvil with bench/toolchain.py.
 """
 from contextlib import nullcontext
 import copy
+import io
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -118,6 +120,27 @@ class Submission(unittest.TestCase):
         self.assertEqual(core_round.submission(PAIR, digest)[0], digest)
         with self.assertRaisesRegex(Failure, "public record"):
             core_round.submission(PAIR, "0" * 64)
+
+    def test_an_archive_of_another_state(self):
+        """The rehearsal takes the archive in dist. One that was packed before a change of the engine says nothing about it."""
+        def packed(files):
+            inner, outer = io.BytesIO(), io.BytesIO()
+            for out, mode, rows in (inner, "w:gz", files), (outer, "w:gz", None):
+                with tarfile.open(fileobj=out, mode=mode) as tar:
+                    for name, data in (rows or {"package/npm/engine.tar.gz": inner.getvalue()}).items():
+                        info = tarfile.TarInfo(name)
+                        info.size = len(data)
+                        tar.addfile(info, io.BytesIO(data))
+            return outer.getvalue()
+
+        engine = next((core_round.ROOT / "Hence/Core").glob("*.lean")).relative_to(core_round.ROOT)
+        files = {f"./{engine}": (core_round.ROOT / engine).read_bytes(), "./python/bin/python3.12": b"not here"}
+        core_round.current(packed(files))
+        for change, message in (({f"./{engine}": b"older"}, str(engine)), ({"./backend/core/gone.py": b""}, "gone.py")):
+            with self.assertRaisesRegex(Failure, "another state .*1 files differ, .*" + re.escape(message)):
+                core_round.current(packed(files | change))
+        with self.assertRaisesRegex(Failure, "no engine"):
+            core_round.current(packed({"./LICENSE": b""}))
 
     def test_changed_files(self):
         def rename():
