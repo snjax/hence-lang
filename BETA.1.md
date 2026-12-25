@@ -168,6 +168,7 @@ There was no independent audit.
 * **Libraries.** `--library ADDRESS` moves shared mathematics to a second contract, which has to stand at this address. The report says what you have to check about its account. A version that replaces another one cannot have a library.
 * **Creations.** The certificate covers creations with exactly the creation code of the package, whatever bytes follow it. It says nothing about a contract with the same runtime code that was created in another way.
 * **A damaged installation.** At each start `hence` compares the files that it has unpacked, and names a damaged one. It does not compare what Lean has compiled from them. If the start file of the npm package itself is empty, the command ends with exit code 0 and says nothing. After a power failure or with a failing disk, install the package again and remove its folder in `~/.cache/hence`. A script should [ask for the status as well](docs/cli.md#verify-a-package).
+* **Ctrl-C at a bad moment.** If you press it just when `hence` starts another program, that program can run on. During the first start the engine then goes on compiling for some minutes. Nothing is accepted by it.
 * **Older versions.** Packages, options and sources of 0.1.0-alpha.3 are not supported. Its download stays on its [release page](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3).
 
 ## Gas
